@@ -12,6 +12,8 @@ under `archive/`):
 
 - [Master Plan & Roadmap](./plans/MASTER_PLAN.md) — product specification,
   5-layer architecture, ADRs, and milestone checklist
+- [Deep Review Action Plan](./plans/DEEP_REVIEW_ACTION_PLAN.md) — step-by-step
+  16-slice code, safety, security, and quality review plan (`R1`–`R16`)
 - [Feature Ideas & Backlog](./IDEAS.md) — active prioritized backlog and open
   design decisions
 - [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)
@@ -42,10 +44,13 @@ those rules is:
   (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and
   cross-tent hardware in a shared room is arbitrated at the domain level.
 - **Thin-JS / Fat-Python frontend with TypeScript + Lit:** Dashboard views,
-  sections, and Field Guide metadata are generated and snapshot-tested in Python,
-  while interactive Lovelace cards and strategies live under `frontend/src/` in
-  strict **TypeScript + Lit** and compile via `esbuild` into a single compact
-  ES module (`custom_components/kraut_control/frontend/kraut-control-strategy.js`).
+  sections, and Field Guide metadata are generated and snapshot-tested in Python
+  (`frontend/schemas.py` defines strict `TypedDict` WebSocket contracts compiled
+  into `frontend/src/generated/ws_types.ts`), while interactive Lovelace cards
+  and strategies live under `frontend/src/` in strict **TypeScript + Lit** and
+  compile via `esbuild` code-splitting into a tiny eager entry module
+  (`custom_components/kraut_control/frontend/bundle/kraut-control-strategy.js`)
+  plus immutable, content-hashed lazy card chunks under `bundle/chunks/`.
 
 ## Developer Tooling & Common Commands
 
@@ -53,18 +58,26 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts:
 
 ```bash
-make check           # lint, mypy, pyright, TS typecheck + bundle + Lit unit tests, markdownlint, pytest (>= 98% branch cov)
-make frontend-build  # compile frontend/src/ (TypeScript + Lit) into kraut-control-strategy.js via esbuild
-make js-check        # tsc --noEmit, bundle build, node --check on .js/.mjs files, and Lit unit tests
+make check           # lint, mypy, i18n-check, js-check (ws-types/i18n/Biome/tsc/bundle/Vitest), markdownlint, simulate, pytest (>= 98% branch cov)
+make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
+make js-check        # verify ws_types/card_i18n sync, Biome lint/format, tsc --noEmit, bundle build, node --check, and Vitest V8 coverage
+make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
+make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py
+make i18n-sync       # sync translations/en.json & card_i18n.ts from strings.json/locale/*.json and validate parity
+make i18n-check      # verify translations, Hassfest rules, locale parity, and card_i18n.ts without writing
 make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/field_guide/svgs.ts
 make simulate        # run the standalone 24h coupled Growbox + Lung-Room physics simulator
 ```
 
-- **Frontend Toolchain (`package.json`, `tsconfig.json`, `frontend/build.mjs`):**
-  Install once with `npm ci`. Run `npm run typecheck` (`tsc --noEmit`),
-  `npm run build` (`esbuild`), and `npm test` (`node --test` + `happy-dom`
-  rendering real Lit components). CI verifies both TypeScript typechecking and
-  that the committed `kraut-control-strategy.js` bundle matches `frontend/src/`.
+- **Frontend Toolchain (`package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `frontend/build.mjs`):**
+  Install once with `npm ci`. Run `npm run format:check` (Biome),
+  `npm run typecheck` (`tsc --noEmit`), `npm run build` (`esbuild` code-splitting),
+  `npm run test:cov` (Vitest + `happy-dom` + V8 coverage gate), and
+  `npm run test:browser` (real-Chromium Vitest Browser Mode via Playwright). CI
+  verifies Biome formatting/lint, TypeScript typechecking, `ws_types.ts` and
+  `card_i18n.ts` sync, that committed files under `bundle/` match
+  `frontend/src/`, real-Chromium browser tests (`frontend-browser`), and a 24h
+  `simulate_climate` smoke check.
 - **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
   Exercises the pure `engine/` closed-loop against coupled tent and lung-room
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
@@ -74,19 +87,21 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
   [docs/images/guide/](../images/guide) directly from
   `frontend/src/field_guide/svgs.ts`. CI verifies that generated SVGs stay in
   sync.
-- **Frontend Unit Tests ([frontend/tests/](../../frontend/tests/)):**
-  Modular, `tsc`-typechecked TypeScript Node `node:test` + `happy-dom` suite
-  covering Field Guide physics calculators, SVG builders, real Lit Shadow-DOM
-  rendering, XSS auto-escaping, zero-config WS hydration, and
-  dashboard/view/section strategies (`npm test` /
-  `node --test "frontend/tests/*.test.ts"`).
+- **Frontend Unit & Browser Tests ([frontend/tests/](../../frontend/tests/)):**
+  Modular, Biome-checked, `tsc`-typechecked Vitest + `happy-dom` suite with a
+  V8 coverage gate covering Field Guide physics calculators, SVG builders, real
+  Lit Shadow-DOM rendering, lazy card wrappers, WebSocket push subscriptions,
+  XSS auto-escaping, and Lovelace strategies (`npm run test:cov`), complemented
+  by real-Chromium layout/container-query/SVG tests under
+  `frontend/tests/browser/` (`npm run test:browser`).
 
 ## Automated Demo & README Screenshots
 
-Because `requirements-test.txt` intentionally omits `home-assistant-frontend`
-and browser automation dependencies, README screenshots are generated from a
-real local Home Assistant instance in an isolated `.venv-screenshots`
-environment without Docker.
+Because the default `dev` dependency group intentionally omits
+`home-assistant-frontend` and browser automation dependencies, README
+screenshots are generated from a real local Home Assistant instance in an
+isolated `.venv-screenshots` environment (or via `uv sync --group screenshots`)
+without Docker.
 
 ### One-Time Setup
 
@@ -116,14 +131,15 @@ What the workflow does:
    *Drying Tent 60/60*), a *Lung Room* subentry, and an *Irrigation Zone*
    subentry via the Home Assistant REST flow APIs, then nudges sample values for
    Recorder sparklines.
-4. Captures 12 compact PNG views in **both** light and dark themes
-   (`*-light.png` and `*-dark.png`, `1200×760` dashboard/config, `1200×1000`
-   Field Guide tabs, `1000×720` setup dialog) into
+4. Captures 15 compact PNG views in **both** light and dark themes
+   (`30` `*-light.png` / `*-dark.png` files, `1200×760` dashboard/config,
+   `1200×1000` Field Guide tabs, `1000×720` setup dialog) into
    [docs/images/screenshots/](../images/screenshots) via Playwright and
-   losslessly optimizes them (`oxipng` / `optipng` if installed, else Pillow):
+   optimizes them offline (`pngquant` or Pillow `FASTOCTREE` + `oxipng`/`optipng`):
    `dashboard-overview`, `dashboard-tent`, `dashboard-lung-room`,
-   `field-guide-diagnostics`, `field-guide-calculators`, `field-guide-targets`,
-   `field-guide-handbook`, `field-guide-setup`, `integration-overview`,
+   `subview-devices`, `subview-journal`, `field-guide-diagnostics`,
+   `field-guide-calculators`, `field-guide-targets`, `field-guide-handbook`,
+   `field-guide-setup`, `field-guide-ai-check`, `integration-overview`,
    `device-growbox`, `device-irrigation-zone`, and `setup-step1`.
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such

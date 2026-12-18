@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
 
@@ -190,7 +192,12 @@ def get_substrate_profile(substrate: SubstrateType) -> SubstrateProfile:
 
 def dli_from_ppfd(ppfd_umol: float, hours_on: float) -> float:
     """Compute Daily Light Integral (``mol/m²/d``) from instantaneous PPFD and hours on."""
-    if ppfd_umol <= 0.0 or hours_on <= 0.0:
+    if (
+        not math.isfinite(ppfd_umol)
+        or not math.isfinite(hours_on)
+        or ppfd_umol <= 0.0
+        or hours_on <= 0.0
+    ):
         return 0.0
     clamped_hours = min(24.0, hours_on)
     return round((ppfd_umol * clamped_hours * _SECONDS_PER_HOUR) / _UMOL_PER_MOL, 3)
@@ -198,7 +205,12 @@ def dli_from_ppfd(ppfd_umol: float, hours_on: float) -> float:
 
 def ppfd_from_dli(dli_mol_m2_d: float, hours_on: float) -> float:
     """Compute target canopy PPFD (``µmol/m²/s``) required to reach ``dli_mol_m2_d``."""
-    if dli_mol_m2_d <= 0.0 or hours_on <= 0.0:
+    if (
+        not math.isfinite(dli_mol_m2_d)
+        or not math.isfinite(hours_on)
+        or dli_mol_m2_d <= 0.0
+        or hours_on <= 0.0
+    ):
         return 0.0
     clamped_hours = min(24.0, hours_on)
     return round((dli_mol_m2_d * _UMOL_PER_MOL) / (clamped_hours * _SECONDS_PER_HOUR), 1)
@@ -277,7 +289,9 @@ def resolve_effective_targets(
         day_temp_c=day_temp,
         night_temp_c=night_temp,
         target_rh_pct=target_rh,
-        effective_max_rh_pct=round(effective_max_rh, 2),
+        effective_max_rh_pct=min(
+            MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(effective_max_rh, 2))
+        ),
         akf_rh_cap_active=akf_cap_active,
         target_leaf_vpd_kpa=target_vpd,
         target_dli_mol_m2_d=profile.target_dli_mol_m2_d,
@@ -288,4 +302,109 @@ def resolve_effective_targets(
         allow_circulation_humidity_boost=profile.allow_circulation_humidity_boost,
         enforce_odor_negative_pressure=profile.enforce_odor_negative_pressure,
         default_light_intensity_pct=profile.default_light_intensity_pct,
+    )
+
+
+_PHOTOPERIOD_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
+    {
+        GrowthPhase.SEEDLING: 95,
+        GrowthPhase.EARLY_VEG: 80,
+        GrowthPhase.LATE_VEG: 65,
+        GrowthPhase.STRETCH: 55,
+        GrowthPhase.EARLY_FLOWER: 35,
+        GrowthPhase.LATE_FLOWER: 14,
+        GrowthPhase.DRYING: 7,
+        GrowthPhase.CURING: 0,
+    }
+)
+
+_AUTOFLOWER_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
+    {
+        GrowthPhase.SEEDLING: 72,
+        GrowthPhase.EARLY_VEG: 58,
+        GrowthPhase.LATE_VEG: 45,
+        GrowthPhase.STRETCH: 38,
+        GrowthPhase.EARLY_FLOWER: 26,
+        GrowthPhase.LATE_FLOWER: 12,
+        GrowthPhase.DRYING: 7,
+        GrowthPhase.CURING: 0,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectedRunCost:
+    """Transparent projected electricity cost summary for the active grow run."""
+
+    projected_total_cost: float
+    projected_total_kwh: float
+    avg_daily_kwh: float
+    avg_daily_cost: float
+    assumed_remaining_days: int
+    elapsed_days: float
+
+
+def estimate_remaining_run_days(phase: GrowthPhase, genetics: GeneticsType) -> int:
+    """Return typical remaining run days from ``phase`` for ``genetics`` (CURING = 0)."""
+    table = (
+        _AUTOFLOWER_REMAINING_DAYS
+        if genetics is GeneticsType.AUTOFLOWER
+        else _PHOTOPERIOD_REMAINING_DAYS
+    )
+    return table.get(phase, 0)
+
+
+def project_run_electricity_cost(
+    *,
+    current_energy_kwh: float,
+    elapsed_hours: float,
+    price_per_kwh: float,
+    phase: GrowthPhase,
+    genetics: GeneticsType,
+    min_warmup_hours: float = 24.0,
+) -> ProjectedRunCost | None:
+    """Project total run electricity cost from observed daily average + remaining days.
+
+    Returns ``None`` before ``min_warmup_hours`` of runtime have elapsed (except in
+    ``CURING``, where ``assumed_remaining_days == 0`` so actual accrued cost is final).
+    """
+    if not (
+        math.isfinite(current_energy_kwh)
+        and math.isfinite(elapsed_hours)
+        and math.isfinite(price_per_kwh)
+        and math.isfinite(min_warmup_hours)
+    ):
+        return None
+    remaining_days = estimate_remaining_run_days(phase, genetics)
+    safe_kwh = max(0.0, float(current_energy_kwh))
+    safe_price = max(0.0, float(price_per_kwh))
+    safe_elapsed_hours = max(0.0, float(elapsed_hours))
+    elapsed_days = safe_elapsed_hours / 24.0
+
+    if remaining_days == 0:
+        avg_daily_kwh = safe_kwh / elapsed_days if elapsed_days >= (1.0 / 24.0) else 0.0
+        avg_daily_cost = avg_daily_kwh * safe_price
+        return ProjectedRunCost(
+            projected_total_cost=round(safe_kwh * safe_price, 2),
+            projected_total_kwh=round(safe_kwh, 2),
+            avg_daily_kwh=round(avg_daily_kwh, 2),
+            avg_daily_cost=round(avg_daily_cost, 2),
+            assumed_remaining_days=0,
+            elapsed_days=round(elapsed_days, 2),
+        )
+
+    if safe_elapsed_hours < max(1.0, float(min_warmup_hours)) or safe_kwh <= 0.0:
+        return None
+
+    avg_daily_kwh = safe_kwh / elapsed_days
+    avg_daily_cost = avg_daily_kwh * safe_price
+    projected_total_kwh = safe_kwh + (avg_daily_kwh * remaining_days)
+    projected_total_cost = round(projected_total_kwh * safe_price, 2)
+    return ProjectedRunCost(
+        projected_total_cost=projected_total_cost,
+        projected_total_kwh=round(projected_total_kwh, 2),
+        avg_daily_kwh=round(avg_daily_kwh, 2),
+        avg_daily_cost=round(avg_daily_cost, 2),
+        assumed_remaining_days=remaining_days,
+        elapsed_days=round(elapsed_days, 2),
     )

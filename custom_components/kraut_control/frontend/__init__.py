@@ -25,15 +25,18 @@ from ..const import (
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
     EXPORT_DIR_NAME,
+    FRONTEND_CHUNKS_STATIC_URL,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
+    WS_TYPE_CLIMATE_TARGETS,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
+    WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
 )
 from ..media_source import store_ephemeral_ai_photo
@@ -46,24 +49,32 @@ from .dashboard import (
     export_dashboard_yaml,
     status_tile_color,
 )
+from .export_zip_view import KrautControlExportZipView
 from .snapshots_view import KrautControlSnapshotView
+from .subscriptions import async_notify_frontend_update, register_subscription_commands
 from .widgets import (
     build_actuator_overview_response,
+    build_climate_targets_response,
     build_journal_response,
     build_light_cycle_response,
+    build_nav_summary_response,
     resolve_active_timelapse_rel_path,
 )
 
 __all__ = [
+    "KrautControlExportZipView",
     "KrautControlLovelaceDashboard",
     "KrautControlSnapshotView",
+    "async_notify_frontend_update",
     "async_setup_frontend",
     "async_sync_sidebar_dashboard",
     "build_actuator_overview_response",
+    "build_climate_targets_response",
     "build_dashboard_config",
     "build_field_guide_payload",
     "build_journal_response",
     "build_light_cycle_response",
+    "build_nav_summary_response",
     "build_phase_tip_response",
     "build_section_config",
     "build_view_config",
@@ -72,7 +83,9 @@ __all__ = [
 ]
 
 _FRONTEND_DIR = Path(__file__).resolve().parent
-_JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
+_BUNDLE_DIR = _FRONTEND_DIR / "bundle"
+_JS_FILE = _BUNDLE_DIR / "kraut-control-strategy.js"
+_CHUNKS_DIR = _BUNDLE_DIR / "chunks"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
 
@@ -217,9 +230,37 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
             }
         ),
     )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_NAV_SUMMARY,
+        _ws_handle_nav_summary,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_NAV_SUMMARY,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_CLIMATE_TARGETS,
+        _ws_handle_climate_targets,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_CLIMATE_TARGETS,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    register_subscription_commands(hass)
 
     if getattr(hass, "http", None) is not None:
         hass.http.register_view(KrautControlSnapshotView())
+        hass.http.register_view(KrautControlExportZipView())
         await hass.http.async_register_static_paths(
             [
                 StaticPathConfig(
@@ -231,6 +272,11 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                     FRONTEND_FIELD_GUIDE_STATIC_URL,
                     str(_JS_FILE),
                     cache_headers=False,
+                ),
+                StaticPathConfig(
+                    FRONTEND_CHUNKS_STATIC_URL,
+                    str(_CHUNKS_DIR),
+                    cache_headers=True,
                 ),
                 StaticPathConfig(
                     FRONTEND_FIELD_GUIDE_LOCALE_URL,
@@ -534,5 +580,41 @@ async def _ws_handle_journal(
             entity_id=entity_id,
             run_id=_clean_opt_str(msg.get("run_id")),
             active_timelapse_exists=active_tl_exists,
+        ),
+    )
+
+
+@callback
+def _ws_handle_nav_summary(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live subview navigation counters for ``custom:kraut-control-nav-card``."""
+    connection.send_result(
+        msg["id"],
+        build_nav_summary_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_climate_targets(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live target bands and photoperiod windows for ``climate-chart-card``."""
+    connection.send_result(
+        msg["id"],
+        build_climate_targets_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
         ),
     )

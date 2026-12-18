@@ -99,3 +99,24 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
     out_temp = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_temp"})
     assert out_temp is not None and out_temp.temperature_c == 12.0
     assert read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "input_text.unsupported"}) is None
+
+
+def test_r4_telemetry_canopy_placement_and_non_finite_lux_factor(hass: HomeAssistant) -> None:
+    """Verify R4-09: leading blank sensor does not drop CANOPY placement & NaN lux factor is safe."""
+    from custom_components.kraut_control.engine import SensorPlacement
+
+    hass.states.async_set("sensor.canopy_t", "24.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.lower_t", "22.0", {"unit_of_measurement": "°C"})
+    samples = read_sensor_list(
+        hass, ["", "  sensor.canopy_t  ", "sensor.lower_t"], is_temperature=True
+    )
+    assert len(samples) == 2
+    assert samples[0].sensor_id == "sensor.canopy_t"
+    assert samples[0].placement is SensorPlacement.CANOPY
+    assert samples[1].placement is SensorPlacement.LOWER
+
+    hass.states.async_set(
+        "sensor.lux_nan", "20000", {"device_class": "illuminance", "unit_of_measurement": "lx"}
+    )
+    ppfd = read_ppfd_or_lux(hass, "sensor.lux_nan", {CONF_LUX_TO_PPFD_FACTOR: float("nan")})
+    assert ppfd is not None and ppfd > 0.0

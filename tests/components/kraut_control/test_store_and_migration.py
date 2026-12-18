@@ -327,3 +327,155 @@ async def test_store_multi_run_history_phase_records_and_legacy_migration(
     await store.async_save(state)
 
     await store.async_remove()
+
+
+async def test_store_hardening_and_migration_repair_legacy_corrupt_entries(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify R5-07 store serialization/deserialization hardening and R5-08 migration cleanup."""
+    import json
+    from datetime import timedelta, timezone
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTO_EXPORT_FORMAT,
+        CONF_CARBON_FILTER_INSTALLED,
+        CONF_CIRCULATION_FANS,
+        CONF_HUMIDITY_SENSORS,
+        CONF_PHASE_DAY,
+        CONF_TEMP_SENSORS,
+    )
+    from custom_components.kraut_control.engine.irrigation import (
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+    )
+    from custom_components.kraut_control.store import (
+        RunJournalEntry,
+        RunMetadata,
+        RunSnapshotRecord,
+    )
+
+    # 1) Non-lockout locked_status, empty keys, and non-UTC timezone normalization
+    parsed = StoredGrowboxState.from_dict(
+        {
+            "run_started_at": "2026-10-01T10:00:00+02:00",
+            "daily_irrigation_seconds": {"": 12.0, "zone_1": 15.0},
+            "irrigation_zones": {
+                "": {"daily_runtime_seconds": 10.0},
+                "z_bad": {"locked_status": "idle"},
+                "z_real": {"locked_status": "locked_leak"},
+            },
+        }
+    )
+    assert parsed.counters.run_started_at == datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
+    assert parsed.counters.run_started_at.tzinfo == UTC
+    assert parsed.counters.daily_irrigation_seconds == (("zone_1", 15.0),)
+    assert "" not in parsed.irrigation_zones
+    assert parsed.irrigation_zones["z_bad"].locked_status is None
+    assert parsed.irrigation_zones["z_real"].locked_status is IrrigationZoneStatus.LOCKED_LEAK
+
+    # 2) to_dict sanitizes NaN/Inf floats into strict JSON and preserves metadata.run_name
+    tz_plus2 = timezone(timedelta(hours=2))
+    t_now = datetime(2026, 10, 2, 12, 0, tzinfo=tz_plus2)
+    dirty_state = StoredGrowboxState(
+        current_run_name=None,
+        current_run_metadata=RunMetadata(
+            run_name="Preserved Meta Name", dry_yield_grams=float("nan")
+        ),
+        counters=PersistentCounters(
+            accumulated_dli_mol_m2_d=float("nan"),
+            pi_integral_error=float("inf"),
+            stability_score_ema=float("nan"),
+            ppfd_target_dim_pct=float("inf"),
+        ),
+        irrigation_zones={
+            "z1": IrrigationZonePersistentState(
+                daily_runtime_seconds=float("nan"),
+                pulse_target_seconds=float("inf"),
+                cycle_baseline_vwc_pct=float("nan"),
+            )
+        },
+        current_run_snapshots=[
+            RunSnapshotRecord(
+                captured_at=t_now,
+                file_path="snap.jpg",
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                canopy_temp_c=float("nan"),
+            )
+        ],
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="j1",
+                timestamp_utc=t_now,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                category="note",
+                text="Test",
+                leaf_vpd_kpa=float("inf"),
+            )
+        ],
+        last_run_summary=LastRunSummary(
+            finished_at=t_now,
+            total_days=10,
+            flower_days=0,
+            total_energy_kwh=float("nan"),
+            average_stability_score=float("inf"),
+        ),
+    )
+    serialized = dirty_state.to_dict()
+    json.dumps(serialized, allow_nan=False)
+    assert serialized["current_run_name"] == "Preserved Meta Name"
+    assert serialized["current_run_metadata"]["run_name"] == "Preserved Meta Name"
+    assert serialized["stability_score_ema"] == 100.0
+    assert serialized["ppfd_target_dim_pct"] is None
+    assert serialized["irrigation_zones"]["z1"]["pulse_target_seconds"] is None
+
+    # 3) Migration repairs None/invalid fields, strips legacy camera keys, and logs downgrade errors
+    corrupt_legacy = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=2,
+        title="Legacy Repair Tent",
+        unique_id=None,
+        data={
+            CONF_NAME: None,
+            CONF_TEMP_SENSORS: None,
+            CONF_HUMIDITY_SENSORS: [" sensor.h1 ", ""],
+            CONF_CIRCULATION_FANS: "bad",
+            CONF_GENETICS_TYPE: "invalid_gen",
+            CONF_INITIAL_PHASE: "invalid_phase",
+            CONF_OPERATING_MODE: None,
+            CONF_PHASE_DAY: True,
+            CONF_LIGHTS_ON_TIME: "  ",
+            CONF_CARBON_FILTER_INSTALLED: "yes",
+        },
+        options={
+            "camera_card_type": "webrtc_camera",
+            "camera_stream_url": "rtsp://old",
+            CONF_AUTO_EXPORT_FORMAT: "pdf",
+        },
+    )
+    corrupt_legacy.add_to_hass(hass)
+    assert await async_migrate_entry(hass, corrupt_legacy) is True
+    assert corrupt_legacy.data[CONF_NAME] == "Legacy Repair Tent"
+    assert corrupt_legacy.data[CONF_TEMP_SENSORS] == []
+    assert corrupt_legacy.data[CONF_HUMIDITY_SENSORS] == ["sensor.h1"]
+    assert corrupt_legacy.data[CONF_CIRCULATION_FANS] == []
+    assert corrupt_legacy.data[CONF_GENETICS_TYPE] == "photoperiod"
+    assert corrupt_legacy.data[CONF_INITIAL_PHASE] == "early_veg"
+    assert corrupt_legacy.data[CONF_OPERATING_MODE] == "autopilot"
+    assert corrupt_legacy.data[CONF_PHASE_DAY] == 1
+    assert corrupt_legacy.data[CONF_LIGHTS_ON_TIME] == "06:00:00"
+    assert corrupt_legacy.data[CONF_CARBON_FILTER_INSTALLED] is True
+    assert "camera_card_type" not in corrupt_legacy.options
+    assert "camera_stream_url" not in corrupt_legacy.options
+    assert corrupt_legacy.options[CONF_AUTO_EXPORT_FORMAT] == "markdown"
+
+    future_entry = MockConfigEntry(domain=DOMAIN, version=99, minor_version=0, data={})
+    future_entry.add_to_hass(hass)
+    caplog.clear()
+    assert await async_migrate_entry(hass, future_entry) is False
+    assert "Cannot downgrade" in caplog.text

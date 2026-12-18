@@ -4,14 +4,8 @@
 
 import type { CustomCardRegistration } from "./types.ts";
 
-export function defineElementOnce(
-  tagName: string,
-  ctor: CustomElementConstructor,
-): void {
-  if (
-    typeof customElements !== "undefined" &&
-    !customElements.get(tagName)
-  ) {
+export function defineElementOnce(tagName: string, ctor: CustomElementConstructor): void {
+  if (typeof customElements !== "undefined" && !customElements.get(tagName)) {
     customElements.define(tagName, ctor);
   }
 }

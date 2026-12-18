@@ -82,3 +82,20 @@ curing_burp_needed:
       default: 00:00:00
       selector:
         duration:
+
+drying_equilibrium_ready:
+  target:
+    device:
+      - integration: kraut_control
+  fields:
+    behavior:
+      required: true
+      default: any
+      selector:
+        automation_behavior:
+          mode: condition
+    for:
+      required: true
+      default: 00:00:00
+      selector:
+        duration:

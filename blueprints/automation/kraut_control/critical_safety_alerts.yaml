@@ -157,27 +157,27 @@ variables:
   affected_entities: "{{ state_attr(trigger_entity, 'affected_entities') or [] }}"
   alert_kind: "{{ trigger.id }}"
   alert_title: >-
-    {% if trigger.id == 'device_fault' %}
+    {%- if trigger.id == 'device_fault' -%}
       KrautControl · {{ device_name }}: Device or sensor fault
-    {% elif trigger.id == 'mold_risk' %}
+    {%- elif trigger.id == 'mold_risk' -%}
       KrautControl · {{ device_name }}: Condensation / mold risk
-    {% elif trigger.id == 'dark_period_light_leak' %}
+    {%- elif trigger.id == 'dark_period_light_leak' -%}
       KrautControl · {{ device_name }}: Flowering dark-period light leak!
-    {% else %}
+    {%- else -%}
       KrautControl · {{ device_name }}: Irrigation safety lockout
-    {% endif %}
+    {%- endif -%}
   alert_message: >-
-    {% if trigger.id == 'device_fault' %}
+    {%- if trigger.id == 'device_fault' -%}
       Device or sensor outage detected on {{ device_name }}.
       {%- if fault_reasons | length > 0 %} Reasons: {{ fault_reasons | join(', ') }}.{% endif -%}
       {%- if affected_entities | length > 0 %} Affected: {{ affected_entities | join(', ') }}.{% endif -%}
-    {% elif trigger.id == 'mold_risk' %}
+    {%- elif trigger.id == 'mold_risk' -%}
       High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
-    {% elif trigger.id == 'dark_period_light_leak' %}
+    {%- elif trigger.id == 'dark_period_light_leak' -%}
       Tent door opened during photoperiod flowering dark period on {{ device_name }}. Close tent immediately to prevent light-stress hermaphroditism or reveg.
-    {% else %}
+    {%- else -%}
       Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect reservoir, leak sensor, and soil probe, then clear the Repair issue.
-    {% endif %}
+    {%- endif -%}
 
 conditions:
   - condition: template

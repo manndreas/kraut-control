@@ -67,7 +67,7 @@ Wer messbar dichtere Blüten, klareres Aroma und verlässliche Ernten möchte, i
 ## So hilft KrautControl
 
 - **Wissenschaftliche Voreinstellungen:** Jedes KrautControl-Profil — vom späten Blüte-DLI-Tapering (`40–50 → 35–45 mol/m²/d`) über terpenfreundliche `22–24 °C` bis zur automatischen `60/60`-Gleichgewichtserkennung — basiert auf realer Gartenbau-Physik statt Foren-Mythen.
-- **Objektiver Durchgangs-Vergleich:** Exportiere deine Runs (`JSON`, `Markdown`, `CSV`) inklusive Klima-Stabilitätsscore, Phasen-Zeitachse, Stromverbrauch und Erntenotizen, um eigene Anpassungen systematisch über mehrere Durchgänge zu vergleichen.
+- **Objektiver Durchgangs-Vergleich:** Exportiere deine Runs (`JSON`, `Markdown`, `ZIP`) inklusive Klima-Stabilitätsscore, Phasen-Zeitachse, Stromverbrauch, Trockenertrag (`g/kWh`) und Erntenotizen, um eigene Anpassungen systematisch über mehrere Durchgänge zu vergleichen.
 
 ## Wissenschaftliche Quellen
 

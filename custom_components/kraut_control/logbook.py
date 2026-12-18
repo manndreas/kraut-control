@@ -15,7 +15,7 @@ from homeassistant.components.logbook import (
     LazyEventPartialState,
 )
 from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID, ATTR_NAME
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -23,6 +23,7 @@ from .const import (
     ACTIVITY_CONTINUOUS_MIN_DELTA_PCT,
     DOMAIN,
     EVENT_KRAUT_CONTROL_ACTIVITY,
+    EVENT_KRAUT_CONTROL_COMMAND,
 )
 from .engine.models import ActuatorCommand, ActuatorRole, ActuatorStateSnapshot, PriorityTier
 from .i18n import normalize_language, t, t_or
@@ -43,6 +44,22 @@ _CONTINUOUS_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
 )
 
 _RAMP_REASONS: Final[frozenset[str]] = frozenset({"sunrise_ramp", "sunset_ramp"})
+
+_MANUAL_COMMAND_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "manual_water_now_pulse",
+        "inspection_light_dim",
+        "ac_infinity_mode_takeover",
+    }
+)
+
+_TENDING_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "paused_tending",
+        "tending_gentle_exhaust",
+        "tending_gentle_breeze",
+    }
+)
 
 _PRIORITY_LABELS: Final[dict[PriorityTier, str]] = {
     PriorityTier.P0_LIFE_AND_FLOOD_SAFETY: "P0",
@@ -97,23 +114,17 @@ class ActivityDebouncer:
         self._min_delta_pct = min_delta_pct
         self._last_by_actuator: dict[str, _LoggedActuatorState] = {}
 
-    def should_log_command(self, cmd: ActuatorCommand) -> bool:
-        """Return True if a dispatched command deserves a Logbook entry and record it."""
+    def will_log_command(self, cmd: ActuatorCommand) -> bool:
+        """Return True if a command deserves a full Logbook entry without mutating history."""
         prev = self._last_by_actuator.get(cmd.actuator_id)
-        current = _LoggedActuatorState(
-            turn_on=cmd.turn_on,
-            level_pct=cmd.level_pct,
-            reason_key=cmd.reason_key,
-        )
 
-        # Always log binary actuators, P0/P1 safety commands, first observation, or on/off edges
+        # Always log binary actuators, P0 safety cutoffs, first observation, or on/off edges
         if (
             cmd.role not in _CONTINUOUS_ROLES
-            or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            or cmd.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
             or prev is None
             or prev.turn_on != cmd.turn_on
         ):
-            self._last_by_actuator[cmd.actuator_id] = current
             return True
 
         # Sunrise / sunset ramps log only their start and their completion (reason_key change)
@@ -122,20 +133,28 @@ class ActivityDebouncer:
 
         # Reason change always logs (including ramp end, quiet-hours cap, thermal dimming, etc.)
         if cmd.reason_key != prev.reason_key:
-            self._last_by_actuator[cmd.actuator_id] = current
             return True
 
         # Otherwise require a meaningful >= 10% level delta
         if cmd.level_pct is not None and prev.level_pct is not None:
-            if abs(cmd.level_pct - prev.level_pct) >= self._min_delta_pct:
-                self._last_by_actuator[cmd.actuator_id] = current
-                return True
-            return False
+            return abs(cmd.level_pct - prev.level_pct) >= self._min_delta_pct
 
-        if cmd.level_pct != prev.level_pct:
-            self._last_by_actuator[cmd.actuator_id] = current
-            return True
-        return False
+        return cmd.level_pct != prev.level_pct
+
+    def record_logged_command(self, cmd: ActuatorCommand) -> None:
+        """Record a successfully dispatched command that emitted a full activity entry."""
+        self._last_by_actuator[cmd.actuator_id] = _LoggedActuatorState(
+            turn_on=cmd.turn_on,
+            level_pct=cmd.level_pct,
+            reason_key=cmd.reason_key,
+        )
+
+    def should_log_command(self, cmd: ActuatorCommand) -> bool:
+        """Return True if a dispatched command deserves a Logbook entry and record it."""
+        if not self.will_log_command(cmd):
+            return False
+        self.record_logged_command(cmd)
+        return True
 
     def forget(self, actuator_id: str) -> None:
         """Forget tracked state for one actuator after external/manual/standby changes."""
@@ -199,6 +218,38 @@ def resolve_device_and_status_entity(
     return device_id, entity_id
 
 
+def is_manual_command_reason(
+    reason_key: str,
+    *,
+    maintenance_pause_active: bool = False,
+) -> bool:
+    """Return True when ``reason_key`` stems from a user-initiated KrautControl action."""
+    if reason_key in _MANUAL_COMMAND_REASONS:
+        return True
+    return maintenance_pause_active and reason_key in _TENDING_REASONS
+
+
+def format_attribution_name(
+    source_name: str | None,
+    *,
+    manual: bool = False,
+    language: str | None = None,
+) -> str:
+    """Format the Logbook actor label (e.g. ``KrautControl · Zelt 1`` or ``... (Manuell)``)."""
+    cleaned = source_name.strip() if isinstance(source_name, str) else ""
+    if not cleaned:
+        base = "KrautControl"
+    elif cleaned.startswith("KrautControl"):
+        base = cleaned
+    else:
+        base = f"KrautControl · {cleaned}"
+    if manual:
+        lang = normalize_language(language)
+        suffix = t(lang, "logbook.manual_suffix")
+        return f"{base} ({suffix})"
+    return base
+
+
 @callback
 def async_fire_activity_event(
     hass: HomeAssistant,
@@ -215,6 +266,8 @@ def async_fire_activity_event(
     priority: str | None = None,
     detail: str | None = None,
     from_manual_hold: bool = False,
+    manual: bool = False,
+    context: Context | None = None,
 ) -> None:
     """Fire a compact ``kraut_control_activity`` event for the native HA Logbook."""
     payload: dict[str, Any] = {
@@ -240,7 +293,43 @@ def async_fire_activity_event(
         payload["detail"] = detail
     if from_manual_hold:
         payload["from_manual_hold"] = True
-    hass.bus.async_fire(EVENT_KRAUT_CONTROL_ACTIVITY, payload)
+    if manual:
+        payload["manual"] = True
+    hass.bus.async_fire(EVENT_KRAUT_CONTROL_ACTIVITY, payload, context=context)
+
+
+@callback
+def async_fire_command_event(
+    hass: HomeAssistant,
+    *,
+    name: str | None,
+    role: str | None = None,
+    reason_key: str | None = None,
+    target_entity_id: str | None = None,
+    detail: str | None = None,
+    manual: bool = False,
+    context: Context | None = None,
+) -> None:
+    """Fire a lightweight ``kraut_control_command`` context-attribution event.
+
+    Intentionally omits ``entity_id`` and ``device_id`` so it never spams Growbox
+    or target-device Activity cards while still letting Home Assistant's
+    ``ContextAugmenter`` label the target state change as ``Via KrautControl``.
+    """
+    payload: dict[str, Any] = {}
+    if name:
+        payload[ATTR_NAME] = name
+    if role is not None:
+        payload["role"] = role
+    if reason_key:
+        payload["reason_key"] = reason_key
+    if target_entity_id is not None:
+        payload["target_entity_id"] = target_entity_id
+    if detail is not None:
+        payload["detail"] = detail
+    if manual:
+        payload["manual"] = True
+    hass.bus.async_fire(EVENT_KRAUT_CONTROL_COMMAND, payload, context=context)
 
 
 def _role_label(lang: str, role: str | None) -> str:
@@ -389,6 +478,29 @@ def format_activity_message(data: dict[str, Any], *, language: str | None) -> st
     return _reason_label(lang, reason_key or kind)
 
 
+def format_command_message(data: dict[str, Any], *, language: str | None) -> str:
+    """Format a lightweight ``kraut_control_command`` payload for the global Logbook."""
+    lang = normalize_language(language)
+    role = data.get("role")
+    detail = data.get("detail")
+    reason_key = str(data.get("reason_key") or "")
+    reason_text = _reason_label(lang, reason_key) if reason_key else ""
+    if role:
+        role_text = _role_label(lang, str(role))
+        subject = f"{role_text} {detail}" if detail else role_text
+        if reason_text:
+            return t(
+                lang,
+                "logbook.templates.command_adjusted_reason",
+                subject=subject,
+                reason=reason_text,
+            )
+        return t(lang, "logbook.templates.command_adjusted", subject=subject)
+    if reason_text:
+        return reason_text
+    return t(lang, "logbook.templates.command_sent")
+
+
 @callback
 def async_describe_events(
     hass: HomeAssistant,
@@ -396,12 +508,13 @@ def async_describe_events(
         [str, str, Callable[[LazyEventPartialState], dict[str, Any]]], None
     ],
 ) -> None:
-    """Describe KrautControl activity events for the Home Assistant Logbook."""
+    """Describe KrautControl activity & command events for the Home Assistant Logbook."""
 
     @callback
     def async_describe_activity_event(event: LazyEventPartialState) -> dict[str, Any]:
         """Convert a ``kraut_control_activity`` event into a Logbook row."""
         data = dict(event.data)
+        lang = getattr(hass.config, "language", "en")
         kind = str(data.get("kind", "actuator"))
         role = data.get("role")
         icon = (
@@ -410,10 +523,14 @@ def async_describe_events(
             else _KIND_ICONS.get(kind, "mdi:greenhouse")
         )
         described: dict[str, Any] = {
-            LOGBOOK_ENTRY_NAME: str(data.get(ATTR_NAME) or "KrautControl"),
+            LOGBOOK_ENTRY_NAME: format_attribution_name(
+                data.get(ATTR_NAME),
+                manual=bool(data.get("manual")),
+                language=lang,
+            ),
             LOGBOOK_ENTRY_MESSAGE: format_activity_message(
                 data,
-                language=getattr(hass.config, "language", "en"),
+                language=lang,
             ),
             LOGBOOK_ENTRY_ICON: icon,
             LOGBOOK_ENTRY_CONTEXT_ID: event.context_id,
@@ -422,8 +539,33 @@ def async_describe_events(
             described[LOGBOOK_ENTRY_ENTITY_ID] = entity_id
         return described
 
+    @callback
+    def async_describe_command_event(event: LazyEventPartialState) -> dict[str, Any]:
+        """Convert a ``kraut_control_command`` event into a Logbook attribution entry."""
+        data = dict(event.data)
+        lang = getattr(hass.config, "language", "en")
+        role = data.get("role")
+        icon = (
+            _ROLE_ICONS.get(str(role), "mdi:greenhouse") if role is not None else "mdi:greenhouse"
+        )
+        return {
+            LOGBOOK_ENTRY_NAME: format_attribution_name(
+                data.get(ATTR_NAME),
+                manual=bool(data.get("manual")),
+                language=lang,
+            ),
+            LOGBOOK_ENTRY_MESSAGE: format_command_message(data, language=lang),
+            LOGBOOK_ENTRY_ICON: icon,
+            LOGBOOK_ENTRY_CONTEXT_ID: event.context_id,
+        }
+
     async_describe_event(
         DOMAIN,
         EVENT_KRAUT_CONTROL_ACTIVITY,
         async_describe_activity_event,
+    )
+    async_describe_event(
+        DOMAIN,
+        EVENT_KRAUT_CONTROL_COMMAND,
+        async_describe_command_event,
     )

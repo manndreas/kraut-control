@@ -1,0 +1,1917 @@
+"""Comprehensive tests for RunMetadata, Journal CRUD, Delete Snapshot, 4x/day scheduling, ZIP & CSV removal."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from dataclasses import replace
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import probatio as vol
+import pytest
+from aiohttp import web
+from homeassistant.components.http import KEY_HASS
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import ServiceValidationError
+from PIL import Image
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CONF_AUTO_EXPORT_FORMAT,
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
+    CONF_DRY_YIELD_GRAMS,
+    CONF_GENETICS_TYPE,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_LIGHTS_ON_TIME,
+    CONF_NEXT_PHASE,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_RUN_NAME,
+    CONF_SAVE_EXPORT,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
+    DEFAULT_AUTO_EXPORT_FORMAT,
+    DOMAIN,
+    EXPORT_DIR_NAME,
+    SERVICE_ADD_JOURNAL_ENTRY,
+    SERVICE_DELETE_JOURNAL_ENTRY,
+    SERVICE_DELETE_SNAPSHOT,
+    SERVICE_EXPORT_RUN_DATA,
+    SERVICE_FINISH_RUN,
+    SERVICE_START_NEW_RUN,
+    SERVICE_UPDATE_JOURNAL_ENTRY,
+    SERVICE_UPDATE_RUN_METADATA,
+)
+from custom_components.kraut_control.engine.models import GeneticsType, GrowthPhase, OperatingMode
+from custom_components.kraut_control.engine.photoperiod import evaluate_photoperiod_window
+from custom_components.kraut_control.export import (
+    async_build_growbox_export,
+    format_export_markdown,
+)
+from custom_components.kraut_control.flows import build_options_tuning_schema
+from custom_components.kraut_control.frontend import (
+    KrautControlExportZipView,
+    KrautControlSnapshotView,
+    build_journal_response,
+)
+from custom_components.kraut_control.frontend.export_zip_view import (
+    _build_media_archive_plan,
+    _write_export_zip_to_tempfile,
+)
+from custom_components.kraut_control.frontend.snapshots_view import (
+    collect_entry_allowed_snapshot_paths,
+)
+from custom_components.kraut_control.identifiers import entity_unique_id
+from custom_components.kraut_control.journal import (
+    _pick_closest_history_value,
+    _pick_closest_stat_mean,
+    async_backfill_climate_context,
+    parse_journal_timestamp,
+    sort_and_bound_journal,
+)
+from custom_components.kraut_control.migration import async_migrate_entry
+from custom_components.kraut_control.run_lifecycle import (
+    async_maybe_auto_export,
+    resolve_run_context_for_timestamp,
+)
+from custom_components.kraut_control.snapshots import (
+    async_generate_run_timelapse,
+    delete_snapshot_file_safe,
+    select_due_snapshot_slot,
+    timelapse_rel_path_for_run,
+)
+from custom_components.kraut_control.store import (
+    LastRunSummary,
+    PhaseRecord,
+    RunJournalEntry,
+    RunMetadata,
+    StoredGrowboxState,
+    compute_yield_grams_per_kwh,
+)
+
+
+def _jpeg_bytes(color: tuple[int, int, int] = (40, 140, 60)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+async def _setup_journal_tent(
+    hass: HomeAssistant,
+    *,
+    name: str = "Journal Tent",
+    genetics: str = GeneticsType.PHOTOPERIOD.value,
+    with_camera: bool = True,
+) -> MockConfigEntry:
+    hass.states.async_set("sensor.journal_temp", "24.5")
+    hass.states.async_set("sensor.journal_rh", "58.0")
+    if with_camera:
+        hass.states.async_set("camera.journal_cam", "idle")
+    opts: dict[str, Any] = {}
+    if with_camera:
+        opts[CONF_TENT_CAMERA] = "camera.journal_cam"
+        opts[CONF_CAMERA_SNAPSHOTS_PER_DAY] = 4
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title=name,
+        data={
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.journal_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.journal_rh"],
+            CONF_GENETICS_TYPE: genetics,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_PHASE_DAY: 1,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+        options=opts,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def _status_eid(hass: HomeAssistant, entry_id: str) -> str:
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    eid = reg.async_get_entity_id("sensor", DOMAIN, entity_unique_id(entry_id, "status"))
+    assert eid is not None
+    return eid
+
+
+class _CaptureStreamRequest:
+    """Minimal aiohttp-like Request stub capturing StreamResponse chunks."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.app: dict[Any, Any] = {KEY_HASS: hass}
+        self.headers: dict[str, str] = {}
+
+
+async def _invoke_zip_view(
+    hass: HomeAssistant,
+    entry_id: str,
+    run_selection: str,
+) -> tuple[int, dict[str, str], bytes]:
+    view = KrautControlExportZipView()
+    req = _CaptureStreamRequest(hass)
+    chunks: list[bytes] = []
+
+    async def _fake_prepare(self: web.StreamResponse, request: Any) -> Any:
+        del request
+        return None
+
+    async def _fake_write(self: web.StreamResponse, data: bytes) -> None:
+        chunks.append(bytes(data))
+
+    async def _fake_eof(self: web.StreamResponse) -> None:
+        return None
+
+    with (
+        patch.object(web.StreamResponse, "prepare", _fake_prepare),
+        patch.object(web.StreamResponse, "write", _fake_write),
+        patch.object(web.StreamResponse, "write_eof", _fake_eof),
+    ):
+        resp = await view.get(req, entry_id, run_selection)  # type: ignore[arg-type]
+
+    if isinstance(resp, web.Response):
+        body = resp.body if isinstance(resp.body, (bytes, bytearray)) else b""
+        return resp.status, dict(resp.headers), bytes(body)
+    return resp.status, dict(resp.headers), b"".join(chunks)
+
+
+def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
+    """Verify v1.7 -> v1.8 store migration, RunMetadata roundtrip, g/kWh, and archive sync."""
+    # Yield efficiency math edge cases
+    assert compute_yield_grams_per_kwh(180.0, 120.0) == 1.5
+    assert compute_yield_grams_per_kwh(None, 120.0) is None
+    assert compute_yield_grams_per_kwh(180.0, 0.0) is None
+    assert compute_yield_grams_per_kwh(0.0, 100.0) is None
+    assert compute_yield_grams_per_kwh(float("nan"), 100.0) is None
+
+    # v1.7 payload without current_run_metadata preserves current_run_name
+    v17_raw = {
+        "active_phase": "early_veg",
+        "operating_mode": "autopilot",
+        "current_run_name": "Legacy Haze",
+        "run_counter": 2,
+    }
+    loaded_v17 = StoredGrowboxState.from_dict(v17_raw)
+    assert loaded_v17.current_run_name == "Legacy Haze"
+    assert loaded_v17.current_run_metadata.run_name == "Legacy Haze"
+    assert loaded_v17.current_run_metadata.cultivar is None
+
+    # v1.8 roundtrip with full RunMetadata on active and archived runs
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    arch1 = LastRunSummary(
+        finished_at=now - timedelta(days=30),
+        total_days=80,
+        flower_days=56,
+        total_energy_kwh=100.0,
+        run_id="run-001",
+        run_number=1,
+        run_name="Winter Run",
+        genetics_type="photoperiod",
+        cultivar="Northern Lights #5",
+        breeder="Sensi",
+        plant_count=3,
+        substrate_note="11 L Bio-Erde",
+        dry_yield_grams=150.0,
+    )
+    arch2 = LastRunSummary(
+        finished_at=now - timedelta(days=2),
+        total_days=75,
+        flower_days=50,
+        total_energy_kwh=80.0,
+        run_id="run-002",
+        run_number=2,
+        run_name="Spring Run",
+        genetics_type="autoflower",
+    )
+    assert arch1.metadata.cultivar == "Northern Lights #5"
+    assert arch1.yield_grams_per_kwh == 1.5
+
+    state = StoredGrowboxState(
+        run_counter=3,
+        current_run_name="Summer Run",
+        current_run_metadata=RunMetadata(
+            run_name="Summer Run",
+            cultivar="Amnesia",
+            breeder="Dutch Passion",
+            genetics_type="photoperiod",
+            plant_count=2,
+            substrate_note="15 L Living Soil",
+            dry_yield_grams=None,
+        ),
+        run_history=[arch1, arch2],
+        last_run_summary=arch2,
+    )
+    reloaded = StoredGrowboxState.from_dict(state.to_dict())
+    assert reloaded.current_run_metadata.cultivar == "Amnesia"
+    assert reloaded.current_run_metadata.plant_count == 2
+    assert reloaded.run_history[0].dry_yield_grams == 150.0
+    assert reloaded.run_history[0].yield_grams_per_kwh == 1.5
+
+    # Updating older archived run does NOT overwrite last_run_summary
+    updated_arch1 = LastRunSummary(
+        finished_at=arch1.finished_at,
+        total_days=arch1.total_days,
+        flower_days=arch1.flower_days,
+        total_energy_kwh=arch1.total_energy_kwh,
+        run_id="run-001",
+        run_number=1,
+        run_name="Winter Run Edited",
+        dry_yield_grams=165.0,
+    )
+    assert reloaded.update_archived_run(updated_arch1) is True
+    assert reloaded.run_history[0].run_name == "Winter Run Edited"
+    assert reloaded.last_run_summary is not None
+    assert reloaded.last_run_summary.run_id == "run-002"
+
+    # Updating latest archived run updates BOTH run_history[-1] AND last_run_summary
+    updated_arch2 = LastRunSummary(
+        finished_at=arch2.finished_at,
+        total_days=arch2.total_days,
+        flower_days=arch2.flower_days,
+        total_energy_kwh=arch2.total_energy_kwh,
+        run_id="run-002",
+        run_number=2,
+        run_name="Spring Run Edited",
+        dry_yield_grams=120.0,
+    )
+    assert reloaded.update_archived_run(updated_arch2) is True
+    assert reloaded.run_history[-1].dry_yield_grams == 120.0
+    assert reloaded.last_run_summary is not None
+    assert reloaded.last_run_summary.dry_yield_grams == 120.0
+
+    # Updating when only last_run_summary is populated and missing run returns False
+    solo_state = StoredGrowboxState(run_history=[], last_run_summary=arch1)
+    assert solo_state.update_archived_run(updated_arch1) is True
+    assert len(solo_state.run_history) == 1
+    assert solo_state.update_archived_run(updated_arch2) is False
+
+
+def test_4x_per_day_snapshot_slots_photoperiod_overnight_and_24_0() -> None:
+    """Verify 4x/day snapshot scheduling for both photoperiod (incl. overnight) and 24/0."""
+    # 1) 24/0 continuous light: 4 clock windows
+    win_24 = evaluate_photoperiod_window(
+        time(2, 0),
+        lights_on_time=time(6, 0),
+        hours_on=24.0,
+        lock_light_off=False,
+    )
+    captured_24: list[str] = []
+    for hr, expected in (
+        (2, "2026-12-15:slot_1"),
+        (8, "2026-12-15:slot_2"),
+        (14, "2026-12-15:slot_3"),
+        (20, "2026-12-15:slot_4"),
+    ):
+        slot = select_due_snapshot_slot(
+            snapshots_per_day=4,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_24,
+            local_time=time(hr, 0),
+            local_date="2026-12-15",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=captured_24,
+            hours_on=24.0,
+        )
+        assert slot == expected
+        captured_24.append(slot)
+        # Re-checking same hour returns None
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=4,
+                active_phase=GrowthPhase.EARLY_VEG,
+                photoperiod=win_24,
+                local_time=time(hr, 30),
+                local_date="2026-12-15",
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=captured_24,
+                hours_on=24.0,
+            )
+            is None
+        )
+
+    # 2) Overnight 18/6 photoperiod (10:00 -> 04:00): all 4 slots anchor on cycle start date
+    captured_photo: list[str] = []
+    # 10:00 lights-on -> 18h = 1080 min; slots start around +2.2h, +6.7h, +11.3h, +15.8h
+    for dt_local, expected_slot in (
+        (datetime(2026, 12, 14, 12, 30, tzinfo=UTC), "2026-12-14:slot_1"),
+        (datetime(2026, 12, 14, 17, 0, tzinfo=UTC), "2026-12-14:slot_2"),
+        (datetime(2026, 12, 14, 21, 30, tzinfo=UTC), "2026-12-14:slot_3"),
+        (datetime(2026, 12, 15, 2, 0, tzinfo=UTC), "2026-12-14:slot_4"),
+    ):
+        win = evaluate_photoperiod_window(
+            dt_local.time(),
+            lights_on_time=time(10, 0),
+            hours_on=18.0,
+            lock_light_off=False,
+            local_dt=dt_local,
+        )
+        slot = select_due_snapshot_slot(
+            snapshots_per_day=4,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win,
+            local_time=dt_local.time(),
+            local_date=dt_local.date().isoformat(),
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=captured_photo,
+            hours_on=18.0,
+            local_dt=dt_local,
+        )
+        assert slot == expected_slot
+        captured_photo.append(slot)
+
+    # At 00:01 after midnight with slot_3 already captured on 2026-12-14, no duplicate fires!
+    dt_midnight = datetime(2026, 12, 15, 0, 1, tzinfo=UTC)
+    win_mid = evaluate_photoperiod_window(
+        dt_midnight.time(),
+        lights_on_time=time(10, 0),
+        hours_on=18.0,
+        lock_light_off=False,
+        local_dt=dt_midnight,
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=4,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_mid,
+            local_time=dt_midnight.time(),
+            local_date=dt_midnight.date().isoformat(),
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=captured_photo,
+            hours_on=18.0,
+            local_dt=dt_midnight,
+        )
+        is None
+    )
+
+
+async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify CSV option migrates to markdown, schema falls back, and csv service fails."""
+    hass.config.config_dir = str(tmp_path)
+    legacy = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=4,
+        title="Legacy CSV Tent",
+        data={
+            CONF_NAME: "Legacy CSV Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        options={CONF_AUTO_EXPORT_FORMAT: "csv"},
+    )
+    legacy.add_to_hass(hass)
+    assert await async_migrate_entry(hass, legacy) is True
+    assert legacy.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    assert legacy.options[CONF_AUTO_EXPORT_FORMAT] == DEFAULT_AUTO_EXPORT_FORMAT
+
+    # Defensive fallback in options tuning schema when legacy csv is passed directly
+    schema = build_options_tuning_schema({CONF_AUTO_EXPORT_FORMAT: "csv"})
+    validated = schema({"dashboard_export": {}})
+    assert validated["dashboard_export"][CONF_AUTO_EXPORT_FORMAT] == DEFAULT_AUTO_EXPORT_FORMAT
+
+    # Defensive fallback in async_maybe_auto_export
+    stray_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Stray CSV",
+        data={
+            CONF_NAME: "Stray CSV",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        options={CONF_AUTO_EXPORT_FORMAT: "csv"},
+    )
+    stray_entry.add_to_hass(hass)
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    summary = LastRunSummary(
+        finished_at=now,
+        total_days=10,
+        flower_days=0,
+        total_energy_kwh=5.0,
+        run_id="run-001",
+    )
+    st = StoredGrowboxState(run_history=[summary], last_run_summary=summary)
+    saved = await async_maybe_auto_export(
+        hass,
+        stray_entry,
+        st,
+        summary,
+        save_export=True,
+        now=now,
+    )
+    assert saved is not None
+    assert saved.endswith(".md")
+
+    # Service schema rejects format="csv"
+    entry = await _setup_journal_tent(hass, name="No CSV Tent", with_camera=False)
+    status_eid = _status_eid(hass, entry.entry_id)
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_EXPORT_RUN_DATA,
+            {"entity_id": status_eid, "format": "csv"},
+            blocking=True,
+            return_response=True,
+        )
+
+
+async def test_run_metadata_genetics_yield_and_options_flow(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify start_new_run, finish_run yield, update_run_metadata, and options flow."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(
+        hass, name="Meta Tent", genetics=GeneticsType.PHOTOPERIOD.value
+    )
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    # 1) Update active run metadata including genetics switch (in-place, no reload!)
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as mock_reload:
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_RUN_METADATA,
+            {
+                "entity_id": status_eid,
+                "run_name": "Winter Run #1",
+                "cultivar": "Northern Lights #5",
+                "breeder": "Sensi Seeds",
+                "genetics_type": GeneticsType.AUTOFLOWER.value,
+                "plant_count": 3,
+                "substrate_note": "11 L Bio-Erde",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        await hass.async_block_till_done()
+        mock_reload.assert_not_called()
+    assert isinstance(resp, dict)
+    assert resp["run"]["cultivar"] == "Northern Lights #5"
+    assert resp["run"]["genetics_type"] == GeneticsType.AUTOFLOWER.value
+    assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.AUTOFLOWER.value
+
+    # Set some run energy so g/kWh is computed
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        energy_kwh_current_run=100.0,
+    )
+
+    # 2) Finish run with dry_yield_grams -> archives metadata & computes g/kWh
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            "entity_id": status_eid,
+            "next_phase": GrowthPhase.DRYING.value,
+            "dry_yield_grams": 160.0,
+            "notes": "Clean harvest",
+        },
+        blocking=True,
+    )
+    archived = coord.stored_state.last_run_summary
+    assert archived is not None
+    assert archived.cultivar == "Northern Lights #5"
+    assert archived.dry_yield_grams == 160.0
+    assert archived.yield_grams_per_kwh == 1.6
+
+    # Editing dry_yield_grams while in Drying (post-harvest bridge) updates archived run too
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {"entity_id": status_eid, "dry_yield_grams": 175.0},
+        blocking=True,
+    )
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.dry_yield_grams == 175.0
+
+    # 3) Start new run switching genetics back to photoperiod (archive stays autoflower!)
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as mock_reload:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_START_NEW_RUN,
+            {
+                "entity_id": status_eid,
+                "run_name": "Spring Photo Run",
+                "genetics_type": GeneticsType.PHOTOPERIOD.value,
+                "cultivar": "Super Silver Haze",
+                "breeder": "Green House",
+                "plant_count": 2,
+                "substrate_note": "15 L Coco",
+                "initial_phase": GrowthPhase.SEEDLING.value,
+            },
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+        mock_reload.assert_not_called()
+    assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
+    assert coord.stored_state.current_run_id == "run-002"
+    assert coord.stored_state.current_run_metadata.cultivar == "Super Silver Haze"
+    assert coord.stored_state.run_history[0].genetics_type == GeneticsType.AUTOFLOWER.value
+
+    # 4) Edit archived run-001 genetics_type -> updates BOTH run_history AND last_run_summary,
+    #    and NEVER overwrites active entry.data[CONF_GENETICS_TYPE]!
+    arch_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {
+            "entity_id": status_eid,
+            "run_id": "run-001",
+            "genetics_type": GeneticsType.AUTOFLOWER.value,
+            "dry_yield_grams": 200.0,
+            "breeder": "",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(arch_resp, dict)
+    assert arch_resp["run"]["yield_grams_per_kwh"] == 2.0
+    assert arch_resp["run"]["breeder"] is None
+    assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
+    assert coord.stored_state.run_history[0].dry_yield_grams == 200.0
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.dry_yield_grams == 200.0
+
+    # Unknown run_id raises ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_RUN_METADATA,
+            {"entity_id": status_eid, "run_id": "run-999", "run_name": "Nope"},
+            blocking=True,
+        )
+
+    # Export JSON, Markdown, and widgets.py expose metadata & g/kWh
+    exp = await async_build_growbox_export(
+        hass,
+        entry,
+        coord.stored_state,
+        run_selection="run-001",
+        include_statistics=False,
+        include_timelapse=False,
+    )
+    assert exp["runs"][0]["dry_yield_grams"] == 200.0
+    assert exp["runs"][0]["yield_grams_per_kwh"] == 2.0
+    md = format_export_markdown([exp])
+    assert "Northern Lights #5" in md
+    assert "200.0 g (2.0 g/kWh)" in md
+    assert "11 L Bio-Erde" in md
+
+    j_ws = build_journal_response(hass, growbox="Meta Tent", run_id="run-001")
+    assert j_ws["selected_run"]["cultivar"] == "Northern Lights #5"
+    assert j_ws["selected_run"]["yield_grams_per_kwh"] == 2.0
+    assert j_ws["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
+    assert len(j_ws["phases"]) >= 1
+
+    # 5) OptionsFlow start_new_run (genetics) and finish_run (dry_yield_grams) — loaded & offline
+    opt_init = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_m = await hass.config_entries.options.async_configure(
+        opt_init["flow_id"], {"next_step_id": "manage_run"}
+    )
+    opt_s = await hass.config_entries.options.async_configure(
+        opt_m["flow_id"], {"next_step_id": "start_new_run"}
+    )
+    opt_done = await hass.config_entries.options.async_configure(
+        opt_s["flow_id"],
+        {
+            CONF_RUN_NAME: "Flow Auto Run",
+            CONF_GENETICS_TYPE: GeneticsType.AUTOFLOWER.value,
+            CONF_INITIAL_PHASE: GrowthPhase.SEEDLING.value,
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+    )
+    assert opt_done["type"] == "create_entry"
+    assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.AUTOFLOWER.value
+
+    opt_init2 = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_m2 = await hass.config_entries.options.async_configure(
+        opt_init2["flow_id"], {"next_step_id": "manage_run"}
+    )
+    opt_f = await hass.config_entries.options.async_configure(
+        opt_m2["flow_id"], {"next_step_id": "finish_run"}
+    )
+    opt_done2 = await hass.config_entries.options.async_configure(
+        opt_f["flow_id"],
+        {
+            CONF_NEXT_PHASE: GrowthPhase.CURING.value,
+            CONF_DRY_YIELD_GRAMS: 142.5,
+            CONF_SAVE_EXPORT: False,
+        },
+    )
+    assert opt_done2["type"] == "create_entry"
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.dry_yield_grams == 142.5
+
+    # Offline OptionsFlow path (unloaded entry) also persists genetics & dry yield
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    entry.runtime_data = None
+    off_init = await hass.config_entries.options.async_init(entry.entry_id)
+    off_m = await hass.config_entries.options.async_configure(
+        off_init["flow_id"], {"next_step_id": "manage_run"}
+    )
+    off_s = await hass.config_entries.options.async_configure(
+        off_m["flow_id"], {"next_step_id": "start_new_run"}
+    )
+    off_done = await hass.config_entries.options.async_configure(
+        off_s["flow_id"],
+        {
+            CONF_RUN_NAME: "Offline Photo Run",
+            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+    )
+    assert off_done["type"] == "create_entry"
+    assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
+
+
+async def test_journal_timestamp_parsing_history_pickers_and_bounds(
+    hass: HomeAssistant,
+) -> None:
+    """Verify journal timestamp parsing, history/LTS pickers, context resolution, and entry bounds."""
+    assert parse_journal_timestamp(None) is None
+    assert parse_journal_timestamp("   ") is None
+    naive_dt = datetime(2026, 6, 10, 12, 0)
+    assert parse_journal_timestamp(naive_dt) is not None
+    assert parse_journal_timestamp("2026-06-10T12:00:00") is not None
+    with pytest.raises(ServiceValidationError):
+        parse_journal_timestamp("not-a-timestamp")
+
+    t_ref = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    assert (
+        _pick_closest_history_value(
+            [
+                {"state": "bad", "last_updated": t_ref},
+                {"state": "24.2", "last_updated": t_ref - timedelta(minutes=2)},
+                {"state": "23.1", "last_updated": (t_ref - timedelta(minutes=10)).isoformat()},
+                {"state": "25.0", "last_updated": (t_ref + timedelta(minutes=5)).timestamp()},
+                {"state": "26.0", "last_updated": t_ref + timedelta(minutes=15)},
+            ],
+            t_ref,
+        )
+        == 24.2
+    )
+    assert (
+        _pick_closest_history_value(
+            [
+                {"state": "25.4", "last_updated": t_ref + timedelta(minutes=3)},
+                {"state": "26.0", "last_updated": t_ref + timedelta(minutes=9)},
+            ],
+            t_ref,
+        )
+        == 25.4
+    )
+    assert (
+        _pick_closest_stat_mean(
+            [
+                {"start": t_ref - timedelta(minutes=20), "mean": 23.8},
+                {"start": (t_ref - timedelta(hours=3)).timestamp(), "mean": 21.0},
+                {"start": "bad", "mean": 99.0},
+            ],
+            t_ref,
+        )
+        == 23.8
+    )
+
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    run_start = now - timedelta(days=15)
+    flower_start = now - timedelta(days=5)
+    phase_history = [
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_VEG.value,
+            started_at=run_start,
+            ended_at=flower_start,
+            duration_days=10,
+        ),
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
+    ]
+    assert (
+        resolve_run_context_for_timestamp(
+            timestamp_utc=run_start - timedelta(hours=1),
+            run_started_at=run_start,
+            phase_history=phase_history,
+            fallback_phase="early_veg",
+            fallback_phase_started_at=run_start,
+        )[1]
+        == GrowthPhase.EARLY_VEG.value
+    )
+    assert resolve_run_context_for_timestamp(
+        timestamp_utc=now,
+        run_started_at=run_start,
+        phase_history=[],
+        fallback_phase="early_flower",
+        fallback_phase_started_at=flower_start,
+    ) == (16, "early_flower", 6)
+
+    assert await async_backfill_climate_context(hass, "nonexistent-entry", now) == (
+        None,
+        None,
+        None,
+    )
+    many = [
+        RunJournalEntry(
+            entry_id=f"id-{i}",
+            timestamp_utc=now + timedelta(seconds=i),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            category="note",
+            text=f"note {i}",
+        )
+        for i in range(210)
+    ]
+    assert len(sort_and_bound_journal(many)) == 200
+
+
+async def test_journal_backdating_recorder_backfill_and_active_crud(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify backdated notes, Recorder history + LTS fallback, live sort, edit, and delete."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Journal CRUD Tent")
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    run_start = now - timedelta(days=15)
+    flower_start = now - timedelta(days=5)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=run_start,
+        phase_started_at=flower_start,
+    )
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    coord.stored_state.current_run_phase_history = [
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_VEG.value,
+            started_at=run_start,
+            ended_at=flower_start,
+            duration_days=10,
+        ),
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
+    ]
+
+    # 1) Backdated entry during early_veg (12 days ago -> raw history has temp, LTS has rh + vpd!)
+    back_ts = run_start + timedelta(days=3, hours=2)
+    mock_rec = MagicMock()
+
+    async def _recorder_exec(fn: Any, *args: Any) -> dict[str, Any]:
+        fn_name = getattr(fn, "__name__", "")
+        if "significant_states" in fn_name:
+            eids = args[3]
+            out: dict[str, list[Any]] = {}
+            for eid in eids:
+                if "canopy_temperature" in eid:
+                    out[eid] = [State(eid, "24.8", last_updated=back_ts - timedelta(minutes=5))]
+            return out
+        # statistics_during_period fallback for RH & VPD (> 10 days old)
+        stat_ids = args[3]
+        period = args[4]
+        stats_out: dict[str, list[dict[str, Any]]] = {}
+        for sid in stat_ids:
+            if period == "hour" and "canopy_humidity" in sid:
+                stats_out[sid] = [{"start": back_ts.timestamp(), "mean": 61.4}]
+            elif period == "day" and "leaf_vpd" in sid:
+                stats_out[sid] = [{"start": back_ts.timestamp(), "mean": 1.05}]
+        return stats_out
+
+    mock_rec.async_add_executor_job = AsyncMock(side_effect=_recorder_exec)
+
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        patch("homeassistant.components.recorder.get_instance", return_value=mock_rec),
+    ):
+        resp_back = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "Backdated topping note",
+                "category": "training",
+                "timestamp": back_ts.isoformat(),
+                "attach_snapshot": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert isinstance(resp_back, dict)
+    back_entry = resp_back["entry"]
+    assert back_entry["phase"] == GrowthPhase.EARLY_VEG.value
+    assert back_entry["run_day"] == 4
+    assert back_entry["phase_day"] == 4
+    assert back_entry["canopy_temp_c"] == 24.8
+    assert back_entry["canopy_rh_pct"] == 61.4
+    assert back_entry["leaf_vpd_kpa"] == 1.05
+    assert back_entry["snapshot_status"] == "skipped_backdated"
+
+    # Out-of-bounds timestamps rejected cleanly
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        pytest.raises(ServiceValidationError),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "Too early",
+                "timestamp": (run_start - timedelta(days=2)).isoformat(),
+            },
+            blocking=True,
+        )
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        pytest.raises(ServiceValidationError),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "In the future",
+                "timestamp": (now + timedelta(hours=2)).isoformat(),
+            },
+            blocking=True,
+        )
+
+    # 2) Add a live note and verify chronological sort
+    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
+        live_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "text": "Current flower note", "category": "milestone"},
+            blocking=True,
+            return_response=True,
+        )
+    assert isinstance(live_resp, dict)
+    assert [e.text for e in coord.stored_state.current_run_journal] == [
+        "Backdated topping note",
+        "Current flower note",
+    ]
+
+    # 3) Update journal entry (text, category, timestamp into early_flower, clear snapshot_path)
+    moved_ts = flower_start + timedelta(days=2)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        patch(
+            "homeassistant.components.recorder.get_instance",
+            side_effect=RuntimeError("no recorder"),
+        ),
+    ):
+        upd_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "entry_id": back_entry["entry_id"],
+                "text": "Updated flower training note",
+                "category": "defoliation",
+                "timestamp": moved_ts.isoformat(),
+                "snapshot_path": "",
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert isinstance(upd_resp, dict)
+    assert upd_resp["entry"]["phase"] == GrowthPhase.EARLY_FLOWER.value
+    assert upd_resp["entry"]["text"] == "Updated flower training note"
+    assert upd_resp["entry"]["category"] == "defoliation"
+    assert upd_resp["entry"]["canopy_temp_c"] is None
+
+    # Empty text & unknown entry_id validation
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "entry_id": back_entry["entry_id"], "text": "   "},
+            blocking=True,
+        )
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "entry_id": "missing-id", "text": "ok"},
+            blocking=True,
+        )
+
+    # 4) Delete active journal entry
+    del_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_DELETE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": back_entry["entry_id"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(del_resp, dict)
+    assert len(coord.stored_state.current_run_journal) == 1
+
+
+async def test_journal_crud_on_archived_runs_syncs_summary(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify add, update, and delete on archived runs sync both run_history and last_run_summary."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Journal Archive Tent")
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    run_start = now - timedelta(days=15)
+    flower_start = now - timedelta(days=5)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=run_start,
+        phase_started_at=flower_start,
+    )
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    coord.stored_state.current_run_phase_history = [
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_VEG.value,
+            started_at=run_start,
+            ended_at=flower_start,
+            duration_days=10,
+        ),
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
+    ]
+
+    # Archive run-001, start run-002, then add/edit/delete journal note on archived run-001!
+    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
+        await coord.async_finish_run(next_phase=GrowthPhase.CURING)
+        await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+
+    arch_add = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "run_id": "run-001",
+            "text": "Retroactive cure review",
+            "category": "milestone",
+            "timestamp": (flower_start + timedelta(days=1)).isoformat(),
+            "use_latest_snapshot": True,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(arch_add, dict)
+    arch_entry_id = arch_add["entry"]["entry_id"]
+    assert arch_add["entry"]["run_id"] == "run-001"
+    assert arch_add["entry"]["snapshot_status"] == "no_snapshot_available"
+    assert coord.stored_state.last_run_summary is not None
+    assert any(j.entry_id == arch_entry_id for j in coord.stored_state.last_run_summary.journal)
+    assert any(j.entry_id == arch_entry_id for j in coord.stored_state.run_history[0].journal)
+
+    # Update archived journal entry (finds it even when run_id omitted!)
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "entry_id": arch_entry_id,
+            "text": "Retroactive cure review v2",
+            "timestamp": (flower_start + timedelta(days=2)).isoformat(),
+        },
+        blocking=True,
+    )
+    assert any(
+        j.text == "Retroactive cure review v2" for j in coord.stored_state.last_run_summary.journal
+    )
+
+    # Delete archived journal entry syncs both run_history and last_run_summary
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_DELETE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "run_id": "run-001", "entry_id": arch_entry_id},
+        blocking=True,
+    )
+    assert all(j.entry_id != arch_entry_id for j in coord.stored_state.last_run_summary.journal)
+    assert all(j.entry_id != arch_entry_id for j in coord.stored_state.run_history[0].journal)
+
+    # Unknown archived run_id rejected
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "run_id": "run-999", "text": "Nope"},
+            blocking=True,
+        )
+
+
+async def test_delete_snapshot_and_streaming_zip_export(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify delete_snapshot (whitelist/timelapse sync) and streaming ZIP export."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Zip Snap Tent", with_camera=True)
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    day_ts = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_ts),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_ts),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            side_effect=[
+                _jpeg_bytes((20, 120, 30)),
+                _jpeg_bytes((30, 140, 40)),
+                _jpeg_bytes((40, 160, 50)),
+            ],
+        ),
+    ):
+        snap1 = await coord.async_capture_snapshot(slot_key="manual")
+        snap2 = await coord.async_capture_snapshot(slot_key="manual")
+        snap3 = await coord.async_capture_snapshot(slot_key="manual")
+        assert snap1 is not None and snap2 is not None and snap3 is not None
+        # Link snap1 to a journal entry
+        j_entry, _, _ = await coord.async_add_journal_entry(
+            text="Linked photo note",
+            use_latest_snapshot=False,
+        )
+    coord.stored_state.current_run_journal[0] = RunJournalEntry(
+        entry_id=j_entry.entry_id,
+        timestamp_utc=j_entry.timestamp_utc,
+        run_day=j_entry.run_day,
+        phase=j_entry.phase,
+        phase_day=j_entry.phase_day,
+        category=j_entry.category,
+        text=j_entry.text,
+        snapshot_path=snap1.file_path,
+    )
+
+    # Pre-generate timelapse.gif on disk so ZIP includes it without on-the-fly PIL rendering!
+    tl_rel = await async_generate_run_timelapse(
+        hass,
+        growbox_name="Zip Snap Tent",
+        run_id=coord.stored_state.current_run_id,
+        snapshot_rel_paths=[snap1.file_path, snap2.file_path, snap3.file_path],
+    )
+    assert tl_rel is not None
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    assert (export_dir / tl_rel).is_file()
+
+    # 1) Streaming ZIP endpoint for active run (never triggers PIL timelapse generation!)
+    with patch(
+        "custom_components.kraut_control.export.async_generate_run_timelapse"
+    ) as mock_tl_gen:
+        status, headers, zip_bytes = await _invoke_zip_view(
+            hass, entry.entry_id, coord.stored_state.current_run_id
+        )
+        mock_tl_gen.assert_not_called()
+    assert status == 200
+    assert headers["Content-Type"] == "application/zip"
+    assert "attachment; filename=" in headers["Content-Disposition"]
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        names = set(zf.namelist())
+        assert "report.md" in names
+        assert "report.json" in names
+        assert "timelapse.gif" in names
+        photo_names = [n for n in names if n.startswith("photos/")]
+        assert len(photo_names) == 3
+        # JPEGs & GIF use ZIP_STORED; report.md/json use ZIP_DEFLATED
+        assert zf.getinfo("report.md").compress_type == zipfile.ZIP_DEFLATED
+        assert zf.getinfo("timelapse.gif").compress_type == zipfile.ZIP_STORED
+        assert zf.getinfo(photo_names[0]).compress_type == zipfile.ZIP_STORED
+        md_content = zf.read("report.md").decode("utf-8")
+        assert "./photos/" in md_content
+        assert "./timelapse.gif" in md_content
+        parsed_json = json.loads(zf.read("report.json").decode("utf-8"))
+        assert parsed_json["growbox"]["name"] == "Zip Snap Tent"
+
+    # ZIP endpoint error codes (unknown entry, bad selection, unknown run)
+    st_404, _, _ = await _invoke_zip_view(hass, "no-such-entry", "current")
+    assert st_404 == 404
+    st_400, _, _ = await _invoke_zip_view(hass, entry.entry_id, "../etc")
+    assert st_400 == 400
+    st_run_404, _, _ = await _invoke_zip_view(hass, entry.entry_id, "run-999")
+    assert st_run_404 == 404
+
+    # 2) Delete snap1 on active run -> unlinks journal ref, deletes JPEG, regenerates timelapse (>=2 left)
+    del_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_DELETE_SNAPSHOT,
+        {"entity_id": status_eid, "file_path": snap1.file_path},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(del_resp, dict)
+    assert del_resp["snapshot"]["deleted_file"] is True
+    assert del_resp["snapshot"]["unlinked_journal_entries"] == 1
+    assert del_resp["snapshot"]["timelapse_path"] == tl_rel
+    assert not (export_dir / snap1.file_path).exists()
+    assert (export_dir / tl_rel).is_file()
+    assert coord.stored_state.current_run_journal[0].snapshot_path is None
+    assert snap1.file_path not in collect_entry_allowed_snapshot_paths(entry)
+
+    # HTTP snapshot view immediately returns 404 for deleted snap1
+    snap_view = KrautControlSnapshotView()
+    req_404 = _CaptureStreamRequest(hass)
+    resp_404 = await snap_view.get(req_404, entry.entry_id, snap1.file_path)  # type: ignore[arg-type]
+    assert resp_404.status == 404
+
+    # 3) Archive run-001 (with snap2 & snap3), start run-002, then test multi-run ZIP ("all")
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING)
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    st_all, _, zip_all_bytes = await _invoke_zip_view(hass, entry.entry_id, "all")
+    assert st_all == 200
+    with zipfile.ZipFile(io.BytesIO(zip_all_bytes), "r") as zf:
+        all_names = set(zf.namelist())
+        assert any(n.startswith("photos/run_001/") for n in all_names)
+        assert "run_001/timelapse.gif" in all_names
+
+    # 4) Delete snap2 on archived run-001 -> <2 snapshots remain -> deletes stale timelapse.gif
+    #    AND synchronously updates BOTH run_history and last_run_summary!
+    del_arch = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_DELETE_SNAPSHOT,
+        {"entity_id": status_eid, "run_id": "run-001", "file_path": snap2.file_path},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(del_arch, dict)
+    assert del_arch["snapshot"]["deleted_file"] is True
+    assert del_arch["snapshot"]["timelapse_path"] is None
+    assert not (export_dir / snap2.file_path).exists()
+    assert not (export_dir / tl_rel).exists()
+    assert coord.stored_state.last_run_summary is not None
+    assert len(coord.stored_state.last_run_summary.snapshots) == 1
+    assert coord.stored_state.last_run_summary.timelapse_path is None
+    assert snap2.file_path not in collect_entry_allowed_snapshot_paths(entry)
+
+    # 5) Path traversal & invalid delete safety checks
+    assert delete_snapshot_file_safe(export_dir, "../outside.jpg") is False
+    assert delete_snapshot_file_safe(export_dir, "snapshots/foo/bar.txt") is False
+    assert delete_snapshot_file_safe(export_dir, "/etc/passwd") is False
+    assert delete_snapshot_file_safe(export_dir, "snapshots/missing.jpg") is False
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_DELETE_SNAPSHOT,
+            {"entity_id": status_eid, "file_path": "../secret.jpg"},
+            blocking=True,
+        )
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_DELETE_SNAPSHOT,
+            {"entity_id": status_eid, "run_id": "run-999", "file_path": snap3.file_path},
+            blocking=True,
+        )
+
+    # Archive plan duplicate basename disambiguation
+    dup_plan, dup_files = _build_media_archive_plan(
+        growbox_name="Tent",
+        runs=[
+            {
+                "run_id": "run-001",
+                "snapshots": [
+                    {"file_path": "snapshots/a/same.jpg"},
+                    {"file_path": "snapshots/b/same.jpg"},
+                ],
+                "journal": [],
+                "timelapse_path": None,
+            }
+        ],
+        allowed_paths={"snapshots/a/same.jpg", "snapshots/b/same.jpg"},
+    )
+    assert dup_plan["snapshots/a/same.jpg"] == "photos/same.jpg"
+    assert dup_plan["snapshots/b/same.jpg"] == "photos/same_2.jpg"
+    assert len(dup_files) == 2
+
+    # Direct tempfile write cleanup on write error
+    with (
+        patch("zipfile.ZipFile.writestr", side_effect=OSError("disk full")),
+        pytest.raises(OSError),
+    ):
+        _write_export_zip_to_tempfile(
+            export_dir=export_dir,
+            growbox_name="Tent",
+            payload={
+                "exported_at": "",
+                "growbox": {"name": "T", "genetics_type": "p", "active_phase": "a"},
+                "runs": [],
+            },
+            file_entries=[],
+        )
+    assert timelapse_rel_path_for_run("Tent", "run-001") == "snapshots/tent/run_001/timelapse.gif"
+
+
+async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Cover journal parsing, Recorder exception fallbacks, raw/hour LTS short-circuits, and solo metadata."""
+    from custom_components.kraut_control.journal import _parse_numeric_state
+    from custom_components.kraut_control.run_lifecycle import apply_update_run_metadata
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Backfill Edge Tent", with_camera=True)
+
+    # journal.py parsing & Recorder exception branches
+    aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    assert parse_journal_timestamp(aware_dt) == aware_dt
+    assert _parse_numeric_state(True) is None
+    assert _parse_numeric_state(None) is None
+    assert _parse_numeric_state(24.5) == 24.5
+    assert _parse_numeric_state("nan") is None
+    assert (
+        _pick_closest_history_value(
+            [
+                {"state": "22.0", "last_updated": "invalid-iso"},
+                {"state": "22.5", "last_updated": None},
+            ],
+            aware_dt,
+        )
+        is None
+    )
+    assert (
+        _pick_closest_stat_mean(
+            [{"start": aware_dt.timestamp(), "mean": "bad"}],
+            aware_dt,
+        )
+        is None
+    )
+
+    failing_rec = MagicMock()
+    failing_rec.async_add_executor_job = AsyncMock(side_effect=RuntimeError("db error"))
+    with patch("homeassistant.components.recorder.get_instance", return_value=failing_rec):
+        assert await async_backfill_climate_context(hass, entry.entry_id, aware_dt) == (
+            None,
+            None,
+            None,
+        )
+
+    # All 3 channels resolved from raw history skips LTS statistics query entirely
+    full_hist_rec = MagicMock()
+
+    async def _all_raw(fn: Any, *args: Any) -> dict[str, list[Any]]:
+        del fn
+        return {
+            eid: [State(eid, "22.0", last_updated=aware_dt - timedelta(minutes=1))]
+            for eid in args[3]
+        }
+
+    full_hist_rec.async_add_executor_job = AsyncMock(side_effect=_all_raw)
+    with patch("homeassistant.components.recorder.get_instance", return_value=full_hist_rec):
+        t_c, rh_p, vpd_k = await async_backfill_climate_context(hass, entry.entry_id, aware_dt)
+        assert (t_c, rh_p, vpd_k) == (22.0, 22.0, 22.0)
+        assert full_hist_rec.async_add_executor_job.await_count == 1
+
+    # Hour-only LTS fills all 3 metrics and breaks before day loop
+    hour_rec = MagicMock()
+
+    async def _hour_only(fn: Any, *args: Any) -> dict[str, Any]:
+        fn_name = getattr(fn, "__name__", "")
+        if "significant_states" in fn_name:
+            return {}
+        return {sid: [{"start": aware_dt.timestamp(), "mean": 23.0}] for sid in args[3]}
+
+    hour_rec.async_add_executor_job = AsyncMock(side_effect=_hour_only)
+    with patch("homeassistant.components.recorder.get_instance", return_value=hour_rec):
+        assert await async_backfill_climate_context(hass, entry.entry_id, aware_dt) == (
+            23.0,
+            23.0,
+            23.0,
+        )
+        assert hour_rec.async_add_executor_job.await_count == 2
+
+    solo_arch = LastRunSummary(
+        finished_at=aware_dt,
+        total_days=50,
+        flower_days=30,
+        total_energy_kwh=40.0,
+        run_id="run-001",
+    )
+    solo_state = StoredGrowboxState(run_counter=2, run_history=[], last_run_summary=solo_arch)
+    is_act, rid, meta_res, new_gen = apply_update_run_metadata(
+        entry,
+        solo_state,
+        run_id="run-001",
+        genetics_type="invalid_value",
+        cultivar="Solo Haze",
+    )
+    assert is_act is False and rid == "run-001" and new_gen is None
+    assert meta_res.cultivar == "Solo Haze"
+
+    # Timestamp after last closed phase falls back to last phase segment
+    closed_hist = [
+        PhaseRecord(
+            phase="early_veg",
+            started_at=aware_dt - timedelta(days=10),
+            ended_at=aware_dt - timedelta(days=5),
+            duration_days=5,
+        )
+    ]
+    assert (
+        resolve_run_context_for_timestamp(
+            timestamp_utc=aware_dt,
+            run_started_at=aware_dt - timedelta(days=10),
+            phase_history=closed_hist,
+            fallback_phase="early_veg",
+            fallback_phase_started_at=aware_dt - timedelta(days=10),
+        )[1]
+        == "early_veg"
+    )
+
+
+async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Cover snapshot error paths, archived auto-discovery deletion, timelapse regen, and ZIP dedup."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Edge Tent", with_camera=True)
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    # snapshots.py error / edge branches
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    assert delete_snapshot_file_safe(export_dir, "") is False
+    assert delete_snapshot_file_safe(export_dir, "other_dir/not_a_snapshot.jpg") is False
+    assert (
+        await async_generate_run_timelapse(
+            hass, growbox_name="Edge Tent", run_id="run-001", snapshot_rel_paths=["one.jpg"]
+        )
+        is None
+    )
+    bad_file = export_dir / "snapshots" / "edge_tent" / "run_001" / "err.jpg"
+    bad_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_file.write_bytes(_jpeg_bytes())
+    with patch.object(Path, "unlink", side_effect=OSError("locked")):
+        assert delete_snapshot_file_safe(export_dir, "snapshots/edge_tent/run_001/err.jpg") is False
+
+    # 3) Archived run snapshots + timelapse regeneration (>= 2 left), journal unlinking,
+    #    and auto-discovery when run_id is omitted
+    day_ts = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_ts),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_ts),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            side_effect=[
+                _jpeg_bytes((10, 80, 20)),
+                _jpeg_bytes((20, 90, 30)),
+                _jpeg_bytes((30, 100, 40)),
+            ],
+        ),
+    ):
+        s1 = await coord.async_capture_snapshot(slot_key="manual")
+        s2 = await coord.async_capture_snapshot(slot_key="manual")
+        s3 = await coord.async_capture_snapshot(slot_key="manual")
+        assert s1 is not None and s2 is not None and s3 is not None
+
+    tl_rel = await async_generate_run_timelapse(
+        hass,
+        growbox_name="Edge Tent",
+        run_id="run-001",
+        snapshot_rel_paths=[s1.file_path, s2.file_path, s3.file_path],
+    )
+    assert tl_rel is not None
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING)
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+
+    # Add archived journal entry with attach_snapshot=True (skipped_backdated) & use_latest_snapshot=True (reused_latest)
+    resp_skip = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "run_id": "run-001",
+            "text": "Archived with cam flag",
+            "attach_snapshot": True,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_skip, dict)
+    assert resp_skip["entry"]["snapshot_status"] == "skipped_backdated"
+
+    resp_reuse = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "run_id": "run-001",
+            "text": "Archived reusing latest",
+            "use_latest_snapshot": True,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_reuse, dict)
+    assert resp_reuse["entry"]["snapshot_status"] == "reused_latest"
+    assert resp_reuse["entry"]["snapshot_path"] == s3.file_path
+
+    # Delete s3 from archived run WITHOUT passing run_id -> auto-discovers archived run,
+    # unlinks journal entry, and regenerates timelapse (>= 2 snapshots remain!)
+    del_auto = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_DELETE_SNAPSHOT,
+        {"entity_id": status_eid, "file_path": s3.file_path},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(del_auto, dict)
+    assert del_auto["snapshot"]["run_id"] == "run-001"
+    assert del_auto["snapshot"]["unlinked_journal_entries"] == 1
+    assert del_auto["snapshot"]["timelapse_path"] == tl_rel
+
+    # Missing entry/snapshot error paths for explicit active & archived run_ids
+    with pytest.raises(ServiceValidationError):
+        await coord.async_delete_journal_entry(entry_id="missing", run_id="current")
+    with pytest.raises(ServiceValidationError):
+        await coord.async_delete_journal_entry(entry_id="missing", run_id="run-999")
+    with pytest.raises(ServiceValidationError):
+        await coord.async_delete_snapshot(file_path="snapshots/none.jpg", run_id="current")
+    with pytest.raises(ServiceValidationError):
+        await coord.async_delete_snapshot(file_path="snapshots/none.jpg")
+
+    # 4) export_zip_view duplicate 3x basenames + journal-linked snapshot + non-dict run guard
+    plan3, files3 = _build_media_archive_plan(
+        growbox_name="Edge Tent",
+        runs=[
+            {
+                "run_id": "run-001",
+                "snapshots": [
+                    {"file_path": "snapshots/a/p.jpg"},
+                    {"file_path": "snapshots/b/p.jpg"},
+                    {"file_path": "snapshots/c/p.jpg"},
+                ],
+                "journal": [{"snapshot_path": "snapshots/d/j.jpg"}],
+                "timelapse_path": None,
+            }
+        ],
+        allowed_paths={
+            "snapshots/a/p.jpg",
+            "snapshots/b/p.jpg",
+            "snapshots/c/p.jpg",
+            "snapshots/d/j.jpg",
+        },
+    )
+    assert plan3["snapshots/c/p.jpg"] == "photos/p_3.jpg"
+    assert plan3["snapshots/d/j.jpg"] == "photos/j.jpg"
+    assert len(files3) == 4
+
+
+async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genetics(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify category-only journal edits, breeder Markdown rows, and live genetics badge payload."""
+    from custom_components.kraut_control.frontend.widgets import build_light_cycle_response
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Edge Tent")
+    coord = entry.runtime_data.coordinator
+    aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+
+    # Update journal entry keeping text & timestamp unchanged (category-only edit)
+    live_entry, _, _ = await coord.async_add_journal_entry(text="Keep this text")
+    upd_same, _ = await coord.async_update_journal_entry(
+        entry_id=live_entry.entry_id,
+        category="ipm",
+        timestamp=live_entry.timestamp_utc.isoformat(),
+    )
+    assert upd_same.text == "Keep this text"
+    assert upd_same.category == "ipm"
+
+    # Markdown export includes breeder when present
+    md_breeder = format_export_markdown(
+        [
+            {
+                "exported_at": aware_dt.isoformat(),
+                "growbox": {
+                    "name": "Edge Tent",
+                    "genetics_type": "photoperiod",
+                    "active_phase": "early_veg",
+                },
+                "runs": [
+                    {
+                        "run_id": "run-001",
+                        "status": "completed",
+                        "cultivar": "Haze",
+                        "breeder": "Sensi Seeds",
+                        "plant_count": 2,
+                        "total_days": 60,
+                        "flower_days": 40,
+                    }
+                ],
+            }
+        ]
+    )
+    assert "| Breeder | Sensi Seeds |" in md_breeder
+
+    # Light Cycle widget payload exposes live genetics_type for badge rendering
+    lc_before = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
+    assert lc_before["found"] is True
+    assert lc_before["genetics_type"] == "photoperiod"
+    assert lc_before["labels"]["genetics_photoperiod"] == "Photoperiodisch"
+
+    await coord.async_update_run_metadata(genetics_type="autoflower")
+    lc_after = build_light_cycle_response(hass, growbox="Edge Tent", language="en")
+    assert lc_after["found"] is True
+    assert lc_after["genetics_type"] == "autoflower"
+    assert lc_after["labels"]["genetics_autoflower"] == "Autoflower"
+
+
+async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_caching(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify R8-01, R8-02, R8-04, R8-05, R8-08, and R8-09 journal/HTTP hardening."""
+    import asyncio
+    from dataclasses import replace as dc_replace
+    from types import SimpleNamespace
+
+    from custom_components.kraut_control.frontend.export_zip_view import (
+        KrautControlExportZipView,
+    )
+    from custom_components.kraut_control.frontend.snapshots_view import _etag_matches
+    from custom_components.kraut_control.store import RunSnapshotRecord
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="R8 Sec Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    # Prepare two valid snapshots on disk for run-001
+    run_start = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    coord.stored_state.counters = dc_replace(
+        coord.stored_state.counters,
+        run_started_at=run_start,
+        phase_started_at=run_start,
+        energy_kwh_current_run=120.0,
+    )
+    coord.stored_state.current_run_phase_history = [
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=run_start),
+    ]
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+
+    from PIL import Image
+
+    def _jpeg(color: tuple[int, int, int]) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), color).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    snap_rel_1 = "snapshots/r8_sec_tent/run_001/day010_s1.jpg"
+    snap_rel_2 = "snapshots/r8_sec_tent/run_001/day012_s2.jpg"
+    (export_dir / snap_rel_1).parent.mkdir(parents=True, exist_ok=True)
+    (export_dir / snap_rel_1).write_bytes(_jpeg((20, 140, 40)))
+    (export_dir / snap_rel_2).write_bytes(_jpeg((40, 160, 60)))
+    snap1 = RunSnapshotRecord(
+        captured_at=run_start + timedelta(days=9),
+        file_path=snap_rel_1,
+        run_day=10,
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=10,
+    )
+    snap2 = RunSnapshotRecord(
+        captured_at=run_start + timedelta(days=11),
+        file_path=snap_rel_2,
+        run_day=12,
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=12,
+    )
+    coord.stored_state.current_run_snapshots = [snap1, snap2]
+
+    # R8-01: update_journal_entry rejects cross-growbox, traversal & markdown-injection paths
+    with patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now):
+        j1, _, _ = await coord.async_add_journal_entry(
+            text="Flower note",
+            use_latest_snapshot=True,
+        )
+    assert j1.snapshot_path == snap_rel_2
+
+    for bad_path in (
+        "snapshots/other_tent/run_001/stolen.jpg",
+        "../outside.jpg",
+        "snapshots/r8_sec_tent/run_001/foo.jpg) [evil](https://example.invalid",
+        "snapshots/r8_sec_tent\\run_001/day010_s1.jpg",
+    ):
+        with pytest.raises(ServiceValidationError) as err_info:
+            await coord.async_update_journal_entry(
+                entry_id=j1.entry_id,
+                snapshot_path=bad_path,
+            )
+        assert err_info.value.translation_key == "snapshot_not_found"
+
+    # Legitimate snapshot from same run and clearing to "" are allowed
+    upd_ok, _ = await coord.async_update_journal_entry(
+        entry_id=j1.entry_id,
+        snapshot_path=snap_rel_1,
+    )
+    assert upd_ok.snapshot_path == snap_rel_1
+
+    # R8-04 (a): Lost-update protection during async_update_journal_entry timestamp backfill
+    moved_ts = run_start + timedelta(days=5)
+
+    async def _backfill_with_concurrent_unlink(
+        _hass: HomeAssistant, _entry_id: str, _target: datetime
+    ) -> tuple[float | None, float | None, float | None]:
+        # Simulate concurrent delete_snapshot unlinking snapshot_path while backfill awaits
+        coord.stored_state.current_run_journal[0] = dc_replace(
+            coord.stored_state.current_run_journal[0],
+            snapshot_path=None,
+        )
+        return 24.5, 52.0, 1.15
+
+    with (
+        patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
+        patch(
+            "custom_components.kraut_control.journal_service.async_backfill_climate_context",
+            side_effect=_backfill_with_concurrent_unlink,
+        ),
+    ):
+        upd_race, _ = await coord.async_update_journal_entry(
+            entry_id=j1.entry_id,
+            text="Concurrent edit",
+            timestamp=moved_ts.isoformat(),
+        )
+    assert upd_race.text == "Concurrent edit"
+    assert upd_race.snapshot_path is None  # Concurrent unlink was preserved, not clobbered!
+
+    # R8-04 (b): Run change during journal snapshot capture cleans up orphan JPEG & marks status
+    orphan_rel = "snapshots/r8_sec_tent/run_001/day019_orphan.jpg"
+    orphan_disk = export_dir / orphan_rel
+    orphan_disk.write_bytes(_jpeg((90, 90, 90)))
+    orphan_rec = RunSnapshotRecord(
+        captured_at=now,
+        file_path=orphan_rel,
+        run_day=20,
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=20,
+    )
+
+    async def _capture_and_advance_run(*_args: Any, **_kwargs: Any) -> RunSnapshotRecord:
+        coord.stored_state.run_counter += 1
+        return orphan_rec
+
+    with (
+        patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
+        patch(
+            "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
+            return_value=SimpleNamespace(is_lights_on=True),
+        ),
+        patch(
+            "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+            side_effect=_capture_and_advance_run,
+        ),
+    ):
+        raced_entry, snap_status, resolved_rid = await coord.async_add_journal_entry(
+            text="Race capture note",
+            attach_snapshot=True,
+        )
+    assert resolved_rid == "run-002"
+    assert raced_entry.snapshot_path is None
+    assert snap_status == "discarded_run_changed"
+    assert not orphan_disk.exists()
+
+    # Reset run_counter back to 1 and finish_run -> DRYING so run-001 is archived while active ID is run-001
+    coord.stored_state.run_counter = 1
+    coord.stored_state.current_run_journal = [upd_race]
+    coord.stored_state.current_run_snapshots = [snap1, snap2]
+    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
+        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    assert coord.stored_state.current_run_id == "run-001"
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.run_id == "run-001"
+
+    # R8-02: Edit, backdated add, snapshot delete & journal delete on run_id="run-001" during DRYING
+    upd_post, upd_rid = await coord.async_update_journal_entry(
+        entry_id=j1.entry_id,
+        text="Edited during drying",
+        run_id="run-001",
+    )
+    assert upd_rid == "run-001"
+    assert upd_post.text == "Edited during drying"
+
+    back_ts = run_start + timedelta(days=3)
+    with (
+        patch(
+            "custom_components.kraut_control.journal_service.dt_util.utcnow",
+            return_value=now + timedelta(days=1),
+        ),
+        patch(
+            "custom_components.kraut_control.journal_service.async_backfill_climate_context",
+            new=AsyncMock(return_value=(None, None, None)),
+        ),
+    ):
+        back_added, _, back_rid = await coord.async_add_journal_entry(
+            text="Backdated flowering note during drying",
+            timestamp=back_ts.isoformat(),
+            run_id="run-001",
+        )
+    assert back_rid == "run-001"
+    assert any(
+        e.entry_id == back_added.entry_id for e in coord.stored_state.last_run_summary.journal
+    )
+
+    del_snap_res = await coord.async_delete_snapshot(file_path=snap_rel_1, run_id="run-001")
+    assert del_snap_res["run_id"] == "run-001"
+    assert del_snap_res["deleted_file"] is True
+    assert not (export_dir / snap_rel_1).exists()
+
+    del_j_rid = await coord.async_delete_journal_entry(
+        entry_id=back_added.entry_id, run_id="run-001"
+    )
+    assert del_j_rid == "run-001"
+
+    # R8-08: SnapshotView 304 skips read_bytes(), supports weak/multi ETags, rejects symlinks
+    assert _etag_matches(None, '"abc"') is False
+    assert _etag_matches("*", '"abc"') is True
+    assert _etag_matches('W/"abc"', '"abc"') is True
+    assert _etag_matches('"other", W/"abc"', '"abc"') is True
+    assert _etag_matches('"other"', '"abc"') is False
+
+    snap_view = KrautControlSnapshotView()
+    req_200 = _CaptureStreamRequest(hass)
+    resp_200 = await snap_view.get(req_200, entry.entry_id, snap_rel_2)  # type: ignore[arg-type]
+    assert resp_200.status == 200
+    etag = resp_200.headers["ETag"]
+
+    req_304 = _CaptureStreamRequest(hass)
+    req_304.headers["If-None-Match"] = f'"old", W/{etag}'
+    with patch.object(Path, "read_bytes", side_effect=AssertionError("should not read on 304")):
+        resp_304 = await snap_view.get(req_304, entry.entry_id, snap_rel_2)  # type: ignore[arg-type]
+    assert resp_304.status == 304
+
+    symlink_rel = "snapshots/r8_sec_tent/run_001/sym_link.jpg"
+    symlink_path = export_dir / symlink_rel
+    symlink_path.symlink_to(export_dir / snap_rel_2)
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now,
+            file_path=symlink_rel,
+            run_day=1,
+            phase=GrowthPhase.DRYING.value,
+            phase_day=1,
+        )
+    ]
+    resp_sym = await snap_view.get(_CaptureStreamRequest(hass), entry.entry_id, symlink_rel)  # type: ignore[arg-type]
+    assert resp_sym.status == 404
+    symlink_path.unlink()
+
+    # R8-05 (a): _write_export_zip_to_tempfile skips vanished/unreadable files gracefully
+    orig_write = zipfile.ZipFile.write
+
+    def _flaky_write(
+        self: zipfile.ZipFile,
+        filename: Any,
+        arcname: Any = None,
+        compress_type: Any = None,
+        compresslevel: Any = None,
+    ) -> None:
+        if str(filename).endswith("day012_s2.jpg"):
+            raise FileNotFoundError("vanished during zip")
+        orig_write(self, filename, arcname, compress_type, compresslevel)
+
+    with patch.object(zipfile.ZipFile, "write", new=_flaky_write):
+        zip_tmp, zip_size = _write_export_zip_to_tempfile(
+            export_dir=export_dir,
+            growbox_name="R8 Sec Tent",
+            payload={
+                "exported_at": now.isoformat(),
+                "growbox": {
+                    "name": "R8 Sec Tent",
+                    "genetics_type": "photoperiod",
+                    "active_phase": "drying",
+                },
+                "runs": [
+                    {
+                        "run_id": "run-001",
+                        "status": "completed",
+                        "total_days": 20,
+                        "flower_days": 20,
+                        "snapshots": [{"file_path": snap_rel_2}],
+                    }
+                ],
+            },
+            file_entries=[(snap_rel_2, "photos/day012_s2.jpg")],
+        )
+    try:
+        assert zip_size > 0
+        with zipfile.ZipFile(zip_tmp, "r") as zf:
+            assert "report.md" in zf.namelist()
+            assert "photos/day012_s2.jpg" not in zf.namelist()
+    finally:
+        zip_tmp.unlink(missing_ok=True)
+
+    # R8-05 (b): CancelledError during executor ZIP build cleans up the orphaned temp file
+    orphan_zip = tmp_path / "cancelled_export.zip"
+    orphan_zip.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+    cancelled_fut: asyncio.Future[tuple[Path, int]] = hass.loop.create_future()
+    build_started = asyncio.Event()
+
+    def _fake_exec(fn: Any, *args: Any) -> Any:
+        if getattr(fn, "func", fn) is _write_export_zip_to_tempfile:
+            build_started.set()
+            return cancelled_fut
+        return hass.loop.run_in_executor(None, fn, *args)
+
+    zip_view = KrautControlExportZipView()
+    with patch.object(hass, "async_add_executor_job", side_effect=_fake_exec):
+        task = hass.async_create_task(
+            zip_view.get(_CaptureStreamRequest(hass), entry.entry_id, "run-001")  # type: ignore[arg-type]
+        )
+        await build_started.wait()
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    # Now resolve the background future as if the executor thread just finished
+    cancelled_fut.set_result((orphan_zip, orphan_zip.stat().st_size))
+    await asyncio.sleep(0)
+    await hass.async_block_till_done()
+    assert not orphan_zip.exists()
+
+    # R8-09: journal._pick_closest_* ignore bool and non-finite numeric timestamps
+    assert (
+        _pick_closest_history_value(
+            [
+                {"state": "22.5", "last_updated": True},
+                {"state": "23.0", "last_updated": float("nan")},
+                {"state": "24.0", "last_updated": float("inf")},
+            ],
+            now,
+        )
+        is None
+    )
+    assert (
+        _pick_closest_stat_mean(
+            [
+                {"start": True, "mean": 22.0},
+                {"start": float("nan"), "mean": 23.0},
+                {"start": float("inf"), "mean": 24.0},
+            ],
+            now,
+        )
+        is None
+    )

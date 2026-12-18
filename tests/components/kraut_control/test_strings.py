@@ -134,13 +134,13 @@ def test_translations_match_strings_and_enum_options() -> None:
         e.value for e in StandbyReleasePolicy
     }
     assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}
-    assert set(selectors["export_format"]["options"]) == {"json", "markdown", "csv"}
+    assert set(selectors["export_format"]["options"]) == {"json", "markdown"}
     assert set(selectors["run_selection"]["options"]) == {"latest", "current", "all"}
-    assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2"}
+    assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2", "4"}
     assert set(selectors["camera_view"]["options"]) == {"auto", "live"}
     assert "camera_card_type" not in selectors
 
-    # Verify every Phase 3, Phase 4 & Lung-Room entity translation_key and ENUM state is translated
+    # Verify every growbox, irrigation & Lung-Room entity translation_key and ENUM state is translated
     ent = strings["entity"]
     assert set(ent["select"]["light_intensity_mode"]["state"]) == {
         m.value for m in LightIntensityMode
@@ -156,6 +156,7 @@ def test_translations_match_strings_and_enum_options() -> None:
         *(d.key for d in LUNG_ROOM_SENSOR_DESCRIPTIONS),
         "curing_jar_humidity",
         "lifetime_energy",
+        "projected_run_electricity_cost",
         "run_electricity_cost",
     }
     assert set(ent["binary_sensor"]) == {

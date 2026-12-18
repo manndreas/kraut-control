@@ -8,7 +8,7 @@ from homeassistant.components import system_health
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
-from .engine import OperatingMode
+from .engine import ControllerStatus, OperatingMode
 from .lung_room import LungRoomDomainCoordinator
 from .models import KrautControlRuntimeData
 
@@ -45,6 +45,11 @@ async def system_health_info(hass: HomeAssistant) -> dict[str, Any]:
             continue
         if data.sensor_degraded and not data.in_startup_grace:
             degraded_tents.append(entry.title)
+        if data.result.status in (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        ):
+            active_lockouts.append(f"{entry.title} ({data.result.status.value})")
         irrigation_zone_count += len(data.irrigation_zones)
         for rt in data.irrigation_zones.values():
             if rt.result.state.locked_status is not None:

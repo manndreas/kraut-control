@@ -48,7 +48,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 1.1 OptionsFlow aufräumen (`#19`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #25](../QA.md#25-kamera-als-eigenen-menüpunkt-auslagern--sind-die-konfigurations-dialoge-mittlerweile-zu-voll)
-- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../../custom_components/kraut_control/options_flow.py) & [`flow_helpers.py`](../../../../custom_components/kraut_control/flow_helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
+- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../../custom_components/kraut_control/flows/options.py) & [`flow_helpers.py`](../../../../custom_components/kraut_control/flows/helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
 - [x] `tuning` (aktuell `18` Felder) mit nativen einklappbaren `section(..., {"collapsed": ...})`-Blöcken gliedern (Kern, Ruhezeiten, Experten-Offsets/Verzögerungen, Dashboard/Guide & Auto-Export) sowie Leistungssensoren/Lux-Faktor in `auxiliary_sensors` sauber gruppieren.
 - [x] Alle `entry.options`-Keys flach & 100 % rückwärtskompatibel behalten; `strings.json`, alle 10 `translations/*.json`, Flow-Tests & Snapshots aktualisieren.
 
@@ -79,15 +79,15 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 2.1 Natives Home Assistant Activity Log (`#12`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #17](../QA.md#17-activity-log-der-integration-mit-nachvollziehbaren-gründen--gibt-es-das-schon-und-wäre-es-was-fürs-dashboard)
-- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../../custom_components/kraut_control/coordinator.py) & [`lung_room.py`](../../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
+- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../../custom_components/kraut_control/coordinator/__init__.py) & [`lung_room.py`](../../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
 - [x] Native Plattform `custom_components/kraut_control/logbook.py` (`async_describe_events`) implementieren, `logbook` in `manifest.json` (`after_dependencies`) deklarieren und 10-sprachige Satzbausteine anbinden.
-- [x] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py) einbauen (Zero-JS) + Tests & Snapshots.
+- [x] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) einbauen (Zero-JS) + Tests & Snapshots.
 
 ### 2.2 Eigener Lung-Room-Dashboard-Tab & KWL-Regler (`#14`)
 
 - **Aufwand / Risiko:** `M` / `Mittel` · **Bezug:** [QA.md #20](../QA.md#20-zusätzlicher-dashboard-tab-für-lung-rooms-inkl-kwl-minmax-lüftergeschwindigkeit--raum-einstellungen)
 - [x] Konfigurierbare `min_room_ventilation_pct` & `max_room_ventilation_pct` in Engine (`_build_lung_room_demand` / `arbiter.py`), Subentry-Flow und als Live-`EntityCategory.CONFIG`-`number`-Entities (zusammen mit `max_room_rh_pct`, `min_room_temp_c`, `max_room_temp_c`) umsetzen — synchronisiert über alle Growboxen desselben `room_key`, unter Wahrung von `P1`-Schimmelschutz.
-- [x] Capability-gated **Lung Room(s)**-Dashboard-Tab in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py) einführen (Arbiter-Status, beteiligte Zelte, Raumklima, Raum-Aktoren inkl. KWL/Rollos, Live-Raum-Einstellungen; nach `room_key` dedupliziert).
+- [x] Capability-gated **Lung Room(s)**-Dashboard-Tab in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) einführen (Arbiter-Status, beteiligte Zelte, Raumklima, Raum-Aktoren inkl. KWL/Rollos, Live-Raum-Einstellungen; nach `room_key` dedupliziert).
 - [x] Growbox-Cockpits entschlacken: großen 7–8-Kacheln-Lung-Room-Block auf kompakten Status-/Feuchte-Delta-Kontext + bedingten `lung_room_mold_risk`-Alarm reduzieren.
 
 ### 2.3 Setup-Fähigkeiten-Übersicht & Hardware-Empfehlungen (`#18`)
@@ -129,7 +129,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.4 Live-Zeltwerte & Ist-vs.-Optimal-Vergleiche im Guide (`#10`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #15](../QA.md#15-im-kraut-guide-noch-an-mehr-stellen-aktuelle-einstellungen-und-messwerte-zum-vergleich-mit-den-optimalwerten-anzeigen)
-- [x] Pro Growbox die relevanten Entity-IDs aus [`dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py) übergeben statt eingefrorener `first_entry`-Snapshots; kompakten **Zelt-Umschalter** im Header von `kraut-control-field-guide-card.js` ergänzen und gezielte DOM-Updates in `set hass()` ohne Flackern/Fokusverlust umsetzen.
+- [x] Pro Growbox die relevanten Entity-IDs aus [`dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) übergeben statt eingefrorener `first_entry`-Snapshots; kompakten **Zelt-Umschalter** im Header von `kraut-control-field-guide-card.js` ergänzen und gezielte DOM-Updates in `set hass()` ohne Flackern/Fokusverlust umsetzen.
 - [x] **Targets-Tab:** Live-Streifen *Dein Zelt jetzt vs. Ziel* (Temp, rF, Blatt-VPD, Taupunktabstand, DLI/PPFD), Substrat-Istwerte (`VWC`/`pH`/`EC`/`Wassertemp.`) und Live-Trocknungs-/Curing-Fortschritt einbinden.
 - [x] **Diagnostics-Tab:** Symptom-spezifischen Live-Kontext unter *„Zuerst prüfen“* anzeigen (Temp/VPD/PPFD bei Tacoing, VPD/pH/EC bei Ca-Mangel, rF/Taupunktabstand bei Schimmel, VWC/Wassertemp. bei Wurzelstress).
 - [x] **Calculators-Tab:** Ergebnisse zusätzlich gegen das aktive Phasen-Ziel des gewählten Zelts bewerten und `day_leaf_temp_offset_c` auch ohne IR-Sensor übernehmen; fehlende Abweichungen im Cockpit-Tipp (`build_phase_tip_markdown`) angleichen.

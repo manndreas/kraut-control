@@ -1,0 +1,738 @@
+"""Actuator overview widget payload builder for ``kraut_control/actuator_overview``."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final
+
+from homeassistant.components.cover import CoverEntityFeature
+from homeassistant.components.fan import FanEntityFeature
+from homeassistant.components.valve import ValveEntityFeature
+from homeassistant.const import CONF_NAME, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from ...adapters import (
+    AcInfinityUisAdapter,
+    ClimateActuatorAdapter,
+    CoverActuatorAdapter,
+    FanActuatorAdapter,
+    HardwareAdapter,
+    HumidifierActuatorAdapter,
+    LightActuatorAdapter,
+    RoomVentilationAdapter,
+    SwitchActuatorAdapter,
+    SwitchedDimmerAdapter,
+    ValveActuatorAdapter,
+)
+from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME, DEFAULT_NAME
+from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
+from ...i18n import normalize_language, t_or, t_section
+from ...logbook import priority_code
+from .common import (
+    _build_entry_entity_map,
+    _friendly_name,
+    _is_grow_light_dimmable,
+    _lookup_entity_id,
+    _not_found_payload,
+    _resolve_entry_for_widget,
+)
+
+_ROLE_ICONS: Final[dict[ActuatorRole, str]] = {
+    ActuatorRole.GROW_LIGHT: "mdi:white-balance-sunny",
+    ActuatorRole.EXHAUST_FAN: "mdi:fan",
+    ActuatorRole.CIRCULATION_FAN: "mdi:weather-windy",
+    ActuatorRole.HUMIDIFIER: "mdi:air-humidifier",
+    ActuatorRole.DEHUMIDIFIER: "mdi:air-humidifier-off",
+    ActuatorRole.HEATER: "mdi:radiator",
+    ActuatorRole.COOLER: "mdi:snowflake",
+    ActuatorRole.ROOM_VENTILATION: "mdi:air-filter",
+    ActuatorRole.SHADING_COVER: "mdi:blinds-horizontal-closed",
+    ActuatorRole.CO2_VALVE: "mdi:molecule-co2",
+    ActuatorRole.IRRIGATION_VALVE: "mdi:watering-can-outline",
+}
+
+_VALID_SCOPES: Final[frozenset[str]] = frozenset({"all", "tent", "lung_room"})
+
+
+@dataclass(slots=True)
+class _CompositeVentilationInfo:
+    display_name: str
+    extract_entity_id: str | None
+    actual_is_on: bool
+    actual_label: str
+    target_label: str
+    supply_level_pct: float | None
+    extract_level_pct: float | None
+    target_supply_pct: float | None
+    target_extract_pct: float | None
+
+
+def _entity_features(state: State | None) -> int:
+    if state is None:
+        return 0
+    raw = state.attributes.get("supported_features", 0)
+    return int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0
+
+
+def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
+    """Return the UIS speed number entity ID for direct or switched-dimmer UIS adapters."""
+    if isinstance(adapter, AcInfinityUisAdapter):
+        return adapter.actuator_id
+    if isinstance(adapter, SwitchedDimmerAdapter) and isinstance(
+        adapter.dimmer_adapter, AcInfinityUisAdapter
+    ):
+        return adapter.dimmer_adapter.actuator_id
+    return None
+
+
+def _variable_if_feature(
+    hass: HomeAssistant,
+    entity_id: str,
+    feature_flag: int,
+    *,
+    attr_fallback: str | None = None,
+    missing_default: str = "binary",
+) -> str:
+    state = hass.states.get(entity_id)
+    if state is None:
+        return missing_default
+    has_feature = bool(_entity_features(state) & feature_flag)
+    if attr_fallback is not None:
+        has_feature = has_feature or (state.attributes.get(attr_fallback) is not None)
+    return "variable" if has_feature else "binary"
+
+
+def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> str:
+    """Classify an adapter's honest UI readout capability (``binary``, ``variable``, ``humidity``, ``temperature``)."""
+    if isinstance(adapter, SwitchActuatorAdapter):
+        return "binary"
+    if isinstance(adapter, HumidifierActuatorAdapter):
+        return "humidity"
+    if isinstance(adapter, ClimateActuatorAdapter):
+        return "temperature"
+    if isinstance(adapter, LightActuatorAdapter):
+        return "variable" if _is_grow_light_dimmable(hass, adapter.actuator_id) else "binary"
+    if isinstance(adapter, FanActuatorAdapter):
+        return _variable_if_feature(hass, adapter.actuator_id, FanEntityFeature.SET_SPEED)
+    if isinstance(adapter, ValveActuatorAdapter):
+        return _variable_if_feature(hass, adapter.actuator_id, ValveEntityFeature.SET_POSITION)
+    if isinstance(adapter, CoverActuatorAdapter):
+        return _variable_if_feature(
+            hass,
+            adapter.actuator_id,
+            CoverEntityFeature.SET_POSITION,
+            attr_fallback="current_position",
+        )
+    if isinstance(adapter, RoomVentilationAdapter):
+        if adapter.primary_entity_id.startswith(("select.", "number.")):
+            return "variable"
+        return _variable_if_feature(
+            hass,
+            adapter.primary_entity_id,
+            FanEntityFeature.SET_SPEED,
+            attr_fallback="percentage",
+            missing_default="variable",
+        )
+    return "variable"
+
+
+def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, float | None]:
+    """Read ``(is_on, level_pct)`` for a single ventilation supply/extract entity."""
+    st = hass.states.get(entity_id)
+    if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        return False, None
+    if entity_id.startswith("number."):
+        try:
+            val = float(st.state)
+        except ValueError:
+            return False, None
+        if not math.isfinite(val):
+            return False, None
+        raw_min = st.attributes.get("min", 0.0)
+        raw_max = st.attributes.get("max", 100.0)
+        min_v = (
+            float(raw_min)
+            if isinstance(raw_min, (int, float))
+            and not isinstance(raw_min, bool)
+            and math.isfinite(raw_min)
+            else 0.0
+        )
+        max_v = (
+            float(raw_max)
+            if isinstance(raw_max, (int, float))
+            and not isinstance(raw_max, bool)
+            and math.isfinite(raw_max)
+            else 100.0
+        )
+        span = max(1e-6, max_v - min_v)
+        pct = min(100.0, max(0.0, round(((val - min_v) / span) * 100.0, 1)))
+        return pct > 0.0, pct
+    is_on = st.state == STATE_ON
+    raw_pct = st.attributes.get("percentage")
+    if (
+        isinstance(raw_pct, (int, float))
+        and not isinstance(raw_pct, bool)
+        and math.isfinite(raw_pct)
+    ):
+        return is_on, round(float(raw_pct), 1)
+    if not is_on:
+        return False, 0.0
+    return True, None
+
+
+def _format_actual_state(
+    hass: HomeAssistant,
+    adapter: HardwareAdapter,
+    *,
+    is_on: bool,
+    level_pct: float | None,
+    is_unavailable: bool,
+    labels: dict[str, str],
+    capability: str | None = None,
+) -> str:
+    if is_unavailable:
+        return labels["state_unavailable"]
+    cap = capability if capability is not None else _adapter_capability_kind(hass, adapter)
+    if adapter.role is ActuatorRole.SHADING_COVER:
+        base = labels["state_closed"] if is_on else labels["state_open"]
+        if cap == "variable" and is_on and level_pct is not None:
+            return f"{base} ({round(level_pct)}%)"
+        return base
+    if not is_on:
+        return labels["state_off"]
+    if cap == "binary":
+        return labels["state_on"]
+    if cap == "humidity":
+        if level_pct is not None:
+            return labels.get("state_rh", "{pct}% RH").format(pct=round(level_pct))
+        return labels["state_on"]
+    if cap == "temperature":
+        if level_pct is not None:
+            return f"{round(level_pct, 1):g} °C"
+        return labels["state_on"]
+    if (uis_speed_eid := _uis_speed_entity_id(adapter)) is not None and level_pct is not None:
+        st = hass.states.get(uis_speed_eid)
+        if st is not None:
+            try:
+                parsed_step = float(st.state)
+            except ValueError:
+                parsed_step = float("nan")
+            raw_step = round(parsed_step) if math.isfinite(parsed_step) else round(level_pct / 10.0)
+            return labels["state_step"].format(step=raw_step, pct=round(level_pct))
+    if level_pct is not None:
+        return f"{round(level_pct)}%"
+    return labels["state_on"]
+
+
+def _format_target_state(
+    cmd: ActuatorCommand | None,
+    *,
+    role: ActuatorRole,
+    labels: dict[str, str],
+    capability: str = "variable",
+) -> str:
+    if cmd is None:
+        return "—"
+    if role is ActuatorRole.SHADING_COVER:
+        if cmd.turn_on and capability == "variable" and cmd.level_pct is not None:
+            return f"{labels['state_closed']} ({round(cmd.level_pct)}%)"
+        return labels["state_closed"] if cmd.turn_on else labels["state_open"]
+    if cmd.preset_mode and capability != "binary":
+        return cmd.preset_mode
+    if not cmd.turn_on:
+        return labels["state_off"]
+    if capability == "binary":
+        return labels["state_on"]
+    if capability == "humidity":
+        if cmd.level_pct is not None:
+            return labels.get("state_rh", "{pct}% RH").format(pct=round(cmd.level_pct))
+        return labels["state_on"]
+    if capability == "temperature":
+        if cmd.level_pct is not None:
+            return f"{round(cmd.level_pct, 1):g} °C"
+        return labels["state_on"]
+    if cmd.level_pct is not None:
+        return f"{round(cmd.level_pct)}%"
+    return labels["state_on"]
+
+
+def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bool:
+    for eid in adapter.watched_entity_ids:
+        st = hass.states.get(eid)
+        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return True
+    return False
+
+
+def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
+    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
+
+
+def _format_composite_vent_target(
+    target_supply_pct: float,
+    target_extract_pct: float,
+    labels: dict[str, str],
+) -> str:
+    """Format composite supply/extract ventilation target (symmetric or negative-pressure)."""
+    if round(target_supply_pct) != round(target_extract_pct):
+        return labels.get("vent_in_out", "In {supply}% · Out {extract}%").format(
+            supply=round(target_supply_pct),
+            extract=round(target_extract_pct),
+        )
+    return f"{round(target_supply_pct)}%"
+
+
+def _resolve_control_state(
+    *,
+    excluded: bool,
+    hold_active: bool,
+    is_unavailable: bool,
+    mode_conflict: bool,
+    operating_mode: str,
+) -> str:
+    if excluded:
+        return "excluded"
+    if hold_active:
+        return "manual_hold"
+    if is_unavailable:
+        return "unavailable"
+    if mode_conflict:
+        return "mode_conflict"
+    if operating_mode in ("standby", "advisor"):
+        return operating_mode
+    return "active"
+
+
+def _resolve_reason_label(
+    *,
+    lang: str,
+    mode_conflict: bool,
+    is_unavailable: bool,
+    reason_key: str | None,
+    operating_mode: str,
+) -> str:
+    if mode_conflict:
+        return t_or(lang, "logbook.reasons.controller_mode_conflict", "controller_mode_conflict")
+    if is_unavailable:
+        return t_or(lang, "logbook.reasons.actuator_unavailable", "actuator_unavailable")
+    if reason_key:
+        base_reason = reason_key.split(":", 1)[0]
+        return t_or(lang, f"logbook.reasons.{base_reason}", base_reason.replace("_", " "))
+    if operating_mode == "standby":
+        return t_or(lang, "logbook.reasons.standby_monitoring", "Standby")
+    return t_or(lang, "logbook.reasons.idle", "Idle")
+
+
+def _resolve_display_role(
+    hass: HomeAssistant,
+    adapter: HardwareAdapter,
+    *,
+    cmd: ActuatorCommand | None,
+    lang: str,
+) -> tuple[str, str, str]:
+    if isinstance(adapter, ClimateActuatorAdapter) and adapter.is_dual_mode:
+        live_st = hass.states.get(adapter.actuator_id)
+        live_mode = live_st.state if live_st is not None else None
+        if (cmd is not None and cmd.turn_on and cmd.role is ActuatorRole.HEATER) or (
+            live_mode == "heat"
+        ):
+            return (
+                ActuatorRole.HEATER.value,
+                t_or(lang, "logbook.roles.heater", "Heater"),
+                _ROLE_ICONS[ActuatorRole.HEATER],
+            )
+        if (cmd is not None and cmd.turn_on and cmd.role is ActuatorRole.COOLER) or (
+            live_mode == "cool"
+        ):
+            return (
+                ActuatorRole.COOLER.value,
+                t_or(lang, "logbook.roles.cooler", "Cooler"),
+                _ROLE_ICONS[ActuatorRole.COOLER],
+            )
+        return (
+            "room_climate",
+            t_or(lang, "logbook.roles.room_climate", "Room climate"),
+            "mdi:thermostat",
+        )
+    return (
+        adapter.role.value,
+        t_or(lang, f"logbook.roles.{adapter.role.value}", adapter.role.value),
+        _ROLE_ICONS.get(adapter.role, "mdi:cog-outline"),
+    )
+
+
+def _build_composite_ventilation_info(
+    hass: HomeAssistant,
+    adapter: RoomVentilationAdapter,
+    *,
+    cmd: ActuatorCommand | None,
+    is_unavailable: bool,
+    actual_label: str,
+    target_label: str,
+    labels: dict[str, str],
+) -> _CompositeVentilationInfo:
+    extract_eid = adapter.extract_entity_id
+    display_name = labels.get("ventilation_composite_name", "Room ventilation (Supply/Extract)")
+    supply_on, supply_level_pct = _read_vent_channel_pct(hass, adapter.primary_entity_id)
+    extract_on, extract_level_pct = (
+        _read_vent_channel_pct(hass, extract_eid) if extract_eid is not None else (False, None)
+    )
+    actual_is_on = supply_on or extract_on
+
+    target_supply_pct: float | None = None
+    target_extract_pct: float | None = None
+    if cmd is not None:
+        if not cmd.turn_on:
+            target_supply_pct = 0.0
+            target_extract_pct = 0.0
+        elif cmd.level_pct is not None:
+            target_supply_pct = round(cmd.level_pct, 1)
+            target_extract_pct = round(
+                cmd.secondary_level_pct if cmd.secondary_level_pct is not None else cmd.level_pct,
+                1,
+            )
+
+    if not is_unavailable:
+        if not actual_is_on:
+            actual_label = labels["state_off"]
+        elif supply_level_pct is not None and extract_level_pct is not None:
+            actual_label = labels.get("vent_in_out", "In {supply}% · Out {extract}%").format(
+                supply=round(supply_level_pct),
+                extract=round(extract_level_pct),
+            )
+
+    if (
+        cmd is not None
+        and cmd.turn_on
+        and not cmd.preset_mode
+        and target_supply_pct is not None
+        and target_extract_pct is not None
+    ):
+        target_label = _format_composite_vent_target(
+            target_supply_pct,
+            target_extract_pct,
+            labels,
+        )
+
+    return _CompositeVentilationInfo(
+        display_name=display_name,
+        extract_entity_id=extract_eid,
+        actual_is_on=actual_is_on,
+        actual_label=actual_label,
+        target_label=target_label,
+        supply_level_pct=supply_level_pct,
+        extract_level_pct=extract_level_pct,
+        target_supply_pct=target_supply_pct,
+        target_extract_pct=target_extract_pct,
+    )
+
+
+def _serialize_device_row(
+    hass: HomeAssistant,
+    adapter: HardwareAdapter,
+    *,
+    scope: str,
+    scope_label: str,
+    cmd: ActuatorCommand | None,
+    operating_mode: str,
+    now_utc: datetime,
+    lang: str,
+    labels: dict[str, str],
+) -> dict[str, Any]:
+    snap = adapter.read_snapshot(now_utc=now_utc)
+    is_unavail = _is_adapter_unavailable(hass, adapter)
+    mode_conflict = (
+        isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
+        and adapter.has_controller_mode_conflict()
+    )
+    hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
+
+    control_state = _resolve_control_state(
+        excluded=snap.excluded,
+        hold_active=hold_active,
+        is_unavailable=is_unavail,
+        mode_conflict=mode_conflict,
+        operating_mode=operating_mode,
+    )
+    reason_key: str | None = cmd.reason_key if cmd is not None else None
+    reason_label = _resolve_reason_label(
+        lang=lang,
+        mode_conflict=mode_conflict,
+        is_unavailable=is_unavail,
+        reason_key=reason_key,
+        operating_mode=operating_mode,
+    )
+    display_role, display_role_label, display_icon = _resolve_display_role(
+        hass, adapter, cmd=cmd, lang=lang
+    )
+
+    capability = _adapter_capability_kind(hass, adapter)
+    display_name = _friendly_name(hass, adapter.actuator_id)
+    actual_is_on = snap.is_on
+    actual_level_pct: float | None = (
+        None
+        if capability == "binary"
+        else (round(snap.level_pct, 1) if snap.level_pct is not None else None)
+    )
+    actual_label = _format_actual_state(
+        hass,
+        adapter,
+        is_on=snap.is_on,
+        level_pct=snap.level_pct,
+        is_unavailable=is_unavail,
+        labels=labels,
+        capability=capability,
+    )
+    target_label = _format_target_state(
+        cmd,
+        role=adapter.role,
+        labels=labels,
+        capability=capability,
+    )
+    target_hint: str | None = None
+    if (
+        capability == "binary"
+        and cmd is not None
+        and cmd.turn_on
+        and adapter.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
+        and cmd.level_pct is not None
+    ):
+        target_hint = labels.get("state_target_rh", "(Target {pct}% RH)").format(
+            pct=round(cmd.level_pct)
+        )
+
+    is_composite_vent = (
+        isinstance(adapter, RoomVentilationAdapter) and adapter.extract_entity_id is not None
+    )
+    extract_eid: str | None = None
+    supply_level_pct: float | None = None
+    extract_level_pct: float | None = None
+    target_supply_pct: float | None = None
+    target_extract_pct: float | None = None
+    if is_composite_vent and isinstance(adapter, RoomVentilationAdapter):
+        vent_info = _build_composite_ventilation_info(
+            hass,
+            adapter,
+            cmd=cmd,
+            is_unavailable=is_unavail,
+            actual_label=actual_label,
+            target_label=target_label,
+            labels=labels,
+        )
+        display_name = vent_info.display_name
+        extract_eid = vent_info.extract_entity_id
+        actual_is_on = vent_info.actual_is_on
+        actual_label = vent_info.actual_label
+        target_label = vent_info.target_label
+        supply_level_pct = vent_info.supply_level_pct
+        extract_level_pct = vent_info.extract_level_pct
+        target_supply_pct = vent_info.target_supply_pct
+        target_extract_pct = vent_info.target_extract_pct
+
+    is_converged = True if (cmd is None or is_unavail) else adapter.is_converged_with(cmd)
+
+    return {
+        "actuator_id": adapter.actuator_id,
+        "name": display_name,
+        "scope": scope,
+        "scope_label": scope_label,
+        "role": display_role,
+        "role_label": display_role_label,
+        "icon": display_icon,
+        "capability_kind": capability,
+        "actual_is_on": actual_is_on,
+        "actual_level_pct": actual_level_pct,
+        "actual_label": actual_label,
+        "is_unavailable": is_unavail,
+        "has_command": cmd is not None,
+        "is_converged": is_converged,
+        "target_turn_on": cmd.turn_on if cmd is not None else None,
+        "target_level_pct": (
+            None
+            if (capability == "binary" or cmd is None or cmd.level_pct is None)
+            else round(cmd.level_pct, 1)
+        ),
+        "target_preset_mode": cmd.preset_mode if cmd is not None else None,
+        "target_label": target_label,
+        "target_hint": target_hint,
+        "priority": priority_code(cmd.priority) if cmd is not None else None,
+        "reason_key": reason_key,
+        "reason_label": reason_label,
+        "control_state": control_state,
+        "control_state_label": labels.get(f"ctrl_{control_state}", control_state),
+        "excluded": snap.excluded,
+        "excluded_until": snap.excluded_until.isoformat() if snap.excluded_until else None,
+        "manual_hold_until": (
+            snap.manual_hold_until.isoformat()
+            if (hold_active and snap.manual_hold_until is not None)
+            else None
+        ),
+        "power_w": round(snap.power_w, 1) if snap.power_w is not None else None,
+        "power_sensor_entity_id": adapter.power_sensor_entity_id,
+        "is_composite_ventilation": is_composite_vent,
+        "extract_entity_id": extract_eid,
+        "supply_level_pct": supply_level_pct,
+        "extract_level_pct": extract_level_pct,
+        "target_supply_pct": target_supply_pct,
+        "target_extract_pct": target_extract_pct,
+    }
+
+
+def _collect_ranked_commands(
+    commands: Iterable[ActuatorCommand],
+    target: dict[str, ActuatorCommand] | None = None,
+) -> dict[str, ActuatorCommand]:
+    ranked: dict[str, ActuatorCommand] = target if target is not None else {}
+    for cmd in commands:
+        prev = ranked.get(cmd.actuator_id)
+        if prev is None or _command_rank(cmd) < _command_rank(prev):
+            ranked[cmd.actuator_id] = cmd
+    return ranked
+
+
+def build_actuator_overview_response(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+    scope: str = "all",
+) -> dict[str, Any]:
+    """Build live regulated-device overview & exclusion state for ``kraut_control/actuator_overview``."""
+    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
+    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    card_labels: dict[str, str] = t_section(resolved_lang, "actuators_card")
+    clean_scope = scope.strip().lower() if isinstance(scope, str) else "all"
+    if clean_scope not in _VALID_SCOPES:
+        clean_scope = "all"
+
+    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
+    if entry is None:
+        return _not_found_payload(
+            resolved_lang=resolved_lang,
+            growbox=growbox,
+            dash_labels=dash_labels,
+            widget_labels=card_labels,
+            extra={"devices": []},
+        )
+
+    coord = entry.runtime_data.coordinator
+    entity_reg = er.async_get(hass)
+    now_utc = dt_util.utcnow()
+    data = coord.data
+    operating_mode = coord.stored_state.operating_mode.value
+
+    tent_cmds: dict[str, ActuatorCommand] = {}
+    room_cmds: dict[str, ActuatorCommand] = {}
+    if data is not None:
+        _collect_ranked_commands(data.result.planned_commands or data.result.commands, tent_cmds)
+        _collect_ranked_commands(
+            (rt.result.command for rt in data.irrigation_zones.values()),
+            tent_cmds,
+        )
+        if data.room_arbitration is not None:
+            _collect_ranked_commands(data.room_arbitration.commands, room_cmds)
+
+    irr_zone_names: dict[str, str] = {}
+    for irr_sub in coord.irrigation_zone_subentries:
+        act_id = str(irr_sub.data.get("irrigation_actuator", "")).strip()
+        if act_id:
+            irr_zone_names[act_id] = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
+
+    devices: list[dict[str, Any]] = []
+    if clean_scope in ("all", "tent"):
+        for act_id, adapter in coord.adapters.items():
+            is_irrigation = (
+                adapter.role is ActuatorRole.IRRIGATION_VALVE or act_id in irr_zone_names
+            )
+            dev_scope = "irrigation" if is_irrigation else "tent"
+            dev_scope_label = (
+                irr_zone_names.get(act_id, card_labels["scope_irrigation"])
+                if is_irrigation
+                else card_labels["scope_tent"]
+            )
+            devices.append(
+                _serialize_device_row(
+                    hass,
+                    adapter,
+                    scope=dev_scope,
+                    scope_label=dev_scope_label,
+                    cmd=tent_cmds.get(act_id),
+                    operating_mode=operating_mode,
+                    now_utc=now_utc,
+                    lang=resolved_lang,
+                    labels=card_labels,
+                )
+            )
+
+    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
+    lung_sub = coord.lung_room_subentry
+    lung_room_name = (
+        str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)) if lung_sub is not None else None
+    )
+    lung_room_status_eid = (
+        _lookup_entity_id(
+            entity_reg,
+            entry.entry_id,
+            "lung_room_status",
+            subentry_id=lung_sub.subentry_id,
+            entity_map=entity_map,
+        )
+        if lung_sub is not None
+        else None
+    )
+    if clean_scope in ("all", "lung_room"):
+        room_scope_label = lung_room_name or card_labels["scope_lung_room"]
+        if data is not None and data.room_arbitration is not None:
+            room_operating_mode = (
+                OperatingMode.AUTOPILOT.value
+                if not data.room_arbitration.all_standby
+                else (
+                    OperatingMode.ADVISOR.value
+                    if operating_mode == OperatingMode.ADVISOR.value
+                    else OperatingMode.STANDBY.value
+                )
+            )
+        else:
+            room_operating_mode = operating_mode
+        for act_id, adapter in coord.room_adapters.items():
+            devices.append(
+                _serialize_device_row(
+                    hass,
+                    adapter,
+                    scope="lung_room",
+                    scope_label=room_scope_label,
+                    cmd=room_cmds.get(act_id),
+                    operating_mode=room_operating_mode,
+                    now_utc=now_utc,
+                    lang=resolved_lang,
+                    labels=card_labels,
+                )
+            )
+
+    excluded_count = sum(1 for d in devices if d["excluded"])
+    manual_hold_count = sum(1 for d in devices if d["control_state"] == "manual_hold")
+
+    return {
+        "found": True,
+        "entry_id": entry.entry_id,
+        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "language": resolved_lang,
+        "operating_mode": operating_mode,
+        "status_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "status", entity_map=entity_map
+        ),
+        "lung_room_name": lung_room_name,
+        "lung_room_status_entity_id": lung_room_status_eid,
+        "excluded_count": excluded_count,
+        "manual_hold_count": manual_hold_count,
+        "server_now_utc": now_utc.isoformat(),
+        "devices": devices,
+        "labels": card_labels,
+    }

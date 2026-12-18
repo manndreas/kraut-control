@@ -1,0 +1,644 @@
+"""Top-level Lovelace dashboard, view, section, and YAML export builders."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Final
+
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util.yaml import dump as yaml_dump
+
+from ...const import (
+    DASHBOARD_URL_PATH,
+    DEFAULT_NAME,
+    LUNG_ROOMS_VIEW_PATH,
+)
+from ...i18n import normalize_language, t_section
+from ...models import KrautControlConfigEntry
+from ..field_guide import build_field_guide_view
+from .common import (
+    _build_camera_card,
+    _build_entry_paths,
+    _build_shared_room_status_eids,
+    _build_status_tiles,
+    _build_tent_alert_tiles,
+    _fallback_grid_section,
+    _heading_badges,
+    _language_for_hass,
+    _loaded_entries,
+    _pack_tile_pair,
+    _resolve_entry,
+    _scoped_entity_registry_cache,
+    _set_tile_columns,
+    _subview_paths_for,
+    _tile_if_present,
+)
+from .guide_context import (
+    _build_field_guide_kwargs,
+    _show_field_guide_for_entry,
+    build_field_guide_payload,
+)
+from .lung_rooms_view import _build_lung_room_section, _build_lung_rooms_view
+from .sections_climate import (
+    _build_actuators_section,
+    _build_airflow_section,
+    _build_canopy_physics_section,
+    _build_cockpit_section,
+    _build_fine_offsets_section,
+    _build_light_cycle_section,
+    _build_lighting_section,
+)
+from .sections_run import (
+    _build_activity_log_section,
+    _build_drying_and_curing_section,
+    _build_energy_section,
+    _build_field_guide_tip_section,
+    _build_irrigation_section,
+    _build_journal_section,
+    _build_run_lifecycle_section,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionBuildContext:
+    entity_reg: er.EntityRegistry
+    entry: KrautControlConfigEntry
+    name: str
+    labels: dict[str, str]
+    language: str
+    shared_room_status_eids: dict[str, list[str]]
+
+
+_SectionBuilder = Callable[[_SectionBuildContext], dict[str, Any] | None]
+
+_SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
+    "cockpit": lambda ctx: _build_cockpit_section(
+        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, show_name=True
+    ),
+    "canopy": lambda ctx: _build_canopy_physics_section(
+        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+    ),
+    "lighting": lambda ctx: _build_lighting_section(
+        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+    ),
+    "light_cycle": lambda ctx: _build_light_cycle_section(
+        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+    ),
+    "airflow": lambda ctx: _build_airflow_section(ctx.entity_reg, ctx.entry, labels=ctx.labels),
+    "actuators": lambda ctx: _build_actuators_section(
+        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+    ),
+    "offsets": lambda ctx: _build_fine_offsets_section(
+        ctx.entity_reg, ctx.entry, labels=ctx.labels
+    ),
+    "irrigation": lambda ctx: _build_irrigation_section(
+        ctx.entity_reg, ctx.entry, labels=ctx.labels
+    ),
+    "drying_curing": lambda ctx: _build_drying_and_curing_section(
+        ctx.entity_reg, ctx.entry, labels=ctx.labels
+    ),
+    "telemetry": lambda ctx: _build_run_lifecycle_section(
+        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels
+    ),
+    "energy": lambda ctx: _build_energy_section(ctx.entity_reg, ctx.entry, labels=ctx.labels),
+    "journal": lambda ctx: _build_journal_section(
+        name=ctx.name, labels=ctx.labels, language=ctx.language
+    ),
+    "phase_tip": lambda ctx: _build_field_guide_tip_section(
+        ctx.entry, language=ctx.language, force=True
+    ),
+    "activity": lambda ctx: _build_activity_log_section(
+        ctx.entity_reg,
+        ctx.entry,
+        labels=ctx.labels,
+        shared_room_status_eids=ctx.shared_room_status_eids,
+    ),
+}
+
+
+def _build_multi_tent_overview_view(
+    entity_reg: er.EntityRegistry,
+    entries: list[KrautControlConfigEntry],
+    *,
+    entry_paths: dict[str, str],
+    labels: dict[str, str],
+) -> dict[str, Any]:
+    sections: list[dict[str, Any]] = []
+    for entry in entries:
+        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        heading_card: dict[str, Any] = {
+            "type": "heading",
+            "heading": name,
+            "heading_style": "title",
+            "icon": "mdi:greenhouse",
+            "tap_action": {
+                "action": "navigate",
+                "navigation_path": entry_paths[entry.entry_id],
+            },
+        }
+        badges = _heading_badges(
+            entity_reg,
+            entry.entry_id,
+            ("leaf_vpd", "phase_day"),
+        )
+        if badges:
+            heading_card["badges"] = badges
+
+        cards: list[dict[str, Any]] = [heading_card]
+        cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
+        cards.extend(_build_tent_alert_tiles(entity_reg, entry, include_irrigation=True))
+        climate_tiles: list[dict[str, Any]] = []
+        for key, label_key in (
+            ("canopy_temperature", "tile_temp"),
+            ("canopy_humidity", "tile_humidity"),
+            ("leaf_vpd", None),
+        ):
+            climate_tiles.extend(
+                _tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    key,
+                    columns=4,
+                    vertical=True,
+                    label_override=labels[label_key] if label_key is not None else None,
+                )
+            )
+        if len(climate_tiles) == 2:
+            for tile in climate_tiles:
+                _set_tile_columns(tile, 6)
+        elif len(climate_tiles) == 1:
+            _set_tile_columns(climate_tiles[0], "full")
+        cards.extend(climate_tiles)
+        cards.extend(
+            _pack_tile_pair(
+                [
+                    *_tile_if_present(entity_reg, entry.entry_id, "operating_mode", color="teal"),
+                    *_tile_if_present(entity_reg, entry.entry_id, "growth_phase", color="green"),
+                ]
+            )
+        )
+        if (cam_card := _build_camera_card(entry, is_overview=True)) is not None:
+            cards.append(cam_card)
+        sections.append({"type": "grid", "cards": cards})
+
+    return {
+        "type": "sections",
+        "title": labels["all_growboxes"],
+        "path": "overview",
+        "icon": "mdi:sprout",
+        "show_icon_and_title": True,
+        "max_columns": 3,
+        "sections": sections,
+    }
+
+
+def _build_growbox_view(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    view_path: str,
+    labels: dict[str, str],
+    language: str,
+) -> dict[str, Any]:
+    """Build the clean 1-screen Growbox main tab with live subview jump tiles."""
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    journal_path, devices_path = _subview_paths_for(view_path)
+
+    # Column 3 combines Lighting + compact Airflow + reactive Subview Navigation
+    # so standard growboxes fill 3 balanced desktop columns on a single screen.
+    col3_cards: list[dict[str, Any]] = []
+    if (
+        lighting_sec := _build_lighting_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        )
+    ) is not None:
+        col3_cards.extend(lighting_sec["cards"])
+    if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
+        col3_cards.extend(airflow_sec["cards"])
+    col3_cards.append(
+        {
+            "type": "custom:kraut-control-nav-card",
+            "growbox": name,
+            "language": language,
+            "journal_path": journal_path,
+            "devices_path": devices_path,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+    )
+
+    candidate_sections: list[dict[str, Any] | None] = [
+        _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=False),
+        _build_canopy_physics_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        ),
+        {"type": "grid", "cards": col3_cards},
+        _build_irrigation_section(entity_reg, entry, labels=labels),
+        _build_drying_and_curing_section(entity_reg, entry, labels=labels),
+    ]
+    return {
+        "type": "sections",
+        "title": name,
+        "path": view_path,
+        "icon": "mdi:greenhouse",
+        "show_icon_and_title": True,
+        "max_columns": 3,
+        "sections": [sec for sec in candidate_sections if sec is not None],
+    }
+
+
+def _build_growbox_journal_subview(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    view_path: str,
+    labels: dict[str, str],
+    language: str,
+    shared_room_status_eids: dict[str, list[str]],
+) -> dict[str, Any]:
+    """Build Subview 1: Journal & History (wide 2-col Journal + right sidebar)."""
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    journal_path, _ = _subview_paths_for(view_path)
+
+    journal_sec = _build_journal_section(name=name, labels=labels, language=language, column_span=2)
+
+    sidebar_cards: list[dict[str, Any]] = []
+    for sub_sec in (
+        _build_field_guide_tip_section(entry, language=language),
+        _build_run_lifecycle_section(entity_reg, entry, name=name, labels=labels),
+        _build_energy_section(entity_reg, entry, labels=labels),
+        _build_activity_log_section(
+            entity_reg,
+            entry,
+            labels=labels,
+            shared_room_status_eids=shared_room_status_eids,
+        ),
+    ):
+        if sub_sec is not None:
+            sidebar_cards.extend(sub_sec["cards"])
+
+    sections: list[dict[str, Any]] = [journal_sec]
+    if sidebar_cards:
+        sections.append({"type": "grid", "cards": sidebar_cards})
+
+    return {
+        "type": "sections",
+        "subview": True,
+        "back_path": view_path,
+        "title": f"{name} · {labels['subview_journal']}",
+        "path": journal_path,
+        "icon": "mdi:notebook-edit-outline",
+        "max_columns": 3,
+        "sections": sections,
+    }
+
+
+def _build_growbox_devices_subview(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    view_path: str,
+    labels: dict[str, str],
+    language: str,
+) -> dict[str, Any]:
+    """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets)."""
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    _, devices_path = _subview_paths_for(view_path)
+
+    candidate_sections = (
+        _build_actuators_section(
+            entry,
+            name=name,
+            labels=labels,
+            language=language,
+            scope="tent",
+            column_span=2,
+        ),
+        _build_fine_offsets_section(entity_reg, entry, labels=labels),
+    )
+    sections = [sec for sec in candidate_sections if sec is not None]
+    return {
+        "type": "sections",
+        "subview": True,
+        "back_path": view_path,
+        "title": f"{name} · {labels['subview_devices']}",
+        "path": devices_path,
+        "icon": "mdi:devices",
+        "max_columns": 2,
+        "sections": sections,
+    }
+
+
+def build_dashboard_config(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Generate a complete Home Assistant ``sections`` Lovelace configuration.
+
+    Produces:
+    - A **Multi-Tent Overview** tab whenever ``>= 2`` growboxes are loaded.
+    - One capability-tailored ``sections`` tab per loaded growbox using native
+      Home Assistant cards (``heading`` with badges, interactive ``tile``s,
+      conditional alert ``visibility``, ``gauge``, decoupled ``sensor``
+      sparklines, live linked actuators, and optional ``picture-entity``).
+    """
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    entity_reg = er.async_get(hass)
+    loaded_entries = _loaded_entries(hass)
+
+    if not loaded_entries:
+        return {
+            "title": "KrautControl",
+            "views": [
+                {
+                    "type": "sections",
+                    "title": "KrautControl",
+                    "path": DASHBOARD_URL_PATH,
+                    "max_columns": 2,
+                    "sections": [_fallback_grid_section(labels["empty_md"])],
+                }
+            ],
+        }
+
+    has_lung_rooms = any(
+        entry.runtime_data.coordinator.lung_room_subentry is not None for entry in loaded_entries
+    )
+    show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
+    entry_paths = _build_entry_paths(
+        loaded_entries,
+        has_lung_rooms=has_lung_rooms,
+        show_guide_tab=show_guide_tab,
+    )
+
+    views: list[dict[str, Any]] = []
+    with _scoped_entity_registry_cache():
+        if len(loaded_entries) >= 2:
+            views.append(
+                _build_multi_tent_overview_view(
+                    entity_reg,
+                    loaded_entries,
+                    entry_paths=entry_paths,
+                    labels=labels,
+                )
+            )
+
+        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+
+        for entry in loaded_entries:
+            v_path = entry_paths[entry.entry_id]
+            views.append(
+                _build_growbox_view(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                )
+            )
+            views.append(
+                _build_growbox_journal_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
+            )
+            views.append(
+                _build_growbox_devices_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                )
+            )
+
+        if has_lung_rooms:
+            views.append(
+                _build_lung_rooms_view(
+                    entity_reg,
+                    loaded_entries,
+                    labels=labels,
+                    language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
+            )
+
+        if show_guide_tab:
+            guide_entries = [e for e in loaded_entries if _show_field_guide_for_entry(e)]
+            views.append(
+                build_field_guide_view(
+                    **_build_field_guide_kwargs(
+                        hass,
+                        entity_reg,
+                        guide_entries,
+                        language=resolved_lang,
+                    )
+                )
+            )
+
+    return {
+        "title": "KrautControl",
+        "views": views,
+    }
+
+
+def _fallback_view(
+    markdown: str,
+    *,
+    title: str = "KrautControl",
+    path: str = DASHBOARD_URL_PATH,
+) -> dict[str, Any]:
+    return {
+        "type": "sections",
+        "title": title,
+        "path": path,
+        "max_columns": 2,
+        "sections": [_fallback_grid_section(markdown)],
+    }
+
+
+def build_view_config(
+    hass: HomeAssistant,
+    *,
+    view: str = "growbox",
+    growbox: str | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Generate a single Lovelace ``sections`` view for ``ll-strategy-view-kraut-control``."""
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    view_key = view.strip().lower().replace("-", "_") if view else "growbox"
+    loaded_entries = _loaded_entries(hass)
+    entity_reg = er.async_get(hass)
+
+    with _scoped_entity_registry_cache():
+        if view_key == "field_guide":
+            if loaded_entries:
+                ordered = list(loaded_entries)
+                if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
+                    ordered.remove(matched)
+                    ordered.insert(0, matched)
+                return build_field_guide_view(
+                    **_build_field_guide_kwargs(hass, entity_reg, ordered, language=resolved_lang)
+                )
+            return build_field_guide_view(language=resolved_lang)
+
+        if not loaded_entries:
+            return _fallback_view(labels["empty_md"])
+
+        has_lung_rooms = any(
+            entry.runtime_data.coordinator.lung_room_subentry is not None
+            for entry in loaded_entries
+        )
+        show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
+        entry_paths = _build_entry_paths(
+            loaded_entries,
+            has_lung_rooms=has_lung_rooms,
+            show_guide_tab=show_guide_tab,
+        )
+        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+
+        if view_key == "overview":
+            return _build_multi_tent_overview_view(
+                entity_reg,
+                loaded_entries,
+                entry_paths=entry_paths,
+                labels=labels,
+            )
+
+        if view_key == "lung_rooms":
+            if not has_lung_rooms:
+                return _fallback_view(
+                    labels["strategy_no_lung_rooms"],
+                    title=labels["lung_rooms_tab"],
+                    path=LUNG_ROOMS_VIEW_PATH,
+                )
+            return _build_lung_rooms_view(
+                entity_reg,
+                loaded_entries,
+                labels=labels,
+                language=resolved_lang,
+                shared_room_status_eids=shared_room_status_eids,
+            )
+
+        if view_key in ("growbox", "journal", "devices"):
+            entry = _resolve_entry(loaded_entries, growbox)
+            if entry is None:
+                return _fallback_view(
+                    labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
+                )
+            v_path = entry_paths[entry.entry_id]
+            if view_key == "journal":
+                return _build_growbox_journal_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
+            if view_key == "devices":
+                return _build_growbox_devices_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                )
+            return _build_growbox_view(
+                entity_reg,
+                entry,
+                view_path=v_path,
+                labels=labels,
+                language=resolved_lang,
+            )
+
+        return _fallback_view(labels["strategy_unknown_view"].format(view=view_key))
+
+
+def build_section_config(
+    hass: HomeAssistant,
+    *,
+    section: str = "cockpit",
+    growbox: str | None = None,
+    room: str | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Generate a single Lovelace ``grid`` section for ``ll-strategy-section-kraut-control``."""
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    section_key = section.strip().lower().replace("-", "_") if section else "cockpit"
+    loaded_entries = _loaded_entries(hass)
+    entity_reg = er.async_get(hass)
+
+    with _scoped_entity_registry_cache():
+        if section_key == "field_guide":
+            return {
+                "type": "grid",
+                "column_span": 2,
+                "cards": [
+                    build_field_guide_payload(
+                        hass,
+                        language=resolved_lang,
+                        growbox=growbox,
+                    )
+                ],
+            }
+
+        if not loaded_entries:
+            return _fallback_grid_section(labels["empty_md"])
+
+        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+
+        if section_key == "lung_room":
+            return _build_lung_room_section(
+                entity_reg,
+                loaded_entries,
+                growbox=growbox,
+                room=room,
+                labels=labels,
+                language=resolved_lang,
+                shared_room_status_eids=shared_room_status_eids,
+            )
+
+        entry = _resolve_entry(loaded_entries, growbox)
+        if entry is None:
+            return _fallback_grid_section(
+                labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
+            )
+
+        builder = _SECTION_BUILDERS.get(section_key)
+        if builder is None:
+            return _fallback_grid_section(
+                labels["strategy_unknown_section"].format(section=section_key)
+            )
+
+        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        built = builder(
+            _SectionBuildContext(
+                entity_reg=entity_reg,
+                entry=entry,
+                name=name,
+                labels=labels,
+                language=resolved_lang,
+                shared_room_status_eids=shared_room_status_eids,
+            )
+        )
+        if built is None:
+            return _fallback_grid_section(
+                labels["strategy_section_empty"].format(section=section_key, growbox=name)
+            )
+        return built
+
+
+def export_dashboard_yaml(hass: HomeAssistant) -> str:
+    """Serialize ``build_dashboard_config(hass)`` into clean user-editable YAML."""
+    config = build_dashboard_config(hass)
+    return yaml_dump(config)

@@ -29,11 +29,16 @@ from .const import (
 )
 from .coordinator import KrautControlCoordinator
 from .engine.models import GrowthPhase, OperatingMode
-from .frontend import async_setup_frontend, async_sync_sidebar_dashboard
+from .frontend import (
+    async_notify_frontend_update,
+    async_setup_frontend,
+    async_sync_sidebar_dashboard,
+)
 from .lung_room import LungRoomDomainCoordinator
 from .media_source import clear_ephemeral_ai_photos
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .number import cleanup_orphaned_capability_entities
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
 from .store import KrautControlStore, PhaseRecord
@@ -123,13 +128,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         settle_seconds=DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS,
         startup_grace=startup_grace,
     )
-    override_tracker.restore_holds(state.manual_holds)
     adapters = build_tent_adapters(
         hass,
         data=entry.data,
         options=entry.options,
         override_tracker=override_tracker,
         subentries=entry.subentries.values(),
+    )
+    override_tracker.restore_holds(
+        {aid: until for aid, until in state.manual_holds.items() if aid in adapters}
     )
     override_tracker.restore_exclusions(
         {aid: until for aid, until in state.excluded_actuators.items() if aid in adapters}
@@ -145,26 +152,42 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         adapters=adapters,
         domain_arbiter=domain_arbiter,
     )
-    await coordinator.async_config_entry_first_refresh()
-    override_tracker.set_on_hold_changed(
-        lambda: hass.async_create_task(coordinator.async_request_refresh())
-    )
-    override_tracker.async_start()
-    entry.async_on_unload(override_tracker.async_stop)
-    coordinator.async_start_listeners()
-    entry.async_on_unload(coordinator.async_stop_listeners)
+    try:
+        await coordinator.async_config_entry_first_refresh()
 
-    entry.runtime_data = KrautControlRuntimeData(
-        store=store,
-        state=state,
-        startup_grace=startup_grace,
-        override_tracker=override_tracker,
-        adapters=adapters,
-        coordinator=coordinator,
-    )
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    await async_sync_sidebar_dashboard(hass)
-    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+        def _on_hold_refresh() -> None:
+            hass.async_create_task(coordinator.async_request_refresh())
+
+        override_tracker.set_on_hold_changed(_on_hold_refresh)
+        domain_arbiter.set_member_refresh_callback(
+            coordinator.room_key,
+            entry.entry_id,
+            _on_hold_refresh,
+        )
+        override_tracker.async_start()
+        entry.async_on_unload(override_tracker.async_stop)
+        coordinator.async_start_listeners()
+        entry.async_on_unload(coordinator.async_stop_listeners)
+
+        entry.runtime_data = KrautControlRuntimeData(
+            store=store,
+            state=state,
+            startup_grace=startup_grace,
+            override_tracker=override_tracker,
+            adapters=adapters,
+            coordinator=coordinator,
+        )
+        cleanup_orphaned_capability_entities(hass, entry, coordinator)
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        await async_sync_sidebar_dashboard(hass)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id)
+        entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    except BaseException:
+        override_tracker.set_on_hold_changed(None)
+        domain_arbiter.set_member_refresh_callback(coordinator.room_key, entry.entry_id, None)
+        override_tracker.async_stop()
+        await coordinator.async_shutdown_entry()
+        raise
     return True
 
 
@@ -175,6 +198,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
         runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
         if runtime_data is not None:
             runtime_data.override_tracker.set_on_hold_changed(None)
+            runtime_data.coordinator.domain_arbiter.set_member_refresh_callback(
+                runtime_data.coordinator.room_key,
+                entry.entry_id,
+                None,
+            )
             runtime_data.state.manual_holds = runtime_data.override_tracker.active_holds()
             now_utc = dt_util.utcnow()
             merged_exclusions = dict(
@@ -188,6 +216,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id)
         remaining_loaded = any(
             other.entry_id != entry.entry_id and other.state is ConfigEntryState.LOADED
             for other in hass.config_entries.async_entries(DOMAIN)
@@ -202,6 +231,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> No
     delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
     await async_sync_sidebar_dashboard(hass, removing_entry_id=entry.entry_id)
+    async_notify_frontend_update(hass, entry_id=entry.entry_id)
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> None:

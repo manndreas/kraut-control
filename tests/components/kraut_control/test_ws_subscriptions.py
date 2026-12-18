@@ -1,0 +1,419 @@
+"""Tests for Home Assistant WebSocket push subscriptions in KrautControl."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Callable
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_OPERATING_MODE,
+    CONF_TEMP_SENSORS,
+    DOMAIN,
+    EXPORT_DIR_NAME,
+    SNAPSHOTS_SUBDIR_NAME,
+    WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_JOURNAL,
+    WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
+    WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+)
+from custom_components.kraut_control.frontend import async_notify_frontend_update
+from custom_components.kraut_control.frontend.subscriptions import _subscribe_widget_payload
+
+from ._helpers import create_tent
+
+
+class _FakeWsConnection:
+    """In-memory stand-in for ``websocket_api.ActiveConnection`` (no TCP socket required)."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+        self.messages: list[dict[str, Any]] = []
+        self.results: list[tuple[int, Any]] = []
+        self.subscriptions: dict[int, Callable[[], None]] = {}
+
+    def send_message(self, msg: dict[str, Any]) -> None:
+        self.events.append(f"message:{msg.get('id')}")
+        self.messages.append(msg)
+
+    def send_result(self, msg_id: int, result: Any = None) -> None:
+        self.events.append(f"result:{msg_id}")
+        self.results.append((msg_id, result))
+
+
+async def _wait_until(
+    predicate: Callable[[], bool],
+    *,
+    max_wait: float = 1.5,
+    interval: float = 0.005,
+) -> None:
+    """Poll ``predicate`` until true (avoids tight fixed-sleep flakes under xdist/CI load)."""
+    deadline = time.monotonic() + max_wait
+    while not predicate():
+        if time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(interval)
+
+
+async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_updates(
+    hass: HomeAssistant,
+) -> None:
+    """Verify all 4 subscribe_* WS commands push initial + live updates and clean up."""
+    entry1 = await create_tent(hass, "Push Tent A", with_uis=True)
+    entry2 = await create_tent(hass, "Push Tent B")
+
+    ws_handlers = hass.data["websocket_api"]
+    conn = _FakeWsConnection()
+
+    # 1) Subscribe to all 4 reactive widget streams for Tent A (validating schemas too)
+    streams: tuple[tuple[int, str, dict[str, Any]], ...] = (
+        (1, WS_TYPE_SUBSCRIBE_NAV_SUMMARY, {}),
+        (2, WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW, {"scope": "tent"}),
+        (3, WS_TYPE_SUBSCRIBE_JOURNAL, {}),
+        (4, WS_TYPE_SUBSCRIBE_LIGHT_CYCLE, {}),
+    )
+    for msg_id, ws_type, extra in streams:
+        handler, schema = ws_handlers[ws_type]
+        raw_msg = {
+            "id": msg_id,
+            "type": ws_type,
+            "growbox": entry1.title,
+            "language": "en",
+            **extra,
+        }
+        validated = schema(raw_msg)
+        handler(hass, conn, validated)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _wait_until(lambda: len(conn.messages) == 4)
+
+    assert len(conn.results) == 4
+    assert len(conn.messages) == 4
+    assert set(conn.subscriptions.keys()) == {1, 2, 3, 4}
+    for msg in conn.messages:
+        assert msg["type"] == "event"
+        assert msg["event"]["found"] is True
+        assert msg["event"]["entry_id"] == entry1.entry_id
+
+    conn.messages.clear()
+
+    # 2) Updates for another tent (Tent B) must be ignored by Tent A's subscriptions
+    async_notify_frontend_update(hass, entry_id=entry2.entry_id)
+    await asyncio.sleep(0.1)
+    assert conn.messages == []
+
+    # 3) Burst of updates for Tent A coalesces into one push per subscription
+    coord1 = entry1.runtime_data.coordinator
+    await coord1.async_add_journal_entry(text="Push note", category="note")
+    async_notify_frontend_update(hass, entry_id=entry1.entry_id)
+    async_notify_frontend_update(hass, entry_id=entry1.entry_id)
+    await _wait_until(lambda: len(conn.messages) == 4)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    pushed_by_id = {m["id"]: m["event"] for m in conn.messages}
+    assert set(pushed_by_id.keys()) == {1, 2, 3, 4}
+    assert pushed_by_id[1]["journal_count"] == 1
+    assert pushed_by_id[3]["runs"][0]["journal_count"] == 1
+    conn.messages.clear()
+
+    # 4) Unsubscribing while a debounced timer is pending cancels cleanly without leaks
+    async_notify_frontend_update(hass, entry_id=entry1.entry_id)
+    for unsub in list(conn.subscriptions.values()):
+        unsub()
+    await asyncio.sleep(0.1)
+    assert conn.messages == []
+
+
+async def test_ws_subscription_not_found_and_global_broadcast(
+    hass: HomeAssistant,
+) -> None:
+    """Subscription targeting a not-yet-created box resolves once it appears on broadcast."""
+    # Ensure frontend is set up via a first tent, then subscribe to a nonexistent name
+    await create_tent(hass, "Existing Tent")
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_NAV_SUMMARY]
+    conn = _FakeWsConnection()
+
+    msg = schema(
+        {
+            "id": 10,
+            "type": WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+            "growbox": "Future Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, conn, msg)
+    assert len(conn.messages) == 1
+    assert conn.messages[0]["event"]["found"] is False
+    conn.messages.clear()
+
+    entry = await create_tent(hass, "Future Tent")
+    async_notify_frontend_update(hass)
+    await _wait_until(lambda: len(conn.messages) == 1)
+
+    assert len(conn.messages) == 1
+    assert conn.messages[0]["id"] == 10
+    assert conn.messages[0]["event"]["found"] is True
+    assert conn.messages[0]["event"]["entry_id"] == entry.entry_id
+
+    # Unsubscribe cleanly (when no timer is pending)
+    conn.subscriptions[10]()
+    conn.messages.clear()
+    async_notify_frontend_update(hass)
+    await asyncio.sleep(0.1)
+    assert conn.messages == []
+
+
+async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
+    hass: HomeAssistant,
+) -> None:
+    """R10-01/R10-02: subscribe_journal resolves active timelapse on disk and follows HA WS order."""
+    from pathlib import Path
+
+    from homeassistant.util import slugify
+
+    entry = await create_tent(hass, "Timelapse Push Tent")
+    run_id = entry.runtime_data.coordinator.stored_state.current_run_id
+    tl_file = Path(
+        hass.config.path(
+            EXPORT_DIR_NAME,
+            SNAPSHOTS_SUBDIR_NAME,
+            slugify(entry.title),
+            slugify(run_id),
+            "timelapse.gif",
+        )
+    )
+
+    def _write_tl() -> None:
+        tl_file.parent.mkdir(parents=True, exist_ok=True)
+        tl_file.write_bytes(b"GIF89a")
+
+    await hass.async_add_executor_job(_write_tl)
+
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_JOURNAL]
+    conn = _FakeWsConnection()
+
+    msg = schema(
+        {
+            "id": 21,
+            "type": WS_TYPE_SUBSCRIBE_JOURNAL,
+            "growbox": f"  {entry.title}  ",
+            "language": "  en  ",
+        }
+    )
+    handler(hass, conn, msg)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _wait_until(lambda: len(conn.messages) == 1)
+
+    # HA WS protocol: send_result MUST precede initial event_message
+    assert conn.events[:2] == ["result:21", "message:21"]
+    assert 21 in conn.subscriptions
+    assert len(conn.messages) == 1
+    active_run = conn.messages[0]["event"]["runs"][0]
+    assert active_run["has_timelapse"] is True
+    assert active_run["timelapse_url"] is not None
+
+    # Removing timelapse file and pushing update reflects False on live push
+    await hass.async_add_executor_job(tl_file.unlink)
+    conn.messages.clear()
+    async_notify_frontend_update(hass, entry_id=entry.entry_id)
+    await _wait_until(lambda: len(conn.messages) == 1)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(conn.messages) == 1
+    assert conn.messages[0]["event"]["runs"][0]["has_timelapse"] is False
+    assert conn.messages[0]["event"]["runs"][0]["timelapse_url"] is None
+
+    # Unsubscribe cancels cleanly
+    conn.subscriptions[21]()
+    conn.messages.clear()
+    async_notify_frontend_update(hass, entry_id=entry.entry_id)
+    await asyncio.sleep(0.1)
+    assert conn.messages == []
+
+
+async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_errors(
+    hass: HomeAssistant,
+) -> None:
+    """R10-02: Unload/remove notifies clients, clears dead entry_id pin, and catches flush errors."""
+    hass.states.async_set("sensor.re_t", "24.0")
+    hass.states.async_set("sensor.re_h", "55.0")
+    entry1 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Transient Tent",
+        data={
+            "name": "Transient Tent",
+            CONF_TEMP_SENSORS: ["sensor.re_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.re_h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry1.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry1.entry_id)
+    await hass.async_block_till_done()
+
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_NAV_SUMMARY]
+    conn = _FakeWsConnection()
+    handler(
+        hass,
+        conn,
+        schema(
+            {
+                "id": 31,
+                "type": WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+                "growbox": "Transient Tent",
+                "language": "en",
+            }
+        ),
+    )
+    assert conn.events[:2] == ["result:31", "message:31"]
+    assert conn.messages[0]["event"]["found"] is True
+    assert conn.messages[0]["event"]["entry_id"] == entry1.entry_id
+    conn.messages.clear()
+
+    # Unload + remove entry1 -> subscriber receives found=False automatically & clears old pin
+    assert await hass.config_entries.async_unload(entry1.entry_id)
+    await _wait_until(lambda: len(conn.messages) == 1)
+    assert len(conn.messages) == 1
+    assert conn.messages[0]["event"]["found"] is False
+    conn.messages.clear()
+
+    # Recreate tent with same name (different entry_id) -> subscriber must resolve the new entry!
+    entry2 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Transient Tent",
+        data={
+            "name": "Transient Tent",
+            CONF_TEMP_SENSORS: ["sensor.re_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.re_h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry2.entry_id)
+    await hass.async_block_till_done()
+    await _wait_until(lambda: bool(conn.messages) and conn.messages[-1]["event"]["found"] is True)
+    assert len(conn.messages) >= 1
+    assert conn.messages[-1]["event"]["found"] is True
+    assert conn.messages[-1]["event"]["entry_id"] == entry2.entry_id
+    conn.subscriptions[31]()
+
+    # Exception inside _flush build_payload is safely caught and does not crash the loop
+    calls = 0
+
+    def _flaky_builder() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("transient error")
+        return {"found": True, "entry_id": entry2.entry_id, "language": "en"}
+
+    err_conn = _FakeWsConnection()
+    _subscribe_widget_payload(hass, err_conn, 99, build_payload=_flaky_builder)
+    err_conn.messages.clear()
+    async_notify_frontend_update(hass, entry_id=entry2.entry_id)
+    await _wait_until(lambda: calls == 2)
+    assert err_conn.messages == []
+    # Subsequent update still succeeds
+    async_notify_frontend_update(hass, entry_id=entry2.entry_id)
+    await _wait_until(lambda: len(err_conn.messages) == 1)
+    assert len(err_conn.messages) == 1
+    err_conn.subscriptions[99]()
+
+
+async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
+    hass: HomeAssistant,
+) -> None:
+    """Cover sync send_message error and async build/send error, rerun coalescing, & cancel."""
+    from custom_components.kraut_control.frontend.subscriptions import (
+        _subscribe_async_widget_payload,
+    )
+
+    class _FailingSendConn(_FakeWsConnection):
+        def __init__(self, *, fail_after: int = 0) -> None:
+            super().__init__()
+            self._fail_after = fail_after
+            self._calls = 0
+
+        def send_message(self, msg: dict[str, Any]) -> None:
+            self._calls += 1
+            if self._calls > self._fail_after:
+                raise RuntimeError("socket closed")
+            super().send_message(msg)
+
+    # 1) Sync subscription catches send_message error during _flush
+    sync_conn = _FailingSendConn(fail_after=1)
+    _subscribe_widget_payload(
+        hass,
+        sync_conn,  # type: ignore[arg-type]
+        101,
+        build_payload=lambda: {"found": True, "entry_id": "e1", "language": "en"},
+    )
+    assert len(sync_conn.messages) == 1
+    async_notify_frontend_update(hass, entry_id="e1")
+    await _wait_until(lambda: sync_conn._calls >= 2)
+    sync_conn.subscriptions[101]()
+
+    # 2) Async subscription: signal during in-flight push triggers rerun; build & send errors caught
+    gate = asyncio.Event()
+    calls = 0
+
+    async def _async_builder() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await gate.wait()
+            return {"found": True, "entry_id": "e2", "seq": 1}
+        if calls == 2:
+            raise RuntimeError("async build boom")
+        return {"found": True, "entry_id": "e2", "seq": calls}
+
+    async_conn = _FailingSendConn(fail_after=1)
+    _subscribe_async_widget_payload(
+        hass,
+        async_conn,  # type: ignore[arg-type]
+        102,
+        build_payload=_async_builder,
+    )
+    # Signal arrives while first push is awaiting gate -> sets rerun_requested
+    async_notify_frontend_update(hass, entry_id="e2")
+    await asyncio.sleep(0.08)
+    gate.set()
+    await _wait_until(lambda: calls == 2)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(async_conn.messages) == 1
+    assert calls == 2  # initial + coalesced rerun (which raised & was safely caught)
+
+    # Third push triggers send_message failure -> safely caught
+    async_notify_frontend_update(hass, entry_id="e2")
+    await _wait_until(lambda: calls == 3 and async_conn._calls >= 2)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert calls == 3
+    async_conn.subscriptions[102]()
+
+    # 3) Unsubscribe while async push is in-flight cancels cleanly without pushing
+    never = asyncio.Event()
+
+    async def _blocking_builder() -> dict[str, Any]:
+        await never.wait()
+        return {"found": True, "entry_id": "e3"}
+
+    cancel_conn = _FakeWsConnection()
+    _subscribe_async_widget_payload(
+        hass,
+        cancel_conn,  # type: ignore[arg-type]
+        103,
+        build_payload=_blocking_builder,
+    )
+    await asyncio.sleep(0)
+    cancel_conn.subscriptions[103]()
+    await hass.async_block_till_done()
+    assert cancel_conn.messages == []

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -41,7 +42,10 @@ from custom_components.kraut_control.const import (
     SERVICE_FINISH_RUN,
 )
 from custom_components.kraut_control.engine.models import GrowthPhase
-from custom_components.kraut_control.engine.photoperiod import PhotoperiodWindow
+from custom_components.kraut_control.engine.photoperiod import (
+    PhotoperiodWindow,
+    evaluate_photoperiod_window,
+)
 from custom_components.kraut_control.snapshots import (
     async_capture_run_snapshot,
     async_fetch_camera_bytes,
@@ -292,6 +296,169 @@ def test_select_due_snapshot_slot_scheduling_and_dark_guards() -> None:
             hours_on=24.0,
         )
         is None
+    )
+
+
+def test_select_due_snapshot_slot_overnight_midnight_and_dst() -> None:
+    """Overnight schedules anchor slot keys to the DST-safe light-cycle start date."""
+    berlin = ZoneInfo("Europe/Berlin")
+
+    # 1) Live repro: 10:00–04:00 (18/6) in winter CET crossing midnight 2026-12-14 -> 2026-12-15
+    dt_morn = datetime(2026, 12, 14, 13, 37, tzinfo=berlin)
+    win_morn = evaluate_photoperiod_window(
+        dt_morn.time(), lights_on_time=time(10, 0), hours_on=18.0, local_dt=dt_morn
+    )
+    assert win_morn.cycle_start_date == "2026-12-14"
+    slot1 = select_due_snapshot_slot(
+        snapshots_per_day=2,
+        active_phase=GrowthPhase.SEEDLING,
+        photoperiod=win_morn,
+        local_time=dt_morn.time(),
+        local_date=dt_morn.date().isoformat(),
+        sunrise_ramp_minutes=20.0,
+        captured_slot_keys=(),
+        hours_on=18.0,
+        local_dt=dt_morn,
+    )
+    assert slot1 == "2026-12-14:morning"
+
+    dt_aft = datetime(2026, 12, 14, 22, 58, tzinfo=berlin)
+    win_aft = evaluate_photoperiod_window(
+        dt_aft.time(), lights_on_time=time(10, 0), hours_on=18.0, local_dt=dt_aft
+    )
+    slot2 = select_due_snapshot_slot(
+        snapshots_per_day=2,
+        active_phase=GrowthPhase.SEEDLING,
+        photoperiod=win_aft,
+        local_time=dt_aft.time(),
+        local_date=dt_aft.date().isoformat(),
+        sunrise_ramp_minutes=20.0,
+        captured_slot_keys=(slot1,),
+        hours_on=18.0,
+        local_dt=dt_aft,
+    )
+    assert slot2 == "2026-12-14:afternoon"
+
+    # Past midnight (00:00:14 on 2026-12-15) is STILL the 2026-12-14 light cycle -> NO 3rd shot!
+    dt_midnight = datetime(2026, 12, 15, 0, 0, 14, tzinfo=berlin)
+    win_midnight = evaluate_photoperiod_window(
+        dt_midnight.time(), lights_on_time=time(10, 0), hours_on=18.0, local_dt=dt_midnight
+    )
+    assert win_midnight.is_lights_on is True
+    assert win_midnight.cycle_start_date == "2026-12-14"
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.SEEDLING,
+            photoperiod=win_midnight,
+            local_time=dt_midnight.time(),
+            local_date=dt_midnight.date().isoformat(),
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(slot1, slot2),
+            hours_on=18.0,
+            local_dt=dt_midnight,
+        )
+        is None
+    )
+
+    # Next light day (2026-12-15 13:30) starts a fresh cycle_start_date
+    dt_next_day = datetime(2026, 12, 15, 13, 30, tzinfo=berlin)
+    win_next = evaluate_photoperiod_window(
+        dt_next_day.time(), lights_on_time=time(10, 0), hours_on=18.0, local_dt=dt_next_day
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.SEEDLING,
+            photoperiod=win_next,
+            local_time=dt_next_day.time(),
+            local_date=dt_next_day.date().isoformat(),
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(slot1, slot2),
+            hours_on=18.0,
+            local_dt=dt_next_day,
+        )
+        == "2026-12-15:morning"
+    )
+
+    # 2) Overnight 12/12 (20:00–08:00) crossing Spring-Forward DST night (2026-03-28 -> 2026-03-29)
+    # 20:00 CET + 12 real hours = 09:00 CEST. At 06:30 CEST (9.5h elapsed), slot is 2026-03-28:afternoon.
+    dt_spring = datetime(2026, 3, 29, 6, 30, tzinfo=berlin)
+    win_spring = evaluate_photoperiod_window(
+        dt_spring.time(), lights_on_time=time(20, 0), hours_on=12.0, local_dt=dt_spring
+    )
+    assert win_spring.cycle_start_date == "2026-03-28"
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=win_spring,
+            local_time=dt_spring.time(),
+            local_date=dt_spring.date().isoformat(),
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=("2026-03-28:morning",),
+            hours_on=12.0,
+            local_dt=dt_spring,
+        )
+        == "2026-03-28:afternoon"
+    )
+
+    # 3) Fall-Back DST night (2026-10-24 20:00 CEST -> 2026-10-25 07:00 CET, 12 real hours)
+    # At 02:30 CET (fold=1, 7.5h elapsed), 1/day solar_noon still anchors to 2026-10-24.
+    dt_fall = datetime(2026, 10, 25, 2, 30, tzinfo=berlin, fold=1)
+    win_fall = evaluate_photoperiod_window(
+        dt_fall.time(), lights_on_time=time(20, 0), hours_on=12.0, local_dt=dt_fall
+    )
+    assert win_fall.cycle_start_date == "2026-10-24"
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=win_fall,
+            local_time=dt_fall.time(),
+            local_date=dt_fall.date().isoformat(),
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+            local_dt=dt_fall,
+        )
+        == "2026-10-24:solar_noon"
+    )
+
+    # 4) Direct PhotoperiodWindow without cycle_start_date still resolves via local_dt & naive fallback
+    win_no_cycle_date = PhotoperiodWindow(
+        is_lights_on=True,
+        minutes_into_period=840.0,
+        minutes_until_transition=240.0,
+        in_pre_dark_purge=False,
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.LATE_VEG,
+            photoperiod=win_no_cycle_date,
+            local_time=dt_midnight.time(),
+            local_date="2026-12-15",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=18.0,
+            local_dt=dt_midnight,
+        )
+        == "2026-12-14:afternoon"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.LATE_VEG,
+            photoperiod=win_no_cycle_date,
+            local_time=time(0, 5),
+            local_date="2026-12-15",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=18.0,
+            local_dt=None,
+        )
+        == "2026-12-14:afternoon"
     )
 
 
@@ -745,7 +912,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert f"./{first_snap.file_path}" in report_md
     assert coord.stored_state.current_run_snapshots == []
 
-    # 8) export_run_data returns snapshots + timelapse in Markdown, JSON, and CSV
+    # 8) export_run_data returns snapshots + timelapse in Markdown and JSON
     md_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
@@ -762,22 +929,24 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert isinstance(md_resp, dict)
     assert "#### Timelapse" in str(md_resp["markdown"])
 
-    csv_resp = await hass.services.async_call(
+    json_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
         {
             ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
             "run_selection": "latest",
-            "format": "csv",
+            "format": "json",
             "include_statistics": False,
             "include_timelapse": False,
         },
         blocking=True,
         return_response=True,
     )
-    assert isinstance(csv_resp, dict)
-    assert "snapshot_count,timelapse_path" in str(csv_resp["csv"])
-    assert ",3,snapshots/photo_tent/run_001/timelapse.gif," in str(csv_resp["csv"])
+    assert isinstance(json_resp, dict)
+    run_payload = json_resp["growboxes"][0]["runs"][0]
+    assert isinstance(run_payload, dict) and isinstance(run_payload["snapshots"], list)
+    assert len(run_payload["snapshots"]) == 3
+    assert run_payload["timelapse_path"] == "snapshots/photo_tent/run_001/timelapse.gif"
 
     # 9) Timelapse generation exception during auto-export logs warning without failing finish_run
     coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
@@ -789,3 +958,239 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.export_path is not None
+
+
+async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify R8-03 and R8-07 snapshot safety, size/symlink guards, and timelapse cleanup."""
+    from custom_components.kraut_control.engine.models import (
+        ControllerConfig,
+        ControllerStatus,
+        OperatingMode,
+        PersistentCounters,
+        TickResult,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.journal_service import (
+        _async_sync_timelapse_after_delete,
+        async_capture_snapshot,
+        async_maybe_capture_scheduled_snapshot,
+    )
+    from custom_components.kraut_control.snapshots import (
+        MAX_CAMERA_SNAPSHOT_BYTES,
+        _encode_and_write_unique_jpeg,
+        delete_snapshot_file_safe,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    # R8-07 (a): Oversized and empty camera payloads rejected before Pillow decode
+    with pytest.raises(ValueError, match="maximum allowed size"):
+        encode_snapshot_jpeg(b"")
+    with pytest.raises(ValueError, match="maximum allowed size"):
+        encode_snapshot_jpeg(b"\xff\xd8\xff" + b"0" * MAX_CAMERA_SNAPSHOT_BYTES)
+
+    # R8-07 (b): _encode_and_write_unique_jpeg rejects outside snapshots_root & handles collisions
+    valid_png = _make_image_bytes(mode="RGBA", size=(24, 24), fmt="PNG")
+    with pytest.raises(ValueError, match="outside snapshots root"):
+        _encode_and_write_unique_jpeg(valid_png, export_dir, "escape", "day001")
+    first_rel = _encode_and_write_unique_jpeg(valid_png, export_dir, "snapshots/t/run_001", "d1")
+    second_rel = _encode_and_write_unique_jpeg(valid_png, export_dir, "snapshots/t/run_001", "d1")
+    assert first_rel == "snapshots/t/run_001/d1.jpg"
+    assert second_rel == "snapshots/t/run_001/d1_2.jpg"
+
+    # R8-07 (c): build_timelapse_gif enforces snapshots_root, rejects symlinks, cleans tmp on error
+    assert build_timelapse_gif(export_dir, [first_rel, second_rel], "outside_snapshots.gif") is None
+    sym_snap = export_dir / "snapshots/t/run_001/sym.jpg"
+    sym_snap.symlink_to(export_dir / first_rel)
+    assert (
+        build_timelapse_gif(
+            export_dir,
+            ["snapshots/t/run_001/sym.jpg", first_rel],
+            "snapshots/t/run_001/timelapse.gif",
+        )
+        is None
+    )
+    # R8-07 (d): delete_snapshot_file_safe rejects symlinks without deleting target
+    assert delete_snapshot_file_safe(export_dir, "snapshots/t/run_001/sym.jpg") is False
+    assert (export_dir / first_rel).is_file()
+    sym_snap.unlink()
+
+    with (
+        patch("PIL.Image.Image.save", side_effect=OSError("disk full")),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        build_timelapse_gif(
+            export_dir,
+            [first_rel, second_rel],
+            "snapshots/t/run_001/timelapse.gif",
+        )
+    assert not list((export_dir / "snapshots/t/run_001").glob(".timelapse_*.tmp"))
+    assert not (export_dir / "snapshots/t/run_001/timelapse.gif").exists()
+
+    # R8-03: Scheduled snapshots blocked in STANDBY, thermal_shutoff_latched & P0 emergencies
+    hass.states.async_set("sensor.r8_cam_t", "24.0")
+    hass.states.async_set("sensor.r8_cam_h", "55.0")
+    hass.states.async_set("light.r8_cam_l", "on")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="R8 Cam Tent",
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={
+            CONF_NAME: "R8 Cam Tent",
+            CONF_TEMP_SENSORS: ["sensor.r8_cam_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r8_cam_h"],
+            CONF_GROW_LIGHT: "light.r8_cam_l",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_TENT_CAMERA: "camera.r8_cam",
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: 2,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    now_utc = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    photo_on = PhotoperiodWindow(True, 360.0, 360.0, False)
+    targets = coord.build_effective_targets()
+    cfg = ControllerConfig()
+    env = ZoneEnvironment(
+        zone=ZoneKind.GROWBOX,
+        temperature_c=24.0,
+        relative_humidity_pct=55.0,
+    )
+
+    def _tick_res(status: ControllerStatus, *, thermal_latched: bool = False) -> TickResult:
+        return TickResult(
+            status=status,
+            reason_key="test",
+            active_priority=coord.data.result.active_priority,
+            commands=(),
+            safety_events=(),
+            next_wakeup_utc=now_utc + timedelta(seconds=30),
+            counters=PersistentCounters(thermal_shutoff_latched=thermal_latched),
+            is_lights_on=True,
+        )
+
+    coord.stored_state.operating_mode = OperatingMode.STANDBY
+    assert (
+        await async_maybe_capture_scheduled_snapshot(
+            coord,
+            now_utc=now_utc,
+            local_dt=now_utc,
+            photo_win=photo_on,
+            targets=targets,
+            cfg=cfg,
+            growbox_env=env,
+            result=_tick_res(ControllerStatus.STANDBY),
+        )
+        is False
+    )
+    coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+    for blocked_res in (
+        _tick_res(ControllerStatus.EMERGENCY_THERMAL_CUTOFF, thermal_latched=True),
+        _tick_res(ControllerStatus.EMERGENCY_LEAK_LOCKOUT),
+        _tick_res(ControllerStatus.OPTIMAL, thermal_latched=True),
+    ):
+        assert (
+            await async_maybe_capture_scheduled_snapshot(
+                coord,
+                now_utc=now_utc,
+                local_dt=now_utc,
+                photo_win=photo_on,
+                targets=targets,
+                cfg=cfg,
+                growbox_env=env,
+                result=blocked_res,
+            )
+            is False
+        )
+
+    # R8-03 (b): Manual capture notifies listeners and cleans up if run changed mid-capture
+    notified = 0
+
+    def _on_update() -> None:
+        nonlocal notified
+        notified += 1
+
+    unsub = coord.async_add_listener(_on_update)
+    try:
+        with (
+            patch(
+                "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
+                return_value=photo_on,
+            ),
+            patch(
+                "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+                new=AsyncMock(return_value=valid_png),
+            ),
+        ):
+            rec_ok = await async_capture_snapshot(coord)
+        assert rec_ok is not None
+        assert notified >= 1
+
+        # Simulate run change during camera fetch -> discarded & deleted from disk
+        async def _capture_during_run_change(
+            *_args: object, **_kwargs: object
+        ) -> RunSnapshotRecord:
+            r = await async_capture_run_snapshot(
+                hass,
+                camera_entity_id="camera.r8_cam",
+                growbox_name="R8 Cam Tent",
+                run_id="run-001",
+                run_day=1,
+                phase=GrowthPhase.EARLY_VEG.value,
+                phase_day=1,
+                now_utc=now_utc + timedelta(seconds=5),
+            )
+            assert r is not None
+            coord.stored_state.run_counter += 1
+            return r
+
+        with (
+            patch(
+                "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
+                return_value=photo_on,
+            ),
+            patch(
+                "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+                new=AsyncMock(return_value=valid_png),
+            ),
+            patch(
+                "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+                side_effect=_capture_during_run_change,
+            ),
+        ):
+            rec_raced = await async_capture_snapshot(coord)
+        assert rec_raced is None
+    finally:
+        unsub()
+
+    # R8-07 (e): _async_sync_timelapse_after_delete removes old timelapse after growbox rename
+    old_tl_rel = "snapshots/old_box/run_001/timelapse.gif"
+    old_tl_file = export_dir / old_tl_rel
+    old_tl_file.parent.mkdir(parents=True, exist_ok=True)
+    old_tl_file.write_bytes(b"GIF89a")
+    new_tl = await _async_sync_timelapse_after_delete(
+        coord,
+        target_is_active=True,
+        target_run_id="run-001",
+        gb_name="Renamed Box",
+        remaining_paths=[first_rel, second_rel],
+        existing_tl_path=old_tl_rel,
+    )
+    assert new_tl == "snapshots/renamed_box/run_001/timelapse.gif"
+    assert (export_dir / new_tl).is_file()
+    assert not old_tl_file.exists()

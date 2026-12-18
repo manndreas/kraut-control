@@ -15,5 +15,10 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["frontend/src/**/*.ts", "frontend/tests/**/*.ts"]
+  "include": [
+    "frontend/src/**/*.ts",
+    "frontend/tests/**/*.ts",
+    "vitest.config.ts",
+    "vitest.browser.config.ts"
+  ]
 }

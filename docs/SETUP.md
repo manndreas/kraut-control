@@ -120,8 +120,13 @@ time:
    humidity sensors) plus four collapsible sections:
    - **Room ventilation (HRV) & window contacts:** Room ventilation (`fan.*`,
      `number.*`, or Meltem quick-mode `select.*`), optional secondary **room
-     extract fan** (`fan.*` for dual-fan HRV units), and window/door contacts
-     with configurable open-delay debounce (default `30 s`).
+     extract fan** (`fan.*` for dual-fan HRV units), **heat/moisture recovery
+     type** (`none` / `heat_recovery` WRG / `enthalpy` ERV) for accurate winter
+     drying and summer-bypass physics, optional **odor negative pressure**
+     (`+5–20%` extract surplus active only in Early Flower, Late Flower, and
+     Drying — requires a separate extract fan; **never enable with open
+     fireplaces or room-air-dependent combustion heaters**), and window/door
+     contacts with configurable open-delay debounce (default `30 s`).
    - **Room climate appliances & shading:** Room dehumidifier, room humidifier,
      room AC/heating, and window shading covers.
    - **Comfort, mold & ventilation limits:** Configurable **lung-room mold
@@ -170,8 +175,11 @@ time:
     & auto-export** (sidebar dashboard registration, contextual Field Guide
     tips, automatic grow-report export and format).
   - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
-    contact, floor water-leak sensor, canopy PPFD/Lux sensor, CO2 sensor,
-    outdoor reference (`weather.*` or `sensor.*`), plus a collapsible **Power
+    contact, floor water-leak sensor, canopy PPFD/Lux sensor, calibrated 100%
+    canopy PPFD (`nominal_ppfd_umol`, for estimated DLI without a light probe),
+    CO2 sensor, outdoor reference (`weather.*` or `sensor.*`), optional
+    read-only **AI Task entity** (`ai_task.*`, unlocking the **AI Grow Check**
+    tab and `kraut_control.analyze_growbox`), plus a collapsible **Power
     monitoring & Lux conversion** section for the grow-light / tent power
     sensor (`W`), **humidifier power sensor** (`W`), **dehumidifier power
     sensor** (`W`), and `lx -> PPFD` conversion factor. If a tent-wide power
@@ -181,8 +189,8 @@ time:
   - **Camera & Timelapse:** Optional native Home Assistant tent `camera.*` /
     `image.*` entity (rendered via `picture-entity`), **Dashboard camera view
     mode** (`auto` snapshots vs. `live` native HA WebRTC/`go2rtc`), daily
-    lights-on JPEG report snapshots (`0` / `1` / `2` per day), and automatic
-    timelapse GIF generation for grow reports.
+    lights-on JPEG report snapshots (`0` / `1` / `2` / `4` per day), and
+    automatic timelapse GIF generation for grow reports.
 
     > **Tip for RTSP / `go2rtc` setups:** To use low-latency live WebRTC
     > playback *and* daily KrautControl snapshots, timelapse GIFs, and AI Grow
@@ -191,6 +199,17 @@ time:
     > Stream Source URL `rtsp://<go2rtc-host>:8554/<stream_name>`) as **Tent
     > camera** and switch **Dashboard camera view mode** to `live`.
   - **Manage Grow Run (Finish / Start New):** Guided dialogs to finish the
-    active run into Drying/Curing (with optional harvest notes and immediate
-    report export) or start a new grow run with an optional run/strain name,
-    starting phase, phase day, and operating mode.
+    active run into Drying/Curing (with optional harvest notes, dry yield, and
+    immediate report export) or start a new grow run with run/strain name,
+    genetics (`Photoperiod` / `Autoflower`), starting phase, phase day, and
+    operating mode.
+
+## Screenshots
+
+| Setup Wizard (Step 1) | Integration & Modular Subentries |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/setup-step1-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/setup-step1-light.png"><img alt="KrautControl Setup Wizard Step 1" src="./images/screenshots/setup-step1-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/integration-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/integration-overview-light.png"><img alt="KrautControl integration overview and subentries" src="./images/screenshots/integration-overview-dark.png"></picture> |
+
+| Growbox Device Page | Irrigation Zone Device Page |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/device-growbox-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/device-growbox-light.png"><img alt="KrautControl Growbox device page" src="./images/screenshots/device-growbox-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/device-irrigation-zone-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/device-irrigation-zone-light.png"><img alt="KrautControl Irrigation Zone device page" src="./images/screenshots/device-irrigation-zone-dark.png"></picture> |

@@ -1,6 +1,5 @@
 """Primary tending and override recovery buttons for KrautControl."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine

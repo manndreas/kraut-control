@@ -14,7 +14,7 @@ only created for hardware and modules you actually configure.
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
 | `button` | **Maintenance pause (30 min)** | Gently holds odor-safe minimum exhaust, pauses active misting/CO2, and dims grow lights to `15%` inspection level while you tend plants. |
-| `button` | **Resume autopilot** | Immediately clears Maintenance Pause, Inspection Light, and any active Manual Override holds. |
+| `button` | **Resume autopilot** | Immediately clears Maintenance Pause, Inspection Light, active Manual Override holds, and any explicit per-device exclusions. |
 | `button` | **Inspection light (10 min)** | Created when a grow light is configured; provides bounded safe work light (including during dark drying, curing, or standby inspection) with automatic turn-off and surfaces `inspection_light` status above routine climate actions so **Resume autopilot** remains accessible. Refused (and ignored by the engine) during a photoperiod flowering dark period (`stretch`, `early_flower`, `late_flower`) so the uninterrupted night is never broken — use a green work light there instead. |
 
 ## Configuration Entities (`EntityCategory.CONFIG`)
@@ -107,6 +107,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Grow run energy** (`kWh`) | Any power sensor linked or auto-discovered | Cumulative `kWh` integrated across bound and device-discovered smart-plug power sensors (light, exhaust, circulation, humidifier, dehumidifier, heater, cooler, irrigation pump; deduplicated if shared) for the current grow run. |
 | `sensor` | **Lifetime energy** (`kWh`) | Any power sensor linked or auto-discovered | Monotonic `RestoreSensor` (`TOTAL_INCREASING`) compatible with the Home Assistant Energy Dashboard; never resets on `start_new_run`. |
 | `sensor` | **Grow run electricity cost** | Any power sensor linked or auto-discovered | `Grow run energy × electricity_price_per_kwh` in your Home Assistant currency. Attributes (`last_run_*`, `archived_runs_count`) also surface the latest archived run's ID, name, days, drying days, kWh, cost, and stability score after `finish_run` or `start_new_run`. |
+| `sensor` | **Projected run electricity cost** | Any power sensor linked or auto-discovered | Extrapolated end-of-run electricity cost based on current daily average consumption and expected remaining cycle duration (with `projected_run_days`, `daily_average_kwh`, and `daily_average_cost` attributes). |
 | `sensor` | **Maintenance pause ends** (`TIMESTAMP`) | Always | UTC timestamp when an active 30-minute Maintenance Pause expires (`unknown` when inactive); rendered as a live browser countdown without Recorder spam. |
 | `sensor` | **Manual hold ends** (`TIMESTAMP`) | Always | Latest UTC expiry timestamp across any tent or shared Lung-Room actuators currently in **Manual Hold** (`unknown` when inactive). |
 | `sensor` | **Next light transition** (`TIMESTAMP`) | Grow light linked | Exact DST-safe UTC timestamp of the next scheduled grow-light switch (`unknown` during `0/24` drying/curing or `24/0` continuous light); attributes expose `next_state` (`on`, `off`, `continuous_dark`, `continuous_light`), `hours_on`, `hours_off`, and `dark_period_light_leak_guard`. |
@@ -186,6 +187,13 @@ energy counters for a fresh grow.
 - **`initial_phase`** *(optional, default `seedling`)*: Starting lifecycle phase.
 - **`run_name`** *(optional)*: Cultivar or batch label stored in run history and
   exported reports.
+- **`genetics_type`** *(optional)*: `photoperiod` or `autoflower` for the new
+  run (updates the growbox's active genetics setting).
+- **`cultivar`** *(optional)*: Strain or cultivar name recorded on the run.
+- **`breeder`** *(optional)*: Seedbank or breeder recorded on the run.
+- **`plant_count`** *(optional integer, `0..500`)*: Number of plants in the run.
+- **`substrate_note`** *(optional)*: Substrate / pot setup note (e.g.
+  `Living Soil · 20 L fabric pot`).
 - **`phase_day`** *(optional, default `1`, range `1..365`)*: Starting day inside
   `initial_phase` (useful for rooted clones or mid-grow transfers).
 - **`operating_mode`** *(optional)*: Explicit mode override (`autopilot`,
@@ -210,6 +218,8 @@ overwriting the cultivation summary.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`next_phase`** *(optional, default `drying`)*: `drying` or `curing`.
+- **`dry_yield_grams`** *(optional number, `0..10000`)*: Optional harvested dry
+  weight in grams (automatically computes `g/kWh` efficiency on the archived run).
 - **`notes`** *(optional)*: Harvest or drying notes archived with the run.
 - **`save_export`** *(optional boolean)*: Save a grow report immediately under
   `config/kraut_control_exports/` (defaults to the growbox's
@@ -227,13 +237,13 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
 - **`run_selection`** *(optional, default `latest`)*: `latest` (most recently
   finished run, or active run if none archived yet), `current`, `all`, or a
   specific `run_id` such as `run-001`.
-- **`format`** *(optional, default `json`)*: `json`, `markdown`, or `csv`.
+- **`format`** *(optional, default `json`)*: `json` or `markdown`.
 - **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
   Long-Term Statistics for each run's time window (gracefully omitted if
   Recorder is unavailable).
 - **`include_timelapse`** *(optional, default `true`)*: Compile captured JPEG
   snapshots into an animated timelapse GIF (`timelapse.gif`) when at least two
-  photos exist for a run and link it inside Markdown/JSON/CSV exports.
+  photos exist for a run and link it inside Markdown/JSON exports.
 - **`save_to_file`** *(optional, default `false`)*: Write the report to
   `config/kraut_control_exports/` and return the saved file path(s).
 
@@ -306,12 +316,15 @@ watchdogs) always remain active.
 - **`duration_minutes`** *(optional number, `1..43200`)*: Optional exclusion
   duration in minutes. Leave omitted when `excluded: true` to pause until
   manually re-enabled.
+- **`extend`** *(optional boolean, default `false`)*: When `true` and the
+  actuator already has a timed exclusion, adds `duration_minutes` onto the
+  remaining time instead of resetting the timer from now.
 
 ### `kraut_control.add_journal_entry`
 
 Records a timestamped note in the active grow run's journal (persisted outside
 the Recorder in the versioned `Store`, archived automatically in
-`LastRunSummary.journal`, included in `Markdown` / `JSON` / `CSV` reports and
+`LastRunSummary.journal`, included in `Markdown` / `JSON` / `ZIP` reports and
 optional AI Grow Check context, and logged in the native Home Assistant
 Logbook; `SupportsResponse.OPTIONAL`).
 
@@ -326,6 +339,27 @@ Logbook; `SupportsResponse.OPTIONAL`).
   note).
 - **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
   recently captured snapshot of the current run instead of taking a new photo.
+- **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
+  window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
+  Recorder (with Long-Term Statistics fallback for > 10 days).
+- **`run_id`** *(optional string)*: Add a retroactive note to an archived run.
+
+### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
+
+Edit (`text`, `category`, `timestamp`, `snapshot_path`) or permanently delete
+existing journal entries on the active run or any archived run.
+
+### `kraut_control.delete_snapshot`
+
+Deletes a saved snapshot (`file_path`, optional `run_id`) from the run record
+and disk, unlinks any journal entry pointing to it, revokes authenticated HTTP
+access immediately, and refreshes or removes the run's `timelapse.gif`.
+
+### `kraut_control.update_run_metadata`
+
+Updates `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`,
+`substrate_note`, or `dry_yield_grams` (with automatic `g/kWh` efficiency
+calculation) on the active run or any archived run.
 
 ### `kraut_control.export_dashboard_config`
 

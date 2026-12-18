@@ -9,6 +9,7 @@
     "lang_selector_label": "Sprache",
     "tabs": {
       "diagnostics": "Diagnose",
+      "ai_check": "✨ KI-Check",
       "calculators": "Rechner",
       "targets": "Zielwerte",
       "chapters": "Handbuch",
@@ -23,19 +24,28 @@
     "diag_confused": "Oft verwechselt mit",
     "diag_svg_caption": "Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium.",
     "diag_note": "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am NEUAUSTRIEB.",
+    "diag_ask_ai_btn": "Mit KI-Check zu diesem Symptom fragen →",
     "read_chapter": "Kapitel auf GitHub öffnen",
+    "calc_tabs": {
+      "dli": "☀️ PPFD ↔ DLI",
+      "vpd": "🌡️ Blatt-VPD & Taupunkt",
+      "night": "🌙 Nacht-Spike & Zuluft",
+      "ec": "💧 EC / PPM & RO-Mix"
+    },
+    "calc_ec_ppm_heading": "EC ↔ PPM Umrechner",
+    "calc_ec_mix_heading": "Leitungswasser / RO-Mix",
     "calc_dli_title": "PPFD ↔ DLI Licht-Rechner",
     "calc_mode_ppfd": "PPFD → DLI",
     "calc_mode_dli": "DLI → PPFD",
     "calc_target_dli": "Ziel-DLI (mol/m²/d)",
     "calc_req_ppfd": "Benötigter PPFD",
-    "calc_preset_12": "12h Photo",
-    "calc_preset_18": "18h Vegi / Auto",
-    "calc_preset_20": "20h Auto",
+    "calc_preset_12": "12 h Photo",
+    "calc_preset_18": "18 h Vegi / Auto",
+    "calc_preset_20": "20 h Auto",
     "calc_reset_live": "Auf Live-Werte zurücksetzen",
     "calc_ppfd": "Blätterdach-PPFD (µmol/m²/s)",
     "calc_hours": "Photoperiode (Stunden/Tag)",
-    "calc_dli_out": "Daily Light Integral (DLI)",
+    "calc_dli_out": "Tageslichtintegral (DLI)",
     "calc_lux_est": "Ca. Weiß-LED-Lux",
     "calc_vpd_title": "Blatt-VPD & Taupunkt-Rechner",
     "calc_night_title": "Nacht-Spike & Zuluft-Check (g/m³)",
@@ -113,9 +123,10 @@
       "Curing: 58–62% rF (aw 0,58–0,62) · luftdichte Gläser lüften („Burpen“) ab ≥ 64% rF"
     ],
     "search_placeholder": "Kapitel filtern (z. B. VPD, Cal-Mag, Botrytis, 60/60)...",
-    "glossary_search_placeholder": "54 Glossar-Begriffe durchsuchen (z. B. VPD, DIF, HLVd, KWL, 60/60)...",
-    "hb_chapters": "Kapitel (11)",
-    "hb_glossary": "Glossar (54)",
+    "glossary_search_placeholder": "{count} Glossar-Begriffe durchsuchen (z. B. Pre-Dark Purge, VPD, ERV, 60/60)...",
+    "glossary_cat_all": "Alle",
+    "hb_chapters": "Kapitel ({count})",
+    "hb_glossary": "Glossar ({count})",
     "open_glossary": "Vollständiges Glossar auf GitHub öffnen",
     "no_matches": "Keine passenden Kapitel gefunden.",
     "no_glossary_matches": "Keine passenden Glossar-Begriffe gefunden.",
@@ -123,12 +134,10 @@
     "footer_sponsors": "GitHub Sponsors",
     "footer_kofi": "Ko-fi",
     "tent_selector_label": "Live-Zelt",
-    "live_now_title": "Live in {tent} vs. aktives Ziel",
     "live_diag_title": "Passende Live-Werte zum Prüfen ({tent})",
-    "live_in_band": "Im Band",
-    "live_watch": "Knapp",
-    "live_out": "Außerhalb",
+    "live_dew_mold": "Taupunkt / Schimmel",
     "live_target_prefix": "Ziel",
+    "live_actual_prefix": "Ist",
     "setup_title": "Mein Setup & Hardware-Empfehlungen",
     "setup_col_importance": "Wichtigkeit",
     "setup_col_subsystem": "Subsystem",
@@ -143,14 +152,6 @@
       "variable": "Stufenlos / Regelkreis"
     },
     "setup_row_see_rec": "Zur Empfehlung ↓",
-    "setup_report_title": "Grow-Bericht herunterladen",
-    "setup_report_scope_label": "Zeitraum",
-    "setup_report_scope_current": "Aktueller Durchgang (Zwischenbericht)",
-    "setup_report_scope_latest": "Letzter abgeschlossener",
-    "setup_report_scope_all": "Alle Durchgänge",
-    "setup_report_busy": "Bericht wird erstellt…",
-    "setup_report_done": "Heruntergeladen: {filename}",
-    "setup_report_error": "Download fehlgeschlagen:",
     "setup_rec_heading": "Evidenzbasierte Upgrade-Empfehlungen",
     "setup_warmup_note": "Klimaanalyse in der Lernphase: {observed} / {warmup} h beobachtet (ohne Wartungs-/Tür-offen-Zeiten) — klimabasierte Hardware-Empfehlungen erscheinen ab {warmup} h Betriebsdaten.",
     "setup_all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab ({observed} h beobachtet) — kein Upgrade nötig ✓",
@@ -186,8 +187,6 @@
     "chart_vwc_title": "Substrat-VWC-Korridore",
     "chart_vwc_veg": "Vegi-VWC",
     "chart_vwc_flower": "Blüte-VWC",
-    "live_substrate_title": "Live-Wurzelzonen- & Tank-Sensoren",
-    "live_postharvest_title": "Live-Trocknung & Curing",
     "live_eq_ready": "Gleichgewicht erreicht ✓",
     "live_eq_pending": "Trocknung läuft",
     "live_burp_due": "Lüften (Burp) nötig",
@@ -199,6 +198,7 @@
     "condensation_off": "Kein Kondensationsrisiko",
     "ai_title": "AI Grow Check",
     "ai_readonly_badge": "Nur Lesen",
+    "ai_setup_hint": "Hinterlege eine AI-Task-Entity in den KrautControl-Optionen, um den schreibgeschützten AI Grow Check für {tent} zu aktivieren.",
     "ai_focus_placeholder": "Optionaler Fokus (z. B. Blattspitzen oder Nacht-rF prüfen)...",
     "ai_run_btn": "AI Grow Check starten",
     "ai_running": "Analysiere Telemetrie...",
@@ -231,7 +231,7 @@
       "live_climate": "Live-Klima & Zielbereiche",
       "statistics": "Verlaufsstatistiken & Bericht",
       "hardware": "Hardware-Fähigkeitsmatrix",
-      "lung_room": "Gekoppelter Lungenraum",
+      "lung_room": "Gekoppelter Lung Room",
       "irrigation": "Bewässerung & Wurzelzone",
       "energy": "Energie & Leistung",
       "camera": "Lichtphasen-Zeltkamera",
@@ -240,7 +240,6 @@
     "ai_photo_btn": "Foto",
     "ai_photo_btn_title": "Bis zu 3 eigene Fotos anhängen (automatisch verkleinert, sofort nach Analyse gelöscht)",
     "ai_photo_remove": "Foto entfernen",
-    "ai_photo_limit": "Maximal 3 Fotos anhängbar.",
     "ai_photo_error": "Foto konnte nicht angehängt werden:"
   },
   "triage_zones": [
@@ -782,6 +781,12 @@
       "file": "00-planung-und-setup-basics.md"
     },
     {
+      "term": "Grenzschicht (Boundary Layer)",
+      "cat": "Klima, Psychrometrie & Luftführung",
+      "def": "Dünnes Polster aus feuchter, stehender Luft direkt an der Blattoberfläche; sanfte Umluft bricht sie auf, damit Stomata effizient transpirieren und CO₂ aufnehmen.",
+      "file": "03-klima-vpd-und-luftfuehrung.md"
+    },
+    {
       "term": "Taupunkt & Taupunktabstand (°C)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Temperatur, bei der Luft 100% rF erreicht und flüssig kondensiert. Ein Abstand Blatttemp. − Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
@@ -792,6 +797,18 @@
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Differenz zwischen Tag- und Nachttemperatur am Blätterdach. Ein geringer oder Null-DIF im Stretch bremst übermäßiges Höhenwachstum.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
+    },
+    {
+      "term": "Enthalpiewärmetauscher (ERV)",
+      "cat": "Klima, Psychrometrie & Luftführung",
+      "def": "Wärmetauscher, der sowohl Wärme (~80–85%) als auch einen großen Teil der Feuchte (~50–65%) zurückgewinnt — hält Winterluft angenehmer, reduziert aber die Entfeuchtung im Sommer.",
+      "file": "00-planung-und-setup-basics.md"
+    },
+    {
+      "term": "Wärmerückgewinnung (WRG / HRV)",
+      "cat": "Klima, Psychrometrie & Luftführung",
+      "def": "Kreuzgegenstrom-Wärmetauscher, der ~85–90% der Raumwärme hält, aber fast 100% der Feuchte austauscht — ideal, um im Winter feuchte Räume ohne Auskühlung zu trocknen.",
+      "file": "00-planung-und-setup-basics.md"
     },
     {
       "term": "KWL (Kontrollierte Wohnraumlüftung)",
@@ -830,6 +847,18 @@
       "file": "03-klima-vpd-und-luftfuehrung.md"
     },
     {
+      "term": "Relative Luftfeuchte (rF, %)",
+      "cat": "Klima, Psychrometrie & Luftführung",
+      "def": "Verhältnis des vorhandenen Wasserdampfs zur maximal möglichen Menge bei genau dieser Temperatur — steigt beim Abkühlen immer an, selbst ohne zusätzliche Feuchte.",
+      "file": "03-klima-vpd-und-luftfuehrung.md"
+    },
+    {
+      "term": "Sättigungsdampfdruck (SVP)",
+      "cat": "Klima, Psychrometrie & Luftführung",
+      "def": "Maximaler Wasserdampf-Partialdruck, den Luft bei einer bestimmten Temperatur aufnehmen kann (kPa); steigt exponentiell mit der Wärme und bildet die Basis für Blatt-VPD.",
+      "file": "10-physik-formeln-und-regelungstechnik.md"
+    },
+    {
       "term": "Stomata (Spaltöffnungen)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Mikroskopische Poren auf der Blattunterseite für CO₂-Aufnahme und Wasserabgabe; sie öffnen sich bei Licht und schließen nachts oder bei extremem VPD.",
@@ -848,9 +877,27 @@
       "file": "01-genetik-und-botanik.md"
     },
     {
+      "term": "Dunkelphasen-Störlichtschutz",
+      "cat": "Licht & Photoperiode",
+      "def": "Strikte KrautControl-Sicherheitsregel, die Licht, Pflege-Dimmlicht und Kamera-Snapshots während der Blüte-Dunkelphase blockiert, um Zwitterstress oder Re-Vegging zu verhindern.",
+      "file": "02-licht-und-photosynthese.md"
+    },
+    {
       "term": "DLI (Daily Light Integral, mol/m²/d)",
       "cat": "Licht & Photoperiode",
       "def": "Gesamte tägliche Dosis photosynthetisch wirksamer Photonen am Blätterdach: PPFD × Lichtstunden × 0,0036.",
+      "file": "02-licht-und-photosynthese.md"
+    },
+    {
+      "term": "Foxtailing (Fuchsschwanzbildung)",
+      "cat": "Licht & Photoperiode",
+      "def": "Turmartiges Übereinanderwachsen neuer Brakteen auf reifenden Blüten; kann eine harmlose Sorteneigenschaft oder eine Stressreaktion auf Hitze und zu hohe PPFD sein.",
+      "file": "02-licht-und-photosynthese.md"
+    },
+    {
+      "term": "Lichtsättigungspunkt",
+      "cat": "Licht & Photoperiode",
+      "def": "PPFD-Obergrenze (~900–1.050 µmol/m²/s bei normalem CO₂), oberhalb der zusätzliches Licht die Photosynthese nicht mehr steigert, sondern Lichtstress oder Bleichen auslöst.",
       "file": "02-licht-und-photosynthese.md"
     },
     {
@@ -869,6 +916,12 @@
       "term": "PPFD (µmol/m²/s)",
       "cat": "Licht & Photoperiode",
       "def": "Momentane Photonenflussdichte auf Höhe des Blätterdachs; Zielwerte richten sich nach der täglichen Lichtdauer für das DLI-Ziel.",
+      "file": "02-licht-und-photosynthese.md"
+    },
+    {
+      "term": "Sonnenauf- & -untergangsrampe",
+      "cat": "Licht & Photoperiode",
+      "def": "Sanfte Dimmkurve dimmbarer LEDs beim Ein- und Ausschalten, die Temperatur- und Feuchteübergänge abmildert und Stomata ruhig hochfahren lässt.",
       "file": "02-licht-und-photosynthese.md"
     },
     {
@@ -894,6 +947,12 @@
       "cat": "Botanik & Pflanzenführung",
       "def": "Messbares biochemisches Profil aus Harzbestandteilen und Terpenen — deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
       "file": "01-genetik-und-botanik.md"
+    },
+    {
+      "term": "Entlaubung (Defoliation)",
+      "cat": "Botanik & Pflanzenführung",
+      "def": "Gezieltes Entfernen überlappender Fächerblätter, die Luftstrom blockieren oder Blüten beschatten; am besten maßvoll um Blütetag 21 statt radikaler Kahlschläge.",
+      "file": "06-training-und-pflanzenfuehrung.md"
     },
     {
       "term": "Genotyp vs. Phänotyp",
@@ -926,10 +985,28 @@
       "file": "06-training-und-pflanzenfuehrung.md"
     },
     {
+      "term": "Seneszenz (Herbstfärbung)",
+      "cat": "Botanik & Pflanzenführung",
+      "def": "Natürliches Vergilben oder Violettfärben älterer Fächerblätter in den letzten 2–3 Blütewochen, während die Pflanze ausreift und mobile Nährstoffe abbaut.",
+      "file": "01-genetik-und-botanik.md"
+    },
+    {
       "term": "Stretch",
       "cat": "Botanik & Pflanzenführung",
       "def": "Schnelles Höhenwachstum (1,5×–3×) durch Gibberelline in den ersten 2–3 Wochen nach Blüteeinleitung.",
       "file": "01-genetik-und-botanik.md"
+    },
+    {
+      "term": "Supercropping",
+      "cat": "Botanik & Pflanzenführung",
+      "def": "High-Stress-Technik, bei der die Innenfasern eines zu hohen Triebs vorsichtig weichgedrückt werden, sodass er ~90° waagerecht umgelegt werden kann, ohne die Außenhaut zu brechen.",
+      "file": "06-training-und-pflanzenfuehrung.md"
+    },
+    {
+      "term": "Puffern (Coco)",
+      "cat": "Substrate, Bewässerung & Nährstoffe",
+      "def": "Einweichen von rohem Coco-Substrat in Cal-Mag-Lösung vor dem Einpflanzen, damit die Bindungsplätze mit Ca²⁺/Mg²⁺ gesättigt sind und sie nicht aus der Nährlösung ziehen.",
+      "file": "04-substrate-und-wurzelzone.md"
     },
     {
       "term": "Cal-Mag",
@@ -980,6 +1057,18 @@
       "file": "05-naehrstoffe-ph-und-ec.md"
     },
     {
+      "term": "Nährstoffbrand (Blattspitzen)",
+      "cat": "Substrate, Bewässerung & Nährstoffe",
+      "def": "Trockene braun-gelbe Blattspitzen durch zu hohen osmotischen Salzgehalt (hohe EC) oder zu tiefen Dryback, der Salze in der Wurzelzone aufkonzentriert.",
+      "file": "05-naehrstoffe-ph-und-ec.md"
+    },
+    {
+      "term": "Perlit & Substratbelüftung",
+      "cat": "Substrate, Bewässerung & Nährstoffe",
+      "def": "Geblähtes Vulkanglas (20–30% Beimischung in Erde oder Coco) für hohe Luftporosität, zügigen Ablauf und Schutz vor Sauerstoffmangel an den Wurzeln.",
+      "file": "04-substrate-und-wurzelzone.md"
+    },
+    {
       "term": "pH-Wert",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Säure-/Basengrad der Nährlösung (6,0–6,8 in Erde, 5,6–6,2 in Coco/Hydro); außerhalb dieses Fensters fallen wichtige Nährstoffe aus.",
@@ -992,10 +1081,22 @@
       "file": "05-naehrstoffe-ph-und-ec.md"
     },
     {
+      "term": "Wurzelzonentemperatur",
+      "cat": "Substrate, Bewässerung & Nährstoffe",
+      "def": "Temperatur von Substrat oder Nährstofftank (ideal 18–22 °C); kalte Töpfe bremsen Phosphoraufnahme, warme Tanks (> 24 °C) verlieren Sauerstoff und fördern Pythium.",
+      "file": "04-substrate-und-wurzelzone.md"
+    },
+    {
       "term": "Drain / Runoff",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Überschüssige Nährlösung (10–20%), die bei Mineral-/Coco-Töpfen unten abläuft, um Salze auszuspülen und Wurzelzonen-EC/pH zu prüfen.",
       "file": "04-substrate-und-wurzelzone.md"
+    },
+    {
+      "term": "Drain-EC & Drain-pH",
+      "cat": "Substrate, Bewässerung & Nährstoffe",
+      "def": "Kontrollmessung des Ablaufwassers im Vergleich zum Gießwasser: deutlich höhere Drain-EC warnt vor Salzstau; driftender Drain-pH zeigt Wurzelzonen-Probleme.",
+      "file": "05-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "VWC (Volumetrischer Wassergehalt, %)",
@@ -1034,6 +1135,24 @@
       "file": "08-ernte-trocknung-und-curing.md"
     },
     {
+      "term": "Chlorose & Nekrose",
+      "cat": "Diagnose, Schädlinge & Ernte",
+      "def": "Chlorose ist Vergilbung durch Chlorophyll-Abbau (noch lebendes Gewebe); Nekrose ist braunes, abgestorbenes Gewebe, das sich nicht mehr regeneriert.",
+      "file": "07-diagnose-schaedlinge-und-ipm.md"
+    },
+    {
+      "term": "Curing (Reifung im Glas)",
+      "cat": "Diagnose, Schädlinge & Ernte",
+      "def": "Mehrwöchige kontrollierte Nachreifung getrockneter Blüten in luftdichten Gläsern bei 58–62% rF (aw 0,58–0,62) für Feuchteausgleich, Chlorophyll-Abbau und Terpen-Erhalt.",
+      "file": "08-ernte-trocknung-und-curing.md"
+    },
+    {
+      "term": "Trauermücken (Fungus Gnats)",
+      "cat": "Diagnose, Schädlinge & Ernte",
+      "def": "Kleine dunkle Fliegen über dauerfeuchter Erde, deren Larven feine Wurzeln anfressen; bekämpft durch sauberen Dryback, Gelbtafeln, Bti oder SF-Nematoden.",
+      "file": "07-diagnose-schaedlinge-und-ipm.md"
+    },
+    {
       "term": "HLVd (Hop Latent Viroid, HpLVd)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Systemisches Viroid, übertragen v. a. über unsterile Scheren oder befallene Stecklinge; führt zu spröden Ästen, Kümmerwuchs und schwachem Harz.",
@@ -1052,6 +1171,12 @@
       "file": "07-diagnose-schaedlinge-und-ipm.md"
     },
     {
+      "term": "Spinnmilben (Spider Mites)",
+      "cat": "Diagnose, Schädlinge & Ernte",
+      "def": "Winzige saugende Spinnentiere, die warm-trockene Zelte lieben und feine helle Sprenkel auf der Blattoberseite sowie zarte Gespinste an Triebspitzen hinterlassen.",
+      "file": "07-diagnose-schaedlinge-und-ipm.md"
+    },
+    {
       "term": "Trichome",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Mikroskopische gestielte Harzdrüsen auf Brakteen und Zuckerblättern, deren Köpfe von klar → milchig → bernsteinfarben reifen.",
@@ -1064,10 +1189,34 @@
       "file": "glossar.md"
     },
     {
+      "term": "Autopilot / Advisor / Standby",
+      "cat": "KrautControl-Konzepte",
+      "def": "Die drei Betriebsmodi von KrautControl: Autopilot regelt aktiv alle gebundenen Geräte, Advisor berechnet nur lesend Empfehlungen, Standby pausiert sauber zwischen Durchgängen.",
+      "file": "glossar.md"
+    },
+    {
+      "term": "Steuerungsstufen (T0–T4)",
+      "cat": "KrautControl-Konzepte",
+      "def": "Hardware-Fähigkeitsskala in Mein Setup von T0 (nicht vorhanden) und T1 (nur Messung) über T2 (An/Aus) und T3 (mehrstufig) bis T4 (stufenlos / Regelkreis).",
+      "file": "00-planung-und-setup-basics.md"
+    },
+    {
+      "term": "Hysterese & Totband",
+      "cat": "KrautControl-Konzepte",
+      "def": "Bewusster Puffer zwischen Ein- und Ausschaltschwelle, der verhindert, dass Relais, Steckdosen und Lüfter um einen Sollwert herum hektisch takten.",
+      "file": "10-physik-formeln-und-regelungstechnik.md"
+    },
+    {
       "term": "Manual Override Hold",
       "cat": "KrautControl-Konzepte",
       "def": "Automatische Pausenzeit (Standard 30 Min.), die über Home Assistants event.context greift, sobald du einen Aktor manuell verstellst.",
       "file": "glossar.md"
+    },
+    {
+      "term": "PI-Regler & Anti-Windup",
+      "cat": "KrautControl-Konzepte",
+      "def": "Proportional-Integral-Abluftregler, der dauerhafte Klimaabweichungen sanft ausregelt und den Integralanteil einfriert, sobald physische Lung-Room-Grenzen erreicht sind.",
+      "file": "10-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Pre-Dark Purge",
@@ -1086,6 +1235,12 @@
       "cat": "KrautControl-Konzepte",
       "def": "Regelkreis-Bewässerung mit kurzen dosierten Pulsen und Pflicht-Einwirkpausen inkl. ΔVWC-Reaktionsprüfung.",
       "file": "04-substrate-und-wurzelzone.md"
+    },
+    {
+      "term": "Nachtruhe & Stabilitätswert",
+      "cat": "KrautControl-Konzepte",
+      "def": "Nachtruhe begrenzt reguläre Lüftergeräusche nachts (P4, von P0–P2 Sicherheit jederzeit übersteuerbar); der Stabilitätswert zeigt den Anteil der Zeit innerhalb der Zielbänder.",
+      "file": "10-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Wartungs- / Pflegemodus (Tending)",

@@ -7,72 +7,23 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { resolveCardLabels } from "./cards/shared.ts";
+import { extractHaErrorMessage } from "./errors.ts";
+import { REPORT_DOWNLOAD_I18N, type ReportDownloadI18nKey } from "./generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "./registry.ts";
-import type {
-  HomeAssistant,
-  PhaseTipPayload,
-  ReportFormat,
-  ReportRunSelection,
-} from "./types.ts";
+import { KC_ALERT_STYLES, KC_SELECT_STYLES, KC_TOKENS } from "./styles/tokens.ts";
+import { showToast } from "./toast.ts";
+import type { HomeAssistant, PhaseTipPayload, ReportFormat, ReportRunSelection } from "./types.ts";
 
-export interface ReportLocaleStrings {
-  title: string;
-  scope_label: string;
-  scope_current: string;
-  scope_latest: string;
-  scope_all: string;
-  btn_markdown: string;
-  btn_json: string;
-  btn_csv: string;
-  busy: string;
-  done: string;
-  error: string;
-}
+export type ReportLocaleStrings = Readonly<Record<ReportDownloadI18nKey, string>>;
 
-const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
-  en: {
-    title: "Download Grow Report",
-    scope_label: "Run scope",
-    scope_current: "Current run (interim)",
-    scope_latest: "Latest finished run",
-    scope_all: "All runs (archive + current)",
-    btn_markdown: "Markdown",
-    btn_json: "JSON",
-    btn_csv: "CSV",
-    busy: "Preparing report…",
-    done: "Downloaded {filename}",
-    error: "Download failed:",
-  },
-  de: {
-    title: "Grow-Bericht herunterladen",
-    scope_label: "Zeitraum",
-    scope_current: "Aktueller Durchgang (Zwischenbericht)",
-    scope_latest: "Letzter abgeschlossener Durchgang",
-    scope_all: "Alle Durchgänge (Archiv + aktuell)",
-    btn_markdown: "Markdown",
-    btn_json: "JSON",
-    btn_csv: "CSV",
-    busy: "Bericht wird erstellt…",
-    done: "Heruntergeladen: {filename}",
-    error: "Download fehlgeschlagen:",
-  },
-};
-
-const _FORMAT_META: Readonly<
-  Record<ReportFormat, { ext: string; mimeType: string }>
-> = {
+const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: string }>> = {
   markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
   json: { ext: "json", mimeType: "application/json;charset=utf-8" },
-  csv: { ext: "csv", mimeType: "text/csv;charset=utf-8" },
 };
 
 export function reportI18n(lang: string | null | undefined): ReportLocaleStrings {
-  const base = String(lang || "en")
-    .trim()
-    .toLowerCase()
-    .replace("_", "-")
-    .split("-")[0];
-  return _REPORT_I18N[base] || _REPORT_I18N.en;
+  return resolveCardLabels(REPORT_DOWNLOAD_I18N, lang);
 }
 
 function _slugify(value: string): string {
@@ -92,8 +43,7 @@ export function buildReportFilename(
   format: ReportFormat | string = "markdown",
   now: Date = new Date(),
 ): string {
-  const safeFmt: ReportFormat =
-    format === "json" || format === "csv" ? format : "markdown";
+  const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
   const meta = _FORMAT_META[safeFmt];
   const dateStr = now.toISOString().slice(0, 10);
   const boxSlug = _slugify(growboxName);
@@ -113,18 +63,49 @@ export function serializeExportResponse(
 ): SerializedExport {
   const wrapped = rawResp as Record<string, unknown> | null | undefined;
   const data = (wrapped?.response ?? wrapped ?? {}) as Record<string, unknown>;
-  const safeFmt: ReportFormat =
-    format === "json" || format === "csv" ? format : "markdown";
+  const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
   const meta = _FORMAT_META[safeFmt];
   let content = "";
   if (safeFmt === "markdown") {
     content = String(data.content ?? data.markdown ?? "");
-  } else if (safeFmt === "csv") {
-    content = String(data.content ?? data.csv ?? "");
   } else {
     content = `${JSON.stringify(data, null, 2)}\n`;
   }
   return { content, mimeType: meta.mimeType, ext: meta.ext };
+}
+
+const _TEXT_REVOKE_DELAY_MS = 1_000;
+const _ZIP_REVOKE_DELAY_MS = 30_000;
+
+function _sanitizeDownloadFilename(raw: string): string | null {
+  // Strip control chars, path separators (take basename), and leading dots
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional stripping of ASCII control bytes
+  const withoutControl = raw.replace(/[\x00-\x1f\x7f]/g, "");
+  const parts = withoutControl.split(/[\\/]+/);
+  const base = (parts[parts.length - 1] ?? "").trim().replace(/^\.+/, "");
+  return base || null;
+}
+
+function _triggerBlobDownload(blob: Blob, filename: string, revokeDelayMs: number): void {
+  const objectUrl = URL.createObjectURL(blob);
+  let link: HTMLAnchorElement | null = null;
+  try {
+    link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body?.appendChild?.(link);
+    link.click();
+  } finally {
+    link?.remove?.();
+    if (typeof setTimeout === "function") {
+      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), revokeDelayMs);
+      (tid as unknown as { unref?: () => void })?.unref?.();
+    } else {
+      URL.revokeObjectURL?.(objectUrl);
+    }
+  }
 }
 
 export function triggerBrowserDownload({
@@ -135,7 +116,7 @@ export function triggerBrowserDownload({
   content: string;
   mimeType: string;
   filename: string;
-}): void {
+}): number {
   if (
     typeof Blob === "undefined" ||
     typeof URL === "undefined" ||
@@ -145,23 +126,81 @@ export function triggerBrowserDownload({
     throw new Error("Browser download API unavailable");
   }
   const blob = new Blob([content], { type: mimeType });
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = filename;
-    link.rel = "noopener";
-    link.style.display = "none";
-    document.body?.appendChild?.(link);
-    link.click();
-    link.remove?.();
-  } finally {
-    if (typeof setTimeout === "function") {
-      setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
-    } else {
-      URL.revokeObjectURL?.(objectUrl);
+  _triggerBlobDownload(blob, filename, _TEXT_REVOKE_DELAY_MS);
+  return blob.size;
+}
+
+/** Extract and sanitize a filename from a ``Content-Disposition`` header, if present. */
+export function parseContentDispositionFilename(header: string | null | undefined): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
+  if (star?.[1]) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(star[1].trim());
+    } catch {
+      decoded = star[1].trim();
     }
+    return _sanitizeDownloadFilename(decoded);
   }
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) return _sanitizeDownloadFilename(quoted[1]);
+  const bare = /filename=([^;\r\n]+)/i.exec(header);
+  if (bare?.[1]) return _sanitizeDownloadFilename(bare[1]);
+  return null;
+}
+
+/**
+ * Download an authenticated streaming ZIP archive (Markdown + JSON + photos + timelapse)
+ * via ``hass.fetchWithAuth`` (no expiring ``?authSig=`` URLs).
+ */
+export async function downloadGrowZip(
+  hass: HomeAssistant | null | undefined,
+  {
+    url,
+    growboxName = "Growbox",
+    runSelection = "current",
+    now = new Date(),
+  }: {
+    url: string;
+    growboxName?: string;
+    runSelection?: string;
+    now?: Date;
+  },
+): Promise<{ filename: string; bytes: number }> {
+  if (!hass || typeof hass.fetchWithAuth !== "function") {
+    throw new Error("Authenticated HTTP fetch unavailable");
+  }
+  if (!url) {
+    throw new Error("Missing ZIP export URL");
+  }
+  if (
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof document === "undefined"
+  ) {
+    throw new Error("Browser download API unavailable");
+  }
+  const resp = await hass.fetchWithAuth(url);
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const body = (await resp.text()).trim();
+      if (body && body.length <= 240) detail = body;
+    } catch {
+      // ignore body read error
+    }
+    throw new Error(detail);
+  }
+  const blob = await resp.blob();
+  const dateStr = now.toISOString().slice(0, 10);
+  const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(runSelection)}-${dateStr}.zip`;
+  const cdHeader =
+    typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
+  const filename = parseContentDispositionFilename(cdHeader) || fallback;
+
+  _triggerBlobDownload(blob, filename, _ZIP_REVOKE_DELAY_MS);
+  return { filename, bytes: blob.size };
 }
 
 export async function downloadGrowReport(
@@ -184,13 +223,10 @@ export async function downloadGrowReport(
   if (!entityId) {
     throw new Error("Missing growbox status entity");
   }
-  const safeFormat: ReportFormat =
-    format === "json" || format === "csv" ? format : "markdown";
+  const safeFormat: ReportFormat = format === "json" ? "json" : "markdown";
   const rawSel = String(runSelection || "current").trim();
   const safeSelection: string =
-    rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel)
-      ? rawSel
-      : "current";
+    rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel) ? rawSel : "current";
 
   const resp = await hass.callWS({
     type: "call_service",
@@ -208,12 +244,12 @@ export async function downloadGrowReport(
   });
   const serialized = serializeExportResponse(resp, safeFormat);
   const filename = buildReportFilename(growboxName, safeSelection, safeFormat);
-  triggerBrowserDownload({
+  const bytes = triggerBrowserDownload({
     content: serialized.content,
     mimeType: serialized.mimeType,
     filename,
   });
-  return { filename, bytes: serialized.content.length };
+  return { filename, bytes };
 }
 
 export interface ReportDownloadCardConfig {
@@ -225,84 +261,71 @@ export interface ReportDownloadCardConfig {
 }
 
 export class KrautControlReportDownloadCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
-    ha-card {
-      padding: 12px 14px;
-    }
-    .dl-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .dl-title {
-      font-size: 0.92rem;
-      font-weight: 600;
-      color: var(--primary-text-color);
-    }
-    .dl-controls {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .dl-select {
-      flex: 1 1 180px;
-      min-height: 36px;
-      padding: 6px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-      color: var(--primary-text-color);
-      font-size: 0.82rem;
-      font-weight: 500;
-    }
-    .dl-btn-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .dl-btn {
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-      color: var(--primary-text-color);
-      border-radius: 999px;
-      padding: 6px 12px;
-      min-height: 36px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .dl-btn:hover:not(:disabled) {
-      border-color: var(--primary-color, #03a9f4);
-      color: var(--primary-color, #03a9f4);
-    }
-    .dl-btn:disabled {
-      opacity: 0.55;
-      cursor: wait;
-    }
-    .dl-btn:focus-visible,
-    .dl-select:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
-    }
-    .dl-status {
-      margin-top: 8px;
-      font-size: 0.78rem;
-      color: var(--secondary-text-color);
-    }
-    .dl-status.is-error {
-      color: var(--error-color, #d9534f);
-    }
-    .dl-status.is-ok {
-      color: var(--success-color, #2e7d32);
-    }
-  `;
+  static override styles = [
+    KC_TOKENS,
+    KC_SELECT_STYLES,
+    KC_ALERT_STYLES,
+    css`
+      ha-card {
+        padding: 14px 16px;
+        color: var(--primary-text-color);
+        background: var(--kc-surface-card);
+      }
+      .dl-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .dl-title {
+        font-size: var(--kc-card-title-size, 1rem);
+        font-weight: 600;
+        color: var(--primary-text-color);
+      }
+      .dl-controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .dl-select {
+        flex: 1 1 190px;
+      }
+      .dl-btn-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .dl-btn {
+        border: 1px solid var(--kc-border-strong);
+        background: var(--kc-surface-subtle);
+        color: var(--primary-text-color);
+        border-radius: var(--kc-radius-pill);
+        padding: 7px 14px;
+        min-height: 40px;
+        font-family: inherit;
+        font-size: var(--kc-font-s);
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .dl-btn:hover:not(:disabled) {
+        border-color: var(--primary-color, #03a9f4);
+        color: var(--primary-color, #03a9f4);
+      }
+      .dl-btn:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      .dl-status {
+        margin-top: 8px;
+        font-size: var(--kc-font-s);
+        color: var(--secondary-text-color);
+      }
+    `,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -346,6 +369,12 @@ export class KrautControlReportDownloadCard extends LitElement {
     this._langKey = "en";
   }
 
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._hydrateSeq += 1;
+    this._hydrating = false;
+  }
+
   setConfig(config: ReportDownloadCardConfig): void {
     this._config = config || {};
     this._resolvedEntity = this._config.entity || null;
@@ -369,10 +398,7 @@ export class KrautControlReportDownloadCard extends LitElement {
     }
     if (!this._resolvedEntity && hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
-      if (
-        attemptKey !== this._hydrateAttemptedKey ||
-        Date.now() >= this._hydrateRetryAfterMs
-      ) {
+      if (attemptKey !== this._hydrateAttemptedKey || Date.now() >= this._hydrateRetryAfterMs) {
         void this._hydrateEntity();
       }
     }
@@ -391,12 +417,7 @@ export class KrautControlReportDownloadCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return this._config.language || this._hass?.locale?.language || this._hass?.language || "en";
   }
 
   private async _hydrateEntity(): Promise<void> {
@@ -450,10 +471,12 @@ export class KrautControlReportDownloadCard extends LitElement {
         runSelection: this._scope,
         format,
       });
-      this._statusText = t.done.replace("{filename}", res.filename);
-      this._statusKind = "is-ok";
+      const doneMsg = t.done.replace("{filename}", res.filename);
+      this._statusText = "";
+      this._statusKind = "";
+      showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = extractHaErrorMessage(err);
       this._statusText = `${t.error} ${message}`;
       this._statusKind = "is-error";
     } finally {
@@ -481,7 +504,7 @@ export class KrautControlReportDownloadCard extends LitElement {
         <div class="dl-controls">
           <select
             id="sel-report-scope"
-            class="dl-select"
+            class="dl-select kc-select"
             aria-label=${t.scope_label}
             ?disabled=${disabled}
             .value=${this._scope}
@@ -516,36 +539,39 @@ export class KrautControlReportDownloadCard extends LitElement {
             >
               ⬇ ${t.btn_json}
             </button>
-            <button
-              type="button"
-              class="dl-btn"
-              data-report-format="csv"
-              ?disabled=${disabled}
-              @click=${() => this._handleDownload("csv")}
-            >
-              ⬇ ${t.btn_csv}
-            </button>
           </div>
         </div>
-        ${this._statusText
-          ? html`<div class="dl-status ${this._statusKind}" role="status">
-              ${this._statusText}
+        ${
+          this._statusText && this._statusKind === "is-error"
+            ? html`<div class="kc-alert is-error" role="alert">
+              <span>${this._statusText}</span>
+              <button
+                type="button"
+                class="kc-alert-dismiss"
+                aria-label=${t.dismiss}
+                @click=${() => {
+                  this._statusText = "";
+                  this._statusKind = "";
+                }}
+              >
+                ✕
+              </button>
             </div>`
-          : nothing}
+            : this._statusText
+              ? html`<div class="dl-status" role="status">${this._statusText}</div>`
+              : nothing
+        }
       </ha-card>
     `;
   }
 }
 
-defineElementOnce(
-  "kraut-control-report-download-card",
-  KrautControlReportDownloadCard,
-);
+defineElementOnce("kraut-control-report-download-card", KrautControlReportDownloadCard);
 
 registerCustomCard({
   type: "kraut-control-report-download-card",
   name: "KrautControl Grow Report Download",
   description:
-    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, CSV).",
+    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON).",
   preview: true,
 });

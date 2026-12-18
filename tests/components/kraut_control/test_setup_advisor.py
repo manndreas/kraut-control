@@ -524,17 +524,17 @@ async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
     )
 
 
-async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
+async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify outdoor weather redaction, CSV formula escaping, unique filenames, & TRV hvac_modes."""
+    """Verify outdoor weather redaction, unique export filenames, & TRV hvac_modes."""
     from custom_components.kraut_control.const import (
         CONF_OUTDOOR_WEATHER_ENTITY,
-        EXPORT_FORMAT_CSV,
+        EXPORT_FORMAT_MARKDOWN,
     )
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.export import async_save_export_file, format_export_csv
+    from custom_components.kraut_control.export import async_save_export_file
 
     hass.config.config_dir = str(tmp_path)
 
@@ -594,36 +594,37 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
     caps_fallback = {c.key: c for c in build_capability_matrix(hass, entry)}
     assert caps_fallback["cooling"].tier == TIER_VARIABLE
 
-    # 3) CSV formula neutralization & collision-safe same-second export filenames
+    # 3) Collision-safe same-second export filenames
     sample_payload: dict[str, Any] = {
-        "growbox": {"name": "=CMD|' /C calc'!A0"},
+        "exported_at": "2026-12-12T12:00:00+00:00",
+        "growbox": {
+            "name": "Diag Tent",
+            "genetics_type": "photoperiod",
+            "active_phase": "early_flower",
+        },
         "runs": [
             {
                 "run_id": "run-001",
                 "run_number": 1,
-                "run_name": "+SUM(A1:A2)",
-                "status": "finished",
+                "run_name": "Test Run",
+                "status": "completed",
                 "genetics_type": "photoperiod",
                 "total_days": 70,
                 "flower_days": 50,
                 "total_energy_kwh": 100.0,
-                "notes": '@HYPERLINK("http://evil")',
+                "notes": "Clean harvest",
                 "statistics": {},
                 "snapshots": [],
             }
         ],
     }
-    csv_out = format_export_csv([sample_payload])
-    assert "'=CMD" in csv_out
-    assert "'+SUM(A1:A2)" in csv_out
-    assert "'@HYPERLINK" in csv_out
 
     ts = datetime(2026, 12, 12, 12, 0, 0, tzinfo=UTC)
     p1 = await async_save_export_file(
         hass,
         growbox_name="Diag Tent",
         run_label="run-001",
-        export_format=EXPORT_FORMAT_CSV,
+        export_format=EXPORT_FORMAT_MARKDOWN,
         payload=sample_payload,
         now_utc=ts,
     )
@@ -631,12 +632,12 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
         hass,
         growbox_name="Diag Tent",
         run_label="run-001",
-        export_format=EXPORT_FORMAT_CSV,
+        export_format=EXPORT_FORMAT_MARKDOWN,
         payload=sample_payload,
         now_utc=ts,
     )
     assert p1 != p2
-    assert p2.endswith("_2.csv")
+    assert p2.endswith("_2.md")
 
 
 def test_setup_advisor_uis_circulation_and_auto_power_details(hass: HomeAssistant) -> None:
@@ -898,3 +899,263 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert dry_by_key["irrigation"].importance == IMPORTANCE_NOT_NEEDED
     assert dry_by_key["irrigation"].advisor_status == ADVISOR_STATUS_NOT_NEEDED
     assert [c.key for c in rep_dry.capabilities[-2:]] == ["light", "irrigation"]
+
+
+def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R9-02, R9-03, R9-06, R9-08: crash-safe tiers, registry fallback, drying & hardware."""
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CONF_PUMP_POWER_SENSOR,
+        CONF_ROOM_EXTRACT_FAN,
+    )
+    from custom_components.kraut_control.setup_advisor import (
+        ADVISOR_STATUS_BOTTLENECK,
+        ADVISOR_STATUS_NONE,
+        ADVISOR_STATUS_ROOM_OK,
+    )
+
+    # R9-02: Fan with supported_features=None or invalid string & bad number attrs must NOT crash
+    hass.states.async_set("fan.none_feats", "on", {"supported_features": None})
+    hass.states.async_set("fan.bad_feats", "on", {"supported_features": "invalid"})
+    hass.states.async_set("number.nan_num", "5", {"min": float("nan"), "max": 10, "step": 1})
+    hass.states.async_set("number.bad_num", "5", {"min": "not_a_num", "max": 10, "step": 1})
+
+    ext_entry = MockConfigEntry(domain="ext_hw", title="External HW")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    # Heat-only TRV that is currently unavailable -> registry capabilities still know it's heat-only!
+    ent_reg.async_get_or_create(
+        "climate",
+        "ext_hw",
+        "trv_cold_boot",
+        suggested_object_id="cold_boot_trv",
+        capabilities={"hvac_modes": ["off", "heat"]},
+    )
+    hass.states.async_set("climate.cold_boot_trv", "unavailable", {})
+
+    # Variable fan currently unavailable -> registry supported_features still knows SET_SPEED!
+    ent_reg.async_get_or_create(
+        "fan",
+        "ext_hw",
+        "ec_cold_boot",
+        suggested_object_id="cold_boot_ec_fan",
+        supported_features=int(FanEntityFeature.SET_SPEED),
+    )
+    hass.states.async_set("fan.cold_boot_ec_fan", "unavailable", {})
+
+    # UIS Grow Light (number + sibling mode select) & irrigation pump auto-power
+    dev_led = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "uis_led_port")},
+        name="UIS Light",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "uis_led_lvl",
+        suggested_object_id="uis_led_on_power_level",
+        device_id=dev_led.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "uis_led_mode",
+        suggested_object_id="uis_led_mode",
+        device_id=dev_led.id,
+    )
+    dev_pump = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("shelly", "pump_plug")},
+        name="Pump Plug",
+    )
+    ent_reg.async_get_or_create(
+        "switch",
+        "shelly",
+        "pump_sw",
+        suggested_object_id="irr_pump",
+        device_id=dev_pump.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "shelly",
+        "pump_pw",
+        suggested_object_id="irr_pump_power",
+        device_id=dev_pump.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+
+    # Split-KWL extract fan + shading covers in Lung Room
+    hass.states.async_set(
+        "fan.split_extract", "on", {"supported_features": int(FanEntityFeature.SET_SPEED)}
+    )
+
+    entry_hw = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="HW\nTent",
+        data={
+            CONF_NAME: "HW\nTent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GROW_LIGHT: "number.uis_led_on_power_level",
+            CONF_EXHAUST_FAN: "fan.cold_boot_ec_fan",
+            CONF_CIRCULATION_FANS: [
+                "fan.none_feats",
+                "fan.bad_feats",
+                "number.nan_num",
+                "number.bad_num",
+                "input_boolean.circ_fallback",
+            ],
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Split Room",
+                "unique_id": "split_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Split Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+                        CONF_ROOM_CLIMATE: "climate.cold_boot_trv",
+                        CONF_ROOM_EXTRACT_FAN: "fan.split_extract",
+                        CONF_SHADING_COVERS: ["cover.shade"],
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Pump Zone",
+                "unique_id": "pump_zone",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Pump Zone",
+                        CONF_IRRIGATION_ACTUATOR: "switch.irr_pump",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            },
+        ],
+    )
+    caps_hw = {c.key: c for c in build_capability_matrix(hass, entry_hw)}
+    assert caps_hw["exhaust"].tier == TIER_VARIABLE
+    assert caps_hw["heating"].tier == TIER_VARIABLE
+    assert caps_hw["cooling"].tier == TIER_ON_OFF  # only shading_covers, NOT cold_boot_trv!
+    assert any(d.key == "controller_guard" for d in caps_hw["light"].details)
+    assert caps_hw["lung_room"].tier == TIER_VARIABLE
+    assert any(d.key == "kwl_linked" for d in caps_hw["lung_room"].details)
+    assert any(d.key == "power_kwh" for d in caps_hw["safety_sensors"].details)
+
+    # Explicit CONF_PUMP_POWER_SENSOR also triggers power_kwh
+    entry_pump_explicit = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Pump Power Tent",
+        data={
+            CONF_NAME: "Pump Power Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Z1",
+                "unique_id": "z1_pwr",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Z1",
+                        CONF_IRRIGATION_ACTUATOR: "valve.z1",
+                        CONF_PUMP_POWER_SENSOR: "sensor.pump_watts",
+                    }
+                ),
+            }
+        ],
+    )
+    caps_pp = {c.key: c for c in build_capability_matrix(hass, entry_pump_explicit)}
+    assert any(d.key == "power_kwh" for d in caps_pp["safety_sensors"].details)
+
+    # R9-03: In DRYING with on/off grow light + high cooling demand, NEVER suggest dimmable light!
+    hass.states.async_set("light.onoff_dry", "on", {"supported_color_modes": ["onoff"]})
+    hass.states.async_set("fan.onoff_dry_exh", "on", {"supported_features": 0})
+    dry_hot_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Hot Dry Tent",
+        data={
+            CONF_NAME: "Hot Dry Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GROW_LIGHT: "light.onoff_dry",
+            CONF_EXHAUST_FAN: "fan.onoff_dry_exh",
+        },
+    )
+    rep_dry_hot = evaluate_setup_advisor(
+        hass,
+        dry_hot_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_cooling_hours=16.0),
+        active_phase=GrowthPhase.DRYING,
+    )
+    dry_codes = {r.code for r in rep_dry_hot.recommendations}
+    assert "upgrade_dimmable_light" not in dry_codes
+    assert "upgrade_ec_exhaust" in dry_codes
+
+    # R9-03: Cooling bottleneck with on/off light must NOT mark cooling or lung_room as room_ok!
+    rep_veg_hot = evaluate_setup_advisor(
+        hass,
+        dry_hot_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=100.0, unmet_cooling_hours=9.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    veg_caps = {c.key: c for c in rep_veg_hot.capabilities}
+    assert veg_caps["light"].advisor_status == ADVISOR_STATUS_BOTTLENECK
+    assert veg_caps["cooling"].advisor_status == ADVISOR_STATUS_NONE
+    assert veg_caps["lung_room"].advisor_status != ADVISOR_STATUS_ROOM_OK
+    assert veg_caps["heating"].advisor_status == ADVISOR_STATUS_ROOM_OK
+
+    # R9-03: warmup_hours=0 with observed_hours=0 is NOT warmup_complete; unmet > observed clamps <= 100%
+    rep_zero = evaluate_setup_advisor(
+        hass,
+        dry_hot_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=0.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+        warmup_hours=0.0,
+    )
+    assert rep_zero.warmup_complete is False
+
+    rep_clamp = evaluate_setup_advisor(
+        hass,
+        dry_hot_entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=80.0,
+            unmet_dehumidify_hours=120.0,
+            unmet_heating_hours=float("nan"),
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    dehum_rec = next(r for r in rep_clamp.recommendations if r.code == "add_dehumidifier")
+    assert dehum_rec.observed_pct == 100.0
+
+    # R9-08: Multiline growbox name normalized in Markdown headings
+    md_two = format_setup_advisor_markdown(
+        [
+            evaluate_setup_advisor(
+                hass,
+                entry_hw,
+                unmet_demand=UnmetDemandCounters(),
+                active_phase=GrowthPhase.EARLY_VEG,
+            ),
+            rep_zero,
+        ],
+        language="en",
+    )
+    assert "### HW Tent —" in md_two

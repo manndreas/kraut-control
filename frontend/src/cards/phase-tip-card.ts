@@ -9,8 +9,12 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { extractHaErrorMessage } from "../errors.ts";
+import { PHASE_TIP_CARD_I18N } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../types.ts";
+import { resolveCardLang, tCard } from "./shared.ts";
 
 export interface PhaseTipCardConfig {
   type?: string;
@@ -21,110 +25,105 @@ export interface PhaseTipCardConfig {
 }
 
 export class KrautControlPhaseTipCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
-    ha-card {
-      padding: 14px 16px;
-      color: var(--primary-text-color);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
-    }
-    .pt-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-    }
-    .pt-heading {
-      font-size: 0.98rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .pt-tent-badge {
-      display: inline-block;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 0.74rem;
-      font-weight: 600;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-      color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
-    }
-    .pt-summary {
-      font-size: 0.9rem;
-      line-height: 1.45;
-      margin-bottom: 8px;
-    }
-    .pt-targets {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-family: var(--code-font-family, monospace);
-      font-size: 0.82rem;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
-    }
-    .pt-deviations {
-      margin: 8px 0 10px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid
-        color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
-      background: color-mix(
-        in srgb,
-        var(--warning-color, #ff9800) 8%,
-        transparent
-      );
-      font-size: 0.82rem;
-      line-height: 1.45;
-    }
-    .pt-list {
-      margin: 6px 0 10px;
-      padding-left: 18px;
-      font-size: 0.88rem;
-      line-height: 1.48;
-    }
-    .pt-list li {
-      margin-bottom: 4px;
-    }
-    .pt-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding-top: 8px;
-      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-      font-size: 0.82rem;
-    }
-    .pt-link {
-      color: var(--primary-color, #03a9f4);
-      font-weight: 600;
-      text-decoration: none;
-    }
-    .pt-link:hover {
-      text-decoration: underline;
-    }
-    .pt-link:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
-      border-radius: 3px;
-    }
-    .pt-hint {
-      font-size: 0.84rem;
-      color: var(--secondary-text-color);
-    }
-    .pt-error {
-      font-size: 0.84rem;
-      color: var(--error-color, #d9534f);
-    }
-  `;
+  static override styles = [
+    KC_TOKENS,
+    css`
+      ha-card {
+        padding: 14px 16px;
+        color: var(--primary-text-color);
+        background: var(--kc-surface-card);
+      }
+      .pt-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--kc-divider);
+      }
+      .pt-heading {
+        font-size: var(--kc-card-title-size, 1rem);
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .pt-tent-badge {
+        display: inline-block;
+        padding: 3px 9px;
+        border-radius: var(--kc-radius-pill);
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        background: var(--kc-surface-subtle);
+        color: var(--secondary-text-color);
+        border: 1px solid var(--kc-divider);
+      }
+      .pt-summary {
+        font-size: var(--kc-font-m);
+        line-height: var(--kc-lh-normal);
+        margin-bottom: 8px;
+      }
+      .pt-targets {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: var(--kc-radius-s);
+        font-family: var(--code-font-family, monospace);
+        font-size: var(--kc-font-s);
+        background: var(--kc-surface-subtle);
+      }
+      .pt-deviations {
+        margin: 8px 0 10px;
+        padding: 8px 10px;
+        border-radius: var(--kc-radius-s);
+        border: 1px solid
+          color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
+        background: color-mix(
+          in srgb,
+          var(--warning-color, #ff9800) 8%,
+          transparent
+        );
+        font-size: var(--kc-font-s);
+        line-height: var(--kc-lh-normal);
+      }
+      .pt-list {
+        margin: 6px 0 10px;
+        padding-left: 18px;
+        font-size: var(--kc-font-m);
+        line-height: var(--kc-lh-normal);
+      }
+      .pt-list li {
+        margin-bottom: 4px;
+      }
+      .pt-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--kc-divider);
+        font-size: var(--kc-font-s);
+      }
+      .pt-link {
+        color: var(--primary-color, #03a9f4);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .pt-link:hover {
+        text-decoration: underline;
+      }
+      .pt-hint {
+        font-size: var(--kc-font-m);
+        color: var(--secondary-text-color);
+      }
+      .pt-error {
+        font-size: var(--kc-font-m);
+        color: var(--error-color, #d9534f);
+      }
+    `,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -158,6 +157,12 @@ export class KrautControlPhaseTipCard extends LitElement {
     this._error = null;
   }
 
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._fetchSeq += 1;
+    this._loading = false;
+  }
+
   setConfig(config: PhaseTipCardConfig): void {
     this._config = config || {};
     this._lastFetchKey = "";
@@ -171,6 +176,9 @@ export class KrautControlPhaseTipCard extends LitElement {
     this._hass = hass;
     if (hass) {
       void this._maybeRefresh();
+    } else {
+      this._fetchSeq += 1;
+      this._loading = false;
     }
   }
 
@@ -187,12 +195,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return resolveCardLang(this._hass, this._config.language);
   }
 
   private _computeWatchKey(): string {
@@ -202,11 +205,9 @@ export class KrautControlPhaseTipCard extends LitElement {
     const states = this._hass?.states;
     const phaseEid = this._data?.phase_entity_id || cfgEntity;
     const statusEid = this._data?.status_entity_id || "";
-    const phaseState = phaseEid && states ? states[phaseEid]?.state ?? "" : "";
+    const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
     const statusPhase =
-      statusEid && states
-        ? String(states[statusEid]?.attributes?.phase ?? "")
-        : "";
+      statusEid && states ? String(states[statusEid]?.attributes?.phase ?? "") : "";
     return `${lang}|${growbox}|${cfgEntity}|${phaseState}|${statusPhase}`;
   }
 
@@ -242,7 +243,7 @@ export class KrautControlPhaseTipCard extends LitElement {
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
-      this._error = err instanceof Error ? err.message : String(err);
+      this._error = extractHaErrorMessage(err);
       this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {
@@ -252,6 +253,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
+    const lang = this._resolvedLang();
     if (this._error) {
       return html`
         <ha-card>
@@ -263,7 +265,7 @@ export class KrautControlPhaseTipCard extends LitElement {
       return html`
         <ha-card>
           <div class="pt-hint">
-            ${this._loading ? "Loading KrautControl phase tip…" : "Waiting for KrautControl…"}
+            ${tCard(PHASE_TIP_CARD_I18N, lang, this._loading ? "loading" : "waiting")}
           </div>
         </ha-card>
       `;
@@ -272,7 +274,7 @@ export class KrautControlPhaseTipCard extends LitElement {
       return html`
         <ha-card>
           <div class="pt-hint">
-            ${this._data.empty_message || "No active KrautControl growbox found."}
+            ${this._data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox")}
           </div>
         </ha-card>
       `;
@@ -286,27 +288,30 @@ export class KrautControlPhaseTipCard extends LitElement {
 
     return html`
       <ha-card>
-        ${showHeader
-          ? html`
+        ${
+          showHeader
+            ? html`
               <div class="pt-header">
                 <div class="pt-heading">📖 ${d.heading}</div>
-                ${d.growbox
-                  ? html`<span class="pt-tent-badge">${d.growbox}</span>`
-                  : nothing}
+                ${d.growbox ? html`<span class="pt-tent-badge">${d.growbox}</span>` : nothing}
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
         <div class="pt-summary">
           <strong>${d.phase_title}</strong>
-          ${d.targets_summary
-            ? html` · ${d.targets_label}:
+          ${
+            d.targets_summary
+              ? html` · ${d.targets_label}:
                 <span class="pt-targets">${d.targets_summary}</span>`
-            : nothing}
+              : nothing
+          }
         </div>
 
-        ${deviations.length > 0
-          ? html`
+        ${
+          deviations.length > 0
+            ? html`
               <div class="pt-deviations">
                 <em>${d.deviates_label}:</em>
                 ${deviations.map(
@@ -319,24 +324,32 @@ export class KrautControlPhaseTipCard extends LitElement {
                 )}
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
-        <ul class="pt-list">
-          ${tips.map((tip) => html`<li>${tip}</li>`)}
-          ${subTips.map(
-            (sub) => html`
-              <li>
-                <strong>
-                  ${sub.label} (${sub.name}, VWC <code>${sub.vwc_band}%</code>):
-                </strong>
-                ${sub.tip}
-              </li>
-            `,
-          )}
-        </ul>
+        ${
+          tips.length > 0 || subTips.length > 0
+            ? html`
+              <ul class="pt-list">
+                ${tips.map((tip) => html`<li>${tip}</li>`)}
+                ${subTips.map(
+                  (sub) => html`
+                    <li>
+                      <strong>
+                        ${sub.label} (${sub.name}, VWC <code>${sub.vwc_band}%</code>):
+                      </strong>
+                      ${sub.tip}
+                    </li>
+                  `,
+                )}
+              </ul>
+            `
+            : nothing
+        }
 
-        ${d.chapter_url && d.chapter_label && /^https?:\/\//i.test(d.chapter_url)
-          ? html`
+        ${
+          d.chapter_url && d.chapter_label && /^https?:\/\//i.test(d.chapter_url)
+            ? html`
               <div class="pt-footer">
                 <a
                   class="pt-link"
@@ -348,7 +361,8 @@ export class KrautControlPhaseTipCard extends LitElement {
                 </a>
               </div>
             `
-          : nothing}
+            : nothing
+        }
       </ha-card>
     `;
   }

@@ -1,4 +1,4 @@
-"""Deterministic unit and Home Assistant integration tests for Phase 4 Modular Irrigation."""
+"""Deterministic unit and Home Assistant integration tests for Modular Irrigation."""
 
 from __future__ import annotations
 
@@ -956,3 +956,207 @@ async def test_mid_pulse_mode_switch_closes_valve_and_unavailable_leak_sensor_is
         coord.data.irrigation_zones[sub_id].result.status
         is not IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
     )
+
+
+def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> None:
+    """Verify R2-01/R2-02/R2-08 irrigation safety ordering, clock-jump cutoff, and Advisor guards."""
+    import math
+
+    from custom_components.kraut_control.engine import PriorityTier
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_r2",
+        name="R2 Zone",
+        actuator_id="valve.r2",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=30.0,
+        daily_max_seconds=90.0,
+    )
+
+    # R2-01: P0 max-pulse watchdog outranks P2 empty-reservoir / dry-run wattage
+    wd_and_empty = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(reservoir_empty=True, pump_power_w=0.5),
+        state=IrrigationZonePersistentState(pulse_started_at=now - timedelta(seconds=35)),
+    )
+    assert wd_and_empty.status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
+    assert wd_and_empty.command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert wd_and_empty.command.turn_on is False
+
+    # R2-01: Latched P0 watchdog or P1 daily cap must not be downgraded to P2 empty reservoir
+    latched_p0 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(reservoir_empty=True),
+        state=IrrigationZonePersistentState(
+            locked_status=IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
+        ),
+    )
+    assert latched_p0.status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
+    assert latched_p0.command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # R2-01: Active P1 leak_sensor_unavailable outranks new P2 empty-reservoir trigger,
+    # while an already latched LOCKED_EMPTY_RESERVOIR stays latched during sensor flicker.
+    unavail_and_empty = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(leak_sensor_unavailable=True, reservoir_empty=True),
+        state=IrrigationZonePersistentState(pulse_started_at=now - timedelta(seconds=5)),
+    )
+    assert unavail_and_empty.status is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
+    assert unavail_and_empty.command.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    latched_empty_unavail = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(leak_sensor_unavailable=True),
+        state=IrrigationZonePersistentState(
+            locked_status=IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
+        ),
+    )
+    assert latched_empty_unavail.status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
+
+    # R2-02: Backward NTP clock jump mid-pulse must fail-safe close immediately instead of extending
+    clock_back = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=IrrigationZonePersistentState(
+            pulse_started_at=now + timedelta(minutes=5),
+            pulse_target_seconds=12.0,
+        ),
+    )
+    assert clock_back.command.turn_on is False
+    assert clock_back.command.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert clock_back.state.pulse_started_at is None
+
+    # R2-02: Backward clock jump during soak caps soak_until to soak_minutes
+    soak_back = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=IrrigationZonePersistentState(soak_until=now + timedelta(hours=3)),
+    )
+    assert soak_back.status is IrrigationZoneStatus.SOAKING
+    assert soak_back.next_transition_utc == now + timedelta(minutes=4)
+
+    # R2-02: Zero/non-positive pulse duration never emits turn_on=True (manual or auto)
+    zero_cfg = IrrigationZoneConfig(
+        zone_id="z_zero",
+        name="Zero",
+        actuator_id="valve.zero",
+        mode=IrrigationMode.INTERVAL,
+        pulse_seconds=0.0,
+    )
+    zero_man = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=zero_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=IrrigationZonePersistentState(manual_pulse_requested=True),
+    )
+    assert zero_man.command.turn_on is False
+    assert zero_man.status is IrrigationZoneStatus.IDLE
+
+    zero_auto = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=zero_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+    )
+    assert zero_auto.command.turn_on is False
+    assert zero_auto.status is IrrigationZoneStatus.IDLE
+
+    # R2-02: Non-finite dt_seconds / VWC / EC / pH / water_temp must not poison state or false-lock
+    nan_soak = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(
+            soil_moisture_vwc_pct=math.nan,
+            ec_ms_cm=math.nan,
+            ph=math.inf,
+            water_temp_c=-math.inf,
+            actuator_is_on=True,
+        ),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=10.0,
+            soak_until=now - timedelta(seconds=1),
+            cycle_baseline_vwc_pct=34.0,
+            pulses_in_current_cycle=2,
+        ),
+        dt_seconds=math.inf,
+    )
+    assert nan_soak.status is IrrigationZoneStatus.IDLE
+    assert nan_soak.state.locked_status is None
+    assert nan_soak.state.daily_runtime_seconds == pytest.approx(10.0)
+    assert nan_soak.nutrient_drift_detected is False
+    assert nan_soak.state.cycle_baseline_vwc_pct == pytest.approx(34.0)
+    assert nan_soak.state.pulses_in_current_cycle == 2
+
+    # R2-08: Running MANUAL_PULSE keeps consistent P2 priority and manual_water_now_pulse reason
+    man_start = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=IrrigationZonePersistentState(manual_pulse_requested=True),
+    )
+    man_mid = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=man_start.state,
+        dt_seconds=5.0,
+    )
+    assert man_mid.status is IrrigationZoneStatus.MANUAL_PULSE
+    assert man_mid.command.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert man_mid.command.reason_key == "manual_water_now_pulse"
+
+    # R2-08: ADVISOR mode must not permanently latch LOCKED_DAILY_CAP when remaining_budget == 0
+    adv_cap = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.ADVISOR,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+        state=IrrigationZonePersistentState(daily_runtime_seconds=90.0),
+    )
+    assert adv_cap.status is IrrigationZoneStatus.IDLE
+    assert adv_cap.state.locked_status is None
+    assert adv_cap.command.turn_on is False
+    assert adv_cap.advisor_recommendation is None

@@ -1,0 +1,208 @@
+/**
+ * Reusable Lit `ReactiveController` for Home Assistant WebSocket push subscriptions.
+ *
+ * Uses `hass.connection.subscribeMessage(...)` when available so cards receive
+ * instant multi-client updates without `setInterval` polling, and falls back
+ * transparently to one-shot `hass.callWS(...)` when running against legacy
+ * connections or `callWS`-only unit test mocks.
+ */
+
+import type { ReactiveController, ReactiveControllerHost } from "lit";
+
+import type { HassConnection, HomeAssistant } from "../types.ts";
+
+export interface WsSubscriptionOptions<T> {
+  subscribeType: string;
+  fallbackType: string;
+  onData: (payload: T) => void;
+  onError?: (err: unknown) => void;
+}
+
+const _FALLBACK_RETRY_COOLDOWN_MS = 15_000;
+
+type SubscriptionState = "idle" | "subscribing" | "subscribed" | "fallback";
+
+export class WsSubscriptionController<T> implements ReactiveController {
+  private readonly _host: ReactiveControllerHost;
+  private readonly _options: WsSubscriptionOptions<T>;
+  private _hass: HomeAssistant | null = null;
+  private _connection: HassConnection | null = null;
+  private _key = "";
+  private _params: Record<string, unknown> | null = null;
+  private _unsub: (() => void) | null = null;
+  private _gen = 0;
+  private _state: SubscriptionState = "idle";
+  private _fallbackInFlight = false;
+  private _retryAfterMs = 0;
+  private _connected = true;
+
+  constructor(host: ReactiveControllerHost, options: WsSubscriptionOptions<T>) {
+    this._host = host;
+    this._options = options;
+    host.addController(this);
+  }
+
+  /** True when a live HA `subscribeMessage` push stream is active. */
+  get isSubscribed(): boolean {
+    return this._state === "subscribed";
+  }
+
+  hostConnected(): void {
+    this._connected = true;
+    if (
+      this._hass &&
+      this._params &&
+      this._state !== "subscribed" &&
+      this._state !== "subscribing"
+    ) {
+      void this._start(this._hass, this._params);
+    }
+  }
+
+  hostDisconnected(): void {
+    this._connected = false;
+    this._teardown();
+  }
+
+  /**
+   * Synchronize subscription parameters. No-ops when the serialized `key` and
+   * underlying `hass.connection` match an active or in-flight subscription (or
+   * a recently completed fallback within its retry cooldown).
+   */
+  sync(hass: HomeAssistant | null | undefined, key: string, params: Record<string, unknown>): void {
+    if (!hass) {
+      this._hass = null;
+      this._teardown();
+      return;
+    }
+    const prevKey = this._key;
+    const nextConnection = hass.connection ?? null;
+    const connectionChanged = nextConnection !== this._connection;
+    const keyChanged = key !== prevKey;
+
+    this._hass = hass;
+    this._key = key;
+    this._params = params;
+
+    if (!this._connected) {
+      return;
+    }
+
+    if (!keyChanged && !connectionChanged) {
+      if (this._state === "subscribed" || this._state === "subscribing") {
+        // Same connection & params (active or in-flight); avoid tearing down or storming
+        return;
+      }
+      if (this._state === "fallback") {
+        if (this._fallbackInFlight || Date.now() < this._retryAfterMs) {
+          return;
+        }
+      }
+    }
+
+    void this._start(hass, params);
+  }
+
+  /** Force an immediate one-shot refresh via `callWS`. */
+  async refresh(): Promise<void> {
+    if (!this._hass || !this._params || typeof this._hass.callWS !== "function") {
+      return;
+    }
+    const gen = this._gen;
+    try {
+      const data = await this._hass.callWS<T>({
+        type: this._options.fallbackType,
+        ...this._params,
+      });
+      if (gen === this._gen && this._connected) {
+        this._options.onData(data);
+        this._host.requestUpdate();
+      }
+    } catch (err) {
+      if (gen === this._gen && this._connected) {
+        this._options.onError?.(err);
+      }
+    }
+  }
+
+  private _teardown(): void {
+    this._gen += 1;
+    this._state = "idle";
+    this._connection = null;
+    this._fallbackInFlight = false;
+    this._retryAfterMs = 0;
+    const unsub = this._unsub;
+    this._unsub = null;
+    if (unsub) {
+      try {
+        unsub();
+      } catch {
+        // Ignore disconnect teardown races
+      }
+    }
+  }
+
+  private async _start(hass: HomeAssistant, params: Record<string, unknown>): Promise<void> {
+    this._teardown();
+    const gen = this._gen;
+    this._connection = hass.connection ?? null;
+
+    const subscribeFn = hass.connection?.subscribeMessage;
+    if (typeof subscribeFn === "function") {
+      this._state = "subscribing";
+      try {
+        const unsub = await subscribeFn.call(
+          hass.connection,
+          (payload: unknown) => {
+            if (gen !== this._gen || !this._connected) return;
+            this._options.onData(payload as T);
+            this._host.requestUpdate();
+          },
+          { type: this._options.subscribeType, ...params },
+        );
+        if (gen !== this._gen || !this._connected) {
+          try {
+            unsub();
+          } catch {
+            // Stale subscription resolved after teardown
+          }
+          return;
+        }
+        this._unsub = unsub;
+        this._state = "subscribed";
+        this._retryAfterMs = 0;
+        return;
+      } catch {
+        // Fall through to one-shot callWS if backend lacks subscribe command
+        if (gen !== this._gen || !this._connected) return;
+      }
+    }
+
+    this._state = "fallback";
+    if (typeof hass.callWS !== "function") {
+      this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+      return;
+    }
+    this._fallbackInFlight = true;
+    try {
+      const data = await hass.callWS<T>({
+        type: this._options.fallbackType,
+        ...params,
+      });
+      if (gen === this._gen && this._connected) {
+        this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+        this._options.onData(data);
+        this._host.requestUpdate();
+      }
+    } catch (err) {
+      if (gen === this._gen && this._connected) {
+        this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+        this._options.onError?.(err);
+      }
+    } finally {
+      if (gen === this._gen) {
+        this._fallbackInFlight = false;
+      }
+    }
+  }
+}

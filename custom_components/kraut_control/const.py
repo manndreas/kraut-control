@@ -6,6 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "kraut_control"
 EVENT_KRAUT_CONTROL_ACTIVITY: Final = "kraut_control_activity"
+EVENT_KRAUT_CONTROL_COMMAND: Final = "kraut_control_command"
 ACTIVITY_CONTINUOUS_MIN_DELTA_PCT: Final = 10.0
 DEFAULT_NAME: Final = "Growbox"
 
@@ -108,9 +109,9 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 
 # ConfigEntry schema version & persistent storage version
 CONFIG_ENTRY_VERSION: Final = 1
-CONFIG_ENTRY_MINOR_VERSION: Final = 4
+CONFIG_ENTRY_MINOR_VERSION: Final = 5
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 7
+STORAGE_MINOR_VERSION: Final = 8
 MAX_RUN_HISTORY: Final = 25
 MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
 MAX_JOURNAL_TEXT_LENGTH: Final = 1000
@@ -198,7 +199,7 @@ CAMERA_VIEW_OPTIONS: Final = (CAMERA_VIEW_AUTO, CAMERA_VIEW_LIVE)
 DEFAULT_CAMERA_VIEW: Final = CAMERA_VIEW_AUTO
 CONF_CAMERA_SNAPSHOTS_PER_DAY: Final = "camera_snapshots_per_day"
 DEFAULT_CAMERA_SNAPSHOTS_PER_DAY: Final = 0
-CAMERA_SNAPSHOTS_PER_DAY_OPTIONS: Final = ("0", "1", "2")
+CAMERA_SNAPSHOTS_PER_DAY_OPTIONS: Final = ("0", "1", "2", "4")
 CONF_CAMERA_TIMELAPSE_GIF: Final = "camera_timelapse_gif"
 DEFAULT_CAMERA_TIMELAPSE_GIF: Final = True
 SNAPSHOTS_SUBDIR_NAME: Final = "snapshots"
@@ -222,6 +223,9 @@ CONF_WINDOW_SENSORS: Final = "window_sensors"
 CONF_WINDOW_OPEN_DELAY_SECONDS: Final = "window_open_delay_seconds"
 CONF_ROOM_VENTILATION_ENTITY: Final = "room_ventilation_entity"
 CONF_ROOM_EXTRACT_FAN: Final = "room_extract_fan"
+CONF_VENTILATION_RECOVERY_TYPE: Final = "ventilation_recovery_type"
+CONF_ODOR_NEGATIVE_PRESSURE_ENABLED: Final = "odor_negative_pressure_enabled"
+CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = "odor_negative_pressure_offset_pct"
 CONF_ROOM_DEHUMIDIFIER: Final = "room_dehumidifier"
 CONF_ROOM_HUMIDIFIER: Final = "room_humidifier"
 CONF_ROOM_CLIMATE: Final = "room_climate"
@@ -247,6 +251,19 @@ DEFAULT_LUNG_ROOM_NAME: Final = "Lung Room"
 DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT: Final = 25.0
 DEFAULT_STANDBY_BASELINE_PRESET: Final = "low"
 DEFAULT_STANDBY_BASELINE_FAN_PCT: Final = 25.0
+DEFAULT_VENTILATION_RECOVERY_TYPE: Final = "none"
+DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED: Final = False
+DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = 10.0
+MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = 5.0
+MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = 20.0
+
+# Heat/enthalpy recovery efficiencies for Lung-Room KWL/HRV/ERV units
+WRG_THERMAL_RECOVERY_EFFICIENCY: Final = 0.88
+WRG_MOISTURE_RECOVERY_EFFICIENCY: Final = 0.0
+ERV_THERMAL_RECOVERY_EFFICIENCY: Final = 0.82
+ERV_MOISTURE_RECOVERY_EFFICIENCY: Final = 0.58
+RECOVERY_FROST_SHUTOFF_TEMP_C: Final = -5.0
+RECOVERY_UNHEATED_CHILL_MARGIN_C: Final = 1.5
 
 # Subentry: Irrigation Zone
 SECTION_IRRIGATION_SCHEDULE: Final = "irrigation_schedule"
@@ -323,13 +340,17 @@ DEFAULT_AUTO_EXPORT_ON_FINISH: Final = False
 CONF_AUTO_EXPORT_FORMAT: Final = "auto_export_format"
 EXPORT_FORMAT_JSON: Final = "json"
 EXPORT_FORMAT_MARKDOWN: Final = "markdown"
-EXPORT_FORMAT_CSV: Final = "csv"
-EXPORT_FORMATS: Final = (EXPORT_FORMAT_JSON, EXPORT_FORMAT_MARKDOWN, EXPORT_FORMAT_CSV)
+EXPORT_FORMATS: Final = (EXPORT_FORMAT_JSON, EXPORT_FORMAT_MARKDOWN)
 DEFAULT_AUTO_EXPORT_FORMAT: Final = EXPORT_FORMAT_MARKDOWN
 EXPORT_DIR_NAME: Final = "kraut_control_exports"
 
 # Run lifecycle form & action keys
 CONF_RUN_NAME: Final = "run_name"
+CONF_CULTIVAR: Final = "cultivar"
+CONF_BREEDER: Final = "breeder"
+CONF_PLANT_COUNT: Final = "plant_count"
+CONF_SUBSTRATE_NOTE: Final = "substrate_note"
+CONF_DRY_YIELD_GRAMS: Final = "dry_yield_grams"
 CONF_RUN_NOTES: Final = "notes"
 CONF_SAVE_EXPORT: Final = "save_export"
 CONF_NEXT_PHASE: Final = "next_phase"
@@ -338,12 +359,16 @@ CONF_NEXT_PHASE: Final = "next_phase"
 SERVICE_START_NEW_RUN: Final = "start_new_run"
 SERVICE_SET_PHASE_DAY: Final = "set_phase_day"
 SERVICE_FINISH_RUN: Final = "finish_run"
+SERVICE_UPDATE_RUN_METADATA: Final = "update_run_metadata"
 SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
 SERVICE_EXPORT_RUN_DATA: Final = "export_run_data"
 SERVICE_CAPTURE_SNAPSHOT: Final = "capture_snapshot"
+SERVICE_DELETE_SNAPSHOT: Final = "delete_snapshot"
 SERVICE_ANALYZE_GROWBOX: Final = "analyze_growbox"
 SERVICE_SET_ACTUATOR_EXCLUSION: Final = "set_actuator_exclusion"
 SERVICE_ADD_JOURNAL_ENTRY: Final = "add_journal_entry"
+SERVICE_UPDATE_JOURNAL_ENTRY: Final = "update_journal_entry"
+SERVICE_DELETE_JOURNAL_ENTRY: Final = "delete_journal_entry"
 
 # Frontend & WebSocket constants
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
@@ -353,9 +378,18 @@ WS_TYPE_AI_UPLOAD_PHOTO: Final = "kraut_control/ai_upload_photo"
 WS_TYPE_LIGHT_CYCLE: Final = "kraut_control/light_cycle"
 WS_TYPE_ACTUATOR_OVERVIEW: Final = "kraut_control/actuator_overview"
 WS_TYPE_JOURNAL: Final = "kraut_control/journal"
+WS_TYPE_NAV_SUMMARY: Final = "kraut_control/nav_summary"
+WS_TYPE_CLIMATE_TARGETS: Final = "kraut_control/climate_targets"
+WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW: Final = "kraut_control/subscribe_actuator_overview"
+WS_TYPE_SUBSCRIBE_NAV_SUMMARY: Final = "kraut_control/subscribe_nav_summary"
+WS_TYPE_SUBSCRIBE_JOURNAL: Final = "kraut_control/subscribe_journal"
+WS_TYPE_SUBSCRIBE_LIGHT_CYCLE: Final = "kraut_control/subscribe_light_cycle"
+SIGNAL_FRONTEND_UPDATE: Final = f"{DOMAIN}_frontend_update"
 API_SNAPSHOTS_BASE_URL: Final = "/api/kraut_control/snapshots"
+API_EXPORT_ZIP_BASE_URL: Final = "/api/kraut_control/export_zip"
 FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"
 FRONTEND_FIELD_GUIDE_STATIC_URL: Final = "/kraut_control_static/kraut-control-field-guide-card.js"
+FRONTEND_CHUNKS_STATIC_URL: Final = "/kraut_control_static/chunks"
 FRONTEND_FIELD_GUIDE_LOCALE_URL: Final = "/kraut_control_static/field_guide_locale"
 DASHBOARD_URL_PATH: Final = "kraut-control"
 LUNG_ROOMS_VIEW_PATH: Final = "lung-rooms"

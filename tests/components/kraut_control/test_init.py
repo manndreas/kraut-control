@@ -173,3 +173,94 @@ async def test_setup_entry_falls_back_on_unknown_enum_values(hass: HomeAssistant
     assert await hass.config_entries.async_setup(entry2.entry_id)
     assert entry2.runtime_data.state.active_phase is GrowthPhase.EARLY_VEG
     assert entry2.runtime_data.state.operating_mode is OperatingMode.AUTOPILOT
+
+
+async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R4-04 (no Lung-Room leak on failed setup) and R4-09 (stale manual holds pruned)."""
+    from datetime import timedelta
+    from types import MappingProxyType
+    from unittest.mock import patch
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.kraut_control.const import (
+        CONF_EXHAUST_FAN,
+        CONF_ROOM_NAME,
+        CONF_ROOM_VENTILATION_ENTITY,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+    from custom_components.kraut_control.store import KrautControlStore
+
+    # R4-04: Failed first refresh must clean up Lung-Room registration & room tracker!
+    bad_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Failing Setup Tent",
+        unique_id="failing_setup_tent",
+        data={
+            CONF_NAME: "Failing Setup Tent",
+            CONF_TEMP_SENSORS: ["sensor.t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Leak Check Room",
+                "unique_id": "leak_check_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Leak Check Room",
+                        CONF_ROOM_VENTILATION_ENTITY: "select.leak_check_hrv",
+                    }
+                ),
+            }
+        ],
+    )
+    bad_entry.add_to_hass(hass)
+    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
+    before_rooms = domain_arbiter.shared_room_count
+
+    with patch(
+        "custom_components.kraut_control.coordinator.KrautControlCoordinator."
+        "async_config_entry_first_refresh",
+        side_effect=RuntimeError("boom on first refresh"),
+    ):
+        assert await hass.config_entries.async_setup(bad_entry.entry_id) is False
+
+    assert domain_arbiter.shared_room_count == before_rooms
+    assert "leak_check_room" not in domain_arbiter._rooms
+
+    # R4-09: Persisted manual_holds for removed actuators are not restored on setup
+    entry_holds = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Hold Filter Tent",
+        unique_id="hold_filter_tent",
+        data={
+            CONF_NAME: "Hold Filter Tent",
+            CONF_TEMP_SENSORS: ["sensor.t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h"],
+            CONF_EXHAUST_FAN: "fan.live_exh",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "advisor",
+        },
+    )
+    entry_holds.add_to_hass(hass)
+    store = KrautControlStore(hass, entry_holds.entry_id)
+    st = await store.async_load()
+    future = dt_util.utcnow() + timedelta(minutes=25)
+    st.manual_holds = {"fan.live_exh": future, "fan.removed_exh": future}
+    await store.async_save(st)
+
+    assert await hass.config_entries.async_setup(entry_holds.entry_id) is True
+    active_holds = entry_holds.runtime_data.override_tracker.active_holds()
+    assert "fan.live_exh" in active_holds
+    assert "fan.removed_exh" not in active_holds
+    assert await hass.config_entries.async_unload(entry_holds.entry_id) is True

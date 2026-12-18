@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 from datetime import datetime, time
 from enum import Enum
@@ -16,21 +17,28 @@ from .models import KrautControlConfigEntry, KrautControlRuntimeData
 TO_REDACT: set[str] = {
     CONF_OUTDOOR_WEATHER_ENTITY,
     "camera_stream_url",
+    "export_path",
     "latitude",
     "longitude",
+    "notes",
+    "text",
 }
 
 
 def _json_safe(value: Any) -> Any:
-    """Recursively convert dataclasses, enums, tuples, and datetimes for JSON export."""
+    """Recursively convert dataclasses, enums, sets, tuples, and datetimes for JSON export."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, (datetime, time)):
         return value.isoformat()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if isinstance(value, dict):
         return {str(k): _json_safe(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_json_safe(v) for v in value), key=str)
     return value
 
 
@@ -66,21 +74,24 @@ async def async_get_config_entry_diagnostics(
     if runtime_data is not None and runtime_data.coordinator.data is not None:
         coord = runtime_data.coordinator
         data = coord.data
-        payload["runtime"] = {
-            "stored_state": _json_safe(runtime_data.state.to_dict()),
-            "in_startup_grace": data.in_startup_grace,
-            "sensor_degraded": data.sensor_degraded,
-            "snapshot": _json_safe(asdict(data.snapshot)),
-            "result": _json_safe(asdict(data.result)),
-            "room_arbitration": (
-                _json_safe(asdict(data.room_arbitration))
-                if data.room_arbitration is not None
-                else None
-            ),
-            "irrigation_zones": {
-                zone_id: _json_safe(asdict(rt))
-                for zone_id, rt in sorted(data.irrigation_zones.items())
+        payload["runtime"] = async_redact_data(
+            {
+                "stored_state": _json_safe(runtime_data.state.to_dict()),
+                "in_startup_grace": data.in_startup_grace,
+                "sensor_degraded": data.sensor_degraded,
+                "snapshot": _json_safe(asdict(data.snapshot)),
+                "result": _json_safe(asdict(data.result)),
+                "room_arbitration": (
+                    _json_safe(asdict(data.room_arbitration))
+                    if data.room_arbitration is not None
+                    else None
+                ),
+                "irrigation_zones": {
+                    zone_id: _json_safe(asdict(rt))
+                    for zone_id, rt in sorted(data.irrigation_zones.items())
+                },
             },
-        }
+            TO_REDACT,
+        )
 
     return payload

@@ -1,0 +1,257 @@
+"""Grow journal timestamp validation, sorting, and HA Recorder climate backfill."""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
+from .identifiers import entity_unique_id
+from .store import RunJournalEntry
+
+_LOGGER = logging.getLogger(__name__)
+
+_CLIMATE_ENTITY_KEYS = ("canopy_temperature", "canopy_humidity", "leaf_vpd")
+_BOUND_GRACE_SECONDS = 60.0
+
+
+def parse_journal_timestamp(raw: datetime | str | None) -> datetime | None:
+    """Parse an optional ISO timestamp or ``datetime`` into an aware UTC ``datetime``."""
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        if raw.tzinfo is None:
+            return dt_util.as_utc(raw.replace(tzinfo=dt_util.get_default_time_zone()))
+        return dt_util.as_utc(raw)
+    text = str(raw).strip()
+    if not text:
+        return None
+    parsed = dt_util.parse_datetime(text)
+    if parsed is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_journal_timestamp",
+        )
+    if parsed.tzinfo is None:
+        return dt_util.as_utc(parsed.replace(tzinfo=dt_util.get_default_time_zone()))
+    return dt_util.as_utc(parsed)
+
+
+def validate_timestamp_in_run_bounds(
+    *,
+    target_utc: datetime,
+    lower_utc: datetime | None,
+    upper_utc: datetime,
+) -> None:
+    """Ensure ``target_utc`` lies within the targeted run's valid start/end window."""
+    grace = timedelta(seconds=_BOUND_GRACE_SECONDS)
+    if target_utc > upper_utc + grace or (lower_utc is not None and target_utc < lower_utc - grace):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="journal_timestamp_out_of_range",
+        )
+
+
+def sort_and_bound_journal(entries: list[RunJournalEntry]) -> list[RunJournalEntry]:
+    """Return journal entries sorted chronologically ascending and bounded to max capacity."""
+    ordered = sorted(entries, key=lambda item: (item.timestamp_utc, item.entry_id))
+    if len(ordered) > MAX_JOURNAL_ENTRIES_PER_RUN:
+        return ordered[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+    return ordered
+
+
+def _parse_numeric_state(raw: Any) -> float | None:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        fval = float(raw)
+        return fval if math.isfinite(fval) else None
+    if isinstance(raw, str):
+        try:
+            fval = float(raw)
+        except ValueError:
+            return None
+        return fval if math.isfinite(fval) else None
+    return None
+
+
+def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> float | None:
+    """Select the numeric state closest to ``target_utc`` (preferring samples at or before target)."""
+    best_before: tuple[float, float] | None = None
+    best_after: tuple[float, float] | None = None
+    for st in states:
+        raw_val = getattr(st, "state", None) if not isinstance(st, dict) else st.get("state")
+        num = _parse_numeric_state(raw_val)
+        if num is None:
+            continue
+        raw_ts = (
+            getattr(st, "last_updated", None)
+            if not isinstance(st, dict)
+            else st.get("last_updated")
+        )
+        if isinstance(raw_ts, datetime):
+            st_ts = (
+                dt_util.as_utc(raw_ts) if raw_ts.tzinfo is not None else raw_ts.replace(tzinfo=UTC)
+            )
+        elif (
+            isinstance(raw_ts, (int, float))
+            and not isinstance(raw_ts, bool)
+            and math.isfinite(raw_ts)
+        ):
+            st_ts = datetime.fromtimestamp(float(raw_ts), tz=UTC)
+        elif isinstance(raw_ts, str):
+            parsed = dt_util.parse_datetime(raw_ts)
+            if parsed is None:
+                continue
+            st_ts = (
+                dt_util.as_utc(parsed) if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+            )
+        else:
+            continue
+        delta = (st_ts - target_utc).total_seconds()
+        if delta <= 0.0:
+            dist = abs(delta)
+            if best_before is None or dist < best_before[0]:
+                best_before = (dist, num)
+        else:
+            if best_after is None or delta < best_after[0]:
+                best_after = (delta, num)
+    if best_before is not None:
+        return best_before[1]
+    return best_after[1] if best_after is not None else None
+
+
+def _pick_closest_stat_mean(
+    rows: Sequence[Mapping[str, Any]], target_utc: datetime
+) -> float | None:
+    """Select the Long-Term Statistics ``mean`` value whose bucket is closest to ``target_utc``."""
+    best: tuple[float, float] | None = None
+    target_epoch = target_utc.timestamp()
+    for row in rows:
+        num = _parse_numeric_state(row.get("mean"))
+        if num is None:
+            continue
+        raw_start = row.get("start")
+        if (
+            isinstance(raw_start, (int, float))
+            and not isinstance(raw_start, bool)
+            and math.isfinite(raw_start)
+        ):
+            row_epoch = float(raw_start)
+        elif isinstance(raw_start, datetime):
+            aware = raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start
+            row_epoch = aware.timestamp()
+        else:
+            continue
+        dist = abs(row_epoch - target_epoch)
+        if best is None or dist < best[0]:
+            best = (dist, num)
+    return best[1] if best is not None else None
+
+
+async def _async_backfill_from_statistics(
+    hass: HomeAssistant,
+    recorder: Any,
+    missing: dict[str, str],
+    target_utc: datetime,
+    found: dict[str, float],
+) -> None:
+    try:
+        from homeassistant.components.recorder.statistics import statistics_during_period
+
+        for period, half_window in (
+            ("hour", timedelta(hours=2)),
+            ("day", timedelta(days=1)),
+        ):
+            if not missing:
+                break
+            raw_stats = await recorder.async_add_executor_job(
+                statistics_during_period,
+                hass,
+                target_utc - half_window,
+                target_utc + half_window,
+                set(missing.values()),
+                period,
+                None,
+                {"mean"},
+            )
+            if isinstance(raw_stats, dict):
+                for key, eid in list(missing.items()):
+                    val = _pick_closest_stat_mean(raw_stats.get(eid) or [], target_utc)
+                    if val is not None:
+                        found[key] = val
+                        missing.pop(key, None)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Recorder statistics backfill unavailable: %s", err)
+
+
+async def async_backfill_climate_context(
+    hass: HomeAssistant,
+    entry_id: str,
+    target_utc: datetime,
+) -> tuple[float | None, float | None, float | None]:
+    """Look up historical canopy Temp, RH, and Leaf VPD near ``target_utc`` via HA Recorder.
+
+    Tries raw state history first (accurate for recent days), then falls back to
+    Long-Term Statistics (``hour``, then ``day``) for timestamps older than
+    Recorder's raw purge window (default 10 days). Gracefully returns ``(None, None, None)``
+    when the Recorder integration is disabled or has no data.
+    """
+    entity_reg = er.async_get(hass)
+    entries = er.async_entries_for_config_entry(entity_reg, entry_id)
+    by_uid = {item.unique_id: item.entity_id for item in entries}
+    metric_eids: dict[str, str] = {}
+    for key in _CLIMATE_ENTITY_KEYS:
+        uid = entity_unique_id(entry_id, key)
+        if uid in by_uid:
+            metric_eids[key] = by_uid[uid]
+    if not metric_eids:
+        return None, None, None
+
+    try:
+        from homeassistant.components.recorder import get_instance
+
+        recorder = get_instance(hass)
+    except Exception:  # noqa: BLE001
+        return None, None, None
+
+    found: dict[str, float] = {}
+
+    # 1) Raw Recorder state history (best accuracy within purge_keep_days)
+    try:
+        from homeassistant.components.recorder.history import get_significant_states
+
+        raw_hist = await recorder.async_add_executor_job(
+            get_significant_states,
+            hass,
+            target_utc - timedelta(hours=1),
+            target_utc + timedelta(hours=1),
+            list(metric_eids.values()),
+            None,
+            True,
+            False,
+            False,
+        )
+        if isinstance(raw_hist, dict):
+            for key, eid in metric_eids.items():
+                val = _pick_closest_history_value(raw_hist.get(eid) or [], target_utc)
+                if val is not None:
+                    found[key] = val
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Recorder history backfill unavailable: %s", err)
+
+    # 2) Long-Term Statistics fallback for any remaining metrics (> 10 days)
+    missing = {k: eid for k, eid in metric_eids.items() if k not in found}
+    if missing:
+        await _async_backfill_from_statistics(hass, recorder, missing, target_utc, found)
+
+    temp_c = round(found["canopy_temperature"], 2) if "canopy_temperature" in found else None
+    rh_pct = round(found["canopy_humidity"], 1) if "canopy_humidity" in found else None
+    vpd_kpa = round(found["leaf_vpd"], 2) if "leaf_vpd" in found else None
+    return temp_c, rh_pct, vpd_kpa

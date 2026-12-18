@@ -7,6 +7,127 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-18
+
+### Added
+
+- **Per-Tent Subviews & Live Navigation:** Split each growbox into a focused
+  main overview tab plus dedicated **Grow Journal** and **Devices & Control**
+  subviews with live photo, note, active, paused, and fault counters.
+- **Interactive Climate History Card:** Added a trend chart card below the
+  Leaf-VPD gauge with `Leaf VPD`, `Temp`, and `RH` tabs, `6h` / `24h` / `7d`
+  ranges, day/night target bands, dark-period shading, and a humidity/mold
+  ceiling line.
+- **Grow Journal 2.0, Run Metadata & ZIP Export:** Edit and delete journal
+  entries, backdate notes on active or archived runs, capture or delete
+  snapshots directly from the card, record cultivar, breeder, genetics, plant
+  count, substrate note, and dry yield (`g/kWh`), browse runs on a two-level
+  grow and calendar timeline, and download complete run bundles as **ZIP**
+  alongside Markdown and JSON.
+- **Lung-Room Heat/Enthalpy Recovery (WRG / ERV) & Odor Negative Pressure:**
+  Added ventilation heat-recovery (`WRG`) and enthalpy (`ERV`) modeling for
+  accurate post-exchanger supply air, plus opt-in odor negative pressure
+  (`+5%` to `+20%` extract surplus, active only in flowering and drying) for
+  split supply/extract ventilation setups.
+- **Multi-Line Controller Status Card:** Replaced the truncated single-line
+  status tile with a wrapping status card showing `P0`–`P4` priority tooltips,
+  paused-device badges, and a 1-click **Resume autopilot** button.
+- **Home Assistant Activity Attribution (`Via KrautControl`):** Controlled
+  devices now display `Via KrautControl` (or `(Manual)` / `(Manuell)` for
+  user-triggered actions) directly in their native Home Assistant Activity
+  history.
+- **Standalone AI Check Tab & 80-Term Bilingual Glossary:** Promoted **AI
+  Check** to its own top-level Field Guide tab with direct handoff from symptom
+  diagnostics, and expanded the searchable EN/DE glossary from 54 to 80 terms.
+- **Extendable Device Pauses & Scope-Isolated Resume All:** Extend timed
+  actuator pauses or manual holds (`+30 min`, `+2 h`, `+24 h`, or indefinitely)
+  and resume all paused devices within a tent or Lung Room without affecting
+  other scopes or maintenance pauses.
+- **Projected Run Electricity Cost, 4×/Day Snapshots & Drying Equilibrium
+  Condition:** Added an estimated total electricity cost sensor for active runs
+  (available after 24 hours of run energy data), expanded scheduled camera
+  snapshots up to `4×/day`, and added the `drying_equilibrium_ready` automation
+  condition.
+- **Instant Push Updates & Lazy-Loaded Dashboard:** Reactive cards now update
+  immediately via Home Assistant WebSocket push subscriptions instead of
+  polling, and the frontend loads lazily in small browser-cached chunks.
+
+### Changed
+
+- **Redesigned Field Guide & Regulated Devices Cards:** Switched Field Guide
+  calculators to a spacious 1-at-a-time tab view with live charts, streamlined
+  Targets, My Setup, and Handbook lists, and upgraded Regulated Devices to a
+  responsive desktop table / mobile list with role-colored icons, composite
+  Supply/Extract ventilation rows, and capability-accurate `Actual / Target`
+  readouts.
+- **Decluttered Main Tabs & Clearer 24h Light Cycle:** Moved direct hardware
+  overrides and thermostat offset controls into *Devices & Control*, replaced
+  the raw dew-point badge with a context-aware leaf dew-point spread (`ΔT`)
+  badge, centralized report downloads inside the Grow Journal, and improved
+  readability and live light/wattage badges on the 24-hour Light Cycle card.
+- **Lower Recorder Database Usage & Cleaner Energy Statistics:** Excluded
+  volatile diagnostic attributes from the Home Assistant Recorder database,
+  switched DLI and daily irrigation runtime to `TOTAL_INCREASING`, and added
+  `last_reset` to run energy and cost sensors to avoid Long-Term Statistics
+  spikes.
+
+### Fixed
+
+- **Flowering Dark-Period & High-Temperature Safety:** Entering a protected
+  flowering dark period while the Inspection Light is on in Standby now turns
+  the light off immediately and clears the timer; high-temperature protection
+  (`P1`) also protects tents at night and during Drying (bypassing Quiet Hours
+  and cycle delays); daytime thermal-shutoff door openings no longer trigger
+  false dark-period light-leak alerts; and unsafe manual actions (`Water Now`,
+  `Inspection Light`, `Maintenance Pause`, `Reset Irrigation Lockout`) are
+  blocked during `Advisor` mode, `P0` emergencies, or active leak/empty-tank
+  faults.
+- **Irrigation & Multi-Tent Lung-Room Reliability:** Enforced strict `P0`/`P1`
+  priority ordering across irrigation lockouts and shared Lung-Room arbitration
+  so lower-priority commands cannot weaken safety shutoffs, closed active
+  irrigation valves safely on backward clock jumps, reset daily runtime when
+  clearing a daily-cap lockout so it does not re-lock on the next tick,
+  evaluated shared Lung-Room assistance before reporting `Out of target` or
+  `unmet_demand`, fixed cold-boot `lung_room_config_mismatch` warnings and
+  heat-only thermostat setbacks, and serialized concurrent ticks and actions to
+  prevent state races.
+- **Hardware Adapters, AC Infinity UIS & Manual Overrides:** Made AC Infinity
+  UIS shutoffs resilient even if mode switching fails, extended German UIS
+  mode-select auto-discovery, detected UIS mode conflicts behind switched power
+  plugs, added exponential dispatch backoff with clear timeout logging,
+  prevented stepped `number.*` fans/KWL units from rounding low speeds down to
+  `0` (off), respected thermostat `target_temp_step` to eliminate 30-second
+  write spam and false manual holds on TRVs, and cleaned up orphaned
+  dimmable-light helpers on on/off-only grow lights after cold boot.
+- **Honest Status, DLI & Sensor Handling:** Prevented `Optimal` status during
+  total sensor outages, prioritized `P1` mold risk over manual holds and
+  empty-tank faults, preserved `0%` dimmer levels instead of counting them as
+  `100%` in DLI tracking, suppressed false empty-tank alarms in Standby, and
+  made problem sensors report `unknown` instead of `off` when source sensors
+  are offline.
+- **Grow Journal Photos, Overnight Snapshots & Repairs:** Switched Grow Journal
+  photo loading to authenticated lazy requests (eliminating `401` browser errors
+  and Home Assistant `Login attempt failed` notifications), fixed an extra
+  midnight snapshot on overnight photoperiod schedules, blocked scheduled
+  snapshots during Standby or active `P0`/thermal shutoffs, hardened Repair
+  flows (active-leak lockout clearing, missing-entity rebinding, AC Infinity
+  mode takeovers), redacted grower notes and server paths from Diagnostics
+  exports, and fixed cleared inputs in the AI Grow Check blueprint.
+- **AI Grow Check, Setup Advisor & Field Guide:** Fixed section opt-outs in AI
+  Grow Check statistics so unchecked sections are omitted completely, translated
+  provider token-limit errors into actionable hints, closed a Markdown link
+  rendering XSS edge case in AI responses, fixed Setup Advisor false "not
+  needed" badges during active bottlenecks, aligned Field Guide calculator
+  formulas and handbook SVG diagrams with the engine, and replaced `[object
+  Object]` card errors with readable messages.
+
+### Removed
+
+- **CSV Export Format (Breaking Change for `kraut_control.export_run_data`):**
+  Removed legacy CSV exports in favor of Markdown, JSON, and the new ZIP run
+  archive. Existing installations with `auto_export_format: "csv"`
+  automatically migrate to `"markdown"`.
+
 ## [0.11.0] - 2026-12-15
 
 ### Added
@@ -746,7 +867,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/manndreas/kraut-control/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/manndreas/kraut-control/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/manndreas/kraut-control/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/manndreas/kraut-control/compare/v0.9.2...v0.10.0

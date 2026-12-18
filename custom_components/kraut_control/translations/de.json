@@ -39,6 +39,13 @@
         "apply_baseline_preset": "Basis-Lüftungszustand im Standby setzen"
       }
     },
+    "ventilation_recovery_type": {
+      "options": {
+        "none": "Keine WRG (reine Abluft / direkte Außenluft)",
+        "heat_recovery": "Wärmerückgewinnung (WRG — ~88 % Wärme, 0 % Feuchte)",
+        "enthalpy": "Enthalpie-WRG (ERV — ~82 % Wärme, ~58 % Feuchte)"
+      }
+    },
     "substrate_type": {
       "options": {
         "standard_soil": "Standard-Erde / Torfsubstrat",
@@ -60,8 +67,7 @@
     "export_format": {
       "options": {
         "json": "JSON (Vollständige strukturierte Telemetrie)",
-        "markdown": "Markdown (Lesbarer Grow-Bericht)",
-        "csv": "CSV (Tabellenübersicht)"
+        "markdown": "Markdown (Lesbarer Grow-Bericht)"
       }
     },
     "run_selection": {
@@ -75,7 +81,8 @@
       "options": {
         "0": "Deaktiviert (nur Dashboard-Vorschau)",
         "1": "1 Foto pro Tag (Mittags bei vollem Licht)",
-        "2": "2 Fotos pro Tag (Morgens & Nachmittags)"
+        "2": "2 Fotos pro Tag (Morgens & Nachmittags)",
+        "4": "4 Fotos pro Tag (über die Lichtphase verteilt)"
       }
     },
     "camera_view": {
@@ -89,7 +96,7 @@
         "live_climate": "Live-Klima & Zielbereiche",
         "statistics": "Verlaufsstatistiken & Run-Report",
         "hardware": "Hardware-Fähigkeitsmatrix",
-        "lung_room": "Gekoppelter Lungenraum",
+        "lung_room": "Gekoppelter Lung Room",
         "irrigation": "Bewässerung & Wurzelzone",
         "energy": "Energie & Leistung",
         "camera": "Lichtphasen-Zeltkamera",
@@ -373,12 +380,14 @@
         "description": "Setzt Grow-Tag, Phasentag und Durchgangsenergie zurück, während Gesamtenergie, AKF-Verschleiß und die Durchgangshistorie erhalten bleiben.",
         "data": {
           "run_name": "Durchgangs- / Sortenname (optional)",
+          "genetics_type": "Pflanzengenetik",
           "initial_phase": "Startphase",
           "phase_day": "Start-Phasentag",
           "operating_mode": "Betriebsmodus"
         },
         "data_description": {
           "run_name": "Optionale Bezeichnung oder Sorte für die Durchgangshistorie und exportierte Berichte.",
+          "genetics_type": "Photoperiodisch wechselt in der Blüte auf 12/12; Autoflower behält konstante Vegi-Lichtstunden.",
           "initial_phase": "Lebenszyklus-Phase für den neuen Durchgang (typischerweise Keimling / Steckling).",
           "phase_day": "Anfänglicher Tag in der gewählten Phase (1 für Neustart oder höher für bewurzelte Stecklinge).",
           "operating_mode": "Betriebsmodus für den neuen Durchgang (wechselt aus Standby standardmäßig auf Autopilot)."
@@ -389,11 +398,13 @@
         "description": "Archiviert Gesamttage, Blütetage, Phasenverlauf, Energie, Kosten und Stabilitätswert und wechselt in Trocknung oder Curing.",
         "data": {
           "next_phase": "Nachernte-Phase",
+          "dry_yield_grams": "Trockenertrag (optional)",
           "notes": "Ernte- / Durchgangsnotizen (optional)",
           "save_export": "Grow-Bericht in config/kraut_control_exports/ speichern"
         },
         "data_description": {
           "next_phase": "Wähle 60/60 Trocknung zum Trocknen im Zelt oder Curing / Standby zum Abschalten der aktiven Regelung.",
+          "dry_yield_grams": "Optionales Trockengewicht der Ernte in Gramm (berechnet automatisch die Effizienz in g/kWh im Archiv und Export).",
           "notes": "Optionale Erntenotizen (Ertrag, Phäno, Trocknungsbeobachtungen) für Archiv und Export.",
           "save_export": "Speichert sofort einen Backup-Bericht (inkl. Home-Assistant-Langzeitstatistiken) auf der Festplatte."
         }
@@ -441,12 +452,18 @@
               "data": {
                 "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
+                "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
+                "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
+                "odor_negative_pressure_offset_pct": "Abluft-Überschuss über Zuluft",
                 "window_sensors": "Fenster- / Türkontaktsensor(en)",
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
+                "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
+                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
+                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
               }
@@ -527,12 +544,18 @@
               "data": {
                 "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
+                "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
+                "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
+                "odor_negative_pressure_offset_pct": "Abluft-Überschuss über Zuluft",
                 "window_sensors": "Fenster- / Türkontaktsensor(en)",
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
+                "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
+                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
+                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
               }
@@ -608,8 +631,12 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Raumnamen eingeben.",
+        "name_already_exists": "Ein Lung Room mit diesem Namen existiert bereits bei einer anderen Growbox. Wähle einen anderen Namen oder nutze das 1-Klick-Teilen.",
         "sensors_required": "Bitte mindestens einen Sensor auswählen.",
-        "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen."
+        "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen.",
+        "invalid_ventilation_range": "Die minimale Raumlüftung darf die maximale Raumlüftung nicht überschreiten.",
+        "extract_fan_required": "Geruchsschutz-Unterdruck erfordert sowohl eine primäre Raumlüftung als auch einen getrennten zweiten Abluftventilator.",
+        "invalid_preset": "Bitte ein nicht-leeres Standby-Lüftungs-Preset auswählen oder eingeben."
       },
       "abort": {
         "already_configured": "Für diese Growbox ist bereits ein Lung Room eingerichtet.",
@@ -735,6 +762,7 @@
       "error": {
         "invalid_name": "Bitte einen gültigen Zonennamen eingeben.",
         "name_already_exists": "Eine Bewässerungszone mit diesem Namen existiert für diese Growbox bereits.",
+        "actuator_required": "Bitte einen Pumpenschalter oder ein Magnetventil auswählen.",
         "moisture_sensor_required": "Bitte einen Bodenfeuchtesensor für den Bodenfeuchte-Autopiloten auswählen.",
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
         "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein."
@@ -902,7 +930,8 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Behälternamen eingeben.",
-        "name_already_exists": "Ein Curing-Behälter mit diesem Namen existiert für diese Growbox bereits."
+        "name_already_exists": "Ein Curing-Behälter mit diesem Namen existiert für diese Growbox bereits.",
+        "sensor_required": "Bitte einen Feuchtigkeitssensor für das Glas auswählen."
       },
       "abort": {
         "reconfigure_successful": "Curing-Behälter wurde aktualisiert."
@@ -1015,6 +1044,9 @@
       },
       "run_electricity_cost": {
         "name": "Stromkosten (Run)"
+      },
+      "projected_run_electricity_cost": {
+        "name": "Stromkosten-Prognose (Run)"
       },
       "lung_room_status": {
         "name": "Raum-Status",
@@ -1217,6 +1249,26 @@
           "name": "Durchgangs- / Sortenname",
           "description": "Optionale Sorten- oder Chargenbezeichnung für Historie und Export."
         },
+        "genetics_type": {
+          "name": "Pflanzengenetik",
+          "description": "Optionale Genetik-Auswahl (Photoperiodisch oder Autoflower) für den neuen Durchgang."
+        },
+        "cultivar": {
+          "name": "Sorte / Cultivar",
+          "description": "Optionaler Sortenname für diesen Durchgang."
+        },
+        "breeder": {
+          "name": "Züchter / Breeder",
+          "description": "Optionaler Züchter oder Saatgut-Anbieter für diesen Durchgang."
+        },
+        "plant_count": {
+          "name": "Pflanzenanzahl",
+          "description": "Optionale Anzahl der Pflanzen im Zelt für diesen Durchgang."
+        },
+        "substrate_note": {
+          "name": "Substrat- & Topfnotiz",
+          "description": "Optionale Angabe zu Medium und Topfgröße (z. B. 11 L Bio-Erde)."
+        },
         "phase_day": {
           "name": "Start-Phasentag",
           "description": "Anfängliche Tagesnummer in der gewählten Phase (1–365)."
@@ -1245,6 +1297,10 @@
           "name": "Ernte-Folgephase",
           "description": "Wechsel in 60/60-Trocknung oder Curing / Standby."
         },
+        "dry_yield_grams": {
+          "name": "Trockenertrag (g)",
+          "description": "Optionales Trockengewicht der Ernte in Gramm zur automatischen g/kWh-Effizienzberechnung."
+        },
         "notes": {
           "name": "Durchgangs- / Erntenotizen",
           "description": "Optionale Notizen für das Durchgangsarchiv und exportierte Berichte."
@@ -1252,6 +1308,44 @@
         "save_export": {
           "name": "Berichtsdatei speichern",
           "description": "Speichert optional einen Grow-Bericht unter config/kraut_control_exports/ (Standard: Auto-Export-Option der Growbox)."
+        }
+      }
+    },
+    "update_run_metadata": {
+      "name": "Grow-Durchgangs-Metadaten aktualisieren",
+      "description": "Aktualisiert Durchgangsname, Sorte, Breeder, Genetik, Pflanzenzahl, Substrat-Notiz oder Trockenertrag für den aktiven oder einen archivierten Durchgang.",
+      "fields": {
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Ziel-Run-ID (z. B. run-001) oder leer lassen, um den aktuell laufenden Durchgang zu bearbeiten."
+        },
+        "run_name": {
+          "name": "Durchgangsname",
+          "description": "Anzeigename des Durchgangs (leeren String übergeben zum Löschen)."
+        },
+        "cultivar": {
+          "name": "Sorte / Cultivar",
+          "description": "Sortenname (leeren String übergeben zum Löschen)."
+        },
+        "breeder": {
+          "name": "Züchter / Breeder",
+          "description": "Züchter oder Saatgut-Anbieter (leeren String übergeben zum Löschen)."
+        },
+        "genetics_type": {
+          "name": "Pflanzengenetik",
+          "description": "Photoperiodisch oder Autoflower (passt den Lichtplan der Growbox nur beim Bearbeiten des aktiven Durchgangs an)."
+        },
+        "plant_count": {
+          "name": "Pflanzenanzahl",
+          "description": "Anzahl der Pflanzen im Durchgang (0 zum Löschen)."
+        },
+        "substrate_note": {
+          "name": "Substrat- & Topfnotiz",
+          "description": "Angaben zu Substrat und Topfgröße (leeren String übergeben zum Löschen)."
+        },
+        "dry_yield_grams": {
+          "name": "Trockenertrag (g)",
+          "description": "Trockengewicht der Ernte in Gramm für die g/kWh-Auswertung (0 zum Löschen)."
         }
       }
     },
@@ -1267,7 +1361,7 @@
     },
     "export_run_data": {
       "name": "Grow-Durchgangsdaten exportieren",
-      "description": "Exportiert archivierte und/oder aktive Grow-Metadaten, Phasenverläufe, Energiewerte und Home-Assistant-Langzeitstatistiken als JSON, Markdown oder CSV.",
+      "description": "Exportiert archivierte und/oder aktive Grow-Metadaten, Phasenverläufe, Energiewerte und Home-Assistant-Langzeitstatistiken als JSON oder Markdown.",
       "fields": {
         "run_selection": {
           "name": "Durchgangsauswahl",
@@ -1298,6 +1392,20 @@
         "allow_dark": {
           "name": "Aufnahme in der Dunkelphase erlauben",
           "description": "Umgeht den Lichtphasen-Schutz außerhalb der photoperiodischen Blüte (während geschützter Blüte-Dunkelphasen wird diese Option stets ignoriert)."
+        }
+      }
+    },
+    "delete_snapshot": {
+      "name": "Grow-Snapshot löschen",
+      "description": "Entfernt einen Snapshot aus dem aktiven oder archivierten Durchgang, löst Tagebuch-Verknüpfungen auf, löscht die JPEG-Datei sicher von der Festplatte und aktualisiert oder entfernt das Zeitraffer-GIF.",
+      "fields": {
+        "file_path": {
+          "name": "Snapshot-Pfad",
+          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Ziel-Run-ID (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
         }
       }
     },
@@ -1346,6 +1454,10 @@
         "duration_minutes": {
           "name": "Dauer (Minuten, optional)",
           "description": "Optionale Exklusionsdauer in Minuten (1 bis 43200). Beim Exkludieren leer lassen, um bis auf Widerruf zu pausieren."
+        },
+        "extend": {
+          "name": "Bestehende Pause oder Haltezeit verlängern",
+          "description": "Addiert die Minuten bei gesetzter Dauer auf eine laufende Pause oder manuelle Haltezeit statt ab jetzt neu zu starten."
         }
       }
     },
@@ -1368,6 +1480,58 @@
         "use_latest_snapshot": {
           "name": "Letzten Tages-Snapshot verknüpfen",
           "description": "Verweist auf den zuletzt im aktuellen Durchgang aufgenommenen Snapshot, statt ein neues Foto auszulösen."
+        },
+        "timestamp": {
+          "name": "Zeitstempel (optional)",
+          "description": "Optionaler ISO-Zeitstempel zum Rückdatieren eines Eintrags (ermittelt historischen Klima-Kontext automatisch aus dem Home-Assistant-Recorder)."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Run-ID eines archivierten Durchgangs für nachträgliche Notizen (Standard: aktiver Durchgang)."
+        }
+      }
+    },
+    "update_journal_entry": {
+      "name": "Grow-Tagebuch-Eintrag bearbeiten",
+      "description": "Aktualisiert Text, Kategorie, Zeitstempel oder verknüpften Snapshot eines bestehenden Tagebuch-Eintrags.",
+      "fields": {
+        "entry_id": {
+          "name": "Eintrags-ID",
+          "description": "Kennung des zu bearbeitenden Tagebuch-Eintrags."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Run-ID des Durchgangs (durchsucht sonst zuerst den aktiven, dann archivierte Durchgänge)."
+        },
+        "text": {
+          "name": "Tagebuch-Notiz",
+          "description": "Aktualisierter Notiztext (bis 1000 Zeichen)."
+        },
+        "category": {
+          "name": "Kategorie",
+          "description": "Aktualisierte Kategorie."
+        },
+        "timestamp": {
+          "name": "Zeitstempel",
+          "description": "Aktualisierter ISO-Zeitstempel innerhalb des Durchgangszeitraums (berechnet Grow-Tag, Phase und Recorder-Klimakontext neu)."
+        },
+        "snapshot_path": {
+          "name": "Verknüpfter Snapshot-Pfad",
+          "description": "Aktualisierter relativer Snapshot-Pfad oder leerer String zum Aufheben der Verknüpfung."
+        }
+      }
+    },
+    "delete_journal_entry": {
+      "name": "Grow-Tagebuch-Eintrag löschen",
+      "description": "Löscht eine Notiz dauerhaft aus dem Tagebuch eines aktiven oder archivierten Durchgangs.",
+      "fields": {
+        "entry_id": {
+          "name": "Eintrags-ID",
+          "description": "Kennung des zu löschenden Tagebuch-Eintrags."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Run-ID des Durchgangs (durchsucht sonst zuerst den aktiven, dann archivierte Durchgänge)."
         }
       }
     }
@@ -1375,7 +1539,7 @@
   "triggers": {
     "condensation_risk": {
       "name": "Kondensations- oder Schimmelrisiko erkannt",
-      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt oder die Lungenraum-Feuchte in den kritischen Bereich fällt.",
+      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt oder die Lung-Room-Feuchte in den kritischen Bereich fällt.",
       "fields": {
         "behavior": {
           "name": "Auslösen wenn"
@@ -1449,7 +1613,7 @@
   "conditions": {
     "condensation_risk": {
       "name": "Kondensations- oder Schimmelrisiko aktiv",
-      "description": "Prüft, ob eine gewählte Growbox oder ein Lungenraum aktuell Kondensations- oder Schimmelgefahr meldet.",
+      "description": "Prüft, ob eine gewählte Growbox oder ein Lung Room aktuell Kondensations- oder Schimmelgefahr meldet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"
@@ -1506,6 +1670,18 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "drying_equilibrium_ready": {
+      "name": "Trocknungs-Gleichgewicht erreicht",
+      "description": "Prüft, ob ein Trockenzelt aktuell über 24 Stunden stabil im Einmachglas-Zielbereich liegt.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "issues": {
@@ -1527,7 +1703,8 @@
           }
         },
         "error": {
-          "replacement_or_remove_required": "Bitte eine Ersatz-Entität auswählen oder das Entfernen für diese optionale Entität aktivieren."
+          "replacement_or_remove_required": "Bitte eine Ersatz-Entität auswählen oder das Entfernen für diese optionale Entität aktivieren.",
+          "invalid_replacement_entity": "Bitte eine andere, gültige Home-Assistant-Entität aus einer kompatiblen Domain auswählen."
         },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
@@ -1568,6 +1745,9 @@
             "description": "Zone `{zone}` ist gesperrt ({reason}). Bitte Tropfer, Sitz des Bodenfeuchtesensors, Tankfüllstand und Zeltboden prüfen, bevor die Sperre aufgehoben wird."
           }
         },
+        "error": {
+          "lockout_condition_active": "Die Sperre kann nicht zurückgesetzt werden, solange der Leck- oder Leertank-Sensor noch aktiv ist. Physische Ursache zuerst beheben."
+        },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
         }
@@ -1588,7 +1768,7 @@
       "message": "Inspektionslicht in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss ununterbrochen bleiben. Nutze stattdessen ein grünes Arbeitslicht."
     },
     "advisor_mode_inspection_blocked": {
-      "message": "Inspektionslicht in {growbox} abgelehnt: Der Berater-Modus (Advisor) arbeitet streng im Nur-Lesen-Betrieb und schaltet keine Grow-Lampen. Bitte zuerst auf Autopilot oder Standby wechseln."
+      "message": "Inspektionslicht in {growbox} abgelehnt: Der Advisor-Modus arbeitet streng im Nur-Lesen-Betrieb und schaltet keine Grow-Lampen. Bitte zuerst auf Autopilot oder Standby wechseln."
     },
     "dark_period_flowering_snapshot_blocked": {
       "message": "Kamera-Snapshot in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss selbst mit allow_dark ununterbrochen bleiben."
@@ -1602,14 +1782,59 @@
     "no_ai_task_configured": {
       "message": "Für Growbox {growbox} ist keine AI-Task-Entität in den Optionen konfiguriert und es wurde keine ai_task_entity übergeben."
     },
+    "invalid_ai_task_entity": {
+      "message": "Die Entität {ai_entity} ist keine gültige ai_task.*-Entität."
+    },
     "ai_task_unavailable": {
       "message": "Der Home-Assistant-Dienst ai_task.generate_data ist nicht verfügbar. Bitte zuerst eine AI-Task-Integration einrichten."
+    },
+    "ai_max_output_tokens_reached": {
+      "message": "Das Ausgabe-Token-Limit von {ai_entity} wurde erreicht, bevor die Analyse fertig war. Erhöhe Max tokens in den Einstellungen deiner AI-Task-Integration (z. B. 2000–4000 bei Reasoning-Modellen) oder wähle weniger Datenquellen."
     },
     "actuator_not_managed": {
       "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
     },
     "journal_text_empty": {
       "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
+    },
+    "invalid_journal_timestamp": {
+      "message": "Ungültiges Zeitstempel-Format. Bitte ein gültiges ISO-8601-Datum mit Uhrzeit angeben."
+    },
+    "journal_timestamp_out_of_range": {
+      "message": "Der Zeitstempel muss innerhalb des Start- und Endzeitraums des gewählten Grow-Durchgangs liegen."
+    },
+    "journal_entry_not_found": {
+      "message": "Es wurde kein Tagebuch-Eintrag mit der ID {entry_id} gefunden."
+    },
+    "snapshot_not_found": {
+      "message": "Es wurde kein Snapshot mit dem Pfad {file_path} für die gewählte Growbox gefunden."
+    },
+    "advisor_mode_irrigation_blocked": {
+      "message": "Manuelle Bewässerung in {growbox} abgelehnt: Der Advisor-Modus arbeitet streng im Nur-Lesen-Betrieb und schaltet niemals Pumpen oder Ventile. Bitte zuerst auf Autopilot oder Standby wechseln."
+    },
+    "irrigation_zone_not_found": {
+      "message": "Die Bewässerungszone {zone} wurde in {growbox} nicht gefunden."
+    },
+    "irrigation_zone_locked_blocked": {
+      "message": "Manuelle Bewässerung für {zone} in {growbox} abgelehnt: Eine Sicherheits-Sperre oder ein aktives Leck-/Leertank-Signal blockiert die Bewässerung ({reason}). Ursache zuerst beheben und Sperre zurücksetzen."
+    },
+    "irrigation_lockout_condition_active": {
+      "message": "Bewässerungs-Sperre für {zone} in {growbox} kann nicht zurückgesetzt werden: Der zugehörige Leck- oder Leertank-Sensor ist noch aktiv. Physische Ursache zuerst beheben."
+    },
+    "emergency_lockout_action_blocked": {
+      "message": "Aktion in {growbox} abgelehnt: Eine kritische Sicherheits-Notabschaltung ({reason}) ist derzeit aktiv."
+    },
+    "maintenance_pause_requires_autopilot": {
+      "message": "Wartungspause in {growbox} abgelehnt: Betriebsmodus zuerst auf Autopilot stellen."
+    },
+    "invalid_hvac_mode": {
+      "message": "Nicht unterstützter HVAC-Modus {hvac_mode} für {growbox}."
+    },
+    "invalid_temperature_range": {
+      "message": "Ungültiger Temperatur-Zielwert für {growbox}: Untergrenze darf Obergrenze nicht überschreiten und Werte müssen endlich sein."
+    },
+    "invalid_numeric_value": {
+      "message": "Zahlenwert für {entity} muss eine endliche Zahl sein."
     }
   },
   "system_health": {
@@ -1618,7 +1843,7 @@
       "autopilot_growboxes": "Growboxen im Autopilot",
       "shared_lung_rooms": "Aktive Lung-Room-Arbiter",
       "configured_irrigation_zones": "Eingerichtete Bewässerungszonen",
-      "active_safety_lockouts": "Aktive Bewässerungssperren",
+      "active_safety_lockouts": "Aktive Sicherheitssperren",
       "degraded_sensor_zones": "Zonen mit eingeschränkter Sensorik"
     }
   }

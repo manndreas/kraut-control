@@ -16,12 +16,12 @@ Thanks for helping improve **KrautControl**!
 
 ## Development Setup
 
-KrautControl targets Python `3.14` and Home Assistant `2026.11.0`:
+KrautControl targets Python `>= 3.14.2` and Home Assistant `2026.11.0`:
 
 ```bash
-python3.14 -m venv .venv
+uv sync --frozen --group dev
+npm ci
 source .venv/bin/activate
-pip install -r requirements-test.txt
 ```
 
 Run `make check` (or the individual commands in

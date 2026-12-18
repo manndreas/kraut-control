@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import IntEnum, StrEnum
@@ -183,6 +184,14 @@ class StandbyReleasePolicy(StrEnum):
     APPLY_BASELINE_PRESET = "apply_baseline_preset"
 
 
+class VentilationRecoveryType(StrEnum):
+    """Heat/moisture recovery architecture of a Lung-Room ventilation unit."""
+
+    NONE = "none"
+    HEAT_RECOVERY = "heat_recovery"
+    ENTHALPY = "enthalpy"
+
+
 class ThermalEffect(StrEnum):
     """Direction of sensible thermal side effects caused by an actuator."""
 
@@ -208,6 +217,9 @@ class RangeBand:
     high: float
 
     def __post_init__(self) -> None:
+        if not (math.isfinite(self.low) and math.isfinite(self.high)):
+            msg = f"RangeBand bounds ({self.low}, {self.high}) must be finite"
+            raise ValueError(msg)
         if self.low > self.high:
             msg = f"RangeBand low ({self.low}) must be <= high ({self.high})"
             raise ValueError(msg)
@@ -409,6 +421,7 @@ class ActuatorCommand:
     role: ActuatorRole
     turn_on: bool
     level_pct: float | None = None
+    secondary_level_pct: float | None = None
     preset_mode: str | None = None
     priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
     reason_key: str = "optimal"
@@ -457,6 +470,8 @@ class ControllerConfig:
     lung_room_max_temp_c: float = DEFAULT_LUNG_ROOM_MAX_TEMP_C
     min_room_ventilation_pct: float = DEFAULT_MIN_ROOM_VENTILATION_PCT
     max_room_ventilation_pct: float = DEFAULT_MAX_ROOM_VENTILATION_PCT
+    lung_room_ventilation_recovery_type: VentilationRecoveryType = VentilationRecoveryType.NONE
+    lung_room_has_heater: bool = False
     lung_room_quiet_hours_enabled: bool = False
     lung_room_quiet_hours_start: time = time(22, 0)
     lung_room_quiet_hours_end: time = time(7, 0)

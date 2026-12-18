@@ -17,10 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import (  # pyright: ignore[reportMissingImports]
-    Page,
-    sync_playwright,
-)
+from playwright.sync_api import Page, sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
@@ -251,7 +248,7 @@ def _complete_onboarding() -> dict[str, Any]:
         {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID},
         token=access_token,
     )
-    return tokens
+    return dict(tokens)
 
 
 def _wait_for_entities(token: str, entity_ids: list[str], timeout_s: float = 30.0) -> None:
@@ -409,6 +406,14 @@ def _create_demo_ai_task(token: str) -> str:
     return "ai_task.demo_advisor"
 
 
+def _demo_lights_on_time() -> str:
+    """Keep Flower Tent 1 inside its 12h daytime window regardless of capture hour."""
+    hour = time.localtime().tm_hour
+    if 7 <= hour < 17:
+        return "06:00:00"
+    return f"{(hour - 4) % 24:02d}:00:00"
+
+
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
     """Create 2 Growbox entries + Lung Room + Irrigation subentries via REST flow API."""
     # Tent 1: Flower Tent 1 (late_flower, day 35, full actuators + sensors)
@@ -436,7 +441,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
             "grow_light": "light.grow_light",
-            "lights_on_time": "06:00:00",
+            "lights_on_time": _demo_lights_on_time(),
             "exhaust_fan": "fan.exhaust_fan",
             "carbon_filter_installed": True,
             "circulation_fans": ["fan.circulation_fan"],
@@ -526,6 +531,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "lung_room_ventilation": {
                 "window_sensors": ["binary_sensor.window"],
                 "room_ventilation_entity": "fan.room_ventilation",
+                "ventilation_recovery_type": "heat_recovery",
             },
             "lung_room_appliances": {
                 "room_dehumidifier": "switch.room_dehumidifier",
@@ -612,7 +618,7 @@ def _post_template(token: str, template: str) -> str:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
-        return resp.read().decode("utf-8").strip()
+        return str(resp.read().decode("utf-8")).strip()
 
 
 def _create_demo_automations(token: str) -> None:
@@ -797,11 +803,25 @@ def _capture_theme(
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
 
-    # 2) Dashboard: Flower Tent 1 Cockpit
+    # 2) Dashboard: Flower Tent 1 Cockpit (clean 1-screen tab with Climate Chart & Light Cycle)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
+
+    # 2b) Subview: Grow Journal & Interactive Timeline
+    page.set_viewport_size(VIEWPORT_GUIDE)
+    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
+    page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"subview-journal-{mode}.png"))
+
+    # 2c) Subview: Regulated Devices & Fine Offsets
+    page.set_viewport_size(VIEWPORT_MAIN)
+    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
+    page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"subview-devices-{mode}.png"))
 
     # 3) Dashboard: Dedicated Lung Room Tab
     page.goto(f"{BASE_URL}/kraut-control/lung-rooms")
@@ -809,7 +829,7 @@ def _capture_theme(
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-lung-room-{mode}.png"))
 
-    # 4-8) Interactive Field Guide Tabs (with SVG charts & Setup Advisor)
+    # 4-8) Interactive Field Guide Tabs (with SVG charts, AI tab & Setup Advisor)
     page.set_viewport_size(VIEWPORT_GUIDE)
     page.goto(f"{BASE_URL}/kraut-control/field-guide")
     page.locator("#tab-diagnostics").first.wait_for(timeout=20000)
@@ -825,8 +845,8 @@ def _capture_theme(
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUTPUT_DIR / f"{shot_name}-{mode}.png"))
 
-    # 8b) AI Grow Check 2.0 (Prompt Chip + Offline Demo AI Markdown Response)
-    page.locator("#tab-diagnostics").first.click()
+    # 8b) AI Grow Check 2.0 (Dedicated AI Tab + Prompt Chip + Offline Demo AI Markdown Response)
+    page.locator("#tab-ai_check").first.click()
     page.locator(".ai-panel").first.wait_for(timeout=15000)
     page.locator('[data-ai-chip="climate"]').first.click()
     page.wait_for_timeout(200)
@@ -907,9 +927,50 @@ def _capture_theme(
     return device_map
 
 
-def _optimize_png(path: Path) -> tuple[int, int]:
-    """Losslessly shrink a PNG in-place via oxipng/optipng if installed, else Pillow."""
+def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
+    """Shrink a PNG offline to TinyPNG-level sizes via pngquant/Pillow + oxipng/optipng."""
     before = path.stat().st_size
+
+    if not lossless:
+        pngquant = shutil.which("pngquant")
+        if pngquant:
+            tmp_path = path.with_suffix(".quant.tmp.png")
+            try:
+                res = subprocess.run(
+                    [
+                        pngquant,
+                        "--quality=75-92",
+                        "--speed",
+                        "1",
+                        "--strip",
+                        "--force",
+                        "--output",
+                        str(tmp_path),
+                        "--",
+                        str(path),
+                    ],
+                    check=False,
+                    capture_output=True,
+                )
+                if res.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size < before:
+                    tmp_path.replace(path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+        else:
+            from PIL import Image
+
+            with Image.open(path) as img:
+                rgba = img.convert("RGBA") if img.mode not in ("RGB", "RGBA") else img
+                quantized = rgba.quantize(
+                    colors=256,
+                    method=Image.Quantize.FASTOCTREE,
+                    dither=Image.Dither.FLOYDSTEINBERG,
+                )
+                buf = io.BytesIO()
+                quantized.save(buf, format="PNG", optimize=True, compress_level=9)
+                q_data = buf.getvalue()
+            if len(q_data) < path.stat().st_size:
+                path.write_bytes(q_data)
 
     oxipng = shutil.which("oxipng")
     if oxipng:
@@ -929,19 +990,20 @@ def _optimize_png(path: Path) -> tuple[int, int]:
         )
         return before, path.stat().st_size
 
-    from PIL import Image  # pyright: ignore[reportMissingImports]
+    from PIL import Image
 
+    current_size = path.stat().st_size
     with Image.open(path) as img:
         buf = io.BytesIO()
         img.save(buf, format="PNG", optimize=True, compress_level=9)
         data = buf.getvalue()
-    if len(data) < before:
+    if len(data) < current_size:
         path.write_bytes(data)
 
     return before, path.stat().st_size
 
 
-def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
+def _optimize_screenshots(directory: Path = OUTPUT_DIR, *, lossless: bool = False) -> None:
     """Optimize all generated light/dark PNG screenshots in ``directory``."""
     targets = sorted(
         p for p in directory.glob("*.png") if p.name.endswith(("-light.png", "-dark.png"))
@@ -951,7 +1013,7 @@ def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
     total_before = 0
     total_after = 0
     for png in targets:
-        b, a = _optimize_png(png)
+        b, a = _optimize_png(png, lossless=lossless)
         total_before += b
         total_after += a
     saved_pct = (100.0 * (total_before - total_after) / total_before) if total_before else 0.0
@@ -961,7 +1023,7 @@ def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
     )
 
 
-def _capture_all(tokens: dict[str, Any]) -> None:
+def _capture_all(tokens: dict[str, Any], *, lossless: bool = False) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
@@ -982,12 +1044,13 @@ def _capture_all(tokens: dict[str, Any]) -> None:
 
         browser.close()
 
-    _optimize_screenshots(OUTPUT_DIR)
+    _optimize_screenshots(OUTPUT_DIR, lossless=lossless)
 
 
 def main() -> int:
+    lossless = "--lossless" in sys.argv[1:]
     if "--optimize-only" in sys.argv[1:]:
-        _optimize_screenshots(OUTPUT_DIR)
+        _optimize_screenshots(OUTPUT_DIR, lossless=lossless)
         return 0
 
     hass_bin = Path(sys.executable).parent / "hass"
@@ -1095,7 +1158,20 @@ def main() -> int:
                 "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
-        # Seed two concise Grow Journal entries so the Journal & Timeline card looks realistic.
+        # Seed rich run metadata + Grow Journal entries for the Journal UI 2.0 subview.
+        _http_json(
+            "POST",
+            "/api/services/kraut_control/update_run_metadata",
+            {
+                "entity_id": "sensor.flower_tent_1_controller_status",
+                "run_name": "Winter Run #4",
+                "cultivar": "Northern Kraut",
+                "breeder": "Alpine Seeds",
+                "plant_count": 4,
+                "substrate_note": "70/30 Coco/Perlite",
+            },
+            token=token,
+        )
         for category, text in (
             ("defoliation", "Cleaned shaded lower leaves below trellis for smooth airflow."),
             ("watering_feeding", "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely."),
@@ -1114,7 +1190,7 @@ def main() -> int:
         print("Seeding 24h Recorder history for sparkline graphs...")
         _seed_recorder_history()
         print("Capturing screenshots with Playwright...")
-        _capture_all(tokens)
+        _capture_all(tokens, lossless=lossless)
         print(f"Done! Screenshots saved to {OUTPUT_DIR}")
         return 0
     finally:

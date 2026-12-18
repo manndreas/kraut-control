@@ -6,6 +6,15 @@
 export interface HassEntityState {
   state: string;
   attributes?: Record<string, unknown>;
+  last_updated?: string;
+  last_changed?: string;
+}
+
+export interface HassConnection {
+  subscribeMessage?<T = unknown>(
+    callback: (event: T) => void,
+    subscribeMessage: Record<string, unknown>,
+  ): Promise<() => void>;
 }
 
 export interface HomeAssistant {
@@ -14,6 +23,7 @@ export interface HomeAssistant {
     language?: string;
   };
   states?: Record<string, HassEntityState | undefined>;
+  connection?: HassConnection;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
   callService?(
@@ -22,6 +32,7 @@ export interface HomeAssistant {
     serviceData?: Record<string, unknown>,
     target?: Record<string, unknown>,
   ): Promise<unknown>;
+  formatEntityState?(stateObj: HassEntityState, state?: string): string;
 }
 
 export interface CustomCardRegistration {
@@ -38,207 +49,75 @@ declare global {
   }
 }
 
-export type NumberBand = readonly [number, number];
+export type {
+  ActiveEntrySummary,
+  ActuatorCapabilityKind,
+  ActuatorControlState,
+  ActuatorOverviewDevice,
+  ActuatorOverviewPayload,
+  ActuatorScope,
+  AiUploadPhotoPayload,
+  ClimateTargetsBandConfig,
+  ClimateTargetsEntities,
+  ClimateTargetsLive,
+  ClimateTargetsPayload,
+  ClimateTargetsPhotoperiod,
+  DeviationLocaleItem,
+  DeviationRecord,
+  FieldGuideConfig,
+  FieldGuideTabKey,
+  JournalCategoryMeta,
+  JournalPayload,
+  JournalPhaseSegment,
+  JournalRunStatus,
+  JournalRunSummary,
+  JournalSnapshotItem,
+  JournalTimelineItem,
+  JournalTimelineKind,
+  LightCycleMode,
+  LightCyclePayload,
+  LiveTelemetrySnapshot,
+  NavSummaryPayload,
+  NumberBand,
+  PhaseReference,
+  PhaseTipDeviation,
+  PhaseTipPayload,
+  PhaseTipSubstrateNote,
+  SetupAdvisorLocaleData,
+  SetupAdvisorReport,
+  SetupCapabilityItem,
+  SetupRecommendationItem,
+  SubstrateLocaleFields,
+  SubstrateReference,
+  TentContext,
+  TentEntities,
+  TentJarEntityRef,
+  TentTargets,
+  TentZoneEntityRef,
+  TransitionAction,
+} from "./generated/ws_types.ts";
 
-export type FieldGuideTabKey =
-  | "diagnostics"
-  | "calculators"
-  | "targets"
-  | "setup"
-  | "chapters";
+export type CalculatorKey = "dli" | "vpd" | "night" | "ec";
 
 export type HandbookMode = "chapters" | "glossary";
 export type GeneticsMode = "photoperiod" | "autoflower";
 export type PhaseChartMetric = "vpd" | "temp" | "rh" | "dli";
 export type DliCalcMode = "ppfd_to_dli" | "dli_to_ppfd";
-export type ReportFormat = "markdown" | "json" | "csv";
+export type ReportFormat = "markdown" | "json";
 export type ReportRunSelection = "current" | "latest" | "all";
+export type ClimateChartMetric = "vpd" | "temp" | "rh";
+export type ClimateChartRange = "6h" | "24h" | "7d";
 
-export interface PhaseReference {
-  phase: string;
-  names?: Record<string, string>;
-  photoperiod_h: number;
-  autoflower_h?: number;
-  day_temp_c: NumberBand;
-  night_temp_c: NumberBand;
-  target_rh_pct: NumberBand;
-  unclipped_rh_pct?: NumberBand;
-  akf_rh_cap_active?: boolean;
-  hard_max_rh_pct: number;
-  leaf_vpd_kpa: NumberBand | null;
-  dli_mol_m2_d: NumberBand | null;
-  ppfd_18h: NumberBand | null;
-  ppfd_auto?: NumberBand | null;
-  ppfd_12h: NumberBand | null;
-  dew_point_spread_c: number;
-  default_light_pct: number;
+export interface ClimateTimeInterval {
+  startMs: number;
+  endMs: number;
 }
 
-export interface SubstrateLocaleFields {
-  ph_range?: string;
-  ec_veg?: string;
-  ec_flower?: string;
-}
-
-export interface SubstrateReference {
-  substrate: string;
-  names?: Record<string, string>;
-  veg_vwc_pct: NumberBand;
-  flower_vwc_pct: NumberBand;
-  pulse_seconds: number;
-  soak_minutes: number;
-  lights_on_delay_min: number;
-  lights_off_cutoff_min: number;
-  i18n?: Record<string, SubstrateLocaleFields>;
-}
-
-export interface TentZoneEntityRef {
-  name: string;
-  substrate: string;
-  vwc?: string | null;
-  ec?: string | null;
-  ph?: string | null;
-  water_temp?: string | null;
-}
-
-export interface TentJarEntityRef {
-  name: string;
-  rh?: string | null;
-  burp_threshold?: number;
-}
-
-export interface TentEntities {
-  status?: string | null;
-  phase?: string | null;
-  temp?: string | null;
-  rh?: string | null;
-  vpd?: string | null;
-  dp_spread?: string | null;
-  condensation_risk?: string | null;
-  dli?: string | null;
-  ppfd?: string | null;
-  drying_eq?: string | null;
-  room_temp?: string | null;
-  room_rh?: string | null;
-  zones?: TentZoneEntityRef[];
-  jars?: TentJarEntityRef[];
-}
-
-export interface TentTargets {
-  day_temp_c?: NumberBand;
-  night_temp_c?: NumberBand;
-  rh_pct?: NumberBand;
-  max_rh_pct?: number;
-  vpd_kpa?: NumberBand;
-  dli?: NumberBand;
-  ppfd?: NumberBand;
-  dp_spread_c?: number;
-  hours_on?: number;
-}
-
-export interface LiveTelemetrySnapshot {
-  air_temp_c?: number;
-  rh_pct?: number;
-  leaf_offset_c?: number;
-  ppfd?: number;
-  hours_on?: number;
-  room_temp_c?: number;
-  room_rh_pct?: number;
-}
-
-export interface TentContext {
-  entry_id?: string;
-  name: string;
-  phase?: string;
-  genetics?: string;
-  is_lights_on?: boolean;
-  day_leaf_offset_c?: number;
-  night_leaf_offset_c?: number;
-  ai_task_entity?: string | null;
-  ai_sections?: string[];
-  targets?: TentTargets;
-  entities?: TentEntities;
-  snapshot?: LiveTelemetrySnapshot;
-}
-
-export interface DeviationLocaleItem {
-  label?: string;
-  recommended?: string;
-  configured?: string;
-  source?: string;
-}
-
-export interface DeviationRecord {
-  key: string;
-  i18n?: Record<string, DeviationLocaleItem>;
-}
-
-export interface ActiveEntrySummary {
-  name: string;
-  phase: string;
-  substrates?: string[];
-  deviations?: DeviationRecord[];
-}
-
-export interface SetupCapabilityItem {
-  subsystem?: string;
-  label?: string;
-  tier?: string;
-  tier_code?: string;
-  tier_label?: string;
-  importance?: string;
-  importance_label?: string;
-  detail?: string;
-  advisor_status?: string;
-  advisor_status_label?: string;
-  recommendation_code?: string | null;
-}
-
-export interface SetupRecommendationItem {
-  code?: string;
-  priority?: string;
-  title?: string;
-  reason?: string;
-}
-
-export interface SetupAdvisorLocaleData {
-  setup_stage_label?: string;
-  capabilities?: SetupCapabilityItem[];
-  recommendations?: SetupRecommendationItem[];
-}
-
-export interface SetupAdvisorReport {
-  growbox: string;
-  status_entity_id?: string | null;
-  setup_stage?: string;
-  observed_hours?: number;
-  warmup_hours?: number;
-  warmup_complete?: boolean;
-  i18n?: Record<string, SetupAdvisorLocaleData>;
-  capabilities?: SetupCapabilityItem[];
-  recommendations?: SetupRecommendationItem[];
-  setup_stage_label?: string;
-}
-
-export interface FieldGuideConfig {
-  type?: string;
-  language?: string;
-  available_locales?: string[];
-  locale_base_url?: string;
-  docs_base_url?: string;
-  hardware_recipes_url?: string;
-  initial_tab?: FieldGuideTabKey;
-  growbox?: string;
-  active_phase?: string;
-  active_substrate?: string;
-  active_genetics?: string;
-  autoflower_hours_on?: number;
-  active_entries?: ActiveEntrySummary[];
-  live_telemetry?: LiveTelemetrySnapshot;
-  tent_contexts?: TentContext[];
-  setup_advisor?: SetupAdvisorReport[];
-  phases?: PhaseReference[];
-  substrates?: SubstrateReference[];
+export interface ClimateChartPoint {
+  t: number;
+  v: number;
+  min?: number;
+  max?: number;
 }
 
 export interface TriageSymptom {
@@ -293,8 +172,10 @@ export interface FieldGuideUiStrings {
   diag_action: string;
   diag_confused: string;
   diag_note: string;
+  diag_ask_ai_btn?: string;
   ai_title: string;
   ai_readonly_badge?: string;
+  ai_setup_hint?: string;
   ai_focus_placeholder: string;
   ai_run_btn: string;
   ai_running: string;
@@ -312,9 +193,11 @@ export interface FieldGuideUiStrings {
   ai_photo_btn?: string;
   ai_photo_btn_title?: string;
   ai_photo_remove?: string;
-  ai_photo_limit?: string;
   ai_photo_error?: string;
   calc_reset_live?: string;
+  calc_tabs?: Record<string, string>;
+  calc_ec_ppm_heading?: string;
+  calc_ec_mix_heading?: string;
   calc_dli_title: string;
   calc_mode_ppfd: string;
   calc_mode_dli: string;
@@ -390,9 +273,8 @@ export interface FieldGuideUiStrings {
   drying_checklist_note: string;
   drying_checklist_items: string[];
   live_target_prefix: string;
-  live_now_title: string;
-  live_substrate_title: string;
-  live_postharvest_title: string;
+  live_actual_prefix?: string;
+  live_dew_mold?: string;
   live_eq_ready: string;
   live_eq_pending: string;
   live_burp_due: string;
@@ -404,6 +286,7 @@ export interface FieldGuideUiStrings {
   hb_glossary: string;
   search_placeholder: string;
   glossary_search_placeholder: string;
+  glossary_cat_all?: string;
   no_matches: string;
   no_glossary_matches: string;
   open_glossary: string;
@@ -450,14 +333,6 @@ export interface FieldGuideUiStrings {
   setup_col_details: string;
   setup_recipes_link: string;
   setup_ch00_link: string;
-  setup_report_title?: string;
-  setup_report_scope_label?: string;
-  setup_report_scope_current?: string;
-  setup_report_scope_latest?: string;
-  setup_report_scope_all?: string;
-  setup_report_busy?: string;
-  setup_report_done?: string;
-  setup_report_error?: string;
 }
 
 export interface FieldGuideLocale {
@@ -564,237 +439,4 @@ export interface CalculatorInputs {
 export interface BadgeState {
   cls: string;
   text: string;
-}
-
-export interface PhaseTipDeviation {
-  label: string;
-  configured: string;
-  recommended: string;
-  source: string;
-}
-
-export interface PhaseTipSubstrateNote {
-  label: string;
-  name: string;
-  vwc_band: string;
-  tip: string;
-}
-
-export interface PhaseTipPayload {
-  found: boolean;
-  language: string;
-  entry_id?: string;
-  growbox?: string;
-  phase?: string;
-  phase_entity_id?: string | null;
-  status_entity_id?: string | null;
-  heading: string;
-  phase_title?: string;
-  targets_label?: string;
-  targets_summary?: string;
-  deviates_label?: string;
-  rec_short?: string;
-  deviations?: PhaseTipDeviation[];
-  tips?: string[];
-  substrate_tips?: PhaseTipSubstrateNote[];
-  chapter_label?: string;
-  chapter_url?: string;
-  field_guide_path?: string;
-  markdown?: string;
-  empty_message?: string;
-}
-
-export type LightCycleMode = "normal" | "continuous_dark" | "continuous_light";
-
-export interface LightCyclePayload {
-  found: boolean;
-  language: string;
-  entry_id?: string;
-  growbox?: string;
-  phase?: string;
-  phase_label?: string;
-  has_grow_light?: boolean;
-  grow_light_entity_id?: string | null;
-  is_dimmable?: boolean;
-  status_entity_id?: string | null;
-  phase_entity_id?: string | null;
-  next_transition_entity_id?: string | null;
-  quiet_hours_entity_id?: string | null;
-  mode?: LightCycleMode;
-  is_lights_on?: boolean;
-  current_light_pct?: number | null;
-  lights_on_time?: string;
-  lights_off_time?: string | null;
-  lights_on_minutes?: number;
-  lights_off_minutes?: number | null;
-  hours_on?: number;
-  hours_off?: number;
-  lock_light_off?: boolean;
-  next_transition_utc?: string | null;
-  next_transition_local?: string | null;
-  next_transition_action?: "on" | "off" | null;
-  minutes_until_transition?: number | null;
-  sunrise_ramp_minutes?: number;
-  sunset_ramp_minutes?: number;
-  pre_dark_purge_minutes?: number;
-  in_pre_dark_purge?: boolean;
-  quiet_hours_enabled?: boolean;
-  quiet_hours_start?: string;
-  quiet_hours_end?: string;
-  quiet_hours_start_minutes?: number;
-  quiet_hours_end_minutes?: number;
-  dark_period_light_leak_guard?: boolean;
-  inspection_light_active?: boolean;
-  thermal_dimming_active?: boolean;
-  thermal_shutoff_active?: boolean;
-  server_now_utc?: string;
-  server_local_minutes?: number;
-  labels?: Record<string, string>;
-  empty_message?: string;
-}
-
-export type ActuatorControlState =
-  | "active"
-  | "excluded"
-  | "manual_hold"
-  | "advisor"
-  | "standby"
-  | "unavailable"
-  | "mode_conflict";
-
-export interface ActuatorOverviewDevice {
-  actuator_id: string;
-  name: string;
-  scope: "tent" | "irrigation" | "lung_room";
-  scope_label: string;
-  role: string;
-  role_label: string;
-  icon: string;
-  actual_is_on: boolean;
-  actual_level_pct: number | null;
-  actual_label: string;
-  is_unavailable: boolean;
-  has_command: boolean;
-  target_turn_on: boolean | null;
-  target_level_pct: number | null;
-  target_preset_mode: string | null;
-  target_label: string;
-  priority: string | null;
-  reason_key: string | null;
-  reason_label: string;
-  control_state: ActuatorControlState;
-  control_state_label: string;
-  excluded: boolean;
-  excluded_until: string | null;
-  manual_hold_until: string | null;
-  power_w: number | null;
-}
-
-export interface ActuatorOverviewPayload {
-  found: boolean;
-  language: string;
-  entry_id?: string;
-  growbox?: string;
-  operating_mode?: string;
-  status_entity_id?: string | null;
-  lung_room_name?: string | null;
-  lung_room_status_entity_id?: string | null;
-  excluded_count?: number;
-  manual_hold_count?: number;
-  server_now_utc?: string;
-  devices: ActuatorOverviewDevice[];
-  labels?: Record<string, string>;
-  empty_message?: string;
-}
-
-export interface JournalCategoryMeta {
-  id: string;
-  label: string;
-  icon: string;
-}
-
-export interface JournalRunSummary {
-  run_id: string;
-  run_number: number;
-  run_name: string | null;
-  status: "active" | "completed";
-  active_phase: string | null;
-  active_phase_label: string | null;
-  genetics_type: string | null;
-  started_at: string | null;
-  finished_at: string | null;
-  total_days: number;
-  flower_days: number;
-  drying_days?: number | null;
-  total_energy_kwh: number;
-  estimated_cost: number | null;
-  currency: string | null;
-  average_stability_score: number | null;
-  journal_count: number;
-  snapshot_count: number;
-  has_timelapse: boolean;
-  timelapse_url: string | null;
-  notes: string | null;
-}
-
-export interface JournalSnapshotItem {
-  captured_at: string;
-  file_path: string;
-  image_url: string | null;
-  run_day: number;
-  phase: string;
-  phase_label: string;
-  phase_day: number;
-  slot_key: string | null;
-  canopy_temp_c: number | null;
-  canopy_rh_pct: number | null;
-  leaf_vpd_kpa: number | null;
-}
-
-export type JournalTimelineKind = "phase" | "journal" | "snapshot";
-
-export interface JournalTimelineItem {
-  id: string;
-  kind: JournalTimelineKind;
-  timestamp_utc: string;
-  entry_id?: string;
-  run_day?: number;
-  phase: string;
-  phase_label: string;
-  phase_day?: number;
-  duration_days?: number | null;
-  ended_at?: string | null;
-  custom_recipe_name?: string | null;
-  category?: string;
-  category_label?: string;
-  category_icon?: string;
-  text?: string;
-  slot_key?: string | null;
-  canopy_temp_c?: number | null;
-  canopy_rh_pct?: number | null;
-  leaf_vpd_kpa?: number | null;
-  file_path?: string | null;
-  snapshot_path?: string | null;
-  image_url?: string | null;
-}
-
-export interface JournalPayload {
-  found: boolean;
-  language: string;
-  entry_id?: string;
-  growbox?: string;
-  status_entity_id?: string | null;
-  phase_entity_id?: string | null;
-  has_camera?: boolean;
-  is_lights_on?: boolean;
-  dark_period_light_leak_guard?: boolean;
-  can_capture_snapshot_now?: boolean;
-  has_latest_snapshot?: boolean;
-  runs: JournalRunSummary[];
-  selected_run?: JournalRunSummary;
-  snapshots: JournalSnapshotItem[];
-  timeline: JournalTimelineItem[];
-  categories?: JournalCategoryMeta[];
-  labels?: Record<string, string>;
-  empty_message?: string;
 }

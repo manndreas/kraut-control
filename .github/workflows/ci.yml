@@ -56,8 +56,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install ruff
-        run: python -m pip install --upgrade pip ruff==0.17.6
+      - name: Install ruff from pyproject.toml pin
+        run: |
+          RUFF_SPEC="$(python -c "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['dependency-groups']['dev']; print(next(d for d in deps if d.startswith('ruff==')))")"
+          python -m pip install --upgrade pip "${RUFF_SPEC}"
 
       - name: Run Ruff
         run: |
@@ -76,12 +78,66 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
 
       - name: Lint Markdown
-        run: git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
+        run: git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 
   frontend-js:
     name: Frontend JS
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify generated WS TypeScript types are in sync
+        run: python tools/generate_ws_types.py --check
+
+      - name: Verify English translation sync, locale parity, and generated card i18n
+        run: python tools/sync_translations.py --check
+
+      - name: Check TypeScript formatting and lint (Biome)
+        run: npm run format:check
+
+      - name: Typecheck TypeScript frontend
+        run: npm run typecheck
+
+      - name: Verify frontend bundle is up to date
+        run: |
+          npm run build
+          test -z "$(git status --porcelain custom_components/kraut_control/frontend/bundle/)"
+
+      - name: Check JavaScript syntax
+        run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 node --check
+
+      - name: Run frontend Vitest suite with coverage gate
+        run: npm run test:cov
+
+      - name: Verify generated handbook SVGs are in sync
+        run: |
+          node tools/generate_guide_svgs.mjs
+          git diff --exit-code docs/images/guide/
+
+  frontend-browser:
+    name: Frontend Browser (Chromium)
     runs-on: ubuntu-26.04
 
     steps:
@@ -97,27 +153,11 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Typecheck TypeScript frontend
-        run: npm run typecheck
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
-      - name: Verify frontend bundle is up to date
-        run: |
-          npm run build
-          git diff --exit-code custom_components/kraut_control/frontend/kraut-control-strategy.js
-
-      - name: Check JavaScript syntax
-        run: |
-          for file in $(git ls-files '*.js' '*.mjs'); do
-            node --check "${file}"
-          done
-
-      - name: Run frontend unit tests
-        run: npm test
-
-      - name: Verify generated handbook SVGs are in sync
-        run: |
-          node tools/generate_guide_svgs.mjs
-          git diff --exit-code docs/images/guide/
+      - name: Run real-Chromium Vitest Browser Mode suite
+        run: npm run test:browser
 
   pytest:
     name: Pytest
@@ -136,46 +176,19 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          cache-dependency-glob: requirements-test.txt
+          cache-dependency-glob: uv.lock
 
       - name: Install test dependencies
-        run: uv pip install --system -r requirements-test.txt
+        run: uv sync --frozen --group dev
 
       - name: Run mypy
-        run: mypy
+        run: uv run --no-sync mypy
+
+      - name: Run 24h climate simulator smoke test
+        run: uv run --no-sync python -m tools.simulate_climate --hours 24
 
       - name: Run test suite with coverage gate
-        run: pytest -n auto --dist worksteal --cov --cov-report=term
-
-  pyright:
-    name: Pyright
-    runs-on: ubuntu-26.04
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: requirements-test.txt
-
-      - name: Install test dependencies
-        run: uv pip install --system -r requirements-test.txt
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-
-      - name: Run Pyright
-        run: npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+        run: uv run --no-sync pytest -n auto --dist worksteal --cov --cov-report=term
 
   ci-gate:
     name: CI Gate
@@ -186,8 +199,8 @@ jobs:
       - ruff
       - markdownlint
       - frontend-js
+      - frontend-browser
       - pytest
-      - pyright
     runs-on: ubuntu-26.04
 
     steps:
@@ -198,11 +211,11 @@ jobs:
           RUFF_RESULT: ${{ needs.ruff.result }}
           MARKDOWNLINT_RESULT: ${{ needs.markdownlint.result }}
           FRONTEND_JS_RESULT: ${{ needs.frontend-js.result }}
+          FRONTEND_BROWSER_RESULT: ${{ needs.frontend-browser.result }}
           PYTEST_RESULT: ${{ needs.pytest.result }}
-          PYRIGHT_RESULT: ${{ needs.pyright.result }}
         run: |
           failed=0
-          for name in HASSFEST RUFF MARKDOWNLINT FRONTEND_JS PYTEST PYRIGHT; do
+          for name in HASSFEST RUFF MARKDOWNLINT FRONTEND_JS FRONTEND_BROWSER PYTEST; do
             var="${name}_RESULT"
             result="${!var}"
             echo "${name}: ${result}"

@@ -54,7 +54,7 @@ $$
 - **With an IR leaf probe:** Measured $T_{\text{IR}}$ is clamped to $[T_{\text{air}} - 5.0,\; T_{\text{air}} + 5.0]\text{ °C}$ so a misaligned probe aimed at an LED heatsink or wet pot cannot corrupt VPD.
 
 > **Worked example:** At `25.0 °C` air, `55% RH`, and `-1.5 °C` leaf offset ($T_{\text{leaf}} = 23.5\text{ °C}$):
-> $e_s(25.0) \approx 3.168\text{ kPa}$, $e_a \approx 1.742\text{ kPa}$, $e_s(23.5) \approx 2.895\text{ kPa}$ → **Air VPD `1.43 kPa`**, **Leaf VPD `1.15 kPa`**. Ignoring leaf cooling overestimates plant drying force by ~24%!
+> $e_s(25.0) \approx 3.162\text{ kPa}$, $e_a \approx 1.739\text{ kPa}$, $e_s(23.5) \approx 2.890\text{ kPa}$ → **Air VPD `1.42 kPa`**, **Leaf VPD `1.15 kPa`**. Ignoring leaf cooling overestimates plant drying force by ~24%!
 
 ### Analytical Dew Point & Condensation Margin
 
@@ -82,7 +82,7 @@ When KrautControl evaluates whether pulling Lung-Room air into the tent cools or
 - **Can cool:** $T_{\text{lung}} + 0.5\text{ °C} < T_{\text{tent}}$
 - **Can dehumidify:** $\text{AH}_{\text{lung}} + 0.5\text{ g/m}^3 < \text{AH}_{\text{tent}}$
 
-> **Worked example:** Tent at `26.0 °C / 58% RH` holds **`14.13 g/m³`**. A cooler Lung Room at `20.0 °C / 68% RH` looks "more humid" in `% RH`, yet holds only **`11.76 g/m³`** — pulling that air into the warm tent actively **dries** the canopy by `2.37 g/m³`!
+> **Worked example:** Tent at `26.0 °C / 58% RH` holds **`14.10 g/m³`**. A cooler Lung Room at `20.0 °C / 68% RH` looks "more humid" in `% RH`, yet holds only **`11.73 g/m³`** — pulling that air into the warm tent actively **dries** the canopy by `2.37 g/m³`!
 
 ### Constant-Moisture Cooling Forecast (Night RH Spikes)
 
@@ -92,7 +92,7 @@ $$
 \text{RH}(T_2) = \text{clamp}_{[1,100]}\!\left(\frac{\text{AH} \cdot (T_2 + 273.15)}{2166.74 \cdot e_s(T_2)} \cdot 100\right)
 $$
 
-> **Worked example:** Air at `25.0 °C / 55% RH` (`12.68 g/m³`) cooled to `19.0 °C` after lights-off jumps straight to **`77.7% RH`** — which is why KrautControl runs a `20 min` pre-dark purge before lights-off.
+> **Worked example:** Air at `25.0 °C / 55% RH` (`12.64 g/m³`) cooled to `19.0 °C` after lights-off jumps straight to **`77.7% RH`** — which is why KrautControl runs a `20 min` pre-dark purge before lights-off.
 
 ## Carbon-Filter (AKF) Humidity Wear Model
 

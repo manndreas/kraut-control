@@ -9,6 +9,7 @@
     "lang_selector_label": "Language",
     "tabs": {
       "diagnostics": "Diagnostics",
+      "ai_check": "✨ AI Check",
       "calculators": "Calculators",
       "targets": "Targets",
       "chapters": "Handbook",
@@ -23,7 +24,16 @@
     "diag_confused": "Often confused with",
     "diag_svg_caption": "Schematic pattern — real symptoms vary by cultivar and stage.",
     "diag_note": "Tip: Old damaged leaves will not turn green again — always judge recovery on NEW growth.",
+    "diag_ask_ai_btn": "Ask AI about this symptom →",
     "read_chapter": "Read full chapter on GitHub",
+    "calc_tabs": {
+      "dli": "☀️ PPFD ↔ DLI",
+      "vpd": "🌡️ Leaf VPD & Dew Point",
+      "night": "🌙 Night-Spike & Intake",
+      "ec": "💧 EC / PPM & RO Mix"
+    },
+    "calc_ec_ppm_heading": "EC ↔ PPM Converter",
+    "calc_ec_mix_heading": "Tap / RO Water Mix",
     "calc_dli_title": "PPFD ↔ DLI Light Calculator",
     "calc_mode_ppfd": "PPFD → DLI",
     "calc_mode_dli": "DLI → PPFD",
@@ -113,9 +123,10 @@
       "Curing: 58–62% RH (aw 0.58–0.62) · burp airtight jars if ≥ 64% RH"
     ],
     "search_placeholder": "Filter chapters (e.g. VPD, Cal-Mag, Botrytis, 60/60)...",
-    "glossary_search_placeholder": "Search 54 glossary terms (e.g. VPD, DIF, HLVd, KWL, 60/60)...",
-    "hb_chapters": "Chapters (11)",
-    "hb_glossary": "Glossary (54)",
+    "glossary_search_placeholder": "Search {count} glossary terms (e.g. Pre-Dark Purge, VPD, ERV, 60/60)...",
+    "glossary_cat_all": "All",
+    "hb_chapters": "Chapters ({count})",
+    "hb_glossary": "Glossary ({count})",
     "open_glossary": "Open full glossary on GitHub",
     "no_matches": "No matching chapters found.",
     "no_glossary_matches": "No matching glossary terms found.",
@@ -123,12 +134,10 @@
     "footer_sponsors": "GitHub Sponsors",
     "footer_kofi": "Ko-fi",
     "tent_selector_label": "Live tent",
-    "live_now_title": "Live in {tent} vs. active target",
     "live_diag_title": "Live readings for this check ({tent})",
-    "live_in_band": "In band",
-    "live_watch": "Borderline",
-    "live_out": "Out of band",
+    "live_dew_mold": "Dew / Mold",
     "live_target_prefix": "Target",
+    "live_actual_prefix": "Live",
     "setup_title": "My Setup & Hardware Advisor",
     "setup_col_importance": "Importance",
     "setup_col_subsystem": "Subsystem",
@@ -143,14 +152,6 @@
       "variable": "Variable / Loop"
     },
     "setup_row_see_rec": "See recommendation ↓",
-    "setup_report_title": "Download grow report",
-    "setup_report_scope_label": "Run scope",
-    "setup_report_scope_current": "Current run (interim)",
-    "setup_report_scope_latest": "Latest finished",
-    "setup_report_scope_all": "All runs",
-    "setup_report_busy": "Preparing report…",
-    "setup_report_done": "Downloaded {filename}",
-    "setup_report_error": "Download failed:",
     "setup_rec_heading": "Evidence-based upgrade recommendations",
     "setup_warmup_note": "Climate analysis warming up: {observed} / {warmup} h observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once {warmup} h of telemetry are collected.",
     "setup_all_good": "Your current setup covers your room environment well ({observed} h observed) — no hardware upgrade needed ✓",
@@ -186,8 +187,6 @@
     "chart_vwc_title": "Substrate VWC Corridors",
     "chart_vwc_veg": "Veg VWC",
     "chart_vwc_flower": "Flower VWC",
-    "live_substrate_title": "Live root-zone / reservoir probes",
-    "live_postharvest_title": "Live drying & curing telemetry",
     "live_eq_ready": "Equilibrium reached ✓",
     "live_eq_pending": "Drying in progress",
     "live_burp_due": "Burp needed",
@@ -199,6 +198,7 @@
     "condensation_off": "No condensation risk",
     "ai_title": "AI Grow Check",
     "ai_readonly_badge": "Read-Only",
+    "ai_setup_hint": "Configure an AI Task entity in KrautControl options to enable the read-only AI Grow Check for {tent}.",
     "ai_focus_placeholder": "Optional focus (e.g. check leaf tips or night RH spikes)...",
     "ai_run_btn": "Run AI Grow Check",
     "ai_running": "Analyzing telemetry...",
@@ -240,7 +240,6 @@
     "ai_photo_btn": "Photo",
     "ai_photo_btn_title": "Attach up to 3 photos (auto-resized, deleted immediately after analysis)",
     "ai_photo_remove": "Remove photo",
-    "ai_photo_limit": "Maximum 3 photos attached.",
     "ai_photo_error": "Could not attach photo:"
   },
   "triage_zones": [
@@ -782,6 +781,12 @@
       "file": "00-planning-and-setup-basics.md"
     },
     {
+      "term": "Boundary Layer",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Thin cushion of humid, stagnant air clinging to leaf surfaces; gentle oscillating airflow disrupts it so stomata can transpire and absorb CO₂ efficiently.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
       "term": "Dew Point & Dew-Point Spread (°C)",
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "The temperature where air hits 100% RH and condenses into liquid water. Keeping leaf temp − dew point above 2.5–3.5 °C prevents Botrytis condensation on buds.",
@@ -792,6 +797,18 @@
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "Difference between daytime and nighttime canopy temperatures. A smaller or zero DIF during Stretch reduces excessive internode elongation.",
       "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Enthalpy Heat Exchanger (ERV)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Ventilation core that recovers both heat (~80–85%) and a large share of moisture (~50–65%), keeping winter air less dry but reducing summer dehumidification power.",
+      "file": "00-planning-and-setup-basics.md"
+    },
+    {
+      "term": "Heat Recovery Ventilation (HRV / WRG)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Cross-flow heat exchanger recovering ~85–90% of indoor warmth while exchanging nearly 100% of water vapor — ideal for drying a humid room in winter without chilling it.",
+      "file": "00-planning-and-setup-basics.md"
     },
     {
       "term": "KWL / HRV (Room Ventilation)",
@@ -830,6 +847,18 @@
       "file": "03-climate-vpd-and-airflow.md"
     },
     {
+      "term": "Relative Humidity (RH, %)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Ratio of current water vapor to the maximum air can hold at that exact temperature — always rises when air cools, even without adding moisture.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Saturation Vapor Pressure (SVP)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Maximum partial pressure of water vapor air can hold at a given temperature (kPa); rises exponentially with warmth and forms the basis of Leaf VPD.",
+      "file": "10-physics-formulas-and-control-theory.md"
+    },
+    {
       "term": "Stomata",
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "Microscopic pores on the underside of leaves that regulate CO₂ uptake and water transpiration; they open under light and close in darkness or extreme VPD.",
@@ -848,9 +877,27 @@
       "file": "01-genetics-and-botany.md"
     },
     {
+      "term": "Dark-Period Light-Leak Guard",
+      "cat": "Light & Photoperiod",
+      "def": "Strict KrautControl safety rule blocking lights, tending dim-light, and camera snapshots during flowering dark periods to prevent hermaphroditic stress or revegging.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
       "term": "DLI (Daily Light Integral, mol/m²/d)",
       "cat": "Light & Photoperiod",
       "def": "Cumulative daily dose of photosynthetic photons hitting the canopy: PPFD × hours_on × 0.0036.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Foxtailing",
+      "cat": "Light & Photoperiod",
+      "def": "Spire-like stacking of new bracts on top of maturing colas; can be a harmless genetic trait or a heat/excess-PPFD stress reaction near the lamp.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Light Saturation Point",
+      "cat": "Light & Photoperiod",
+      "def": "PPFD ceiling (~900–1,050 µmol/m²/s at ambient CO₂) above which extra light no longer raises photosynthesis and instead causes photo-inhibition or bleaching.",
       "file": "02-light-and-photosynthesis.md"
     },
     {
@@ -869,6 +916,12 @@
       "term": "PPFD (µmol/m²/s)",
       "cat": "Light & Photoperiod",
       "def": "Instantaneous photosynthetic photon flux density measured at canopy height; target values scale with photoperiod hours to hit daily DLI.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Sunrise / Sunset Ramp",
+      "cat": "Light & Photoperiod",
+      "def": "Gradual dimming curve on dimmable LEDs at lights-on and lights-off that softens temperature and humidity transitions and lets stomata wake smoothly.",
       "file": "02-light-and-photosynthesis.md"
     },
     {
@@ -894,6 +947,12 @@
       "cat": "Botany & Canopy Training",
       "def": "A plant's measurable biochemical profile of resin compounds and terpenes — far more informative than broad \"Indica/Sativa\" folklore.",
       "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "Defoliation",
+      "cat": "Botany & Canopy Training",
+      "def": "Selective removal of overlapping fan leaves that block airflow or shade bud sites; best done moderately around day 21 of flower rather than stripping bare.",
+      "file": "06-training-and-canopy.md"
     },
     {
       "term": "Genotype vs. Phenotype",
@@ -926,10 +985,28 @@
       "file": "06-training-and-canopy.md"
     },
     {
+      "term": "Senescence (Fade)",
+      "cat": "Botany & Canopy Training",
+      "def": "Natural late-flower yellowing or purpling of older fan leaves during the final 2–3 weeks as the plant finishes ripening and withdraws mobile nutrients.",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
       "term": "Stretch",
       "cat": "Botany & Canopy Training",
       "def": "Rapid vertical stem elongation (1.5×–3×) driven by gibberellins during the first 2–3 weeks after switching to flowering.",
       "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "Supercropping",
+      "cat": "Botany & Canopy Training",
+      "def": "High-stress technique gently pinching and softening a tall branch's inner fibers so it bends ~90° horizontally without snapping the outer skin.",
+      "file": "06-training-and-canopy.md"
+    },
+    {
+      "term": "Buffering (Coco)",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Soaking raw coco coir in a Cal-Mag solution before planting so its cation-exchange sites saturate with Ca²⁺/Mg²⁺ instead of stripping them from your feed.",
+      "file": "04-substrates-and-root-zone.md"
     },
     {
       "term": "Cal-Mag",
@@ -980,6 +1057,18 @@
       "file": "05-nutrients-ph-and-ec.md"
     },
     {
+      "term": "Nutrient Burn (Tip Burn)",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Crisp brown/yellow scorched leaf tips caused by excessive osmotic salt pressure (high EC) or overly aggressive drybacks concentrating root-zone salts.",
+      "file": "05-nutrients-ph-and-ec.md"
+    },
+    {
+      "term": "Perlite & Aeration",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Expanded volcanic glass mixed at 20–30% into soil or coco to maintain air-filled porosity, speed drainage, and protect roots from hypoxia.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
       "term": "pH",
       "cat": "Substrates, Irrigation & Nutrients",
       "def": "Acidity/alkalinity of the root-zone solution (6.0–6.8 in soil, 5.6–6.2 in coco/hydro); outside this window key macro- and micronutrients precipitate out.",
@@ -992,10 +1081,22 @@
       "file": "05-nutrients-ph-and-ec.md"
     },
     {
+      "term": "Root-Zone Temperature",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Temperature of substrate or nutrient reservoir (ideal 18–22 °C); cold pots slow phosphorus uptake, while warm reservoirs (> 24 °C) lose dissolved oxygen and invite Pythium.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
       "term": "Runoff / Drain",
       "cat": "Substrates, Irrigation & Nutrients",
       "def": "Excess nutrient solution draining from the bottom of mineral/coco pots (10–20%) to flush accumulated salts and measure root-zone EC/pH.",
       "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "Runoff EC & pH",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Diagnostic measurement of drained pot water compared to inflow: runoff EC much higher than inflow signals salt buildup; drifting pH reveals root-zone imbalance.",
+      "file": "05-nutrients-ph-and-ec.md"
     },
     {
       "term": "VWC (Volumetric Water Content, %)",
@@ -1034,6 +1135,24 @@
       "file": "08-harvest-drying-and-curing.md"
     },
     {
+      "term": "Chlorosis & Necrosis",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Chlorosis is yellowing caused by loss of chlorophyll (still living tissue); necrosis is brown, dead, crispy tissue that cannot recover once damaged.",
+      "file": "07-diagnostics-pests-and-ipm.md"
+    },
+    {
+      "term": "Curing",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Multi-week controlled aging of dried flowers in airtight jars at 58–62% RH (aw 0.58–0.62) to equalize internal moisture, degrade chlorophyll, and preserve terpenes.",
+      "file": "08-harvest-drying-and-curing.md"
+    },
+    {
+      "term": "Fungus Gnats",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Tiny dark flies hovering over damp topsoil whose larvae nibble fine roots; controlled via proper dryback, yellow sticky traps, Bti, or SF nematodes.",
+      "file": "07-diagnostics-pests-and-ipm.md"
+    },
+    {
       "term": "HLVd (Hop Latent Viroid, HpLVd)",
       "cat": "Diagnostics, Pests & Harvest",
       "def": "Systemic viroid spread mainly via unsterilized shears or infected clones, causing brittle stems, stunted growth, and weak resin (\"dudding\").",
@@ -1052,6 +1171,12 @@
       "file": "07-diagnostics-pests-and-ipm.md"
     },
     {
+      "term": "Spider Mites",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Microscopic sap-sucking arachnids thriving in hot, dry tents, leaving fine pale stippling on upper leaves and delicate webbing under tips.",
+      "file": "07-diagnostics-pests-and-ipm.md"
+    },
+    {
       "term": "Trichomes",
       "cat": "Diagnostics, Pests & Harvest",
       "def": "Microscopic stalked resin glands on bracts and sugar leaves whose heads shift from clear → cloudy/milky → amber as harvest ripeness progresses.",
@@ -1064,10 +1189,34 @@
       "file": "glossary.md"
     },
     {
+      "term": "Autopilot / Advisor / Standby",
+      "cat": "KrautControl Concepts",
+      "def": "The three operating modes of KrautControl: Autopilot actively controls bound devices, Advisor calculates recommendations read-only, and Standby pauses control cleanly between runs.",
+      "file": "glossary.md"
+    },
+    {
+      "term": "Control Tiers (T0–T4)",
+      "cat": "KrautControl Concepts",
+      "def": "Hardware capability scale in My Setup from T0 (not configured) and T1 (monitor only) through T2 (on/off) and T3 (stepped) up to T4 (variable / closed-loop control).",
+      "file": "00-planning-and-setup-basics.md"
+    },
+    {
+      "term": "Hysteresis & Deadband",
+      "cat": "KrautControl Concepts",
+      "def": "Intentional buffer between turn-on and turn-off thresholds that prevents relays, plugs, and fans from chattering rapidly around a setpoint.",
+      "file": "10-physics-formulas-and-control-theory.md"
+    },
+    {
       "term": "Manual Override Hold",
       "cat": "KrautControl Concepts",
       "def": "Automatic pause window (default 30 min) triggered via Home Assistant event.context whenever you adjust a bound actuator manually.",
       "file": "glossary.md"
+    },
+    {
+      "term": "PI Controller & Anti-Windup",
+      "cat": "KrautControl Concepts",
+      "def": "Proportional-Integral exhaust control loop that smoothly eliminates steady climate error while freezing integral accumulation whenever physical Lung-Room limits are reached.",
+      "file": "10-physics-formulas-and-control-theory.md"
     },
     {
       "term": "Pre-Dark Purge",
@@ -1086,6 +1235,12 @@
       "cat": "KrautControl Concepts",
       "def": "Closed-loop irrigation strategy firing short metered water pulses followed by mandatory soak pauses while verifying ΔVWC sensor response.",
       "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "Quiet Hours & Stability Score",
+      "cat": "KrautControl Concepts",
+      "def": "Quiet Hours cap routine fan noise at night (P4, always overridden by P0–P2 safety); Stability Score tracks the percentage of ticks held inside target bands.",
+      "file": "10-physics-formulas-and-control-theory.md"
     },
     {
       "term": "Tending / Maintenance Pause",

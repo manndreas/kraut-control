@@ -231,6 +231,9 @@
       "phase_day": {
         "default": "mdi:calendar-today"
       },
+      "projected_run_electricity_cost": {
+        "default": "mdi:cash-clock"
+      },
       "reservoir_ec": {
         "default": "mdi:flash-triangle-outline"
       },
@@ -304,6 +307,12 @@
     "capture_snapshot": {
       "service": "mdi:camera-outline"
     },
+    "delete_journal_entry": {
+      "service": "mdi:notebook-remove-outline"
+    },
+    "delete_snapshot": {
+      "service": "mdi:image-remove-outline"
+    },
     "export_dashboard_config": {
       "service": "mdi:view-dashboard-edit-outline"
     },
@@ -321,6 +330,12 @@
     },
     "start_new_run": {
       "service": "mdi:sprout-outline"
+    },
+    "update_journal_entry": {
+      "service": "mdi:pencil-outline"
+    },
+    "update_run_metadata": {
+      "service": "mdi:tag-edit-outline"
     }
   }
 }

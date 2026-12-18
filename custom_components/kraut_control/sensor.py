@@ -1,8 +1,8 @@
 """Capability-driven sensor entities (including ENUM status & TIMESTAMP timers)."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +17,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
+    MATCH_ALL,
     PERCENTAGE,
     EntityCategory,
     UnitOfConductivity,
@@ -35,6 +36,7 @@ from .const import (
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
@@ -54,16 +56,22 @@ from .coordinator import (
 )
 from .engine import (
     ControllerStatus,
+    GeneticsType,
     IrrigationZoneStatus,
     LungRoomStatus,
+    OperatingMode,
+    ProjectedRunCost,
     ZoneKind,
+    estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
+    project_run_electricity_cost,
 )
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
+from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
 
@@ -76,6 +84,13 @@ class KrautControlSensorDescription(SensorEntityDescription):
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
     extra_attrs_fn: Callable[[GrowboxCoordinatorData], Mapping[str, Any]] | None = None
     coord_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, Any] | None] | None = None
+    last_reset_fn: Callable[[GrowboxCoordinatorData], datetime | None] | None = None
+
+
+def _active_maintenance_pause_until(data: GrowboxCoordinatorData) -> datetime | None:
+    """Return active maintenance-pause end timestamp or ``None`` once expired."""
+    until = data.snapshot.maintenance_pause_until
+    return until if until is not None and until > data.snapshot.now_utc else None
 
 
 def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
@@ -97,7 +112,12 @@ def _days_since(start: datetime | None, now: datetime) -> int:
 
 def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
     raw = coord.entry.options.get(CONF_NOMINAL_PPFD_UMOL)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and float(raw) > 0.0:
+    if (
+        isinstance(raw, (int, float))
+        and not isinstance(raw, bool)
+        and math.isfinite(float(raw))
+        and float(raw) > 0.0
+    ):
         return float(raw)
     return None
 
@@ -118,6 +138,7 @@ def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[s
             lights_on_time=data.snapshot.config.lights_on_time,
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
+            local_dt=data.snapshot.local_dt,
         )
         next_state = "off" if photo_win.is_lights_on else "on"
     return {
@@ -165,10 +186,19 @@ def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
 def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
     data = coord.data
     now = data.snapshot.now_utc
-    maint_until = data.snapshot.maintenance_pause_until
+    maint_until = coord.stored_state.maintenance_pause_until
     maint_active = maint_until is not None and maint_until > now
-    insp_until = data.snapshot.inspection_light_until
-    insp_active = insp_until is not None and insp_until > now
+    insp_until = coord.stored_state.inspection_light_until
+    insp_active = (
+        insp_until is not None
+        and insp_until > now
+        and data.snapshot.operating_mode is not OperatingMode.ADVISOR
+        and data.result.status
+        not in (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        )
+    )
     held_actuators: list[str] = []
     for a in data.snapshot.actuators:
         if a.manual_hold_until is not None and a.manual_hold_until > now:
@@ -352,7 +382,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         translation_key="maintenance_pause_ends_at",
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda d: d.snapshot.maintenance_pause_until,
+        value_fn=_active_maintenance_pause_until,
     ),
     KrautControlSensorDescription(
         key="manual_hold_ends_at",
@@ -420,7 +450,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         suggested_display_precision=1,
         value_fn=lambda d: (
             d.result.growbox_metrics.leaf_dew_point_spread_c
@@ -443,7 +472,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         key="daily_light_integral",
         translation_key="daily_light_integral",
         native_unit_of_measurement="mol/m²/d",
-        state_class=SensorStateClass.TOTAL,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
         capability_fn=_has_dli_source,
@@ -472,6 +501,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         suggested_display_precision=2,
         capability_fn=_has_power_telemetry,
         value_fn=lambda d: d.result.counters.energy_kwh_current_run,
+        last_reset_fn=lambda d: d.result.counters.run_started_at,
     ),
 )
 
@@ -585,6 +615,7 @@ async def async_setup_entry(
             [
                 KrautControlLifetimeEnergySensor(coordinator),
                 KrautControlRunCostSensor(coordinator),
+                KrautControlProjectedRunCostSensor(coordinator),
             ]
         )
     async_add_entities(tent_entities)
@@ -649,6 +680,7 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
     """Standard declarative sensor backed by ``KrautControlCoordinator``."""
 
     entity_description: KrautControlSensorDescription
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,
@@ -670,6 +702,13 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
     def native_value(self) -> float | int | str | datetime | None:
         """Return the current sensor measurement."""
         return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Return cycle start timestamp for resetting ``SensorStateClass.TOTAL`` sensors."""
+        if self.entity_description.last_reset_fn is None:
+            return None
+        return self.entity_description.last_reset_fn(self.coordinator.data)
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
@@ -717,7 +756,13 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
         counters = self.coordinator.data.result.counters
         current_run = counters.energy_kwh_current_run
         base_total = max(counters.lifetime_energy_kwh, current_run)
-        if last_data is not None and isinstance(last_data.native_value, (int, float)):
+        if (
+            last_data is not None
+            and isinstance(last_data.native_value, (int, float))
+            and not isinstance(last_data.native_value, bool)
+            and math.isfinite(float(last_data.native_value))
+            and float(last_data.native_value) >= 0.0
+        ):
             self._restored_total_kwh = max(float(last_data.native_value), base_total)
         else:
             self._restored_total_kwh = base_total
@@ -749,6 +794,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
     _attr_state_class = SensorStateClass.TOTAL
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_suggested_display_precision = 2
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "run_electricity_cost")
@@ -759,13 +805,19 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
         return self.hass.config.currency
 
     @property
+    def last_reset(self) -> datetime | None:
+        """Return current run start timestamp so HA LTS detects run resets cleanly."""
+        return self.coordinator.data.result.counters.run_started_at
+
+    @property
     def native_value(self) -> float:
         """Return current-run electricity cost."""
-        price = float(
+        price = _safe_float(
             self.coordinator.entry.options.get(
                 CONF_ELECTRICITY_PRICE_PER_KWH,
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            )
+            ),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         )
         kwh = self.coordinator.data.result.counters.energy_kwh_current_run
         return round(kwh * max(0.0, price), 2)
@@ -777,11 +829,12 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
         summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
         if summary is None:
             return None
-        price = float(
+        price = _safe_float(
             self.coordinator.entry.options.get(
                 CONF_ELECTRICITY_PRICE_PER_KWH,
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            )
+            ),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         )
         archived_cost = (
             summary.estimated_cost
@@ -799,6 +852,87 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             "last_run_cost": archived_cost,
             "last_run_stability_score": summary.average_stability_score,
             "archived_runs_count": len(state.run_history) if state.run_history else 1,
+        }
+
+
+class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
+    """Projected total electricity cost for the active grow run."""
+
+    _attr_translation_key = "projected_run_electricity_cost"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = None
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 2
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "projected_run_electricity_cost")
+
+    def _entry_genetics(self) -> GeneticsType:
+        raw = self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
+        if raw == GeneticsType.AUTOFLOWER.value:
+            return GeneticsType.AUTOFLOWER
+        return GeneticsType.PHOTOPERIOD
+
+    def _compute_projection(self) -> tuple[ProjectedRunCost | None, float]:
+        data = self.coordinator.data
+        counters = data.result.counters
+        run_started = counters.run_started_at
+        elapsed_hours = (
+            max(0.0, (data.snapshot.now_utc - run_started).total_seconds() / 3600.0)
+            if run_started is not None
+            else 0.0
+        )
+        price = _safe_float(
+            self.coordinator.entry.options.get(
+                CONF_ELECTRICITY_PRICE_PER_KWH,
+                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+            ),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+        )
+        projection = project_run_electricity_cost(
+            current_energy_kwh=counters.energy_kwh_current_run,
+            elapsed_hours=elapsed_hours,
+            price_per_kwh=price,
+            phase=self.coordinator.stored_state.active_phase,
+            genetics=self._entry_genetics(),
+        )
+        return projection, elapsed_hours
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        """Use the Home Assistant instance's configured currency."""
+        return self.hass.config.currency
+
+    @property
+    def native_value(self) -> float | None:
+        """Return projected total electricity cost once >= 24 h elapsed (or in Curing)."""
+        projection, _ = self._compute_projection()
+        return projection.projected_total_cost if projection is not None else None
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        """Expose transparent forecast assumptions and daily average rate."""
+        phase = self.coordinator.stored_state.active_phase
+        genetics = self._entry_genetics()
+        projection, elapsed_hours = self._compute_projection()
+        if projection is None:
+            return {
+                "warmup_complete": False,
+                "elapsed_hours": round(elapsed_hours, 1),
+                "assumed_remaining_days": estimate_remaining_run_days(phase, genetics),
+                "phase": phase.value,
+                "genetics": genetics.value,
+            }
+        return {
+            "warmup_complete": True,
+            "avg_daily_kwh": projection.avg_daily_kwh,
+            "avg_daily_cost": projection.avg_daily_cost,
+            "projected_total_kwh": projection.projected_total_kwh,
+            "assumed_remaining_days": projection.assumed_remaining_days,
+            "elapsed_days": projection.elapsed_days,
+            "phase": phase.value,
+            "genetics": genetics.value,
         }
 
 
@@ -849,7 +983,7 @@ IRRIGATION_DAILY_RUNTIME_DESCRIPTION = KrautControlIrrigationSensorDescription(
     translation_key="irrigation_daily_runtime",
     device_class=SensorDeviceClass.DURATION,
     native_unit_of_measurement=UnitOfTime.SECONDS,
-    state_class=SensorStateClass.TOTAL,
+    state_class=SensorStateClass.TOTAL_INCREASING,
     entity_category=EntityCategory.DIAGNOSTIC,
     suggested_display_precision=0,
     value_fn=lambda rt: rt.result.state.daily_runtime_seconds,

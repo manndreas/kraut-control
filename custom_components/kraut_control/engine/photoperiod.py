@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Final
@@ -34,6 +35,7 @@ class PhotoperiodWindow:
     minutes_into_period: float
     minutes_until_transition: float
     in_pre_dark_purge: bool
+    cycle_start_date: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +73,32 @@ def is_time_in_window(current: time, start: time, end: time) -> bool:
     return cur_m >= start_m or cur_m < end_m
 
 
+def _resolve_local_cycle_anchors(
+    local_dt: datetime,
+    lights_on_time: time,
+) -> tuple[datetime, datetime, datetime, str]:
+    """Return ``(now_utc, anchor_utc, next_on_utc, cycle_start_date)`` for a tz-aware ``local_dt``."""
+    tz = local_dt.tzinfo
+    now_utc = local_dt.astimezone(UTC)
+    today_on_utc = datetime.combine(local_dt.date(), lights_on_time, tzinfo=tz).astimezone(UTC)
+    if now_utc >= today_on_utc:
+        anchor_utc = today_on_utc
+        next_on_utc = datetime.combine(
+            local_dt.date() + timedelta(days=1),
+            lights_on_time,
+            tzinfo=tz,
+        ).astimezone(UTC)
+    else:
+        anchor_utc = datetime.combine(
+            local_dt.date() - timedelta(days=1),
+            lights_on_time,
+            tzinfo=tz,
+        ).astimezone(UTC)
+        next_on_utc = today_on_utc
+    cycle_start_date = anchor_utc.astimezone(tz).date().isoformat()
+    return now_utc, anchor_utc, next_on_utc, cycle_start_date
+
+
 def evaluate_photoperiod_window(
     local_time: time,
     *,
@@ -101,24 +129,24 @@ def evaluate_photoperiod_window(
     dark_duration_m = _MINUTES_PER_DAY - on_duration_m
 
     if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
-        tz = local_dt.tzinfo
-        now_utc = local_dt.astimezone(UTC)
-        today_on_utc = datetime.combine(local_dt.date(), lights_on_time, tzinfo=tz).astimezone(UTC)
-        if now_utc >= today_on_utc:
-            anchor_utc = today_on_utc
-            next_on_utc = datetime.combine(
-                local_dt.date() + timedelta(days=1),
-                lights_on_time,
-                tzinfo=tz,
-            ).astimezone(UTC)
-        else:
-            anchor_utc = datetime.combine(
-                local_dt.date() - timedelta(days=1),
-                lights_on_time,
-                tzinfo=tz,
-            ).astimezone(UTC)
-            next_on_utc = today_on_utc
+        now_utc, anchor_utc, next_on_utc, cycle_start_date = _resolve_local_cycle_anchors(
+            local_dt, lights_on_time
+        )
         elapsed_since_on = max(0.0, (now_utc - anchor_utc).total_seconds() / 60.0)
+        off_utc = anchor_utc + timedelta(minutes=on_duration_m)
+        if off_utc >= next_on_utc:
+            # On a 23h DST spring-forward day with hours_on > 23h, lights stay on into the
+            # next cycle without turning off at next_on_utc.
+            effective_off_utc = next_on_utc + timedelta(minutes=on_duration_m)
+            until_off = max(0.0, (effective_off_utc - now_utc).total_seconds() / 60.0)
+            in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
+            return PhotoperiodWindow(
+                is_lights_on=True,
+                minutes_into_period=round(elapsed_since_on, 3),
+                minutes_until_transition=round(until_off, 3),
+                in_pre_dark_purge=in_purge,
+                cycle_start_date=cycle_start_date,
+            )
         if elapsed_since_on < on_duration_m:
             until_off = on_duration_m - elapsed_since_on
             in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
@@ -127,6 +155,7 @@ def evaluate_photoperiod_window(
                 minutes_into_period=round(elapsed_since_on, 3),
                 minutes_until_transition=round(until_off, 3),
                 in_pre_dark_purge=in_purge,
+                cycle_start_date=cycle_start_date,
             )
         into_dark = elapsed_since_on - on_duration_m
         until_on = max(0.0, (next_on_utc - now_utc).total_seconds() / 60.0)
@@ -135,6 +164,7 @@ def evaluate_photoperiod_window(
             minutes_into_period=round(into_dark, 3),
             minutes_until_transition=round(until_on, 3),
             in_pre_dark_purge=False,
+            cycle_start_date=cycle_start_date,
         )
 
     elapsed_since_on = (time_to_minutes(local_time) - time_to_minutes(lights_on_time)) % (
@@ -176,23 +206,7 @@ def compute_next_light_transition_utc(
 
     on_duration_m = hours_on * 60.0
     if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
-        tz = local_dt.tzinfo
-        cur_utc = local_dt.astimezone(UTC)
-        today_on_utc = datetime.combine(local_dt.date(), lights_on_time, tzinfo=tz).astimezone(UTC)
-        if cur_utc >= today_on_utc:
-            anchor_utc = today_on_utc
-            next_on_utc = datetime.combine(
-                local_dt.date() + timedelta(days=1),
-                lights_on_time,
-                tzinfo=tz,
-            ).astimezone(UTC)
-        else:
-            anchor_utc = datetime.combine(
-                local_dt.date() - timedelta(days=1),
-                lights_on_time,
-                tzinfo=tz,
-            ).astimezone(UTC)
-            next_on_utc = today_on_utc
+        cur_utc, anchor_utc, next_on_utc, _ = _resolve_local_cycle_anchors(local_dt, lights_on_time)
         off_utc = anchor_utc + timedelta(minutes=on_duration_m)
         if off_utc >= next_on_utc:
             return next_on_utc + timedelta(minutes=on_duration_m)
@@ -205,6 +219,59 @@ def compute_next_light_transition_utc(
         lock_light_off=lock_light_off,
     )
     return (now_utc + timedelta(minutes=window.minutes_until_transition)).replace(microsecond=0)
+
+
+def _compute_ppfd_closed_loop_ceiling(
+    *,
+    floor: float,
+    hard_ceiling: float,
+    phase_target: float,
+    in_ramp: bool,
+    thermal_dim_active: bool,
+    freeze_ppfd_loop: bool,
+    measured_ppfd_umol: float | None,
+    target_ppfd_band: RangeBand | None,
+    current_light_pct: float | None,
+    ppfd_target_dim_pct: float | None,
+) -> tuple[float, bool]:
+    if ppfd_target_dim_pct is not None:
+        seed = ppfd_target_dim_pct
+    elif not in_ramp and current_light_pct is not None and current_light_pct > 0.0:
+        seed = current_light_pct
+    else:
+        seed = phase_target
+    base = max(floor, min(hard_ceiling, seed))
+    already_lit = (current_light_pct is not None and current_light_pct >= floor) or (
+        ppfd_target_dim_pct is not None and ppfd_target_dim_pct >= floor
+    )
+    if (
+        not freeze_ppfd_loop
+        and not in_ramp
+        and not thermal_dim_active
+        and already_lit
+        and measured_ppfd_umol is not None
+        and 0.0 <= measured_ppfd_umol <= DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL
+    ):
+        return round(base, 2), True
+    if (
+        freeze_ppfd_loop
+        or in_ramp
+        or thermal_dim_active
+        or measured_ppfd_umol is None
+        or not math.isfinite(measured_ppfd_umol)
+        or measured_ppfd_umol < 0.0
+        or target_ppfd_band is None
+    ):
+        return round(base, 2), False
+    err_ppfd = target_ppfd_band.signed_error(measured_ppfd_umol)
+    if err_ppfd == 0.0:
+        return round(base, 2), False
+    step_mag = min(
+        DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
+        max(0.5, (abs(err_ppfd) / max(20.0, target_ppfd_band.midpoint)) * 10.0),
+    )
+    delta = step_mag if err_ppfd < 0.0 else -step_mag
+    return round(max(floor, min(hard_ceiling, base + delta)), 2), False
 
 
 def compute_light_schedule_decision(
@@ -294,47 +361,18 @@ def compute_light_schedule_decision(
         ceiling = phase_target
         reason = "phase_light_preset"
     elif intensity_mode is LightIntensityMode.PPFD_TARGET:
-        safe_ppfd_ceiling = hard_ceiling
-        if ppfd_target_dim_pct is not None:
-            seed = ppfd_target_dim_pct
-        elif not in_ramp and current_light_pct is not None and current_light_pct > 0.0:
-            seed = current_light_pct
-        else:
-            seed = phase_target
-        base = max(floor, min(safe_ppfd_ceiling, seed))
-        already_lit = (current_light_pct is not None and current_light_pct >= floor) or (
-            ppfd_target_dim_pct is not None and ppfd_target_dim_pct >= floor
+        ceiling, ppfd_occluded = _compute_ppfd_closed_loop_ceiling(
+            floor=floor,
+            hard_ceiling=hard_ceiling,
+            phase_target=phase_target,
+            in_ramp=in_ramp,
+            thermal_dim_active=thermal_dim_active,
+            freeze_ppfd_loop=freeze_ppfd_loop,
+            measured_ppfd_umol=measured_ppfd_umol,
+            target_ppfd_band=target_ppfd_band,
+            current_light_pct=current_light_pct,
+            ppfd_target_dim_pct=ppfd_target_dim_pct,
         )
-        if (
-            not freeze_ppfd_loop
-            and not in_ramp
-            and not thermal_dim_active
-            and already_lit
-            and measured_ppfd_umol is not None
-            and 0.0 <= measured_ppfd_umol <= DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL
-        ):
-            ppfd_occluded = True
-            ceiling = round(base, 2)
-        elif (
-            freeze_ppfd_loop
-            or in_ramp
-            or thermal_dim_active
-            or measured_ppfd_umol is None
-            or measured_ppfd_umol < 0.0
-            or target_ppfd_band is None
-        ):
-            ceiling = round(base, 2)
-        else:
-            err_ppfd = target_ppfd_band.signed_error(measured_ppfd_umol)
-            if err_ppfd == 0.0:
-                ceiling = round(base, 2)
-            else:
-                step_mag = min(
-                    DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
-                    max(0.5, (abs(err_ppfd) / max(20.0, target_ppfd_band.midpoint)) * 10.0),
-                )
-                delta = step_mag if err_ppfd < 0.0 else -step_mag
-                ceiling = round(max(floor, min(safe_ppfd_ceiling, base + delta)), 2)
         next_ppfd_target = ceiling
         reason = "ppfd_closed_loop"
     else:
@@ -402,19 +440,33 @@ def integrate_dli_step(
     dim_level_pct: float | None,
 ) -> float:
     """Integrate Daily Light Integral (``mol/m²/d``) over ``dt_seconds``."""
-    if dt_seconds <= 0.0 or not is_lights_on:
-        return round(max(0.0, accumulated_dli_mol_m2_d), 4)
+    safe_acc = (
+        max(0.0, accumulated_dli_mol_m2_d) if math.isfinite(accumulated_dli_mol_m2_d) else 0.0
+    )
+    if not math.isfinite(dt_seconds) or dt_seconds <= 0.0 or not is_lights_on:
+        return round(safe_acc, 4)
 
-    if measured_ppfd_umol is not None and measured_ppfd_umol >= 0.0:
+    if (
+        measured_ppfd_umol is not None
+        and math.isfinite(measured_ppfd_umol)
+        and measured_ppfd_umol >= 0.0
+    ):
         effective_ppfd = measured_ppfd_umol
-    elif nominal_ppfd_umol is not None and nominal_ppfd_umol > 0.0:
-        scale = 1.0 if dim_level_pct is None else min(1.0, max(0.0, dim_level_pct / 100.0))
+    elif (
+        nominal_ppfd_umol is not None
+        and math.isfinite(nominal_ppfd_umol)
+        and nominal_ppfd_umol > 0.0
+    ):
+        if dim_level_pct is None or not math.isfinite(dim_level_pct):
+            scale = 1.0 if dim_level_pct is None else 0.0
+        else:
+            scale = min(1.0, max(0.0, dim_level_pct / 100.0))
         effective_ppfd = nominal_ppfd_umol * scale
     else:
-        return round(max(0.0, accumulated_dli_mol_m2_d), 4)
+        return round(safe_acc, 4)
 
     delta_mol = (effective_ppfd * dt_seconds) / _UMOL_PER_MOL
-    return round(max(0.0, accumulated_dli_mol_m2_d) + delta_mol, 4)
+    return round(safe_acc + delta_mol, 4)
 
 
 def evaluate_light_and_dark_guards(
@@ -424,6 +476,7 @@ def evaluate_light_and_dark_guards(
     dark_period_light_leak_guard: bool,
     tent_door_open: bool,
     maintenance_pause_active: bool = False,
+    in_dark_period: bool | None = None,
     target_level_pct: float | None = None,
     power_sensor_shared: bool = False,
     lamp_fault_min_watts: float = DEFAULT_LAMP_FAULT_MIN_WATTS,
@@ -462,12 +515,8 @@ def evaluate_light_and_dark_guards(
                 )
             )
 
-    if (
-        not scheduled_on
-        and dark_period_light_leak_guard
-        and tent_door_open
-        and not maintenance_pause_active
-    ):
+    is_dark = (not scheduled_on) if in_dark_period is None else in_dark_period
+    if is_dark and dark_period_light_leak_guard and tent_door_open and not maintenance_pause_active:
         events.append(
             SafetyEvent(
                 code="flowering_dark_period_door_open",

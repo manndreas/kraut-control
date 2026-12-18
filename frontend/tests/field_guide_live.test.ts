@@ -1,0 +1,587 @@
+import assert from "node:assert/strict";
+import { nothing, render, type TemplateResult } from "lit";
+import { describe, it } from "vitest";
+
+import {
+  dliLiveBadgeClass,
+  esc,
+  readLiveTent,
+  renderDiagLiveTemplate,
+  renderTargetsExtraLiveBar,
+} from "../src/field_guide/live.ts";
+import type { HomeAssistant, LiveTentReading, TentContext } from "../src/types.ts";
+import { loadFieldGuideLocale } from "./dom_helper.ts";
+
+const enLocale = loadFieldGuideLocale("en");
+const ui = enLocale.ui;
+
+function makeHass(
+  states?: Record<string, { state: string; attributes?: Record<string, unknown> }>,
+): HomeAssistant {
+  return {
+    states,
+    callWS: async <T = unknown>() => null as T,
+  };
+}
+
+function makeLive(overrides: Partial<LiveTentReading> = {}): LiveTentReading {
+  return {
+    temp: null,
+    rh: null,
+    vpd: null,
+    dpSpread: null,
+    condRisk: null,
+    dli: null,
+    ppfd: null,
+    dryingEq: null,
+    roomTemp: null,
+    roomRh: null,
+    isLightsOn: true,
+    leafOffset: -1.5,
+    hoursOn: 12,
+    zones: [],
+    jars: [],
+    tentName: "Flower Tent",
+    ...overrides,
+  };
+}
+
+function renderToDiv(tpl: TemplateResult | typeof nothing): HTMLDivElement {
+  const container = document.createElement("div");
+  render(tpl, container);
+  return container;
+}
+
+describe("esc", () => {
+  it("escapes HTML special characters and handles nullish/numeric inputs", () => {
+    assert.equal(esc(`& < > " '`), "&amp; &lt; &gt; &quot; &#39;");
+    assert.equal(esc(null), "");
+    assert.equal(esc(undefined), "");
+    assert.equal(esc(42), "42");
+  });
+});
+
+describe("readLiveTent", () => {
+  it("returns null when tent context is null", () => {
+    assert.equal(readLiveTent(null, makeHass({})), null);
+  });
+
+  it("reads live numeric, boolean, status, zone, and jar entities from hass", () => {
+    const ctx: TentContext = {
+      name: "Flower Tent",
+      is_lights_on: false,
+      day_leaf_offset_c: -2.0,
+      night_leaf_offset_c: -0.5,
+      targets: { hours_on: 12 },
+      entities: {
+        status: "sensor.flower_status",
+        temp: "sensor.flower_temp",
+        rh: "sensor.flower_rh",
+        vpd: "sensor.flower_vpd",
+        dp_spread: "sensor.flower_dp_spread",
+        condensation_risk: "binary_sensor.flower_cond",
+        dli: "sensor.flower_dli",
+        ppfd: "sensor.flower_ppfd",
+        drying_eq: "binary_sensor.flower_drying_eq",
+        room_temp: "sensor.room_temp",
+        room_rh: "sensor.room_rh",
+        zones: [
+          {
+            name: "Pot A",
+            substrate: "coco_rockwool",
+            vwc: "sensor.pot_a_vwc",
+            ec: "sensor.pot_a_ec",
+            ph: "sensor.pot_a_ph",
+            water_temp: "sensor.pot_a_water_temp",
+          },
+        ],
+        jars: [
+          { name: "Jar 1", rh: "sensor.jar_1_rh", burp_threshold: 65 },
+          { name: "Jar 2", rh: "sensor.jar_2_rh" },
+        ],
+      },
+      snapshot: {
+        air_temp_c: 20,
+        rh_pct: 50,
+        leaf_offset_c: -1.2,
+        ppfd: 600,
+        hours_on: 18,
+        room_temp_c: 19,
+        room_rh_pct: 40,
+      },
+    };
+    const hass = makeHass({
+      "sensor.flower_status": { state: "ok", attributes: { is_lights_on: true } },
+      "sensor.flower_temp": { state: "25.4" },
+      "sensor.flower_rh": { state: "52" },
+      "sensor.flower_vpd": { state: "1.31" },
+      "sensor.flower_dp_spread": { state: "4.2" },
+      "binary_sensor.flower_cond": { state: "on" },
+      "sensor.flower_dli": { state: "41.5" },
+      "sensor.flower_ppfd": { state: "950" },
+      "binary_sensor.flower_drying_eq": { state: "off" },
+      "sensor.room_temp": { state: "21.0" },
+      "sensor.room_rh": { state: "45" },
+      "sensor.pot_a_vwc": { state: "55.5" },
+      "sensor.pot_a_ec": { state: "1.8" },
+      "sensor.pot_a_ph": { state: "5.9" },
+      "sensor.pot_a_water_temp": { state: "20.2" },
+      "sensor.jar_1_rh": { state: "66" },
+      "sensor.jar_2_rh": { state: "unavailable" },
+    });
+
+    const reading = readLiveTent(ctx, hass);
+    assert.ok(reading);
+    assert.equal(reading.temp, 25.4);
+    assert.equal(reading.rh, 52);
+    assert.equal(reading.vpd, 1.31);
+    assert.equal(reading.dpSpread, 4.2);
+    assert.equal(reading.condRisk, true);
+    assert.equal(reading.dli, 41.5);
+    assert.equal(reading.ppfd, 950);
+    assert.equal(reading.dryingEq, false);
+    assert.equal(reading.roomTemp, 21.0);
+    assert.equal(reading.roomRh, 45);
+    assert.equal(reading.isLightsOn, true);
+    // Live status transitioned from ctx.is_lights_on=false to true -> uses live day_leaf_offset_c (-2.0)
+    assert.equal(reading.leafOffset, -2.0);
+    assert.equal(reading.hoursOn, 12);
+
+    // When live light state matches snapshot light state, IR/snapshot leaf_offset_c is preserved
+    const matchingCtx: TentContext = { ...ctx, is_lights_on: true };
+    const matchingReading = readLiveTent(matchingCtx, hass);
+    assert.equal(matchingReading?.leafOffset, -1.2);
+
+    // Transition from lights on (snapshot) to lights off (live) switches to night_leaf_offset_c (-0.5)
+    const nightHass = makeHass({
+      "sensor.flower_status": { state: "ok", attributes: { is_lights_on: false } },
+      "sensor.flower_temp": { state: "20.0" },
+      "sensor.flower_rh": { state: "55" },
+    });
+    const nightReading = readLiveTent(matchingCtx, nightHass);
+    assert.equal(nightReading?.isLightsOn, false);
+    assert.equal(nightReading?.leafOffset, -0.5);
+    assert.equal(reading.tentName, "Flower Tent");
+    assert.deepEqual(reading.zones, [
+      {
+        name: "Pot A",
+        substrate: "coco_rockwool",
+        vwc: 55.5,
+        ec: 1.8,
+        ph: 5.9,
+        waterTemp: 20.2,
+      },
+    ]);
+    assert.deepEqual(reading.jars, [
+      { name: "Jar 1", rh: 66, burpThreshold: 65 },
+      { name: "Jar 2", rh: null, burpThreshold: 64 },
+    ]);
+  });
+
+  it("falls back to snapshot values, calculates dew-point spread, and handles unavailable/unknown/non-numeric states", () => {
+    const ctx: TentContext = {
+      name: "Veg Tent",
+      is_lights_on: false,
+      night_leaf_offset_c: -0.4,
+      entities: {
+        temp: "sensor.temp",
+        rh: "sensor.rh",
+        vpd: "sensor.vpd",
+        condensation_risk: "binary_sensor.cond",
+        drying_eq: "binary_sensor.eq",
+        ppfd: "sensor.ppfd",
+        room_temp: "sensor.room_t",
+        room_rh: "sensor.room_rh",
+      },
+      snapshot: {
+        air_temp_c: 24,
+        rh_pct: 60,
+        ppfd: 500,
+        hours_on: 18,
+        room_temp_c: 20,
+        room_rh_pct: 48,
+      },
+    };
+    const hass = makeHass({
+      "sensor.temp": { state: "unavailable" },
+      "sensor.rh": { state: "unknown" },
+      "sensor.vpd": { state: "not-a-number" },
+      "binary_sensor.cond": { state: "unknown" },
+      "binary_sensor.eq": { state: "unavailable" },
+    });
+
+    const reading = readLiveTent(ctx, hass);
+    assert.ok(reading);
+    assert.equal(reading.temp, 24);
+    assert.equal(reading.rh, 60);
+    assert.equal(reading.vpd, null);
+    assert.equal(reading.condRisk, null);
+    assert.equal(reading.dryingEq, null);
+    assert.equal(reading.ppfd, 500);
+    assert.equal(reading.roomTemp, 20);
+    assert.equal(reading.roomRh, 48);
+    assert.equal(reading.isLightsOn, false);
+    assert.equal(reading.leafOffset, -0.4);
+    assert.equal(reading.hoursOn, 18);
+    assert.ok(reading.dpSpread !== null && reading.dpSpread > 7 && reading.dpSpread < 9);
+  });
+
+  it("uses default leaf offsets and null fallbacks when entities, snapshot, and hass are missing", () => {
+    const dayDefault = readLiveTent({ name: "Minimal Day" }, null);
+    assert.ok(dayDefault);
+    assert.equal(dayDefault.isLightsOn, true);
+    assert.equal(dayDefault.leafOffset, -1.5);
+    assert.equal(dayDefault.temp, null);
+    assert.equal(dayDefault.rh, null);
+    assert.equal(dayDefault.dpSpread, null);
+    assert.equal(dayDefault.hoursOn, null);
+    assert.deepEqual(dayDefault.zones, []);
+    assert.deepEqual(dayDefault.jars, []);
+
+    const dayConfigured = readLiveTent(
+      { name: "Day Offset", day_leaf_offset_c: -2.2, snapshot: { air_temp_c: 25, rh_pct: 0 } },
+      undefined,
+    );
+    assert.ok(dayConfigured);
+    assert.equal(dayConfigured.leafOffset, -2.2);
+    assert.equal(dayConfigured.dpSpread, null);
+
+    const nightDefault = readLiveTent({ name: "Minimal Night", is_lights_on: false }, makeHass());
+    assert.ok(nightDefault);
+    assert.equal(nightDefault.isLightsOn, false);
+    assert.equal(nightDefault.leafOffset, 0.0);
+  });
+});
+
+describe("dliLiveBadgeClass", () => {
+  it("classifies DLI against target bands and handles invalid bands or non-finite values", () => {
+    assert.equal(dliLiveBadgeClass(30, null), "badge-soft");
+    assert.equal(dliLiveBadgeClass(30, undefined), "badge-soft");
+    assert.equal(dliLiveBadgeClass(30, [] as unknown as [number, number]), "badge-soft");
+    assert.equal(dliLiveBadgeClass(Number.NaN, [30, 40]), "badge-soft");
+    assert.equal(dliLiveBadgeClass(20, [30, 40]), "badge-soft");
+    assert.equal(dliLiveBadgeClass(30, [30, 40]), "badge-ok");
+    assert.equal(dliLiveBadgeClass(40, [30, 40]), "badge-ok");
+    assert.equal(dliLiveBadgeClass(43, [30, 40]), "badge-warn");
+    assert.equal(dliLiveBadgeClass(45, [30, 40]), "badge-warn");
+    assert.equal(dliLiveBadgeClass(46, [30, 40]), "badge-danger");
+  });
+});
+
+describe("renderTargetsExtraLiveBar", () => {
+  it("returns nothing when ctx/live is missing or when no supplementary metrics exist", () => {
+    assert.equal(renderTargetsExtraLiveBar(null, makeLive(), ui, "."), nothing);
+    assert.equal(renderTargetsExtraLiveBar({ name: "Tent" }, null, ui, "."), nothing);
+    assert.equal(renderTargetsExtraLiveBar({ name: "Tent" }, makeLive(), ui, "."), nothing);
+  });
+
+  it("renders dew-point spread severities, root-zone probes, drying eq, and curing jars", () => {
+    const ctx: TentContext = {
+      name: "Drying Tent",
+      phase: "drying",
+      targets: { dp_spread_c: 3.0 },
+    };
+    const live = makeLive({
+      dpSpread: 3.5,
+      dryingEq: true,
+      zones: [
+        {
+          name: "Coco 1",
+          substrate: "coco_rockwool",
+          vwc: 54.2,
+          ph: 5.9,
+          ec: 1.65,
+          waterTemp: 20.0,
+        },
+        {
+          name: "Soil 2",
+          substrate: "standard_soil",
+          vwc: null,
+          ph: 6.4,
+          ec: null,
+          waterTemp: null,
+        },
+        {
+          name: "Sensorless",
+          substrate: "standard_soil",
+          vwc: null,
+          ph: null,
+          ec: null,
+          waterTemp: null,
+        },
+      ],
+      jars: [
+        { name: "Jar A", rh: 66.0, burpThreshold: 64 },
+        { name: "Jar B", rh: 60.5, burpThreshold: 64 },
+        { name: "Jar Empty", rh: null, burpThreshold: 64 },
+      ],
+    });
+
+    const el = renderToDiv(renderTargetsExtraLiveBar(ctx, live, ui, ","));
+    assert.ok(el.textContent?.includes("Drying Tent:"));
+    assert.ok(el.textContent?.includes("3,5 °C"));
+    assert.ok(el.textContent?.includes("Coco 1 · VWC"));
+    assert.ok(el.textContent?.includes("54,2%"));
+    assert.ok(el.textContent?.includes("Coco 1 · pH"));
+    assert.ok(el.textContent?.includes("5,90"));
+    assert.ok(el.textContent?.includes("Soil 2 · pH"));
+    assert.ok(el.textContent?.includes("6,40"));
+    assert.ok(el.textContent?.includes("1,65 mS/cm"));
+    assert.ok(el.textContent?.includes("20,0 °C"));
+    assert.ok(el.textContent?.includes(ui.live_eq_ready));
+    assert.ok(el.textContent?.includes("Jar A"));
+    assert.ok(el.textContent?.includes("66,0%"));
+    assert.ok(el.textContent?.includes("Jar B"));
+    assert.ok(!el.textContent?.includes("Jar Empty"));
+
+    const badges = Array.from(el.querySelectorAll(".badge")).map((b) => b.className);
+    assert.ok(badges.includes("badge badge-ok"));
+    assert.ok(badges.includes("badge badge-danger"));
+    assert.ok(badges.includes("badge badge-soft"));
+
+    const titles = Array.from(el.querySelectorAll(".targets-extra-item")).map((n) =>
+      n.getAttribute("title"),
+    );
+    assert.ok(titles.includes(ui.live_burp_due));
+    assert.ok(titles.includes(ui.live_jar_ok));
+  });
+
+  it("renders warn and danger dew-point spread badges and pending drying equilibrium", () => {
+    const warnEl = renderToDiv(
+      renderTargetsExtraLiveBar(
+        { name: "Tent", phase: "drying" },
+        makeLive({ dpSpread: 2.0, dryingEq: false }),
+        ui,
+        ".",
+      ),
+    );
+    const warnBadges = Array.from(warnEl.querySelectorAll(".badge")).map((b) => b.className);
+    assert.ok(warnBadges.includes("badge badge-warn"));
+    assert.ok(warnBadges.includes("badge badge-soft"));
+    assert.ok(warnEl.textContent?.includes(ui.live_eq_pending));
+
+    const dangerEl = renderToDiv(
+      renderTargetsExtraLiveBar(
+        { name: "Tent", phase: "early_flower", targets: { dp_spread_c: 3.0 } },
+        makeLive({ dpSpread: 1.5, dryingEq: true }),
+        ui,
+        ".",
+      ),
+    );
+    const dangerBadges = Array.from(dangerEl.querySelectorAll(".badge")).map((b) => b.className);
+    assert.ok(dangerBadges.includes("badge badge-danger"));
+    assert.ok(!dangerEl.textContent?.includes("60/60"));
+  });
+});
+
+describe("renderDiagLiveTemplate", () => {
+  const baseCtx: TentContext = {
+    name: "Main Tent",
+    targets: {
+      day_temp_c: [24, 26],
+      night_temp_c: [19, 21],
+      rh_pct: [48, 55],
+      max_rh_pct: 60,
+      vpd_kpa: [1.1, 1.4],
+      dli: [35, 45],
+      ppfd: [700, 900],
+      dp_spread_c: 3.0,
+    },
+  };
+
+  it("returns nothing when ctx or live is missing", () => {
+    assert.equal(renderDiagLiveTemplate(null, makeLive(), "light_stress", ui, "."), nothing);
+    assert.equal(renderDiagLiveTemplate(baseCtx, null, "light_stress", ui, "."), nothing);
+  });
+
+  it("renders light_heat chips with PPFD priority, DLI fallback, night temp band, and unknown symptom fallback", () => {
+    const withPpfd = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({ temp: 25.0, vpd: 1.25, ppfd: 820.4, dli: 40, isLightsOn: true }),
+        "light_stress",
+        ui,
+        ".",
+      ),
+    );
+    assert.ok(withPpfd.textContent?.includes("Main Tent"));
+    assert.ok(withPpfd.textContent?.includes("25.0 °C"));
+    assert.ok(withPpfd.textContent?.includes("1.25 kPa"));
+    assert.ok(withPpfd.textContent?.includes("820 µmol"));
+    assert.ok(!withPpfd.textContent?.includes("mol/m²/d"));
+
+    const withDliAndNight = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({ temp: 20.0, dli: 38.5, isLightsOn: false }),
+        "unknown_symptom_id",
+        ui,
+        ".",
+      ),
+    );
+    assert.ok(withDliAndNight.textContent?.includes("20.0 °C"));
+    assert.ok(withDliAndNight.textContent?.includes("38.5 mol/m²/d"));
+    const tempBadge = withDliAndNight.querySelector(".badge");
+    assert.equal(tempBadge?.className, "badge badge-ok");
+
+    assert.equal(
+      renderDiagLiveTemplate({ name: "Empty" }, makeLive(), "light_stress", ui, "."),
+      nothing,
+    );
+  });
+
+  it("renders nutrients_vpd chips for VPD, coco/soil pH, and EC", () => {
+    const el = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({
+          vpd: 1.2,
+          zones: [
+            {
+              name: "Coco",
+              substrate: "coco_rockwool",
+              vwc: null,
+              ph: 5.8,
+              ec: 1.7,
+              waterTemp: null,
+            },
+            {
+              name: "Soil",
+              substrate: "standard_soil",
+              vwc: null,
+              ph: 6.5,
+              ec: null,
+              waterTemp: null,
+            },
+            {
+              name: "EC Only",
+              substrate: "standard_soil",
+              vwc: null,
+              ph: null,
+              ec: 1.4,
+              waterTemp: null,
+            },
+          ],
+        }),
+        "ca_def",
+        ui,
+        ".",
+      ),
+    );
+    assert.ok(el.textContent?.includes("1.20 kPa"));
+    assert.ok(el.textContent?.includes("Coco · pH"));
+    assert.ok(el.textContent?.includes("5.80"));
+    assert.ok(el.textContent?.includes("Coco · EC"));
+    assert.ok(el.textContent?.includes("1.70 mS/cm"));
+    assert.ok(el.textContent?.includes("Soil · pH"));
+    assert.ok(el.textContent?.includes("6.50"));
+
+    assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "ca_def", ui, "."), nothing);
+  });
+
+  it("renders mold chips for RH cap breach, normal RH band, dew-point spread, and condensation risk", () => {
+    const highRisk = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({ rh: 65, dpSpread: 1.8, condRisk: true }),
+        "botrytis",
+        ui,
+        ".",
+      ),
+    );
+    assert.ok(highRisk.textContent?.includes("65%"));
+    assert.ok(highRisk.textContent?.includes("1.8 °C"));
+    assert.ok(highRisk.textContent?.includes(ui.condensation_on));
+    const dangerBadges = Array.from(highRisk.querySelectorAll(".badge")).map((b) => b.className);
+    assert.deepEqual(dangerBadges, [
+      "badge badge-danger",
+      "badge badge-danger",
+      "badge badge-danger",
+    ]);
+
+    const safe = renderToDiv(
+      renderDiagLiveTemplate(
+        { name: "Safe Tent", targets: { rh_pct: [48, 55] } },
+        makeLive({ rh: 52, dpSpread: 3.5, condRisk: false }),
+        "pm",
+        ui,
+        ".",
+      ),
+    );
+    assert.ok(safe.textContent?.includes("52%"));
+    assert.ok(safe.textContent?.includes("3.5 °C"));
+    assert.ok(safe.textContent?.includes(ui.condensation_off));
+    const okBadges = Array.from(safe.querySelectorAll(".badge")).map((b) => b.className);
+    assert.deepEqual(okBadges, ["badge badge-ok", "badge badge-ok", "badge badge-ok"]);
+
+    assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "botrytis", ui, "."), nothing);
+  });
+
+  it("renders roots chips for VWC/water temp and falls back to air temp when no zone probes exist", () => {
+    const withZones = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({
+          temp: 25,
+          zones: [
+            {
+              name: "Bed 1",
+              substrate: "living_soil",
+              vwc: 52.3,
+              ec: null,
+              ph: null,
+              waterTemp: 19.5,
+            },
+            {
+              name: "Bed 2",
+              substrate: "living_soil",
+              vwc: null,
+              ec: null,
+              ph: null,
+              waterTemp: null,
+            },
+          ],
+        }),
+        "overwater",
+        ui,
+        ".",
+      ),
+    );
+    assert.ok(withZones.textContent?.includes("Bed 1 · VWC"));
+    assert.ok(withZones.textContent?.includes("52.3%"));
+    assert.ok(withZones.textContent?.includes("Bed 1 · H₂O"));
+    assert.ok(withZones.textContent?.includes("19.5 °C"));
+    assert.ok(!withZones.textContent?.includes("25.0 °C"));
+
+    const fallbackTemp = renderToDiv(
+      renderDiagLiveTemplate(baseCtx, makeLive({ temp: 24.8 }), "pythium", ui, "."),
+    );
+    assert.ok(fallbackTemp.textContent?.includes("24.8 °C"));
+
+    assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "underwater", ui, "."), nothing);
+  });
+
+  it("renders pests chips for air temp and RH", () => {
+    const el = renderToDiv(
+      renderDiagLiveTemplate(baseCtx, makeLive({ temp: 27.5, rh: 42 }), "mites", ui, "."),
+    );
+    assert.ok(el.textContent?.includes("27.5 °C"));
+    assert.ok(el.textContent?.includes("42%"));
+
+    assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "thrips", ui, "."), nothing);
+  });
+
+  it("localizes condensation risk chip label via live_dew_mold (R15-03)", () => {
+    const deUi = {
+      ...ui,
+      live_dew_mold: "Taupunkt / Schimmel",
+      condensation_on: "Kondensationsrisiko AKTIV!",
+      condensation_off: "Kein Kondensationsrisiko",
+    };
+    const el = renderToDiv(
+      renderDiagLiveTemplate(baseCtx, makeLive({ condRisk: true }), "botrytis", deUi, ","),
+    );
+    assert.ok(el.textContent?.includes("Taupunkt / Schimmel"));
+    assert.ok(!el.textContent?.includes("Dew / Mold"));
+  });
+});

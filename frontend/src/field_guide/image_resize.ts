@@ -5,7 +5,16 @@
 export const AI_MAX_PHOTOS = 3;
 export const AI_MAX_IMAGE_EDGE_PX = 1600;
 export const AI_JPEG_QUALITY = 0.84;
+export const AI_RETRY_JPEG_QUALITY = 0.68;
 export const AI_MAX_FALLBACK_BYTES = 2 * 1024 * 1024;
+
+const ALLOWED_FALLBACK_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function estimateBase64ByteLength(base64: string): number {
+  const len = base64.length;
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((len * 3) / 4) - padding);
+}
 
 export interface ScaledDimensions {
   width: number;
@@ -23,12 +32,7 @@ export function computeScaledDimensions(
   height: number,
   maxEdge = AI_MAX_IMAGE_EDGE_PX,
 ): ScaledDimensions {
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     return { width: 0, height: 0 };
   }
   const limit = Math.max(1, Math.round(maxEdge));
@@ -103,46 +107,92 @@ export async function resizeImageFileToJpegBase64(
   if (!file || file.size <= 0) {
     throw new Error("Image file is empty.");
   }
-  if (file.type && !file.type.toLowerCase().startsWith("image/")) {
+  const declaredType = (file.type || "").toLowerCase();
+  if (declaredType && (!declaredType.startsWith("image/") || declaredType === "image/svg+xml")) {
     throw new Error(`Unsupported file type (${file.type}).`);
   }
-  const rawDataUrl = await readBlobAsDataUrl(file);
-  const rawParsed = extractBase64FromDataUrl(rawDataUrl);
-  if (!rawParsed.base64) {
-    throw new Error("Image file could not be encoded.");
-  }
 
-  // Attempt browser <canvas> downscaling to keep mobile uploads ~150-300 KB.
+  // Attempt browser <canvas> downscaling via object URL to avoid allocating a full
+  // base64 copy of large mobile photos in RAM before downscaling to ~150-300 KB.
+  let canvasTooLarge = false;
+  let cachedRawDataUrl: string | null = null;
   if (typeof document !== "undefined" && typeof Image !== "undefined") {
+    let objectUrl: string | null = null;
+    let canvas: HTMLCanvasElement | null = null;
     try {
-      const img = await loadImageElement(rawDataUrl);
-      const natW = img.naturalWidth || img.width;
-      const natH = img.naturalHeight || img.height;
-      const scaled = computeScaledDimensions(natW, natH, maxEdge);
-      if (scaled.width > 0 && scaled.height > 0) {
-        const canvas = document.createElement("canvas");
-        canvas.width = scaled.width;
-        canvas.height = scaled.height;
-        const ctx = canvas.getContext?.("2d");
-        if (ctx) {
+      canvas = document.createElement("canvas");
+      const ctx = canvas.getContext?.("2d");
+      if (ctx) {
+        let decodeSrc: string;
+        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          objectUrl = URL.createObjectURL(file);
+          decodeSrc = objectUrl;
+        } else {
+          cachedRawDataUrl = await readBlobAsDataUrl(file);
+          decodeSrc = cachedRawDataUrl;
+        }
+        const img = await loadImageElement(decodeSrc);
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+        const scaled = computeScaledDimensions(natW, natH, maxEdge);
+        if (scaled.width > 0 && scaled.height > 0) {
+          canvas.width = scaled.width;
+          canvas.height = scaled.height;
           ctx.drawImage(img, 0, 0, scaled.width, scaled.height);
-          const jpegUrl = canvas.toDataURL("image/jpeg", quality);
-          const parsed = extractBase64FromDataUrl(jpegUrl);
-          if (parsed.base64 && parsed.mimeType === "image/jpeg") {
-            return {
-              base64: parsed.base64,
-              previewUrl: jpegUrl,
-              mimeType: "image/jpeg",
-            };
+          const encodeAt = (q: number): PreparedPhotoPayload | null => {
+            const jpegUrl = canvas?.toDataURL("image/jpeg", q) || "";
+            const parsed = extractBase64FromDataUrl(jpegUrl);
+            if (parsed.base64 && parsed.mimeType === "image/jpeg") {
+              return {
+                base64: parsed.base64,
+                previewUrl: jpegUrl,
+                mimeType: "image/jpeg",
+              };
+            }
+            return null;
+          };
+          let encoded = encodeAt(quality);
+          if (encoded && estimateBase64ByteLength(encoded.base64) > AI_MAX_FALLBACK_BYTES) {
+            const retryQ = Math.min(quality - 0.15, AI_RETRY_JPEG_QUALITY);
+            if (retryQ >= 0.3) {
+              encoded = encodeAt(retryQ);
+            }
+          }
+          if (encoded) {
+            if (estimateBase64ByteLength(encoded.base64) > AI_MAX_FALLBACK_BYTES) {
+              canvasTooLarge = true;
+            } else {
+              return encoded;
+            }
           }
         }
       }
     } catch {
       // Fall back to original encoded bytes below when canvas/Image decoding is unavailable.
+    } finally {
+      if (objectUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(objectUrl);
+      }
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
   }
 
-  if (file.size > AI_MAX_FALLBACK_BYTES) {
+  if (canvasTooLarge || file.size > AI_MAX_FALLBACK_BYTES) {
+    throw new Error("Image exceeds the 2 MB upload limit.");
+  }
+
+  const rawDataUrl = cachedRawDataUrl ?? (await readBlobAsDataUrl(file));
+  const rawParsed = extractBase64FromDataUrl(rawDataUrl);
+  if (!rawParsed.base64) {
+    throw new Error("Image file could not be encoded.");
+  }
+  if (!ALLOWED_FALLBACK_MIMES.has(rawParsed.mimeType)) {
+    throw new Error(`Unsupported file type (${rawParsed.mimeType}). Use JPEG, PNG, or WebP.`);
+  }
+  if (estimateBase64ByteLength(rawParsed.base64) > AI_MAX_FALLBACK_BYTES) {
     throw new Error("Image exceeds the 2 MB upload limit.");
   }
 

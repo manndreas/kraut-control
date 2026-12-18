@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -9,6 +11,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_AUTO_EXPORT_FORMAT,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_GENETICS_TYPE,
@@ -20,38 +23,108 @@ from .const import (
     CONF_TEMP_SENSORS,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
+    DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_NAME,
     DEFAULT_PHASE_DAY,
+    EXPORT_FORMATS,
 )
 from .engine.models import GeneticsType, GrowthPhase, OperatingMode
 from .identifiers import config_entry_unique_id
+
+_LOGGER = logging.getLogger(__name__)
+_LEGACY_CAMERA_OPTION_KEYS = ("camera_card_type", "camera_stream_url")
+_VALID_GENETICS = frozenset(g.value for g in GeneticsType)
+_VALID_PHASES = frozenset(p.value for p in GrowthPhase)
+_VALID_MODES = frozenset(m.value for m in OperatingMode)
+
+
+def _normalize_entity_list(value: Any) -> list[str]:
+    if isinstance(value, (list, tuple, set)):
+        return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+    return []
+
+
+def _normalize_phase_day(value: Any) -> int:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return max(1, min(365, int(value)))
+    return DEFAULT_PHASE_DAY
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> bool:
     """Migrate a KrautControl config entry to the current schema version."""
     if entry.version > CONFIG_ENTRY_VERSION:
+        _LOGGER.error(
+            "Cannot downgrade KrautControl config entry '%s' from version %s.%s to %s.%s",
+            entry.entry_id,
+            entry.version,
+            entry.minor_version,
+            CONFIG_ENTRY_VERSION,
+            CONFIG_ENTRY_MINOR_VERSION,
+        )
         return False
 
     if entry.version == 1 and entry.minor_version < CONFIG_ENTRY_MINOR_VERSION:
+        _LOGGER.info(
+            "Migrating KrautControl config entry '%s' from version %s.%s to %s.%s",
+            entry.entry_id,
+            entry.version,
+            entry.minor_version,
+            CONFIG_ENTRY_VERSION,
+            CONFIG_ENTRY_MINOR_VERSION,
+        )
         data = dict(entry.data)
-        name = str(data.get(CONF_NAME, "")).strip() or entry.title.strip() or DEFAULT_NAME
+        raw_name = data.get(CONF_NAME)
+        cleaned_name = raw_name.strip() if isinstance(raw_name, str) else ""
+        name = cleaned_name or entry.title.strip() or DEFAULT_NAME
         data[CONF_NAME] = name
-        data.setdefault(CONF_TEMP_SENSORS, [])
-        data.setdefault(CONF_HUMIDITY_SENSORS, [])
-        data.setdefault(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)
-        data.setdefault(CONF_INITIAL_PHASE, GrowthPhase.EARLY_VEG.value)
-        data.setdefault(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)
-        data.setdefault(CONF_LIGHTS_ON_TIME, DEFAULT_LIGHTS_ON_TIME)
-        data.setdefault(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-        data.setdefault(CONF_CIRCULATION_FANS, [])
-        data.setdefault(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value)
+        data[CONF_TEMP_SENSORS] = _normalize_entity_list(data.get(CONF_TEMP_SENSORS))
+        data[CONF_HUMIDITY_SENSORS] = _normalize_entity_list(data.get(CONF_HUMIDITY_SENSORS))
+        data[CONF_CIRCULATION_FANS] = _normalize_entity_list(data.get(CONF_CIRCULATION_FANS))
+
+        raw_genetics = data.get(CONF_GENETICS_TYPE)
+        data[CONF_GENETICS_TYPE] = (
+            raw_genetics
+            if isinstance(raw_genetics, str) and raw_genetics in _VALID_GENETICS
+            else GeneticsType.PHOTOPERIOD.value
+        )
+        raw_phase = data.get(CONF_INITIAL_PHASE)
+        data[CONF_INITIAL_PHASE] = (
+            raw_phase
+            if isinstance(raw_phase, str) and raw_phase in _VALID_PHASES
+            else GrowthPhase.EARLY_VEG.value
+        )
+        raw_mode = data.get(CONF_OPERATING_MODE)
+        data[CONF_OPERATING_MODE] = (
+            raw_mode
+            if isinstance(raw_mode, str) and raw_mode in _VALID_MODES
+            else OperatingMode.AUTOPILOT.value
+        )
+        data[CONF_PHASE_DAY] = _normalize_phase_day(data.get(CONF_PHASE_DAY))
+        raw_lights_on = data.get(CONF_LIGHTS_ON_TIME)
+        data[CONF_LIGHTS_ON_TIME] = (
+            raw_lights_on.strip()
+            if isinstance(raw_lights_on, str) and raw_lights_on.strip()
+            else DEFAULT_LIGHTS_ON_TIME
+        )
+        raw_akf = data.get(CONF_CARBON_FILTER_INSTALLED)
+        data[CONF_CARBON_FILTER_INSTALLED] = (
+            raw_akf if isinstance(raw_akf, bool) else DEFAULT_CARBON_FILTER_INSTALLED
+        )
+
+        options = dict(entry.options)
+        for legacy_key in _LEGACY_CAMERA_OPTION_KEYS:
+            options.pop(legacy_key, None)
+        raw_fmt = options.get(CONF_AUTO_EXPORT_FORMAT)
+        if raw_fmt is not None and str(raw_fmt) not in EXPORT_FORMATS:
+            options[CONF_AUTO_EXPORT_FORMAT] = DEFAULT_AUTO_EXPORT_FORMAT
 
         new_unique_id = entry.unique_id or config_entry_unique_id(name)
         hass.config_entries.async_update_entry(
             entry,
             data=data,
+            options=options,
             unique_id=new_unique_id,
             version=CONFIG_ENTRY_VERSION,
             minor_version=CONFIG_ENTRY_MINOR_VERSION,

@@ -38,7 +38,10 @@ function _clamp(val: number, lo: number, hi: number): number {
 }
 
 function _shortPhaseLabel(name: string): string {
-  const base = String(name || "").split("/")[0].split("(")[0].trim();
+  const base = String(name || "")
+    .split("/")[0]
+    .split("(")[0]
+    .trim();
   return base.length > 13 ? `${base.slice(0, 12)}…` : base;
 }
 
@@ -245,9 +248,7 @@ export function renderPhaseProfileChartSvg({
   const livePoints: Array<{ name: string; phaseIdx: number; val: number; color: string }> = [];
   if (Array.isArray(liveEntries) && liveEntries.length > 0) {
     liveEntries.forEach((entry, idx) => {
-      const phaseIdx = entry?.phase
-        ? list.findIndex((p) => p.phase === entry.phase)
-        : -1;
+      const phaseIdx = entry?.phase ? list.findIndex((p) => p.phase === entry.phase) : -1;
       const val = entry?.live?.[spec.key];
       if (phaseIdx >= 0 && typeof val === "number" && Number.isFinite(val)) {
         livePoints.push({
@@ -259,9 +260,7 @@ export function renderPhaseProfileChartSvg({
       }
     });
   } else {
-    const livePhaseIdx = activePhase
-      ? list.findIndex((p) => p.phase === activePhase)
-      : -1;
+    const livePhaseIdx = activePhase ? list.findIndex((p) => p.phase === activePhase) : -1;
     const singleVal = live?.[spec.key];
     if (livePhaseIdx >= 0 && typeof singleVal === "number" && Number.isFinite(singleVal)) {
       livePoints.push({
@@ -489,6 +488,8 @@ export interface DliChartArgs {
   t?: Partial<FieldGuideUiStrings>;
 }
 
+let _dliClipSeq = 0;
+
 /**
  * 3a. DLI Target Band Bar (Calculators tab -> DLI card)
  */
@@ -547,11 +548,13 @@ export function renderDliChartSvg({
     ? `<div class="chart-legend"><span class="chart-legend-item"><span class="chart-swatch chart-swatch-dot" style="--swatch: var(--primary-color, #03a9f4);"></span>${esc(liveLabel)}</span></div>`
     : "";
 
+  const clipId = `dli-bar-clip-${++_dliClipSeq}`;
+
   return `
     <div class="chart-box chart-box-compact">
       <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_dli_band_title || "DLI target band")}">
-        <clipPath id="dli-bar-clip"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
-        <g clip-path="url(#dli-bar-clip)">${rects}</g>
+        <clipPath id="${clipId}"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
+        <g clip-path="url(#${clipId})">${rects}</g>
         ${zones
           .map((z) => {
             const cx = (xAt(z.from) + xAt(z.to)) / 2;
@@ -726,10 +729,7 @@ export function renderSubstrateVwcChartSvg({
           const label = z.label || z.name || t.chart_live_marker || "Live";
           zoneLegendItems.push({ color, label, dot: true });
           const cx = xAt(z.vwc).toFixed(1);
-          const dy =
-            matchingLive.length > 1
-              ? (pos - (matchingLive.length - 1) / 2) * 5
-              : 0;
+          const dy = matchingLive.length > 1 ? (pos - (matchingLive.length - 1) / 2) * 5 : 0;
           const cy = (y + rowH / 2 + dy).toFixed(1);
           return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${color}" stroke-width="2.2"><title>${esc(label)}: ${esc(fmtNum(z.vwc, sep, 1))}% VWC</title></circle>`;
         })

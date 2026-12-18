@@ -21,7 +21,7 @@
           'sensor.snap_tent_t',
         ]),
       }),
-      'minor_version': 4,
+      'minor_version': 5,
       'options': dict({
         'outdoor_weather_entity': '**REDACTED**',
         'power_sensor': 'sensor.snap_power',
@@ -104,6 +104,7 @@
               'priority': 3,
               'reason_key': 'idle',
               'role': 'irrigation_valve',
+              'secondary_level_pct': None,
               'turn_on': False,
             }),
             'next_transition_utc': None,
@@ -153,6 +154,7 @@
             'priority': 3,
             'reason_key': 'dark_period',
             'role': 'grow_light',
+            'secondary_level_pct': None,
             'turn_on': False,
           }),
           dict({
@@ -162,6 +164,7 @@
             'priority': 3,
             'reason_key': 'passive_exhaust_modulation',
             'role': 'exhaust_fan',
+            'secondary_level_pct': None,
             'turn_on': True,
           }),
         ]),
@@ -263,6 +266,7 @@
             'priority': 3,
             'reason_key': 'dark_period',
             'role': 'grow_light',
+            'secondary_level_pct': None,
             'turn_on': False,
           }),
           dict({
@@ -272,6 +276,7 @@
             'priority': 3,
             'reason_key': 'passive_exhaust_modulation',
             'role': 'exhaust_fan',
+            'secondary_level_pct': None,
             'turn_on': True,
           }),
         ]),
@@ -351,6 +356,7 @@
           'inspection_light_dim_pct': 15.0,
           'light_intensity_mode': 'manual_percent',
           'lights_on_time': '06:00:00',
+          'lung_room_has_heater': False,
           'lung_room_max_rh_pct': 62.0,
           'lung_room_max_temp_c': 26.0,
           'lung_room_min_temp_c': 16.0,
@@ -359,6 +365,7 @@
           'lung_room_quiet_hours_start': '22:00:00',
           'lung_room_quiet_max_ventilation_pct': 25.0,
           'lung_room_quiet_pause_appliances': False,
+          'lung_room_ventilation_recovery_type': 'none',
           'max_circulation_pct': 75.0,
           'max_exhaust_pct': 100.0,
           'max_light_intensity_pct': 100.0,
@@ -494,6 +501,15 @@
         'completed_flower_days': 0,
         'current_run_journal': list([
         ]),
+        'current_run_metadata': dict({
+          'breeder': None,
+          'cultivar': None,
+          'dry_yield_grams': None,
+          'genetics_type': None,
+          'plant_count': None,
+          'run_name': None,
+          'substrate_note': None,
+        }),
         'current_run_name': None,
         'current_run_phase_history': list([
           dict({
@@ -579,7 +595,7 @@
                     'type': 'entity',
                   }),
                 ]),
-                'heading': 'Snapshot Growbox · Cockpit',
+                'heading': 'Cockpit',
                 'heading_style': 'title',
                 'icon': 'mdi:sprout',
                 'type': 'heading',
@@ -661,168 +677,13 @@
                 ]),
               }),
               dict({
-                'color': 'green',
                 'entity': 'sensor.snapshot_growbox_controller_status',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Controller status',
-                'state_content': list([
-                  'state',
-                  'status_reason',
-                ]),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': 'optimal',
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'blue',
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Controller status',
-                'state_content': list([
-                  'state',
-                  'status_reason',
-                ]),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': list([
-                      'cooling_passive',
-                      'cooling_active',
-                      'heating',
-                      'humidifying',
-                      'dehumidifying',
-                      'pre_dark_purge',
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Controller status',
-                'state_content': list([
-                  'state',
-                  'status_reason',
-                ]),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': list([
-                      'out_of_range',
-                      'paused_door_open',
-                      'paused_window_open',
-                      'paused_maintenance',
-                      'inspection_light',
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'orange',
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Controller status',
-                'state_content': list([
-                  'state',
-                  'manual_override_names',
-                ]),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': 'manual_override',
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Controller status',
-                'state_content': list([
-                  'state',
-                  'status_reason',
-                ]),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': list([
-                      'emergency_leak_lockout',
-                      'emergency_thermal_cutoff',
-                      'fault_empty_tank',
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'cyan',
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Controller status',
-                'state_content': list([
-                  'state',
-                  'advisor_recommendation',
-                ]),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': 'advisor_observing',
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'grey',
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Controller status',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_controller_status',
-                    'state': list([
-                      'standby',
-                      'unknown',
-                      'unavailable',
-                    ]),
-                  }),
-                ]),
+                'resume_entity': 'button.snapshot_growbox_resume_autopilot',
+                'type': 'custom:kraut-control-status-card',
               }),
               dict({
                 'color': 'amber',
@@ -863,96 +724,6 @@
                     ]),
                   }),
                 ]),
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'button.snapshot_growbox_resume_autopilot',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'hide_state': True,
-                'icon_tap_action': dict({
-                  'action': 'perform-action',
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.snapshot_growbox_resume_autopilot',
-                  }),
-                }),
-                'name': 'Resume autopilot',
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.snapshot_growbox_resume_autopilot',
-                  }),
-                }),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'or',
-                    'conditions': list([
-                      dict({
-                        'condition': 'state',
-                        'entity': 'sensor.snapshot_growbox_controller_status',
-                        'state': 'paused_maintenance',
-                      }),
-                      dict({
-                        'condition': 'state',
-                        'entity': 'sensor.snapshot_growbox_controller_status',
-                        'state': 'paused_door_open',
-                      }),
-                      dict({
-                        'condition': 'state',
-                        'entity': 'sensor.snapshot_growbox_controller_status',
-                        'state': 'manual_override',
-                      }),
-                      dict({
-                        'condition': 'state',
-                        'entity': 'sensor.snapshot_growbox_controller_status',
-                        'state': 'inspection_light',
-                      }),
-                      dict({
-                        'condition': 'state',
-                        'entity': 'sensor.snapshot_growbox_manual_hold_ends',
-                        'state_not': list([
-                          'unknown',
-                          'unavailable',
-                        ]),
-                      }),
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_canopy_temperature',
-                'grid_options': dict({
-                  'columns': 4,
-                  'rows': 'auto',
-                }),
-                'name': 'Temperature',
-                'type': 'tile',
-                'vertical': True,
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_canopy_humidity',
-                'grid_options': dict({
-                  'columns': 4,
-                  'rows': 'auto',
-                }),
-                'name': 'Humidity',
-                'type': 'tile',
-                'vertical': True,
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_leaf_vpd',
-                'grid_options': dict({
-                  'columns': 4,
-                  'rows': 'auto',
-                }),
-                'name': 'Leaf VPD',
-                'type': 'tile',
-                'vertical': True,
               }),
               dict({
                 'color': 'teal',
@@ -1032,8 +803,40 @@
               dict({
                 'badges': list([
                   dict({
-                    'entity': 'sensor.snapshot_growbox_dew_point',
+                    'entity': 'sensor.snapshot_growbox_leaf_dew_point_spread',
                     'type': 'entity',
+                    'visibility': list([
+                      dict({
+                        'condition': 'or',
+                        'conditions': list([
+                          dict({
+                            'below': 4.0,
+                            'condition': 'numeric_state',
+                            'entity': 'sensor.snapshot_growbox_leaf_dew_point_spread',
+                          }),
+                          dict({
+                            'condition': 'state',
+                            'entity': 'select.snapshot_growbox_growth_phase',
+                            'state': 'stretch',
+                          }),
+                          dict({
+                            'condition': 'state',
+                            'entity': 'select.snapshot_growbox_growth_phase',
+                            'state': 'early_flower',
+                          }),
+                          dict({
+                            'condition': 'state',
+                            'entity': 'select.snapshot_growbox_growth_phase',
+                            'state': 'late_flower',
+                          }),
+                          dict({
+                            'condition': 'state',
+                            'entity': 'select.snapshot_growbox_growth_phase',
+                            'state': 'drying',
+                          }),
+                        ]),
+                      }),
+                    ]),
                   }),
                 ]),
                 'heading': 'Canopy & Leaf VPD',
@@ -1064,55 +867,14 @@
                 'type': 'gauge',
               }),
               dict({
-                'detail': 2,
-                'entity': 'sensor.snapshot_growbox_canopy_temperature',
-                'graph': 'line',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 2,
-                }),
-                'hours_to_show': 24,
-                'name': 'Temperature',
-                'type': 'sensor',
-              }),
-              dict({
-                'detail': 2,
-                'entity': 'sensor.snapshot_growbox_canopy_humidity',
-                'graph': 'line',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 2,
-                }),
-                'hours_to_show': 24,
-                'name': 'Humidity',
-                'type': 'sensor',
-              }),
-              dict({
-                'detail': 2,
-                'entity': 'sensor.snapshot_growbox_leaf_vpd',
-                'graph': 'line',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 2,
-                }),
-                'hours_to_show': 24,
-                'name': 'Leaf VPD',
-                'type': 'sensor',
-              }),
-              dict({
-                'color': 'teal',
-                'entity': 'climate.snapshot_growbox_climate',
-                'features': list([
-                  dict({
-                    'type': 'target-temperature',
-                  }),
-                ]),
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Climate',
-                'type': 'tile',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-climate-chart-card',
               }),
             ]),
             'type': 'grid',
@@ -1134,14 +896,6 @@
                 'language': 'en',
                 'show_header': False,
                 'type': 'custom:kraut-control-light-cycle-card',
-              }),
-              dict({
-                'entity': 'light.snap_led',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'type': 'tile',
               }),
               dict({
                 'color': 'amber',
@@ -1169,24 +923,11 @@
                 'name': 'Max light',
                 'type': 'tile',
               }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
               dict({
-                'heading': 'Airflow & Climate',
+                'heading': 'Airflow',
                 'heading_style': 'title',
                 'icon': 'mdi:fan',
                 'type': 'heading',
-              }),
-              dict({
-                'entity': 'fan.snap_exhaust',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'type': 'tile',
               }),
               dict({
                 'color': 'cyan',
@@ -1230,26 +971,16 @@
                 'name': 'Quiet hours',
                 'type': 'tile',
               }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
               dict({
-                'heading': 'Regulated Devices',
-                'heading_style': 'title',
-                'icon': 'mdi:devices',
-                'type': 'heading',
-              }),
-              dict({
+                'devices_path': 'snapshot_growbox-devices',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
                 'growbox': 'Snapshot Growbox',
+                'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
-                'show_header': False,
-                'type': 'custom:kraut-control-actuators-card',
+                'type': 'custom:kraut-control-nav-card',
               }),
             ]),
             'type': 'grid',
@@ -1399,12 +1130,20 @@
               }),
               dict({
                 'entity': 'sensor.cure_jar_1_jar_humidity',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'name': 'Jar humidity',
                 'type': 'tile',
               }),
               dict({
                 'color': 'amber',
                 'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'name': 'Burp jar needed',
                 'type': 'tile',
                 'visibility': list([
@@ -1418,10 +1157,67 @@
             ]),
             'type': 'grid',
           }),
+        ]),
+        'show_icon_and_title': True,
+        'title': 'Snapshot Growbox',
+        'type': 'sections',
+      }),
+      dict({
+        'back_path': 'snapshot_growbox',
+        'icon': 'mdi:notebook-edit-outline',
+        'max_columns': 3,
+        'path': 'snapshot_growbox-journal',
+        'sections': list([
           dict({
             'cards': list([
               dict({
-                'heading': 'Run Telemetry & Energy',
+                'heading': 'Grow Journal & Timeline',
+                'heading_style': 'title',
+                'icon': 'mdi:notebook-edit-outline',
+                'type': 'heading',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-journal-card',
+              }),
+            ]),
+            'column_span': 2,
+            'type': 'grid',
+          }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Field Guide · Phase Tip',
+                'heading_style': 'title',
+                'icon': 'mdi:book-open-page-variant-outline',
+                'tap_action': dict({
+                  'action': 'navigate',
+                  'navigation_path': 'field-guide',
+                }),
+                'type': 'heading',
+              }),
+              dict({
+                'content': '''
+                  **Early / Mid Flower** · Targets: `24–25 °C · 48–52% RH · VPD 1.20–1.40 kPa · DLI 40–50 (926–1157 µmol/m²/s)`
+                  
+                  - Peak photosynthesis window (`40–50 mol/m²/d` DLI): keep Leaf VPD in `1.20–1.40 kPa` and circulation steady across colas.
+                  - Taper nitrogen slightly after stretch while keeping `Ca`, `Mg`, and `K` steady — avoid excessive PK mega-doses.
+                  - Stop all foliar sprays now; rely strictly on climate control and beneficial predators if pests appear.
+                  - **When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest).
+                  - **Substrate (Coco / Rockwool, VWC `35–62%`):** Feed balanced nutrients + Cal-Mag at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup.
+                  
+                  [Read full chapter: 05 — Nutrients, pH & EC](https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/05-nutrients-ph-and-ec.md)
+                ''',
+                'type': 'markdown',
+              }),
+              dict({
+                'heading': 'Run & Lifecycle',
                 'heading_style': 'title',
                 'icon': 'mdi:chart-box-outline',
                 'type': 'heading',
@@ -1451,33 +1247,6 @@
                   'rows': 'auto',
                 }),
                 'name': 'Stability',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_energy',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Run energy',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_lifetime_energy',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Total energy',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Run cost',
                 'type': 'tile',
               }),
               dict({
@@ -1570,70 +1339,53 @@
                 'type': 'button',
               }),
               dict({
-                'entity': 'sensor.snapshot_growbox_controller_status',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'language': 'en',
-                'name': 'Snapshot Growbox',
-                'type': 'custom:kraut-control-report-download-card',
-              }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
-              dict({
-                'heading': 'Grow Journal & Timeline',
+                'badges': list([
+                  dict({
+                    'entity': 'sensor.snap_power',
+                    'type': 'entity',
+                  }),
+                ]),
+                'heading': 'Energy & Cost',
                 'heading_style': 'title',
-                'icon': 'mdi:notebook-edit-outline',
+                'icon': 'mdi:lightning-bolt-outline',
                 'type': 'heading',
               }),
               dict({
+                'entity': 'sensor.snapshot_growbox_grow_run_energy',
                 'grid_options': dict({
-                  'columns': 'full',
+                  'columns': 6,
                   'rows': 'auto',
                 }),
-                'growbox': 'Snapshot Growbox',
-                'language': 'en',
-                'show_header': False,
-                'type': 'custom:kraut-control-journal-card',
+                'name': 'Run energy',
+                'type': 'tile',
               }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
               dict({
-                'heading': 'Field Guide · Phase Tip',
-                'heading_style': 'title',
-                'icon': 'mdi:book-open-page-variant-outline',
-                'tap_action': dict({
-                  'action': 'navigate',
-                  'navigation_path': 'field-guide',
+                'entity': 'sensor.snapshot_growbox_lifetime_energy',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
                 }),
-                'type': 'heading',
+                'name': 'Total energy',
+                'type': 'tile',
               }),
               dict({
-                'content': '''
-                  **Early / Mid Flower** · Targets: `24–25 °C · 48–52% RH · VPD 1.20–1.40 kPa · DLI 40–50 (926–1157 µmol/m²/s)`
-                  
-                  - Peak photosynthesis window (`40–50 mol/m²/d` DLI): keep Leaf VPD in `1.20–1.40 kPa` and circulation steady across colas.
-                  - Taper nitrogen slightly after stretch while keeping `Ca`, `Mg`, and `K` steady — avoid excessive PK mega-doses.
-                  - Stop all foliar sprays now; rely strictly on climate control and beneficial predators if pests appear.
-                  - **When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest).
-                  - **Substrate (Coco / Rockwool, VWC `35–62%`):** Feed balanced nutrients + Cal-Mag at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup.
-                  
-                  [Read full chapter: 05 — Nutrients, pH & EC](https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/05-nutrients-ph-and-ec.md)
-                ''',
-                'type': 'markdown',
+                'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'name': 'Run cost',
+                'type': 'tile',
               }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
+              dict({
+                'entity': 'sensor.snapshot_growbox_projected_run_electricity_cost',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'name': 'Forecast (avg)',
+                'type': 'tile',
+              }),
               dict({
                 'heading': 'Activity',
                 'heading_style': 'title',
@@ -1657,8 +1409,113 @@
             'type': 'grid',
           }),
         ]),
-        'show_icon_and_title': True,
-        'title': 'Snapshot Growbox',
+        'subview': True,
+        'title': 'Snapshot Growbox · Journal & History',
+        'type': 'sections',
+      }),
+      dict({
+        'back_path': 'snapshot_growbox',
+        'icon': 'mdi:devices',
+        'max_columns': 2,
+        'path': 'snapshot_growbox-devices',
+        'sections': list([
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Regulated Devices',
+                'heading_style': 'title',
+                'icon': 'mdi:devices',
+                'type': 'heading',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'scope': 'tent',
+                'show_header': False,
+                'type': 'custom:kraut-control-actuators-card',
+              }),
+            ]),
+            'column_span': 2,
+            'type': 'grid',
+          }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Fine Offsets (Phase Tuning)',
+                'heading_style': 'title',
+                'icon': 'mdi:tune-variant',
+                'type': 'heading',
+              }),
+              dict({
+                'color': 'teal',
+                'entity': 'climate.snapshot_growbox_climate',
+                'features': list([
+                  dict({
+                    'type': 'target-temperature',
+                  }),
+                ]),
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Temporary phase offset',
+                'type': 'tile',
+              }),
+              dict({
+                'entity': 'number.snapshot_growbox_day_temperature_offset',
+                'features': list([
+                  dict({
+                    'style': 'buttons',
+                    'type': 'numeric-input',
+                  }),
+                ]),
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'name': 'Day temperature offset',
+                'type': 'tile',
+              }),
+              dict({
+                'entity': 'number.snapshot_growbox_night_temperature_offset',
+                'features': list([
+                  dict({
+                    'style': 'buttons',
+                    'type': 'numeric-input',
+                  }),
+                ]),
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'name': 'Night temperature offset',
+                'type': 'tile',
+              }),
+              dict({
+                'entity': 'number.snapshot_growbox_leaf_vpd_target_offset',
+                'features': list([
+                  dict({
+                    'style': 'buttons',
+                    'type': 'numeric-input',
+                  }),
+                ]),
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Leaf VPD target offset',
+                'type': 'tile',
+              }),
+            ]),
+            'type': 'grid',
+          }),
+        ]),
+        'subview': True,
+        'title': 'Snapshot Growbox · Devices & Control',
         'type': 'sections',
       }),
       dict({
@@ -1669,7 +1526,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Basement Room',
+                'heading': 'Room Status',
                 'heading_style': 'title',
                 'icon': 'mdi:home-thermometer-outline',
                 'type': 'heading',
@@ -1704,6 +1561,23 @@
               dict({
                 'content': '**Participating growboxes:** Snapshot Growbox',
                 'type': 'markdown',
+              }),
+              dict({
+                'heading': 'Activity',
+                'heading_style': 'title',
+                'icon': 'mdi:history',
+                'type': 'heading',
+              }),
+              dict({
+                'entities': list([
+                  'sensor.basement_room_room_status',
+                ]),
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 8,
+                }),
+                'hours_to_show': 24,
+                'type': 'logbook',
               }),
             ]),
             'type': 'grid',
@@ -1782,7 +1656,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Room Hardware & Tuning',
+                'heading': 'Room Tuning',
                 'heading_style': 'title',
                 'icon': 'mdi:tune-vertical',
                 'type': 'heading',
@@ -1831,28 +1705,6 @@
                 }),
                 'name': 'Max temp',
                 'type': 'tile',
-              }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
-              dict({
-                'heading': 'Activity',
-                'heading_style': 'title',
-                'icon': 'mdi:history',
-                'type': 'heading',
-              }),
-              dict({
-                'entities': list([
-                  'sensor.basement_room_room_status',
-                ]),
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 8,
-                }),
-                'hours_to_show': 24,
-                'type': 'logbook',
               }),
             ]),
             'type': 'grid',
@@ -2263,7 +2115,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'core',
-                            'importance_label': '★ Kern',
+                            'importance_label': 'Kern',
                             'label': 'Beleuchtung',
                             'subsystem': 'light',
                             'tier': 'variable',
@@ -2275,7 +2127,7 @@
                             'advisor_status_label': '',
                             'detail': 'AKF-Schutz',
                             'importance': 'core',
-                            'importance_label': '★ Kern',
+                            'importance_label': 'Kern',
                             'label': 'Abluft',
                             'subsystem': 'exhaust',
                             'tier': 'variable',
@@ -2287,7 +2139,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'core',
-                            'importance_label': '★ Kern',
+                            'importance_label': 'Kern',
                             'label': 'Umluft',
                             'subsystem': 'circulation',
                             'tier': 'none',
@@ -2299,7 +2151,7 @@
                             'advisor_status_label': 'Engpass erkannt — siehe Empfehlung',
                             'detail': 'Leistung / kWh, Außenwetter',
                             'importance': 'core',
-                            'importance_label': '★ Kern',
+                            'importance_label': 'Kern',
                             'label': 'Sicherheit & Sensoren',
                             'recommendation_code': 'add_leak_sensor',
                             'subsystem': 'safety_sensors',
@@ -2312,7 +2164,7 @@
                             'advisor_status_label': '',
                             'detail': 'Raumsensoren & g/m³-Check',
                             'importance': 'high',
-                            'importance_label': '● Hoch',
+                            'importance_label': 'Hoch',
                             'label': 'Lung Room',
                             'subsystem': 'lung_room',
                             'tier': 'passive',
@@ -2324,7 +2176,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'high',
-                            'importance_label': '● Hoch',
+                            'importance_label': 'Hoch',
                             'label': 'Entfeuchtung',
                             'subsystem': 'dehumidification',
                             'tier': 'none',
@@ -2336,7 +2188,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': '◐ Bedarf',
+                            'importance_label': 'Bedarf',
                             'label': 'Befeuchtung',
                             'subsystem': 'humidification',
                             'tier': 'none',
@@ -2348,7 +2200,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': '◐ Bedarf',
+                            'importance_label': 'Bedarf',
                             'label': 'Heizung',
                             'subsystem': 'heating',
                             'tier': 'none',
@@ -2360,7 +2212,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': '◐ Bedarf',
+                            'importance_label': 'Bedarf',
                             'label': 'Kühlung',
                             'subsystem': 'cooling',
                             'tier': 'none',
@@ -2372,7 +2224,7 @@
                             'advisor_status_label': '',
                             'detail': '1 Zone(n) · Pulse & Soak VWC',
                             'importance': 'optional',
-                            'importance_label': '○ Komfort',
+                            'importance_label': 'Komfort',
                             'label': 'Bewässerung',
                             'subsystem': 'irrigation',
                             'tier': 'variable',
@@ -2397,7 +2249,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'core',
-                            'importance_label': '★ Core',
+                            'importance_label': 'Core',
                             'label': 'Grow light',
                             'subsystem': 'light',
                             'tier': 'variable',
@@ -2409,7 +2261,7 @@
                             'advisor_status_label': '',
                             'detail': 'AKF cap',
                             'importance': 'core',
-                            'importance_label': '★ Core',
+                            'importance_label': 'Core',
                             'label': 'Exhaust',
                             'subsystem': 'exhaust',
                             'tier': 'variable',
@@ -2421,7 +2273,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'core',
-                            'importance_label': '★ Core',
+                            'importance_label': 'Core',
                             'label': 'Circulation',
                             'subsystem': 'circulation',
                             'tier': 'none',
@@ -2433,7 +2285,7 @@
                             'advisor_status_label': 'Bottleneck detected — see recommendation',
                             'detail': 'Power / kWh, Outdoor',
                             'importance': 'core',
-                            'importance_label': '★ Core',
+                            'importance_label': 'Core',
                             'label': 'Safety & Sensors',
                             'recommendation_code': 'add_leak_sensor',
                             'subsystem': 'safety_sensors',
@@ -2446,7 +2298,7 @@
                             'advisor_status_label': '',
                             'detail': 'Room sensors & g/m³ check',
                             'importance': 'high',
-                            'importance_label': '● High',
+                            'importance_label': 'High',
                             'label': 'Lung Room',
                             'subsystem': 'lung_room',
                             'tier': 'passive',
@@ -2458,7 +2310,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'high',
-                            'importance_label': '● High',
+                            'importance_label': 'High',
                             'label': 'Dehumidification',
                             'subsystem': 'dehumidification',
                             'tier': 'none',
@@ -2470,7 +2322,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': '◐ Situational',
+                            'importance_label': 'Situational',
                             'label': 'Humidification',
                             'subsystem': 'humidification',
                             'tier': 'none',
@@ -2482,7 +2334,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': '◐ Situational',
+                            'importance_label': 'Situational',
                             'label': 'Heating',
                             'subsystem': 'heating',
                             'tier': 'none',
@@ -2494,7 +2346,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': '◐ Situational',
+                            'importance_label': 'Situational',
                             'label': 'Cooling',
                             'subsystem': 'cooling',
                             'tier': 'none',
@@ -2506,7 +2358,7 @@
                             'advisor_status_label': '',
                             'detail': '1 zone(s) · Pulse & Soak VWC',
                             'importance': 'optional',
-                            'importance_label': '○ Optional',
+                            'importance_label': 'Optional',
                             'label': 'Irrigation',
                             'subsystem': 'irrigation',
                             'tier': 'variable',
@@ -2632,6 +2484,7 @@
                     'day_leaf_offset_c': -1.5,
                     'entities': dict({
                       'condensation_risk': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
+                      'dp_spread': 'sensor.snapshot_growbox_leaf_dew_point_spread',
                       'drying_eq': 'binary_sensor.snapshot_growbox_drying_equilibrium_reached',
                       'jars': list([
                         dict({
@@ -4812,7 +4665,7 @@
     ]),
     'area_id': None,
     'capabilities': dict({
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
     }),
     'config_entry_id': <ANY>,
     'config_subentry_id': <ConfigSubentry subentry_type='irrigation_zone' title='Main Bed'>,
@@ -4852,7 +4705,7 @@
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'duration',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Main Bed Daily irrigation runtime',
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfTime.SECONDS: 's'>,
     }),
     'context': <ANY>,
@@ -5573,6 +5426,7 @@
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Grow run electricity cost',
+      <SensorEntityStateAttribute.LAST_RESET: 'last_reset'>: '2026-11-19T12:00:00+00:00',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'EUR',
     }),
@@ -5631,6 +5485,7 @@
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Grow run energy',
+      <SensorEntityStateAttribute.LAST_RESET: 'last_reset'>: '2026-11-19T12:00:00+00:00',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
     }),
@@ -6024,6 +5879,66 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '21',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_projected_run_electricity_cost-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.snapshot_growbox_projected_run_electricity_cost',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Projected run electricity cost',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 2,
+      }),
+    }),
+    'original_device_class': <SensorDeviceClass.MONETARY: 'monetary'>,
+    'original_icon': None,
+    'original_name': 'Projected run electricity cost',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'projected_run_electricity_cost',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_projected_run_electricity_cost',
+    'unit_of_measurement': 'EUR',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_projected_run_electricity_cost-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'assumed_remaining_days': 35,
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
+      'elapsed_hours': 480.0,
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Projected run electricity cost',
+      'genetics': 'photoperiod',
+      'phase': 'early_flower',
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'EUR',
+      'warmup_complete': False,
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.snapshot_growbox_projected_run_electricity_cost',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'unknown',
   })
 # ---
 # name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_quiet_hours-entry]

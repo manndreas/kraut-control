@@ -7,75 +7,68 @@ KrautControl includes a built-in Home Assistant `sections` dashboard strategy
 
 All dashboard generation runs in Python via WebSocket
 (`kraut_control/dashboard_config`, `kraut_control/field_guide_config`,
-`kraut_control/phase_tip`, `kraut_control/light_cycle`, and
-`kraut_control/actuator_overview`), paired with a single compact TypeScript +
-Lit `esbuild` frontend bundle served at
-`/kraut_control_static/kraut-control-strategy.js`:
+`kraut_control/phase_tip`, `kraut_control/light_cycle`,
+`kraut_control/actuator_overview`, `kraut_control/journal`,
+`kraut_control/nav_summary`, and `kraut_control/climate_targets`, plus live
+server-push subscriptions `subscribe_nav`, `subscribe_actuators`,
+`subscribe_light_cycle`, and `subscribe_journal`), paired with a code-split
+TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
+`/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
+hashed card chunks on demand):
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
   `2` or more growboxes are configured, giving an aligned side-by-side status,
   conditional P0/P1 safety alerts, compact 3-up canopy vitals
   (Temperature / Humidity / Leaf VPD), mode/phase, and optional camera overview
   of your entire perpetual-harvest setup.
-- **Per-Growbox Capability Tabs:** One tab per growbox using native Home
-  Assistant `heading` (with focused inline badges), mobile-first Cockpit alerts
-  (including a conditional Lung-Room mold alert linking to the **Lung Room(s)**
-  tab) and 3-up live vitals above the fold, live-reactive visibility-gated
-  status tiles, interactive `tile` controls (compact mode/phase selectors,
-  aligned `6+6` inline numeric button pairs, and direct-press action buttons
-  with confirmation on **Water now** / **Reset lockout**), separate
-  capability-gated **Lighting** (including the 24-hour graphical Light Cycle
-  timeline bar with live marker, ramps, Pre-Dark Purge, quiet hours, flowering
-  dark-period guard, and DST-safe next switch countdown), **Airflow & Climate**,
-  and **Regulated Devices** (live glass-box overview of every tent, irrigation,
-  and shared Lung-Room actuator with actual → target state, localized reason,
-  `P0`–`P4` priority, and 1-click temporary or indefinite exclusion while `P0`
-  cutoffs stay active) sections with full
-  Home Assistant `friendly_name`s on external hardware, `gauge` (with
-  phase-calibrated Leaf-VPD color segments and target band in the title, omitted
-  in `Curing`), decoupled 24-hour `sensor` line sparklines, compact inline
-  climate temperature-offset tile, optional native `picture-entity` camera
-  cards (supporting Home Assistant's built-in WebRTC/`go2rtc` live view), a contextual **Field Guide · Phase Tip** card tailored to the active
-  phase and substrate, and a taller native 24-hour **Activity** `logbook` card
-  (`rows: 8`) showing reason-annotated KrautControl decisions. Unconfigured
-  capabilities (such as Lighting in a drying tent, Irrigation, Camera, or Curing
-  Jars) are omitted automatically.
+- **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
+  with a calm, scannable cockpit using `custom:kraut-control-status-card` (two-line
+  wrapped status, color accent bar, and inline **Resume** button on holds/pauses),
+  conditional P0/P1 alerts, a Leaf-VPD gauge, the interactive
+  `custom:kraut-control-climate-chart-card` (selectable `Leaf VPD | Temp | RH`
+  tabs with live values, green target band, dark-period shading, and `6h–7d`
+  range selector), the 24-hour graphical Light Cycle card (with visible
+  `Photoperiod` / `Autoflower` genetics badge, live marker, ramps, Pre-Dark Purge,
+  and DST-safe countdown), optional camera, **Run Telemetry & Projected Cost**,
+  and live **Navigation Jump Cards** (`custom:kraut-control-nav-card`) into two
+  dedicated subviews (keeping direct hardware toggles off the autopilot main
+  screen):
+  - **Grow Journal & Timeline Subview (`<tent>-journal`):** Wide layout with
+    run switcher, inline run metadata editor (including `dry_yield_grams` and
+    `g/kWh`), genetics badge, collapsed `+ New entry` composer with optional
+    backdating, inline edit/delete for entries, direct `Snapshot now` (strictly
+    honoring the flowering dark-period guard), two-level interactive phase/day &
+    calendar timeline with daily min/avg/max climate summary, lightbox with
+    snapshot delete, timelapse GIF viewer, and bundled `MD` / `JSON` / `ZIP`
+    exports.
+  - **Devices & Control Subview (`<tent>-devices`):** Responsive tabular
+    `custom:kraut-control-actuators-card` grouped by role (with composite KWL
+    supply/extract row, actual → target, localized reason, `P0`–`P4` priority,
+    pause/extend/resume controls, and `Resume all`), plus clearly labeled
+    **Fine Offsets** (phase temperature/VPD offsets) and a 24-hour **Activity**
+    `logbook` card.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing arbiter status, participating tents,
-  window contacts, 24-hour room climate sparklines, linked room actuators
-  (KWL/HRV, extract fan, dehumidifier, humidifier, climate, shading covers),
-  and live room `CONFIG` inline tuning controls (mold RH ceiling,
-  min/max room comfort temperatures, min/max KWL ventilation speeds, and room
-  quiet-hours toggle + quiet ventilation ceiling).
+  window contacts, 24-hour room climate sparklines, a room-scoped **Regulated
+  Devices** card (showing composite KWL `In % · Out %` supply/extract targets
+  when odor negative pressure is active), and live room `CONFIG` inline tuning
+  controls (mold RH ceiling, min/max room comfort temperatures, min/max KWL
+  ventilation speeds, and room quiet-hours toggle + quiet ventilation ceiling).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
-  `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage
-  with schematic SVG illustrations, plant-zone indicator, confusion pairs, and
-  an optional read-only **AI Grow Check** panel shown strictly when an
-  `ai_task.*` entity is linked in Options — featuring bilingual prompt chips
-  (including a dynamic chip for the selected triage symptom), a per-tent data
-  source selector, client-resized ephemeral user photo uploads (1–3 photos,
-  deleted immediately after analysis), and XSS-safe Markdown output
-  ([light](./images/screenshots/field-guide-ai-check-light.png) /
-  [dark](./images/screenshots/field-guide-ai-check-dark.png)),
-  2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
-  Leaf-VPD/dew-point, Night-Spike & `g/m³` air-exchange feasibility, and
-  EC↔PPM + tap/RO water mixing (automatically pre-filled and synced live with
-  the active tent until you drag a slider to simulate, with a discreet reset
-  button back to live values), live `hass.states`-backed *Actual vs. Target*
-  comparisons across all tents with a multi-tent selector, color-coded
-  multi-tent phase progression and multi-zone VWC corridor charts with named
-  legends, symptom-matched live diagnostics context, live-highlighted
-  phase/substrate matrices with active tent override callouts and a quick
-  `60/60` drying & curing checklist, searchable 11-chapter summary + 54-term
-  glossary linking to the full [English](./guide/en/README.md) and
-  [German](./guide/de/README.md) handbook, and live `EN | DE` toggle) alongside
-  a 2-axis **My Setup & Hardware Advisor** tab (compact `T0`–`T4` control-tier
-  legend, phase-aware subsystem importance sorting, honest qualitative setup
-  stage badge, 72-hour room-fit / bottleneck links per row, immediate `P0`
-  leak-sensor reminders, and authenticated 1-click interim/final grow-report
-  downloads in `Markdown`, `JSON`, or `CSV`).
+  `custom:kraut-control-field-guide-card` across six focused tabs:
+  **Diagnostics** (27-case leaf-symptom & pest triage with SVG illustrations and
+  one-click AI handoff), dedicated **AI Grow Check** (shown when an `ai_task.*`
+  entity is linked, with bilingual prompt chips, selectable telemetry sources,
+  ephemeral user photo uploads, and XSS-safe Markdown output), **Calculators**
+  (pill-switched 2-column layout for PPFD↔DLI, Leaf VPD/dew-point, Night-Spike &
+  `g/m³` air exchange, and EC↔PPM / RO water mix, synced live with the active
+  tent), **Targets** (clean live-in-row phase & substrate matrices with
+  progression charts), **My Setup & Advisor** (`T0`–`T4` color-coded setup
+  tiers and data-driven hardware advice), and **Handbook & Glossary**
+  (single-column 11-chapter guide + 80-term bilingual, fault-tolerant searchable
+  glossary with category pills and live `EN | DE` toggle).
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -98,7 +91,7 @@ your first growbox is set up — no YAML copy-pasting required.
 - The **Run Telemetry & Energy** section includes confirmation-protected
   **Finish run (Drying)**, **Finish drying (Curing)**, and **Start new run**
   buttons with phase-aware visibility plus an authenticated 1-click **Download
-  Grow Report** card (`Markdown`, `JSON`, or `CSV` for the current interim run,
+  Grow Report** card (`Markdown` or `JSON` for the current interim run,
   latest finished run, or all runs directly in the browser without exposing
   public files under `www/`).
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
@@ -148,7 +141,7 @@ keeping them live and capability-gated:
 views:
   - strategy:
       type: custom:kraut-control
-      view: growbox              # growbox | overview | lung_rooms | field_guide
+      view: growbox              # growbox | journal | devices | overview | lung_rooms | field_guide
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
 ```
 
@@ -159,14 +152,30 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | irrigation | drying_curing | telemetry | journal | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All six Lit custom cards register themselves in Home Assistant's visual **Add
+All nine Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
+
+- **KrautControl Controller Status (`custom:kraut-control-status-card`):**
+  Multi-line wrapping controller status card with semantic accent bar, `P0`–`P4`
+  priority tooltip, paused-device counter, and direct **Resume Autopilot**
+  button on holds or pauses (`entity` or `growbox` optional when only 1 growbox
+  is configured).
+
+- **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
+  Compact cockpit jump card linking directly into the **Grow Journal** and
+  **Devices & Control** subviews with live day/photo/note counts and
+  paused/fault badges.
+
+- **KrautControl Climate History (`custom:kraut-control-climate-chart-card`):**
+  Interactive Recorder history chart with selectable `Leaf VPD | Temp | RH`
+  tabs, `6h` / `24h` / `7d` range buttons, active target band shading,
+  dark-period intervals, and mold/AKF ceiling markers.
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live
@@ -209,7 +218,7 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-field-guide-card
-  initial_tab: calculators       # optional: diagnostics | calculators | targets | setup | chapters
+  initial_tab: calculators       # optional: diagnostics | ai | calculators | targets | setup | chapters
   growbox: Flower Tent 1         # optional pre-selected growbox
   ```
 
@@ -228,7 +237,7 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**
-  Authenticated 1-click browser downloads (`Markdown`, `JSON`, `CSV`) for any
+  Authenticated 1-click browser downloads (`Markdown`, `JSON`) for any
   growbox (`growbox` or `entity` optional when only 1 growbox exists).
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)
@@ -242,3 +251,19 @@ resource:
 3. Choose `format: yaml` and click **Perform action**.
 4. Copy the returned `yaml` block into the **Raw configuration editor** of any
    Home Assistant dashboard and customize cards freely.
+
+## Screenshots
+
+All views adapt automatically to light and dark themes:
+
+| Multi-Tent Overview | Dedicated Lung Room |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.png"></picture> |
+
+| Field Guide — Diagnostics | Field Guide — Targets & Progression |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-diagnostics-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-diagnostics-light.png"><img alt="KrautControl Field Guide symptom diagnostics" src="./images/screenshots/field-guide-diagnostics-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-targets-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-targets-light.png"><img alt="KrautControl Field Guide targets and progression chart" src="./images/screenshots/field-guide-targets-dark.png"></picture> |
+
+| Field Guide — My Setup & Advisor | Field Guide — Handbook & Glossary |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-setup-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-setup-light.png"><img alt="KrautControl My Setup and Hardware Advisor" src="./images/screenshots/field-guide-setup-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-handbook-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-handbook-light.png"><img alt="KrautControl Field Guide handbook and 80-term glossary" src="./images/screenshots/field-guide-handbook-dark.png"></picture> |

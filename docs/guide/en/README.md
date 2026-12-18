@@ -51,7 +51,7 @@ A typical photoperiod run from seed — autoflowers compress the same steps into
 
 ## Glossary
 
-Looking up a horticulture, psychrometrics, or KrautControl term? Browse the dedicated **[📖 Kraut Growing Glossary (`54` terms with chapter links)](./glossary.md)** — also searchable directly inside Home Assistant under **Field Guide → Handbook → Glossary**.
+Looking up a horticulture, psychrometrics, or KrautControl term? Browse the dedicated **[📖 Kraut Growing Glossary (`80` terms with chapter links)](./glossary.md)** — also searchable directly inside Home Assistant under **Field Guide → Handbook → Glossary**.
 
 ## Quick Reference — Core KrautControl Targets
 

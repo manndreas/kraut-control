@@ -1,0 +1,625 @@
+"""TypedDict schemas for KrautControl WebSocket API payloads.
+
+Single source of truth for the Python <-> TypeScript WebSocket contract.
+Run ``python tools/generate_ws_types.py`` (or ``make ws-types``) after editing
+any schema here to regenerate ``frontend/src/generated/ws_types.ts``.
+"""
+
+from typing import Literal, NotRequired, TypedDict
+
+type NumberBand = tuple[float, float]
+type FieldGuideTabKey = Literal[
+    "diagnostics",
+    "ai_check",
+    "calculators",
+    "targets",
+    "setup",
+    "chapters",
+]
+type LightCycleMode = Literal["normal", "continuous_dark", "continuous_light"]
+type ActuatorControlState = Literal[
+    "active",
+    "excluded",
+    "manual_hold",
+    "advisor",
+    "standby",
+    "unavailable",
+    "mode_conflict",
+]
+type ActuatorCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
+type ActuatorScope = Literal["tent", "irrigation", "lung_room"]
+type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
+type JournalRunStatus = Literal["active", "completed"]
+type TransitionAction = Literal["on", "off"]
+
+
+class PhaseReference(TypedDict):
+    """Reference target band for a single growth phase."""
+
+    phase: str
+    names: NotRequired[dict[str, str]]
+    photoperiod_h: float
+    autoflower_h: NotRequired[float]
+    day_temp_c: NumberBand
+    night_temp_c: NumberBand
+    target_rh_pct: NumberBand
+    unclipped_rh_pct: NotRequired[NumberBand]
+    akf_rh_cap_active: NotRequired[bool]
+    hard_max_rh_pct: float
+    leaf_vpd_kpa: NumberBand | None
+    dli_mol_m2_d: NumberBand | None
+    ppfd_18h: NumberBand | None
+    ppfd_auto: NotRequired[NumberBand | None]
+    ppfd_12h: NumberBand | None
+    dew_point_spread_c: float
+    default_light_pct: float
+
+
+class SubstrateLocaleFields(TypedDict):
+    """Localized substrate reference ranges."""
+
+    ph_range: NotRequired[str]
+    ec_veg: NotRequired[str]
+    ec_flower: NotRequired[str]
+
+
+class SubstrateReference(TypedDict):
+    """Reference irrigation and substrate parameters."""
+
+    substrate: str
+    names: NotRequired[dict[str, str]]
+    veg_vwc_pct: NumberBand
+    flower_vwc_pct: NumberBand
+    pulse_seconds: float
+    soak_minutes: float
+    lights_on_delay_min: float
+    lights_off_cutoff_min: float
+    i18n: NotRequired[dict[str, SubstrateLocaleFields]]
+
+
+class TentZoneEntityRef(TypedDict):
+    """Irrigation zone entity references for a tent."""
+
+    name: str
+    label: NotRequired[str]
+    substrate: str
+    vwc: NotRequired[str | None]
+    ec: NotRequired[str | None]
+    ph: NotRequired[str | None]
+    water_temp: NotRequired[str | None]
+
+
+class TentJarEntityRef(TypedDict):
+    """Curing container entity references for a tent."""
+
+    name: str
+    rh: NotRequired[str | None]
+    burp_threshold: NotRequired[float]
+
+
+class TentEntities(TypedDict):
+    """Home Assistant entity IDs associated with a growbox."""
+
+    status: NotRequired[str | None]
+    phase: NotRequired[str | None]
+    temp: NotRequired[str | None]
+    rh: NotRequired[str | None]
+    vpd: NotRequired[str | None]
+    dp_spread: NotRequired[str | None]
+    condensation_risk: NotRequired[str | None]
+    dli: NotRequired[str | None]
+    ppfd: NotRequired[str | None]
+    drying_eq: NotRequired[str | None]
+    room_temp: NotRequired[str | None]
+    room_rh: NotRequired[str | None]
+    zones: NotRequired[list[TentZoneEntityRef]]
+    jars: NotRequired[list[TentJarEntityRef]]
+
+
+class TentTargets(TypedDict):
+    """Effective target ranges for a growbox."""
+
+    day_temp_c: NotRequired[NumberBand]
+    night_temp_c: NotRequired[NumberBand]
+    rh_pct: NotRequired[NumberBand]
+    max_rh_pct: NotRequired[float]
+    vpd_kpa: NotRequired[NumberBand]
+    dli: NotRequired[NumberBand]
+    ppfd: NotRequired[NumberBand]
+    dp_spread_c: NotRequired[float]
+    hours_on: NotRequired[float]
+
+
+class LiveTelemetrySnapshot(TypedDict):
+    """Latest numeric telemetry snapshot for Field Guide calculators."""
+
+    air_temp_c: NotRequired[float]
+    rh_pct: NotRequired[float]
+    leaf_offset_c: NotRequired[float]
+    ppfd: NotRequired[float]
+    hours_on: NotRequired[float]
+    room_temp_c: NotRequired[float]
+    room_rh_pct: NotRequired[float]
+
+
+class TentContext(TypedDict):
+    """Per-growbox context embedded in Field Guide payloads."""
+
+    entry_id: NotRequired[str]
+    name: str
+    phase: NotRequired[str]
+    genetics: NotRequired[str]
+    substrates: NotRequired[list[str]]
+    is_lights_on: NotRequired[bool]
+    day_leaf_offset_c: NotRequired[float]
+    night_leaf_offset_c: NotRequired[float]
+    ai_task_entity: NotRequired[str | None]
+    ai_sections: NotRequired[list[str]]
+    targets: NotRequired[TentTargets]
+    entities: NotRequired[TentEntities]
+    snapshot: NotRequired[LiveTelemetrySnapshot]
+
+
+class DeviationLocaleItem(TypedDict):
+    """Localized deviation explanation."""
+
+    label: NotRequired[str]
+    recommended: NotRequired[str]
+    configured: NotRequired[str]
+    source: NotRequired[str]
+
+
+class DeviationRecord(TypedDict):
+    """Custom-recipe / offset deviation record."""
+
+    key: str
+    i18n: NotRequired[dict[str, DeviationLocaleItem]]
+
+
+class ActiveEntrySummary(TypedDict):
+    """Active growbox summary for Field Guide Targets tab."""
+
+    name: str
+    phase: str
+    substrates: NotRequired[list[str]]
+    deviations: NotRequired[list[DeviationRecord]]
+
+
+class SetupCapabilityItem(TypedDict):
+    """Single hardware capability row in Setup Advisor."""
+
+    subsystem: NotRequired[str]
+    label: NotRequired[str]
+    tier: NotRequired[str]
+    tier_code: NotRequired[str]
+    tier_label: NotRequired[str]
+    importance: NotRequired[str]
+    importance_label: NotRequired[str]
+    detail: NotRequired[str]
+    advisor_status: NotRequired[str]
+    advisor_status_label: NotRequired[str]
+    recommendation_code: NotRequired[str | None]
+
+
+class SetupRecommendationItem(TypedDict):
+    """Single upgrade recommendation in Setup Advisor."""
+
+    code: NotRequired[str]
+    priority: NotRequired[str]
+    title: NotRequired[str]
+    reason: NotRequired[str]
+    observed_pct: NotRequired[float]
+
+
+class SetupAdvisorLocaleData(TypedDict):
+    """Localized Setup Advisor sections."""
+
+    setup_stage_label: NotRequired[str]
+    capabilities: NotRequired[list[SetupCapabilityItem]]
+    recommendations: NotRequired[list[SetupRecommendationItem]]
+
+
+class SetupAdvisorReport(TypedDict):
+    """Setup Advisor evaluation report for a growbox."""
+
+    growbox: str
+    active_phase: NotRequired[str]
+    status_entity_id: NotRequired[str | None]
+    setup_stage: NotRequired[str]
+    observed_hours: NotRequired[float]
+    warmup_hours: NotRequired[float]
+    warmup_complete: NotRequired[bool]
+    i18n: NotRequired[dict[str, SetupAdvisorLocaleData]]
+    capabilities: NotRequired[list[SetupCapabilityItem]]
+    recommendations: NotRequired[list[SetupRecommendationItem]]
+    setup_stage_label: NotRequired[str]
+
+
+class FieldGuideConfig(TypedDict):
+    """Payload for ``kraut_control/field_guide_config``."""
+
+    type: NotRequired[str]
+    language: NotRequired[str]
+    available_locales: NotRequired[list[str]]
+    locale_base_url: NotRequired[str]
+    docs_base_url: NotRequired[str]
+    hardware_recipes_url: NotRequired[str]
+    initial_tab: NotRequired[FieldGuideTabKey]
+    growbox: NotRequired[str]
+    active_phase: NotRequired[str]
+    active_substrate: NotRequired[str]
+    active_genetics: NotRequired[str]
+    autoflower_hours_on: NotRequired[float]
+    active_entries: NotRequired[list[ActiveEntrySummary]]
+    live_telemetry: NotRequired[LiveTelemetrySnapshot]
+    tent_contexts: NotRequired[list[TentContext]]
+    setup_advisor: NotRequired[list[SetupAdvisorReport]]
+    phases: NotRequired[list[PhaseReference]]
+    substrates: NotRequired[list[SubstrateReference]]
+    grid_options: NotRequired[dict[str, str | int]]
+
+
+class PhaseTipDeviation(TypedDict):
+    """Single target deviation row in ``PhaseTipPayload``."""
+
+    label: str
+    configured: str
+    recommended: str
+    source: str
+
+
+class PhaseTipSubstrateNote(TypedDict):
+    """Substrate watering hint in ``PhaseTipPayload``."""
+
+    label: str
+    name: str
+    vwc_band: str
+    tip: str
+
+
+class PhaseTipPayload(TypedDict):
+    """Payload for ``kraut_control/phase_tip``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    phase: NotRequired[str]
+    phase_entity_id: NotRequired[str | None]
+    status_entity_id: NotRequired[str | None]
+    heading: str
+    phase_title: NotRequired[str]
+    targets_label: NotRequired[str]
+    targets_summary: NotRequired[str]
+    deviates_label: NotRequired[str]
+    rec_short: NotRequired[str]
+    deviations: NotRequired[list[PhaseTipDeviation]]
+    tips: NotRequired[list[str]]
+    substrate_tips: NotRequired[list[PhaseTipSubstrateNote]]
+    chapter_label: NotRequired[str]
+    chapter_url: NotRequired[str]
+    field_guide_path: NotRequired[str]
+    markdown: NotRequired[str]
+    empty_message: NotRequired[str]
+
+
+class LightCyclePayload(TypedDict):
+    """Payload for ``kraut_control/light_cycle``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    genetics_type: NotRequired[str | None]
+    has_grow_light: NotRequired[bool]
+    grow_light_entity_id: NotRequired[str | None]
+    is_dimmable: NotRequired[bool]
+    status_entity_id: NotRequired[str | None]
+    phase_entity_id: NotRequired[str | None]
+    next_transition_entity_id: NotRequired[str | None]
+    quiet_hours_entity_id: NotRequired[str | None]
+    mode: NotRequired[LightCycleMode]
+    is_lights_on: NotRequired[bool]
+    actual_light_is_on: NotRequired[bool | None]
+    current_light_pct: NotRequired[float | None]
+    current_light_power_w: NotRequired[float | None]
+    light_power_sensor_entity_id: NotRequired[str | None]
+    lights_on_time: NotRequired[str]
+    lights_off_time: NotRequired[str | None]
+    lights_on_minutes: NotRequired[float]
+    lights_off_minutes: NotRequired[float | None]
+    hours_on: NotRequired[float]
+    hours_off: NotRequired[float]
+    lock_light_off: NotRequired[bool]
+    next_transition_utc: NotRequired[str | None]
+    next_transition_local: NotRequired[str | None]
+    next_transition_action: NotRequired[TransitionAction | None]
+    minutes_until_transition: NotRequired[float | None]
+    sunrise_ramp_minutes: NotRequired[float]
+    sunset_ramp_minutes: NotRequired[float]
+    pre_dark_purge_minutes: NotRequired[float]
+    in_pre_dark_purge: NotRequired[bool]
+    quiet_hours_enabled: NotRequired[bool]
+    quiet_hours_start: NotRequired[str]
+    quiet_hours_end: NotRequired[str]
+    quiet_hours_start_minutes: NotRequired[float]
+    quiet_hours_end_minutes: NotRequired[float]
+    dark_period_light_leak_guard: NotRequired[bool]
+    inspection_light_active: NotRequired[bool]
+    thermal_dimming_active: NotRequired[bool]
+    thermal_shutoff_active: NotRequired[bool]
+    server_now_utc: NotRequired[str]
+    server_local_minutes: NotRequired[float]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class ActuatorOverviewDevice(TypedDict):
+    """Single regulated actuator row in ``ActuatorOverviewPayload``."""
+
+    actuator_id: str
+    name: str
+    scope: ActuatorScope
+    scope_label: str
+    role: str
+    role_label: str
+    icon: str
+    capability_kind: NotRequired[ActuatorCapabilityKind]
+    actual_is_on: bool
+    actual_level_pct: float | None
+    actual_label: str
+    is_unavailable: bool
+    has_command: bool
+    is_converged: NotRequired[bool]
+    target_turn_on: bool | None
+    target_level_pct: float | None
+    target_preset_mode: str | None
+    target_label: str
+    target_hint: NotRequired[str | None]
+    priority: str | None
+    reason_key: str | None
+    reason_label: str
+    control_state: ActuatorControlState
+    control_state_label: str
+    excluded: bool
+    excluded_until: str | None
+    manual_hold_until: str | None
+    power_w: float | None
+    power_sensor_entity_id: NotRequired[str | None]
+    is_composite_ventilation: NotRequired[bool]
+    extract_entity_id: NotRequired[str | None]
+    supply_level_pct: NotRequired[float | None]
+    extract_level_pct: NotRequired[float | None]
+    target_supply_pct: NotRequired[float | None]
+    target_extract_pct: NotRequired[float | None]
+
+
+class ActuatorOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/actuator_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    operating_mode: NotRequired[str]
+    status_entity_id: NotRequired[str | None]
+    lung_room_name: NotRequired[str | None]
+    lung_room_status_entity_id: NotRequired[str | None]
+    excluded_count: NotRequired[int]
+    manual_hold_count: NotRequired[int]
+    server_now_utc: NotRequired[str]
+    devices: list[ActuatorOverviewDevice]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class JournalCategoryMeta(TypedDict):
+    """Journal category metadata."""
+
+    id: str
+    label: str
+    icon: str
+
+
+class JournalPhaseSegment(TypedDict):
+    """Recorded lifecycle phase segment for a grow run."""
+
+    phase: str
+    phase_label: str
+    started_at: str
+    ended_at: str | None
+    duration_days: int | None
+    custom_recipe_name: NotRequired[str | None]
+
+
+class JournalRunSummary(TypedDict):
+    """Run metadata and KPI summary in ``JournalPayload``."""
+
+    run_id: str
+    run_number: int
+    run_name: str | None
+    status: JournalRunStatus
+    active_phase: str | None
+    active_phase_label: str | None
+    genetics_type: str | None
+    cultivar: NotRequired[str | None]
+    breeder: NotRequired[str | None]
+    plant_count: NotRequired[int | None]
+    substrate_note: NotRequired[str | None]
+    dry_yield_grams: NotRequired[float | None]
+    yield_grams_per_kwh: NotRequired[float | None]
+    started_at: str | None
+    finished_at: str | None
+    total_days: int
+    flower_days: int
+    drying_days: NotRequired[int | None]
+    total_energy_kwh: float
+    estimated_cost: float | None
+    currency: str | None
+    average_stability_score: float | None
+    journal_count: int
+    snapshot_count: int
+    has_timelapse: bool
+    timelapse_url: str | None
+    export_zip_url: NotRequired[str | None]
+    notes: str | None
+
+
+class JournalSnapshotItem(TypedDict):
+    """Camera snapshot entry in ``JournalPayload``."""
+
+    captured_at: str
+    file_path: str
+    image_url: str | None
+    run_day: int
+    phase: str
+    phase_label: str
+    phase_day: int
+    slot_key: str | None
+    canopy_temp_c: float | None
+    canopy_rh_pct: float | None
+    leaf_vpd_kpa: float | None
+
+
+class JournalTimelineItem(TypedDict):
+    """Merged chronological phase, journal note, or snapshot item."""
+
+    id: str
+    kind: JournalTimelineKind
+    timestamp_utc: str
+    entry_id: NotRequired[str]
+    run_day: NotRequired[int]
+    phase: str
+    phase_label: str
+    phase_day: NotRequired[int]
+    duration_days: NotRequired[int | None]
+    ended_at: NotRequired[str | None]
+    custom_recipe_name: NotRequired[str | None]
+    category: NotRequired[str]
+    category_label: NotRequired[str]
+    category_icon: NotRequired[str]
+    text: NotRequired[str]
+    slot_key: NotRequired[str | None]
+    canopy_temp_c: NotRequired[float | None]
+    canopy_rh_pct: NotRequired[float | None]
+    leaf_vpd_kpa: NotRequired[float | None]
+    file_path: NotRequired[str | None]
+    snapshot_path: NotRequired[str | None]
+    image_url: NotRequired[str | None]
+
+
+class JournalPayload(TypedDict):
+    """Payload for ``kraut_control/journal``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    status_entity_id: NotRequired[str | None]
+    phase_entity_id: NotRequired[str | None]
+    has_camera: NotRequired[bool]
+    is_lights_on: NotRequired[bool]
+    dark_period_light_leak_guard: NotRequired[bool]
+    can_capture_snapshot_now: NotRequired[bool]
+    has_latest_snapshot: NotRequired[bool]
+    runs: list[JournalRunSummary]
+    selected_run: NotRequired[JournalRunSummary]
+    export_zip_url: NotRequired[str | None]
+    export_zip_all_url: NotRequired[str | None]
+    phases: NotRequired[list[JournalPhaseSegment]]
+    snapshots: list[JournalSnapshotItem]
+    timeline: list[JournalTimelineItem]
+    categories: NotRequired[list[JournalCategoryMeta]]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class NavSummaryPayload(TypedDict):
+    """Payload for ``kraut_control/nav_summary``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    status_entity_id: NotRequired[str | None]
+    run_day_entity_id: NotRequired[str | None]
+    phase_entity_id: NotRequired[str | None]
+    run_day: NotRequired[int]
+    snapshot_count: NotRequired[int]
+    journal_count: NotRequired[int]
+    has_camera: NotRequired[bool]
+    devices_total: NotRequired[int]
+    devices_active: NotRequired[int]
+    devices_paused: NotRequired[int]
+    devices_fault: NotRequired[int]
+    actuator_entity_ids: NotRequired[list[str]]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class ClimateTargetsEntities(TypedDict):
+    """Entity IDs used by ``climate-chart-card``."""
+
+    vpd: NotRequired[str | None]
+    temp: NotRequired[str | None]
+    rh: NotRequired[str | None]
+    status: NotRequired[str | None]
+    phase: NotRequired[str | None]
+
+
+class ClimateTargetsLive(TypedDict):
+    """Latest live values embedded in ``ClimateTargetsPayload``."""
+
+    vpd_kpa: NotRequired[float | None]
+    temp_c: NotRequired[float | None]
+    rh_pct: NotRequired[float | None]
+
+
+class ClimateTargetsBandConfig(TypedDict):
+    """Target bands rendered on ``climate-chart-card``."""
+
+    vpd_kpa: NumberBand | None
+    day_temp_c: NumberBand
+    night_temp_c: NumberBand
+    rh_pct: NumberBand
+    hard_max_rh_pct: float
+    akf_cap_active: NotRequired[bool]
+
+
+class ClimateTargetsPhotoperiod(TypedDict):
+    """Photoperiod geometry for ``climate-chart-card``."""
+
+    mode: LightCycleMode
+    is_lights_on: bool
+    lights_on_minutes: float
+    hours_on: float
+    tz_offset_minutes: NotRequired[int]
+
+
+class ClimateTargetsPayload(TypedDict):
+    """Payload for ``kraut_control/climate_targets``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    entities: NotRequired[ClimateTargetsEntities]
+    live: NotRequired[ClimateTargetsLive]
+    targets: NotRequired[ClimateTargetsBandConfig]
+    photoperiod: NotRequired[ClimateTargetsPhotoperiod]
+    dark_intervals: NotRequired[list[tuple[str, str]]]
+    server_now_utc: NotRequired[str]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class AiUploadPhotoPayload(TypedDict):
+    """Payload for ``kraut_control/ai_upload_photo``."""
+
+    media_content_id: str
+    media_content_type: str
+    bytes: int

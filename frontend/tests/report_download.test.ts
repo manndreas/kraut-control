@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
 
 import type { HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -10,14 +10,17 @@ const {
   KrautControlReportDownloadCard,
   buildReportFilename,
   downloadGrowReport,
+  downloadGrowZip,
+  parseContentDispositionFilename,
+  reportI18n,
   serializeExportResponse,
+  triggerBrowserDownload,
 } = await import("../src/report_download.ts");
+const { dismissFallbackToast } = await import("../src/toast.ts");
 
 test("report download helpers and Lit card build filenames, serialize formats, and trigger download", async () => {
   assert.ok(customElements.get("kraut-control-report-download-card"));
-  assert.ok(
-    window.customCards?.some((c) => c.type === "kraut-control-report-download-card"),
-  );
+  assert.ok(window.customCards?.some((c) => c.type === "kraut-control-report-download-card"));
   assert.equal(
     KrautControlReportDownloadCard.getStubConfig().type,
     "custom:kraut-control-report-download-card",
@@ -33,25 +36,14 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     "kraut-control-veg-tent-all-2026-12-14.json",
   );
   assert.equal(
-    buildReportFilename("Veg Tent", "latest", "csv", fixedDate),
-    "kraut-control-veg-tent-latest-2026-12-14.csv",
+    buildReportFilename("Veg Tent", "latest", "unknown", fixedDate),
+    "kraut-control-veg-tent-latest-2026-12-14.md",
   );
 
-  const mdSer = serializeExportResponse(
-    { response: { content: "# Report" } },
-    "markdown",
-  );
+  const mdSer = serializeExportResponse({ response: { content: "# Report" } }, "markdown");
   assert.equal(mdSer.content, "# Report");
   assert.equal(mdSer.ext, "md");
-  const csvSer = serializeExportResponse(
-    { response: { csv: "a,b\n1,2" } },
-    "csv",
-  );
-  assert.equal(csvSer.content, "a,b\n1,2");
-  const jsonSer = serializeExportResponse(
-    { response: { format: "json", runs: [] } },
-    "json",
-  );
+  const jsonSer = serializeExportResponse({ response: { format: "json", runs: [] } }, "json");
   assert.ok(jsonSer.content.includes('"format": "json"'));
 
   const wsCalls: Array<Record<string, unknown>> = [];
@@ -100,9 +92,9 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     assert.equal(res.bytes, "# Interim Report".length);
 
     // Lit <kraut-control-report-download-card> renders and auto-hydrates entity when omitted
-    const dlCard = origCreateEl(
-      "kraut-control-report-download-card",
-    ) as InstanceType<typeof KrautControlReportDownloadCard>;
+    const dlCard = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
     document.body.appendChild(dlCard);
     dlCard.setConfig({ growbox: "Flower Tent" });
     dlCard.hass = {
@@ -120,20 +112,35 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     };
     await settle(dlCard);
     assert.ok(dlCard.shadowRoot?.textContent?.includes("Grow-Bericht herunterladen"));
-    const mdBtn = dlCard.shadowRoot?.querySelector(
-      '[data-report-format="markdown"]',
-    ) as HTMLButtonElement | null;
-    assert.ok(mdBtn);
-    mdBtn.click();
-    await settle(dlCard);
-    assert.ok(dlCard.shadowRoot?.textContent?.includes("Heruntergeladen:"));
+    const scopeSel = dlCard.shadowRoot?.querySelector("#sel-report-scope");
+    assert.ok(scopeSel?.classList.contains("kc-select"));
+
+    const toasts: string[] = [];
+    const onToast = (ev: Event): void => {
+      toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener("hass-notification", onToast);
+    try {
+      const mdBtn = dlCard.shadowRoot?.querySelector(
+        '[data-report-format="markdown"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(mdBtn);
+      mdBtn.click();
+      await settle(dlCard);
+      // Download success is shown as snackbar toast rather than stuck inline
+      assert.ok(toasts.some((m) => m.includes("Heruntergeladen:")));
+      assert.ok(!dlCard.shadowRoot?.textContent?.includes("Heruntergeladen:"));
+    } finally {
+      window.removeEventListener("hass-notification", onToast);
+      dismissFallbackToast();
+    }
     dlCard.remove();
 
     // Verify config.language overrides hass.locale.language & found:false does not WS-storm
     let phaseTipCalls = 0;
-    const dlEn = origCreateEl(
-      "kraut-control-report-download-card",
-    ) as InstanceType<typeof KrautControlReportDownloadCard>;
+    const dlEn = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
     document.body.appendChild(dlEn);
     dlEn.setConfig({ growbox: "Missing Tent", language: "en" });
     const missingHass = {
@@ -155,5 +162,602 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     URL.createObjectURL = origCreateObj;
     URL.revokeObjectURL = origRevoke;
     document.createElement = origCreateEl;
+  }
+});
+
+test("reportI18n, filename slugify, serializeExportResponse, and parseContentDispositionFilename cover edge inputs", () => {
+  // reportI18n locale normalization and fallbacks
+  assert.equal(reportI18n("de").title, "Grow-Bericht herunterladen");
+  assert.equal(reportI18n("de-DE").title, "Grow-Bericht herunterladen");
+  assert.equal(reportI18n("de_AT").title, "Grow-Bericht herunterladen");
+  assert.equal(reportI18n("en-US").title, "Download Grow Report");
+  assert.equal(reportI18n("fr").title, "Download Grow Report");
+  assert.equal(reportI18n("").title, "Download Grow Report");
+  assert.equal(reportI18n(null).title, "Download Grow Report");
+  assert.equal(reportI18n(undefined).title, "Download Grow Report");
+
+  // buildReportFilename default args and slugify fallback when symbols/empty
+  const defaultName = buildReportFilename("Tent A");
+  assert.match(defaultName, /^kraut-control-tent-a-current-\d{4}-\d{2}-\d{2}\.md$/);
+  const fixedDate = new Date("2026-12-14T12:00:00Z");
+  assert.equal(
+    buildReportFilename("!!!", "", "markdown", fixedDate),
+    "kraut-control-growbox-growbox-2026-12-14.md",
+  );
+
+  // serializeExportResponse variants: markdown fallback key, unwrapped payload, nullish, default format
+  assert.equal(
+    serializeExportResponse({ response: { markdown: "# Legacy MD" } }).content,
+    "# Legacy MD",
+  );
+  assert.equal(
+    serializeExportResponse({ content: "# Unwrapped" }, "markdown").content,
+    "# Unwrapped",
+  );
+  assert.equal(serializeExportResponse(null, "markdown").content, "");
+  assert.equal(serializeExportResponse(undefined, "json").content, "{}\n");
+
+  // parseContentDispositionFilename variants
+  assert.equal(parseContentDispositionFilename(null), null);
+  assert.equal(parseContentDispositionFilename(undefined), null);
+  assert.equal(parseContentDispositionFilename(""), null);
+  assert.equal(parseContentDispositionFilename("inline"), null);
+  assert.equal(
+    parseContentDispositionFilename("attachment; filename*=UTF-8''bl%C3%BCte%20report.zip"),
+    "blüte report.zip",
+  );
+  // Malformed percent encoding falls back to raw trimmed value
+  assert.equal(
+    parseContentDispositionFilename("attachment; filename*=UTF-8''bad%E0%A4%A.zip"),
+    "bad%E0%A4%A.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="quoted-report.zip"'),
+    "quoted-report.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename("attachment; filename=bare-report.zip; size=42"),
+    "bare-report.zip",
+  );
+  // Path traversal, control chars, leading dots, and blank values are sanitized
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="../../etc/evil.zip"'),
+    "evil.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="C:\\temp\\grow\x00.zip"'),
+    "grow.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="...hidden.zip"'),
+    "hidden.zip",
+  );
+  assert.equal(parseContentDispositionFilename('attachment; filename="   "'), null);
+  assert.equal(parseContentDispositionFilename('attachment; filename=".."'), null);
+});
+
+test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate errors, cleanup timers, and headers", async () => {
+  const origCreateObj = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origCreateEl = document.createElement.bind(document);
+  const clicked: Array<{ href: string; download: string }> = [];
+  const revoked: string[] = [];
+
+  URL.createObjectURL = () => "blob:test-zip";
+  URL.revokeObjectURL = (url: string) => {
+    revoked.push(url);
+  };
+  document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+    const el = origCreateEl(tag, opts);
+    if (String(tag).toLowerCase() === "a") {
+      const anchor = el as HTMLAnchorElement;
+      anchor.click = () => {
+        clicked.push({ href: anchor.href, download: anchor.download });
+      };
+    }
+    return el;
+  }) as typeof document.createElement;
+
+  try {
+    // triggerBrowserDownload schedules revokeObjectURL via setTimeout
+    vi.useFakeTimers();
+    try {
+      triggerBrowserDownload({
+        content: "# Hi",
+        mimeType: "text/markdown;charset=utf-8",
+        filename: "hi.md",
+      });
+      assert.equal(clicked.length, 1);
+      assert.equal(revoked.length, 0);
+      vi.advanceTimersByTime(1000);
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // triggerBrowserDownload synchronous revoke fallback when setTimeout is unavailable
+    revoked.length = 0;
+    vi.stubGlobal("setTimeout", undefined);
+    try {
+      triggerBrowserDownload({
+        content: "{}",
+        mimeType: "application/json",
+        filename: "sync.json",
+      });
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // triggerBrowserDownload throws when browser download API unavailable
+    URL.createObjectURL = undefined as unknown as typeof URL.createObjectURL;
+    assert.throws(
+      () =>
+        triggerBrowserDownload({
+          content: "x",
+          mimeType: "text/plain",
+          filename: "x.txt",
+        }),
+      /Browser download API unavailable/,
+    );
+    URL.createObjectURL = () => "blob:test-zip";
+
+    // downloadGrowZip error validation paths
+    await assert.rejects(
+      () => downloadGrowZip(null, { url: "/api/zip" }),
+      /Authenticated HTTP fetch unavailable/,
+    );
+    await assert.rejects(
+      () => downloadGrowZip({ callWS: async () => ({}) as never }, { url: "/api/zip" }),
+      /Authenticated HTTP fetch unavailable/,
+    );
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () => ({ ok: true }) as unknown as Response,
+          },
+          { url: "" },
+        ),
+      /Missing ZIP export URL/,
+    );
+
+    URL.createObjectURL = undefined as unknown as typeof URL.createObjectURL;
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () => ({ ok: true }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /Browser download API unavailable/,
+    );
+    URL.createObjectURL = () => "blob:test-zip";
+
+    // downloadGrowZip non-OK HTTP responses: short text body, long body, and unreadable body
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () =>
+              ({
+                ok: false,
+                status: 403,
+                text: async () => "  Access denied  ",
+              }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /Access denied/,
+    );
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () =>
+              ({
+                ok: false,
+                status: 500,
+                text: async () => "x".repeat(300),
+              }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /HTTP 500/,
+    );
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () =>
+              ({
+                ok: false,
+                status: 502,
+                text: async () => {
+                  throw new Error("stream read error");
+                },
+              }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /HTTP 502/,
+    );
+
+    // downloadGrowZip success with Content-Disposition header & timer revoke
+    vi.useFakeTimers();
+    revoked.length = 0;
+    try {
+      const zipRes = await downloadGrowZip(
+        {
+          callWS: async () => ({}) as never,
+          fetchWithAuth: async () =>
+            ({
+              ok: true,
+              status: 200,
+              headers: {
+                get: (name: string) =>
+                  name.toLowerCase() === "content-disposition"
+                    ? 'attachment; filename="tent-archive.zip"'
+                    : null,
+              },
+              blob: async () => new Blob(["ZIPDATA"], { type: "application/zip" }),
+            }) as unknown as Response,
+        },
+        { url: "/api/zip" },
+      );
+      assert.equal(zipRes.filename, "tent-archive.zip");
+      assert.equal(zipRes.bytes, 7);
+      // ZIP downloads keep ObjectURL alive beyond 1s for Safari/iOS WebView handoff
+      vi.advanceTimersByTime(1000);
+      assert.deepEqual(revoked, []);
+      vi.advanceTimersByTime(29_000);
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // downloadGrowZip success without Content-Disposition header and without setTimeout
+    revoked.length = 0;
+    vi.stubGlobal("setTimeout", undefined);
+    try {
+      const zipFallback = await downloadGrowZip(
+        {
+          callWS: async () => ({}) as never,
+          fetchWithAuth: async () =>
+            ({
+              ok: true,
+              status: 200,
+              blob: async () => new Blob(["1234"], { type: "application/zip" }),
+            }) as unknown as Response,
+        },
+        {
+          url: "/api/zip",
+          growboxName: "Flower Tent",
+          runSelection: "latest",
+          now: new Date("2026-12-14T00:00:00Z"),
+        },
+      );
+      assert.equal(zipFallback.filename, "kraut-control-flower-tent-latest-2026-12-14.zip");
+      assert.equal(zipFallback.bytes, 4);
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // downloadGrowReport error & runSelection/format sanitization paths
+    await assert.rejects(
+      () => downloadGrowReport(null, { entityId: "sensor.x" }),
+      /Home Assistant WebSocket connection unavailable/,
+    );
+    await assert.rejects(
+      () => downloadGrowReport({ callWS: async () => ({}) as never }, { entityId: "" }),
+      /Missing growbox status entity/,
+    );
+
+    const wsMsgs: Array<Record<string, unknown>> = [];
+    const reportHass: HomeAssistant = {
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        wsMsgs.push(msg);
+        return { response: { format: "json", ok: true } } as T;
+      },
+    };
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "run-12",
+      format: "json",
+    });
+    assert.equal((wsMsgs[0].service_data as Record<string, unknown>).run_selection, "run-12");
+    assert.equal((wsMsgs[0].service_data as Record<string, unknown>).format, "json");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "bogus-value",
+    });
+    assert.equal((wsMsgs[1].service_data as Record<string, unknown>).run_selection, "current");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "all",
+    });
+    assert.equal((wsMsgs[2].service_data as Record<string, unknown>).run_selection, "all");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "latest",
+    });
+    assert.equal((wsMsgs[3].service_data as Record<string, unknown>).run_selection, "latest");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "",
+    });
+    assert.equal((wsMsgs[4].service_data as Record<string, unknown>).run_selection, "current");
+
+    // downloadGrowReport reports UTF-8 byte length (not UTF-16 code units)
+    const utf8Res = await downloadGrowReport(
+      {
+        callWS: async <T = unknown>(): Promise<T> => ({ response: { content: "# Blüte 🌱" } }) as T,
+      },
+      { entityId: "sensor.box", format: "markdown" },
+    );
+    assert.equal(utf8Res.bytes, new Blob(["# Blüte 🌱"]).size);
+    assert.ok(utf8Res.bytes > "# Blüte 🌱".length);
+
+    // triggerBrowserDownload removes temporary <a> even if link.click() throws
+    const beforeAnchors = document.body.querySelectorAll("a").length;
+    document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+      const el = origCreateEl(tag, opts);
+      if (String(tag).toLowerCase() === "a") {
+        (el as HTMLAnchorElement).click = () => {
+          throw new Error("blocked popup");
+        };
+      }
+      return el;
+    }) as typeof document.createElement;
+    assert.throws(
+      () =>
+        triggerBrowserDownload({
+          content: "x",
+          mimeType: "text/plain",
+          filename: "x.txt",
+        }),
+      /blocked popup/,
+    );
+    assert.equal(document.body.querySelectorAll("a").length, beforeAnchors);
+  } finally {
+    URL.createObjectURL = origCreateObj;
+    URL.revokeObjectURL = origRevoke;
+    document.createElement = origCreateEl;
+  }
+});
+
+test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector, JSON download, busy/error states, hydration retries and stale seq", async () => {
+  const origCreateObj = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origCreateEl = document.createElement.bind(document);
+  URL.createObjectURL = () => "blob:card-test";
+  URL.revokeObjectURL = () => {};
+  document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+    const el = origCreateEl(tag, opts);
+    if (String(tag).toLowerCase() === "a") {
+      (el as HTMLAnchorElement).click = () => {};
+    }
+    return el;
+  }) as typeof document.createElement;
+
+  try {
+    const card = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
+    assert.equal(card.getCardSize(), 2);
+    assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
+
+    document.body.appendChild(card);
+
+    // Setting hass without callWS safely skips hydration
+    const bareHass = { language: "de" } as unknown as HomeAssistant;
+    card.hass = bareHass;
+    assert.equal(card.hass, bareHass);
+    await settle(card);
+
+    // Setting config after hass is assigned triggers hydration (without growbox property)
+    let hydrateCalls = 0;
+    let resolveHydrate!: (val: unknown) => void;
+    const slowHydrateHass: HomeAssistant = {
+      language: "en",
+      callWS: () => {
+        hydrateCalls += 1;
+        return new Promise((resolve) => {
+          resolveHydrate = resolve as (val: unknown) => void;
+        });
+      },
+    };
+    card.hass = slowHydrateHass;
+    assert.equal(hydrateCalls, 1);
+
+    // Calling setConfig mid-flight increments _hydrateSeq so the stale response is ignored
+    card.setConfig(null as unknown as Record<string, never>);
+    assert.equal(hydrateCalls, 2);
+    const secondResolve = resolveHydrate;
+    // Start a third hydration with a rejecting promise, then supersede it with explicit entity config
+    let rejectStale!: (err: Error) => void;
+    card.hass = {
+      callWS: () =>
+        new Promise((_resolve, reject) => {
+          rejectStale = reject;
+        }),
+    };
+    card.setConfig({});
+    card.setConfig({ entity: "sensor.explicit_status" });
+    secondResolve({ found: true, status_entity_id: "sensor.stale", growbox: "Stale" });
+    rejectStale(new Error("stale hydrate fail"));
+    await settle(card);
+
+    // Scope selector change ("latest", "all", invalid value ignored) and JSON download
+    const downloadedServiceCalls: Array<Record<string, unknown>> = [];
+    let releaseDownload!: (val: unknown) => void;
+    let failNext = false;
+    card.hass = {
+      language: "en",
+      callWS: <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        downloadedServiceCalls.push(msg);
+        if (failNext) {
+          return Promise.reject({ code: "export_failed", message: "Disk full" });
+        }
+        return new Promise((resolve) => {
+          releaseDownload = resolve as (val: unknown) => void;
+        });
+      },
+    };
+    await settle(card);
+
+    const sel = card.shadowRoot?.querySelector("#sel-report-scope") as HTMLSelectElement;
+    assert.ok(sel);
+    sel.value = "latest";
+    sel.dispatchEvent(new Event("change"));
+    await settle(card);
+
+    // Dispatch invalid scope value -> ignored
+    const fakeChangeEv = new Event("change");
+    Object.defineProperty(fakeChangeEv, "target", { value: { value: "invalid" } });
+    sel.dispatchEvent(fakeChangeEv);
+
+    const jsonBtn = card.shadowRoot?.querySelector(
+      '[data-report-format="json"]',
+    ) as HTMLButtonElement;
+    assert.ok(jsonBtn);
+    jsonBtn.click();
+    await settle(card);
+
+    // Busy status is rendered while download is in-flight
+    assert.ok(card.shadowRoot?.querySelector('.dl-status[role="status"]'));
+
+    // Resolve download
+    releaseDownload({ response: { runs: [] } });
+    await settle(card);
+    assert.equal(downloadedServiceCalls.length, 1);
+    assert.equal(
+      (downloadedServiceCalls[0].service_data as Record<string, unknown>).run_selection,
+      "latest",
+    );
+    assert.equal(
+      (downloadedServiceCalls[0].service_data as Record<string, unknown>).format,
+      "json",
+    );
+    dismissFallbackToast();
+
+    // Error alert renders on failure and can be dismissed via the dismiss button
+    failNext = true;
+    sel.value = "all";
+    sel.dispatchEvent(new Event("change"));
+    await settle(card);
+    jsonBtn.click();
+    await settle(card);
+
+    const alertEl = card.shadowRoot?.querySelector('.kc-alert.is-error[role="alert"]');
+    assert.ok(alertEl);
+    assert.ok(alertEl.textContent?.includes("Disk full"));
+    const dismissBtn = card.shadowRoot?.querySelector(".kc-alert-dismiss") as HTMLButtonElement;
+    assert.ok(dismissBtn);
+    dismissBtn.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector(".kc-alert"), null);
+
+    // Hydration catch sets backoff and retries after backoff expires (also populates _resolvedName when omitted)
+    let retryCalls = 0;
+    let fakeNow = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+    try {
+      card.hass = null;
+      card.setConfig({});
+      const flakyHass: HomeAssistant = {
+        callWS: async <T = unknown>(): Promise<T> => {
+          retryCalls += 1;
+          if (retryCalls === 1) {
+            throw new Error("integration booting");
+          }
+          return {
+            found: true,
+            growbox: "Retry Tent",
+            status_entity_id: "sensor.retry_tent_status",
+          } as T;
+        },
+      };
+      card.hass = flakyHass;
+      await settle(card);
+      assert.equal(retryCalls, 1);
+
+      // Within 15s backoff window -> does NOT retry
+      card.hass = { ...flakyHass };
+      await settle(card);
+      assert.equal(retryCalls, 1);
+
+      // After 15s backoff expires -> retries, resolves entity and growbox name
+      fakeNow += 16_000;
+      card.hass = { ...flakyHass };
+      await settle(card);
+      assert.equal(retryCalls, 2);
+      const mdBtnAfterRetry = card.shadowRoot?.querySelector(
+        '[data-report-format="markdown"]',
+      ) as HTMLButtonElement;
+      assert.equal(mdBtnAfterRetry.disabled, false);
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    // German error alert dismiss button uses localized aria-label
+    card.setConfig({ entity: "sensor.de_box", language: "de" });
+    card.hass = {
+      language: "de",
+      callWS: async () => {
+        throw new Error("Exportfehler");
+      },
+    };
+    await settle(card);
+    const deMdBtn = card.shadowRoot?.querySelector(
+      '[data-report-format="markdown"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(deMdBtn);
+    deMdBtn.click();
+    await settle(card);
+    assert.equal(
+      card.shadowRoot?.querySelector(".kc-alert-dismiss")?.getAttribute("aria-label"),
+      "Schließen",
+    );
+
+    // Disconnecting mid-hydration invalidates pending response
+    let resolveDisc!: (v: unknown) => void;
+    const discCard = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
+    document.body.appendChild(discCard);
+    discCard.setConfig({ growbox: "Disc Tent" });
+    discCard.hass = {
+      callWS: <T = unknown>(): Promise<T> =>
+        new Promise<T>((resolve) => {
+          resolveDisc = (v) => resolve(v as T);
+        }),
+    };
+    discCard.remove();
+    resolveDisc({ found: true, status_entity_id: "sensor.disc_box", growbox: "Disc Tent" });
+    await settle(discCard);
+    const discMdBtn = discCard.shadowRoot?.querySelector(
+      '[data-report-format="markdown"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(discMdBtn);
+    assert.equal(discMdBtn.disabled, true);
+
+    card.remove();
+  } finally {
+    URL.createObjectURL = origCreateObj;
+    URL.revokeObjectURL = origRevoke;
+    document.createElement = origCreateEl;
+    dismissFallbackToast();
   }
 });

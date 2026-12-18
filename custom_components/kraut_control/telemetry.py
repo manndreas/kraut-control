@@ -74,6 +74,17 @@ def safe_enum[EnumT: Enum](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT
     return fallback
 
 
+def safe_float(raw: Any, default: float) -> float:
+    """Coerce a stored numeric setting safely, falling back on ``None``/bool/non-finite."""
+    if isinstance(raw, bool) or raw is None:
+        return default
+    try:
+        val = float(raw)
+    except TypeError, ValueError:
+        return default
+    return val if math.isfinite(val) else default
+
+
 def convert_to_celsius(value: float, unit: Any) -> float:
     """Convert Fahrenheit or Kelvin numeric readings to Celsius."""
     if unit == UnitOfTemperature.FAHRENHEIT:
@@ -131,7 +142,8 @@ def read_ppfd_or_lux(
         dev_class = str(state.attributes.get("device_class", "")).strip().lower()
         unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
         if dev_class == "illuminance" or unit in ("lx", "lux"):
-            factor = float(options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
+            raw_factor = float(options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
+            factor = raw_factor if math.isfinite(raw_factor) else DEFAULT_LUX_TO_PPFD_FACTOR
             return round(max(0.0, val) * max(0.0001, factor), 2)
     return val
 
@@ -173,10 +185,13 @@ def read_sensor_list(
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     samples: list[SensorSample] = []
-    for idx, entity_id in enumerate(entity_ids or ()):
-        if not isinstance(entity_id, str) or not entity_id:
+    for raw_entity_id in entity_ids or ():
+        if not isinstance(raw_entity_id, str):
             continue
-        placement = SensorPlacement.CANOPY if idx == 0 else SensorPlacement.LOWER
+        entity_id = raw_entity_id.strip()
+        if not entity_id:
+            continue
+        placement = SensorPlacement.CANOPY if not samples else SensorPlacement.LOWER
         val = (
             read_temperature_c(hass, entity_id) if is_temperature else read_numeric(hass, entity_id)
         )
@@ -242,11 +257,11 @@ def read_growbox_zone(
         strategy=strategy,
         is_lights_on=is_lights_on,
         ir_leaf_samples=ir_samples,
-        day_leaf_offset_c=float(
-            options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+        day_leaf_offset_c=safe_float(
+            options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
         ),
-        night_leaf_offset_c=float(
-            options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+        night_leaf_offset_c=safe_float(
+            options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         ),
         minutes_since_light_transition=minutes_into_period,
         co2_ppm=read_numeric(hass, opt_str(options.get(CONF_CO2_SENSOR))),
@@ -345,8 +360,8 @@ def read_curing_containers(
             temperature_c=read_temperature_c(
                 hass, opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
             ),
-            burp_alert_rh_pct=float(
-                sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
+            burp_alert_rh_pct=safe_float(
+                sub.data.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT
             ),
         )
         for sub in subentries

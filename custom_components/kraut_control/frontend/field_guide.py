@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Final
 
 from ..const import (
@@ -21,6 +22,9 @@ from ..const import (
     DOCS_HARDWARE_RECIPES_URL,
     FIELD_GUIDE_VIEW_PATH,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
+)
+from ..const import (
+    DOCS_GUIDE_BASE_URL as DOCS_GUIDE_BASE_URL,
 )
 from ..engine.models import EffectivePhaseTargets, GeneticsType, GrowthPhase, SubstrateType
 from ..engine.profiles import (
@@ -38,7 +42,10 @@ from ..i18n import (
     t_list,
 )
 
-DOCS_GUIDE_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob/main/docs/guide"
+
+def _inline_label(value: str) -> str:
+    """Normalize a user-defined display label to a single trimmed Markdown-safe line."""
+    return " ".join(value.splitlines()).strip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,6 +211,18 @@ def _fmt_schedule(hours_on: float, lang: str) -> str:
     return f"{format_number(hours_on, lang)}/{format_number(hours_off, lang)}"
 
 
+def _fmt_seconds(value: float, loc: str) -> str:
+    return f"{format_number(value, loc)} s"
+
+
+def _fmt_pct(value: float, loc: str) -> str:
+    return f"{format_number(value, loc)}%"
+
+
+def _fmt_named_deviation(key: str, name: str, loc: str) -> str:
+    return t(loc, key, name=name)
+
+
 def _build_deviation(
     *,
     key: str,
@@ -248,14 +267,16 @@ def compute_tent_guide_deviations(
         propagation_dome_used=propagation_dome_used,
     )
 
+    clean_recipe = _inline_label(custom_recipe_name) if custom_recipe_name else None
+
     def _target_source(loc: str) -> str:
-        if custom_recipe_name:
-            return t(loc, "guide.deviations.source_recipe", name=custom_recipe_name)
+        if clean_recipe:
+            return t(loc, "guide.deviations.source_recipe", name=clean_recipe)
         return t(loc, "guide.deviations.source_offset")
 
     def _photo_source(loc: str) -> str:
-        if custom_recipe_name:
-            return t(loc, "guide.deviations.source_recipe", name=custom_recipe_name)
+        if clean_recipe:
+            return t(loc, "guide.deviations.source_recipe", name=clean_recipe)
         return t(loc, "guide.deviations.source_autoflower")
 
     items: list[dict[str, Any]] = []
@@ -336,25 +357,27 @@ def compute_tent_guide_deviations(
 
     eff_vpd = effective_targets.target_leaf_vpd_kpa
     base_vpd = baseline.target_leaf_vpd_kpa
-    if (
-        eff_vpd is not None
-        and base_vpd is not None
-        and (round(eff_vpd.low, 2), round(eff_vpd.high, 2))
-        != (round(base_vpd.low, 2), round(base_vpd.high, 2))
-    ):
+    eff_vpd_key = (round(eff_vpd.low, 2), round(eff_vpd.high, 2)) if eff_vpd is not None else None
+    base_vpd_key = (
+        (round(base_vpd.low, 2), round(base_vpd.high, 2)) if base_vpd is not None else None
+    )
+    if eff_vpd_key != base_vpd_key:
         items.append(
-            {
-                "key": "leaf_vpd",
-                "i18n": {
-                    loc: {
-                        "label": t(loc, "guide.deviations.leaf_vpd"),
-                        "recommended": f"{format_band(base_vpd.low, base_vpd.high, loc, decimals=2)} kPa",
-                        "configured": f"{format_band(eff_vpd.low, eff_vpd.high, loc, decimals=2)} kPa",
-                        "source": _target_source(loc),
-                    }
-                    for loc in available_locales()
-                },
-            }
+            _build_deviation(
+                key="leaf_vpd",
+                label_fn=lambda loc: t(loc, "guide.deviations.leaf_vpd"),
+                recommended_fn=lambda loc: (
+                    f"{format_band(base_vpd.low, base_vpd.high, loc, decimals=2)} kPa"
+                    if base_vpd is not None
+                    else "—"
+                ),
+                configured_fn=lambda loc: (
+                    f"{format_band(eff_vpd.low, eff_vpd.high, loc, decimals=2)} kPa"
+                    if eff_vpd is not None
+                    else "—"
+                ),
+                source_fn=_target_source,
+            )
         )
 
     if (
@@ -380,36 +403,32 @@ def compute_tent_guide_deviations(
     for zone_name, sub_type, pulse_s in irrigation_pulses:
         std_pulse = float(SUBSTRATE_PROFILES[sub_type].pulse_seconds)
         if round(pulse_s, 1) != std_pulse:
+            safe_zone = _inline_label(zone_name)
             items.append(
-                {
-                    "key": "irrigation_pulse",
-                    "i18n": {
-                        loc: {
-                            "label": t(loc, "guide.deviations.irrigation_pulse", name=zone_name),
-                            "recommended": f"{format_number(std_pulse, loc)} s",
-                            "configured": f"{format_number(pulse_s, loc)} s",
-                            "source": t(loc, "guide.deviations.source_zone"),
-                        }
-                        for loc in available_locales()
-                    },
-                }
+                _build_deviation(
+                    key="irrigation_pulse",
+                    label_fn=partial(
+                        _fmt_named_deviation, "guide.deviations.irrigation_pulse", safe_zone
+                    ),
+                    recommended_fn=partial(_fmt_seconds, std_pulse),
+                    configured_fn=partial(_fmt_seconds, pulse_s),
+                    source_fn=lambda loc: t(loc, "guide.deviations.source_zone"),
+                )
             )
 
     for jar_name, burp_rh in curing_burp_thresholds:
         if round(burp_rh, 1) != DEFAULT_CURING_JAR_BURP_RH_PCT:
+            safe_jar = _inline_label(jar_name)
             items.append(
-                {
-                    "key": "curing_burp",
-                    "i18n": {
-                        loc: {
-                            "label": t(loc, "guide.deviations.curing_burp", name=jar_name),
-                            "recommended": f"{format_number(DEFAULT_CURING_JAR_BURP_RH_PCT, loc)}%",
-                            "configured": f"{format_number(burp_rh, loc)}%",
-                            "source": t(loc, "guide.deviations.source_jar"),
-                        }
-                        for loc in available_locales()
-                    },
-                }
+                _build_deviation(
+                    key="curing_burp",
+                    label_fn=partial(
+                        _fmt_named_deviation, "guide.deviations.curing_burp", safe_jar
+                    ),
+                    recommended_fn=partial(_fmt_pct, DEFAULT_CURING_JAR_BURP_RH_PCT),
+                    configured_fn=partial(_fmt_pct, burp_rh),
+                    source_fn=lambda loc: t(loc, "guide.deviations.source_jar"),
+                )
             )
 
     return items
@@ -441,7 +460,8 @@ def build_phase_tip_payload(
         propagation_dome_used=propagation_dome_used,
     )
     base_title = t(lang, f"phases.{phase.value}")
-    phase_title = f"{base_title} ({custom_recipe_name})" if custom_recipe_name else base_title
+    clean_recipe = _inline_label(custom_recipe_name) if custom_recipe_name else None
+    phase_title = f"{base_title} ({clean_recipe})" if clean_recipe else base_title
 
     rh_unit = t(lang, "format.rh_unit")
     target_parts: list[str] = [

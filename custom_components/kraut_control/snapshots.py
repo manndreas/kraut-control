@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import io
 import logging
+import os
+import tempfile
 from collections.abc import Iterable, Sequence
-from datetime import datetime, time
-from pathlib import Path
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path, PurePosixPath
+from typing import Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
@@ -26,6 +29,90 @@ from .store import RunSnapshotRecord
 _LOGGER = logging.getLogger(__name__)
 
 
+def _resolve_cycle_slot_date(
+    *,
+    photoperiod: PhotoperiodWindow,
+    local_time: time,
+    local_date: str,
+    local_dt: datetime | None,
+) -> str:
+    """Return the DST-safe local start date of the active lights-on cycle."""
+    if photoperiod.cycle_start_date is not None:
+        return photoperiod.cycle_start_date
+    if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
+        cycle_start_utc = local_dt.astimezone(UTC) - timedelta(
+            minutes=photoperiod.minutes_into_period
+        )
+        return cycle_start_utc.astimezone(local_dt.tzinfo).date().isoformat()
+    if time_to_minutes(local_time) < photoperiod.minutes_into_period:
+        return (date.fromisoformat(local_date) - timedelta(days=1)).isoformat()
+    return local_date
+
+
+def _select_24h_snapshot_slot(
+    *,
+    snapshots_per_day: int,
+    local_time: time,
+    local_date: str,
+    captured: set[str],
+) -> str | None:
+    cur_m = time_to_minutes(local_time)
+    if snapshots_per_day == 1:
+        key = f"{local_date}:solar_noon"
+        return key if cur_m >= 720.0 and key not in captured else None
+    if snapshots_per_day >= 4:
+        windows_24: tuple[tuple[str, float, float], ...] = (
+            ("slot_1", 0.0, 360.0),
+            ("slot_2", 360.0, 720.0),
+            ("slot_3", 720.0, 1080.0),
+            ("slot_4", 1080.0, 1440.0),
+        )
+        for name, start_m, end_m in windows_24:
+            key = f"{local_date}:{name}"
+            if start_m <= cur_m < end_m and key not in captured:
+                return key
+        return None
+    morning_key = f"{local_date}:morning"
+    afternoon_key = f"{local_date}:afternoon"
+    if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
+        return morning_key
+    if cur_m >= 1080.0 and afternoon_key not in captured:
+        return afternoon_key
+    return None
+
+
+def _select_four_slot_photoperiod_key(
+    *,
+    slot_date: str,
+    elapsed_m: float,
+    total_on_m: float,
+    margin_end_m: float,
+    sunrise_ramp_minutes: float,
+    captured: set[str],
+) -> str | None:
+    first_start = max(
+        min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.2),
+        total_on_m * 0.12,
+    )
+    end_anchor = max(first_start + 30.0, min(total_on_m - margin_end_m, total_on_m * 0.88))
+    step = max(10.0, (end_anchor - first_start) / 3.0)
+    s2 = first_start + step
+    s3 = first_start + 2.0 * step
+    s4 = end_anchor
+    windows_photo: tuple[tuple[str, float, float | None], ...] = (
+        ("slot_1", first_start, s2),
+        ("slot_2", s2, s3),
+        ("slot_3", s3, s4),
+        ("slot_4", s4, None),
+    )
+    for name, start_m, opt_end_m in windows_photo:
+        key = f"{slot_date}:{name}"
+        in_window = elapsed_m >= start_m and (opt_end_m is None or elapsed_m < opt_end_m)
+        if in_window and key not in captured:
+            return key
+    return None
+
+
 def select_due_snapshot_slot(
     *,
     snapshots_per_day: int,
@@ -36,26 +123,20 @@ def select_due_snapshot_slot(
     sunrise_ramp_minutes: float,
     captured_slot_keys: Iterable[str],
     hours_on: float,
+    local_dt: datetime | None = None,
 ) -> str | None:
     """Return a due ``YYYY-MM-DD:<slot>`` key during lights-on, or ``None`` if none is due."""
-    if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING:
-        return None
-    if not photoperiod.is_lights_on:
+    if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING or not photoperiod.is_lights_on:
         return None
 
     captured = set(captured_slot_keys)
     if hours_on >= 24.0:
-        cur_m = time_to_minutes(local_time)
-        if snapshots_per_day == 1:
-            key = f"{local_date}:solar_noon"
-            return key if cur_m >= 720.0 and key not in captured else None
-        morning_key = f"{local_date}:morning"
-        afternoon_key = f"{local_date}:afternoon"
-        if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
-            return morning_key
-        if cur_m >= 1080.0 and afternoon_key not in captured:
-            return afternoon_key
-        return None
+        return _select_24h_snapshot_slot(
+            snapshots_per_day=snapshots_per_day,
+            local_time=local_time,
+            local_date=local_date,
+            captured=captured,
+        )
 
     total_on_m = photoperiod.minutes_into_period + photoperiod.minutes_until_transition
     if total_on_m <= 0.0:
@@ -65,14 +146,30 @@ def select_due_snapshot_slot(
     if photoperiod.minutes_until_transition < margin_end_m:
         return None
 
+    slot_date = _resolve_cycle_slot_date(
+        photoperiod=photoperiod,
+        local_time=local_time,
+        local_date=local_date,
+        local_dt=local_dt,
+    )
     if snapshots_per_day == 1:
-        key = f"{local_date}:solar_noon"
+        key = f"{slot_date}:solar_noon"
         return key if elapsed_m >= total_on_m * 0.5 and key not in captured else None
+
+    if snapshots_per_day >= 4:
+        return _select_four_slot_photoperiod_key(
+            slot_date=slot_date,
+            elapsed_m=elapsed_m,
+            total_on_m=total_on_m,
+            margin_end_m=margin_end_m,
+            sunrise_ramp_minutes=sunrise_ramp_minutes,
+            captured=captured,
+        )
 
     morning_start = max(min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.25), total_on_m * 0.15)
     afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)
-    morning_key = f"{local_date}:morning"
-    afternoon_key = f"{local_date}:afternoon"
+    morning_key = f"{slot_date}:morning"
+    afternoon_key = f"{slot_date}:afternoon"
     if morning_start <= elapsed_m < afternoon_start and morning_key not in captured:
         return morning_key
     if elapsed_m >= afternoon_start and afternoon_key not in captured:
@@ -80,14 +177,27 @@ def select_due_snapshot_slot(
     return None
 
 
+MAX_CAMERA_SNAPSHOT_BYTES: Final = 20 * 1024 * 1024
+
+
 def encode_snapshot_jpeg(raw_bytes: bytes, *, quality: int = SNAPSHOT_JPEG_QUALITY) -> bytes:
     """Normalize arbitrary camera/image bytes into an EXIF-oriented RGB JPEG."""
+    if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
+        msg = "Camera snapshot payload exceeds maximum allowed size"
+        raise ValueError(msg)
     with Image.open(io.BytesIO(raw_bytes)) as opened:
         oriented = ImageOps.exif_transpose(opened)
-        rgb = _to_rgb_image(oriented)
-        out = io.BytesIO()
-        rgb.save(out, format="JPEG", quality=quality, optimize=True)
-        return out.getvalue()
+        rgb: Image.Image | None = None
+        try:
+            rgb = _to_rgb_image(oriented)
+            out = io.BytesIO()
+            rgb.save(out, format="JPEG", quality=quality, optimize=True)
+            return out.getvalue()
+        finally:
+            if rgb is not None and rgb is not oriented and rgb is not opened:
+                rgb.close()
+            if oriented is not opened:
+                oriented.close()
 
 
 def _to_rgb_image(img: Image.Image) -> Image.Image:
@@ -95,15 +205,13 @@ def _to_rgb_image(img: Image.Image) -> Image.Image:
         return img
     if "A" in img.getbands():
         rgba = img.convert("RGBA")
-        background = Image.new("RGB", rgba.size, (0, 0, 0))
-        background.paste(rgba, mask=rgba.getchannel("A"))
-        return background
+        try:
+            background = Image.new("RGB", rgba.size, (0, 0, 0))
+            background.paste(rgba, mask=rgba.getchannel("A"))
+            return background
+        finally:
+            rgba.close()
     return img.convert("RGB")
-
-
-def _write_bytes_file(path: Path, payload: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(payload)
 
 
 def _encode_and_write_unique_jpeg(
@@ -113,18 +221,93 @@ def _encode_and_write_unique_jpeg(
     base_name: str,
 ) -> str:
     jpeg_bytes = encode_snapshot_jpeg(raw_bytes)
-    rel_path = f"{rel_dir}/{base_name}.jpg"
-    target_path = (export_dir / rel_path).resolve()
-    suffix = 2
-    while target_path.exists():
-        rel_path = f"{rel_dir}/{base_name}_{suffix}.jpg"
-        target_path = (export_dir / rel_path).resolve()
-        suffix += 1
-    _write_bytes_file(target_path, jpeg_bytes)
-    return rel_path
+    base_dir = export_dir.resolve()
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    suffix = 1
+    while True:
+        rel_path = (
+            f"{rel_dir}/{base_name}.jpg" if suffix == 1 else f"{rel_dir}/{base_name}_{suffix}.jpg"
+        )
+        raw_target = base_dir / rel_path
+        target_path = raw_target.resolve()
+        if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
+            msg = f"Refusing snapshot write outside snapshots root: {rel_path}"
+            raise ValueError(msg)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with target_path.open("xb") as fh:
+                fh.write(jpeg_bytes)
+            return rel_path
+        except FileExistsError:
+            suffix += 1
 
 
 MAX_TIMELAPSE_FRAMES: int = 120
+
+
+def _load_timelapse_frame(
+    src: Path,
+    *,
+    target_size: tuple[int, int] | None,
+    max_width: int,
+) -> tuple[Image.Image, tuple[int, int]]:
+    with Image.open(src) as opened:
+        oriented = ImageOps.exif_transpose(opened)
+        rgb: Image.Image | None = None
+        fitted: Image.Image | None = None
+        try:
+            rgb = _to_rgb_image(oriented)
+            resolved_size = target_size
+            if resolved_size is None:
+                w, h = rgb.size
+                if w > max_width:
+                    scale = max_width / float(w)
+                    resolved_size = (max_width, max(1, round(h * scale)))
+                else:
+                    resolved_size = (w, h)
+            fitted = (
+                rgb
+                if rgb.size == resolved_size
+                else ImageOps.fit(rgb, resolved_size, method=Image.Resampling.LANCZOS)
+            )
+            return fitted.convert("P", palette=Image.Palette.ADAPTIVE), resolved_size
+        finally:
+            if fitted is not None and fitted is not rgb and fitted is not oriented:
+                fitted.close()
+            if rgb is not None and rgb is not oriented and rgb is not opened:
+                rgb.close()
+            if oriented is not opened:
+                oriented.close()
+
+
+def _save_gif_atomically(
+    target_path: Path,
+    frames: Sequence[Image.Image],
+    *,
+    frame_duration_ms: int,
+) -> None:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=target_path.parent,
+        prefix=".timelapse_",
+        suffix=".gif.tmp",
+        delete=False,
+    ) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        frames[0].save(
+            tmp_path,
+            format="GIF",
+            save_all=True,
+            append_images=list(frames[1:]),
+            duration=frame_duration_ms,
+            loop=0,
+            optimize=True,
+        )
+        os.replace(tmp_path, target_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def build_timelapse_gif(
@@ -138,9 +321,11 @@ def build_timelapse_gif(
 ) -> str | None:
     """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
     base_dir = export_dir.resolve()
-    target_path = (base_dir / output_rel_path).resolve()
-    if not target_path.is_relative_to(base_dir):
-        _LOGGER.warning("Refusing timelapse output path outside export dir: %s", output_rel_path)
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    raw_target = base_dir / output_rel_path
+    target_path = raw_target.resolve()
+    if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
+        _LOGGER.warning("Refusing timelapse output path outside snapshots dir: %s", output_rel_path)
         return None
 
     selected_paths: Sequence[str] = snapshot_rel_paths
@@ -151,48 +336,34 @@ def build_timelapse_gif(
     frames: list[Image.Image] = []
     target_size: tuple[int, int] | None = None
 
-    for rel in selected_paths:
-        src = (base_dir / rel).resolve()
-        if not src.is_relative_to(base_dir) or not src.is_file():
-            continue
-        try:
-            with Image.open(src) as opened:
-                rgb = _to_rgb_image(ImageOps.exif_transpose(opened))
-                if target_size is None:
-                    w, h = rgb.size
-                    if w > max_width:
-                        scale = max_width / float(w)
-                        target_size = (max_width, max(1, round(h * scale)))
-                    else:
-                        target_size = (w, h)
-                fitted = (
-                    rgb
-                    if rgb.size == target_size
-                    else ImageOps.fit(rgb, target_size, method=Image.Resampling.LANCZOS)
+    try:
+        for rel in selected_paths:
+            raw_src = base_dir / rel
+            src = raw_src.resolve()
+            if raw_src.is_symlink() or not src.is_relative_to(snapshots_root) or not src.is_file():
+                continue
+            try:
+                frame, target_size = _load_timelapse_frame(
+                    src,
+                    target_size=target_size,
+                    max_width=max_width,
                 )
-                frames.append(fitted.convert("P", palette=Image.Palette.ADAPTIVE))
-                if fitted is not rgb:
-                    fitted.close()
-                rgb.close()
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
+                frames.append(frame)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
 
-    if len(frames) < 2:
-        return None
+        if len(frames) < 2:
+            return None
 
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(
-        target_path,
-        format="GIF",
-        save_all=True,
-        append_images=frames[1:],
-        duration=frame_duration_ms,
-        loop=0,
-        optimize=True,
-    )
-    for frame in frames:
-        frame.close()
-    return output_rel_path
+        _save_gif_atomically(
+            target_path,
+            frames,
+            frame_duration_ms=frame_duration_ms,
+        )
+        return output_rel_path
+    finally:
+        for frame in frames:
+            frame.close()
 
 
 async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes | None:
@@ -276,9 +447,7 @@ async def async_generate_run_timelapse(
     """Generate (or refresh) a run's timelapse GIF in the executor and return its relative path."""
     if len(snapshot_rel_paths) < 2:
         return None
-    gb_slug = slugify(growbox_name) or "growbox"
-    run_slug = slugify(run_id) or "run"
-    output_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    output_rel = timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     return await hass.async_add_executor_job(
         build_timelapse_gif,
@@ -286,3 +455,65 @@ async def async_generate_run_timelapse(
         tuple(snapshot_rel_paths),
         output_rel,
     )
+
+
+_DELETABLE_SNAPSHOT_SUFFIXES = frozenset({".jpg", ".jpeg", ".gif"})
+
+
+def timelapse_rel_path_for_run(growbox_name: str, run_id: str) -> str:
+    """Return canonical relative export path for a run's ``timelapse.gif``."""
+    gb_slug = slugify(growbox_name) or "growbox"
+    run_slug = slugify(run_id) or "run"
+    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+
+
+def _resolve_verified_snapshot_target(export_dir: Path, rel_path: str) -> Path | None:
+    if not rel_path or "\x00" in rel_path or "\\" in rel_path:
+        return None
+    stripped = rel_path.strip()
+    if not stripped or stripped.startswith("/"):
+        return None
+    pure = PurePosixPath(stripped)
+    if any(part in ("", ".", "..") for part in pure.parts):
+        return None
+    if pure.suffix.lower() not in _DELETABLE_SNAPSHOT_SUFFIXES:
+        return None
+    base_dir = export_dir.resolve()
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    raw_target = base_dir / pure.as_posix()
+    if raw_target.is_symlink():
+        return None
+    target = raw_target.resolve()
+    if not target.is_relative_to(snapshots_root):
+        return None
+    return target
+
+
+def delete_snapshot_file_safe(export_dir: Path, rel_path: str) -> bool:
+    """Safely delete a JPEG/GIF strictly inside ``export_dir/snapshots``."""
+    target = _resolve_verified_snapshot_target(export_dir, rel_path)
+    if target is None or not target.is_file():
+        return False
+    try:
+        target.unlink()
+    except OSError as err:
+        _LOGGER.warning("Failed to delete snapshot file %s: %s", target, err)
+        return False
+    return True
+
+
+def _snapshot_file_exists_safe(export_dir: Path, rel_path: str) -> bool:
+    target = _resolve_verified_snapshot_target(export_dir, rel_path)
+    return target is not None and target.is_file()
+
+
+async def async_delete_snapshot_file(hass: HomeAssistant, rel_path: str) -> bool:
+    """Delete a snapshot JPEG or timelapse GIF safely in the executor."""
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    return await hass.async_add_executor_job(delete_snapshot_file_safe, export_dir, rel_path)
+
+
+async def async_snapshot_file_exists(hass: HomeAssistant, rel_path: str) -> bool:
+    """Check whether a verified snapshot or timelapse exists on disk."""
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    return await hass.async_add_executor_job(_snapshot_file_exists_safe, export_dir, rel_path)

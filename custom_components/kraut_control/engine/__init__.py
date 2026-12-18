@@ -7,7 +7,12 @@ from .arbiter import (
     SharedLungRoomTargets,
     arbitrate_lung_room,
 )
-from .controller import evaluate_actuator_power_faults, evaluate_tick
+from .controller import (
+    LungRoomAssistContext,
+    evaluate_actuator_power_faults,
+    evaluate_tick,
+    reconcile_lung_room_assist,
+)
 from .fusion import fuse_sensor_samples, fuse_zone_environment
 from .irrigation import (
     IrrigationMode,
@@ -54,6 +59,7 @@ from .models import (
     TickSnapshot,
     UnmetDemandCounters,
     VentilationFeasibility,
+    VentilationRecoveryType,
     ZoneEnvironment,
     ZoneKind,
 )
@@ -71,10 +77,13 @@ from .photoperiod import (
 from .profiles import (
     PHASE_PROFILES,
     SUBSTRATE_PROFILES,
+    ProjectedRunCost,
     dli_from_ppfd,
+    estimate_remaining_run_days,
     get_phase_profile,
     get_substrate_profile,
     ppfd_from_dli,
+    project_run_electricity_cost,
     resolve_effective_targets,
 )
 from .psychrometrics import (
@@ -90,6 +99,7 @@ from .psychrometrics import (
     estimate_rh_at_temperature_pct,
     evaluate_ventilation_feasibility,
     leaf_vpd_kpa,
+    recovery_efficiencies,
     saturation_vapor_pressure_kpa,
     would_dehumidifier_breach_temp_ceiling,
 )
@@ -118,6 +128,7 @@ __all__ = [
     "LightIntensityMode",
     "LightScheduleDecision",
     "LungRoomArbitrationResult",
+    "LungRoomAssistContext",
     "LungRoomDemand",
     "LungRoomStatus",
     "MoistureEffect",
@@ -126,6 +137,7 @@ __all__ = [
     "PhaseProfile",
     "PhotoperiodWindow",
     "PriorityTier",
+    "ProjectedRunCost",
     "PsychrometricMetrics",
     "RangeBand",
     "SafetyEvent",
@@ -141,6 +153,7 @@ __all__ = [
     "TickSnapshot",
     "UnmetDemandCounters",
     "VentilationFeasibility",
+    "VentilationRecoveryType",
     "ZoneEnvironment",
     "ZoneKind",
     "absolute_humidity_g_m3",
@@ -156,6 +169,7 @@ __all__ = [
     "dew_point_c",
     "dli_from_ppfd",
     "effective_leaf_temperature_c",
+    "estimate_remaining_run_days",
     "estimate_rh_at_temperature_pct",
     "evaluate_actuator_power_faults",
     "evaluate_irrigation_zone",
@@ -171,6 +185,9 @@ __all__ = [
     "is_time_in_window",
     "leaf_vpd_kpa",
     "ppfd_from_dli",
+    "project_run_electricity_cost",
+    "reconcile_lung_room_assist",
+    "recovery_efficiencies",
     "resolve_effective_targets",
     "resolve_zone_vwc_band",
     "saturation_vapor_pressure_kpa",

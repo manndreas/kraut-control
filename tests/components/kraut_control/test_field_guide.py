@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import unicodedata
 from datetime import datetime
@@ -155,19 +154,17 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     en_terms = [line for line in en_gloss.splitlines() if line.startswith("- **")]
     de_terms = [line for line in de_gloss.splitlines() if line.startswith("- **")]
     assert len(en_cats) == len(de_cats) == 6
-    assert len(en_terms) == len(de_terms) == 54
+    assert len(en_terms) == len(de_terms) == 80
     assert "./glossary.md" in (_GUIDE_DIR / "en" / "README.md").read_text(encoding="utf-8")
     assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
 
     frontend_src = _REPO_ROOT / "frontend" / "src"
-    bundle_js = (
-        _REPO_ROOT
-        / "custom_components"
-        / "kraut_control"
-        / "frontend"
-        / "kraut-control-strategy.js"
-    )
-    assert bundle_js.is_file() and bundle_js.stat().st_size > 10_000
+    bundle_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "bundle"
+    bundle_js = bundle_dir / "kraut-control-strategy.js"
+    chunk_files = list((bundle_dir / "chunks").glob("*.js"))
+    assert bundle_js.is_file() and 2_000 < bundle_js.stat().st_size < 50_000
+    assert len(chunk_files) >= 5
+    assert sum(p.stat().st_size for p in chunk_files) > 100_000
     ts_card = (frontend_src / "cards" / "field-guide-card.ts").read_text(encoding="utf-8")
     ts_calc = (frontend_src / "field_guide" / "tabs" / "calculators.ts").read_text(encoding="utf-8")
     ts_svgs = (frontend_src / "field_guide" / "svgs.ts").read_text(encoding="utf-8")
@@ -485,15 +482,20 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     # German Home Assistant language renders localized Kraut-Guide tab & effective AKF-capped RH
+    # Single tent produces main view + 2 subviews (-journal, -devices) + Field Guide (= 4 views)
     hass.config.language = "de"
     dash_de = build_dashboard_config(hass)
     paths = [v["path"] for v in dash_de["views"]]
-    assert len(paths) == len(set(paths)) == 2
+    assert len(paths) == len(set(paths)) == 4
     assert paths[-1] == FIELD_GUIDE_VIEW_PATH
     assert dash_de["views"][-1]["title"] == "Kraut-Guide"
-    assert dash_de["views"][0]["sections"][-2]["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
-    tip_md = dash_de["views"][0]["sections"][-2]["cards"][1]["content"]
-    assert dash_de["views"][0]["sections"][-1]["cards"][0]["heading"] == "Aktivität"
+    journal_sub = next(v for v in dash_de["views"] if str(v["path"]).endswith("-journal"))
+    assert journal_sub["subview"] is True
+    assert journal_sub["back_path"] == dash_de["views"][0]["path"]
+    sidebar_cards = journal_sub["sections"][1]["cards"]
+    assert sidebar_cards[0]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    tip_md = sidebar_cards[1]["content"]
+    assert any(c.get("heading") == "Aktivität" for c in sidebar_cards)
     assert "65–68% rF" in tip_md
     assert "(Clone Boost)" in tip_md
 
@@ -587,11 +589,13 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     dash_hidden = build_dashboard_config(hass)
-    assert len(dash_hidden["views"]) == 1
+    assert len(dash_hidden["views"]) == 3
     assert all(v["path"] != FIELD_GUIDE_VIEW_PATH for v in dash_hidden["views"])
+    hidden_journal = next(v for v in dash_hidden["views"] if str(v["path"]).endswith("-journal"))
     assert all(
-        sec["cards"][0].get("heading") != "Kraut-Guide · Phasen-Tipp"
-        for sec in dash_hidden["views"][0]["sections"]
+        c.get("heading") != "Kraut-Guide · Phasen-Tipp"
+        for sec in hidden_journal["sections"]
+        for c in sec["cards"]
     )
 
     # Also verify non-string/unknown substrate & None coordinator data fallback safely
@@ -664,14 +668,15 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "https://github.com/sponsors/manndreas" in card_ts
     assert "https://ko-fi.com/manndreas" in card_ts
 
-    # Run Node.js TypeScript + Lit unit tests when node_modules is installed locally
+    # Run Vitest TypeScript + Lit unit tests when node_modules is installed locally
     # (the dedicated CI `Frontend JS` job installs dependencies via `npm ci` and enforces this).
-    node_bin = shutil.which("node")
-    if node_bin is not None and (_REPO_ROOT / "node_modules").is_dir():
+    vitest_bin = _REPO_ROOT / "node_modules" / ".bin" / "vitest"
+    if vitest_bin.is_file():
         test_files = sorted(str(p) for p in (_REPO_ROOT / "frontend/tests").glob("*.test.ts"))
         assert test_files, "Expected modular frontend/tests/*.test.ts files"
         proc = subprocess.run(
-            [node_bin, "--test", *test_files],
+            [str(vitest_bin), "run", "--reporter=dot", "--maxWorkers=2"],
+            cwd=str(_REPO_ROOT),
             capture_output=True,
             text=True,
             check=False,
@@ -871,12 +876,10 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
     assert water_tile["icon_tap_action"] == water_tile["tap_action"]
 
-    # 1-click report download card appears full-width in Run Telemetry & Energy
-    dl_card = next(
-        c for c in all_tent_cards if c.get("type") == "custom:kraut-control-report-download-card"
-    )
-    assert dl_card["entity"].endswith("_controller_status")
-    assert dl_card["grid_options"]["columns"] == "full"
+    # Report download is centralized inside Grow Journal (no duplicate card in Telemetry)
+    all_dash_cards = [c for v in dash["views"] for sec in v["sections"] for c in sec["cards"]]
+    assert all(c.get("type") != "custom:kraut-control-report-download-card" for c in all_dash_cards)
+    assert any(c.get("type") == "custom:kraut-control-journal-card" for c in all_dash_cards)
 
     # 2) Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
     hass.config_entries.async_update_entry(
@@ -1107,6 +1110,14 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
 
     assert build_view_config(hass, view="overview")["path"] == "overview"
     assert build_view_config(hass, view="lung_rooms")["path"] == "lung-rooms"
+    j_view = build_view_config(hass, view="journal", growbox="Full Tent", language="de")
+    assert j_view["subview"] is True
+    assert j_view["path"] == "full_tent-journal"
+    assert j_view["back_path"] == "full_tent"
+    d_view = build_view_config(hass, view="devices", growbox="Full Tent", language="de")
+    assert d_view["subview"] is True
+    assert d_view["path"] == "full_tent-devices"
+    assert d_view["back_path"] == "full_tent"
     fg_view = build_view_config(hass, view="field_guide", growbox="Full Tent", language="de")
     assert fg_view["path"] == FIELD_GUIDE_VIEW_PATH
     assert fg_view["sections"][0]["cards"][0]["tent_contexts"][0]["name"] == "Full Tent"
@@ -1127,9 +1138,11 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
         "canopy",
         "lighting",
         "airflow",
+        "offsets",
         "irrigation",
         "drying_curing",
         "telemetry",
+        "energy",
         "phase_tip",
         "activity",
         "field_guide",
@@ -1208,3 +1221,102 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     missing_tip = build_phase_tip_response(hass, growbox="Ghost")
     assert missing_tip["found"] is False
     assert "Ghost" in missing_tip["empty_message"]
+
+
+async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_mismatch(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R9-04 & R9-08: live effective_targets when data=None, safe_float resilience, VPD diff."""
+    from dataclasses import replace as _dc_replace
+
+    from custom_components.kraut_control.const import DOCS_GUIDE_BASE_URL as CONST_GUIDE_URL
+    from custom_components.kraut_control.engine.models import RangeBand
+    from custom_components.kraut_control.frontend.field_guide import (
+        DOCS_GUIDE_BASE_URL as FG_GUIDE_URL,
+    )
+
+    assert FG_GUIDE_URL == CONST_GUIDE_URL
+
+    # R9-08: VPD deviation reported even when baseline is None (curing) and custom recipe sets VPD
+    curing_base = resolve_effective_targets(GrowthPhase.CURING)
+    curing_custom_vpd = _dc_replace(curing_base, target_leaf_vpd_kpa=RangeBand(0.7, 0.9))
+    vpd_devs = compute_tent_guide_deviations(
+        GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        effective_targets=curing_custom_vpd,
+        custom_recipe_name="Custom\nCure",
+    )
+    assert any(d["key"] == "leaf_vpd" for d in vpd_devs)
+
+    # R9-08: Multiline recipe / zone / jar names stay single-line in phase tip Markdown
+    md_safe = build_phase_tip_markdown(
+        GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        effective_targets=curing_custom_vpd,
+        custom_recipe_name="Custom\nCure",
+        curing_burp_thresholds=[("Jar\n1", 60.0)],
+    )
+    first_line = md_safe.splitlines()[0]
+    assert "Custom Cure" in first_line
+    assert "Jar 1" in md_safe
+
+    # R9-04: build_phase_tip_response uses coord.effective_targets() even when coord.data is None
+    #        and tolerates None numeric options without crashing!
+    hass.states.async_set("sensor.r9_t", "24.0")
+    hass.states.async_set("sensor.r9_h", "52.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="R9 Tip Tent",
+        unique_id="r9_tip_tent",
+        data={
+            CONF_NAME: "R9 Tip Tent",
+            CONF_TEMP_SENSORS: ["sensor.r9_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r9_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_SHOW_FIELD_GUIDE: True,
+            OPT_DAY_TEMP_OFFSET_C: 2.0,
+            CONF_AUTOFLOWER_HOURS_ON: None,
+            CONF_DAY_LEAF_TEMP_OFFSET_C: None,
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C: None,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar None",
+                "unique_id": "jar_none",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Jar None",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.r9_h",
+                        CONF_BURP_ALERT_RH_PCT: None,
+                    }
+                ),
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Clear coord.data (simulates pre-first-tick / reload) -> must STILL reflect +2.0°C offset!
+    entry.runtime_data.coordinator.data = None
+    tip_resp = build_phase_tip_response(hass, growbox="R9 Tip Tent", language="en")
+    assert tip_resp["found"] is True
+    assert "26–27 °C" in tip_resp["targets_summary"]
+    assert any(d["label"] == "Day temp" for d in tip_resp["deviations"])
+
+    # Field guide payload must also survive None numeric options cleanly
+    fg_payload = build_field_guide_payload(hass, growbox="R9 Tip Tent", language="en")
+    assert fg_payload["type"] == "custom:kraut-control-field-guide-card"

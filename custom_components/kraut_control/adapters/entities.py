@@ -40,7 +40,7 @@ from .base import AdapterWriteResult, HardwareAdapter
 
 def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> float:
     """Clamp active dimmer output into ``[min_dim_percent, 100.0]%`` above driver cutoff."""
-    if level_pct is None:
+    if level_pct is None or not math.isfinite(level_pct):
         return 100.0
     clamped = min(100.0, max(0.0, level_pct))
     if clamped <= 0.0:
@@ -104,16 +104,17 @@ class FanActuatorAdapter(HardwareAdapter):
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
         features = _supported_features(state)
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
             return str(state.attributes.get("preset_mode")) == command.preset_mode
-        if command.level_pct is not None and (features & FanEntityFeature.SET_SPEED):
+        if level is not None and (features & FanEntityFeature.SET_SPEED):
             raw_pct = _finite_num(state.attributes.get("percentage"))
-            target_pct = round(min(100.0, max(1.0, command.level_pct)))
+            target_pct = round(min(100.0, max(1.0, level)))
             step = _finite_num(state.attributes.get("percentage_step"))
             deadband = self._write_guard.level_deadband_pct
             if step is not None and step > 0.0:
@@ -124,8 +125,9 @@ class FanActuatorAdapter(HardwareAdapter):
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         features = _supported_features(state)
+        level = _finite_num(command.level_pct)
 
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        if not command.turn_on or (level is not None and level <= 0.0):
             await self._hass.services.async_call(
                 "fan",
                 SERVICE_TURN_OFF,
@@ -146,8 +148,8 @@ class FanActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        if command.level_pct is not None and (features & FanEntityFeature.SET_SPEED):
-            pct = round(min(100.0, max(1.0, command.level_pct)))
+        if level is not None and (features & FanEntityFeature.SET_SPEED):
+            pct = round(min(100.0, max(1.0, level)))
             await self._hass.services.async_call(
                 "fan",
                 "set_percentage",
@@ -202,26 +204,26 @@ class LightActuatorAdapter(HardwareAdapter):
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
         raw_modes = state.attributes.get("supported_color_modes")
         color_modes = raw_modes if isinstance(raw_modes, (list, tuple, set, frozenset)) else ()
         supports_dimming = any(mode not in ("onoff", "unknown") for mode in color_modes)
-        if command.level_pct is not None and supports_dimming:
+        if level is not None and supports_dimming:
             raw_brightness = _finite_num(state.attributes.get("brightness"))
             if raw_brightness is None:
                 return False
             current_pct = (raw_brightness / 255.0) * 100.0
-            target_pct = round(
-                apply_min_dim_floor(command.level_pct, min_dim_percent=self._min_dim_percent)
-            )
+            target_pct = round(apply_min_dim_floor(level, min_dim_percent=self._min_dim_percent))
             return abs(current_pct - target_pct) <= max(1.0, self._write_guard.level_deadband_pct)
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             await self._hass.services.async_call(
                 "light",
                 SERVICE_TURN_OFF,
@@ -237,9 +239,9 @@ class LightActuatorAdapter(HardwareAdapter):
         supports_dimming = any(mode not in ("onoff", "unknown") for mode in color_modes)
 
         payload: dict[str, Any] = {ATTR_ENTITY_ID: self._entity_id}
-        if command.level_pct is not None and supports_dimming:
+        if level is not None and supports_dimming:
             effective_pct = apply_min_dim_floor(
-                command.level_pct,
+                level,
                 min_dim_percent=self._min_dim_percent,
             )
             payload["brightness_pct"] = round(effective_pct)
@@ -298,15 +300,18 @@ class NumberActuatorAdapter(HardwareAdapter):
 
     def _compute_target_value(self, state: State | None, command: ActuatorCommand) -> float:
         min_v, max_v, step = self._bounds(state)
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             return min_v
         effective_pct = (
-            apply_min_dim_floor(command.level_pct, min_dim_percent=self._min_dim_percent)
+            apply_min_dim_floor(level, min_dim_percent=self._min_dim_percent)
             if self._min_dim_percent > 0.0
-            else (100.0 if command.level_pct is None else min(100.0, max(0.0, command.level_pct)))
+            else (100.0 if level is None else min(100.0, max(0.0, level)))
         )
         raw_target = min_v + (effective_pct / 100.0) * (max_v - min_v)
         steps = round((raw_target - min_v) / step)
+        if steps < 1 and min_v + step <= max_v:
+            steps = 1
         return min(max_v, max(min_v, round(min_v + steps * step, 4)))
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
@@ -439,12 +444,20 @@ class SelectActuatorAdapter(HardwareAdapter):
         if state is None and command.preset_mode is None:
             return None
         off_opt, active_opts = self._resolve_options(state)
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             return off_opt
         if command.preset_mode is not None:
+            if state is not None:
+                raw_opts = state.attributes.get("options")
+                if isinstance(raw_opts, (list, tuple)):
+                    wanted = command.preset_mode.strip().lower()
+                    for opt in raw_opts:
+                        if str(opt).strip().lower() == wanted:
+                            return str(opt)
             return command.preset_mode
-        if command.level_pct is not None and active_opts:
-            scaled = min(1.0, max(0.01, command.level_pct / 100.0))
+        if level is not None and active_opts:
+            scaled = min(1.0, max(0.01, level / 100.0))
             idx = min(len(active_opts) - 1, math.ceil(scaled * len(active_opts)) - 1)
             return active_opts[idx]
         return active_opts[0] if active_opts else STATE_ON
@@ -527,13 +540,12 @@ class HumidifierActuatorAdapter(HardwareAdapter):
         if command.preset_mode is not None and (features & HumidifierEntityFeature.MODES):
             if str(state.attributes.get("mode")) != command.preset_mode:
                 return False
-        if command.level_pct is not None:
-            raw_hum = state.attributes.get("humidity")
-            if isinstance(raw_hum, (int, float)) and not isinstance(raw_hum, bool):
-                target_h = self._clamped_humidity(state, command.level_pct)
-                return abs(float(raw_hum) - target_h) <= max(
-                    1.0, self._write_guard.level_deadband_pct
-                )
+        level = _finite_num(command.level_pct)
+        if level is not None:
+            raw_hum = _finite_num(state.attributes.get("humidity"))
+            if raw_hum is not None:
+                target_h = self._clamped_humidity(state, level)
+                return abs(raw_hum - target_h) <= max(1.0, self._write_guard.level_deadband_pct)
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
@@ -558,13 +570,14 @@ class HumidifierActuatorAdapter(HardwareAdapter):
             blocking=True,
             context=ctx,
         )
-        if command.level_pct is not None:
+        level = _finite_num(command.level_pct)
+        if level is not None:
             await self._hass.services.async_call(
                 "humidifier",
                 "set_humidity",
                 {
                     ATTR_ENTITY_ID: self._entity_id,
-                    "humidity": self._clamped_humidity(state, command.level_pct),
+                    "humidity": self._clamped_humidity(state, level),
                 },
                 blocking=True,
                 context=ctx,
@@ -583,9 +596,27 @@ class HumidifierActuatorAdapter(HardwareAdapter):
 class ClimateActuatorAdapter(HardwareAdapter):
     """Native ``climate.*`` entity adapter (split ACs, heaters, TRVs, dry-mode units)."""
 
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        entity_id: str,
+        dual_mode: bool = False,
+        **kwargs: Any,
+    ) -> None:
         self._entity_id = entity_id
+        self._dual_mode = dual_mode
         super().__init__(hass, **kwargs)
+
+    @property
+    def is_dual_mode(self) -> bool:
+        """Return True when this climate entity serves both heating and cooling."""
+        return self._dual_mode
+
+    def update_climate_role(self, role: ActuatorRole, *, dual_mode: bool) -> None:
+        """Update resolved climate role & dual-mode flag once live capabilities arrive."""
+        self._role = role
+        self._dual_mode = dual_mode
 
     @property
     def watched_entity_ids(self) -> tuple[str, ...]:
@@ -648,7 +679,42 @@ class ClimateActuatorAdapter(HardwareAdapter):
             or bool(_supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
         )
 
-    def _idle_setback_ha_temp(self, state: State | None) -> float | None:
+    def _effective_setback_mode(
+        self,
+        state: State,
+        command: ActuatorCommand | None = None,
+    ) -> HVACMode | None:
+        """Resolve the safe thermal direction (HEAT -> 15 °C, COOL -> 30 °C) for idle setback."""
+        if command is not None and command.preset_mode in (HVACMode.HEAT, HVACMode.COOL):
+            return HVACMode(command.preset_mode)
+        if state.state == HVACMode.HEAT:
+            return HVACMode.HEAT
+        if state.state == HVACMode.COOL:
+            return HVACMode.COOL
+        raw_modes = state.attributes.get("hvac_modes")
+        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+            norm = {str(m).lower() for m in raw_modes}
+            can_heat = HVACMode.HEAT.value in norm
+            can_cool = HVACMode.COOL.value in norm
+            if can_heat and not can_cool:
+                return HVACMode.HEAT
+            if can_cool and not can_heat:
+                return HVACMode.COOL
+            if can_heat and can_cool:
+                last_cmd = self._last_applied_command
+                if last_cmd is not None and last_cmd.role is ActuatorRole.HEATER:
+                    return HVACMode.HEAT
+                if last_cmd is not None and last_cmd.role is ActuatorRole.COOLER:
+                    return HVACMode.COOL
+                return None
+        return HVACMode.HEAT if self._role is ActuatorRole.HEATER else HVACMode.COOL
+
+    def _idle_setback_ha_temp(
+        self,
+        state: State | None,
+        *,
+        command: ActuatorCommand | None = None,
+    ) -> float | None:
         """Return an idle setback setpoint when HVACMode.OFF is unsupported on a TRV/AC."""
         if (
             state is None
@@ -661,18 +727,30 @@ class ClimateActuatorAdapter(HardwareAdapter):
         max_t = _finite_num(state.attributes.get("max_temp"))
         if min_t is not None and max_t is not None and max_t < min_t:
             return None
-        idle_c = 15.0 if self._role is ActuatorRole.HEATER else 30.0
+        setback_mode = self._effective_setback_mode(state, command)
+        if setback_mode is None:
+            return None
+        idle_c = 15.0 if setback_mode is HVACMode.HEAT else 30.0
         return self._clamped_ha_temp(state, idle_c)
+
+    def _temp_deadband(self, state: State | None) -> float:
+        step = _finite_num(state.attributes.get("target_temp_step")) if state is not None else None
+        if step is not None and step > 0.0:
+            return max(0.25, step / 2.0)
+        return 0.25
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False, None, None
-        target_mode = self._target_hvac_mode().value
-        is_on = state.state == target_mode or (
-            self._role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
-            and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
-        )
+        if self._dual_mode:
+            is_on = state.state in (HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL, HVACMode.AUTO)
+        else:
+            target_mode = self._target_hvac_mode().value
+            is_on = state.state == target_mode or (
+                self._role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
+                and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
+            )
         raw_temp = _finite_num(state.attributes.get("temperature"))
         if (
             is_on
@@ -680,9 +758,11 @@ class ClimateActuatorAdapter(HardwareAdapter):
             and not self._supports_hvac_mode(state, HVACMode.OFF)
             and (setback := self._idle_setback_ha_temp(state)) is not None
         ):
-            if self._role is ActuatorRole.HEATER and raw_temp <= setback + 0.25:
+            setback_mode = self._effective_setback_mode(state)
+            deadband = self._temp_deadband(state)
+            if setback_mode is HVACMode.HEAT and raw_temp <= setback + deadband:
                 is_on = False
-            elif self._role is ActuatorRole.COOLER and raw_temp >= setback - 0.25:
+            elif setback_mode is HVACMode.COOL and raw_temp >= setback - deadband:
                 is_on = False
         temp = self._from_ha_temp(raw_temp) if raw_temp is not None else None
         return is_on, temp, state.last_changed
@@ -691,28 +771,30 @@ class ClimateActuatorAdapter(HardwareAdapter):
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
+        deadband = self._temp_deadband(state)
         if not command.turn_on:
             if self._supports_hvac_mode(state, HVACMode.OFF):
                 return state.state == HVACMode.OFF
-            if (setback := self._idle_setback_ha_temp(state)) is not None:
+            if (setback := self._idle_setback_ha_temp(state, command=command)) is not None:
                 raw_temp = _finite_num(state.attributes.get("temperature"))
-                return raw_temp is not None and abs(raw_temp - setback) <= 0.25
+                return raw_temp is not None and abs(raw_temp - setback) <= deadband
             return False
         expected_mode = command.preset_mode or self._target_hvac_mode(command.role).value
         if not self._supports_hvac_mode(state, expected_mode):
             return False
         if state.state != expected_mode:
             return False
+        level = _finite_num(command.level_pct)
         if (
-            command.level_pct is not None
+            level is not None
             and command.role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
             and self._can_set_target_temp(state)
         ):
             raw_temp = _finite_num(state.attributes.get("temperature"))
             if raw_temp is None:
                 return False
-            target_ha = self._clamped_ha_temp(state, command.level_pct)
-            return abs(raw_temp - target_ha) <= 0.25
+            target_ha = self._clamped_ha_temp(state, level)
+            return abs(raw_temp - target_ha) <= deadband
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
@@ -727,7 +809,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
                     context=self._new_context(expected_state=HVACMode.OFF),
                 )
                 return AdapterWriteResult(dispatched=True)
-            if (setback := self._idle_setback_ha_temp(state)) is not None:
+            if (setback := self._idle_setback_ha_temp(state, command=command)) is not None:
                 await self._hass.services.async_call(
                     "climate",
                     "set_temperature",
@@ -750,8 +832,9 @@ class ClimateActuatorAdapter(HardwareAdapter):
             blocking=True,
             context=ctx,
         )
+        level = _finite_num(command.level_pct)
         if (
-            command.level_pct is not None
+            level is not None
             and command.role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
             and self._can_set_target_temp(state)
         ):
@@ -760,7 +843,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
                 "set_temperature",
                 {
                     ATTR_ENTITY_ID: self._entity_id,
-                    "temperature": self._clamped_ha_temp(state, command.level_pct),
+                    "temperature": self._clamped_ha_temp(state, level),
                 },
                 blocking=True,
                 context=ctx,
@@ -793,25 +876,27 @@ class ValveActuatorAdapter(HardwareAdapter):
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
         is_open, current_pos, _ = self._read_hardware_state()
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             return not is_open
         if not is_open:
             return False
         features = _supported_features(state)
         if (
-            command.level_pct is not None
+            level is not None
             and (features & ValveEntityFeature.SET_POSITION)
             and current_pos is not None
         ):
-            target = round(min(100.0, max(1.0, command.level_pct)))
+            target = round(min(100.0, max(1.0, level)))
             return abs(current_pos - target) <= max(1.0, self._write_guard.level_deadband_pct)
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         features = _supported_features(state)
+        level = _finite_num(command.level_pct)
 
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        if not command.turn_on or (level is not None and level <= 0.0):
             await self._hass.services.async_call(
                 "valve",
                 SERVICE_CLOSE_VALVE,
@@ -821,13 +906,13 @@ class ValveActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        if command.level_pct is not None and (features & ValveEntityFeature.SET_POSITION):
+        if level is not None and (features & ValveEntityFeature.SET_POSITION):
             await self._hass.services.async_call(
                 "valve",
                 SERVICE_SET_VALVE_POSITION,
                 {
                     ATTR_ENTITY_ID: self._entity_id,
-                    "position": round(min(100.0, max(1.0, command.level_pct))),
+                    "position": round(min(100.0, max(1.0, level))),
                 },
                 blocking=True,
                 context=self._new_context(expected_state=("open", "opening")),
@@ -872,25 +957,27 @@ class CoverActuatorAdapter(HardwareAdapter):
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
         is_shading, current_shading, _ = self._read_hardware_state()
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             return not is_shading
         if not is_shading:
             return False
         features = _supported_features(state)
         if (
-            command.level_pct is not None
+            level is not None
             and (features & CoverEntityFeature.SET_POSITION)
             and current_shading is not None
         ):
-            target = round(min(100.0, max(0.0, command.level_pct)))
+            target = round(min(100.0, max(0.0, level)))
             return abs(current_shading - target) <= max(1.0, self._write_guard.level_deadband_pct)
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         features = _supported_features(state)
+        level = _finite_num(command.level_pct)
 
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        if not command.turn_on or (level is not None and level <= 0.0):
             await self._hass.services.async_call(
                 "cover",
                 SERVICE_OPEN_COVER,
@@ -900,8 +987,8 @@ class CoverActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        if command.level_pct is not None and (features & CoverEntityFeature.SET_POSITION):
-            open_pos = round(100.0 - min(100.0, max(0.0, command.level_pct)))
+        if level is not None and (features & CoverEntityFeature.SET_POSITION):
+            open_pos = round(100.0 - min(100.0, max(0.0, level)))
             await self._hass.services.async_call(
                 "cover",
                 SERVICE_SET_COVER_POSITION,
