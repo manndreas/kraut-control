@@ -34,7 +34,7 @@ mold, and flood safety first.
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
 | 🛡️ **Safety first** | A strict 5-tier priority stack, device-fault detection, Repair wizards, and an importable critical-alert blueprint. |
 | 🫙 **Drying & curing** | Dedicated `60/60` drying profile, 24 h equilibrium detection, and BLE jar hygrometers with burp alerts. |
-| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a clean 1-screen growbox cockpit (Status card, interactive Climate History Chart with target bands & dark-period shading, 24h Light Cycle), dedicated **Grow Journal** & **Devices & Control** subviews, Lung-Room tab with KWL WRG/ERV physics, native Home Assistant Activity Log, and authenticated `MD` / `JSON` / `ZIP` exports. |
+| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a clean 1-screen growbox cockpit (Status card, interactive Climate History Chart with target bands & dark-period shading, 24h Light Cycle), dedicated **Grow Journal** & **Devices & Control** subviews, Lung-Room tab with HRV/ERV physics, native Home Assistant Activity Log, and authenticated `MD` / `JSON` / `ZIP` exports. |
 | 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with live tent comparisons, illustrated symptom triage, calculators, glossary, and a data-driven Hardware Advisor. |
 
 ## How It Works

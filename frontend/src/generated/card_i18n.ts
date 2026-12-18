@@ -443,7 +443,7 @@ export const CLIMATE_CHART_I18N = {
     "legend_day_night_band": "Current target band (day / night)",
     "legend_dark_period": "Dark period",
     "legend_hard_max_rh": "Mold ceiling",
-    "legend_akf_max_rh": "Mold / AKF ceiling",
+    "legend_akf_max_rh": "Mold / Carbon ceiling",
     "legend_min_max": "Min–Max range",
     "tooltip_day": "Day",
     "tooltip_night": "Night",
@@ -531,7 +531,7 @@ export const STATUS_CARD_I18N = {
     "state_unavailable": "Unavailable",
     "prio_p0": "P0 Safety: Life, property & flood safety (water leak, irrigation watchdog, >= 43 °C light shutoff) — highest priority.",
     "prio_p1": "P1 Crop & Mold Guard: Flowering dark-period guard, Botrytis dew-point & mold ceilings, thermal light dimming.",
-    "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, AKF 68% RH cap, odor floor.",
+    "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, Carbon 68% RH cap, odor floor.",
     "prio_p3": "P3 Agronomic Optimization: Leaf VPD, day/night temperature, DLI, and substrate dryback.",
     "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances."
   },

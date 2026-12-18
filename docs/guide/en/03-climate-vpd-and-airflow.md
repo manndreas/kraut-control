@@ -72,7 +72,7 @@ Once lights switch off, stomata close, evaporative cooling stops, and leaf tempe
 **Daytime VPD vs. Nighttime Climate:** The **Leaf VPD band** governs active stomatal transpiration while lights are on. Once lights turn off and stomata close, do not overheat or over-dry the tent to `< 30% RH` chasing `1.4 kPa` at `18–20 °C` — at night, **RH ceilings and dew-point spread** take priority to prevent condensation.
 
 > [!IMPORTANT]
-> **Activated Carbon Filter (AKF) Limit:** Granular activated carbon loses odor-adsorption capacity quickly above **`68–70% RH`** as water vapor plugs micropores. Once a carbon filter is mounted, keep tent exhaust below `68% RH` — use a small local dome for high-humidity clones instead of fogging the whole box.
+> **Activated Carbon Filter Limit:** Granular activated carbon loses odor-adsorption capacity quickly above **`68–70% RH`** as water vapor plugs micropores. Once a carbon filter is mounted, keep tent exhaust below `68% RH` — use a small local dome for high-humidity clones instead of fogging the whole box.
 
 ## Dew Point, Night Spikes & Mold Prevention
 
@@ -109,7 +109,7 @@ Good hardware in the wrong position still creates bad microclimates:
 
 - **Dynamic Day/Night Stomatal Leaf VPD:** Smoothly ramps leaf offset from `-1.5 °C` (day) to `0.0 °C` (night) over 15 minutes — or fuses an IR leaf thermometer with `±5 °C` clamping.
 - **Coupled 3-Zone Psychrometrics:** Compares **Tent ↔ Lung Room ↔ Outdoor** absolute humidity (`g/m³`) and freezes PI windup when intake air physically cannot cool or dry any further.
-- **Pre-Darkness Purge & Mold Guards:** Flushes damp air right before lights-off, enforces the `68% RH` AKF limit, and triggers `condensation_risk` and `lung_room_mold_risk` alerts before dew-point contact occurs.
+- **Pre-Darkness Purge & Mold Guards:** Flushes damp air right before lights-off, enforces the `68% RH` carbon-filter limit, and triggers `condensation_risk` and `lung_room_mold_risk` alerts before dew-point contact occurs.
 
 ## Scientific References
 

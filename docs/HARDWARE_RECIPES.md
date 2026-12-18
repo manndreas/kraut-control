@@ -99,7 +99,7 @@ stress during flowering dark periods.
   `20 °C`) and **Maximum room temperature** (e.g. `22 °C`) in the Lung Room
   subentry so KrautControl never chills or overheats your bedroom during `P3`
   cooling, heating, or ventilation boosts. Expand **Lung-Room quiet hours** to
-  cap overnight KWL/HRV speed (default `25%`, mapping to `low` on 4-step Meltem
+  cap overnight HRV/ERV speed (default `25%`, mapping to `low` on 4-step Meltem
   units), optionally pause noisy room dehumidifiers/ACs, and keep shading covers
   stationary overnight — while `P1` room mold alerts still override up to
   `100%`.

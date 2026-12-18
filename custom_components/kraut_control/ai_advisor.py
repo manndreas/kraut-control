@@ -300,9 +300,9 @@ def _collect_active_target_modifiers(
         recipe_label = _sanitize_prompt_label(sub.data.get(CONF_RECIPE_NAME, sub.title))
         modifiers.append(f"custom recipe `{recipe_label}`")
     if targets.akf_rh_cap_active:
-        modifiers.append(f"AKF RH cap <= {targets.effective_max_rh_pct:.0f}%")
+        modifiers.append(f"carbon filter RH cap <= {targets.effective_max_rh_pct:.0f}%")
     elif not bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)):
-        modifiers.append("no AKF installed")
+        modifiers.append("no carbon filter installed")
     if bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)) and phase is GrowthPhase.SEEDLING:
         modifiers.append("propagation dome active")
     for opt_key, label, unit in (

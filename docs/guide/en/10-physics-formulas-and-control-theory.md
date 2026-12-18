@@ -17,7 +17,7 @@ Chapters `00–09` focus on practical decisions in front of your tent. This bonu
 
 - [Psychrometrics: Vapor Pressure, Leaf VPD & Dew Point](#psychrometrics-vapor-pressure-leaf-vpd--dew-point)
 - [Absolute Humidity, Air-Exchange Feasibility & Night Spikes](#absolute-humidity-air-exchange-feasibility--night-spikes)
-- [Carbon-Filter (AKF) Humidity Wear Model](#carbon-filter-akf-humidity-wear-model)
+- [Carbon-Filter Humidity Wear Model](#carbon-filter-humidity-wear-model)
 - [Light Physics: PPFD, DLI, Lux Conversion & Thermal Dimming](#light-physics-ppfd-dli-lux-conversion--thermal-dimming)
 - [Multi-Sensor Fusion & Outlier Rejection](#multi-sensor-fusion--outlier-rejection)
 - [PI Exhaust Control, Anti-Windup & Deterministic Priorities](#pi-exhaust-control-anti-windup--deterministic-priorities)
@@ -94,7 +94,7 @@ $$
 
 > **Worked example:** Air at `25.0 °C / 55% RH` (`12.64 g/m³`) cooled to `19.0 °C` after lights-off jumps straight to **`77.7% RH`** — which is why KrautControl runs a `20 min` pre-dark purge before lights-off.
 
-## Carbon-Filter (AKF) Humidity Wear Model
+## Carbon-Filter Humidity Wear Model
 
 Activated carbon stays at nominal `1.0×` wear up to `60% RH`. Above `60% RH`, water vapor competes for micropores and accelerates wear quadratically (`carbon_filter_wear_multiplier`):
 
@@ -106,7 +106,7 @@ w(\text{RH}) =
 \end{cases}
 $$
 
-> **Worked example:** `60% RH` → `1.0×` wear · `70% RH` → `2.0×` wear · `80% RH` → `5.0×` wear. That is why KrautControl caps AKF-equipped tents at `68% RH` during Seedling unless a propagation dome is used.
+> **Worked example:** `60% RH` → `1.0×` wear · `70% RH` → `2.0×` wear · `80% RH` → `5.0×` wear. That is why KrautControl caps carbon-filter-equipped tents at `68% RH` during Seedling unless a propagation dome is used.
 
 ## Light Physics: PPFD, DLI, Lux Conversion & Thermal Dimming
 

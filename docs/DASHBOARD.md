@@ -42,7 +42,7 @@ hashed card chunks on demand):
     snapshot delete, timelapse GIF viewer, and bundled `MD` / `JSON` / `ZIP`
     exports.
   - **Devices & Control Subview (`<tent>-devices`):** Responsive tabular
-    `custom:kraut-control-actuators-card` grouped by role (with composite KWL
+    `custom:kraut-control-actuators-card` grouped by role (with composite HRV
     supply/extract row, actual → target, localized reason, `P0`–`P4` priority,
     pause/extend/resume controls, and `Resume all`), plus clearly labeled
     **Fine Offsets** (phase temperature/VPD offsets) and a 24-hour **Activity**
@@ -51,9 +51,9 @@ hashed card chunks on demand):
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing arbiter status, participating tents,
   window contacts, 24-hour room climate sparklines, a room-scoped **Regulated
-  Devices** card (showing composite KWL `In % · Out %` supply/extract targets
+  Devices** card (showing composite HRV `In % · Out %` supply/extract targets
   when odor negative pressure is active), and live room `CONFIG` inline tuning
-  controls (mold RH ceiling, min/max room comfort temperatures, min/max KWL
+  controls (mold RH ceiling, min/max room comfort temperatures, min/max HRV
   ventilation speeds, and room quiet-hours toggle + quiet ventilation ceiling).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
@@ -175,7 +175,7 @@ automatically via WebSocket:
 - **KrautControl Climate History (`custom:kraut-control-climate-chart-card`):**
   Interactive Recorder history chart with selectable `Leaf VPD | Temp | RH`
   tabs, `6h` / `24h` / `7d` range buttons, active target band shading,
-  dark-period intervals, and mold/AKF ceiling markers.
+  dark-period intervals, and mold/carbon-filter ceiling markers.
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live

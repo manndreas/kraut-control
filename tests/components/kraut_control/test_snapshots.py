@@ -49,6 +49,7 @@ from custom_components.kraut_control.const import (
     CONF_ZONE_NAME,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
+    DOCS_GIT_REF,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
@@ -198,6 +199,18 @@ async def test_platform_entity_snapshots(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+def _normalize_docs_ref(obj: object) -> object:
+    """Replace the release-pinned GitHub ref so version bumps do not churn snapshots."""
+    token = f"/blob/{DOCS_GIT_REF}/"
+    if isinstance(obj, str):
+        return obj.replace(token, "/blob/<DOCS_GIT_REF>/")
+    if isinstance(obj, list):
+        return [_normalize_docs_ref(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _normalize_docs_ref(v) for k, v in obj.items()}
+    return obj
+
+
 async def test_diagnostics_and_dashboard_snapshots(
     hass: HomeAssistant,
     snapshot: SnapshotAssertion,
@@ -206,5 +219,7 @@ async def test_diagnostics_and_dashboard_snapshots(
     """Snapshot redacted diagnostics output and generated Lovelace sections dashboard."""
     entry = await setup_snapshot_entry(list(PLATFORMS))
     assert await async_get_config_entry_diagnostics(hass, entry) == snapshot
-    assert build_dashboard_config(hass) == snapshot
+    dashboard = build_dashboard_config(hass)
+    assert f"/blob/{DOCS_GIT_REF}/docs/guide" in str(dashboard)
+    assert _normalize_docs_ref(dashboard) == snapshot
     assert await hass.config_entries.async_unload(entry.entry_id)

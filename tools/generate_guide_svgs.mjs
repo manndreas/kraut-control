@@ -312,10 +312,10 @@ function buildCh00TentAirflow() {
   `;
 
   const principles = [
-    ["1.", "Bottom intake → top AKF", "follows natural warm air rise"],
+    ["1.", "Bottom intake → top filter", "follows natural warm air rise"],
     ["2.", "Gentle oscillating airflow", "breaks humid leaf micro-layer"],
     ["3.", "Shaded canopy sensor", "no direct LED radiation bias"],
-    ["4.", "AKF cap ≤ 68% RH", "preserves activated carbon"],
+    ["4.", "Carbon cap ≤ 68% RH", "preserves activated carbon"],
     ["5.", "Floor leak sensor (P0)", "instant pump cutoff on spill"],
   ]
     .map(([num, head, desc], i) => {
@@ -334,7 +334,7 @@ function buildCh00TentAirflow() {
   <text x="118" y="116" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">T_room · RH_room · AH (g/m³)</text>
 
   <rect x="34" y="132" width="168" height="60" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
-  <text x="118" y="152" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Dehumidifier / KWL</text>
+  <text x="118" y="152" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Dehumidifier / HRV</text>
   <text x="118" y="168" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">RH ≤ 62% mold ceiling</text>
   <text x="118" y="183" text-anchor="middle" font-size="${TYPE.body}" fill="${C.blue}">Pre-conditions intake air</text>
 
@@ -355,9 +355,9 @@ function buildCh00TentAirflow() {
   <rect x="243" y="347" width="10" height="22" rx="2" fill="#e1f0fb" stroke="${C.blue}" stroke-width="1.2"/>
   <path d="M192 358 H292" stroke="${C.blue}" stroke-width="2.6" fill="none" marker-end="url(#arr-b)"/>
 
-  <!-- Top AKF + Inline EC Fan -->
+  <!-- Top Carbon Filter + Inline EC Fan -->
   <rect x="266" y="104" width="104" height="34" rx="8" fill="#3f4d45" stroke="#243029" stroke-width="1.3"/>
-  <text x="318" y="125" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="#ffffff">AKF (Carbon)</text>
+  <text x="318" y="125" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="#ffffff">Carbon Filter</text>
   <rect x="384" y="102" width="92" height="38" rx="8" fill="${C.greenSoft}" stroke="${C.green}" stroke-width="1.4"/>
   <text x="430" y="119" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">EC Exhaust</text>
   <text x="430" y="133" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">25–100% PWM</text>
@@ -423,7 +423,7 @@ function buildCh00TentAirflow() {
     contentBottom: 394,
     title: "Growbox Architecture & Coupled Lung-Room Airflow (Ch. 00)",
     subtitle:
-      "Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.",
+      "Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted carbon filter + EC exhaust.",
     defs,
     body,
   });
@@ -783,7 +783,7 @@ function buildCh03VpdCoupled() {
   <rect x="446" y="114" width="356" height="60" rx="9" fill="${C.blueSoft}" stroke="#9ec5e3" stroke-width="1.2"/>
   <text x="462" y="138" font-size="11.5" font-weight="700" fill="${C.blue}">Outdoor Air (Weather)</text>
   <text x="462" y="157" font-size="${TYPE.body}" fill="${C.muted}">16 °C · 60% RH → 8.2 g/m³ abs. humidity</text>
-  <text x="786" y="148" text-anchor="end" font-size="${TYPE.body}" font-weight="700" fill="${C.blue}">KWL / Window</text>
+  <text x="786" y="148" text-anchor="end" font-size="${TYPE.body}" font-weight="700" fill="${C.blue}">HRV / Window</text>
 
   <line x1="624" y1="175" x2="624" y2="198" stroke="${C.green}" stroke-width="2.2" marker-end="url(#v3-arr)"/>
 
@@ -791,7 +791,7 @@ function buildCh03VpdCoupled() {
   <rect x="446" y="202" width="356" height="64" rx="9" fill="${C.tealSoft}" stroke="#8cc9c7" stroke-width="1.3"/>
   <text x="462" y="223" font-size="11.5" font-weight="700" fill="${C.teal}">Lung Room (Arbiter · ≤ 62% RH)</text>
   <text x="462" y="241" font-size="${TYPE.body}" fill="${C.muted}">21 °C · 50% RH → 9.2 g/m³ abs. humidity</text>
-  <text x="462" y="256" font-size="${TYPE.body}" fill="${C.teal}">Dehumidifier / KWL / AC / Shading</text>
+  <text x="462" y="256" font-size="${TYPE.body}" fill="${C.teal}">Dehumidifier / HRV / AC / Shading</text>
 
   <line x1="624" y1="267" x2="624" y2="290" stroke="${C.green}" stroke-width="2.2" marker-end="url(#v3-arr)"/>
 
@@ -1476,7 +1476,7 @@ function buildCh10ControlTheory() {
     {
       code: "P1",
       name: "Crop & Mold Guard",
-      ex: "Flowering dark guard · dew-point & AKF/room RH cap",
+      ex: "Flowering dark guard · dew-point & carbon/room RH cap",
       col: "#cc5a16",
       bg: "#feede2",
     },
@@ -1720,7 +1720,7 @@ function buildHowItWorks(theme) {
     title: "Lung-Room arbiter",
     sub: "Shared pre-conditioning loop",
     line1: "multi-tent dehumidifier / AC",
-    line2: "KWL & window ventilation",
+    line2: "HRV / ERV & window ventilation",
     iconSvg: `<g stroke="${T.accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <path d="M-9 -4 H9 L5 -8 M9 4 H-9 L-5 8"/>
     </g>`,

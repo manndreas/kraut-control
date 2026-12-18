@@ -1212,7 +1212,7 @@
                   - **When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest).
                   - **Substrate (Coco / Rockwool, VWC `35–62%`):** Feed balanced nutrients + Cal-Mag at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup.
                   
-                  [Read full chapter: 05 — Nutrients, pH & EC](https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/05-nutrients-ph-and-ec.md)
+                  [Read full chapter: 05 — Nutrients, pH & EC](https://github.com/manndreas/kraut-control/blob/<DOCS_GIT_REF>/docs/guide/en/05-nutrients-ph-and-ec.md)
                 ''',
                 'type': 'markdown',
               }),
@@ -1729,12 +1729,12 @@
                   'en',
                   'de',
                 ]),
-                'docs_base_url': 'https://github.com/manndreas/kraut-control/blob/main/docs/guide',
+                'docs_base_url': 'https://github.com/manndreas/kraut-control/blob/<DOCS_GIT_REF>/docs/guide',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'hardware_recipes_url': 'https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md',
+                'hardware_recipes_url': 'https://github.com/manndreas/kraut-control/blob/<DOCS_GIT_REF>/docs/HARDWARE_RECIPES.md',
                 'language': 'en',
                 'live_telemetry': dict({
                   'air_temp_c': 24.5,
@@ -2259,7 +2259,7 @@
                           dict({
                             'advisor_status': '',
                             'advisor_status_label': '',
-                            'detail': 'AKF cap',
+                            'detail': 'Carbon cap',
                             'importance': 'core',
                             'importance_label': 'Core',
                             'label': 'Exhaust',

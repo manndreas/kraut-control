@@ -42,7 +42,7 @@
     "ventilation_recovery_type": {
       "options": {
         "none": "No heat recovery (direct exhaust / outdoor air)",
-        "heat_recovery": "Heat recovery (HRV / WRG — ~88% heat, 0% moisture)",
+        "heat_recovery": "Heat recovery (HRV — ~88% heat, 0% moisture)",
         "enthalpy": "Enthalpy recovery (ERV — ~82% heat, ~58% moisture)"
       }
     },
@@ -164,7 +164,7 @@
           "grow_light": "Grow light or dimmer",
           "lights_on_time": "Daily lights-on time",
           "exhaust_fan": "Exhaust fan or speed entity",
-          "carbon_filter_installed": "Activated carbon filter (AKF) installed",
+          "carbon_filter_installed": "Activated carbon filter installed",
           "circulation_fans": "Canopy circulation fan(s)"
         },
         "data_description": {
@@ -499,7 +499,7 @@
                 "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
                 "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
                 "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
-                "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
+                "min_room_ventilation_pct": "Hygienic baseline HRV/ERV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
                 "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%).",
                 "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
               }
@@ -518,7 +518,7 @@
                 "lung_room_quiet_hours_enabled": "Caps P3 room ventilation speed and suppresses automated shading cover movement during sleep or quiet hours.",
                 "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
                 "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
-                "lung_room_quiet_max_ventilation_pct": "Upper KWL/HRV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
+                "lung_room_quiet_max_ventilation_pct": "Upper HRV/ERV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
                 "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 mold safety still overrides)."
               }
             }
@@ -591,7 +591,7 @@
                 "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
                 "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
                 "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
-                "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
+                "min_room_ventilation_pct": "Hygienic baseline HRV/ERV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
                 "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%).",
                 "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
               }
@@ -610,7 +610,7 @@
                 "lung_room_quiet_hours_enabled": "Caps P3 room ventilation speed and suppresses automated shading cover movement during sleep or quiet hours.",
                 "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
                 "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
-                "lung_room_quiet_max_ventilation_pct": "Upper KWL/HRV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
+                "lung_room_quiet_max_ventilation_pct": "Upper HRV/ERV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
                 "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 mold safety still overrides)."
               }
             }

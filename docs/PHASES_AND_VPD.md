@@ -18,10 +18,11 @@ temperature and humidity rules that fight each other.
 | **Drying (`60/60`)** | `0/24` (Hard Lock) | 18.0–20.0 °C | 18.0–20.0 °C | 55–60% | 62% | `3.0 °C` | `0.75–1.05 kPa`† | — |
 | **Curing / Standby** | `0/24` (Off) | 17.0–21.0 °C | 17.0–21.0 °C | 58–62% | 64% | `3.0 °C` | — | — |
 
-*\*Without an AKF or when **Propagation dome used** is enabled in Options,
-Seedling RH targets `65–72%` (`75%` hard maximum). When **Activated Carbon
-Filter (AKF) installed** is enabled without a dome, Seedling RH is automatically
-capped at `68%` so water vapor cannot saturate the carbon bed prematurely.*
+*\*Without a carbon filter or when **Propagation dome used** is enabled in
+Options, Seedling RH targets `65–72%` (`75%` hard maximum). When **Activated
+carbon filter installed** is enabled without a dome, Seedling RH is
+automatically capped at `68%` so water vapor cannot saturate the carbon bed
+prematurely.*
 
 *†Target Leaf VPD bands apply to the active lights-on transpiration period; at
 night stomata close, so dew-point spread and hard RH ceilings take priority.
@@ -96,15 +97,15 @@ deterministically:
 3. **`P2` — Equipment & Filter Protection:** Compressor min on/off cycle guards,
    irrigation `ΔVWC` & dry-run lockouts, actuator power-loss watchdogs (lights,
    exhaust/circulation fans, heaters, coolers, appliances, and Lung-Room
-   hardware), odor negative-pressure floor, AKF `68%` humidity cap, LED
-   `min_dim_percent` dead-zone floor.
+   hardware), odor negative-pressure floor, carbon-filter `68%` humidity cap,
+   LED `min_dim_percent` dead-zone floor.
 4. **`P3` — Agronomic Optimization:** Leaf VPD band → Day/Night temperature →
    DLI curve → substrate dryback.
 5. **`P4` — Comfort & Energy Cascade:** Bedroom quiet hours (both tent fans and
-   independent Lung-Room quiet hours capping KWL speed, optionally pausing noisy
-   room appliances, and suppressing automated shading cover movement), Lung-Room
-   comfort temperature guardrails (`min_room_temp_c` / `max_room_temp_c`),
-   and passive air exchange before active appliances.
+   independent Lung-Room quiet hours capping HRV/ERV speed, optionally pausing
+   noisy room appliances, and suppressing automated shading cover movement),
+   Lung-Room comfort temperature guardrails (`min_room_temp_c` /
+   `max_room_temp_c`), and passive air exchange before active appliances.
 
 ### Asymptotic Authority Check (PI Anti-Windup)
 
@@ -113,16 +114,16 @@ Room**, KrautControl detects when exhaust airflow has physically reached the
 intake-air limit — freezing PI integral windup so the exhaust fan never screams
 at `100%` for zero additional cooling or drying benefit.
 
-### Lung-Room Heat/Enthalpy Recovery (WRG / ERV) & Odor Negative Pressure
+### Lung-Room Heat/Enthalpy Recovery (HRV / ERV) & Odor Negative Pressure
 
 For central room ventilation (such as Meltem M-WRG-II units), the Lung Room
 subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
 
-- **`none` (Direct exhaust / no WRG):** Full outdoor temperature and moisture
-  exchange (`η_T = 0%`, `η_H = 0%`). Supports passive summer night cooling when
-  outdoor air is cooler, and pauses winter boosts if outdoor air would chill the
-  room below `min_room_temp_c`.
-- **`heat_recovery` (WRG / HRV):** Models post-exchanger supply air at
+- **`none` (Direct exhaust / no heat recovery):** Full outdoor temperature and
+  moisture exchange (`η_T = 0%`, `η_H = 0%`). Supports passive summer night
+  cooling when outdoor air is cooler, and pauses winter boosts if outdoor air
+  would chill the room below `min_room_temp_c`.
+- **`heat_recovery` (HRV):** Models post-exchanger supply air at
   `~88%` thermal recovery and `0%` moisture recovery
   ($T_{\text{eff}} = T_{\text{out}} + 0.88 \cdot (T_{\text{room}} - T_{\text{out}})$).
   Allows dry winter air to dehumidify the room safely without false cold-air
@@ -136,7 +137,7 @@ subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
 When separate supply and extract fan entities are configured, you can optionally
 enable **Odor negative pressure** (`+5%` to `+20%` extract surplus over supply,
 default `+10%`). It activates automatically **only during Early Flower, Late
-Flower, and Drying** (preserving balanced WRG efficiency in Seedling/Veg) and
+Flower, and Drying** (preserving balanced HRV efficiency in Seedling/Veg) and
 never exceeds quiet-hours or max-speed ceilings.
 
 > **Safety Warning:** Never enable negative-pressure imbalance in rooms with
