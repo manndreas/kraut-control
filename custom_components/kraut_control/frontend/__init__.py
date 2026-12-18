@@ -35,6 +35,7 @@ from ..const import (
     WS_TYPE_CURING_OVERVIEW,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_GROWBOX_OVERVIEW,
     WS_TYPE_IRRIGATION_OVERVIEW,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
@@ -59,6 +60,7 @@ from .widgets import (
     build_actuator_overview_response,
     build_climate_targets_response,
     build_curing_overview_response,
+    build_growbox_overview_response,
     build_irrigation_overview_response,
     build_journal_response,
     build_light_cycle_response,
@@ -79,6 +81,7 @@ __all__ = [
     "build_curing_overview_response",
     "build_dashboard_config",
     "build_field_guide_payload",
+    "build_growbox_overview_response",
     "build_irrigation_overview_response",
     "build_journal_response",
     "build_light_cycle_response",
@@ -299,6 +302,19 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
             {
                 vol.Required("type"): WS_TYPE_RUN_OVERVIEW,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_GROWBOX_OVERVIEW,
+        _ws_handle_growbox_overview,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_GROWBOX_OVERVIEW,
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
@@ -726,6 +742,24 @@ def _ws_handle_run_overview(
     connection.send_result(
         msg["id"],
         build_run_overview_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_growbox_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve compact Mission-Control growbox telemetry for ``overview-card``."""
+    connection.send_result(
+        msg["id"],
+        build_growbox_overview_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
             growbox=_clean_opt_str(msg.get("growbox")),

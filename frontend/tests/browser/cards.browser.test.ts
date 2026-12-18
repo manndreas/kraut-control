@@ -18,6 +18,7 @@ import { KrautControlIrrigationCard } from "../../src/cards/irrigation-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
 import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
+import { KrautControlOverviewCard } from "../../src/cards/overview-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
 import { KrautControlRunCard } from "../../src/cards/run-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
@@ -25,6 +26,7 @@ import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
   CuringOverviewPayload,
+  GrowboxOverviewPayload,
   HomeAssistant,
   IrrigationOverviewPayload,
   JournalPayload,
@@ -1813,6 +1815,139 @@ test("kraut-control-run-card renders stability, energy, AKF bar, and inline conf
     haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await nextFrame(card);
     expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).toBeNull();
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and camera with zero overflow at 360px", async () => {
+  const payload: GrowboxOverviewPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e_ov",
+    growbox: "Blütezelt 1",
+    navigation_path: "bluetezelt_1",
+    phase: "late_flower",
+    phase_label: "Späte Blüte / Reifung",
+    phase_day: 14,
+    run_day: 85,
+    operating_mode: "autopilot",
+    operating_mode_label: "Autopilot",
+    status: {
+      state: "dehumidifying",
+      label: "Entfeuchten",
+      reason: "Schimmel- & Taupunkt-Schutz",
+      priority: "P1",
+      advisor_recommendation: null,
+      excluded_actuators_count: 1,
+      excluded_actuator_names: ["Umluft"],
+      timers: [],
+    },
+    alerts: [
+      {
+        kind: "condensation_risk",
+        severity: "error",
+        title: "Kondensations- / Schimmelrisiko",
+        detail: "54,0 % rF > Max. 52 %",
+        entity_id: "binary_sensor.t1_cond",
+      },
+      {
+        kind: "curing_burp_needed",
+        severity: "warning",
+        title: "Lüften nötig · Glas 1",
+        detail: "66,5 % LF ≥ 64 %",
+        entity_id: "binary_sensor.jar1_burp",
+      },
+    ],
+    metrics: {
+      temp: {
+        value: 25.4,
+        unit: "°C",
+        target_band: [22.0, 26.0],
+        status: "in_range",
+        entity_id: "sensor.t1_temp",
+      },
+      rh: {
+        value: 54.0,
+        unit: "%",
+        target_band: [40.0, 50.0],
+        hard_max: 52.0,
+        status: "above_ceiling",
+        entity_id: "sensor.t1_rh",
+      },
+      vpd: {
+        value: 1.25,
+        unit: "kPa",
+        target_band: [1.1, 1.5],
+        status: "in_range",
+        entity_id: "sensor.t1_vpd",
+      },
+    },
+    light: {
+      is_on: true,
+      unavailable: false,
+      is_dimmable: true,
+      level_pct: 80.0,
+      mode: "normal",
+      entity_id: "light.t1_lamp",
+    },
+    drying: null,
+    stability_current_pct: 89.0,
+    stability_level: "good",
+    camera_entity_id: "camera.t1_cam",
+    entities: {
+      status: "sensor.t1_status",
+      temp: "sensor.t1_temp",
+      rh: "sensor.t1_rh",
+      vpd: "sensor.t1_vpd",
+      operating_mode: "select.t1_mode",
+      growth_phase: "select.t1_phase",
+      stability_score: "sensor.t1_stab",
+      camera: "camera.t1_cam",
+    },
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "372px";
+  const card = new KrautControlOverviewCard();
+  card.setConfig({ growbox: "Blütezelt 1", navigation_path: "bluetezelt_1", language: "de" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {
+        "camera.t1_cam": {
+          state: "idle",
+          attributes: {
+            entity_picture:
+              "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='9'/>",
+          },
+        },
+      },
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await waitForShadow(card, ".ov-kpi-grid");
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(getComputedStyle(haCard!).overflow).toBe("visible");
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // 3-column KPI grid renders side-by-side cleanly
+    const kpiGrid = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-grid");
+    expect(kpiGrid).not.toBeNull();
+    expect(getComputedStyle(kpiGrid!).gridTemplateColumns.split(" ").length).toBe(3);
+
+    // Alert strip & +1 overflow pill visible
+    expect(card.shadowRoot?.querySelector('[data-alerts-more="1"]')).not.toBeNull();
+
+    // 360px mobile baseline: zero horizontal overflow across all tiers
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
   }

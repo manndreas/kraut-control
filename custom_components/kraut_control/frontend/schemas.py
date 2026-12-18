@@ -61,6 +61,20 @@ type RunLimitingFactor = Literal[
     "sensor_unavailable",
 ]
 type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
+type OverviewMetricStatus = Literal[
+    "in_range", "below", "above", "above_ceiling", "unavailable", "neutral"
+]
+type OverviewAlertSeverity = Literal["error", "warning", "info"]
+type OverviewAlertKind = Literal[
+    "dark_period_light_leak",
+    "device_fault",
+    "condensation_risk",
+    "lung_room_mold_risk",
+    "irrigation_lockout",
+    "sensor_degraded",
+    "curing_burp_needed",
+]
+type OverviewTimerKind = Literal["maintenance_pause", "manual_hold", "inspection_light"]
 
 
 class PhaseReference(TypedDict):
@@ -897,6 +911,118 @@ class RunOverviewPayload(TypedDict):
     energy: NotRequired[RunEnergyPayload | None]
     carbon_filter: NotRequired[RunCarbonFilterPayload | None]
     entities: NotRequired[RunOverviewEntities]
+    server_now_utc: NotRequired[str]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class OverviewAlertItem(TypedDict):
+    """Single active problem alert inside ``GrowboxOverviewPayload``."""
+
+    kind: OverviewAlertKind
+    severity: OverviewAlertSeverity
+    title: str
+    detail: str
+    entity_id: NotRequired[str | None]
+    navigation_path: NotRequired[str | None]
+
+
+class OverviewTimerItem(TypedDict):
+    """Single active pause, hold, or inspection-light countdown inside ``GrowboxOverviewPayload``."""
+
+    kind: OverviewTimerKind
+    ends_at_utc: str
+    entity_id: NotRequired[str | None]
+
+
+class OverviewStatusPayload(TypedDict):
+    """Controller status, priority tier, and active overrides inside ``GrowboxOverviewPayload``."""
+
+    state: str
+    label: str
+    reason: str
+    priority: NotRequired[str | None]
+    advisor_recommendation: NotRequired[str | None]
+    excluded_actuators_count: int
+    excluded_actuator_names: list[str]
+    timers: list[OverviewTimerItem]
+
+
+class OverviewMetricPayload(TypedDict):
+    """Single target-band classified climate KPI inside ``GrowboxOverviewPayload``."""
+
+    value: float | None
+    unit: str
+    target_band: NumberBand | None
+    hard_max: NotRequired[float | None]
+    status: OverviewMetricStatus
+    entity_id: NotRequired[str | None]
+
+
+class OverviewMetricsPayload(TypedDict):
+    """Canopy Temperature, Relative Humidity, and Leaf VPD KPIs."""
+
+    temp: OverviewMetricPayload
+    rh: OverviewMetricPayload
+    vpd: OverviewMetricPayload
+
+
+class OverviewLightPayload(TypedDict):
+    """Compact grow-light photoperiod summary for lit growboxes."""
+
+    is_on: bool
+    unavailable: bool
+    is_dimmable: bool
+    level_pct: float | None
+    mode: LightCycleMode
+    entity_id: NotRequired[str | None]
+
+
+class OverviewDryingPayload(TypedDict):
+    """Compact drying 60/60 equilibrium summary for drying-phase tents."""
+
+    equilibrium_hours: float
+    equilibrium_target_hours: float
+    equilibrium_ready: bool
+    entity_id: NotRequired[str | None]
+
+
+class OverviewEntitiesPayload(TypedDict):
+    """Home Assistant entity IDs linked to the growbox overview card."""
+
+    status: NotRequired[str | None]
+    temp: NotRequired[str | None]
+    rh: NotRequired[str | None]
+    vpd: NotRequired[str | None]
+    operating_mode: NotRequired[str | None]
+    growth_phase: NotRequired[str | None]
+    stability_score: NotRequired[str | None]
+    camera: NotRequired[str | None]
+
+
+class GrowboxOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/growbox_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    navigation_path: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    phase_day: NotRequired[int]
+    run_day: NotRequired[int]
+    operating_mode: NotRequired[str]
+    operating_mode_label: NotRequired[str]
+    status: NotRequired[OverviewStatusPayload]
+    alerts: NotRequired[list[OverviewAlertItem]]
+    metrics: NotRequired[OverviewMetricsPayload]
+    light: NotRequired[OverviewLightPayload | None]
+    drying: NotRequired[OverviewDryingPayload | None]
+    stability_current_pct: NotRequired[float]
+    stability_level: NotRequired[RunStabilityLevel]
+    camera_entity_id: NotRequired[str | None]
+    entities: NotRequired[OverviewEntitiesPayload]
     server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

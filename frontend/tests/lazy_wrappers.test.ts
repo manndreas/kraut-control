@@ -224,7 +224,7 @@ test("createLazyCardClass handles concurrent loads, non-Error throws, minimal in
   elErr.remove();
 });
 
-test("registerAllLazyCards registers all 11 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
+test("registerAllLazyCards registers all 12 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
   registerAllLazyCards();
   const countAfterFirst = (window.customCards || []).length;
   // Double-registration guard must not throw or duplicate entries
@@ -243,6 +243,7 @@ test("registerAllLazyCards registers all 11 KrautControl cards, guards double re
     { tag: "kraut-control-irrigation-card", size: 3 },
     { tag: "kraut-control-curing-card", size: 3 },
     { tag: "kraut-control-run-card", size: 4 },
+    { tag: "kraut-control-overview-card", size: 5 },
   ];
 
   // Removed redundant report-download-card must no longer be registered

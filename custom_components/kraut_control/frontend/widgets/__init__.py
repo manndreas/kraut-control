@@ -22,6 +22,7 @@ from .journal import (
 )
 from .light_cycle import build_light_cycle_response
 from .nav import build_nav_summary_response
+from .overview import build_growbox_overview_response
 from .run_overview import build_run_overview_response
 
 __all__ = [
@@ -38,6 +39,7 @@ __all__ = [
     "build_actuator_overview_response",
     "build_climate_targets_response",
     "build_curing_overview_response",
+    "build_growbox_overview_response",
     "build_irrigation_overview_response",
     "build_journal_response",
     "build_light_cycle_response",

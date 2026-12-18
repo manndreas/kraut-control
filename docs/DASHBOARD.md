@@ -9,19 +9,22 @@ All dashboard generation runs in Python via WebSocket
 (`kraut_control/dashboard_config`, `kraut_control/field_guide_config`,
 `kraut_control/phase_tip`, `kraut_control/light_cycle`,
 `kraut_control/actuator_overview`, `kraut_control/journal`,
-`kraut_control/nav_summary`, and `kraut_control/climate_targets`, plus live
-server-push subscriptions `subscribe_nav`, `subscribe_actuators`,
-`subscribe_light_cycle`, `subscribe_journal`, and
-`subscribe_climate_targets`), paired with a code-split
-TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
+`kraut_control/nav_summary`, `kraut_control/climate_targets`,
+`kraut_control/irrigation_overview`, `kraut_control/curing_overview`,
+`kraut_control/run_overview`, and `kraut_control/growbox_overview`, plus live
+server-push subscriptions for all nine reactive cockpit cards), paired with a
+code-split TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
 `/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
 hashed card chunks on demand):
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
-  `2` or more growboxes are configured, giving an aligned side-by-side status
-  card (with integrated P0/P1 safety alerts and live pause/hold timers),
-  compact 3-up canopy vitals (Temperature / Humidity / Leaf VPD), mode/phase,
-  and optional camera overview of your entire perpetual-harvest setup.
+  `2` or more growboxes are configured, rendering one compact
+  `custom:kraut-control-overview-card` per growbox with 1-tap tent navigation,
+  read-only phase/day and mode pills, top-first active P0/P1 alerts (`+N more`
+  overflow), compact controller status with `P0`–`P4` tooltip, target-band
+  colored canopy KPIs (Temperature / Humidity / Leaf VPD), contextual light or
+  `60/60` equilibrium + stability footer, and an optional compact camera
+  snapshot preview opening native live streaming on tap.
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
   with a calm, scannable cockpit using `custom:kraut-control-status-card` (with
   integrated active P0/P1 problem alerts, live pause/hold/inspection countdowns,
@@ -168,12 +171,12 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # overview | cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All eleven Lit custom cards register themselves in Home Assistant's visual **Add
+All twelve Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 
@@ -298,6 +301,21 @@ automatically via WebSocket:
   type: custom:kraut-control-run-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Growbox Overview (`custom:kraut-control-overview-card`):**
+  Compact Mission-Control summary for multi-tent setups or home dashboards with
+  1-tap navigation into the growbox view, read-only phase + phase-day and
+  operating-mode pills, top-first P0/P1 alerts with `+N more` overflow counter,
+  compact controller status with `P0`–`P4` tooltip and live pause/hold timers,
+  3 target-band colored climate KPIs (`Temp`, `Humidity`, `Leaf VPD`), a
+  contextual light / `60/60` equilibrium + stability footer, and an optional
+  compact camera snapshot preview opening HA's native live camera dialog:
+
+  ```yaml
+  type: custom:kraut-control-overview-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_camera: true              # optional (default: true)
   ```
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)

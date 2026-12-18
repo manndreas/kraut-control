@@ -97,7 +97,7 @@ def _build_cockpit_section(
     )
     if nav_card is not None:
         control_cards.append(nav_card)
-    if (cam_card := _build_camera_card(entry, is_overview=False)) is not None:
+    if (cam_card := _build_camera_card(entry)) is not None:
         control_cards.append(cam_card)
     return {"type": "grid", "cards": control_cards}
 

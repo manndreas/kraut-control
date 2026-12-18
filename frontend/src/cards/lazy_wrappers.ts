@@ -378,4 +378,22 @@ export function registerAllLazyCards(): void {
     gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./run-card.ts")).KrautControlRunCard,
   });
+
+  registerLazyCard({
+    tagName: "kraut-control-overview-card",
+    card: {
+      type: "kraut-control-overview-card",
+      name: "KrautControl Growbox Overview",
+      description:
+        "Mission-Control growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-overview-card",
+      show_camera: true,
+    }),
+    cardSize: 5,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./overview-card.ts")).KrautControlOverviewCard,
+  });
 }

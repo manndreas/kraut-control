@@ -15,7 +15,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
 from ...const import (
-    CAMERA_VIEW_AUTO,
     CONF_CAMERA_VIEW,
     CONF_ROOM_NAME,
     CONF_TENT_CAMERA,
@@ -285,14 +284,6 @@ def _guarded_more_info_action(confirmation_text: str) -> dict[str, Any]:
     }
 
 
-def _navigate_action(navigation_path: str) -> dict[str, Any]:
-    """Build a fresh Lovelace ``navigate`` tap action (avoids YAML anchors)."""
-    return {
-        "action": "navigate",
-        "navigation_path": navigation_path,
-    }
-
-
 def _tile_if_present(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -407,19 +398,12 @@ def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
 
 def _build_camera_card(
     entry: KrautControlConfigEntry,
-    *,
-    is_overview: bool,
 ) -> dict[str, Any] | None:
-    """Build a native Home Assistant ``picture-entity`` camera card."""
+    """Build a native Home Assistant ``picture-entity`` live camera card for Cockpit."""
     cam_id = _camera_entity_id(entry)
     if cam_id is None:
         return None
-    # Force "auto" snapshots on overview to avoid N simultaneous live camera streams.
-    cam_view = (
-        CAMERA_VIEW_AUTO
-        if is_overview
-        else str(entry.options.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
-    )
+    cam_view = str(entry.options.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
     return {
         "type": "picture-entity",
         "entity": cam_id,

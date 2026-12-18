@@ -21,7 +21,7 @@
 | **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
-| **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 8** | Final Screenshots, Docs Sync, Changelog & PR to `main` | `[ ] Pending` | `feat/dashboard-ux-v2` |
 
 ---
@@ -177,18 +177,26 @@ standalone `section: energy` backwards compatibility):
 
 ### Step 7 — New Card: Growbox Overview (`kraut-control-overview-card`)
 
-Upgrade the `All Growboxes` view from 6–7 stacked cards per tent into a compact,
-scannable Mission-Control card per growbox:
+Upgrade the `All Growboxes` view from 6–7 stacked cards per tent into one
+compact, scannable Mission-Control card per growbox (also available standalone
+via the Card Picker and `section: overview`):
 
-- **Header & read-only context:** Tent name, active phase + day badge, read-only
-  operating mode pill, and 1-tap navigation straight into the tent view.
-- **Integrated status & alerts:** Compact status strip showing controller state,
-  priority tier, and active P0/P1 problem count/headline.
-- **Target-band colored KPIs:** Temperature, Humidity, and Leaf VPD chips with
-  live in-band / warning / out-of-target indicators (immediately surfacing
-  *which* metric is out of target without opening the tent).
-- **Optional camera preview:** Clean compact camera thumbnail when a tent camera
-  is configured.
+- **Header & read-only context:** Clickable tent header with 1-tap SPA
+  navigation straight into the tent view, combined phase + phase-day badge
+  (colored phase dot), and read-only operating mode pill.
+- **Integrated status & alerts:** Top-first P0/P1 alert strip (including
+  condensation/mold, light leak, device fault, Lung-Room mold, irrigation
+  lockout, sensor degradation, and curing jar burp alerts) with `+N more`
+  overflow counter, paired with a compact controller status row (`P0`–`P4`
+  tooltip + live pause/hold/inspection timers).
+- **Target-band colored KPIs:** Clickable Temperature (day/night-aware),
+  Humidity (with mold/AKF ceiling awareness), and Leaf VPD (`neutral` in curing)
+  tiles with accessible shape+color status indicators and target-band subtitles.
+- **Contextual meta footer & optional camera preview:** 1-line hairline footer
+  showing live light level (or Drying `60/60` equilibrium progress) + climate
+  stability `%`, plus an integrated compact camera snapshot preview
+  (`entity_picture`, configurable via `show_camera`) opening native live camera
+  streaming on tap.
 
 ### Step 8 — Final Polish, Screenshots, Docs Sync & PR to `main`
 

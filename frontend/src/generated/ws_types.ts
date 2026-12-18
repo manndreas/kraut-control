@@ -40,6 +40,14 @@ export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" |
 
 export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
 
+export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceiling" | "unavailable" | "neutral";
+
+export type OverviewAlertSeverity = "error" | "warning" | "info";
+
+export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "sensor_degraded" | "curing_burp_needed";
+
+export type OverviewTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
+
 export interface PhaseReference {
   phase: string;
   names?: Record<string, string>;
@@ -772,6 +780,100 @@ export interface RunOverviewPayload {
   energy?: RunEnergyPayload | null;
   carbon_filter?: RunCarbonFilterPayload | null;
   entities?: RunOverviewEntities;
+  server_now_utc?: string;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface OverviewAlertItem {
+  kind: OverviewAlertKind;
+  severity: OverviewAlertSeverity;
+  title: string;
+  detail: string;
+  entity_id?: string | null;
+  navigation_path?: string | null;
+}
+
+export interface OverviewTimerItem {
+  kind: OverviewTimerKind;
+  ends_at_utc: string;
+  entity_id?: string | null;
+}
+
+export interface OverviewStatusPayload {
+  state: string;
+  label: string;
+  reason: string;
+  priority?: string | null;
+  advisor_recommendation?: string | null;
+  excluded_actuators_count: number;
+  excluded_actuator_names: string[];
+  timers: OverviewTimerItem[];
+}
+
+export interface OverviewMetricPayload {
+  value: number | null;
+  unit: string;
+  target_band: NumberBand | null;
+  hard_max?: number | null;
+  status: OverviewMetricStatus;
+  entity_id?: string | null;
+}
+
+export interface OverviewMetricsPayload {
+  temp: OverviewMetricPayload;
+  rh: OverviewMetricPayload;
+  vpd: OverviewMetricPayload;
+}
+
+export interface OverviewLightPayload {
+  is_on: boolean;
+  unavailable: boolean;
+  is_dimmable: boolean;
+  level_pct: number | null;
+  mode: LightCycleMode;
+  entity_id?: string | null;
+}
+
+export interface OverviewDryingPayload {
+  equilibrium_hours: number;
+  equilibrium_target_hours: number;
+  equilibrium_ready: boolean;
+  entity_id?: string | null;
+}
+
+export interface OverviewEntitiesPayload {
+  status?: string | null;
+  temp?: string | null;
+  rh?: string | null;
+  vpd?: string | null;
+  operating_mode?: string | null;
+  growth_phase?: string | null;
+  stability_score?: string | null;
+  camera?: string | null;
+}
+
+export interface GrowboxOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  navigation_path?: string;
+  phase?: string;
+  phase_label?: string;
+  phase_day?: number;
+  run_day?: number;
+  operating_mode?: string;
+  operating_mode_label?: string;
+  status?: OverviewStatusPayload;
+  alerts?: OverviewAlertItem[];
+  metrics?: OverviewMetricsPayload;
+  light?: OverviewLightPayload | null;
+  drying?: OverviewDryingPayload | null;
+  stability_current_pct?: number;
+  stability_level?: RunStabilityLevel;
+  camera_entity_id?: string | null;
+  entities?: OverviewEntitiesPayload;
   server_now_utc?: string;
   labels?: Record<string, string>;
   empty_message?: string;

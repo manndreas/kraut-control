@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Growbox Overview Card (`custom:kraut-control-overview-card`):** Replaced
+  the 6–7 stacked per-tent tiles on **All Growboxes** with one unified Home
+  Assistant–native Mission-Control card per growbox featuring 1-tap tent
+  navigation, read-only phase + phase-day and operating-mode pills, a top-first
+  active P0/P1 alert strip with `+N more` overflow counter, compact controller
+  status with `P0`–`P4` tooltip and live pause/hold timers, 3 target-band
+  colored climate KPIs (`Temp`, `Humidity`, `Leaf VPD`), a contextual light /
+  `60/60` equilibrium + stability footer, an integrated compact camera snapshot
+  preview opening native live view on tap, and real-time WebSocket push updates
+  (also available standalone via the Card Picker or `section: overview`).
 - **Run, Energy & Maintenance Card (`custom:kraut-control-run-card`) & Carbon
   Filter Reset Action:** Consolidated the Grow Journal sidebar's separate
   **Run & Lifecycle** and **Energy & Cost** tile stacks into one Home
