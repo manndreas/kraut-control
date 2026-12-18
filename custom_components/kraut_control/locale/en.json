@@ -524,7 +524,10 @@
     "stability_short": "{score}% stability",
     "calendar_legend_photo": "Photo",
     "calendar_legend_note": "Note",
-    "calendar_legend_milestone": "Milestone"
+    "calendar_legend_milestone": "Milestone",
+    "showing_count": "Showing {shown} of {total}",
+    "load_more": "Load more",
+    "show_all": "Show all"
   },
   "advisor": {
     "tiers": {

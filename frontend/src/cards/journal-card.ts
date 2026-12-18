@@ -54,8 +54,10 @@ import {
   renderLightbox,
 } from "../journal/render_panels.ts";
 import {
+  renderCalendarDrawer,
   renderDaySummary,
-  renderMacroTimeline,
+  renderPaginationFooter,
+  renderPhaseProgress,
   renderPhotoGallery,
 } from "../journal/render_timeline.ts";
 import { JOURNAL_CARD_STYLES } from "../journal/styles.ts";
@@ -97,6 +99,9 @@ export {
   MAX_CONCURRENT_MEDIA_FETCHES,
 };
 
+export const TIMELINE_PAGE_SIZE = 15;
+export const PHOTOS_PAGE_SIZE = 16;
+
 export class KrautControlJournalCard extends LitElement {
   static override styles = [
     KC_TOKENS,
@@ -130,6 +135,8 @@ export class KrautControlJournalCard extends LitElement {
     _calendarOpen: { state: true },
     _calendarYear: { state: true },
     _calendarMonth0: { state: true },
+    _visibleTimelineCount: { state: true },
+    _visiblePhotosCount: { state: true },
     _exportOpen: { state: true },
     _exportScope: { state: true },
     _editRunOpen: { state: true },
@@ -221,6 +228,8 @@ export class KrautControlJournalCard extends LitElement {
   declare private _calendarOpen: boolean;
   declare private _calendarYear: number;
   declare private _calendarMonth0: number;
+  declare private _visibleTimelineCount: number;
+  declare private _visiblePhotosCount: number;
   declare private _exportOpen: boolean;
   declare private _exportScope: ExportScope;
   declare private _editRunOpen: boolean;
@@ -262,6 +271,8 @@ export class KrautControlJournalCard extends LitElement {
     this._calendarOpen = false;
     this._calendarYear = now.getFullYear();
     this._calendarMonth0 = now.getMonth();
+    this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
+    this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
     this._exportOpen = false;
     this._exportScope = "run";
     this._editRunOpen = false;
@@ -450,6 +461,8 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedCategoryFilter = null;
     this._searchOpen = false;
     this._searchQuery = "";
+    this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
+    this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
     this._editingEntry = null;
     this._confirmDeleteEntryId = null;
     this._confirmDeleteSnapshotPath = null;
@@ -1175,12 +1188,19 @@ export class KrautControlJournalCard extends LitElement {
     this._calendarMonth0 = d.getMonth();
   }
 
+  private _resetPagination(): void {
+    this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
+    this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
+  }
+
   private _toggleDaySelection(dateKey: string): void {
     this._selectedDateKey = this._selectedDateKey === dateKey ? null : dateKey;
+    this._resetPagination();
   }
 
   private _togglePhaseSelection(phase: string): void {
     this._selectedPhaseFilter = this._selectedPhaseFilter === phase ? null : phase;
+    this._resetPagination();
   }
 
   private _clearAllFilters(): void {
@@ -1188,6 +1208,7 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedDateKey = null;
     this._selectedCategoryFilter = null;
     this._searchQuery = "";
+    this._resetPagination();
   }
 
   private _renderSkeleton(L: Readonly<Record<JournalCardI18nKey, string>>): TemplateResult {
@@ -1297,23 +1318,30 @@ export class KrautControlJournalCard extends LitElement {
     });
   }
 
-  private _renderMacroTimeline(
+  private _renderPhaseProgress(
     model: MacroTimelineModel,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
-    return renderMacroTimeline({
+    return renderPhaseProgress({
+      model,
+      labels: L,
+      selectedPhaseFilter: this._selectedPhaseFilter,
+      onTogglePhase: (phase) => this._togglePhaseSelection(phase),
+    });
+  }
+
+  private _renderCalendarDrawer(
+    model: MacroTimelineModel,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
+  ): TemplateResult | typeof nothing {
+    return renderCalendarDrawer({
+      open: this._calendarOpen,
       model,
       lang: this._resolvedLang(),
       labels: L,
-      calendarOpen: this._calendarOpen,
       calendarYear: this._calendarYear,
       calendarMonth0: this._calendarMonth0,
-      selectedPhaseFilter: this._selectedPhaseFilter,
       selectedDateKey: this._selectedDateKey,
-      onToggleCalendar: () => {
-        this._calendarOpen = !this._calendarOpen;
-      },
-      onTogglePhase: (phase) => this._togglePhaseSelection(phase),
       onToggleDay: (dateKey) => this._toggleDaySelection(dateKey),
       onShiftCalendarMonth: (delta) => this._shiftCalendarMonth(delta),
     });
@@ -1511,6 +1539,7 @@ export class KrautControlJournalCard extends LitElement {
     });
     // Backend delivers timeline items newest-first.
     const orderedItems = this._newestFirst ? filteredItems : [...filteredItems].reverse();
+    const visibleItems = orderedItems.slice(0, this._visibleTimelineCount);
 
     // Filter snapshots for the dedicated Photos tab while preserving global Lightbox indices.
     const indexedSnapshots = allSnapshots
@@ -1525,6 +1554,7 @@ export class KrautControlJournalCard extends LitElement {
       });
     // Backend stores snapshots oldest-first; honor newest/oldest sort toggle in Photos gallery.
     const orderedSnapshots = this._newestFirst ? [...indexedSnapshots].reverse() : indexedSnapshots;
+    const visibleSnapshots = orderedSnapshots.slice(0, this._visiblePhotosCount);
 
     const exportDisabled = this._downloading || !(payload.status_entity_id || this._config.entity);
     const zipAvailable = Boolean(run.export_zip_url || payload.export_zip_url || payload.entry_id);
@@ -1560,10 +1590,11 @@ export class KrautControlJournalCard extends LitElement {
     }
     if (run.cultivar) {
       identityItems.push(
-        html`<span class="jr-meta-inline"><strong>${run.cultivar}</strong></span>`,
+        html`<span class="jr-meta-inline">
+          <strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}
+        </span>`,
       );
-    }
-    if (run.breeder) {
+    } else if (run.breeder) {
       identityItems.push(html`<span class="jr-meta-inline">${run.breeder}</span>`);
     }
     if (typeof run.plant_count === "number" && run.plant_count > 0) {
@@ -1575,20 +1606,16 @@ export class KrautControlJournalCard extends LitElement {
       identityItems.push(html`<span class="jr-meta-inline">${run.substrate_note}</span>`);
     }
 
+    const dayFactLabel =
+      run.flower_days > 0
+        ? `${L.day_prefix} ${run.total_days} (${L.flower_days_short.replace("{count}", String(run.flower_days))})`
+        : `${L.day_prefix} ${run.total_days}`;
     const factItems: TemplateResult[] = [
       html`<span class="jr-fact">
         <ha-icon icon="mdi:calendar-range" aria-hidden="true"></ha-icon>
-        <span>${L.day_prefix} ${run.total_days}</span>
+        <span>${dayFactLabel}</span>
       </span>`,
     ];
-    if (run.flower_days > 0) {
-      factItems.push(html`
-        <span class="jr-fact">
-          <ha-icon icon="mdi:flower-outline" aria-hidden="true"></ha-icon>
-          <span>${L.flower_days_short.replace("{count}", String(run.flower_days))}</span>
-        </span>
-      `);
-    }
     factItems.push(html`
       <span class="jr-fact">
         <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
@@ -1755,6 +1782,7 @@ export class KrautControlJournalCard extends LitElement {
           <div class="jr-run-facts jr-tabular">
             ${factItems}
           </div>
+          ${this._renderPhaseProgress(macro, L)}
         </div>
 
         ${this._renderEditRunPanel(run, L)}
@@ -1823,8 +1851,6 @@ export class KrautControlJournalCard extends LitElement {
             : nothing
         }
 
-        ${this._renderMacroTimeline(macro, L)}
-
         <div class="jr-view-bar">
           <div class="kc-segmented jr-tabs" role="tablist" aria-label=${L.timeline_bar_heading}>
             ${(
@@ -1844,6 +1870,7 @@ export class KrautControlJournalCard extends LitElement {
                   aria-selected=${this._filter === key ? "true" : "false"}
                   @click=${() => {
                     this._filter = key;
+                    this._resetPagination();
                   }}
                 >
                   <span>${label}</span>
@@ -1854,9 +1881,34 @@ export class KrautControlJournalCard extends LitElement {
           </div>
 
           <div class="jr-view-controls">
+            ${
+              macro.segments.length || macro.days.length
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-icon-btn jr-toggle-icon ${this._calendarOpen || this._selectedDateKey ? "is-active" : ""}"
+                    data-toggle-calendar="true"
+                    aria-label=${L.calendar_toggle}
+                    title=${L.calendar_toggle}
+                    aria-expanded=${this._calendarOpen ? "true" : "false"}
+                    @click=${() => {
+                      this._calendarOpen = !this._calendarOpen;
+                    }}
+                  >
+                    <ha-icon icon="mdi:calendar-month-outline" aria-hidden="true"></ha-icon>
+                    ${
+                      !this._calendarOpen && this._selectedDateKey
+                        ? html`<span class="jr-active-dot" aria-hidden="true"></span>`
+                        : nothing
+                    }
+                  </button>
+                `
+                : nothing
+            }
+
             <button
               type="button"
-              class="kc-icon-btn jr-search-toggle ${this._searchOpen || hasSearchOrCatFilter ? "is-active" : ""}"
+              class="kc-icon-btn jr-toggle-icon jr-search-toggle ${this._searchOpen || hasSearchOrCatFilter ? "is-active" : ""}"
               data-toggle-search="true"
               aria-label=${L.search_toggle}
               title=${L.search_toggle}
@@ -1880,6 +1932,7 @@ export class KrautControlJournalCard extends LitElement {
               aria-pressed=${this._newestFirst ? "true" : "false"}
               @click=${() => {
                 this._newestFirst = !this._newestFirst;
+                this._resetPagination();
               }}
             >
               <ha-icon
@@ -1890,6 +1943,8 @@ export class KrautControlJournalCard extends LitElement {
             </button>
           </div>
         </div>
+
+        ${this._renderCalendarDrawer(macro, L)}
 
         ${
           this._searchOpen
@@ -1906,6 +1961,7 @@ export class KrautControlJournalCard extends LitElement {
                     .value=${this._searchQuery}
                     @input=${(ev: Event) => {
                       this._searchQuery = (ev.target as HTMLInputElement)?.value || "";
+                      this._resetPagination();
                     }}
                   />
                   ${
@@ -1918,6 +1974,7 @@ export class KrautControlJournalCard extends LitElement {
                           aria-label=${L.search_clear}
                           @click=${() => {
                             this._searchQuery = "";
+                            this._resetPagination();
                           }}
                         >
                           <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -1943,6 +2000,7 @@ export class KrautControlJournalCard extends LitElement {
                               aria-pressed=${selected ? "true" : "false"}
                               @click=${() => {
                                 this._selectedCategoryFilter = selected ? null : cat.id;
+                                this._resetPagination();
                               }}
                             >
                               <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
@@ -1974,6 +2032,7 @@ export class KrautControlJournalCard extends LitElement {
                         data-clear-phase-filter="true"
                         @click=${() => {
                           this._selectedPhaseFilter = null;
+                          this._resetPagination();
                         }}
                       >
                         <span>${selectedPhaseLabel}</span>
@@ -1991,6 +2050,7 @@ export class KrautControlJournalCard extends LitElement {
                         data-clear-category-filter="true"
                         @click=${() => {
                           this._selectedCategoryFilter = null;
+                          this._resetPagination();
                         }}
                       >
                         <ha-icon
@@ -2012,6 +2072,7 @@ export class KrautControlJournalCard extends LitElement {
                         data-clear-query-chip="true"
                         @click=${() => {
                           this._searchQuery = "";
+                          this._resetPagination();
                         }}
                       >
                         <span>“${this._searchQuery.trim()}”</span>
@@ -2043,7 +2104,8 @@ export class KrautControlJournalCard extends LitElement {
           this._filter === "snapshot"
             ? renderPhotoGallery({
                 run,
-                snapshots: orderedSnapshots,
+                snapshots: visibleSnapshots,
+                totalMatchingCount: orderedSnapshots.length,
                 totalSnapshotCount: allSnapshots.length,
                 hasActiveFilters: activeFilterCount > 0,
                 mediaUrls: this._mediaUrls,
@@ -2051,13 +2113,30 @@ export class KrautControlJournalCard extends LitElement {
                 onOpenTimelapse: (r) => this._openTimelapseLightbox(r),
                 onOpenSnapshot: (idx) => this._openSnapshotLightbox(idx),
                 onClearFilters: () => this._clearAllFilters(),
+                onLoadMore: () => {
+                  this._visiblePhotosCount += PHOTOS_PAGE_SIZE;
+                },
+                onShowAll: () => {
+                  this._visiblePhotosCount = orderedSnapshots.length;
+                },
                 onImageError: (path) => this._onImageError(path),
               })
             : orderedItems.length
               ? html`
                 <div class="kc-divider-list jr-timeline">
-                  ${orderedItems.map((item) => this._renderTimelineItem(item, payload, L))}
+                  ${visibleItems.map((item) => this._renderTimelineItem(item, payload, L))}
                 </div>
+                ${renderPaginationFooter({
+                  shown: visibleItems.length,
+                  total: orderedItems.length,
+                  labels: L,
+                  onLoadMore: () => {
+                    this._visibleTimelineCount += TIMELINE_PAGE_SIZE;
+                  },
+                  onShowAll: () => {
+                    this._visibleTimelineCount = orderedItems.length;
+                  },
+                })}
               `
               : html`
                 <div class="kc-empty-state jr-empty-block">

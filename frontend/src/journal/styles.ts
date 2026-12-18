@@ -98,12 +98,12 @@ export const JOURNAL_CARD_STYLES = css`
     --kc-tip-offset-y: 0px;
   }
 
-  /* Layer 2: Quiet Two-Line Flat Run Info Strip (No Pill Soup) */
+  /* Layer 2: Unified Run Overview (Flat Info Strip + Sleek Phase Progress Bar) */
   .jr-run-summary {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding-bottom: 10px;
+    gap: 5px;
+    padding-bottom: 11px;
     margin-bottom: 12px;
     border-bottom: 1px solid var(--kc-divider);
   }
@@ -190,6 +190,105 @@ export const JOURNAL_CARD_STYLES = css`
   .jr-fact.is-efficiency ha-icon {
     color: var(--success-color, #43a047);
     opacity: 1;
+  }
+
+  /* Sleek Pill-Segmented Phase Progress Bar inside Run Overview */
+  .jr-phase-progress {
+    margin-top: 6px;
+  }
+
+  .jr-macro-bar {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 10px;
+    gap: 3px;
+  }
+
+  .jr-macro-seg {
+    position: relative;
+    border: none;
+    padding: 0;
+    height: 10px;
+    border-radius: var(--kc-radius-pill);
+    cursor: pointer;
+    transition: filter 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
+  }
+
+  /* Expand vertical touch/click hit area to >= 26px without thickening the sleek bar */
+  .jr-macro-seg::after {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+
+  .jr-macro-seg:hover {
+    filter: brightness(1.08);
+    transform: scaleY(1.18);
+  }
+
+  .jr-macro-seg.is-dimmed {
+    opacity: 0.28;
+  }
+
+  .jr-macro-seg.is-selected {
+    transform: scaleY(1.25);
+    box-shadow: 0 0 0 2px var(--kc-surface-card), 0 0 0 3.5px var(--primary-color, #03a9f4);
+    z-index: 1;
+  }
+
+  .jr-macro-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    margin-top: 7px;
+    margin-left: -6px;
+  }
+
+  .jr-phase-legend-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--primary-text-color);
+    border-radius: var(--kc-radius-s);
+    padding: 3px 6px;
+    min-height: 28px;
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  }
+
+  .jr-phase-legend-btn:hover {
+    background: var(--kc-hover-bg);
+  }
+
+  .jr-phase-legend-btn.is-dimmed {
+    opacity: 0.5;
+  }
+
+  .jr-phase-legend-btn.is-selected {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
+    font-weight: 600;
+  }
+
+  .jr-phase-legend-dur {
+    color: var(--secondary-text-color);
+  }
+
+  .jr-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--cat-color, var(--primary-color, #03a9f4));
+    display: inline-block;
+    flex-shrink: 0;
   }
 
   /* Collapsible Utility Panels (Composer, Edit Run, Export Drawer) */
@@ -298,7 +397,7 @@ export const JOURNAL_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 6px;
+    padding: 4px 8px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -373,15 +472,13 @@ export const JOURNAL_CARD_STYLES = css`
     gap: 6px;
   }
 
-  .jr-photo-opts .kc-btn-secondary.is-active,
-  .jr-cal-toggle.is-active {
+  .jr-photo-opts .kc-btn-secondary.is-active {
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
     color: var(--primary-text-color);
   }
 
-  .jr-photo-opts .kc-btn-secondary.is-active ha-icon,
-  .jr-cal-toggle.is-active ha-icon {
+  .jr-photo-opts .kc-btn-secondary.is-active ha-icon {
     color: var(--primary-color, #03a9f4);
   }
 
@@ -485,147 +582,61 @@ export const JOURNAL_CARD_STYLES = css`
     white-space: pre-wrap;
   }
 
-  /* Layer 3: Sleek Macro Phase Progress Bar & Optional Calendar */
-  .jr-macro-wrap {
-    margin-bottom: 12px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--kc-divider);
-  }
-
-  .jr-macro-head {
+  /* Layer 3: Unified View Tabs, Calendar/Search/Sort Controls & Drawers */
+  .jr-view-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 8px;
+    gap: 8px;
+    margin-bottom: 10px;
   }
 
-  .jr-macro-head-left {
+  .jr-tabs {
+    flex-wrap: nowrap;
+  }
+
+  .jr-tabs .kc-seg-btn {
+    gap: 7px;
+    white-space: nowrap;
+  }
+
+  .jr-tab-count {
+    font-weight: 500;
+    opacity: 0.65;
+  }
+
+  .jr-view-controls {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    color: var(--primary-text-color);
+    margin-left: auto;
   }
 
-  .jr-macro-head-left ha-icon {
-    color: var(--secondary-text-color);
-  }
-
-  .jr-macro-span {
-    font-weight: 500;
-    color: var(--secondary-text-color);
-  }
-
-  .jr-macro-bar {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    height: 10px;
-    gap: 3px;
-  }
-
-  .jr-macro-seg {
+  .jr-toggle-icon {
     position: relative;
-    border: none;
-    padding: 0;
-    height: 10px;
-    border-radius: 3px;
-    cursor: pointer;
-    transition: filter 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
   }
 
-  .jr-macro-seg:first-child {
-    border-top-left-radius: var(--kc-radius-pill);
-    border-bottom-left-radius: var(--kc-radius-pill);
-  }
-
-  .jr-macro-seg:last-child {
-    border-top-right-radius: var(--kc-radius-pill);
-    border-bottom-right-radius: var(--kc-radius-pill);
-  }
-
-  /* Expand vertical touch/click hit area to >= 26px without thickening the sleek bar */
-  .jr-macro-seg::after {
-    content: "";
+  .jr-active-dot {
     position: absolute;
-    inset: -8px 0;
-  }
-
-  .jr-macro-seg:hover {
-    filter: brightness(1.08);
-    transform: scaleY(1.18);
-  }
-
-  .jr-macro-seg.is-dimmed {
-    opacity: 0.28;
-  }
-
-  .jr-macro-seg.is-selected {
-    transform: scaleY(1.25);
-    box-shadow: 0 0 0 2px var(--kc-surface-card), 0 0 0 3.5px var(--primary-color, #03a9f4);
-    z-index: 1;
-  }
-
-  .jr-macro-legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
-    margin-top: 8px;
-    margin-left: -6px;
-  }
-
-  .jr-phase-legend-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--primary-text-color);
-    border-radius: var(--kc-radius-s);
-    padding: 3px 6px;
-    min-height: 28px;
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
-  }
-
-  .jr-phase-legend-btn:hover {
-    background: var(--kc-hover-bg);
-  }
-
-  .jr-phase-legend-btn.is-dimmed {
-    opacity: 0.5;
-  }
-
-  .jr-phase-legend-btn.is-selected {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
-    font-weight: 600;
-  }
-
-  .jr-phase-legend-dur {
-    color: var(--secondary-text-color);
-  }
-
-  .jr-dot {
-    width: 8px;
-    height: 8px;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: var(--cat-color, var(--primary-color, #03a9f4));
-    display: inline-block;
-    flex-shrink: 0;
+    background: var(--primary-color, #03a9f4);
+    box-shadow: 0 0 0 1.5px var(--kc-surface-card);
   }
 
-  /* Collapsible Monthly Calendar */
+  .jr-sort-btn {
+    min-height: 36px;
+    height: 36px;
+    white-space: nowrap;
+  }
+
+  /* Collapsible Monthly Calendar Drawer */
   .jr-cal-wrap {
-    margin-top: 10px;
+    margin-bottom: 10px;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
@@ -748,57 +759,6 @@ export const JOURNAL_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-  }
-
-  /* Layer 4: Unified View Tabs, Optional Search, Active Filters & Content */
-  .jr-view-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-
-  .jr-tabs {
-    flex-wrap: nowrap;
-  }
-
-  .jr-tabs .kc-seg-btn {
-    white-space: nowrap;
-  }
-
-  .jr-tab-count {
-    font-weight: 500;
-    opacity: 0.72;
-  }
-
-  .jr-view-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-  }
-
-  .jr-search-toggle {
-    position: relative;
-  }
-
-  .jr-active-dot {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--primary-color, #03a9f4);
-    box-shadow: 0 0 0 1.5px var(--kc-surface-card);
-  }
-
-  .jr-sort-btn {
-    min-height: 36px;
-    height: 36px;
-    white-space: nowrap;
   }
 
   /* Collapsible Search & Category Filter Bar */
@@ -1018,7 +978,7 @@ export const JOURNAL_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
-  /* Timeline Feed Rows (Flat HA-native Divider List) */
+  /* Timeline Feed Rows (Flat HA-native Divider List, Consistent Left Date & Full-Height Photo) */
   .jr-timeline {
     display: flex;
     flex-direction: column;
@@ -1028,7 +988,7 @@ export const JOURNAL_CARD_STYLES = css`
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 11px 6px;
+    padding: 10px 6px;
     margin: 0 -6px;
   }
 
@@ -1037,19 +997,8 @@ export const JOURNAL_CARD_STYLES = css`
     padding: 8px 6px;
   }
 
-  .jr-item-main {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .jr-item-content {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  .jr-item.is-snapshot {
+    align-items: center;
   }
 
   .jr-item-icon {
@@ -1084,25 +1033,13 @@ export const JOURNAL_CARD_STYLES = css`
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-  }
-
-  .jr-item-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 10px;
+    gap: 3px;
   }
 
   .jr-item-meta {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 1px 7px;
-    min-width: 0;
+    display: block;
     font-size: var(--kc-font-s);
-    line-height: 1.35;
+    line-height: 1.38;
   }
 
   .jr-item.is-phase .jr-item-meta {
@@ -1119,29 +1056,6 @@ export const JOURNAL_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
-  .jr-item-right {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-    margin-left: auto;
-  }
-
-  .jr-item-ts {
-    font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
-    white-space: nowrap;
-  }
-
-  .jr-row-icon-btn {
-    width: 30px;
-    height: 30px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--secondary-text-color);
-    --mdc-icon-size: 16px;
-  }
-
   .jr-item-text {
     font-size: var(--kc-font-m);
     line-height: var(--kc-lh-normal);
@@ -1150,9 +1064,45 @@ export const JOURNAL_CARD_STYLES = css`
     word-break: break-word;
   }
 
-  .jr-climate-line {
+  .jr-item-footer {
     font-size: var(--kc-font-xs);
+    line-height: 1.38;
     color: var(--secondary-text-color);
+  }
+
+  .jr-item-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 30px;
+    flex-shrink: 0;
+    align-self: center;
+  }
+
+  .jr-row-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary-text-color);
+    opacity: 0.55;
+    --mdc-icon-size: 16px;
+    transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .jr-item:hover .jr-row-icon-btn,
+  .jr-item:focus-within .jr-row-icon-btn,
+  .jr-row-icon-btn:hover,
+  .jr-row-icon-btn:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .jr-row-icon-btn {
+      opacity: 0.85;
+    }
   }
 
   .jr-confirm-bar {
@@ -1179,9 +1129,9 @@ export const JOURNAL_CARD_STYLES = css`
 
   .jr-inline-photo {
     appearance: none;
-    flex: 0 0 80px;
-    width: 80px;
-    height: 58px;
+    flex: 0 0 84px;
+    width: 84px;
+    height: 62px;
     border-radius: 8px;
     overflow: hidden;
     border: 1px solid var(--kc-divider);
@@ -1205,6 +1155,29 @@ export const JOURNAL_CARD_STYLES = css`
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+
+  /* Progressive "Load more" Pagination Footer */
+  .jr-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  .jr-pagination-info {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+
+  .jr-pagination-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   /* Resilient Empty / Skeleton States */
@@ -1349,8 +1322,8 @@ export const JOURNAL_CARD_STYLES = css`
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
     .jr-tabs .kc-seg-btn {
-      padding: 4px 4px;
-      gap: 3px;
+      padding: 4px 5px;
+      gap: 5px;
     }
     .jr-view-controls {
       width: 100%;
@@ -1365,18 +1338,42 @@ export const JOURNAL_CARD_STYLES = css`
     .jr-export-actions > button {
       width: 100%;
     }
-    .jr-item-right {
-      margin-left: 0;
+  }
+
+  @container jr-card (max-width: 480px) {
+    .jr-item:not(.is-phase):not(.is-editing) {
+      display: grid;
+      grid-template-columns: 36px minmax(0, 1fr) auto;
+      column-gap: 10px;
+      row-gap: 4px;
+      align-items: start;
     }
-    .jr-item:not(.is-phase) .jr-item-top {
-      align-items: flex-start;
+    .jr-item:not(.is-phase):not(.is-editing) .jr-item-icon {
+      grid-column: 1;
+      grid-row: 1;
     }
-    .jr-inline-photo {
-      flex: 0 0 68px;
-      width: 68px;
-      height: 50px;
-      align-self: flex-start;
-      margin-top: 2px;
+    .jr-item:not(.is-phase):not(.is-editing) .jr-item-body {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .jr-item:not(.is-phase):not(.is-editing) .jr-inline-photo {
+      grid-column: 3;
+      grid-row: 1;
+      width: 72px;
+      height: 54px;
+      align-self: center;
+    }
+    .jr-item:not(.is-phase):not(.is-editing):has(.jr-inline-photo) .jr-item-actions {
+      grid-column: 3;
+      grid-row: 2;
+      flex-direction: row;
+      justify-content: flex-end;
+      width: auto;
+      gap: 4px;
+    }
+    .jr-item:not(.is-phase):not(.is-editing):not(:has(.jr-inline-photo)) .jr-item-actions {
+      grid-column: 3;
+      grid-row: 1;
     }
   }
 
@@ -1410,7 +1407,8 @@ export const JOURNAL_CARD_STYLES = css`
     .jr-cal-cell,
     .jr-photo-card,
     .jr-photo-img,
-    .jr-inline-photo {
+    .jr-inline-photo,
+    .jr-row-icon-btn {
       transition: none;
     }
   }

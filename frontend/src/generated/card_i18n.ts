@@ -402,7 +402,10 @@ export const JOURNAL_CARD_I18N = {
     "stability_short": "{score}% stability",
     "calendar_legend_photo": "Photo",
     "calendar_legend_note": "Note",
-    "calendar_legend_milestone": "Milestone"
+    "calendar_legend_milestone": "Milestone",
+    "showing_count": "Showing {shown} of {total}",
+    "load_more": "Load more",
+    "show_all": "Show all"
   },
   "de": {
     "title": "Grow-Tagebuch & Timeline",
@@ -523,7 +526,10 @@ export const JOURNAL_CARD_I18N = {
     "stability_short": "{score}% Stabilität",
     "calendar_legend_photo": "Foto",
     "calendar_legend_note": "Notiz",
-    "calendar_legend_milestone": "Meilenstein"
+    "calendar_legend_milestone": "Meilenstein",
+    "showing_count": "Zeige {shown} von {total}",
+    "load_more": "Mehr laden",
+    "show_all": "Alle anzeigen"
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;

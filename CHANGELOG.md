@@ -33,20 +33,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now** (with dark-period guard tooltip), **Edit run**, and a dedicated
   contextual **Export** drawer (`This run` / `All runs` scope + Markdown, JSON,
   and ZIP); replaced the bordered KPI pill wall with a calm two-line flat run
-  summary strip with labeled flower days and stability metrics; streamlined the
-  **Grow Timeline** to a sleek `10px` WCAG-compliant phase progress bar, flat
-  clickable phase legend, and a collapsible monthly calendar anchored to the
-  latest active month with a dot legend (removing misaligned marker dots and the
-  redundant day-chip strip); replaced the permanently stacked duplicate photo
-  strip with unified segmented tabs (`Timeline | Notes | Photos | Phases`)
-  leading into a responsive 2/3/4-column **Photos** gallery grid with untruncated
-  climate/VPD captions and Timelapse Lightbox; upgraded timeline rows and the
-  entry composer with real MDI category icons, quiet phase chapter dividers,
-  aligned full-width action headers, progressive backdating behind a compact
-  toggle on active runs, and a collapsible search & category quick-filter bar;
-  replaced all raw emojis and Unicode arrows/crosses with 100% MDI `<ha-icon>`
-  glyphs; and added zero-CLS `.kc-skeleton` loading, `.kc-error-box` with Retry
-  recovery, and an empty-timeline **Add first entry** CTA.
+  summary strip (grouping cultivar + breeder and run days + flower days) fused
+  with a sleek `10px` pill-segmented WCAG-compliant phase progress bar and flat
+  clickable phase legend; moved the collapsible monthly calendar (anchored to
+  the latest active month with a dot legend) alongside the search/category
+  filter and sort controls next to unified segmented tabs
+  (`Timeline | Notes | Photos | Phases`), removing misaligned marker dots, the
+  redundant day-chip strip, and the permanently stacked duplicate photo strip;
+  added a responsive 2/3/4-column **Photos** gallery grid with untruncated
+  climate/VPD captions and Timelapse Lightbox plus progressive **Load more /
+  Show all** pagination (`15` timeline entries / `16` photos per page) for long
+  runs; upgraded timeline rows and the entry composer with real MDI category
+  icons, consistent flush-left timestamps aligned across every row type,
+  full-height photo thumbnails, quiet hover-revealed row actions, progressive
+  backdating behind a compact toggle on active runs, and 100% MDI `<ha-icon>`
+  glyphs (zero emojis or raw Unicode arrows/crosses); and added zero-CLS
+  `.kc-skeleton` loading, `.kc-error-box` with Retry recovery, and an
+  empty-timeline **Add first entry** CTA.
 - **Redesigned Grow Report Download (`report-download-card`) Card:** Aligned
   standalone `custom:kraut-control-report-download-card` with Home Assistant's
   native visual language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`,

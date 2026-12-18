@@ -570,8 +570,20 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
     card.hass = hass;
     await settle(card);
 
-    // Switch to the dedicated Photos tab where all 70 snapshot thumbnails mount lazily
+    // Switch to the dedicated Photos tab: progressive pagination renders first 16,
+    // Load more expands to 32, and Show all mounts all 70 thumbnails lazily
     (card.shadowRoot!.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(observed.size, 16);
+    assert.ok(
+      (
+        card.shadowRoot!.querySelector('[data-journal-pagination="true"]')?.textContent || ""
+      ).includes("Showing 16 of 70"),
+    );
+    (card.shadowRoot!.querySelector('[data-load-more="true"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(observed.size, 32);
+    (card.shadowRoot!.querySelector('[data-show-all="true"]') as HTMLButtonElement).click();
     await settle(card);
 
     // 1) Before intersection, no images are fetched and auth/sign_path is never called
@@ -2940,6 +2952,50 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
       "No photos",
     ),
   );
+
+  // 5) Progressive timeline pagination caps long runs to 15 items, expands via Load more / Show all
+  const longTimeline = Array.from({ length: 22 }, (_, i) => ({
+    id: `j-long-${i + 1}`,
+    entry_id: `e-long-${i + 1}`,
+    kind: "journal" as const,
+    timestamp_utc: `2026-06-${String(22 - i).padStart(2, "0")}T12:00:00+00:00`,
+    run_day: 22 - i,
+    phase: "early_veg",
+    phase_label: "Early Veg",
+    category: "note",
+    category_label: "Note",
+    text: `Long run note #${i + 1}`,
+  }));
+  const longPayload = makeJournalPayload({ timeline: longTimeline, snapshots: [] });
+  card.hass = {
+    ...hass,
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") return longPayload as T;
+      return {} as T;
+    },
+  };
+  card.setConfig({ growbox: "Main Tent", show_header: false });
+  await settle(card);
+  (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".jr-item").length, 15);
+  assert.ok(
+    (root.querySelector('[data-journal-pagination="true"]')?.textContent || "").includes(
+      "Showing 15 of 22",
+    ),
+  );
+  (root.querySelector('[data-load-more="true"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".jr-item").length, 22);
+  assert.equal(root.querySelector('[data-journal-pagination="true"]'), null);
+
+  // Toggling sort resets pagination back to 15, and Show all reveals all 22
+  (root.querySelector('[data-toggle-sort="true"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".jr-item").length, 15);
+  (root.querySelector('[data-show-all="true"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".jr-item").length, 22);
 
   card.remove();
 });
