@@ -1,82 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 396" width="840" height="396" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Safety Priority Stack (P0–P4) &amp; Dew-Point Margin Control (Ch. 10)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 414" width="840" height="414" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Safety Priority Stack (P0–P4) &amp; Dew-Point Margin Control (Ch. 10)">
   
-  <rect x="0.75" y="0.75" width="838.5" height="394.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
-  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
-  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
-  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">Safety Priority Stack (P0–P4) &amp; Dew-Point Margin Control (Ch. 10)</text>
-  <text x="20" y="47" font-size="11.5" fill="#4d6352">Lower tiers can never override higher safety tiers — 100% deterministic physics with zero AI in the control loop.</text>
+  <rect x="0.75" y="0.75" width="838.5" height="412.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Safety Priority Stack (P0–P4) &amp; Dew-Point Margin Control (Ch. 10)</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Lower tiers can never override higher safety tiers — 100% deterministic physics with zero AI in the control loop.</text>
 
   <!-- Left Panel: P0-P4 Stack -->
-  <rect x="20" y="74" width="402" height="298" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-  <text x="221" y="94" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">Deterministic Priority Preemption (P0 &gt; P4)</text>
+  <rect x="20" y="76" width="392" height="300" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="216" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Deterministic Priority Preemption (P0 &gt; P4)</text>
   
-  <rect x="34" y="104" width="374" height="44" rx="8" fill="#fde6e6" stroke="#b82d2d" stroke-width="1.4"/>
-  <rect x="42" y="112" width="36" height="28" rx="6" fill="#b82d2d"/>
-  <text x="60" y="130" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P0</text>
-  <text x="90" y="124" font-size="11.5" font-weight="700" fill="#1a2d1f">Life, Fire &amp; Flood Safety</text>
-  <text x="90" y="139" font-size="9.5" fill="#4d6352">Leak lockout · ≥43 °C cutoff · pulse watchdog</text>
-  <rect x="34" y="156" width="374" height="44" rx="8" fill="#feede2" stroke="#cc5a16" stroke-width="1.4"/>
-  <rect x="42" y="164" width="36" height="28" rx="6" fill="#cc5a16"/>
-  <text x="60" y="182" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P1</text>
-  <text x="90" y="176" font-size="11.5" font-weight="700" fill="#1a2d1f">Crop &amp; Mold Guard</text>
-  <text x="90" y="191" font-size="9.5" fill="#4d6352">Flowering dark guard · dew-point &amp; AKF/room RH cap</text>
-  <rect x="34" y="208" width="374" height="44" rx="8" fill="#fef5dd" stroke="#b5810e" stroke-width="1.4"/>
-  <rect x="42" y="216" width="36" height="28" rx="6" fill="#b5810e"/>
-  <text x="60" y="234" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P2</text>
-  <text x="90" y="228" font-size="11.5" font-weight="700" fill="#1a2d1f">Equipment &amp; Filter Guard</text>
-  <text x="90" y="243" font-size="9.5" fill="#4d6352">Compressor min-cycle · empty tank · ΔVWC guard</text>
-  <rect x="34" y="260" width="374" height="44" rx="8" fill="#e2f3e7" stroke="#257a40" stroke-width="1.4"/>
-  <rect x="42" y="268" width="36" height="28" rx="6" fill="#257a40"/>
-  <text x="60" y="286" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P3</text>
-  <text x="90" y="280" font-size="11.5" font-weight="700" fill="#1a2d1f">Agronomic Targets</text>
-  <text x="90" y="295" font-size="9.5" fill="#4d6352">Leaf VPD · Day/Night Temp · DLI · VWC steering</text>
-  <rect x="34" y="312" width="374" height="44" rx="8" fill="#e1f0fb" stroke="#2274b5" stroke-width="1.4"/>
-  <rect x="42" y="320" width="36" height="28" rx="6" fill="#2274b5"/>
-  <text x="60" y="338" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P4</text>
-  <text x="90" y="332" font-size="11.5" font-weight="700" fill="#1a2d1f">Comfort &amp; Efficiency</text>
-  <text x="90" y="347" font-size="9.5" fill="#4d6352">Quiet hours · passive g/m³ exhaust before AC/dehu</text>
+  <rect x="34" y="110" width="364" height="43" rx="8" fill="#fde6e6" stroke="#b82d2d" stroke-width="1.4"/>
+  <rect x="42" y="117.5" width="36" height="28" rx="6" fill="#b82d2d"/>
+  <text x="60" y="135.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P0</text>
+  <text x="90" y="129.5" font-size="11" font-weight="700" fill="#1a2d1f">Life, Fire &amp; Flood Safety</text>
+  <text x="90" y="144.5" font-size="9.5" fill="#4d6352">Leak lockout · ≥43 °C cutoff · pulse watchdog</text>
+  <rect x="34" y="161" width="364" height="43" rx="8" fill="#feede2" stroke="#cc5a16" stroke-width="1.4"/>
+  <rect x="42" y="168.5" width="36" height="28" rx="6" fill="#cc5a16"/>
+  <text x="60" y="186.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P1</text>
+  <text x="90" y="180.5" font-size="11" font-weight="700" fill="#1a2d1f">Crop &amp; Mold Guard</text>
+  <text x="90" y="195.5" font-size="9.5" fill="#4d6352">Flowering dark guard · dew-point &amp; AKF/room RH cap</text>
+  <rect x="34" y="212" width="364" height="43" rx="8" fill="#fef5dd" stroke="#b5810e" stroke-width="1.4"/>
+  <rect x="42" y="219.5" width="36" height="28" rx="6" fill="#b5810e"/>
+  <text x="60" y="237.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P2</text>
+  <text x="90" y="231.5" font-size="11" font-weight="700" fill="#1a2d1f">Equipment &amp; Filter Guard</text>
+  <text x="90" y="246.5" font-size="9.5" fill="#4d6352">Compressor min-cycle · empty tank · ΔVWC guard</text>
+  <rect x="34" y="263" width="364" height="43" rx="8" fill="#e2f3e7" stroke="#257a40" stroke-width="1.4"/>
+  <rect x="42" y="270.5" width="36" height="28" rx="6" fill="#257a40"/>
+  <text x="60" y="288.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P3</text>
+  <text x="90" y="282.5" font-size="11" font-weight="700" fill="#1a2d1f">Agronomic Targets</text>
+  <text x="90" y="297.5" font-size="9.5" fill="#4d6352">Leaf VPD · Day/Night Temp · DLI · VWC steering</text>
+  <rect x="34" y="314" width="364" height="43" rx="8" fill="#e1f0fb" stroke="#2274b5" stroke-width="1.4"/>
+  <rect x="42" y="321.5" width="36" height="28" rx="6" fill="#2274b5"/>
+  <text x="60" y="339.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P4</text>
+  <text x="90" y="333.5" font-size="11" font-weight="700" fill="#1a2d1f">Comfort &amp; Efficiency</text>
+  <text x="90" y="348.5" font-size="9.5" fill="#4d6352">Quiet hours · passive g/m³ exhaust before AC/dehu</text>
 
   <!-- Right Panel: Pre-Dark Purge & Dew-Point Margin -->
-  <rect x="436" y="74" width="384" height="298" rx="10" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <text x="628" y="95" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">Lights-Off Dew-Point Margin &amp; Pre-Dark Purge</text>
+  <rect x="428" y="76" width="392" height="300" rx="10" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="624" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Lights-Off Dew-Point Margin &amp; Pre-Dark Purge</text>
 
-  <!-- Purge Ribbon & Dark Region -->
-  <rect x="573.6" y="120" width="46.2" height="196" fill="#e6f5f4"/>
-  <rect x="619.8" y="120" width="178.2" height="196" fill="#f1f3f8"/>
-  <text x="596.7" y="134" text-anchor="middle" font-size="9" font-weight="700" fill="#1a807d">Purge</text>
-  <text x="708.9" y="134" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6d8272">🌙 Dark Period</text>
+  <!-- Lights-On, Purge Ribbon & Dark Region -->
+  <rect x="472.0" y="122" width="105.6" height="196" fill="#fffcf0"/>
+  <rect x="577.6" y="122" width="46.2" height="196" fill="#e6f5f4"/>
+  <rect x="623.8" y="122" width="178.2" height="196" fill="#f1f3f8"/>
+  <g stroke="#c98212" stroke-width="1.2" stroke-linecap="round"><circle cx="495.79999999999995" cy="133" r="2.9" fill="#c98212" stroke="none"/><line x1="500.1" y1="133.0" x2="501.8" y2="133.0"/><line x1="498.8" y1="136.0" x2="500.0" y2="137.2"/><line x1="495.8" y1="137.3" x2="495.8" y2="139.0"/><line x1="492.8" y1="136.0" x2="491.6" y2="137.2"/><line x1="491.5" y1="133.0" x2="489.8" y2="133.0"/><line x1="492.8" y1="130.0" x2="491.6" y2="128.8"/><line x1="495.8" y1="128.7" x2="495.8" y2="127.0"/><line x1="498.8" y1="130.0" x2="500.0" y2="128.8"/></g>
+  <text x="529.8" y="136.2" text-anchor="middle" font-size="9" font-weight="700" fill="#c98212">Lights On</text>
+  <text x="600.7" y="136.2" text-anchor="middle" font-size="9" font-weight="700" fill="#1a807d">Purge</text>
+  <path d="M676.9 129.0 A4 4 0 1 0 679.9 134.0 A3.1 3.1 0 1 1 676.9 129.0 Z" fill="#6d8272"/>
+  <text x="717.9" y="136.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6d8272">Dark Period</text>
+
+  <!-- Subtle safe condensation margin ribbon during dark period -->
+  <path d="M623.8 185.7 Q663.4 220.0 802.0 227.8 L802.0 280.8 H637.0 L623.8 279.8 Z" fill="#dff0e4" opacity="0.52"/>
 
   <!-- Axes & Y Ticks -->
-  <line x1="468" y1="120" x2="468" y2="316" stroke="#1a2d1f" stroke-width="1.2"/>
-  <line x1="468" y1="316" x2="798" y2="316" stroke="#1a2d1f" stroke-width="1.2"/>
-  <line x1="468" y1="296.4" x2="798" y2="296.4" stroke="#dce7de" stroke-width="0.9"/>
-         <text x="462" y="299.9" text-anchor="end" font-size="9.5" fill="#4d6352">12°</text><line x1="468" y1="257.2" x2="798" y2="257.2" stroke="#dce7de" stroke-width="0.9"/>
-         <text x="462" y="260.7" text-anchor="end" font-size="9.5" fill="#4d6352">16°</text><line x1="468" y1="218.0" x2="798" y2="218.0" stroke="#dce7de" stroke-width="0.9"/>
-         <text x="462" y="221.5" text-anchor="end" font-size="9.5" fill="#4d6352">20°</text><line x1="468" y1="178.8" x2="798" y2="178.8" stroke="#dce7de" stroke-width="0.9"/>
-         <text x="462" y="182.3" text-anchor="end" font-size="9.5" fill="#4d6352">24°</text><line x1="468" y1="139.6" x2="798" y2="139.6" stroke="#dce7de" stroke-width="0.9"/>
-         <text x="462" y="143.1" text-anchor="end" font-size="9.5" fill="#4d6352">28°</text>
+  <line x1="472" y1="122" x2="472" y2="318" stroke="#1a2d1f" stroke-width="1.2"/>
+  <line x1="472" y1="318" x2="802" y2="318" stroke="#1a2d1f" stroke-width="1.2"/>
+  <line x1="472" y1="298.4" x2="802" y2="298.4" stroke="#dce7de" stroke-width="0.9"/>
+         <text x="466" y="301.9" text-anchor="end" font-size="10" fill="#4d6352">12°</text><line x1="472" y1="259.2" x2="802" y2="259.2" stroke="#dce7de" stroke-width="0.9"/>
+         <text x="466" y="262.7" text-anchor="end" font-size="10" fill="#4d6352">16°</text><line x1="472" y1="220.0" x2="802" y2="220.0" stroke="#dce7de" stroke-width="0.9"/>
+         <text x="466" y="223.5" text-anchor="end" font-size="10" fill="#4d6352">20°</text><line x1="472" y1="180.8" x2="802" y2="180.8" stroke="#dce7de" stroke-width="0.9"/>
+         <text x="466" y="184.3" text-anchor="end" font-size="10" fill="#4d6352">24°</text><line x1="472" y1="141.6" x2="802" y2="141.6" stroke="#dce7de" stroke-width="0.9"/>
+         <text x="466" y="145.1" text-anchor="end" font-size="10" fill="#4d6352">28°</text>
 
   <!-- Air Temp (25 -> 19.5) -->
-  <path d="M468.0 169.0 H619.8 Q659.4 213.1 798.0 222.9"
+  <path d="M472.0 171.0 H623.8 Q663.4 215.1 802.0 224.9"
         stroke="#d45d1e" stroke-width="2.4" fill="none"/>
-  <text x="487.8" y="163.0" font-size="9.5" font-weight="700" fill="#d45d1e">T_air</text>
+  <text x="491.8" y="165.0" font-size="9.5" font-weight="700" fill="#d45d1e">T_air</text>
 
-  <!-- Leaf Temp (23.5 -> 19.5) -->
-  <path d="M468.0 183.7 H619.8 Q659.4 218.0 798.0 225.8"
+  <!-- Leaf Temp (23.5 -> 19.2) -->
+  <path d="M472.0 185.7 H623.8 Q663.4 220.0 802.0 227.8"
         stroke="#257a40" stroke-width="2.4" fill="none"/>
-  <text x="487.8" y="195.7" font-size="9.5" font-weight="700" fill="#257a40">T_leaf</text>
+  <text x="491.8" y="197.7" font-size="9.5" font-weight="700" fill="#257a40">T_leaf</text>
 
   <!-- Dew Point (dipped by Pre-Dark Purge from 15.8 -> 13.8) -->
-  <path d="M468.0 259.2 H573.6 Q606.6 276.8 633.0 278.8 H798.0"
+  <path d="M472.0 261.2 H577.6 Q610.6 278.8 637.0 280.8 H802.0"
         stroke="#2274b5" stroke-width="2.4" stroke-dasharray="6 3" fill="none"/>
-  <text x="487.8" y="253.2" font-size="9.5" font-weight="700" fill="#2274b5">T_dew</text>
+  <text x="491.8" y="255.2" font-size="9.5" font-weight="700" fill="#2274b5">T_dew</text>
 
   <!-- Safe Spread Bracket -->
-  <line x1="745.2" y1="225.8" x2="745.2" y2="278.8" stroke="#257a40" stroke-width="2"/>
-  <text x="739.2" y="253.3" text-anchor="end" font-size="9.5" font-weight="700" fill="#257a40">ΔT ≥ 3.5 °C ✓</text>
+  <line x1="749.2" y1="227.8" x2="749.2" y2="280.8" stroke="#257a40" stroke-width="2"/>
+  <line x1="745.2" y1="227.8" x2="753.2" y2="227.8" stroke="#257a40" stroke-width="1.6"/>
+  <line x1="745.2" y1="280.8" x2="753.2" y2="280.8" stroke="#257a40" stroke-width="1.6"/>
+  <text x="741.2" y="257.2" text-anchor="end" font-size="9.5" font-weight="700" fill="#257a40">ΔT ≥ 3.5 °C ✓</text>
 
-  <text x="628" y="346" text-anchor="middle" font-size="10" fill="#4d6352">Pre-Dark Purge lowers T_dew before lights-off,</text>
-  <text x="628" y="360" text-anchor="middle" font-size="10" fill="#4d6352">keeping leaves safely above condensation all night.</text>
+  <text x="624" y="347" text-anchor="middle" font-size="10" fill="#4d6352">Pre-Dark Purge lowers T_dew before lights-off,</text>
+  <text x="624" y="362" text-anchor="middle" font-size="10" fill="#4d6352">keeping leaves safely above condensation all night.</text>
   
-  <text x="20" y="385" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+  <text x="20" y="400" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
 </svg>

@@ -1,66 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 390" width="840" height="390" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Evidence Hierarchy &amp; Common Growing Myths (Ch. 09)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 408" width="840" height="408" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Evidence Hierarchy &amp; Common Growing Myths (Ch. 09)">
   
-  <rect x="0.75" y="0.75" width="838.5" height="388.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
-  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
-  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
-  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">Evidence Hierarchy &amp; Common Growing Myths (Ch. 09)</text>
-  <text x="20" y="47" font-size="11.5" fill="#4d6352">Separating reproducible plant physiology and controlled split-tent data from unverified bro-science.</text>
+  <rect x="0.75" y="0.75" width="838.5" height="406.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Evidence Hierarchy &amp; Common Growing Myths (Ch. 09)</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Separating reproducible plant physiology and controlled split-tent data from unverified bro-science.</text>
 
-  <!-- Left Panel: Evidence Pyramid -->
-  <rect x="20" y="74" width="316" height="290" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-  <text x="178" y="96" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Horticultural Evidence Hierarchy</text>
+  <!-- Left Panel: Mathematically Flush Collinear Evidence Pyramid -->
+  <rect x="20" y="76" width="322" height="294" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="181" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Horticultural Evidence Hierarchy</text>
 
-  <polygon points="178,112 224,166 132,166" fill="#257a40"/>
-  <text x="178" y="152" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">Peer-Reviewed</text>
+  <!-- Tier 1: Scientific / Peer-Reviewed -->
+  <polygon points="181,114 230.2,196 131.8,196" fill="#257a40"/>
+  <text x="181" y="172" text-anchor="middle" font-size="9.5" font-weight="700" fill="#dff0e4">Scientific</text>
+  <text x="181" y="186" text-anchor="middle" font-size="9.2" font-weight="700" fill="#ffffff">Peer-Reviewed</text>
 
-  <polygon points="128,172 228,172 260,224 96,224" fill="#1a807d"/>
-  <text x="178" y="202" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">Controlled Split-Clone Trials</text>
+  <!-- Tier 2: Controlled Split-Clone Trials -->
+  <polygon points="128.2,202 233.8,202 261.4,248 100.6,248" fill="#1a807d"/>
+  <text x="181" y="222" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">Controlled</text>
+  <text x="181" y="236" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">Split-Clone Trials</text>
 
-  <polygon points="92,230 264,230 296,282 60,282" fill="#c98212"/>
-  <text x="178" y="260" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">Measured Telemetry / Journals</text>
+  <!-- Tier 3: Measured Telemetry -->
+  <polygon points="97.0,254 265.0,254 292.6,300 69.4,300" fill="#c98212"/>
+  <text x="181" y="281" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">Measured Telemetry / Journals</text>
 
-  <polygon points="56,288 300,288 322,340 34,340" fill="#9eaab2"/>
-  <text x="178" y="318" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">Forum Lore &amp; Single-Plant Anecdotes</text>
+  <!-- Tier 4: Anecdotes -->
+  <polygon points="65.8,306 296.2,306 325.0,354 37.0,354" fill="#8f9ca6"/>
+  <text x="181" y="334" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">Forum Lore &amp; Single Anecdotes</text>
 
-  <!-- Right Panel: Myth Verdicts -->
-  <text x="356" y="88" font-size="12.5" font-weight="700" fill="#1a2d1f">Common Growing Claims — Evidence Check</text>
+  <!-- Right Panel: Myth Verdicts (top/bottom flush with Left Panel) -->
+  <rect x="358" y="76" width="462" height="294" rx="10" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="589" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Common Growing Claims — Evidence Check</text>
   
-  <rect x="356" y="96" width="222" height="74" rx="9" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <rect x="488" y="106" width="78" height="18" rx="9" fill="#fce7e7"/>
-  <text x="527" y="118.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c23b3b">No gain</text>
-  <text x="368" y="119" font-size="11" font-weight="700" fill="#1a2d1f">48h Pre-Harvest Darkness</text>
-  <text x="368" y="140" font-size="9.5" fill="#4d6352">Zero verified THC boost; raises mold</text>
-  <text x="368" y="154" font-size="9.5" fill="#4d6352">risk</text>
-  <rect x="590" y="96" width="222" height="74" rx="9" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <rect x="722" y="106" width="78" height="18" rx="9" fill="#fce7e7"/>
-  <text x="761" y="118.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c23b3b">No gain</text>
-  <text x="602" y="119" font-size="11" font-weight="700" fill="#1a2d1f">Ice Water Root Shock</text>
-  <text x="602" y="140" font-size="9.5" fill="#4d6352">Stress reduces uptake; color is gene</text>
-  <text x="602" y="154" font-size="9.5" fill="#4d6352">tics/temp</text>
-  <rect x="356" y="182" width="222" height="74" rx="9" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <rect x="488" y="192" width="78" height="18" rx="9" fill="#fef4de"/>
-  <text x="527" y="204.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c98212">Mixed / Myth</text>
-  <text x="368" y="205" font-size="11" font-weight="700" fill="#1a2d1f">2-Week Starve Flush</text>
-  <text x="368" y="226" font-size="9.5" fill="#4d6352">Blind trials show no ash/flavor gain</text>
-  <text x="368" y="240" font-size="9.5" fill="#4d6352">; mild taper saves salts</text>
-  <rect x="590" y="182" width="222" height="74" rx="9" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <rect x="722" y="192" width="78" height="18" rx="9" fill="#fef4de"/>
-  <text x="761" y="204.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c98212">Context only</text>
-  <text x="602" y="205" font-size="11" font-weight="700" fill="#1a2d1f">Defoliate Everything</text>
-  <text x="602" y="226" font-size="9.5" fill="#4d6352">Targeted airflow thinning ✓; strippi</text>
-  <text x="602" y="240" font-size="9.5" fill="#4d6352">ng fans hurts yield</text>
-  <rect x="356" y="268" width="222" height="74" rx="9" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <rect x="488" y="278" width="78" height="18" rx="9" fill="#dff0e4"/>
-  <text x="527" y="290.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#257a40">Proven ✓</text>
-  <text x="368" y="291" font-size="11" font-weight="700" fill="#1a2d1f">Leaf VPD + g/m³ Physics</text>
-  <text x="368" y="312" font-size="9.5" fill="#4d6352">Direct driver of transpiration &amp; con</text>
-  <text x="368" y="326" font-size="9.5" fill="#4d6352">densation</text>
-  <rect x="590" y="268" width="222" height="74" rx="9" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <rect x="722" y="278" width="78" height="18" rx="9" fill="#dff0e4"/>
-  <text x="761" y="290.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#257a40">Proven ✓</text>
-  <text x="602" y="291" font-size="11" font-weight="700" fill="#1a2d1f">Slow 60/60 Dry &amp; Cure</text>
-  <text x="602" y="312" font-size="9.5" fill="#4d6352">Protects volatile monoterpenes &amp; pre</text>
-  <text x="602" y="326" font-size="9.5" fill="#4d6352">vents Botrytis</text>
+  <rect x="372" y="114" width="211" height="72" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
+  <rect x="504" y="123" width="69" height="18" rx="9" fill="#fce7e7"/>
+  <text x="538.5" y="135.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#c23b3b">No gain</text>
+  <text x="383" y="136" font-size="10.2" font-weight="700" fill="#1a2d1f">48h Dark Period</text>
+  <text x="383" y="157" font-size="9.5" fill="#4d6352">Zero verified THC boost;</text>
+  <text x="383" y="171" font-size="9.5" fill="#4d6352">raises mold &amp; Botrytis risk</text>
+  <rect x="595" y="114" width="211" height="72" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
+  <rect x="727" y="123" width="69" height="18" rx="9" fill="#fce7e7"/>
+  <text x="761.5" y="135.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#c23b3b">No gain</text>
+  <text x="606" y="136" font-size="10.2" font-weight="700" fill="#1a2d1f">Ice Water Shock</text>
+  <text x="606" y="157" font-size="9.5" fill="#4d6352">Cold shock hurts root uptake;</text>
+  <text x="606" y="171" font-size="9.5" fill="#4d6352">color is genetics + night temp</text>
+  <rect x="372" y="196" width="211" height="72" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
+  <rect x="504" y="205" width="69" height="18" rx="9" fill="#fef4de"/>
+  <text x="538.5" y="217.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#c98212">Mixed / Myth</text>
+  <text x="383" y="218" font-size="10.2" font-weight="700" fill="#1a2d1f">2-Week Starve Flush</text>
+  <text x="383" y="239" font-size="9.5" fill="#4d6352">Blind trials show no flavor gain;</text>
+  <text x="383" y="253" font-size="9.5" fill="#4d6352">mild late EC taper saves salts</text>
+  <rect x="595" y="196" width="211" height="72" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
+  <rect x="727" y="205" width="69" height="18" rx="9" fill="#fef4de"/>
+  <text x="761.5" y="217.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#c98212">Context only</text>
+  <text x="606" y="218" font-size="10.2" font-weight="700" fill="#1a2d1f">Strip All Fan Leaves</text>
+  <text x="606" y="239" font-size="9.5" fill="#4d6352">Targeted airflow thinning ✓;</text>
+  <text x="606" y="253" font-size="9.5" fill="#4d6352">heavy stripping reduces yield</text>
+  <rect x="372" y="278" width="211" height="72" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
+  <rect x="504" y="287" width="69" height="18" rx="9" fill="#dff0e4"/>
+  <text x="538.5" y="299.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#257a40">Proven ✓</text>
+  <text x="383" y="300" font-size="10.2" font-weight="700" fill="#1a2d1f">Leaf VPD + g/m³</text>
+  <text x="383" y="321" font-size="9.5" fill="#4d6352">Direct physical driver of leaf</text>
+  <text x="383" y="335" font-size="9.5" fill="#4d6352">transpiration &amp; condensation</text>
+  <rect x="595" y="278" width="211" height="72" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
+  <rect x="727" y="287" width="69" height="18" rx="9" fill="#dff0e4"/>
+  <text x="761.5" y="299.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#257a40">Proven ✓</text>
+  <text x="606" y="300" font-size="10.2" font-weight="700" fill="#1a2d1f">60/60 Dry &amp; Cure</text>
+  <text x="606" y="321" font-size="9.5" fill="#4d6352">Preserves volatile terpenes</text>
+  <text x="606" y="335" font-size="9.5" fill="#4d6352">and prevents jar mold cleanly</text>
   
-  <text x="20" y="379" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+  <text x="20" y="394" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
 </svg>

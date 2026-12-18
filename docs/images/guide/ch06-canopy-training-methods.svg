@@ -1,70 +1,413 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 374" width="840" height="374" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Canopy Management &amp; Plant Training Methods (Ch. 06)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 362" width="840" height="362" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Canopy Management &amp; Plant Training Methods (Ch. 06)">
   
-  <rect x="0.75" y="0.75" width="838.5" height="372.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
-  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
-  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
-  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">Canopy Management &amp; Plant Training Methods (Ch. 06)</text>
-  <text x="20" y="47" font-size="11.5" fill="#4d6352">Flat canopies equalize PPFD across every cola and maximize under-canopy airflow to prevent Botrytis.</text>
+  <rect x="0.75" y="0.75" width="838.5" height="360.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Canopy Management &amp; Plant Training Methods (Ch. 06)</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Flat canopies equalize PPFD across every cola and maximize under-canopy airflow to prevent Botrytis.</text>
 
   <g transform="translate(20, 76)">
-    <rect x="0" y="0" width="192" height="270" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-    <text x="96" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">1. LST (Low-Stress)</text>
-    <text x="96" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Bend main stem → break apical dominance</text>
+    <rect x="0" y="0" width="191" height="248" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+    <text x="95.5" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">1. LST (Low-Stress)</text>
+    <text x="95.5" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Bend main stem gently</text>
+    <text x="95.5" y="53" text-anchor="middle" font-size="9.5" fill="#4d6352">to break apical dominance</text>
     
-        <path d="M52 174 L58 206 H134 L140 174 Z" fill="#6b513e" stroke="#423023" stroke-width="1.3"/>
-        <path d="M96 174 Q96 142 138 128" stroke="#235c2c" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-        <line x1="126" y1="132" x2="136" y2="174" stroke="#c98212" stroke-width="1.8" stroke-dasharray="3 2"/>
-        <path d="M96 150 L72 114 M109 140 L102 110 M124 133 L132 110 M138 128 L156 112" stroke="#2b7537" stroke-width="2.2" stroke-linecap="round"/>
-        <g fill="#429e53" stroke="#1e5428" stroke-width="1.1">
-          <ellipse cx="70" cy="108" rx="13" ry="9"/><ellipse cx="102" cy="104" rx="13" ry="9"/><ellipse cx="132" cy="104" rx="13" ry="9"/><ellipse cx="158" cy="106" rx="12" ry="8"/>
-        </g>
-        <line x1="44" y1="92" x2="174" y2="92" stroke="#c98212" stroke-width="1.4" stroke-dasharray="4 3"/>
-        <text x="109" y="86" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c98212">Even PPFD Canopy</text>
+        
+    <path d="M53.5 190 L59.5 222 Q60 224 62.5 224 H128.5 Q131 224 131.5 222 L137.5 190 Z" fill="#6e533e" stroke="#423023" stroke-width="1.3" stroke-linejoin="round"/>
+    <rect x="49.5" y="186" width="92" height="5.5" rx="2.2" fill="#82644c" stroke="#423023" stroke-width="1.15"/>
+        <path d="M95.5 186 Q95.5 152 146 138" stroke="#225c2b" stroke-width="3.0" fill="none" stroke-linecap="round"/>
+        <!-- Even lateral shoots anchored mathematically on main stem right up into each cola -->
+        <path d="M102 164.1 L58 114 M111.3 154.2 L92 111 M126.2 145.1 L126 111 M146 138 L158 114" stroke="#2a7536" stroke-width="2.2" stroke-linecap="round"/>
+        <!-- Soft plant tie anchored from exact curve point to pot rim -->
+        <line x1="131.1" y1="143" x2="136" y2="186" stroke="#c98212" stroke-width="1.8" stroke-dasharray="3.5 2.5"/>
+        <circle cx="131.1" cy="143" r="2.7" fill="#c98212"/>
+        <g transform="translate(58, 113) scale(0.68)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
   </g>
-  <g transform="translate(222, 76)">
-    <rect x="0" y="0" width="192" height="270" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-    <text x="96" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">2. Topping (FIM / Mainline)</text>
-    <text x="96" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Clean cut above 4th–6th node → twin colas</text>
+        <g transform="translate(92, 110) scale(0.7)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(126, 110) scale(0.7)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(158, 113) scale(0.66)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <line x1="30" y1="89" x2="174" y2="89" stroke="#c98212" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="95.5" y="82" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c98212">Even PPFD Canopy</text>
+  </g>
+  <g transform="translate(223, 76)">
+    <rect x="0" y="0" width="191" height="248" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+    <text x="95.5" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">2. Topping (Mainline)</text>
+    <text x="95.5" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Clean cut above 4th–6th node</text>
+    <text x="95.5" y="53" text-anchor="middle" font-size="9.5" fill="#4d6352">for symmetrical twin colas</text>
     
-        <path d="M52 174 L58 206 H134 L140 174 Z" fill="#6b513e" stroke="#423023" stroke-width="1.3"/>
-        <path d="M96 174 V134" stroke="#235c2c" stroke-width="3.2" stroke-linecap="round"/>
-        <line x1="86" y1="131" x2="106" y2="131" stroke="#c23b3b" stroke-width="2" stroke-dasharray="3 2"/>
-        <path d="M96 135 Q76 122 66 96 M96 135 Q116 122 126 96" stroke="#2b7537" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-        <g fill="#429e53" stroke="#1e5428" stroke-width="1.1">
-          <ellipse cx="64" cy="88" rx="16" ry="11"/><ellipse cx="128" cy="88" rx="16" ry="11"/>
-          <ellipse cx="76" cy="148" rx="12" ry="6"/><ellipse cx="116" cy="148" rx="12" ry="6"/>
-        </g>
-        <text x="96" y="122" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c23b3b">✂ Cut</text>
+        
+    <path d="M53.5 190 L59.5 222 Q60 224 62.5 224 H128.5 Q131 224 131.5 222 L137.5 190 Z" fill="#6e533e" stroke="#423023" stroke-width="1.3" stroke-linejoin="round"/>
+    <rect x="49.5" y="186" width="92" height="5.5" rx="2.2" fill="#82644c" stroke="#423023" stroke-width="1.15"/>
+        <path d="M95.5 186 V144" stroke="#225c2b" stroke-width="3.0" stroke-linecap="round"/>
+        <path d="M95.5 170 Q85 166 76 160 M95.5 170 Q106 166 115 160" stroke="#225c2b" stroke-width="1.7" stroke-linecap="round" fill="none"/>
+        <path d="M95.5 145 Q70 133 60 102 M95.5 145 Q121 133 131 102" stroke="#2a7536" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+        <line x1="86.5" y1="141" x2="104.5" y2="141" stroke="#c23b3b" stroke-width="2" stroke-dasharray="3 2"/>
+        <g transform="translate(75, 160) rotate(-36) scale(0.55)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#3c8f4a" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#3c8f4a" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#3c8f4a" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
   </g>
-  <g transform="translate(424, 76)">
-    <rect x="0" y="0" width="192" height="270" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-    <text x="96" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">3. SCROG (Trellis Net)</text>
-    <text x="96" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Tuck stretch shoots horizontally under net</text>
+        <g transform="translate(116, 160) rotate(36) scale(0.55)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#3c8f4a" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#3c8f4a" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#3c8f4a" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+  </g>
+        <g transform="translate(60, 100) scale(0.88)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(131, 100) scale(0.88)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <rect x="77.5" y="114" width="36" height="17" rx="4.5" fill="#fce7e7" stroke="#c23b3b" stroke-width="0.9"/>
+        <text x="95.5" y="126" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c23b3b">Cut</text>
+  </g>
+  <g transform="translate(426, 76)">
+    <rect x="0" y="0" width="191" height="248" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+    <text x="95.5" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">3. SCROG (Trellis Net)</text>
+    <text x="95.5" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Tuck stretch shoots flat</text>
+    <text x="95.5" y="53" text-anchor="middle" font-size="9.5" fill="#4d6352">under horizontal mesh grid</text>
     
-        <path d="M52 174 L58 206 H134 L140 174 Z" fill="#6b513e" stroke="#423023" stroke-width="1.3"/>
-        <path d="M96 174 V132 M96 138 L52 122 M96 138 L140 122" stroke="#235c2c" stroke-width="2.6" stroke-linecap="round"/>
-        <line x1="26" y1="122" x2="166" y2="122" stroke="#2274b5" stroke-width="2.2"/>
-        <g stroke="#2274b5" stroke-width="1" opacity="0.65">
-          <line x1="46" y1="116" x2="46" y2="128"/><line x1="72" y1="116" x2="72" y2="128"/><line x1="96" y1="116" x2="96" y2="128"/><line x1="120" y1="116" x2="120" y2="128"/><line x1="146" y1="116" x2="146" y2="128"/>
+        
+    <path d="M53.5 190 L59.5 222 Q60 224 62.5 224 H128.5 Q131 224 131.5 222 L137.5 190 Z" fill="#6e533e" stroke="#423023" stroke-width="1.3" stroke-linejoin="round"/>
+    <rect x="49.5" y="186" width="92" height="5.5" rx="2.2" fill="#82644c" stroke="#423023" stroke-width="1.15"/>
+        <!-- Main stem and tucked branches curving under trellis net then straight up into every cola -->
+        <path d="M95.5 186 V148 M95.5 148 Q64 143 41.5 133 V111 M95.5 148 Q80 142 68.5 133 V109 M95.5 148 V108 M95.5 148 Q111 142 122.5 133 V109 M95.5 148 Q127 143 149.5 133 V111" stroke="#225c2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <line x1="20" y1="133" x2="171" y2="133" stroke="#2274b5" stroke-width="2.2"/>
+        <g stroke="#2274b5" stroke-width="1.1" opacity="0.65">
+          <line x1="28" y1="128" x2="28" y2="138"/><line x1="55" y1="128" x2="55" y2="138"/><line x1="82" y1="128" x2="82" y2="138"/><line x1="109" y1="128" x2="109" y2="138"/><line x1="136" y1="128" x2="136" y2="138"/><line x1="163" y1="128" x2="163" y2="138"/>
         </g>
-        <g fill="#429e53" stroke="#1e5428" stroke-width="1.1">
-          <ellipse cx="46" cy="102" rx="12" ry="14"/><ellipse cx="72" cy="100" rx="12" ry="15"/><ellipse cx="96" cy="99" rx="12" ry="16"/><ellipse cx="120" cy="100" rx="12" ry="15"/><ellipse cx="146" cy="102" rx="12" ry="14"/>
-        </g>
-        <text x="96" y="80" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2274b5">Uniform Colas Above Net</text>
+        <g transform="translate(41.5, 110) scale(0.64)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
   </g>
-  <g transform="translate(626, 76)">
-    <rect x="0" y="0" width="192" height="270" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-    <text x="96" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">4. Lollipopping</text>
-    <text x="96" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Clear shaded bottom 1/3 at Week 3 Flower</text>
+        <g transform="translate(68.5, 108) scale(0.68)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(95.5, 107) scale(0.72)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(122.5, 108) scale(0.68)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(149.5, 110) scale(0.64)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <text x="95.5" y="82" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2274b5">Uniform Colas Above Net</text>
+  </g>
+  <g transform="translate(629, 76)">
+    <rect x="0" y="0" width="191" height="248" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+    <text x="95.5" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#1a2d1f">4. Lollipopping</text>
+    <text x="95.5" y="40" text-anchor="middle" font-size="9.5" fill="#4d6352">Clear shaded bottom 1/3</text>
+    <text x="95.5" y="53" text-anchor="middle" font-size="9.5" fill="#4d6352">around Week 3 of Flower</text>
     
-        <path d="M52 174 L58 206 H134 L140 174 Z" fill="#6b513e" stroke="#423023" stroke-width="1.3"/>
-        <path d="M96 174 V112 M96 126 L62 104 M96 126 L130 104" stroke="#235c2c" stroke-width="2.8" stroke-linecap="round"/>
-        <g fill="#3f994f" stroke="#1e5428" stroke-width="1.1">
-          <ellipse cx="96" cy="94" rx="22" ry="16"/><ellipse cx="60" cy="100" rx="18" ry="13"/><ellipse cx="132" cy="100" rx="18" ry="13"/>
-        </g>
-        <line x1="28" y1="136" x2="164" y2="136" stroke="#1a807d" stroke-width="1.6" stroke-dasharray="4 3"/>
-        <path d="M36 154 H82 M110 154 H156" stroke="#1a807d" stroke-width="1.8" stroke-linecap="round"/>
-        <text x="96" y="167" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1a807d">Clean Airflow Zone (No Mold)</text>
+        
+    <path d="M53.5 190 L59.5 222 Q60 224 62.5 224 H128.5 Q131 224 131.5 222 L137.5 190 Z" fill="#6e533e" stroke="#423023" stroke-width="1.3" stroke-linejoin="round"/>
+    <rect x="49.5" y="186" width="92" height="5.5" rx="2.2" fill="#82644c" stroke="#423023" stroke-width="1.15"/>
+        <!-- Center stem extends cleanly all the way into center cola core (zero gap) -->
+        <path d="M95.5 186 V101 M95.5 133 L58 109 M95.5 133 L133 109" stroke="#225c2b" stroke-width="2.8" stroke-linecap="round"/>
+        <g transform="translate(76, 121) rotate(-28) scale(0.6)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
   </g>
-  <text x="20" y="363" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+        <g transform="translate(115, 121) rotate(28) scale(0.6)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+  </g>
+        <g transform="translate(58, 107) scale(0.76)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(133, 107) scale(0.76)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <g transform="translate(95.5, 99) scale(0.9)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+        <line x1="22" y1="143" x2="169" y2="143" stroke="#1a807d" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <path d="M26 155 Q46 151 66 155 M125 155 Q145 151 165 155" stroke="#1a807d" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+        <rect x="18.5" y="164" width="154" height="17" rx="8.5" fill="#def2f1" stroke="#8cc9c7" stroke-width="0.9"/>
+        <text x="95.5" y="175.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1a807d">Clean Airflow Zone (No Mold)</text>
+  </g>
+  <text x="20" y="348" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
 </svg>
