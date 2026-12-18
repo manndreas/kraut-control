@@ -29,6 +29,8 @@ export const NAV_CARD_I18N = {
     "no_devices": "Offsets & tuning",
     "loading": "Loading…",
     "retry": "Retry",
+    "refresh": "Refresh",
+    "counters_unavailable": "Live counters unavailable",
     "nav_aria_label": "Growbox navigation",
     "no_links": "No subview links configured.",
     "empty_growbox": "No active KrautControl growbox found."
@@ -51,6 +53,8 @@ export const NAV_CARD_I18N = {
     "no_devices": "Offsets & Feintuning",
     "loading": "Lade…",
     "retry": "Erneut versuchen",
+    "refresh": "Aktualisieren",
+    "counters_unavailable": "Live-Zähler nicht verfügbar",
     "nav_aria_label": "Growbox-Navigation",
     "no_links": "Keine Unteransichten konfiguriert.",
     "empty_growbox": "Keine aktive KrautControl-Growbox gefunden."

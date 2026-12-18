@@ -449,12 +449,16 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
       errEl.hass = errHass;
       await settle(errEl);
       assert.equal(errCalls, 1);
-      assert.ok(
-        errEl
-          .shadowRoot!.querySelector(".kc-error-box")
-          ?.textContent?.includes("Nav backend offline"),
+      // With configured links, shows calm footer notice (no alarming red error box)
+      assert.equal(errEl.shadowRoot!.querySelector(".kc-error-box"), null);
+      const fallbackFooter = errEl.shadowRoot!.querySelector(".nav-counter-fallback");
+      assert.ok(fallbackFooter, "expected calm counter-unavailable footer");
+      assert.ok(fallbackFooter.textContent?.includes("Live counters unavailable"));
+      assert.equal(
+        fallbackFooter.querySelector(".nav-counter-msg")?.getAttribute("title"),
+        "Nav backend offline",
       );
-      // Navigation rows stay clickable below the error box and omit loading skeletons
+      // Navigation rows stay clickable above the footer and omit loading skeletons
       assert.equal(errEl.shadowRoot!.querySelector(".nav-sub-skel"), null);
       const errJournalBtn = errEl.shadowRoot!.querySelector(
         'button[data-nav="journal"]',
@@ -468,14 +472,14 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
       await settle(errEl);
       assert.equal(errCalls, 1);
 
-      // Clicking explicit Retry bypasses cooldown and recovers live counters
+      // Clicking Refresh bypasses cooldown and recovers live counters
       shouldFail = false;
       const retryBtn = errEl.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement | null;
-      assert.ok(retryBtn, "expected Retry button inside error box");
+      assert.ok(retryBtn, "expected Refresh button inside footer");
       retryBtn.click();
       await settle(errEl);
       assert.equal(errCalls, 2);
-      assert.equal(errEl.shadowRoot!.querySelector(".kc-error-box"), null);
+      assert.equal(errEl.shadowRoot!.querySelector(".nav-counter-fallback"), null);
       assert.ok(errEl.shadowRoot!.textContent!.includes("Day 6 · 1 note"));
       assert.ok(errEl.shadowRoot!.textContent!.includes("2 / 2 active"));
     } finally {
@@ -535,7 +539,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
       // Stale #2 rejects -> ignored
       pending[1].reject(new Error("stale err"));
       await settle(staleEl);
-      assert.equal(staleEl.shadowRoot!.querySelector(".kc-error-box") !== null, false);
+      assert.equal(staleEl.shadowRoot!.querySelector(".nav-counter-fallback") !== null, false);
 
       // Fresh #3 resolves -> rendered
       pending[2].resolve({
@@ -679,16 +683,19 @@ test("KrautControlNavCard subscribes via push updates and recovers cleanly on Re
     await settle(el);
     assert.ok(unsubCalled >= 1);
     assert.equal(subAttempts, 1);
-    assert.ok(
-      el.shadowRoot!.querySelector(".kc-error-box")?.textContent?.includes("Push fallback failed"),
+    const pushFooter = el.shadowRoot!.querySelector(".nav-counter-fallback");
+    assert.ok(pushFooter?.textContent?.includes("Live counters unavailable"));
+    assert.equal(
+      pushFooter?.querySelector(".nav-counter-msg")?.getAttribute("title"),
+      "Push fallback failed",
     );
 
-    // Explicit Retry resets WsSubscriptionController fallback cooldown and re-subscribes immediately
+    // Explicit Refresh resets WsSubscriptionController fallback cooldown and re-subscribes immediately
     shouldFail = false;
     (el.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement).click();
     await settle(el);
     assert.equal(subAttempts, 2);
-    assert.equal(el.shadowRoot!.querySelector(".kc-error-box"), null);
+    assert.equal(el.shadowRoot!.querySelector(".nav-counter-fallback"), null);
     assert.ok(el.shadowRoot!.textContent!.includes("Day 10 · 1 note"));
   } finally {
     el.remove();

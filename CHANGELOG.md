@@ -32,10 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   / `2 Störungen`), simplified the Devices subtitle to calm `active / total`
   ratios without duplicating the pause badge while preserving paused counts
   during active faults, kept navigation rows immediately clickable with
-  zero-CLS inline subtitle skeletons and a `KC_CARD_CHROME_STYLES` Retry error
-  banner, and added a native **More views** / **Weitere Ansichten** section
-  heading above the navigation card in Growbox Column 3 so subview links stay
-  clearly separated from Airflow controls.
+  zero-CLS inline subtitle skeletons and a calm secondary Refresh footer strip
+  when live counters fail to load, and added a native **More views** /
+  **Weitere Ansichten** section heading above the navigation card in Growbox
+  Column 3 so subview links stay clearly separated from Airflow controls.
 - **Redesigned Climate History Card with Integrated Target Bullet-Gauge & Live
   Push:** Overhauled `custom:kraut-control-climate-chart-card` into a 4-tier
   Home Assistant–native layout (`KC_CARD_CHROME_STYLES` + `KC_SEGMENTED_STYLES`)

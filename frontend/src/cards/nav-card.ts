@@ -157,14 +157,14 @@ export class KrautControlNavCard extends LitElement {
         border-top-right-radius: var(--ha-card-border-radius, 12px);
       }
 
-      .nav-err-wrap + .nav-list .nav-row:first-child:focus-visible {
-        border-top-left-radius: 0;
-        border-top-right-radius: 0;
-      }
-
       .nav-row:last-child:focus-visible {
         border-bottom-left-radius: var(--ha-card-border-radius, 12px);
         border-bottom-right-radius: var(--ha-card-border-radius, 12px);
+      }
+
+      .nav-list.has-footer .nav-row:last-child:focus-visible {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
       }
 
       .nav-icon-wrap {
@@ -320,8 +320,36 @@ export class KrautControlNavCard extends LitElement {
         padding: 10px 12px;
       }
 
-      .nav-err-wrap.has-rows {
-        border-bottom: 1px solid var(--kc-divider);
+      .nav-counter-fallback {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 7px 12px 7px 14px;
+        border-top: 1px solid var(--kc-divider);
+        background: var(--kc-surface-subtle);
+        font-size: var(--kc-font-xs);
+        line-height: 1.3;
+        color: var(--secondary-text-color);
+      }
+
+      .nav-counter-msg {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .nav-counter-msg ha-icon {
+        --mdc-icon-size: 15px;
+        opacity: 0.78;
+        flex-shrink: 0;
+      }
+
+      .nav-counter-fallback .kc-retry-btn {
+        min-height: 26px;
+        padding: 3px 9px;
       }
 
       .nav-empty-wrap {
@@ -613,12 +641,14 @@ export class KrautControlNavCard extends LitElement {
     const devicesSub = d ? formatDevicesNavSubtitle(d, lang) : null;
     const devicesIconCls = faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
 
+    const hasFooter = Boolean(this._error && hasRows);
+
     return html`
       <ha-card>
         ${
-          this._error
+          this._error && !hasRows
             ? html`
-              <div class="nav-err-wrap ${hasRows ? "has-rows" : ""}">
+              <div class="nav-err-wrap">
                 <div class="kc-error-box" role="alert">
                   <span class="kc-error-msg">
                     <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
@@ -640,7 +670,10 @@ export class KrautControlNavCard extends LitElement {
         ${
           hasRows
             ? html`
-              <nav class="nav-list" aria-label=${this._lbl("nav_aria_label")}>
+              <nav
+                class="nav-list ${hasFooter ? "has-footer" : ""}"
+                aria-label=${this._lbl("nav_aria_label")}
+              >
                 ${
                   journalPath
                     ? html`
@@ -725,6 +758,26 @@ export class KrautControlNavCard extends LitElement {
                     : nothing
                 }
               </nav>
+            `
+            : nothing
+        }
+        ${
+          hasFooter
+            ? html`
+              <div class="nav-counter-fallback" role="status">
+                <span class="nav-counter-msg" title=${this._error || ""}>
+                  <ha-icon icon="mdi:sync-off" aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("counters_unavailable")}</span>
+                </span>
+                <button
+                  type="button"
+                  class="kc-retry-btn"
+                  @click=${() => this._retry()}
+                >
+                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("refresh")}</span>
+                </button>
+              </div>
             `
             : nothing
         }

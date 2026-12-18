@@ -293,6 +293,8 @@
     "no_devices": "Offsets & tuning",
     "loading": "Loading…",
     "retry": "Retry",
+    "refresh": "Refresh",
+    "counters_unavailable": "Live counters unavailable",
     "nav_aria_label": "Growbox navigation",
     "no_links": "No subview links configured.",
     "empty_growbox": "No active KrautControl growbox found."

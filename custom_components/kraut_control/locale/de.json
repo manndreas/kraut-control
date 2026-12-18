@@ -293,6 +293,8 @@
     "no_devices": "Offsets & Feintuning",
     "loading": "Lade…",
     "retry": "Erneut versuchen",
+    "refresh": "Aktualisieren",
+    "counters_unavailable": "Live-Zähler nicht verfügbar",
     "nav_aria_label": "Growbox-Navigation",
     "no_links": "Keine Unteransichten konfiguriert.",
     "empty_growbox": "Keine aktive KrautControl-Growbox gefunden."
