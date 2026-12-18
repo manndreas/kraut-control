@@ -1828,7 +1828,7 @@
       "message": "Maintenance pause refused in {growbox}: switch operating mode to Autopilot first."
     },
     "invalid_hvac_mode": {
-      "message": "Unsupported HVAC mode '{hvac_mode}' for {growbox}."
+      "message": "Unsupported HVAC mode {hvac_mode} for {growbox}."
     },
     "invalid_temperature_range": {
       "message": "Invalid temperature target for {growbox}: lower bound must not exceed upper bound and values must be finite."

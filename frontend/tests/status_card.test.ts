@@ -172,7 +172,13 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
     assert.ok(root.textContent!.includes("Zu trocken · kein Befeuchter aktiv"));
     assert.ok(root.textContent!.includes("P2"));
     assert.ok(root.textContent!.includes("1 pausiert"));
-    assert.ok(root.querySelector("kc-tooltip"), "expected priority tooltip");
+    const p2Tooltip = root.querySelector("kc-tooltip") as (HTMLElement & { text?: string }) | null;
+    assert.ok(p2Tooltip, "expected priority tooltip");
+    // R15-02: P2 must describe equipment & filter protection (not climate/VPD)
+    assert.ok(
+      String(p2Tooltip.getAttribute("text") || p2Tooltip.text || "").includes("Geräte-"),
+      "P2 tooltip must reflect equipment & filter protection",
+    );
 
     // Clicking body opens native HA hass-more-info dialog
     (root.querySelector(".st-body") as HTMLElement).click();

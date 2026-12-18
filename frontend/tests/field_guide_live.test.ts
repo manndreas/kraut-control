@@ -570,4 +570,18 @@ describe("renderDiagLiveTemplate", () => {
 
     assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "thrips", ui, "."), nothing);
   });
+
+  it("localizes condensation risk chip label via live_dew_mold (R15-03)", () => {
+    const deUi = {
+      ...ui,
+      live_dew_mold: "Taupunkt / Schimmel",
+      condensation_on: "Kondensationsrisiko AKTIV!",
+      condensation_off: "Kein Kondensationsrisiko",
+    };
+    const el = renderToDiv(
+      renderDiagLiveTemplate(baseCtx, makeLive({ condRisk: true }), "botrytis", deUi, ","),
+    );
+    assert.ok(el.textContent?.includes("Taupunkt / Schimmel"));
+    assert.ok(!el.textContent?.includes("Dew / Mold"));
+  });
 });

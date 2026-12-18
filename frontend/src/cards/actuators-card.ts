@@ -35,6 +35,7 @@ import { ACTUATORS_CARD_STYLES } from "../actuators/styles.ts";
 import "../components/tooltip.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import { ACTUATORS_CARD_I18N, type ActuatorsCardI18nKey } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
@@ -43,7 +44,7 @@ import {
   dispatchMoreInfo,
   quantizePowerState,
   resolveCardLang,
-  resolveCardLangKey,
+  tCard,
   unrefTimer,
 } from "./shared.ts";
 
@@ -393,8 +394,11 @@ export class KrautControlActuatorsCard extends LitElement {
     }
   }
 
-  private _lbl(key: string, fallback: string): string {
-    return this._data?.labels?.[key] ?? fallback;
+  private _lbl(
+    key: ActuatorsCardI18nKey,
+    params?: Readonly<Record<string, string | number>>,
+  ): string {
+    return tCard(ACTUATORS_CARD_I18N, this._resolvedLang(), key, this._data?.labels, params);
   }
 
   private _openMoreInfo(entityId: string): void {
@@ -447,7 +451,7 @@ export class KrautControlActuatorsCard extends LitElement {
     try {
       await this._callExclusionService(statusEid, serviceData);
       if (excluded && extend) {
-        showToast(this._lbl("extended_toast", "Pause extended."), {
+        showToast(this._lbl("extended_toast"), {
           host: this,
           kind: "success",
         });
@@ -489,13 +493,10 @@ export class KrautControlActuatorsCard extends LitElement {
         resumed += 1;
       }
       if (resumed > 0) {
-        showToast(
-          this._lbl("resumed_all_toast", "Resumed {count} paused device(s).").replace(
-            "{count}",
-            String(resumed),
-          ),
-          { host: this, kind: "success" },
-        );
+        showToast(this._lbl("resumed_all_toast", { count: resumed }), {
+          host: this,
+          kind: "success",
+        });
       }
       await this._maybeRefresh(true);
     } catch (err) {
@@ -530,7 +531,7 @@ export class KrautControlActuatorsCard extends LitElement {
           ?disabled=${busy}
           @click=${() => this._setExclusion(dev.actuator_id, true, 30, isExtend)}
         >
-          ${isExtend ? this._lbl("opt_plus_30m", "+30 min") : this._lbl("opt_30m", "30 min")}
+          ${isExtend ? this._lbl("opt_plus_30m") : this._lbl("opt_30m")}
         </button>
         <button
           type="button"
@@ -538,7 +539,7 @@ export class KrautControlActuatorsCard extends LitElement {
           ?disabled=${busy}
           @click=${() => this._setExclusion(dev.actuator_id, true, 120, isExtend)}
         >
-          ${isExtend ? this._lbl("opt_plus_2h", "+2 h") : this._lbl("opt_2h", "2 h")}
+          ${isExtend ? this._lbl("opt_plus_2h") : this._lbl("opt_2h")}
         </button>
         <button
           type="button"
@@ -546,7 +547,7 @@ export class KrautControlActuatorsCard extends LitElement {
           ?disabled=${busy}
           @click=${() => this._setExclusion(dev.actuator_id, true, 1440, isExtend)}
         >
-          ${isExtend ? this._lbl("opt_plus_24h", "+24 h") : this._lbl("opt_24h", "24 h")}
+          ${isExtend ? this._lbl("opt_plus_24h") : this._lbl("opt_24h")}
         </button>
         <button
           type="button"
@@ -554,7 +555,7 @@ export class KrautControlActuatorsCard extends LitElement {
           ?disabled=${busy}
           @click=${() => this._setExclusion(dev.actuator_id, true, undefined, false)}
         >
-          ${this._lbl("opt_indefinite", "Until resumed")}
+          ${this._lbl("opt_indefinite")}
         </button>
         <button
           type="button"
@@ -563,7 +564,7 @@ export class KrautControlActuatorsCard extends LitElement {
             this._openMenuId = null;
           }}
         >
-          ${this._lbl("cancel_btn", "Cancel")}
+          ${this._lbl("cancel_btn")}
         </button>
       </div>
     `;
@@ -614,14 +615,12 @@ export class KrautControlActuatorsCard extends LitElement {
     if (isExcluded) {
       const rem = formatRemainingUntil(dev.excluded_until, this._nowMs);
       const text = rem
-        ? this._lbl("paused_remaining", "Paused · {duration}").replace("{duration}", rem)
-        : this._lbl("paused_indefinite", "Paused · Manual");
+        ? this._lbl("paused_remaining", { duration: rem })
+        : this._lbl("paused_indefinite");
       ctrlPill = html`<span class="ac-ctrl-pill">⏸ ${text}</span>`;
     } else if (isHold) {
       const rem = formatRemainingUntil(dev.manual_hold_until, this._nowMs);
-      const text = rem
-        ? this._lbl("hold_remaining", "Hold · {duration}").replace("{duration}", rem)
-        : dev.control_state_label;
+      const text = rem ? this._lbl("hold_remaining", { duration: rem }) : dev.control_state_label;
       ctrlPill = html`<span class="ac-ctrl-pill">✋ ${text}</span>`;
     }
 
@@ -630,9 +629,9 @@ export class KrautControlActuatorsCard extends LitElement {
     const showReason = !opts?.hideSharedReason || isPausedOrHold || isFault;
     const showPrio = Boolean(dev.priority && (!opts?.hideSharedPrio || isFault));
 
-    const pauseLabel = this._lbl("pause_btn", "Pause");
-    const resumeLabel = this._lbl("resume_btn", "Resume");
-    const extendLabel = this._lbl("extend_btn", "Extend pause");
+    const pauseLabel = this._lbl("pause_btn");
+    const resumeLabel = this._lbl("resume_btn");
+    const extendLabel = this._lbl("extend_btn");
 
     return html`
       <div
@@ -804,7 +803,6 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    const isDe = resolveCardLangKey(this._hass, this._config.language) === "de";
     if (this._error) {
       return html`
         <ha-card>
@@ -816,15 +814,7 @@ export class KrautControlActuatorsCard extends LitElement {
       return html`
         <ha-card>
           <div class="ac-hint">
-            ${
-              this._loading
-                ? isDe
-                  ? "Lade geregelte Geräte…"
-                  : "Loading regulated devices…"
-                : isDe
-                  ? "Warte auf KrautControl…"
-                  : "Waiting for KrautControl…"
-            }
+            ${this._loading ? this._lbl("loading") : this._lbl("waiting")}
           </div>
         </ha-card>
       `;
@@ -833,12 +823,7 @@ export class KrautControlActuatorsCard extends LitElement {
       return html`
         <ha-card>
           <div class="ac-hint">
-            ${
-              this._data.empty_message ||
-              (isDe
-                ? "Keine aktive KrautControl-Growbox gefunden."
-                : "No active KrautControl growbox found.")
-            }
+            ${this._data.empty_message || this._lbl("empty_growbox")}
           </div>
         </ha-card>
       `;
@@ -860,7 +845,7 @@ export class KrautControlActuatorsCard extends LitElement {
               ? html`
                 <div class="ac-header">
                   <div class="ac-title">
-                    ⚙️ ${this._lbl("heading", "Regulated Devices")}
+                    ⚙️ ${this._lbl("heading")}
                   </div>
                   ${d.growbox ? html`<span class="ac-badge">${d.growbox}</span>` : nothing}
                 </div>
@@ -876,11 +861,7 @@ export class KrautControlActuatorsCard extends LitElement {
                     excludedCount > 0
                       ? html`
                         <span class="ac-badge is-amber">
-                          ⏸
-                          ${this._lbl("summary_excluded", "{count} paused").replace(
-                            "{count}",
-                            String(excludedCount),
-                          )}
+                          ⏸ ${this._lbl("summary_excluded", { count: excludedCount })}
                         </span>
                       `
                       : nothing
@@ -889,11 +870,7 @@ export class KrautControlActuatorsCard extends LitElement {
                     holdCount > 0
                       ? html`
                         <span class="ac-badge is-amber">
-                          ✋
-                          ${this._lbl("summary_holds", "{count} manual hold").replace(
-                            "{count}",
-                            String(holdCount),
-                          )}
+                          ✋ ${this._lbl("summary_holds", { count: holdCount })}
                         </span>
                       `
                       : nothing
@@ -905,7 +882,7 @@ export class KrautControlActuatorsCard extends LitElement {
                     @click=${() => this._resumeAllInScope()}
                   >
                     <ha-icon icon="mdi:play"></ha-icon>
-                    ${this._lbl("resume_all_btn", "Resume all")}
+                    ${this._lbl("resume_all_btn")}
                   </button>
                 </div>
               `
@@ -916,11 +893,7 @@ export class KrautControlActuatorsCard extends LitElement {
             excludedCount > 0
               ? html`
                 <div class="ac-safety-note">
-                  🛡️
-                  ${this._lbl(
-                    "p0_safety_note",
-                    "P0 emergency cutoffs (water leak, ≥ 43 °C over-temp) remain active even while paused.",
-                  )}
+                  🛡️ ${this._lbl("p0_safety_note")}
                 </div>
               `
               : nothing
@@ -938,32 +911,29 @@ export class KrautControlActuatorsCard extends LitElement {
             devices.length === 0
               ? html`
                 <div class="ac-hint">
-                  ${this._lbl("empty", "No actuators configured for this growbox yet.")}
+                  ${this._lbl("empty")}
                 </div>
               `
               : html`
                 <div class="ac-table-head">
-                  <div>${this._lbl("col_device", "Device & Role")}</div>
+                  <div>${this._lbl("col_device")}</div>
                   <div>
-                    ${this._lbl("col_status", "Actual / Target")}
+                    ${this._lbl("col_status")}
                     <kc-tooltip
-                      .text=${this._lbl(
-                        "col_status_tip",
-                        "Current measured state → Autopilot target (arrow shown only when adjusting).",
-                      )}
-                      .label=${this._lbl("col_status", "Actual / Target")}
+                      .text=${this._lbl("col_status_tip")}
+                      .label=${this._lbl("col_status")}
                       position="bottom"
                     ></kc-tooltip>
                   </div>
                   <div class="ac-th-power">
-                    ${this._lbl("col_power", "Power")}
+                    ${this._lbl("col_power")}
                   </div>
-                  <div>${this._lbl("col_reason", "Reason")}</div>
+                  <div>${this._lbl("col_reason")}</div>
                   <div class="ac-th-prio">
-                    ${this._lbl("col_priority", "Prio")}
+                    ${this._lbl("col_priority")}
                   </div>
                   <div class="ac-th-action">
-                    ${this._lbl("col_action", "Action")}
+                    ${this._lbl("col_action")}
                   </div>
                 </div>
 

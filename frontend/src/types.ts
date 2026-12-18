@@ -193,7 +193,6 @@ export interface FieldGuideUiStrings {
   ai_photo_btn?: string;
   ai_photo_btn_title?: string;
   ai_photo_remove?: string;
-  ai_photo_limit?: string;
   ai_photo_error?: string;
   calc_reset_live?: string;
   calc_tabs?: Record<string, string>;
@@ -275,9 +274,7 @@ export interface FieldGuideUiStrings {
   drying_checklist_items: string[];
   live_target_prefix: string;
   live_actual_prefix?: string;
-  live_now_title: string;
-  live_substrate_title: string;
-  live_postharvest_title: string;
+  live_dew_mold?: string;
   live_eq_ready: string;
   live_eq_pending: string;
   live_burp_due: string;

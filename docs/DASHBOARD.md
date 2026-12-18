@@ -9,9 +9,12 @@ All dashboard generation runs in Python via WebSocket
 (`kraut_control/dashboard_config`, `kraut_control/field_guide_config`,
 `kraut_control/phase_tip`, `kraut_control/light_cycle`,
 `kraut_control/actuator_overview`, `kraut_control/journal`,
-`kraut_control/nav_summary`, and `kraut_control/climate_targets`), paired with a
-single compact TypeScript + Lit `esbuild` frontend bundle served at
-`/kraut_control_static/kraut-control-strategy.js`:
+`kraut_control/nav_summary`, and `kraut_control/climate_targets`, plus live
+server-push subscriptions `subscribe_nav`, `subscribe_actuators`,
+`subscribe_light_cycle`, and `subscribe_journal`), paired with a code-split
+TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
+`/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
+hashed card chunks on demand):
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
   `2` or more growboxes are configured, giving an aligned side-by-side status,
@@ -138,7 +141,7 @@ keeping them live and capability-gated:
 views:
   - strategy:
       type: custom:kraut-control
-      view: growbox              # growbox | overview | lung_rooms | field_guide
+      view: growbox              # growbox | journal | devices | overview | lung_rooms | field_guide
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
 ```
 
@@ -149,14 +152,30 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | irrigation | drying_curing | telemetry | journal | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All six Lit custom cards register themselves in Home Assistant's visual **Add
+All nine Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
+
+- **KrautControl Controller Status (`custom:kraut-control-status-card`):**
+  Multi-line wrapping controller status card with semantic accent bar, `P0`–`P4`
+  priority tooltip, paused-device counter, and direct **Resume Autopilot**
+  button on holds or pauses (`entity` or `growbox` optional when only 1 growbox
+  is configured).
+
+- **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
+  Compact cockpit jump card linking directly into the **Grow Journal** and
+  **Devices & Control** subviews with live day/photo/note counts and
+  paused/fault badges.
+
+- **KrautControl Climate History (`custom:kraut-control-climate-chart-card`):**
+  Interactive Recorder history chart with selectable `Leaf VPD | Temp | RH`
+  tabs, `6h` / `24h` / `7d` range buttons, active target band shading,
+  dark-period intervals, and mold/AKF ceiling markers.
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live
@@ -199,7 +218,7 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-field-guide-card
-  initial_tab: calculators       # optional: diagnostics | calculators | targets | setup | chapters
+  initial_tab: calculators       # optional: diagnostics | ai | calculators | targets | setup | chapters
   growbox: Flower Tent 1         # optional pre-selected growbox
   ```
 

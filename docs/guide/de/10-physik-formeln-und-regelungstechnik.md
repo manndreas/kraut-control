@@ -54,7 +54,7 @@ $$
 - **Mit IR-Blattsensor:** Messwerte $T_{\text{IR}}$ werden auf $[T_{\text{air}} - 5{,}0,\; T_{\text{air}} + 5{,}0]\text{ °C}$ geklemmt, damit ein verrutschter Sensor auf LED-Kühlkörper oder nassem Substrat die VPD-Regelung nicht verfälscht.
 
 > **Rechenbeispiel:** Bei `25,0 °C` Luft, `55% rF` und `-1,5 °C` Blatt-Offset ($T_{\text{leaf}} = 23{,}5\text{ °C}$):
-> $e_s(25{,}0) \approx 3{,}168\text{ kPa}$, $e_a \approx 1{,}742\text{ kPa}$, $e_s(23{,}5) \approx 2{,}895\text{ kPa}$ → **Luft-VPD `1,43 kPa`**, **Blatt-VPD `1,15 kPa`**. Wer Blattkühlung ignoriert, überschätzt die Verdunstungskraft um ~24 %!
+> $e_s(25{,}0) \approx 3{,}162\text{ kPa}$, $e_a \approx 1{,}739\text{ kPa}$, $e_s(23{,}5) \approx 2{,}890\text{ kPa}$ → **Luft-VPD `1,42 kPa`**, **Blatt-VPD `1,15 kPa`**. Wer Blattkühlung ignoriert, überschätzt die Verdunstungskraft um ~24 %!
 
 ### Analytischer Taupunkt & Kondensations-Reserve
 
@@ -82,7 +82,7 @@ Wenn KrautControl prüft, ob Luft aus dem Lung Room das Zelt wirklich kühlen od
 - **Kann kühlen:** $T_{\text{lung}} + 0{,}5\text{ °C} < T_{\text{tent}}$
 - **Kann entfeuchten:** $\text{AH}_{\text{lung}} + 0{,}5\text{ g/m}^3 < \text{AH}_{\text{tent}}$
 
-> **Rechenbeispiel:** Ein Zelt bei `26,0 °C / 58% rF` enthält **`14,13 g/m³`**. Ein kühlerer Lung Room bei `20,0 °C / 68% rF` wirkt in `% rF` „feuchter“, enthält aber nur **`11,76 g/m³`** — diese Zuluft **trocknet** das warme Zelt aktiv um `2,37 g/m³`!
+> **Rechenbeispiel:** Ein Zelt bei `26,0 °C / 58% rF` enthält **`14,10 g/m³`**. Ein kühlerer Lung Room bei `20,0 °C / 68% rF` wirkt in `% rF` „feuchter“, enthält aber nur **`11,73 g/m³`** — diese Zuluft **trocknet** das warme Zelt aktiv um `2,37 g/m³`!
 
 ### Konstante-AH-Prognose (Nacht-rF-Spitzen)
 
@@ -92,7 +92,7 @@ $$
 \text{rF}(T_2) = \text{clamp}_{[1,100]}\!\left(\frac{\text{AH} \cdot (T_2 + 273{,}15)}{2166{,}74 \cdot e_s(T_2)} \cdot 100\right)
 $$
 
-> **Rechenbeispiel:** Luft bei `25,0 °C / 55% rF` (`12,68 g/m³`), die nach Licht-aus auf `19,0 °C` abkühlt, springt direkt auf **`77,7% rF`** — genau deshalb fährt KrautControl `20 Min.` vor Dunkelphase einen Pre-Dark-Purge.
+> **Rechenbeispiel:** Luft bei `25,0 °C / 55% rF` (`12,64 g/m³`), die nach Licht-aus auf `19,0 °C` abkühlt, springt direkt auf **`77,7% rF`** — genau deshalb fährt KrautControl `20 Min.` vor Dunkelphase einen Pre-Dark-Purge.
 
 ## AKF-Feuchte-Verschleißmodell
 

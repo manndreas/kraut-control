@@ -6,6 +6,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import type { JournalCardI18nKey } from "../generated/card_i18n.ts";
 import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../types.ts";
 import { formatClimateContext, formatJournalTimestamp, formatRangeStat } from "./formatters.ts";
 import {
@@ -19,7 +20,7 @@ import {
 export interface MacroTimelineProps {
   model: MacroTimelineModel;
   lang: string;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   calendarOpen: boolean;
   calendarYear: number;
   calendarMonth0: number;
@@ -34,9 +35,9 @@ export interface MacroTimelineProps {
 export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult | typeof nothing {
   const { model, lang, labels: L } = props;
   if (!model.segments.length && !model.days.length) return nothing;
-  const dayPrefix = L.day_prefix || "Day";
-  const daysUnit = L.days_unit || "d";
-  const weekdays = (L.weekdays_short || "Mo,Tu,We,Th,Fr,Sa,Su")
+  const dayPrefix = L.day_prefix;
+  const daysUnit = L.days_unit;
+  const weekdays = L.weekdays_short
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
@@ -56,7 +57,7 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
       <div class="jr-macro-head">
         <span class="jr-macro-head-left">
           <ha-icon icon="mdi:chart-timeline-variant"></ha-icon>
-          ${L.timeline_bar_heading || "Grow Timeline"} · ${dayPrefix} 1–${model.totalDays}
+          ${L.timeline_bar_heading} · ${dayPrefix} 1–${model.totalDays}
         </span>
         <button
           type="button"
@@ -66,12 +67,12 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
           @click=${props.onToggleCalendar}
         >
           <ha-icon icon="mdi:calendar-month-outline"></ha-icon>
-          ${L.calendar_toggle || "Calendar"}
+          ${L.calendar_toggle}
         </button>
       </div>
 
       <div class="jr-macro-bar-wrap">
-        <div class="jr-macro-bar" role="group" aria-label=${L.timeline_bar_heading || "Grow Timeline"}>
+        <div class="jr-macro-bar" role="group" aria-label=${L.timeline_bar_heading}>
           ${model.segments.map((seg) => {
             const isSelected = props.selectedPhaseFilter === seg.phase;
             const isDimmed = props.selectedPhaseFilter !== null && !isSelected;
@@ -148,7 +149,7 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
       ${
         model.days.length
           ? html`
-            <div class="jr-day-strip" role="group" aria-label=${L.day_summary_heading || "Daily summary"}>
+            <div class="jr-day-strip" role="group" aria-label=${L.day_summary_heading}>
               ${model.days.map((day) => {
                 const selected = props.selectedDateKey === day.dateKey;
                 return html`
@@ -182,7 +183,7 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
                   type="button"
                   class="jr-icon-btn"
                   data-cal-prev="true"
-                  aria-label=${L.prev_month || "Previous month"}
+                  aria-label=${L.prev_month}
                   @click=${() => props.onShiftCalendarMonth(-1)}
                 >
                   <ha-icon icon="mdi:chevron-left"></ha-icon>
@@ -194,7 +195,7 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
                   type="button"
                   class="jr-icon-btn"
                   data-cal-next="true"
-                  aria-label=${L.next_month || "Next month"}
+                  aria-label=${L.next_month}
                   @click=${() => props.onShiftCalendarMonth(1)}
                 >
                   <ha-icon icon="mdi:chevron-right"></ha-icon>
@@ -256,7 +257,7 @@ export interface DaySummaryProps {
   allSnapshots: JournalSnapshotItem[];
   mediaUrls: Record<string, string>;
   lang: string;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClearDayFilter: () => void;
   onOpenSnapshot: (globalIndex: number) => void;
   onImageError: (path: string | null | undefined) => void;
@@ -265,7 +266,7 @@ export interface DaySummaryProps {
 export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeof nothing {
   const { bucket, lang, labels: L } = props;
   if (!bucket) return nothing;
-  const dayPrefix = L.day_prefix || "Day";
+  const dayPrefix = L.day_prefix;
   const c = bucket.climateSummary;
   const tempStr = c ? formatRangeStat(c.tempMin, c.tempAvg, c.tempMax, 1, " °C") : null;
   const rhStr = c ? formatRangeStat(c.rhMin, c.rhAvg, c.rhMax, 0, "% RH") : null;
@@ -287,32 +288,29 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
           data-clear-day-filter="true"
           @click=${props.onClearDayFilter}
         >
-          ${L.all_days_label || "All days"} ✕
+          ${L.all_days_label} ✕
         </button>
       </div>
 
       <div class="jr-day-climate-grid">
         <span>
           <strong>
-            ${(L.day_photos_count || "{count} photo(s)").replace(
-              "{count}",
-              String(bucket.photoCount),
-            )}
+            ${L.day_photos_count.replace("{count}", String(bucket.photoCount))}
           </strong>
           ·
           <strong>
-            ${(L.day_notes_count || "{count} note(s)").replace("{count}", String(bucket.noteCount))}
+            ${L.day_notes_count.replace("{count}", String(bucket.noteCount))}
           </strong>
         </span>
         ${
           tempStr || rhStr || vpdStr
             ? html`
               <span>
-                ${L.day_climate_label || "Day climate"}:
+                ${L.day_climate_label}:
                 ${[tempStr, rhStr, vpdStr].filter(Boolean).join(" · ")}
               </span>
             `
-            : html`<span>${L.day_no_climate || "No climate samples recorded on this day."}</span>`
+            : html`<span>${L.day_no_climate}</span>`
         }
       </div>
 
@@ -366,7 +364,7 @@ export interface GalleryProps {
   snapshots: JournalSnapshotItem[];
   mediaUrls: Record<string, string>;
   capturingSnapshot: boolean;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   onCaptureSnapshotNow: () => void;
   onOpenTimelapse: (run: JournalRunSummary) => void;
   onOpenSnapshot: (index: number) => void;
@@ -377,18 +375,18 @@ export function renderGallery(props: GalleryProps): TemplateResult | typeof noth
   const { payload, run, snapshots, labels: L } = props;
   const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
   if (!snapshots.length && !run.timelapse_url && !showCaptureBtn) return nothing;
-  const dayPrefix = L.day_prefix || "Day";
+  const dayPrefix = L.day_prefix;
   const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
   const guardTip = payload.dark_period_light_leak_guard
-    ? L.dark_guard_flowering || "Flowering dark period — live camera photo blocked"
-    : L.dark_guard_night || "Lights off — live camera photo disabled";
+    ? L.dark_guard_flowering
+    : L.dark_guard_night;
 
   return html`
     <div class="jr-gallery-wrap">
       <div class="jr-subhead">
         <span class="jr-subhead-title">
           <ha-icon icon="mdi:camera-burst"></ha-icon>
-          ${L.photos_heading || "Photo Timeline"} (${snapshots.length})
+          ${L.photos_heading} (${snapshots.length})
         </span>
         <div class="jr-subhead-actions">
           ${
@@ -402,17 +400,13 @@ export function renderGallery(props: GalleryProps): TemplateResult | typeof noth
                   @click=${props.onCaptureSnapshotNow}
                 >
                   <ha-icon icon="mdi:camera-outline"></ha-icon>
-                  ${
-                    props.capturingSnapshot
-                      ? L.snapshot_capturing || "Capturing…"
-                      : L.snapshot_now_btn || "Snapshot now"
-                  }
+                  ${props.capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
                 </button>
                 ${
                   !canCaptureNow
                     ? html`
                       <kc-tooltip
-                        label=${L.snapshot_now_btn || "Snapshot now"}
+                        label=${L.snapshot_now_btn}
                         text=${guardTip}
                       ></kc-tooltip>
                     `
@@ -431,7 +425,7 @@ export function renderGallery(props: GalleryProps): TemplateResult | typeof noth
                   @click=${() => props.onOpenTimelapse(run)}
                 >
                   <ha-icon icon="mdi:play-circle-outline"></ha-icon>
-                  ${L.play_timelapse || "Play Timelapse GIF"}
+                  ${L.play_timelapse}
                 </button>
               `
               : nothing

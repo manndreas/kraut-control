@@ -215,6 +215,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **i18n Parity, Centralized Frontend Card i18n (`XB-04`), Hassfest Compliance & Docs Sync (`R15` Review):**
+  - Removed Hassfest-forbidden quotes around `{hvac_mode}` in
+    `exceptions.invalid_hvac_mode.message` (`strings.json` and
+    `translations/{en,de}.json`).
+  - Corrected outdated `P0`–`P4` priority tooltip descriptions on
+    `<kraut-control-status-card>` to match the actual engine safety hierarchy
+    (`P0` life/flood/over-temp safety, `P1` flowering dark guard & mold/thermal
+    dimming, `P2` equipment/filter/AKF protection, `P3` agronomic optimization,
+    `P4` comfort & energy).
+  - Centralized frontend card localization (`XB-04`): extended
+    `tools/sync_translations.py` to generate tree-shakeable, typed per-card
+    catalogs (`frontend/src/generated/card_i18n.ts`) from `locale/*.json` and
+    migrated all Lit cards (`status-card`, `report_download`, `phase-tip-card`,
+    `nav-card`, `actuators-card`, `climate-chart-card`, `light-cycle-card`,
+    `journal-card`, and `field_guide/live.ts`) onto `tCard()` /
+    `resolveCardLabels()`, eliminating duplicated bilingual tables, inline
+    `isDe ? ... : ...` ternaries, and stale English fallback strings while
+    keeping the eager entry shell at `8.4 KB`.
+  - Extended `tools/sync_translations.py` to validate list lengths and
+    format-specifier placeholders, `locale/field_guide/*.json` parity,
+    Hassfest quoted-placeholder rules, Kraut terminology, and `card_i18n.ts`
+    freshness, and made `i18n.t_section()` return a defensive deep copy so
+    callers cannot mutate global locale caches.
+  - Cleaned up 15 unused locale keys across `locale/{en,de}.json` and
+    `locale/field_guide/{en,de}.json`, and unified German terminology
+    (`Advisor`, `Lung Room`, `Tageslichtintegral (DLI)`).
+  - Synced user documentation (`docs/{CONTROLS,DASHBOARD,AUTOMATION_EXAMPLES,DIAGNOSTICS,SETUP}.md`)
+    with current entities (`projected_run_electricity_cost`), service parameters,
+    all 6 automation conditions (`drying_equilibrium_ready`), all 9 standalone
+    cards, code-split WS push architecture, and diagnostics redaction; aligned
+    Field Guide Chapter 10 (EN & DE) worked psychrometric examples with the
+    exact Alduchov & Eskridge (1996) engine outputs and updated the glossary
+    count in `docs/guide/{en,de}/README.md` from `54` to `80`.
 - **Field Guide Card, Markdown XSS, Image Resize, AI Client, Physics & SVG Parity (`R14` Review):**
   - Closed a NUL-sentinel injection and two-pass token expansion XSS bypass in
     `renderSafeMarkdownHtml()` (`frontend/src/field_guide/markdown.ts`) by

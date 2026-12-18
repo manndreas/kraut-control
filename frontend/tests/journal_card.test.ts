@@ -2019,7 +2019,7 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
     compToggle.click();
     await settle(card);
     await submitNote("Plain note 3");
-    assert.ok(toasts.some((m) => m.includes("Entry saved.")));
+    assert.ok(toasts.some((m) => m.includes("Journal entry saved.")));
   } finally {
     window.removeEventListener("hass-notification", onToast);
   }

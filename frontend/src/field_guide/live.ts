@@ -363,7 +363,7 @@ export function renderDiagLiveTemplate(
     }
     if (live.condRisk !== null) {
       chips.push({
-        label: "Dew / Mold",
+        label: t.live_dew_mold || "Dew / Mold",
         valStr: live.condRisk ? t.condensation_on : t.condensation_off,
         targetStr: "",
         cls: live.condRisk ? "badge-danger" : "badge-ok",

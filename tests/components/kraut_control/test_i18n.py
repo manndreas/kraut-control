@@ -191,7 +191,11 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     assert t_or("de", "logbook.roles.exhaust_fan", "fallback") == "Abluft"
     assert t_or("de", "logbook.roles.unknown_role", "fallback {x}", x="ok") == "fallback ok"
     assert len(t_list("de", "guide.phase_guidance.seedling")) == 4
-    assert "cockpit" in t_section("en", "dashboard")
+    dash_section = t_section("en", "dashboard")
+    assert "cockpit" in dash_section
+    # R15-04: mutating returned t_section copy must never corrupt the global catalog
+    dash_section["cockpit"] = "CORRUPTED"
+    assert t_section("en", "dashboard")["cockpit"] == "{name} · Cockpit"
 
     assert format_number(24.5, "en") == "24.5"
     assert format_number(24.5, "de") == "24,5"
@@ -259,3 +263,54 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
             for field in ("term", "cat", "def"):
                 assert isinstance(g_loc[field], str) and g_loc[field].strip()
             assert (guide_root / docs_lang / g_loc["file"]).is_file()
+
+
+def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
+    tmp_path: Path,
+) -> None:
+    """Verify R15-01/R15-04/XB-04 guards in tools/sync_translations.py."""
+    from tools import sync_translations as st
+
+    # Repo artifacts must be completely in sync right now
+    assert st.main(["--check"]) == 0
+    assert st.sync_card_i18n(check_only=True) is True
+
+    # Quoted placeholder detection (R15-01 Hassfest guard)
+    quoted_file = tmp_path / "strings_bad.json"
+    quoted_file.write_text(
+        json.dumps({"exceptions": {"bad": {"message": "Bad '{mode}' value"}}}),
+        encoding="utf-8",
+    )
+    quoted_errors = st.validate_hassfest_strings([quoted_file])
+    assert len(quoted_errors) == 1
+    assert "quoted placeholder" in quoted_errors[0]
+
+    # List length & format-specifier placeholder parity (R15-04)
+    base_json = tmp_path / "en.json"
+    bad_json = tmp_path / "de.json"
+    base_json.write_text(
+        json.dumps({"items": ["Value {v:.1f}", "Second"]}),
+        encoding="utf-8",
+    )
+    bad_json.write_text(
+        json.dumps({"items": ["Wert {v}"]}),
+        encoding="utf-8",
+    )
+    list_errors = st.validate_json_tree_parity(base_json, [bad_json])
+    assert any("list length mismatch" in e for e in list_errors)
+
+    bad_json.write_text(
+        json.dumps({"items": ["Wert {v}", "Zweiter"]}),
+        encoding="utf-8",
+    )
+    ph_errors = st.validate_json_tree_parity(base_json, [bad_json])
+    assert any("placeholder mismatch" in e for e in ph_errors)
+
+    # Disallowed terminology detection
+    bad_term_file = tmp_path / "term.json"
+    bad_term_file.write_text(
+        json.dumps({"note": "Do not mention " + "ca" + "nna" + "bi" + "s here"}),
+        encoding="utf-8",
+    )
+    term_errors = st.validate_terminology([bad_term_file])
+    assert len(term_errors) == 1

@@ -7,6 +7,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import type { JournalCardI18nKey } from "../generated/card_i18n.ts";
 import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../types.ts";
 import {
   CAT_COLORS,
@@ -20,7 +21,7 @@ export interface EditRunPanelProps {
   draft: RunMetadataDraft | null;
   saving: boolean;
   run: JournalRunSummary;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onUpdateField: <K extends keyof RunMetadataDraft>(key: K, value: RunMetadataDraft[K]) => void;
   onSubmit: (ev: Event) => void;
@@ -38,11 +39,11 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
       @submit=${props.onSubmit}
     >
       <div class="jr-panel-head">
-        <span>${L.edit_run_btn || "Edit run"} · ${props.run.run_id}</span>
+        <span>${L.edit_run_btn} · ${props.run.run_id}</span>
         <button
           type="button"
           class="jr-icon-btn"
-          aria-label=${L.close || "Close"}
+          aria-label=${L.close}
           @click=${props.onClose}
         >
           <ha-icon icon="mdi:close"></ha-icon>
@@ -51,7 +52,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
 
       <div class="jr-form-grid">
         <div class="jr-field">
-          <label for="jr-meta-name">${L.run_name_label || "Run name"}</label>
+          <label for="jr-meta-name">${L.run_name_label}</label>
           <input
             id="jr-meta-name"
             class="jr-input"
@@ -63,7 +64,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-cultivar">${L.cultivar_label || "Cultivar / Strain"}</label>
+          <label for="jr-meta-cultivar">${L.cultivar_label}</label>
           <input
             id="jr-meta-cultivar"
             class="jr-input"
@@ -75,7 +76,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-breeder">${L.breeder_label || "Breeder"}</label>
+          <label for="jr-meta-breeder">${L.breeder_label}</label>
           <input
             id="jr-meta-breeder"
             class="jr-input"
@@ -87,7 +88,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-genetics">${L.genetics_label || "Genetics"}</label>
+          <label for="jr-meta-genetics">${L.genetics_label}</label>
           <select
             id="jr-meta-genetics"
             class="kc-select"
@@ -96,15 +97,15 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
               props.onUpdateField("geneticsType", (ev.target as HTMLSelectElement).value)}
           >
             <option value="photoperiod" ?selected=${d.geneticsType === "photoperiod"}>
-              ${L.genetics_photoperiod || "Photoperiod"}
+              ${L.genetics_photoperiod}
             </option>
             <option value="autoflower" ?selected=${d.geneticsType === "autoflower"}>
-              ${L.genetics_autoflower || "Autoflower"}
+              ${L.genetics_autoflower}
             </option>
           </select>
         </div>
         <div class="jr-field">
-          <label for="jr-meta-plants">${L.plant_count_label || "Plants"}</label>
+          <label for="jr-meta-plants">${L.plant_count_label}</label>
           <input
             id="jr-meta-plants"
             class="jr-input"
@@ -118,7 +119,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-substrate">${L.substrate_note_label || "Substrate / Pot"}</label>
+          <label for="jr-meta-substrate">${L.substrate_note_label}</label>
           <input
             id="jr-meta-substrate"
             class="jr-input"
@@ -130,7 +131,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-yield">${L.dry_yield_label || "Dry yield (g)"}</label>
+          <label for="jr-meta-yield">${L.dry_yield_label}</label>
           <input
             id="jr-meta-yield"
             class="jr-input"
@@ -152,7 +153,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
             class="jr-chip-btn"
             @click=${props.onClose}
           >
-            ${L.cancel_btn || "Cancel"}
+            ${L.cancel_btn}
           </button>
           <button
             type="submit"
@@ -160,7 +161,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
             data-save-run-meta="true"
             ?disabled=${props.saving}
           >
-            ${props.saving ? L.saving || "Saving…" : L.save_changes_btn || "Save changes"}
+            ${props.saving ? L.saving : L.save_changes_btn}
           </button>
         </div>
       </div>
@@ -178,7 +179,7 @@ export interface ComposerProps {
   noteTimestamp: string;
   photoMode: PhotoAttachMode;
   submitting: boolean;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onCategoryChange: (catId: string) => void;
   onNoteTextChange: (text: string) => void;
@@ -202,18 +203,18 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   return html`
     <form class="jr-panel jr-composer" @submit=${props.onSubmit}>
       <div class="jr-panel-head">
-        <span>${L.new_entry_btn || "New entry"}</span>
+        <span>${L.new_entry_btn}</span>
         <button
           type="button"
           class="jr-icon-btn"
-          aria-label=${L.close || "Close"}
+          aria-label=${L.close}
           @click=${props.onClose}
         >
           <ha-icon icon="mdi:close"></ha-icon>
         </button>
       </div>
 
-      <div class="jr-cat-pills" role="group" aria-label=${L.category_label || "Category"}>
+      <div class="jr-cat-pills" role="group" aria-label=${L.category_label}>
         ${categories.map((cat) => {
           const color = CAT_COLORS[cat.id] || "#607d8b";
           const selected = props.category === cat.id;
@@ -236,9 +237,9 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
       <textarea
         class="jr-textarea"
         id="jr-note-input"
-        aria-label=${L.note_placeholder || "Grow journal note"}
+        aria-label=${L.note_placeholder}
         maxlength="1000"
-        placeholder=${L.note_placeholder || "Add a quick grow note (feeding, training, observation)…"}
+        placeholder=${L.note_placeholder}
         .value=${props.noteText}
         @input=${(ev: Event) =>
           props.onNoteTextChange((ev.target as HTMLTextAreaElement)?.value || "")}
@@ -246,7 +247,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
 
       <div class="jr-field">
         <label for="jr-composer-ts">
-          ${L.date_time_label || "Date & time (optional, for backdating)"}
+          ${L.date_time_label}
         </label>
         <input
           id="jr-composer-ts"
@@ -258,11 +259,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
             props.onNoteTimestampChange((ev.target as HTMLInputElement)?.value || "")}
         />
         <span class="jr-field-hint">
-          ${
-            isArchived
-              ? L.backdate_archived_hint || "Select a date & time within this archived run"
-              : L.date_time_now_hint || "Leave empty for now"
-          }
+          ${isArchived ? L.backdate_archived_hint : L.date_time_now_hint}
         </span>
       </div>
 
@@ -279,7 +276,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                   @click=${() => props.onPhotoModeToggle("capture")}
                 >
                   <ha-icon icon="mdi:camera-outline"></ha-icon>
-                  ${L.attach_live_photo || "Attach live photo"}
+                  ${L.attach_live_photo}
                 </button>
               `
               : hasCamera
@@ -288,9 +285,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                     <ha-icon icon="mdi:weather-night"></ha-icon>
                     ${
                       payload.dark_period_light_leak_guard
-                        ? L.dark_guard_flowering ||
-                          "Flowering dark period — live camera photo blocked"
-                        : L.dark_guard_night || "Lights off — live photo disabled"
+                        ? L.dark_guard_flowering
+                        : L.dark_guard_night
                     }
                   </span>
                 `
@@ -307,7 +303,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                   @click=${() => props.onPhotoModeToggle("latest")}
                 >
                   <ha-icon icon="mdi:image-outline"></ha-icon>
-                  ${L.link_latest_photo || "Link latest snapshot"}
+                  ${L.link_latest_photo}
                 </button>
               `
               : nothing
@@ -320,10 +316,10 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
             class="jr-chip-btn"
             @click=${props.onClose}
           >
-            ${L.cancel_btn || "Cancel"}
+            ${L.cancel_btn}
           </button>
           <button type="submit" class="jr-submit-btn" ?disabled=${submitDisabled}>
-            ${props.submitting ? L.saving || "Saving…" : L.add_btn || "Add entry"}
+            ${props.submitting ? L.saving : L.add_btn}
           </button>
         </div>
       </div>
@@ -337,7 +333,7 @@ export interface LightboxProps {
   mediaUrls: Record<string, string>;
   confirmDelete: boolean;
   submitting: boolean;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onToggleConfirmDelete: () => void;
   onCancelDelete: () => void;
@@ -377,11 +373,11 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                     type="button"
                     class="jr-chip-btn is-danger"
                     data-lightbox-delete="true"
-                    aria-label=${L.delete_snapshot_btn || "Delete photo"}
+                    aria-label=${L.delete_snapshot_btn}
                     @click=${props.onToggleConfirmDelete}
                   >
                     <ha-icon icon="mdi:trash-can-outline"></ha-icon>
-                    ${L.delete_snapshot_btn || "Delete photo"}
+                    ${L.delete_snapshot_btn}
                   </button>
                 `
                 : nothing
@@ -392,7 +388,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
               data-close-lightbox="true"
               @click=${props.onClose}
             >
-              ✕ ${L.close || "Close"}
+              ✕ ${L.close}
             </button>
           </div>
         </div>
@@ -402,14 +398,14 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
             ? html`
               <div class="jr-lightbox-confirm">
                 <div class="jr-confirm-bar" data-confirm-lightbox-delete="true">
-                  <span>${L.confirm_delete_snapshot || "Delete this photo permanently?"}</span>
+                  <span>${L.confirm_delete_snapshot}</span>
                   <span class="jr-confirm-actions">
                     <button
                       type="button"
                       class="jr-chip-btn"
                       @click=${props.onCancelDelete}
                     >
-                      ${L.cancel_btn || "Cancel"}
+                      ${L.cancel_btn}
                     </button>
                     <button
                       type="button"
@@ -420,7 +416,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                         if (lb.filePath) props.onConfirmDelete(lb.filePath);
                       }}
                     >
-                      ${L.confirm_yes || "Delete"}
+                      ${L.confirm_yes}
                     </button>
                   </span>
                 </div>
@@ -451,7 +447,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                   class="jr-chip-btn"
                   @click=${() => props.onStep(-1)}
                 >
-                  ← ${L.prev || "Previous"}
+                  ← ${L.prev}
                 </button>
                 <span class="jr-lightbox-sub">
                   ${(lb.snapshotIndex ?? 0) + 1} / ${props.snapshots.length}
@@ -461,7 +457,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                   class="jr-chip-btn"
                   @click=${() => props.onStep(1)}
                 >
-                  ${L.next || "Next"} →
+                  ${L.next} →
                 </button>
               </div>
             `

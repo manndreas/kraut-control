@@ -6,6 +6,7 @@
  * dialog dispatch across all custom cards.
  */
 
+import type { CardI18nCatalog, CardLocale } from "../generated/card_i18n.ts";
 import type { HomeAssistant } from "../types.ts";
 
 /** Resolve effective UI language from card config, HA locale, or fallback `"en"`. */
@@ -24,14 +25,58 @@ export function resolveCardLangKey(
   return isGermanLang(resolveCardLang(hass, configLanguage)) ? "de" : "en";
 }
 
-/** Return true when a resolved language code targets German (`de`, `de-DE`, `de_DE`). */
-export function isGermanLang(lang: string | null | undefined): boolean {
+/** Normalize an arbitrary language tag (`de-AT`, `en_US`) to a supported `CardLocale`. */
+export function normalizeCardLocale(lang: string | null | undefined): CardLocale {
   const base = String(lang || "")
     .trim()
     .toLowerCase()
     .replace("_", "-")
     .split("-")[0];
-  return base === "de";
+  return base === "de" ? "de" : "en";
+}
+
+/** Return true when a resolved language code targets German (`de`, `de-DE`, `de_DE`). */
+export function isGermanLang(lang: string | null | undefined): boolean {
+  return normalizeCardLocale(lang) === "de";
+}
+
+/**
+ * Look up a typed localized card string from a generated `locale/*.json` catalog,
+ * honoring optional WebSocket-provided `overrides` and interpolating `{param}` tokens.
+ */
+export function tCard<K extends string>(
+  catalog: CardI18nCatalog<K>,
+  lang: string | null | undefined,
+  key: K,
+  overrides?: Readonly<Record<string, string>> | null,
+  params?: Readonly<Record<string, string | number>>,
+): string {
+  const override = overrides?.[key];
+  let text = override || catalog[normalizeCardLocale(lang)][key];
+  if (params) {
+    for (const [paramKey, paramVal] of Object.entries(params)) {
+      text = text.replaceAll(`{${paramKey}}`, String(paramVal));
+    }
+  }
+  return text;
+}
+
+/**
+ * Resolve a full typed label map for a card by overlaying optional WebSocket-provided
+ * `overrides` onto the generated `locale/*.json` catalog for `lang`.
+ */
+export function resolveCardLabels<K extends string>(
+  catalog: CardI18nCatalog<K>,
+  lang: string | null | undefined,
+  overrides?: Readonly<Record<string, string>> | null,
+): Readonly<Record<K, string>> {
+  const base = catalog[normalizeCardLocale(lang)];
+  if (!overrides) return base;
+  const merged: Record<string, string> = { ...base };
+  for (const [k, v] of Object.entries(overrides)) {
+    if (v) merged[k] = v;
+  }
+  return merged as Readonly<Record<K, string>>;
 }
 
 /**

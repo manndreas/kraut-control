@@ -51,7 +51,7 @@ Ein typischer photoperiodischer Durchgang ab Samen — Autoflowers durchlaufen d
 
 ## Glossar
 
-Suchst du einen Gartenbau-, Physik- oder KrautControl-Fachbegriff? Nutze das eigenständige **[📖 Kraut-Glossar (`54` Begriffe inkl. Kapitel-Links)](./glossar.md)** — auch direkt in Home Assistant durchsuchbar unter **Kraut-Guide → Handbuch → Glossar**.
+Suchst du einen Gartenbau-, Physik- oder KrautControl-Fachbegriff? Nutze das eigenständige **[📖 Kraut-Glossar (`80` Begriffe inkl. Kapitel-Links)](./glossar.md)** — auch direkt in Home Assistant durchsuchbar unter **Kraut-Guide → Handbuch → Glossar**.
 
 ## Schnellreferenz — KrautControl-Zielwerte im Überblick
 

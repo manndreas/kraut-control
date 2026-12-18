@@ -7,54 +7,15 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { resolveCardLabels } from "./cards/shared.ts";
 import { extractHaErrorMessage } from "./errors.ts";
+import { REPORT_DOWNLOAD_I18N, type ReportDownloadI18nKey } from "./generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "./registry.ts";
 import { KC_ALERT_STYLES, KC_SELECT_STYLES, KC_TOKENS } from "./styles/tokens.ts";
 import { showToast } from "./toast.ts";
 import type { HomeAssistant, PhaseTipPayload, ReportFormat, ReportRunSelection } from "./types.ts";
 
-export interface ReportLocaleStrings {
-  title: string;
-  scope_label: string;
-  scope_current: string;
-  scope_latest: string;
-  scope_all: string;
-  btn_markdown: string;
-  btn_json: string;
-  busy: string;
-  done: string;
-  error: string;
-  dismiss: string;
-}
-
-const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
-  en: {
-    title: "Download Grow Report",
-    scope_label: "Run scope",
-    scope_current: "Current run (interim)",
-    scope_latest: "Latest finished run",
-    scope_all: "All runs (archive + current)",
-    btn_markdown: "Markdown",
-    btn_json: "JSON",
-    busy: "Preparing report…",
-    done: "Downloaded {filename}",
-    error: "Download failed:",
-    dismiss: "Dismiss",
-  },
-  de: {
-    title: "Grow-Bericht herunterladen",
-    scope_label: "Zeitraum",
-    scope_current: "Aktueller Durchgang (Zwischenbericht)",
-    scope_latest: "Letzter abgeschlossener Durchgang",
-    scope_all: "Alle Durchgänge (Archiv + aktuell)",
-    btn_markdown: "Markdown",
-    btn_json: "JSON",
-    busy: "Bericht wird erstellt…",
-    done: "Heruntergeladen: {filename}",
-    error: "Download fehlgeschlagen:",
-    dismiss: "Schließen",
-  },
-};
+export type ReportLocaleStrings = Readonly<Record<ReportDownloadI18nKey, string>>;
 
 const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: string }>> = {
   markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
@@ -62,12 +23,7 @@ const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: strin
 };
 
 export function reportI18n(lang: string | null | undefined): ReportLocaleStrings {
-  const base = String(lang || "en")
-    .trim()
-    .toLowerCase()
-    .replace("_", "-")
-    .split("-")[0];
-  return _REPORT_I18N[base] || _REPORT_I18N.en;
+  return resolveCardLabels(REPORT_DOWNLOAD_I18N, lang);
 }
 
 function _slugify(value: string): string {

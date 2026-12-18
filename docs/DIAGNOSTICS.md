@@ -84,8 +84,8 @@ protection · P3)"*, or *"Manual override detected on Exhaust fan (30 min
 hold)"*.
 
 - Entries appear automatically on each growbox, Lung-Room, and irrigation-zone
-  device page, in Home Assistant's global Activity view, and in each growbox
-  cockpit's 24-hour **Activity** card.
+  device page, in Home Assistant's global Activity view, and in each growbox's
+  **Devices & Control** subview (`<tent>-devices`) 24-hour **Activity** card.
 - To prevent Recorder spam, binary switches, shading covers, irrigation pulses,
   `P0`/`P1` safety trips, manual holds, and lifecycle transitions log
   immediately, while continuous fans and dimmers only log on `reason_key`
@@ -96,9 +96,10 @@ hold)"*.
 
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
   the three-dots menu next to a growbox, and select **Download diagnostics**.
-  Location-identifying weather references (`outdoor_weather_entity`,
-  coordinates) are automatically redacted (`**REDACTED**`) before download so
-  the JSON file is safe to attach to GitHub issues.
+  Location-identifying and personal fields (`outdoor_weather_entity`,
+  coordinates, `camera_stream_url`, `export_path`, and free-text journal/run
+  `notes` / `text`) are automatically redacted (`**REDACTED**`) before download
+  so the JSON file is safe to attach to GitHub issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active Autopilot count, shared
   Lung-Room arbiters, irrigation zones, and active safety lockouts at a glance.

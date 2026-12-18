@@ -11,10 +11,11 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import { NAV_CARD_I18N, type NavCardI18nKey } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_ALERT_STYLES, KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../types.ts";
-import { resolveCardLang, unrefTimer } from "./shared.ts";
+import { resolveCardLabels, resolveCardLang, tCard, unrefTimer } from "./shared.ts";
 
 export interface NavCardConfig {
   type?: string;
@@ -51,38 +52,32 @@ export function resolveNavigationPath(currentPathname: string, targetPath: strin
 }
 
 /** Format the live subtitle for the Journal & History navigation row. */
-export function formatJournalNavSubtitle(data: NavSummaryPayload): string {
-  const labels = data.labels ?? {};
+export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string): string {
+  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language, data.labels);
   const day = Math.max(1, Number(data.run_day ?? 1));
   const photos = Math.max(0, Number(data.snapshot_count ?? 0));
   const notes = Math.max(0, Number(data.journal_count ?? 0));
-  const parts: string[] = [(labels.day_count ?? "Day {count}").replace("{count}", String(day))];
+  const parts: string[] = [labels.day_count.replace("{count}", String(day))];
   if (data.has_camera || photos > 0) {
-    const photoTpl =
-      photos === 1
-        ? (labels.photo_singular ?? "{count} photo")
-        : (labels.photo_plural ?? "{count} photos");
+    const photoTpl = photos === 1 ? labels.photo_singular : labels.photo_plural;
     parts.push(photoTpl.replace("{count}", String(photos)));
   }
-  const noteTpl =
-    notes === 1
-      ? (labels.note_singular ?? "{count} note")
-      : (labels.note_plural ?? "{count} notes");
+  const noteTpl = notes === 1 ? labels.note_singular : labels.note_plural;
   parts.push(noteTpl.replace("{count}", String(notes)));
   return parts.join(" · ");
 }
 
 /** Format the live subtitle for the Devices & Control navigation row. */
-export function formatDevicesNavSubtitle(data: NavSummaryPayload): string {
-  const labels = data.labels ?? {};
+export function formatDevicesNavSubtitle(data: NavSummaryPayload, lang?: string): string {
+  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language, data.labels);
   const total = Math.max(0, Number(data.devices_total ?? 0));
   const active = Math.max(0, Number(data.devices_active ?? 0));
   const paused = Math.max(0, Number(data.devices_paused ?? 0));
   if (total === 0) {
-    return labels.no_devices ?? "Offsets & tuning";
+    return labels.no_devices;
   }
-  const activeText = (labels.active_count ?? "{count} active").replace("{count}", String(active));
-  const pausedText = (labels.paused_count ?? "{count} paused").replace("{count}", String(paused));
+  const activeText = labels.active_count.replace("{count}", String(active));
+  const pausedText = labels.paused_count.replace("{count}", String(paused));
   return `${activeText} · ${pausedText}`;
 }
 
@@ -443,8 +438,8 @@ export class KrautControlNavCard extends LitElement {
     }
   }
 
-  private _lbl(key: string, fallback: string): string {
-    return this._data?.labels?.[key] ?? fallback;
+  private _lbl(key: NavCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
+    return tCard(NAV_CARD_I18N, this._resolvedLang(), key, this._data?.labels, params);
   }
 
   private _navigate(targetPath: string | undefined): void {
@@ -474,21 +469,22 @@ export class KrautControlNavCard extends LitElement {
       return html`
         <ha-card>
           <div class="nav-empty">
-            ${this._data.empty_message || "No active KrautControl growbox found."}
+            ${this._data.empty_message || this._lbl("empty_growbox")}
           </div>
         </ha-card>
       `;
     }
 
     const d = this._data;
+    const lang = this._resolvedLang();
     const journalPath = this._config.journal_path;
     const devicesPath = this._config.devices_path;
     const showDevices = this._config.show_devices !== false && Boolean(devicesPath);
     const paused = Number(d?.devices_paused ?? 0);
     const faults = Number(d?.devices_fault ?? 0);
 
-    const journalSub = d ? formatJournalNavSubtitle(d) : this._lbl("loading", "Loading…");
-    const devicesSub = d ? formatDevicesNavSubtitle(d) : this._lbl("loading", "Loading…");
+    const journalSub = d ? formatJournalNavSubtitle(d, lang) : this._lbl("loading");
+    const devicesSub = d ? formatDevicesNavSubtitle(d, lang) : this._lbl("loading");
 
     const devicesIconCls = faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
 
@@ -509,7 +505,7 @@ export class KrautControlNavCard extends LitElement {
                   </span>
                   <span class="nav-text">
                     <span class="nav-title">
-                      ${this._lbl("journal_title", "Journal & History")}
+                      ${this._lbl("journal_title")}
                     </span>
                     <span class="nav-sub">${journalSub}</span>
                   </span>
@@ -540,7 +536,7 @@ export class KrautControlNavCard extends LitElement {
                   </span>
                   <span class="nav-text">
                     <span class="nav-title">
-                      ${this._lbl("devices_title", "Devices & Control")}
+                      ${this._lbl("devices_title")}
                     </span>
                     <span class="nav-sub">${devicesSub}</span>
                   </span>
@@ -549,19 +545,13 @@ export class KrautControlNavCard extends LitElement {
                       faults > 0
                         ? html`
                           <span class="nav-badge is-danger">
-                            ${this._lbl("fault_badge", "{count} fault").replace(
-                              "{count}",
-                              String(faults),
-                            )}
+                            ${this._lbl("fault_badge", { count: faults })}
                           </span>
                         `
                         : paused > 0
                           ? html`
                             <span class="nav-badge is-warn">
-                              ${this._lbl("paused_badge", "{count} paused").replace(
-                                "{count}",
-                                String(paused),
-                              )}
+                              ${this._lbl("paused_badge", { count: paused })}
                             </span>
                           `
                           : nothing

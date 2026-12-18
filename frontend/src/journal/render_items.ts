@@ -6,6 +6,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import type { JournalCardI18nKey } from "../generated/card_i18n.ts";
 import type { JournalPayload, JournalTimelineItem } from "../types.ts";
 import {
   CAT_COLORS,
@@ -18,7 +19,7 @@ export interface TimelineItemProps {
   item: JournalTimelineItem;
   payload: JournalPayload;
   lang: string;
-  labels: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   mediaUrls: Record<string, string>;
   editingEntry: EntryEditDraft | null;
   confirmDeleteEntryId: string | null;
@@ -41,15 +42,13 @@ export interface TimelineItemProps {
 export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const { item, payload, lang, labels: L } = props;
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
-  const dayPrefix = L.day_prefix || "Day";
+  const dayPrefix = L.day_prefix;
   const climate = formatClimateContext(item);
   const thumbSrc = item.image_url ? props.mediaUrls[item.image_url] : null;
 
   if (item.kind === "phase") {
     const durText =
-      item.duration_days != null
-        ? `${item.duration_days} ${L.days_unit || "d"}`
-        : L.phase_ongoing || "ongoing";
+      item.duration_days != null ? `${item.duration_days} ${L.days_unit}` : L.phase_ongoing;
     return html`
       <div class="jr-item is-phase" data-timeline-kind="phase">
         <div class="jr-item-body">
@@ -63,7 +62,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           ${
             item.custom_recipe_name
               ? html`<div class="jr-climate-line">
-                ${L.recipe_label || "Recipe"}: ${item.custom_recipe_name}
+                ${L.recipe_label}: ${item.custom_recipe_name}
               </div>`
               : nothing
           }
@@ -92,8 +91,8 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       type="button"
                       class="jr-icon-btn is-danger"
                       data-delete-snapshot=${fp}
-                      aria-label=${L.delete_snapshot_btn || "Delete photo"}
-                      title=${L.delete_snapshot_btn || "Delete photo"}
+                      aria-label=${L.delete_snapshot_btn}
+                      title=${L.delete_snapshot_btn}
                       @click=${() => props.onToggleConfirmDeleteSnapshot(fp)}
                     >
                       <ha-icon icon="mdi:trash-can-outline"></ha-icon>
@@ -108,14 +107,14 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
             isConfirmingSnap
               ? html`
                 <div class="jr-confirm-bar" data-confirm-delete-snapshot=${fp}>
-                  <span>${L.confirm_delete_snapshot || "Delete this photo permanently?"}</span>
+                  <span>${L.confirm_delete_snapshot}</span>
                   <span class="jr-confirm-actions">
                     <button
                       type="button"
                       class="jr-chip-btn"
                       @click=${props.onCancelDeleteSnapshot}
                     >
-                      ${L.cancel_btn || "Cancel"}
+                      ${L.cancel_btn}
                     </button>
                     <button
                       type="button"
@@ -124,7 +123,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       ?disabled=${props.submitting}
                       @click=${() => props.onConfirmDeleteSnapshot(fp)}
                     >
-                      ${L.confirm_yes || "Delete"}
+                      ${L.confirm_yes}
                     </button>
                   </span>
                 </div>
@@ -139,7 +138,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="jr-inline-photo"
                 data-media-path=${item.image_url}
-                aria-label=${L.open_photo || "Open photo"}
+                aria-label=${L.open_photo}
                 @click=${() => props.onOpenPhotoLightbox(item)}
               >
                 ${
@@ -189,8 +188,8 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     type="button"
                     class="jr-icon-btn"
                     data-edit-entry=${entryId}
-                    aria-label=${L.edit_entry_btn || "Edit entry"}
-                    title=${L.edit_entry_btn || "Edit entry"}
+                    aria-label=${L.edit_entry_btn}
+                    title=${L.edit_entry_btn}
                     @click=${() => props.onToggleEditEntry(item)}
                   >
                     <ha-icon icon="mdi:pencil-outline"></ha-icon>
@@ -199,8 +198,8 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     type="button"
                     class="jr-icon-btn is-danger"
                     data-delete-entry=${entryId}
-                    aria-label=${L.delete_entry_btn || "Delete entry"}
-                    title=${L.delete_entry_btn || "Delete entry"}
+                    aria-label=${L.delete_entry_btn}
+                    title=${L.delete_entry_btn}
                     @click=${() => props.onToggleConfirmDeleteEntry(entryId)}
                   >
                     <ha-icon icon="mdi:trash-can-outline"></ha-icon>
@@ -222,7 +221,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 <div
                   class="jr-cat-pills"
                   role="group"
-                  aria-label=${L.category_label || "Category"}
+                  aria-label=${L.category_label}
                 >
                   ${categories.map((cat) => {
                     const cColor = CAT_COLORS[cat.id] || "#607d8b";
@@ -245,14 +244,14 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 <textarea
                   class="jr-textarea"
                   data-edit-text=${entryId}
-                  aria-label=${L.note_placeholder || "Grow journal note"}
+                  aria-label=${L.note_placeholder}
                   maxlength="1000"
                   .value=${props.editingEntry.text}
                   @input=${(ev: Event) =>
                     props.onUpdateEditField("text", (ev.target as HTMLTextAreaElement).value)}
                 ></textarea>
                 <div class="jr-field">
-                  <label for=${editTsId}>${L.date_time_label || "Date & time"}</label>
+                  <label for=${editTsId}>${L.date_time_label}</label>
                   <input
                     id=${editTsId}
                     class="jr-input"
@@ -273,7 +272,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       class="jr-chip-btn"
                       @click=${props.onCancelEditEntry}
                     >
-                      ${L.cancel_btn || "Cancel"}
+                      ${L.cancel_btn}
                     </button>
                     <button
                       type="submit"
@@ -281,11 +280,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       data-save-entry-edit=${entryId}
                       ?disabled=${props.submitting || !props.editingEntry.text.trim()}
                     >
-                      ${
-                        props.submitting
-                          ? L.saving || "Saving…"
-                          : L.save_changes_btn || "Save changes"
-                      }
+                      ${props.submitting ? L.saving : L.save_changes_btn}
                     </button>
                   </div>
                 </div>
@@ -300,14 +295,14 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           isConfirmingDel
             ? html`
               <div class="jr-confirm-bar" data-confirm-delete-entry=${entryId}>
-                <span>${L.confirm_delete_entry || "Delete this journal entry?"}</span>
+                <span>${L.confirm_delete_entry}</span>
                 <span class="jr-confirm-actions">
                   <button
                     type="button"
                     class="jr-chip-btn"
                     @click=${props.onCancelDeleteEntry}
                   >
-                    ${L.cancel_btn || "Cancel"}
+                    ${L.cancel_btn}
                   </button>
                   <button
                     type="button"
@@ -316,7 +311,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     ?disabled=${props.submitting}
                     @click=${() => props.onConfirmDeleteEntry(entryId)}
                   >
-                    ${L.confirm_yes || "Delete"}
+                    ${L.confirm_yes}
                   </button>
                 </span>
               </div>
@@ -331,7 +326,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
               type="button"
               class="jr-inline-photo"
               data-media-path=${item.image_url}
-              aria-label=${L.open_photo || "Open photo"}
+              aria-label=${L.open_photo}
               @click=${() => props.onOpenPhotoLightbox(item)}
             >
               ${

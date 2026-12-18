@@ -15,11 +15,12 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_ALERT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../types.ts";
-import { dispatchMoreInfo, isGermanLang, resolveCardLang } from "./shared.ts";
+import { dispatchMoreInfo, resolveCardLabels, resolveCardLang } from "./shared.ts";
 
 export interface StatusCardConfig {
   type?: string;
@@ -37,102 +38,7 @@ export interface StatusPresentation {
   icon: string;
 }
 
-interface StatusLocaleStrings {
-  headingFallback: string;
-  resumeBtn: string;
-  resumedToast: string;
-  resumeError: string;
-  dismiss: string;
-  waiting: string;
-  unavailable: string;
-  heldPrefix: string;
-  pausedDevices: string;
-  states: Record<string, string>;
-  priorities: Record<string, string>;
-}
-
-const _STATUS_I18N: Readonly<Record<"en" | "de", StatusLocaleStrings>> = {
-  en: {
-    headingFallback: "Controller status",
-    resumeBtn: "Resume Autopilot",
-    resumedToast: "Autopilot resumed",
-    resumeError: "Could not resume Autopilot:",
-    dismiss: "Dismiss",
-    waiting: "Waiting for KrautControl status…",
-    unavailable: "Status unavailable",
-    heldPrefix: "Manual hold:",
-    pausedDevices: "{count} paused",
-    states: {
-      optimal: "Optimal",
-      out_of_range: "Out of target",
-      cooling_passive: "Cooling (passive exhaust)",
-      cooling_active: "Cooling (active)",
-      heating: "Heating",
-      humidifying: "Humidifying",
-      dehumidifying: "Dehumidifying",
-      pre_dark_purge: "Pre-Dark Purge",
-      paused_door_open: "Paused (door open)",
-      paused_window_open: "Paused (room window open)",
-      paused_maintenance: "Maintenance pause",
-      inspection_light: "Inspection light active",
-      manual_override: "Manual override hold",
-      advisor_observing: "Advisor observing",
-      standby: "Standby",
-      fault_empty_tank: "Check appliance water tank",
-      emergency_thermal_cutoff: "Emergency thermal light cutoff",
-      emergency_leak_lockout: "Emergency water-leak lockout",
-      unknown: "Unknown",
-      unavailable: "Unavailable",
-    },
-    priorities: {
-      P0: "P0 Safety: Emergency cutoffs (over-temperature, water leak, flowering dark guard) — highest priority.",
-      P1: "P1 Mold Guard: Botrytis dew-point & high-RH ceiling protection.",
-      P2: "P2 Climate: Active temperature, humidity, and Leaf-VPD regulation.",
-      P3: "P3 Optimization: Passive exhaust, baseline airflow, and CO2 enrichment.",
-      P4: "P4 Convenience: Quiet hours and comfort limits.",
-    },
-  },
-  de: {
-    headingFallback: "Regler-Status",
-    resumeBtn: "Autopilot fortsetzen",
-    resumedToast: "Autopilot fortgesetzt",
-    resumeError: "Autopilot konnte nicht fortgesetzt werden:",
-    dismiss: "Schließen",
-    waiting: "Warte auf KrautControl-Status…",
-    unavailable: "Status nicht verfügbar",
-    heldPrefix: "Manuelle Haltezeit:",
-    pausedDevices: "{count} pausiert",
-    states: {
-      optimal: "Optimal",
-      out_of_range: "Außerhalb Zielband",
-      cooling_passive: "Kühlung (Passive Abluft)",
-      cooling_active: "Kühlung (Aktiv)",
-      heating: "Heizen",
-      humidifying: "Befeuchten",
-      dehumidifying: "Entfeuchten",
-      pre_dark_purge: "Pre-Dark Purge",
-      paused_door_open: "Pausiert (Zelttür offen)",
-      paused_window_open: "Pausiert (Raumfenster offen)",
-      paused_maintenance: "Wartungspause",
-      inspection_light: "Inspektionslicht aktiv",
-      manual_override: "Manuelle Übersteuerung",
-      advisor_observing: "Advisor beobachtet",
-      standby: "Standby",
-      fault_empty_tank: "Wassertank prüfen",
-      emergency_thermal_cutoff: "Thermische Licht-Notabschaltung",
-      emergency_leak_lockout: "Not-Aus Wasserleck",
-      unknown: "Unbekannt",
-      unavailable: "Nicht verfügbar",
-    },
-    priorities: {
-      P0: "P0 Sicherheit: Notabschaltungen (Übertemperatur, Wasserleck, Blüte-Nachtschutz) — höchste Priorität.",
-      P1: "P1 Schimmelschutz: Schutz vor Kondensation, Taupunkt-Unterschreitung und Schimmel-Feuchtegrenze.",
-      P2: "P2 Klima: Aktive Temperatur-, Luftfeuchte- und Blatt-VPD-Regelung.",
-      P3: "P3 Optimierung: Passive Abluft, Grundumluft und CO2-Anreicherung.",
-      P4: "P4 Komfort: Nachtruhe und Komfort-Begrenzungen.",
-    },
-  },
-};
+type StatusLocaleStrings = Readonly<Record<StatusCardI18nKey, string>>;
 
 const _RESUMABLE_STATES = new Set([
   "paused_maintenance",
@@ -209,10 +115,6 @@ export function shouldShowResumeAction(
   }
   const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
   return Number.isFinite(excludedCount) && excludedCount > 0;
-}
-
-function _langKey(raw: string | null | undefined): "en" | "de" {
-  return isGermanLang(raw) ? "de" : "en";
 }
 
 export class KrautControlStatusCard extends LitElement {
@@ -566,7 +468,7 @@ export class KrautControlStatusCard extends LitElement {
     ev.stopPropagation();
     const resumeEid = this._config.resume_entity;
     if (!this._hass || !resumeEid || this._busy) return;
-    const t = _STATUS_I18N[_langKey(this._resolvedLang())];
+    const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
     this._busy = true;
     this._error = null;
     try {
@@ -582,9 +484,9 @@ export class KrautControlStatusCard extends LitElement {
           service_data: { entity_id: resumeEid },
         });
       }
-      showToast(t.resumedToast, { host: this, kind: "success" });
+      showToast(t.resumed_toast, { host: this, kind: "success" });
     } catch (err) {
-      this._error = `${t.resumeError} ${extractHaErrorMessage(err)}`;
+      this._error = `${t.resume_error} ${extractHaErrorMessage(err)}`;
     } finally {
       this._busy = false;
     }
@@ -601,7 +503,7 @@ export class KrautControlStatusCard extends LitElement {
         // Fall through to local bilingual map
       }
     }
-    return t.states[stateObj.state] || stateObj.state;
+    return (t as Readonly<Record<string, string>>)[`state_${stateObj.state}`] || stateObj.state;
   }
 
   private _buildSubtitle(stateObj: HassEntityState, t: StatusLocaleStrings): string {
@@ -617,7 +519,7 @@ export class KrautControlStatusCard extends LitElement {
       ? attrs.manual_override_names.map((v) => String(v)).filter(Boolean)
       : [];
     if (state === "manual_override" && overrideNames.length > 0) {
-      return `${t.heldPrefix} ${overrideNames.join(", ")}`;
+      return `${t.held_prefix} ${overrideNames.join(", ")}`;
     }
 
     const reason = String(attrs.status_reason ?? "").trim();
@@ -630,7 +532,7 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    const t = _STATUS_I18N[_langKey(this._resolvedLang())];
+    const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
     const eid = this._entityId();
     const stateObj = eid && this._hass?.states ? this._hass.states[eid] : undefined;
 
@@ -647,7 +549,9 @@ export class KrautControlStatusCard extends LitElement {
     const titleText = this._formatStateTitle(stateObj, t);
     const subtitle = this._buildSubtitle(stateObj, t);
     const prio = formatPriorityBadge(attrs.active_priority);
-    const prioTip = prio ? t.priorities[prio] || "" : "";
+    const prioTip = prio
+      ? (t as Readonly<Record<string, string>>)[`prio_${prio.toLowerCase()}`] || ""
+      : "";
     const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
     const excludedNames = Array.isArray(attrs.excluded_actuator_names)
       ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
@@ -660,7 +564,7 @@ export class KrautControlStatusCard extends LitElement {
           <button
             type="button"
             class="st-icon-wrap"
-            aria-label=${this._config.name || t.headingFallback}
+            aria-label=${this._config.name || t.heading_fallback}
             @click=${this._openMoreInfo}
           >
             <ha-icon icon=${pres.icon}></ha-icon>
@@ -685,7 +589,7 @@ export class KrautControlStatusCard extends LitElement {
                         class="st-paused-chip"
                         title=${excludedNames.join(", ")}
                       >
-                        ${t.pausedDevices.replace("{count}", String(excludedCount))}
+                        ${t.paused_devices.replace("{count}", String(excludedCount))}
                       </span>
                     `
                     : nothing
@@ -730,7 +634,7 @@ export class KrautControlStatusCard extends LitElement {
                   @click=${this._onResumeClick}
                 >
                   <ha-icon icon="mdi:play"></ha-icon>
-                  ${t.resumeBtn}
+                  ${t.resume_btn}
                 </button>
               </div>
             `

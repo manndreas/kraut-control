@@ -112,7 +112,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R12** | 4 | Cockpit-Widgets (TS/Lit): Actuators, Climate-Chart & 24h-Light-Cycle | ~5.000 | Mittel | Erledigt | 8/8 umgesetzt (`R12-01`–`R12-08`) |
 | **R13** | 4 | Grow-Journal-Card (TS/Lit), Actions, Timeline & Media-Loader | ~4.730 | Mittel | Erledigt | 8/8 umgesetzt (`R13-01`–`R13-08`; inkl. Real-Chromium-Fix für `ha-card` `@container` & `<kc-tooltip>` Overflow) |
 | **R14** | 4 | Field-Guide-Card (TS/Lit), Tabs, `ai_client`, Physik-Rechner, Markdown & SVGs | ~8.510 (2) | Mittel | Erledigt | 7/7 umgesetzt (`R14-01`–`R14-07`; inkl. P0-XSS-Fix, SVG-Generator-Sync & Real-Chromium-Test; **Meilenstein 4 erreicht**) |
-| **R15** | 5 | i18n (EN/DE), `sync_translations`, Strings, Icons, Terminologie & Doku/Guide | ~12.900 (3) | Niedrig | Offen | — |
+| **R15** | 5 | i18n (EN/DE), `sync_translations`, Strings, Icons, Terminologie & Doku/Guide | ~12.900 (3) | Niedrig | Erledigt | 7/7 umgesetzt (`R15-01`–`R15-07`; inkl. `XB-04` generierter Frontend-Card-i18n, Hassfest-Fix, P0–P4-Tooltips & Doku-/Formel-Abgleich) |
 | **R16** | 5 | Test-Architektur (pytest/Vitest/Browser), CI/CD, Biome/uv-Tooling & Quality Scale | Querschnitt | Mittel | Offen | — |
 
 Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (2) inkl. CSS-Styles (~1.090 LOC) und SVG-Templates/Generator (~1.740 LOC); (3) JSON-Übersetzungskataloge + Markdown-Dokumentation + `sync_translations.py`.
@@ -346,7 +346,7 @@ Findings, die mehrere Slices gleichzeitig betreffen (z. B. ein gemeinsames Refac
 | `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Erledigt (`R4-02`) |
 | `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Erledigt (`R4-03`: bleibt gelatcht + Clear Lockout setzt Tagesbudget gezielt zurück) |
 | `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Erledigt (`R4-08`, `R7-03` & `R10-05`) |
-| `XB-04` | `R12` | Zentralen, typisierten Frontend-i18n-Helper (z. B. generiertes `frontend/src/generated/card_i18n.ts` aus den Card-Sektionen von `locale/{en,de}.json` + `tCard(...)`) einführen, um alle Inline-Fallbacks (`isDe ? ... : ...` und englische `_lbl`-Defaults) in sämtlichen Lit-Cards durch eine einzige JSON-Quelle zu ersetzen. | `R11`–`R15` | `P2` | Offen (geplant für `R15`) |
+| `XB-04` | `R12` | Zentralen, typisierten Frontend-i18n-Helper (z. B. generiertes `frontend/src/generated/card_i18n.ts` aus den Card-Sektionen von `locale/{en,de}.json` + `tCard(...)`) einführen, um alle Inline-Fallbacks (`isDe ? ... : ...` und englische `_lbl`-Defaults) in sämtlichen Lit-Cards durch eine einzige JSON-Quelle zu ersetzen. | `R11`–`R15` | `P2` | Erledigt (`R15-03` & `R15-04`: `card_i18n.ts` + `tCard`/`resolveCardLabels` über alle Lit-Cards) |
 
 ---
 

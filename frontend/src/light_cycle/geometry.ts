@@ -3,6 +3,8 @@
  * `custom:kraut-control-light-cycle-card`.
  */
 
+import { resolveCardLabels } from "../cards/shared.ts";
+import { LIGHT_CYCLE_I18N } from "../generated/card_i18n.ts";
 import type { LightCyclePayload } from "../types.ts";
 
 export interface LightCycleCardConfig {
@@ -200,29 +202,34 @@ export function formatRampWindows(geom: LightCycleGeometry): string {
 export function formatGeneticsLabel(
   geneticsType: string | null | undefined,
   labels?: Record<string, string>,
+  lang?: string,
 ): string | null {
   const norm = String(geneticsType || "")
     .trim()
     .toLowerCase();
   if (!norm) return null;
+  const resolved = resolveCardLabels(LIGHT_CYCLE_I18N, lang, labels);
   if (norm === "autoflower") {
-    return labels?.genetics_autoflower ?? "Autoflower";
+    return resolved.genetics_autoflower;
   }
   if (norm === "photoperiod") {
-    return labels?.genetics_photoperiod ?? "Photoperiod";
+    return resolved.genetics_photoperiod;
   }
   return geneticsType ? String(geneticsType) : null;
 }
 
 /** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`). */
-export function formatLightLiveReadout(data: LightCyclePayload): LightLiveReadout | null {
+export function formatLightLiveReadout(
+  data: LightCyclePayload,
+  lang?: string,
+): LightLiveReadout | null {
   if (!data.has_grow_light) return null;
-  const labels = data.labels ?? {};
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
   const isOn =
     typeof data.actual_light_is_on === "boolean"
       ? data.actual_light_is_on
       : Boolean(data.is_lights_on);
-  const stateLabel = isOn ? (labels.state_on ?? "On") : (labels.state_off ?? "Off");
+  const stateLabel = isOn ? labels.state_on : labels.state_off;
   const parts: string[] = [stateLabel];
   if (
     isOn &&

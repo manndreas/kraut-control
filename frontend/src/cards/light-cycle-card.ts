@@ -13,6 +13,7 @@ import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import "../components/tooltip.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../generated/card_i18n.ts";
 import {
   BAR_H,
   BAR_W,
@@ -40,7 +41,7 @@ import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
-import { quantizePowerState, resolveCardLang, resolveCardLangKey, unrefTimer } from "./shared.ts";
+import { quantizePowerState, resolveCardLang, tCard, unrefTimer } from "./shared.ts";
 
 export type { LightCycleCardConfig, LightCycleGeometry, LightLiveReadout, TimelineSegment };
 export {
@@ -272,8 +273,8 @@ export class KrautControlLightCycleCard extends LitElement {
     }
   }
 
-  private _lbl(key: string, fallback: string): string {
-    return this._data?.labels?.[key] ?? fallback;
+  private _lbl(key: LightCycleI18nKey, params?: Readonly<Record<string, string | number>>): string {
+    return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, this._data?.labels, params);
   }
 
   private _renderTimelineSvg(
@@ -287,7 +288,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const nowPct = Math.max(0, Math.min(100, (nowX / 600) * 100));
     const nowText = formatHHMM(liveMin);
     const nowAlignCls = nowPct < 8 ? "is-start" : nowPct > 92 ? "is-end" : "";
-    const rampLabel = this._lbl("ramp_label", "Sunrise/Sunset ramp");
+    const rampLabel = this._lbl("ramp_label");
 
     return html`
       <div class="lc-timeline">
@@ -304,7 +305,7 @@ export class KrautControlLightCycleCard extends LitElement {
             class="lc-svg"
             viewBox="0 0 600 40"
             role="img"
-            aria-label="${this._lbl("heading", "24h Light Cycle")}"
+            aria-label="${this._lbl("heading")}"
           >
             <defs>
               <clipPath id="${clipId}">
@@ -439,7 +440,6 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    const isDe = resolveCardLangKey(this._hass, this._config.language) === "de";
     if (this._error) {
       return html`
         <ha-card>
@@ -451,15 +451,7 @@ export class KrautControlLightCycleCard extends LitElement {
       return html`
         <ha-card>
           <div class="lc-hint">
-            ${
-              this._loading
-                ? isDe
-                  ? "Lade Lichtzyklus…"
-                  : "Loading light cycle…"
-                : isDe
-                  ? "Warte auf KrautControl…"
-                  : "Waiting for KrautControl…"
-            }
+            ${this._loading ? this._lbl("loading") : this._lbl("waiting")}
           </div>
         </ha-card>
       `;
@@ -468,12 +460,7 @@ export class KrautControlLightCycleCard extends LitElement {
       return html`
         <ha-card>
           <div class="lc-hint">
-            ${
-              this._data.empty_message ||
-              (isDe
-                ? "Keine aktive KrautControl-Growbox gefunden."
-                : "No active KrautControl growbox found.")
-            }
+            ${this._data.empty_message || this._lbl("empty_growbox")}
           </div>
         </ha-card>
       `;
@@ -490,16 +477,16 @@ export class KrautControlLightCycleCard extends LitElement {
     let statusText: string;
     let countdownHtml: TemplateResult | typeof nothing = nothing;
     if (mode === "continuous_dark") {
-      statusText = `🌙 ${this._lbl("continuous_dark", "Continuous dark (0/24) — no scheduled switch")}`;
+      statusText = `🌙 ${this._lbl("continuous_dark")}`;
     } else if (mode === "continuous_light") {
-      statusText = `☀️ ${this._lbl("continuous_light", "Continuous light (24/0) — no scheduled switch")}`;
+      statusText = `☀️ ${this._lbl("continuous_light")}`;
     } else {
       const isDay = Boolean(d.is_lights_on);
       const periodLabel = isDay
-        ? `☀️ ${this._lbl("day_period", "Day period")}`
+        ? `☀️ ${this._lbl("day_period")}`
         : d.dark_period_light_leak_guard
-          ? `🛡️ ${this._lbl("dark_period_protected", "Dark period protected")}`
-          : `🌙 ${this._lbl("dark_period", "Dark period")}`;
+          ? `🛡️ ${this._lbl("dark_period_protected")}`
+          : `🌙 ${this._lbl("dark_period")}`;
       const dimSuffix =
         isDay && d.is_dimmable && typeof d.current_light_pct === "number" && d.current_light_pct > 0
           ? ` · ${Math.round(d.current_light_pct)}%`
@@ -511,17 +498,13 @@ export class KrautControlLightCycleCard extends LitElement {
         (d.next_transition_action === "off" ? d.lights_off_time : d.lights_on_time) ||
         "";
       if (switchTime) {
-        const actionTemplate =
+        const actionText =
           d.next_transition_action === "off"
-            ? this._lbl("lights_off_at", "Lights off at {time}")
-            : this._lbl("lights_on_at", "Lights on at {time}");
-        const actionText = actionTemplate.replace("{time}", switchTime);
+            ? this._lbl("lights_off_at", { time: switchTime })
+            : this._lbl("lights_on_at", { time: switchTime });
         const durText =
           remainMin !== null
-            ? this._lbl("in_duration", "in {duration}").replace(
-                "{duration}",
-                formatCountdownMinutes(remainMin),
-              )
+            ? this._lbl("in_duration", { duration: formatCountdownMinutes(remainMin) })
             : "";
         countdownHtml = html`
           <span class="lc-countdown">
@@ -540,8 +523,9 @@ export class KrautControlLightCycleCard extends LitElement {
         ? `${sunriseMin} / ${sunsetMin} min`
         : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
     const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
-    const lightReadout = formatLightLiveReadout(d);
-    const geneticsLabel = formatGeneticsLabel(d.genetics_type, d.labels);
+    const lang = this._resolvedLang();
+    const lightReadout = formatLightLiveReadout(d, lang);
+    const geneticsLabel = formatGeneticsLabel(d.genetics_type, d.labels, lang);
     const isAutoflower =
       String(d.genetics_type || "")
         .trim()
@@ -554,7 +538,7 @@ export class KrautControlLightCycleCard extends LitElement {
             ? html`
               <div class="lc-header">
                 <div class="lc-title">
-                  ☀️ ${this._lbl("heading", "24h Light Cycle")}
+                  ☀️ ${this._lbl("heading")}
                 </div>
                 <div class="lc-header-badges">
                   ${
@@ -621,7 +605,7 @@ export class KrautControlLightCycleCard extends LitElement {
                       lightReadout.isOn ? "mdi:lightbulb-on-outline" : "mdi:lightbulb-outline"
                     }"
                   ></ha-icon>
-                  ${this._lbl("lamp_label", "Lamp")}: ${lightReadout.text}
+                  ${this._lbl("lamp_label")}: ${lightReadout.text}
                 </span>
               `
               : nothing
@@ -640,13 +624,10 @@ export class KrautControlLightCycleCard extends LitElement {
             d.dark_period_light_leak_guard
               ? html`
                 <span class="lc-chip is-guard">
-                  🛡️ ${this._lbl("flowering_guard", "Flowering dark guard")}
+                  🛡️ ${this._lbl("flowering_guard")}
                   <kc-tooltip
-                    label=${this._lbl("flowering_guard", "Flowering dark guard")}
-                    text=${this._lbl(
-                      "flowering_guard_tooltip",
-                      "Blocks light leaks, inspection lights, and camera snapshots during the flowering dark period.",
-                    )}
+                    label=${this._lbl("flowering_guard")}
+                    text=${this._lbl("flowering_guard_tooltip")}
                   ></kc-tooltip>
                 </span>
               `
@@ -656,17 +637,11 @@ export class KrautControlLightCycleCard extends LitElement {
             hasRamps
               ? html`
                 <span class="lc-chip">
-                  ${this._lbl("ramp_label", "Sunrise/Sunset ramp")}:
+                  ${this._lbl("ramp_label")}:
                   ${rampDurationText}
                   <kc-tooltip
-                    label=${this._lbl("ramp_label", "Sunrise/Sunset ramp")}
-                    text=${[
-                      formatRampWindows(geom),
-                      this._lbl(
-                        "ramp_tooltip",
-                        "Gently ramps grow-light intensity up at lights-on and down before lights-off to reduce light stress.",
-                      ),
-                    ]
+                    label=${this._lbl("ramp_label")}
+                    text=${[formatRampWindows(geom), this._lbl("ramp_tooltip")]
                       .filter(Boolean)
                       .join(" — ")}
                   ></kc-tooltip>
@@ -679,14 +654,11 @@ export class KrautControlLightCycleCard extends LitElement {
               ? html`
                 <span class="lc-chip ${d.in_pre_dark_purge ? "is-purge" : ""}">
                   <span class="lc-dot" style="background:#00acc1"></span>
-                  ${this._lbl("purge_label", "Pre-Dark Purge")}:
+                  ${this._lbl("purge_label")}:
                   ${Math.round(d.pre_dark_purge_minutes ?? 0)} min
                   <kc-tooltip
-                    label=${this._lbl("purge_label", "Pre-Dark Purge")}
-                    text=${this._lbl(
-                      "purge_tooltip",
-                      "Boosts exhaust shortly before lights-off to lower absolute humidity ahead of the dark-period temperature drop.",
-                    )}
+                    label=${this._lbl("purge_label")}
+                    text=${this._lbl("purge_tooltip")}
                   ></kc-tooltip>
                 </span>
               `
@@ -697,14 +669,11 @@ export class KrautControlLightCycleCard extends LitElement {
               ? html`
                 <span class="lc-chip">
                   <span class="lc-dot" style="background:#9575cd"></span>
-                  ${this._lbl("quiet_hours_label", "Quiet hours")}:
+                  ${this._lbl("quiet_hours_label")}:
                   ${d.quiet_hours_start}–${d.quiet_hours_end}
                   <kc-tooltip
-                    label=${this._lbl("quiet_hours_label", "Quiet hours")}
-                    text=${this._lbl(
-                      "quiet_hours_tooltip",
-                      "Caps maximum fan speed during the configured quiet window (P0–P1 safety guards still take priority).",
-                    )}
+                    label=${this._lbl("quiet_hours_label")}
+                    text=${this._lbl("quiet_hours_tooltip")}
                   ></kc-tooltip>
                 </span>
               `
@@ -714,7 +683,7 @@ export class KrautControlLightCycleCard extends LitElement {
             d.inspection_light_active
               ? html`
                 <span class="lc-chip is-warn">
-                  🔦 ${this._lbl("inspection_active", "Inspection light active")}
+                  🔦 ${this._lbl("inspection_active")}
                 </span>
               `
               : nothing
@@ -723,13 +692,13 @@ export class KrautControlLightCycleCard extends LitElement {
             d.thermal_shutoff_active
               ? html`
                 <span class="lc-chip is-danger">
-                  🌡️ ${this._lbl("thermal_shutoff", "Thermal shutoff (P0)")}
+                  🌡️ ${this._lbl("thermal_shutoff")}
                 </span>
               `
               : d.thermal_dimming_active
                 ? html`
                   <span class="lc-chip is-warn">
-                    🌡️ ${this._lbl("thermal_dim", "Thermal dimming")}
+                    🌡️ ${this._lbl("thermal_dim")}
                   </span>
                 `
                 : nothing

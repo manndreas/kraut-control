@@ -3,11 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   dispatchMoreInfo,
   isGermanLang,
+  normalizeCardLocale,
   quantizePowerState,
+  resolveCardLabels,
   resolveCardLang,
   resolveCardLangKey,
+  tCard,
   unrefTimer,
 } from "../src/cards/shared.ts";
+import { CLIMATE_CHART_I18N, NAV_CARD_I18N } from "../src/generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../src/registry.ts";
 import type { CustomCardRegistration, HomeAssistant } from "../src/types.ts";
 
@@ -183,5 +187,33 @@ describe("cards/shared utilities", () => {
         composed: true,
       },
     ]);
+  });
+
+  it("resolves typed card i18n strings from generated catalogs with overrides and params (XB-04)", () => {
+    expect(normalizeCardLocale("de-AT")).toBe("de");
+    expect(normalizeCardLocale("DE_CH")).toBe("de");
+    expect(normalizeCardLocale("en-GB")).toBe("en");
+    expect(normalizeCardLocale("fr")).toBe("en");
+    expect(normalizeCardLocale(null)).toBe("en");
+
+    expect(tCard(CLIMATE_CHART_I18N, "de-DE", "empty_growbox")).toBe("Keine Growbox gefunden.");
+    expect(tCard(CLIMATE_CHART_I18N, "en", "empty_growbox")).toBe("No growbox found.");
+    expect(tCard(NAV_CARD_I18N, "de", "day_count", undefined, { count: 14 })).toBe("Tag 14");
+    expect(
+      tCard(NAV_CARD_I18N, "de", "day_count", { day_count: "Custom {count}" }, { count: 7 }),
+    ).toBe("Custom 7");
+
+    // Without overrides returns the generated readonly catalog directly
+    const baseDe = resolveCardLabels(CLIMATE_CHART_I18N, "de");
+    expect(baseDe).toBe(CLIMATE_CHART_I18N.de);
+
+    // With overrides merges non-empty keys without mutating the source catalog
+    const merged = resolveCardLabels(CLIMATE_CHART_I18N, "de", {
+      heading: "Mein Klima",
+      loading: "",
+    });
+    expect(merged.heading).toBe("Mein Klima");
+    expect(merged.loading).toBe(CLIMATE_CHART_I18N.de.loading);
+    expect(CLIMATE_CHART_I18N.de.heading).toBe("Klimaverlauf");
   });
 });

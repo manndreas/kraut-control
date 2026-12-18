@@ -10,10 +10,11 @@
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "../errors.ts";
+import { PHASE_TIP_CARD_I18N } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../types.ts";
-import { isGermanLang, resolveCardLang } from "./shared.ts";
+import { resolveCardLang, tCard } from "./shared.ts";
 
 export interface PhaseTipCardConfig {
   type?: string;
@@ -252,7 +253,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    const isDe = isGermanLang(this._resolvedLang());
+    const lang = this._resolvedLang();
     if (this._error) {
       return html`
         <ha-card>
@@ -264,15 +265,7 @@ export class KrautControlPhaseTipCard extends LitElement {
       return html`
         <ha-card>
           <div class="pt-hint">
-            ${
-              this._loading
-                ? isDe
-                  ? "KrautControl-Phasentipp wird geladen…"
-                  : "Loading KrautControl phase tip…"
-                : isDe
-                  ? "Warte auf KrautControl…"
-                  : "Waiting for KrautControl…"
-            }
+            ${tCard(PHASE_TIP_CARD_I18N, lang, this._loading ? "loading" : "waiting")}
           </div>
         </ha-card>
       `;
@@ -281,12 +274,7 @@ export class KrautControlPhaseTipCard extends LitElement {
       return html`
         <ha-card>
           <div class="pt-hint">
-            ${
-              this._data.empty_message ||
-              (isDe
-                ? "Keine aktive KrautControl-Growbox gefunden."
-                : "No active KrautControl growbox found.")
-            }
+            ${this._data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox")}
           </div>
         </ha-card>
       `;

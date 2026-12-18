@@ -96,7 +96,7 @@
         "live_climate": "Live-Klima & Zielbereiche",
         "statistics": "Verlaufsstatistiken & Run-Report",
         "hardware": "Hardware-Fähigkeitsmatrix",
-        "lung_room": "Gekoppelter Lungenraum",
+        "lung_room": "Gekoppelter Lung Room",
         "irrigation": "Bewässerung & Wurzelzone",
         "energy": "Energie & Leistung",
         "camera": "Lichtphasen-Zeltkamera",
@@ -1539,7 +1539,7 @@
   "triggers": {
     "condensation_risk": {
       "name": "Kondensations- oder Schimmelrisiko erkannt",
-      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt oder die Lungenraum-Feuchte in den kritischen Bereich fällt.",
+      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt oder die Lung-Room-Feuchte in den kritischen Bereich fällt.",
       "fields": {
         "behavior": {
           "name": "Auslösen wenn"
@@ -1613,7 +1613,7 @@
   "conditions": {
     "condensation_risk": {
       "name": "Kondensations- oder Schimmelrisiko aktiv",
-      "description": "Prüft, ob eine gewählte Growbox oder ein Lungenraum aktuell Kondensations- oder Schimmelgefahr meldet.",
+      "description": "Prüft, ob eine gewählte Growbox oder ein Lung Room aktuell Kondensations- oder Schimmelgefahr meldet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"
@@ -1768,7 +1768,7 @@
       "message": "Inspektionslicht in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss ununterbrochen bleiben. Nutze stattdessen ein grünes Arbeitslicht."
     },
     "advisor_mode_inspection_blocked": {
-      "message": "Inspektionslicht in {growbox} abgelehnt: Der Berater-Modus (Advisor) arbeitet streng im Nur-Lesen-Betrieb und schaltet keine Grow-Lampen. Bitte zuerst auf Autopilot oder Standby wechseln."
+      "message": "Inspektionslicht in {growbox} abgelehnt: Der Advisor-Modus arbeitet streng im Nur-Lesen-Betrieb und schaltet keine Grow-Lampen. Bitte zuerst auf Autopilot oder Standby wechseln."
     },
     "dark_period_flowering_snapshot_blocked": {
       "message": "Kamera-Snapshot in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss selbst mit allow_dark ununterbrochen bleiben."
@@ -1810,7 +1810,7 @@
       "message": "Es wurde kein Snapshot mit dem Pfad {file_path} für die gewählte Growbox gefunden."
     },
     "advisor_mode_irrigation_blocked": {
-      "message": "Manuelle Bewässerung in {growbox} abgelehnt: Der Berater-Modus (Advisor) arbeitet streng im Nur-Lesen-Betrieb und schaltet niemals Pumpen oder Ventile. Bitte zuerst auf Autopilot oder Standby wechseln."
+      "message": "Manuelle Bewässerung in {growbox} abgelehnt: Der Advisor-Modus arbeitet streng im Nur-Lesen-Betrieb und schaltet niemals Pumpen oder Ventile. Bitte zuerst auf Autopilot oder Standby wechseln."
     },
     "irrigation_zone_not_found": {
       "message": "Die Bewässerungszone {zone} wurde in {growbox} nicht gefunden."
@@ -1828,7 +1828,7 @@
       "message": "Wartungspause in {growbox} abgelehnt: Betriebsmodus zuerst auf Autopilot stellen."
     },
     "invalid_hvac_mode": {
-      "message": "Nicht unterstützter HVAC-Modus '{hvac_mode}' für {growbox}."
+      "message": "Nicht unterstützter HVAC-Modus {hvac_mode} für {growbox}."
     },
     "invalid_temperature_range": {
       "message": "Ungültiger Temperatur-Zielwert für {growbox}: Untergrenze darf Obergrenze nicht überschreiten und Werte müssen endlich sein."

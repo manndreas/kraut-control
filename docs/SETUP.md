@@ -175,8 +175,11 @@ time:
     & auto-export** (sidebar dashboard registration, contextual Field Guide
     tips, automatic grow-report export and format).
   - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
-    contact, floor water-leak sensor, canopy PPFD/Lux sensor, CO2 sensor,
-    outdoor reference (`weather.*` or `sensor.*`), plus a collapsible **Power
+    contact, floor water-leak sensor, canopy PPFD/Lux sensor, calibrated 100%
+    canopy PPFD (`nominal_ppfd_umol`, for estimated DLI without a light probe),
+    CO2 sensor, outdoor reference (`weather.*` or `sensor.*`), optional
+    read-only **AI Task entity** (`ai_task.*`, unlocking the **AI Grow Check**
+    tab and `kraut_control.analyze_growbox`), plus a collapsible **Power
     monitoring & Lux conversion** section for the grow-light / tent power
     sensor (`W`), **humidifier power sensor** (`W`), **dehumidifier power
     sensor** (`W`), and `lx -> PPFD` conversion factor. If a tent-wide power

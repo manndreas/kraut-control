@@ -9,6 +9,7 @@ hardcoded ``en_*``/``de_*`` fields or inline language conditionals.
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any, Final
@@ -85,11 +86,11 @@ def t_list(language: str | None, key: str) -> tuple[str, ...]:
 
 
 def t_section(language: str | None, key: str) -> dict[str, Any]:
-    """Return a localized mapping section for dotted ``key``."""
+    """Return a defensive copy of a localized mapping section for dotted ``key``."""
     value = _resolve_raw(language, key)
     if not isinstance(value, dict):
         raise KeyError(f"Missing i18n section key: {key}")
-    return value
+    return copy.deepcopy(value)
 
 
 def format_number(value: float, language: str | None, *, decimals: int | None = None) -> str:

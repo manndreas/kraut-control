@@ -20,6 +20,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import "../components/tooltip.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../generated/card_i18n.ts";
 import {
   addJournalEntryService,
   captureSnapshotService,
@@ -71,7 +72,7 @@ import type {
   JournalTimelineItem,
   ReportFormat,
 } from "../types.ts";
-import { resolveCardLang } from "./shared.ts";
+import { resolveCardLabels, resolveCardLang } from "./shared.ts";
 
 export type { ExportScope, JournalCardConfig, PhotoAttachMode, TimelineFilter };
 export {
@@ -329,6 +330,10 @@ export class KrautControlJournalCard extends LitElement {
 
   private _resolvedLang(): string {
     return resolveCardLang(this._hass, this._config.language);
+  }
+
+  private _labels(): Readonly<Record<JournalCardI18nKey, string>> {
+    return resolveCardLabels(JOURNAL_CARD_I18N, this._resolvedLang(), this._payload?.labels);
   }
 
   private _stateSignature(hass: HomeAssistant): string {
@@ -602,7 +607,7 @@ export class KrautControlJournalCard extends LitElement {
     const run = payload?.selected_run;
     const draft = this._runDraft;
     const entityId = payload?.status_entity_id || this._config.entity;
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (!this._hass || !entityId || !run || !draft || this._savingRun) return;
 
     this._savingRun = true;
@@ -611,7 +616,7 @@ export class KrautControlJournalCard extends LitElement {
     try {
       await saveRunMetadataService(this._hass, entityId, run.run_id, draft);
       if (!this.isConnected) return;
-      showToast(L.run_updated || "Run metadata saved.", {
+      showToast(L.run_updated, {
         host: this,
         kind: "success",
       });
@@ -622,7 +627,7 @@ export class KrautControlJournalCard extends LitElement {
     } catch (err) {
       if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.save_error || "Could not save:"} ${msg}`;
+      this._feedbackText = `${L.save_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._savingRun = false;
@@ -635,7 +640,7 @@ export class KrautControlJournalCard extends LitElement {
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._config.entity;
     const text = this._noteText.trim();
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (!this._hass || !entityId || !run || !text || this._submitting) return;
 
     this._submitting = true;
@@ -665,34 +670,31 @@ export class KrautControlJournalCard extends LitElement {
       }
 
       if (snapStatus === "dark_period_flowering_guard") {
-        const warnMsg =
-          L.saved_photo_blocked_flower ||
-          "Entry saved — live photo blocked during flowering dark period.";
+        const warnMsg = L.saved_photo_blocked_flower;
         if (stillActiveRun) {
           this._feedbackText = warnMsg;
           this._feedbackKind = "is-warn";
         }
         showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "dark_period_guard") {
-        const warnMsg =
-          L.saved_photo_blocked_dark || "Entry saved — live photo skipped during lights-off.";
+        const warnMsg = L.saved_photo_blocked_dark;
         if (stillActiveRun) {
           this._feedbackText = warnMsg;
           this._feedbackKind = "is-warn";
         }
         showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "captured") {
-        showToast(L.saved_with_photo || "Entry & photo saved.", {
+        showToast(L.saved_with_photo, {
           host: this,
           kind: "success",
         });
       } else if (snapStatus === "skipped_backdated" || isoTs) {
-        showToast(L.saved_backdated || "Backdated journal entry saved.", {
+        showToast(L.saved_backdated, {
           host: this,
           kind: "success",
         });
       } else {
-        showToast(L.saved_ok || "Entry saved.", {
+        showToast(L.saved_ok, {
           host: this,
           kind: "success",
         });
@@ -704,7 +706,7 @@ export class KrautControlJournalCard extends LitElement {
     } catch (err) {
       if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.save_error || "Could not save entry:"} ${msg}`;
+      this._feedbackText = `${L.save_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._submitting = false;
@@ -728,7 +730,7 @@ export class KrautControlJournalCard extends LitElement {
     const run = payload?.selected_run;
     const draft = this._editingEntry;
     const entityId = payload?.status_entity_id || this._config.entity;
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (!this._hass || !entityId || !run || !draft || this._submitting) return;
     const trimmed = draft.text.trim();
     if (!trimmed) return;
@@ -739,7 +741,7 @@ export class KrautControlJournalCard extends LitElement {
     try {
       await updateJournalEntryService(this._hass, entityId, run.run_id, draft, trimmed);
       if (!this.isConnected) return;
-      showToast(L.entry_updated || "Journal entry updated.", {
+      showToast(L.entry_updated, {
         host: this,
         kind: "success",
       });
@@ -749,7 +751,7 @@ export class KrautControlJournalCard extends LitElement {
     } catch (err) {
       if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.save_error || "Could not save entry:"} ${msg}`;
+      this._feedbackText = `${L.save_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._submitting = false;
@@ -760,7 +762,7 @@ export class KrautControlJournalCard extends LitElement {
     const payload = this._payload;
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._config.entity;
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (!this._hass || !entityId || !run || this._submitting) return;
 
     this._submitting = true;
@@ -769,7 +771,7 @@ export class KrautControlJournalCard extends LitElement {
     try {
       await deleteJournalEntryService(this._hass, entityId, run.run_id, entryId);
       if (!this.isConnected) return;
-      showToast(L.entry_deleted || "Journal entry deleted.", {
+      showToast(L.entry_deleted, {
         host: this,
         kind: "success",
       });
@@ -782,7 +784,7 @@ export class KrautControlJournalCard extends LitElement {
     } catch (err) {
       if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.delete_error || "Delete failed:"} ${msg}`;
+      this._feedbackText = `${L.delete_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._submitting = false;
@@ -793,7 +795,7 @@ export class KrautControlJournalCard extends LitElement {
     const payload = this._payload;
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._config.entity;
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (
       !this._hass ||
       !entityId ||
@@ -810,7 +812,7 @@ export class KrautControlJournalCard extends LitElement {
     try {
       await captureSnapshotService(this._hass, entityId);
       if (!this.isConnected) return;
-      showToast(L.snapshot_captured || "Snapshot captured.", {
+      showToast(L.snapshot_captured, {
         host: this,
         kind: "success",
       });
@@ -819,7 +821,7 @@ export class KrautControlJournalCard extends LitElement {
     } catch (err) {
       if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.snapshot_capture_error || "Snapshot failed:"} ${msg}`;
+      this._feedbackText = `${L.snapshot_capture_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._capturingSnapshot = false;
@@ -830,7 +832,7 @@ export class KrautControlJournalCard extends LitElement {
     const payload = this._payload;
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._config.entity;
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (!this._hass || !entityId || !run || !filePath || this._submitting) return;
 
     this._submitting = true;
@@ -839,7 +841,7 @@ export class KrautControlJournalCard extends LitElement {
     try {
       await deleteSnapshotService(this._hass, entityId, run.run_id, filePath);
       if (!this.isConnected) return;
-      showToast(L.snapshot_deleted || "Photo deleted.", {
+      showToast(L.snapshot_deleted, {
         host: this,
         kind: "success",
       });
@@ -853,7 +855,7 @@ export class KrautControlJournalCard extends LitElement {
     } catch (err) {
       if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.delete_error || "Delete failed:"} ${msg}`;
+      this._feedbackText = `${L.delete_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._submitting = false;
@@ -864,11 +866,11 @@ export class KrautControlJournalCard extends LitElement {
     const payload = this._payload;
     const entityId = payload?.status_entity_id || this._config.entity;
     const run = payload?.selected_run;
-    const L = payload?.labels || {};
+    const L = this._labels();
     if (!this._hass || !run || this._downloading) return;
 
     this._downloading = true;
-    this._feedbackText = L.downloading || "Preparing report…";
+    this._feedbackText = L.downloading;
     this._feedbackKind = "";
     try {
       const isAll = this._exportScope === "all" && (payload?.runs?.length ?? 0) > 1;
@@ -899,13 +901,13 @@ export class KrautControlJournalCard extends LitElement {
         });
         filename = res.filename;
       }
-      const doneMsg = (L.downloaded || "Downloaded {filename}").replace("{filename}", filename);
+      const doneMsg = L.downloaded.replace("{filename}", filename);
       this._feedbackText = "";
       this._feedbackKind = "";
       showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
       const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.download_error || "Download failed:"} ${msg}`;
+      this._feedbackText = `${L.download_error} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
       this._downloading = false;
@@ -977,8 +979,8 @@ export class KrautControlJournalCard extends LitElement {
     const snap = snaps[index];
     if (!snap?.image_url) return;
     this._enqueueMediaFetch(snap.image_url, { priority: true });
-    const L = this._payload?.labels || {};
-    const dayPrefix = L.day_prefix || "Day";
+    const L = this._labels();
+    const dayPrefix = L.day_prefix;
     const climate = formatClimateContext(snap);
     const ts = formatJournalTimestamp(snap.captured_at, this._resolvedLang());
     this._setLightbox({
@@ -999,8 +1001,8 @@ export class KrautControlJournalCard extends LitElement {
       return;
     }
     this._enqueueMediaFetch(item.image_url, { priority: true });
-    const L = this._payload?.labels || {};
-    const dayPrefix = L.day_prefix || "Day";
+    const L = this._labels();
+    const dayPrefix = L.day_prefix;
     const climate = formatClimateContext(item);
     const ts = formatJournalTimestamp(item.timestamp_utc, this._resolvedLang());
     this._setLightbox({
@@ -1015,12 +1017,12 @@ export class KrautControlJournalCard extends LitElement {
   private _openTimelapseLightbox(run: JournalRunSummary): void {
     if (!run.timelapse_url) return;
     this._enqueueMediaFetch(run.timelapse_url, { priority: true });
-    const L = this._payload?.labels || {};
+    const L = this._labels();
     this._setLightbox({
       path: run.timelapse_url,
       filePath: null,
-      title: `${L.timelapse_title || "Run Timelapse"} · ${run.run_id}`,
-      subtitle: `${run.snapshot_count} ${L.photos_unit || "photos"}`,
+      title: `${L.timelapse_title} · ${run.run_id}`,
+      subtitle: `${run.snapshot_count} ${L.photos_unit}`,
       snapshotIndex: null,
     });
   }
@@ -1033,23 +1035,25 @@ export class KrautControlJournalCard extends LitElement {
     this._openSnapshotLightbox(nextIdx);
   }
 
-  private _runOptionLabel(run: JournalRunSummary, L: Record<string, string>): string {
-    const statusText =
-      run.status === "active" ? L.status_active || "Active" : L.status_completed || "Archived";
+  private _runOptionLabel(
+    run: JournalRunSummary,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
+  ): string {
+    const statusText = run.status === "active" ? L.status_active : L.status_completed;
     const namePart = run.run_name ? ` — ${run.run_name}` : "";
-    return `${run.run_id}${namePart} (${statusText} · ${run.total_days} ${L.days_unit || "d"})`;
+    return `${run.run_id}${namePart} (${statusText} · ${run.total_days} ${L.days_unit})`;
   }
 
   private _geneticsLabel(
     genetics: string | null | undefined,
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): string | null {
     const norm = String(genetics || "")
       .trim()
       .toLowerCase();
     if (!norm) return null;
-    if (norm === "autoflower") return L.genetics_autoflower || "Autoflower";
-    if (norm === "photoperiod") return L.genetics_photoperiod || "Photoperiod";
+    if (norm === "autoflower") return L.genetics_autoflower;
+    if (norm === "photoperiod") return L.genetics_photoperiod;
     return genetics || null;
   }
 
@@ -1069,7 +1073,7 @@ export class KrautControlJournalCard extends LitElement {
 
   private _renderEditRunPanel(
     run: JournalRunSummary,
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderEditRunPanel({
       open: this._editRunOpen,
@@ -1093,7 +1097,7 @@ export class KrautControlJournalCard extends LitElement {
   private _renderComposer(
     payload: JournalPayload,
     run: JournalRunSummary,
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderComposer({
       open: this._composerOpen,
@@ -1132,7 +1136,7 @@ export class KrautControlJournalCard extends LitElement {
 
   private _renderMacroTimeline(
     model: MacroTimelineModel,
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderMacroTimeline({
       model,
@@ -1154,7 +1158,7 @@ export class KrautControlJournalCard extends LitElement {
 
   private _renderDaySummary(
     bucket: GrowDayBucket | undefined,
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderDaySummary({
       bucket,
@@ -1174,7 +1178,7 @@ export class KrautControlJournalCard extends LitElement {
     payload: JournalPayload,
     run: JournalRunSummary,
     snapshots: JournalSnapshotItem[],
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderGallery({
       payload,
@@ -1194,7 +1198,7 @@ export class KrautControlJournalCard extends LitElement {
   private _renderTimelineItem(
     item: JournalTimelineItem,
     payload: JournalPayload,
-    L: Record<string, string>,
+    L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult {
     return renderTimelineItem({
       item,
@@ -1248,7 +1252,9 @@ export class KrautControlJournalCard extends LitElement {
     });
   }
 
-  private _renderLightbox(L: Record<string, string>): TemplateResult | typeof nothing {
+  private _renderLightbox(
+    L: Readonly<Record<JournalCardI18nKey, string>>,
+  ): TemplateResult | typeof nothing {
     return renderLightbox({
       lightbox: this._lightbox,
       snapshots: this._payload?.snapshots || [],
@@ -1272,20 +1278,20 @@ export class KrautControlJournalCard extends LitElement {
   }
   protected override render(): TemplateResult {
     const payload = this._payload;
-    const L = payload?.labels || {};
+    const L = this._labels();
     const showHeader = this._config.show_header !== false;
 
     if (this._error) {
       return html`<ha-card><div class="jr-empty" role="alert">${this._error}</div></ha-card>`;
     }
     if (!payload) {
-      return html`<ha-card><div class="jr-empty">${L.loading || "Loading journal…"}</div></ha-card>`;
+      return html`<ha-card><div class="jr-empty">${L.loading}</div></ha-card>`;
     }
     if (!payload.found || !payload.selected_run) {
       return html`
         <ha-card>
           <div class="jr-empty">
-            ${payload.empty_message || L.empty_no_growbox || "No loaded KrautControl growbox found."}
+            ${payload.empty_message || L.empty_no_growbox}
           </div>
         </ha-card>
       `;
@@ -1327,9 +1333,7 @@ export class KrautControlJournalCard extends LitElement {
       metaParts.push(html`<span class="jr-meta-item">${run.breeder}</span>`);
     }
     if (typeof run.plant_count === "number" && run.plant_count > 0) {
-      metaParts.push(
-        html`<span class="jr-meta-item">${run.plant_count} ${L.plants_unit || "plants"}</span>`,
-      );
+      metaParts.push(html`<span class="jr-meta-item">${run.plant_count} ${L.plants_unit}</span>`);
     }
     if (run.substrate_note) {
       metaParts.push(html`<span class="jr-meta-item">${run.substrate_note}</span>`);
@@ -1348,7 +1352,7 @@ export class KrautControlJournalCard extends LitElement {
               <div class="jr-header">
                 <div class="jr-title">
                   <ha-icon icon="mdi:notebook-edit-outline"></ha-icon>
-                  ${L.title || "Grow Journal & Timeline"} · ${payload.growbox}
+                  ${L.title} · ${payload.growbox}
                 </div>
               </div>
             `
@@ -1360,7 +1364,7 @@ export class KrautControlJournalCard extends LitElement {
             <select
               class="jr-select kc-select"
               id="jr-run-select"
-              aria-label=${L.run_switcher_label || "Select grow run"}
+              aria-label=${L.run_switcher_label}
               .value=${run.run_id}
               @change=${this._onRunSwitch}
             >
@@ -1381,7 +1385,7 @@ export class KrautControlJournalCard extends LitElement {
               @click=${() => this._toggleEditRun(run)}
             >
               <ha-icon icon="mdi:pencil-outline"></ha-icon>
-              ${L.edit_run_btn || "Edit run"}
+              ${L.edit_run_btn}
             </button>
           </div>
 
@@ -1394,7 +1398,7 @@ export class KrautControlJournalCard extends LitElement {
               @click=${() => this._toggleComposer(run)}
             >
               <ha-icon icon=${this._composerOpen ? "mdi:minus" : "mdi:plus"}></ha-icon>
-              ${L.new_entry_btn || "New entry"}
+              ${L.new_entry_btn}
             </button>
 
             <div class="jr-dl-group">
@@ -1410,11 +1414,7 @@ export class KrautControlJournalCard extends LitElement {
                         this._exportScope = this._exportScope === "all" ? "run" : "all";
                       }}
                     >
-                      ${
-                        this._exportScope === "all"
-                          ? L.export_scope_all || "All runs"
-                          : L.export_scope_run || "This run"
-                      }
+                      ${this._exportScope === "all" ? L.export_scope_all : L.export_scope_run}
                     </button>
                   `
                   : nothing
@@ -1450,13 +1450,11 @@ export class KrautControlJournalCard extends LitElement {
                       @click=${() => this._onDownloadReport("zip")}
                     >
                       <ha-icon icon="mdi:folder-zip-outline"></ha-icon>
-                      ${L.export_zip_btn || "ZIP"}
+                      ${L.export_zip_btn}
                     </button>
                     <kc-tooltip
-                      label=${L.export_zip_btn || "ZIP"}
-                      text=${
-                        L.export_zip_tooltip || "ZIP bundle with Markdown, JSON, photos & timelapse"
-                      }
+                      label=${L.export_zip_btn}
+                      text=${L.export_zip_tooltip}
                     ></kc-tooltip>
                   `
                   : nothing
@@ -1472,11 +1470,7 @@ export class KrautControlJournalCard extends LitElement {
                 run.status === "active" ? "mdi:check-circle-outline" : "mdi:archive-check-outline"
               }
             ></ha-icon>
-            ${
-              run.status === "active"
-                ? run.active_phase_label || L.status_active || "Active"
-                : L.status_completed || "Archived"
-            }
+            ${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}
           </span>
           ${
             geneticsLabel
@@ -1494,13 +1488,13 @@ export class KrautControlJournalCard extends LitElement {
               `
               : nothing
           }
-          <span class="jr-kpi">${L.day_prefix || "Day"} ${run.total_days}</span>
+          <span class="jr-kpi">${L.day_prefix} ${run.total_days}</span>
           ${
             run.flower_days > 0
               ? html`
                 <span class="jr-kpi">
                   <ha-icon icon="mdi:flower-outline"></ha-icon>
-                  ${run.flower_days} ${L.days_unit || "d"}
+                  ${run.flower_days} ${L.days_unit}
                 </span>
               `
               : nothing
@@ -1514,7 +1508,7 @@ export class KrautControlJournalCard extends LitElement {
               ? html`
                 <span class="jr-kpi" data-yield-badge="true">
                   <ha-icon icon="mdi:scale-balance"></ha-icon>
-                  ${run.dry_yield_grams} ${L.yield_unit || "g dry"}
+                  ${run.dry_yield_grams} ${L.yield_unit}
                 </span>
               `
               : nothing
@@ -1568,7 +1562,7 @@ export class KrautControlJournalCard extends LitElement {
               <button
                 type="button"
                 class="kc-alert-dismiss"
-                aria-label=${L.close || "Close"}
+                aria-label=${L.close}
                 @click=${() => {
                   this._feedbackText = "";
                   this._feedbackKind = "";
@@ -1590,7 +1584,7 @@ export class KrautControlJournalCard extends LitElement {
         ${
           run.notes
             ? html`<div class="jr-run-notes">
-              <strong>${L.closing_notes || "Closing notes"}:</strong> ${run.notes}
+              <strong>${L.closing_notes}:</strong> ${run.notes}
             </div>`
             : nothing
         }
@@ -1601,10 +1595,10 @@ export class KrautControlJournalCard extends LitElement {
           <div class="jr-filter-pills">
             ${(
               [
-                ["all", L.filter_all || "All"],
-                ["journal", L.filter_notes || "Notes"],
-                ["phase", L.filter_phases || "Phases"],
-                ["snapshot", L.filter_photos || "Photos"],
+                ["all", L.filter_all],
+                ["journal", L.filter_notes],
+                ["phase", L.filter_phases],
+                ["snapshot", L.filter_photos],
               ] as const
             ).map(
               ([key, label]) => html`
@@ -1647,7 +1641,7 @@ export class KrautControlJournalCard extends LitElement {
               this._newestFirst = !this._newestFirst;
             }}
           >
-            ${this._newestFirst ? `↓ ${L.sort_newest || "Newest"}` : `↑ ${L.sort_oldest || "Oldest"}`}
+            ${this._newestFirst ? `↓ ${L.sort_newest}` : `↑ ${L.sort_oldest}`}
           </button>
         </div>
 
@@ -1658,7 +1652,7 @@ export class KrautControlJournalCard extends LitElement {
                 ${ordered.map((item) => this._renderTimelineItem(item, payload, L))}
               </div>
             `
-            : html`<div class="jr-empty">${L.empty_timeline || "No journal entries or milestones yet."}</div>`
+            : html`<div class="jr-empty">${L.empty_timeline}</div>`
         }
       </ha-card>
       ${this._renderLightbox(L)}

@@ -88,6 +88,8 @@ Key guardrails built into the blueprint:
   in any safety lockout.
 - `kraut_control.curing_burp_needed` — True while a curing jar or Grove Bag
   exceeds its burp RH threshold.
+- `kraut_control.drying_equilibrium_ready` — True while a drying tent holds
+  jar-ready `58–62% RH` equilibrium for 24 continuous hours.
 
 In the visual Automation Editor, all triggers and conditions target KrautControl
 devices (`target.device_id`; YAML also accepts `entity_id` / `area_id`) and
@@ -214,9 +216,10 @@ mode: single
 
 ## Example 6 — Guard Custom Automations With KrautControl Conditions
 
-All five conditions (`condensation_risk`, `dark_period_light_leak`,
-`device_fault`, `irrigation_lockout`, `curing_burp_needed`) share the same YAML
-shape (`behavior: any` or `all`):
+All six conditions (`condensation_risk`, `dark_period_light_leak`,
+`device_fault`, `irrigation_lockout`, `curing_burp_needed`,
+`drying_equilibrium_ready`) share the same YAML shape (`behavior: any` or
+`all`):
 
 ```yaml
 conditions:
