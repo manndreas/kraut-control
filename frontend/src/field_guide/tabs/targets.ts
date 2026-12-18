@@ -385,18 +385,8 @@ export function renderTargetsTab({
                       })
                     : nothing;
 
-                const hasLiveChips =
-                  liveTempChip !== nothing ||
-                  liveRhChip !== nothing ||
-                  liveVpdChip !== nothing ||
-                  liveDliChip !== nothing ||
-                  livePpfdChip !== nothing;
-                const rowCls = [isAct ? "row-active" : "", hasLiveChips ? "has-live" : ""]
-                  .filter(Boolean)
-                  .join(" ");
-
                 return html`
-                  <tr class=${rowCls}>
+                  <tr class=${isAct ? "row-active" : ""}>
                     <td class="targets-cell-name">
                       <div class="targets-name-stack">
                         <strong class="targets-name">${name}</strong>
@@ -416,7 +406,12 @@ export function renderTargetsTab({
                         ${
                           sameDayNight
                             ? nothing
-                            : html`<span class="targets-val-sub">${nightShort} ${nightTemp}</span>`
+                            : html`
+                                <span class="targets-dual-sep" aria-hidden="true">/</span>
+                                <span class="targets-val-sub">
+                                  <span class="targets-val-tag targets-mobile-hide-tag">${nightShort} </span>${nightTemp}
+                                </span>
+                              `
                         }
                       </div>
                       ${liveTempChip}
@@ -424,13 +419,22 @@ export function renderTargetsTab({
                     <td class="targets-cell-metric" data-label=${t.col_rh}>
                       <span class="targets-val-primary">${rh}</span>${liveRhChip}
                     </td>
-                    <td class="targets-cell-metric" data-label=${t.col_vpd}>
+                    <td
+                      class="targets-cell-metric ${vpd === "—" && liveVpdChip === nothing ? "is-empty" : ""}"
+                      data-label=${t.col_vpd}
+                    >
                       <span class="targets-val-primary">${vpd}</span>${liveVpdChip}
                     </td>
-                    <td class="targets-cell-metric" data-label=${t.col_dli}>
+                    <td
+                      class="targets-cell-metric ${dli === "—" && liveDliChip === nothing ? "is-empty" : ""}"
+                      data-label=${t.col_dli}
+                    >
                       <span class="targets-val-primary">${dli}</span>${liveDliChip}
                     </td>
-                    <td class="targets-cell-metric" data-label=${t.col_ppfd}>
+                    <td
+                      class="targets-cell-metric ${ppfd === "—" && livePpfdChip === nothing ? "is-empty" : ""}"
+                      data-label=${t.col_ppfd}
+                    >
                       <span class="targets-val-primary">${ppfd}</span>${livePpfdChip}
                     </td>
                   </tr>
@@ -507,10 +511,11 @@ export function renderTargetsTab({
                     <td class="targets-cell-metric" data-label=${t.col_vwc}>
                       <div class="targets-dual-val">
                         <span class="targets-val-primary">
-                          <span class="targets-val-tag">${vegShort}</span> ${vegVwc}
+                          <span class="targets-val-tag targets-mobile-hide-tag">${vegShort} </span>${vegVwc}
                         </span>
+                        <span class="targets-dual-sep" aria-hidden="true">/</span>
                         <span class="targets-val-sub">
-                          <span class="targets-val-tag">${flowerShort}</span> ${flwVwc}
+                          <span class="targets-val-tag targets-mobile-hide-tag">${flowerShort} </span>${flwVwc}
                         </span>
                       </div>
                     </td>
@@ -529,6 +534,7 @@ export function renderTargetsTab({
                                 <span class="targets-val-primary">
                                   <span class="targets-val-tag">${vegShort}</span> ${ecVeg}
                                 </span>
+                                <span class="targets-dual-sep" aria-hidden="true">·</span>
                                 <span class="targets-val-sub">
                                   <span class="targets-val-tag">${flowerShort}</span> ${ecFlw}
                                 </span>

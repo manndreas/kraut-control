@@ -37,9 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   auto-centered horizontal scroll container so SVG text never shrinks below
   readable sizes; fixed `820px` desktop Phase table clipping (`942px` -> fits
   natively inside `788px` with zero scroll) by stacking active tent badges and
-  day/night temperatures cleanly; added responsive Option A 2-column stacked
-  phase and substrate rows below `640px` (zero horizontal table scrolling on
-  mobile and 1-column HA sections); upgraded inline Phase live chips and the
+  day/night temperatures cleanly; added responsive 1-line key-value mobile rows
+  for phases and substrates below `640px` (omitting empty `—` entries on mobile,
+  with inline live chips and zero horizontal table scrolling on smartphones and
+  1-column HA sections); upgraded inline Phase live chips and the
   supplementary live strip (`renderTargetsExtraLiveBar`) to WCAG-AA
   `--primary-text-color` chips with semantic MDI icons, clickable HA `more-info`
   drill-downs, and removed the raw `✓` checkmark from `live_eq_ready`; rebuilt

@@ -1081,7 +1081,7 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     card.shadowRoot?.querySelector<HTMLButtonElement>("tr.row-active button.live-inline")?.click();
     expect(targetsMoreInfo.length).toBeGreaterThan(0);
 
-    // 360px mobile: stacked 2-col rows with hidden thead, zero table scroll, zero card overflow
+    // 360px mobile: 1-line key-value rows with hidden thead & empty "—" metrics, zero table scroll
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
@@ -1090,8 +1090,15 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     const activeRow = card.shadowRoot?.querySelector<HTMLElement>(
       ".targets-phase-table tbody tr.row-active",
     );
-    expect(getComputedStyle(activeRow!).display).toBe("grid");
-    expect(getComputedStyle(activeRow!).gridTemplateColumns.split(" ").length).toBe(2);
+    expect(getComputedStyle(activeRow!).display).toBe("flex");
+    expect(getComputedStyle(activeRow!).flexDirection).toBe("column");
+    const metricCell = activeRow!.querySelector<HTMLElement>("td.targets-cell-metric");
+    expect(getComputedStyle(metricCell!).flexDirection).toBe("row");
+    const emptyMetricCell = card.shadowRoot?.querySelector<HTMLElement>(
+      ".targets-phase-table td.is-empty",
+    );
+    expect(emptyMetricCell).not.toBeNull();
+    expect(getComputedStyle(emptyMetricCell!).display).toBe("none");
     for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
       expect(tw.scrollWidth).toBeLessThanOrEqual(tw.clientWidth + 1);
     }
