@@ -103,6 +103,8 @@ const _PRE_LOCALE_TEXT = {
     scrollRight: "Tabs nach rechts scrollen",
     scrollSymLeft: "Symptome nach links scrollen",
     scrollSymRight: "Symptome nach rechts scrollen",
+    scrollCatLeft: "Kategorien nach links scrollen",
+    scrollCatRight: "Kategorien nach rechts scrollen",
   },
   en: {
     loading: "Loading Kraut Field Guide…",
@@ -112,6 +114,8 @@ const _PRE_LOCALE_TEXT = {
     scrollRight: "Scroll tabs right",
     scrollSymLeft: "Scroll symptoms left",
     scrollSymRight: "Scroll symptoms right",
+    scrollCatLeft: "Scroll categories left",
+    scrollCatRight: "Scroll categories right",
   },
 } as const;
 
@@ -197,6 +201,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _observedTabBar: HTMLElement | null = null;
   private _symResizeObserver: ResizeObserver | null = null;
   private _observedSymList: HTMLElement | null = null;
+  private _catResizeObserver: ResizeObserver | null = null;
+  private _observedCatStrip: HTMLElement | null = null;
   private _aiCopyTimer: ReturnType<typeof setTimeout> | null = null;
   private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -800,6 +806,9 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._symResizeObserver?.disconnect();
     this._symResizeObserver = null;
     this._observedSymList = null;
+    this._catResizeObserver?.disconnect();
+    this._catResizeObserver = null;
+    this._observedCatStrip = null;
     this._clearAiCopyState();
     this._clearRecHighlight();
     super.disconnectedCallback();
@@ -1318,6 +1327,56 @@ export class KrautControlFieldGuideCard extends LitElement {
     });
   }
 
+  private _updateCatScrollHints(): void {
+    const wrap = this.shadowRoot?.querySelector<HTMLElement>(".hb-cat-strip-wrap");
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    if (!wrap || !list) return;
+    const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+    wrap.classList.toggle("can-scroll-left", maxScroll > 2 && list.scrollLeft > 2);
+    wrap.classList.toggle("can-scroll-right", maxScroll > 2 && list.scrollLeft < maxScroll - 2);
+  }
+
+  private _scrollCatStripBy(direction: -1 | 1): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    if (!list) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const step = Math.max(160, Math.round(list.clientWidth * 0.72));
+    if (typeof list.scrollBy === "function") {
+      list.scrollBy({ left: direction * step, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      list.scrollLeft += direction * step;
+    }
+    this._updateCatScrollHints();
+  }
+
+  private _scrollActiveCatIntoView(): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    if (!list || list.scrollWidth <= list.clientWidth + 2) return;
+    const btn = list.querySelector<HTMLElement>(".hb-cat-chip.is-active");
+    if (!btn) return;
+    const listRect = list.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    if (btnRect.width > 0 && listRect.width > 0) {
+      const btnCenter = btnRect.left - listRect.left + list.scrollLeft + btnRect.width / 2;
+      const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+      list.scrollLeft = Math.max(0, Math.min(maxScroll, btnCenter - list.clientWidth / 2));
+      this._updateCatScrollHints();
+      return;
+    }
+    if (typeof btn.scrollIntoView === "function") {
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      btn.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
+  }
+
   protected override updated(changed: Map<string, unknown>): void {
     const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar") ?? null;
     if (bar !== this._observedTabBar) {
@@ -1345,6 +1404,24 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._updateSymScrollHints();
     if (changed.has("_zoneId") || changed.has("_symptomId")) {
       this._scrollActiveSymIntoView();
+    }
+
+    const catStrip = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills") ?? null;
+    if (catStrip !== this._observedCatStrip) {
+      this._catResizeObserver?.disconnect();
+      this._observedCatStrip = catStrip;
+      if (catStrip && typeof ResizeObserver === "function") {
+        this._catResizeObserver = new ResizeObserver(() => this._updateCatScrollHints());
+        this._catResizeObserver.observe(catStrip);
+      }
+    }
+    this._updateCatScrollHints();
+    if (
+      changed.has("_glossaryCategoryIdx") ||
+      changed.has("_handbookMode") ||
+      changed.has("_tab")
+    ) {
+      this._scrollActiveCatIntoView();
     }
     if (
       this._tab === "targets" &&
@@ -1683,6 +1760,10 @@ export class KrautControlFieldGuideCard extends LitElement {
         search: this._search,
         glossaryCategoryIdx: this._glossaryCategoryIdx,
         docsUrl: (file) => this._docsUrl(file),
+        scrollLabels: {
+          left: pre.scrollCatLeft,
+          right: pre.scrollCatRight,
+        },
         callbacks: {
           onSelectHandbookMode: (mode) => {
             this._handbookMode = mode;
@@ -1692,9 +1773,38 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._search = value;
             this._persistSessionState();
           },
+          onClearSearch: () => {
+            this._search = "";
+            this._persistSessionState();
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-search");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
+          onResetFilters: () => {
+            this._search = "";
+            if (this._handbookMode === "glossary") {
+              this._glossaryCategoryIdx = null;
+            }
+            this._persistSessionState();
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-search");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
           onSelectGlossaryCategory: (categoryIdx) => {
             this._glossaryCategoryIdx = categoryIdx;
             this._persistSessionState();
+          },
+          onScrollCategories: (direction) => {
+            this._scrollCatStripBy(direction);
+          },
+          onCategoryScroll: () => {
+            this._updateCatScrollHints();
           },
         },
       });

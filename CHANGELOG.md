@@ -23,6 +23,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide Handbook & Glossary Tab (`field-guide-card` Tab 6) &
+  Final Legacy CSS Cleanup:** Overhauled the 11-chapter Handbook and 80-term
+  Glossary tab to complete the Field Guide HA-native redesign: replaced the
+  legacy `.pill` mode buttons, `.mini-btn` category boxes, and `37px`
+  `.search-input` with a unified `.kc-segmented` switcher (`Chapters` /
+  `Glossary` with MDI icons) and matching `40px` `.kc-input` search bar
+  featuring a leading `mdi:magnify` icon, inline `mdi:close` clear button, and
+  `tabular-nums` match counter (`11 / 80`) arranged in a single desktop toolbar
+  row (`>= 640px`) that stacks cleanly below `640px`; converted the 7 glossary
+  category filters into slim HA-native pill chips that collapse into a
+  single-row horizontally scrollable strip with fade/chevron cues and automatic
+  scroll-into-view below `560px` (eliminating the 5-row mobile button wall);
+  upgraded `.chapter-num` badges from low-contrast white-on-cyan (`2.66:1`) to
+  WCAG 2.1 AA tonal badges (`> 9:1` in Light and Dark Mode); restructured
+  chapter and glossary rows via CSS Grid so mobile chapter links sit cleanly
+  below bullet points (instead of interrupting titles and copy), glossary
+  category badges appear only in the `"All"` view (hidden when a specific
+  category is filtered), and verbose 80× `"Read full chapter on GitHub ↗"`
+  links become concise wrap-safe source links (`Ch. 03` / `Glossary` +
+  `mdi:open-in-new`, removing all raw `↗` glyphs); added a `.kc-empty-state`
+  with one-click `"Reset filters"` action for zero-match searches; and removed
+  all remaining unused legacy CSS rules from `frontend/src/field_guide/styles.ts`
+  (`0` orphaned selectors).
 - **Redesigned Field Guide My Setup Tab (`field-guide-card` Tab 5):** Overhauled
   the 2-axis My Setup & Hardware Advisor tab for Home Assistant–native visual
   clarity, top-first urgency, WCAG 2.1 AA contrast, and zero `360px` overflow:

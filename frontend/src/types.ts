@@ -309,6 +309,11 @@ export interface FieldGuideUiStrings {
   condensation_off: string;
   hb_chapters: string;
   hb_glossary: string;
+  hb_search_clear?: string;
+  hb_reset_filters?: string;
+  hb_chapter_link?: string;
+  hb_chapter_short?: string;
+  hb_glossary_short?: string;
   search_placeholder: string;
   glossary_search_placeholder: string;
   glossary_cat_all?: string;

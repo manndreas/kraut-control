@@ -1256,6 +1256,61 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     await nextFrame(card);
     expect(card.shadowRoot?.querySelector(".setup-ok-box")).not.toBeNull();
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Chapters & Glossary tab: single-row 40px desktop toolbar (820px), zero raw arrows,
+    // single-row scrollable mobile category strip & below-content chapter links (360px)
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-chapters")?.click();
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const hbSeg = card.shadowRoot?.querySelector<HTMLElement>(".hb-mode-seg");
+    const hbSearch = card.shadowRoot?.getElementById("in-search") as HTMLInputElement | null;
+    expect(hbSeg).not.toBeNull();
+    expect(hbSearch).not.toBeNull();
+    expect(Math.round(hbSearch!.getBoundingClientRect().height)).toBe(40);
+    expect(
+      Math.abs(hbSeg!.getBoundingClientRect().top - hbSearch!.getBoundingClientRect().top),
+    ).toBeLessThanOrEqual(2);
+    const firstChTitle = card.shadowRoot?.querySelector<HTMLElement>(".chapter-title");
+    const firstChLink = card.shadowRoot?.querySelector<HTMLElement>(".chapter-link");
+    expect(
+      Math.abs(
+        firstChTitle!.getBoundingClientRect().top - firstChLink!.getBoundingClientRect().top,
+      ),
+    ).toBeLessThanOrEqual(6);
+
+    // Switch to Glossary at 360px: toolbar stacks, category chips stay single-row & scrollable,
+    // and empty-state reset clears filters cleanly with zero horizontal overflow
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    const firstChPoints = card.shadowRoot?.querySelector<HTMLElement>(".chapter-points");
+    expect(firstChLink!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      firstChPoints!.getBoundingClientRect().bottom - 1,
+    );
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-hbmode="glossary"]')?.click();
+    await nextFrame(card);
+    expect(hbSearch!.getBoundingClientRect().top).toBeGreaterThan(
+      hbSeg!.getBoundingClientRect().bottom,
+    );
+    const catStrip = card.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    const catWrap = card.shadowRoot?.querySelector<HTMLElement>(".hb-cat-strip-wrap");
+    expect(catStrip).not.toBeNull();
+    expect(catStrip!.getBoundingClientRect().height).toBeLessThanOrEqual(44);
+    expect(catWrap!.classList.contains("can-scroll-right")).toBe(true);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Empty search shows clear & reset buttons; reset restores all 80 terms
+    hbSearch!.value = "zzz_no_match";
+    hbSearch!.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    const resetBtn = card.shadowRoot?.querySelector<HTMLButtonElement>("[data-search-reset]");
+    expect(resetBtn).not.toBeNull();
+    resetBtn!.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelectorAll("[data-glossary-term]").length).toBe(80);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
     globalThis.fetch = origFetch;

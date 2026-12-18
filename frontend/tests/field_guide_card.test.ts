@@ -2297,23 +2297,93 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
 
+  // No raw "↗" arrow symbols anywhere in redesigned Chapters & Glossary markup
+  assert.ok(!root.innerHTML.includes("↗"));
+  assert.equal(root.querySelector("[data-search-clear]"), null);
+
   searchInput.value = "zzznonexistentchapter999";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 0);
   assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 11"));
+  assert.ok(root.querySelector("[data-search-clear]"));
+  assert.ok(root.querySelector("[data-search-reset]"));
 
+  // Empty-state reset in Chapters mode clears search and restores all 11 chapters
+  mustEl<HTMLButtonElement>(root.querySelector("[data-search-reset]"), "chapters reset").click();
+  await card.updateComplete;
+  assert.equal(searchInput.value, "");
+  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+
+  // Search clear button clears query in place
+  searchInput.value = "zzznonexistentchapter999";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary btn").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
   assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 80"));
+  assert.ok(!root.innerHTML.includes("↗"));
 
-  searchInput.value = "";
-  searchInput.dispatchEvent(new Event("input"));
+  mustEl<HTMLButtonElement>(root.querySelector("[data-search-clear]"), "clear search btn").click();
   await card.updateComplete;
+  assert.equal(searchInput.value, "");
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+  // In "All" view, category badges render on rows and precise Ch. NN / Glossary labels appear
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 80);
+  const vpdRow = mustEl<HTMLElement>(
+    root.querySelector('[data-glossary-term="Leaf VPD (kPa)"]'),
+    "Leaf VPD row",
+  );
+  assert.ok(vpdRow.querySelector(".glossary-row-link")?.textContent?.includes("Ch. 03"));
+  const advisorRow = mustEl<HTMLElement>(
+    root.querySelector('[data-glossary-term="Advisor / Shadow Mode"]'),
+    "Advisor row",
+  );
+  assert.ok(advisorRow.querySelector(".glossary-row-link")?.textContent?.includes("Glossary"));
+
+  // Selecting a category hides redundant per-row category badges
   mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="0"]'), "cat 0 pill").click();
   await card.updateComplete;
   assert.ok(root.querySelectorAll("[data-glossary-term]").length < 80);
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 0);
+
+  // Empty-state reset in Glossary mode clears BOTH search and category filter
+  searchInput.value = "zzznomatch";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
+  mustEl<HTMLButtonElement>(root.querySelector("[data-search-reset]"), "glossary reset").click();
+  await card.updateComplete;
+  assert.equal(searchInput.value, "");
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 80);
+
+  // Exercise mobile category strip scroll buttons, scroll event, and scrollIntoView
+  const catStrip = mustEl<HTMLElement>(root.querySelector(".glossary-cat-pills"), "cat strip");
+  Object.defineProperty(catStrip, "scrollWidth", { value: 900, configurable: true });
+  Object.defineProperty(catStrip, "clientWidth", { value: 300, configurable: true });
+  let scrollIntoViewCalled = false;
+  const cat0Btn = mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="0"]'), "cat0");
+  cat0Btn.scrollIntoView = () => {
+    scrollIntoViewCalled = true;
+  };
+  cat0Btn.click();
+  await card.updateComplete;
+  assert.equal(scrollIntoViewCalled, true);
+
+  let scrollByLeft: number | null = null;
+  catStrip.scrollBy = (opts?: ScrollToOptions | number) => {
+    scrollByLeft = typeof opts === "number" ? opts : (opts?.left ?? 0);
+  };
+  mustEl<HTMLButtonElement>(root.querySelector(".hb-cat-scroll-right"), "cat scroll right").click();
+  assert.ok(scrollByLeft !== null && scrollByLeft > 0);
+  // Also exercise fallback when scrollBy is unavailable
+  (catStrip as unknown as { scrollBy?: unknown }).scrollBy = undefined;
+  catStrip.scrollLeft = 200;
+  mustEl<HTMLButtonElement>(root.querySelector(".hb-cat-scroll-left"), "cat scroll left").click();
+  assert.ok(catStrip.scrollLeft < 200);
+  catStrip.dispatchEvent(new Event("scroll"));
 
   mustEl<HTMLButtonElement>(
     root.querySelector('[data-glossary-cat="all"]'),
