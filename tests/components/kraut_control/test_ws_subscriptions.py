@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -46,6 +47,20 @@ class _FakeWsConnection:
         self.results.append((msg_id, result))
 
 
+async def _wait_until(
+    predicate: Callable[[], bool],
+    *,
+    max_wait: float = 1.5,
+    interval: float = 0.005,
+) -> None:
+    """Poll ``predicate`` until true (avoids tight fixed-sleep flakes under xdist/CI load)."""
+    deadline = time.monotonic() + max_wait
+    while not predicate():
+        if time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(interval)
+
+
 async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_updates(
     hass: HomeAssistant,
 ) -> None:
@@ -74,7 +89,8 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
         }
         validated = schema(raw_msg)
         handler(hass, conn, validated)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _wait_until(lambda: len(conn.messages) == 4)
 
     assert len(conn.results) == 4
     assert len(conn.messages) == 4
@@ -88,7 +104,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
 
     # 2) Updates for another tent (Tent B) must be ignored by Tent A's subscriptions
     async_notify_frontend_update(hass, entry_id=entry2.entry_id)
-    await asyncio.sleep(0.08)
+    await asyncio.sleep(0.1)
     assert conn.messages == []
 
     # 3) Burst of updates for Tent A coalesces into one push per subscription
@@ -96,7 +112,8 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     await coord1.async_add_journal_entry(text="Push note", category="note")
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: len(conn.messages) == 4)
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     pushed_by_id = {m["id"]: m["event"] for m in conn.messages}
     assert set(pushed_by_id.keys()) == {1, 2, 3, 4}
@@ -108,7 +125,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)
     for unsub in list(conn.subscriptions.values()):
         unsub()
-    await asyncio.sleep(0.08)
+    await asyncio.sleep(0.1)
     assert conn.messages == []
 
 
@@ -137,7 +154,7 @@ async def test_ws_subscription_not_found_and_global_broadcast(
 
     entry = await create_tent(hass, "Future Tent")
     async_notify_frontend_update(hass)
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: len(conn.messages) == 1)
 
     assert len(conn.messages) == 1
     assert conn.messages[0]["id"] == 10
@@ -148,7 +165,7 @@ async def test_ws_subscription_not_found_and_global_broadcast(
     conn.subscriptions[10]()
     conn.messages.clear()
     async_notify_frontend_update(hass)
-    await asyncio.sleep(0.08)
+    await asyncio.sleep(0.1)
     assert conn.messages == []
 
 
@@ -191,8 +208,8 @@ async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
         }
     )
     handler(hass, conn, msg)
-    await hass.async_block_till_done()
-    await asyncio.sleep(0.02)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _wait_until(lambda: len(conn.messages) == 1)
 
     # HA WS protocol: send_result MUST precede initial event_message
     assert conn.events[:2] == ["result:21", "message:21"]
@@ -206,8 +223,8 @@ async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
     await hass.async_add_executor_job(tl_file.unlink)
     conn.messages.clear()
     async_notify_frontend_update(hass, entry_id=entry.entry_id)
-    await asyncio.sleep(0.1)
-    await hass.async_block_till_done()
+    await _wait_until(lambda: len(conn.messages) == 1)
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert len(conn.messages) == 1
     assert conn.messages[0]["event"]["runs"][0]["has_timelapse"] is False
     assert conn.messages[0]["event"]["runs"][0]["timelapse_url"] is None
@@ -263,7 +280,7 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
 
     # Unload + remove entry1 -> subscriber receives found=False automatically & clears old pin
     assert await hass.config_entries.async_unload(entry1.entry_id)
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: len(conn.messages) == 1)
     assert len(conn.messages) == 1
     assert conn.messages[0]["event"]["found"] is False
     conn.messages.clear()
@@ -283,7 +300,7 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
     entry2.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry2.entry_id)
     await hass.async_block_till_done()
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: bool(conn.messages) and conn.messages[-1]["event"]["found"] is True)
     assert len(conn.messages) >= 1
     assert conn.messages[-1]["event"]["found"] is True
     assert conn.messages[-1]["event"]["entry_id"] == entry2.entry_id
@@ -300,14 +317,14 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
         return {"found": True, "entry_id": entry2.entry_id, "language": "en"}
 
     err_conn = _FakeWsConnection()
-    _subscribe_widget_payload(hass, err_conn, 99, build_payload=_flaky_builder)  # type: ignore[arg-type]
+    _subscribe_widget_payload(hass, err_conn, 99, build_payload=_flaky_builder)
     err_conn.messages.clear()
     async_notify_frontend_update(hass, entry_id=entry2.entry_id)
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: calls == 2)
     assert err_conn.messages == []
     # Subsequent update still succeeds
     async_notify_frontend_update(hass, entry_id=entry2.entry_id)
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: len(err_conn.messages) == 1)
     assert len(err_conn.messages) == 1
     err_conn.subscriptions[99]()
 
@@ -342,7 +359,7 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
     )
     assert len(sync_conn.messages) == 1
     async_notify_frontend_update(hass, entry_id="e1")
-    await asyncio.sleep(0.08)
+    await _wait_until(lambda: sync_conn._calls >= 2)
     sync_conn.subscriptions[101]()
 
     # 2) Async subscription: signal during in-flight push triggers rerun; build & send errors caught
@@ -370,15 +387,15 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
     async_notify_frontend_update(hass, entry_id="e2")
     await asyncio.sleep(0.08)
     gate.set()
-    await asyncio.sleep(0.12)
-    await hass.async_block_till_done()
+    await _wait_until(lambda: calls == 2)
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert len(async_conn.messages) == 1
     assert calls == 2  # initial + coalesced rerun (which raised & was safely caught)
 
     # Third push triggers send_message failure -> safely caught
     async_notify_frontend_update(hass, entry_id="e2")
-    await asyncio.sleep(0.08)
-    await hass.async_block_till_done()
+    await _wait_until(lambda: calls == 3 and async_conn._calls >= 2)
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert calls == 3
     async_conn.subscriptions[102]()
 

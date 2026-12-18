@@ -30,6 +30,23 @@ async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Pro
   await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 }
 
+async function waitForShadow<T extends Element>(
+  host: HTMLElement & { updateComplete?: Promise<boolean> },
+  selector: string,
+  timeoutMs = 2000,
+): Promise<T> {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    await nextFrame(host);
+    const found = host.shadowRoot?.querySelector<T>(selector);
+    if (found) {
+      return found;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for "${selector}" in <${host.tagName.toLowerCase()}>`);
+}
+
 test("kc-tooltip renders within viewport bounds and dismisses on Escape in real Chromium", async () => {
   const host = document.createElement("div");
   host.style.cssText =
@@ -185,9 +202,7 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   wrapper.appendChild(card);
   document.body.appendChild(wrapper);
   card.hass = hass;
-  await nextFrame(card);
-  await new Promise((r) => setTimeout(r, 30));
-  await nextFrame(card);
+  await waitForShadow(card, '[data-toggle-edit-run="true"]');
 
   const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
   expect(haCard).not.toBeNull();
@@ -305,10 +320,7 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
   wrapper.appendChild(card);
   document.body.appendChild(wrapper);
   card.hass = hass;
-  await new Promise((r) => setTimeout(r, 50));
-  await nextFrame(card);
-
-  const svg = card.shadowRoot?.querySelector("svg");
+  const svg = await waitForShadow<SVGSVGElement>(card, "svg");
   expect(svg).not.toBeNull();
   const svgRect = svg!.getBoundingClientRect();
   expect(svgRect.width).toBeGreaterThan(200);
@@ -376,11 +388,8 @@ test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout ha
     states: {},
     callWS: async <T>() => payload as unknown as T,
   };
-  await new Promise((r) => setTimeout(r, 40));
-  await nextFrame(card);
-
+  const head = await waitForShadow<HTMLElement>(card, ".ac-table-head");
   const wrap = card.shadowRoot?.querySelector<HTMLElement>(".ac-wrap");
-  const head = card.shadowRoot?.querySelector<HTMLElement>(".ac-table-head");
   expect(wrap).not.toBeNull();
   expect(head).not.toBeNull();
   expect(getComputedStyle(head!).display).toBe("grid");
@@ -434,10 +443,7 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
     states: {},
     callWS: async <T>() => payload as unknown as T,
   };
-  await new Promise((r) => setTimeout(r, 40));
-  await nextFrame(card);
-
-  const svg = card.shadowRoot?.querySelector<SVGSVGElement>("svg.lc-svg");
+  const svg = await waitForShadow<SVGSVGElement>(card, "svg.lc-svg");
   const nowLbl = card.shadowRoot?.querySelector<HTMLElement>(".lc-now-lbl");
   expect(svg).not.toBeNull();
   expect(nowLbl).not.toBeNull();
@@ -524,8 +530,7 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
           },
         }) as unknown as T,
     };
-    await new Promise((r) => setTimeout(r, 40));
-    await nextFrame(card);
+    await waitForShadow(card, "#tab-calculators");
 
     const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     expect(haCard).not.toBeNull();

@@ -215,6 +215,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Test Stability, CI/CD Parity, Supply-Chain & Quality Scale Re-Audit (`R16` Review):**
+  - Eliminated a parallel-xdist race condition in `test_ws_contracts.py` by
+    awaiting `hass.async_block_till_done(wait_background_tasks=True)` after
+    `@websocket_api.async_response` handlers, replaced tight fixed
+    `asyncio.sleep(0.08)` waits in `test_ws_subscriptions.py` with
+    condition-based polling, and replaced fixed `setTimeout` delays in
+    real-Chromium Playwright tests (`frontend/tests/browser/cards.browser.test.ts`)
+    with `waitForShadow(...)`.
+  - Added an end-to-end integration test in `test_coordinator.py` verifying
+    multi-tent shared Lung-Room arbitration with active tent and room manual
+    overrides surviving a live `ConfigEntry` reload cleanly.
+  - Added `--check` mode to `tools/generate_ws_types.py`, aligned `Makefile`
+    `check` / `js-check` / `i18n-check` with CI (non-mutating sync checks plus
+    `tools.simulate_climate`), moved generated-file sync checks ahead of
+    lint/typecheck/build in `.github/workflows/ci.yml`, sourced CI's `ruff`
+    version directly from `pyproject.toml`, switched JS syntax checks to
+    NUL-delimited `git ls-files -z`, added real-Chromium Playwright browser
+    tests (`frontend-browser`) and a 24h `simulate_climate` smoke check to CI
+    and `ci-gate`, added `npm` updates to `.github/dependabot.yml`, and
+    hardened `.github/workflows/release.yml` archive exclusions.
+  - Tightened `mypy` overrides on `tests.*` in `pyproject.toml` (re-enabling
+    `disallow_untyped_defs` and `warn_unused_ignores`) and removed 12 obsolete
+    `# type: ignore` comments across 5 test modules.
+  - Re-audited and updated `docs/dev/INTEGRATION_QUALITY_SCALE.md` (13 service
+    actions, 6 conditions, 120 Syrupy snapshots, unified `mypy --strict` + TS
+    `strict` + WS push subscriptions + Chromium browser tests),
+    `docs/dev/DEVELOPER.md` (15 screenshot views / 30 PNGs), and `AGENTS.md`.
 - **i18n Parity, Centralized Frontend Card i18n (`XB-04`), Hassfest Compliance & Docs Sync (`R15` Review):**
   - Removed Hassfest-forbidden quotes around `{hvac_mode}` in
     `exceptions.invalid_hvac_mode.message` (`strings.json` and

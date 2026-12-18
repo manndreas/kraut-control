@@ -675,7 +675,7 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
         test_files = sorted(str(p) for p in (_REPO_ROOT / "frontend/tests").glob("*.test.ts"))
         assert test_files, "Expected modular frontend/tests/*.test.ts files"
         proc = subprocess.run(
-            [str(vitest_bin), "run", "--reporter=dot"],
+            [str(vitest_bin), "run", "--reporter=dot", "--maxWorkers=2"],
             cwd=str(_REPO_ROOT),
             capture_output=True,
             text=True,

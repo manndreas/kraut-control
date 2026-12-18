@@ -55,6 +55,7 @@ from custom_components.kraut_control.frontend.schemas import (
     TentTargets,
     TentZoneEntityRef,
 )
+from tools import generate_ws_types as ws_gen
 from tools.generate_ws_types import OUTPUT_PATH, generate_ts_source
 
 from ._helpers import create_tent
@@ -74,13 +75,27 @@ def _assert_matches_typeddict(payload: dict[str, Any], schema: type[Any], *, lab
     assert not extra, f"{label}: undeclared extra keys {sorted(extra)}"
 
 
-def test_generated_ws_types_are_in_sync() -> None:
+def test_generated_ws_types_are_in_sync(tmp_path: Path) -> None:
     """Generated ``frontend/src/generated/ws_types.ts`` must match ``schemas.py`` byte-for-byte."""
     expected = generate_ts_source()
     actual = OUTPUT_PATH.read_text(encoding="utf-8")
     assert actual == expected, (
         "frontend/src/generated/ws_types.ts is out of sync with schemas.py — run `make ws-types`"
     )
+    assert ws_gen.main(["--check"]) == 0
+    # Verify --check returns non-zero when output drifts without mutating the file
+    stale_out = tmp_path / "ws_types.ts"
+    stale_out.write_text("// stale\n", encoding="utf-8")
+    orig_out = ws_gen.OUTPUT_PATH
+    orig_root = ws_gen.REPO_ROOT
+    try:
+        ws_gen.OUTPUT_PATH = stale_out
+        ws_gen.REPO_ROOT = tmp_path
+        assert ws_gen.main(["--check"]) == 1
+        assert stale_out.read_text(encoding="utf-8") == "// stale\n"
+    finally:
+        ws_gen.OUTPUT_PATH = orig_out
+        ws_gen.REPO_ROOT = orig_root
     # Ensure schemas.py exposes clean runtime type hints for all payload TypedDicts
     for td in (
         ActuatorOverviewPayload,
@@ -229,7 +244,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
             }
         ),
     )
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     upload_conn.send_result.assert_called_once()
     upload_payload = upload_conn.send_result.call_args[0][1]
     _assert_matches_typeddict(upload_payload, AiUploadPhotoPayload, label="ai_upload_photo")

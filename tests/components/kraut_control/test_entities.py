@@ -758,7 +758,7 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     assert coord._read_standalone_power_watts() == pytest.approx(0.5)
 
     # Resume Autopilot clears shared Lung-Room override tracker holds too!
-    room_rt = coord._domain_arbiter._rooms[coord._room_key]  # type: ignore[index]
+    room_rt = coord._domain_arbiter._rooms[coord._room_key]
     room_rt.override_tracker._holds_until_utc["humidifier.room_dehum_f"] = (
         dt_util.utcnow() + timedelta(minutes=25)
     )
@@ -1567,7 +1567,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
         await num_ent.async_set_native_value(float("nan"))
     assert nan_num_err.value.translation_key == "invalid_numeric_value"
     with pytest.raises(ServiceValidationError):
-        await num_ent.async_set_native_value(True)  # type: ignore[arg-type]
+        await num_ent.async_set_native_value(True)
     await num_ent.async_set_native_value(99.0)
     assert float(
         require_state(hass, "number.r6_binary_tent_day_temperature_offset").state
@@ -1613,12 +1613,12 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     clim_ent = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
     assert clim_ent is not None
     # Passing plain string "off" (NOT HVACMode.OFF enum identity) must switch to STANDBY!
-    await clim_ent.async_set_hvac_mode("off")  # type: ignore[arg-type]
+    await clim_ent.async_set_hvac_mode("off")
     assert coord.stored_state.operating_mode.value == OperatingMode.STANDBY.value
-    await clim_ent.async_set_hvac_mode("auto")  # type: ignore[arg-type]
+    await clim_ent.async_set_hvac_mode("auto")
     assert coord.stored_state.operating_mode.value == OperatingMode.AUTOPILOT.value
     with pytest.raises(ServiceValidationError) as bad_mode_err:
-        await clim_ent.async_set_hvac_mode("heat")  # type: ignore[arg-type]
+        await clim_ent.async_set_hvac_mode("heat")
     assert bad_mode_err.value.translation_key == "invalid_hvac_mode"
 
     # Inverted range and NaN/bool temperatures rejected with ServiceValidationError

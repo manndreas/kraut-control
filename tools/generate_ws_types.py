@@ -8,6 +8,7 @@ job without installing Python test dependencies.
 
 from __future__ import annotations
 
+import argparse
 import ast
 import json
 from pathlib import Path
@@ -104,13 +105,34 @@ def generate_ts_source(schemas_path: Path = SCHEMAS_PATH) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def main() -> None:
-    """Regenerate ``frontend/src/generated/ws_types.ts`` in place."""
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+def main(argv: list[str] | None = None) -> int:
+    """Regenerate ``frontend/src/generated/ws_types.ts`` or verify sync with ``--check``."""
+    parser = argparse.ArgumentParser(
+        description="Generate TypeScript WebSocket payload types from frontend/schemas.py."
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Check whether frontend/src/generated/ws_types.ts is in sync without writing.",
+    )
+    args = parser.parse_args(argv)
     rendered = generate_ts_source()
+    rel_out = OUTPUT_PATH.relative_to(REPO_ROOT)
+    if args.check:
+        current = OUTPUT_PATH.read_text(encoding="utf-8") if OUTPUT_PATH.exists() else ""
+        if current != rendered:
+            print(
+                f"ERROR: {rel_out} is out of sync with "
+                "custom_components/kraut_control/frontend/schemas.py — run `make ws-types`."
+            )
+            return 1
+        print(f"OK: {rel_out} is in sync ({len(rendered.splitlines())} lines).")
+        return 0
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_PATH.write_text(rendered, encoding="utf-8")
-    print(f"Generated {OUTPUT_PATH.relative_to(REPO_ROOT)} ({len(rendered.splitlines())} lines)")
+    print(f"Generated {rel_out} ({len(rendered.splitlines())} lines)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

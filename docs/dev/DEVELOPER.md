@@ -58,12 +58,13 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts:
 
 ```bash
-make check           # lint, mypy, ws-types + Biome + tsc + bundle + Vitest coverage, markdownlint, pytest (>= 98% branch cov)
+make check           # lint, mypy, i18n-check, js-check (ws-types/i18n/Biome/tsc/bundle/Vitest), markdownlint, simulate, pytest (>= 98% branch cov)
 make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
-make js-check        # ws-types, Biome lint/format, tsc --noEmit, bundle build, node --check, and Vitest V8 coverage
+make js-check        # verify ws_types/card_i18n sync, Biome lint/format, tsc --noEmit, bundle build, node --check, and Vitest V8 coverage
 make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
 make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py
-make i18n-sync       # sync translations/en.json from strings.json and validate locale parity
+make i18n-sync       # sync translations/en.json & card_i18n.ts from strings.json/locale/*.json and validate parity
+make i18n-check      # verify translations, Hassfest rules, locale parity, and card_i18n.ts without writing
 make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/field_guide/svgs.ts
 make simulate        # run the standalone 24h coupled Growbox + Lung-Room physics simulator
 ```
@@ -73,8 +74,10 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
   `npm run typecheck` (`tsc --noEmit`), `npm run build` (`esbuild` code-splitting),
   `npm run test:cov` (Vitest + `happy-dom` + V8 coverage gate), and
   `npm run test:browser` (real-Chromium Vitest Browser Mode via Playwright). CI
-  verifies Biome formatting/lint, TypeScript typechecking, `ws_types.ts` sync,
-  and that committed files under `bundle/` match `frontend/src/`.
+  verifies Biome formatting/lint, TypeScript typechecking, `ws_types.ts` and
+  `card_i18n.ts` sync, that committed files under `bundle/` match
+  `frontend/src/`, real-Chromium browser tests (`frontend-browser`), and a 24h
+  `simulate_climate` smoke check.
 - **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
   Exercises the pure `engine/` closed-loop against coupled tent and lung-room
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
@@ -128,14 +131,15 @@ What the workflow does:
    *Drying Tent 60/60*), a *Lung Room* subentry, and an *Irrigation Zone*
    subentry via the Home Assistant REST flow APIs, then nudges sample values for
    Recorder sparklines.
-4. Captures 12 compact PNG views in **both** light and dark themes
-   (`*-light.png` and `*-dark.png`, `1200×760` dashboard/config, `1200×1000`
-   Field Guide tabs, `1000×720` setup dialog) into
+4. Captures 15 compact PNG views in **both** light and dark themes
+   (`30` `*-light.png` / `*-dark.png` files, `1200×760` dashboard/config,
+   `1200×1000` Field Guide tabs, `1000×720` setup dialog) into
    [docs/images/screenshots/](../images/screenshots) via Playwright and
-   losslessly optimizes them (`oxipng` / `optipng` if installed, else Pillow):
+   optimizes them offline (`pngquant` or Pillow `FASTOCTREE` + `oxipng`/`optipng`):
    `dashboard-overview`, `dashboard-tent`, `dashboard-lung-room`,
-   `field-guide-diagnostics`, `field-guide-calculators`, `field-guide-targets`,
-   `field-guide-handbook`, `field-guide-setup`, `integration-overview`,
+   `subview-devices`, `subview-journal`, `field-guide-diagnostics`,
+   `field-guide-calculators`, `field-guide-targets`, `field-guide-handbook`,
+   `field-guide-setup`, `field-guide-ai-check`, `integration-overview`,
    `device-growbox`, `device-irrigation-zone`, and `setup-step1`.
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such

@@ -188,7 +188,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     coord = entry.runtime_data.coordinator
     hass.states.async_set("sensor.adv_h", "35.0")
     await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
-    room_rt = coord._domain_arbiter._rooms[coord._room_key]  # type: ignore[index]
+    room_rt = coord._domain_arbiter._rooms[coord._room_key]
     assert room_rt.ventilation_adapter is not None
     assert room_rt.ventilation_adapter.has_transient_snapshot is True
 
@@ -611,7 +611,7 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     )
     await hass.async_block_till_done()
 
-    room_rt = coord_a._domain_arbiter._rooms[coord_a._room_key]  # type: ignore[index]
+    room_rt = coord_a._domain_arbiter._rooms[coord_a._room_key]
     assert room_rt.targets.dehumidifier_id == "switch.room_bad_dehum"
     assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is True
     await coord_a.async_refresh()
@@ -1706,7 +1706,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     # R4-06b: Transient KWL standby failure leaves was_standby=False so next tick retries!
     fail_standby["flag"] = True
     await coord_a.async_set_operating_mode(OperatingMode.STANDBY)
-    room_rt = domain_arbiter._rooms[coord_a.room_key]  # type: ignore[index]
+    room_rt = domain_arbiter._rooms[coord_a.room_key]
     assert room_rt.was_standby is False
     fail_standby["flag"] = False
     room_call_order.clear()
@@ -1841,3 +1841,145 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert "switch.reconcile_dehum_b" in domain_arbiter.room_adapters(rec_key)
     assert "switch.reconcile_dehum_a" not in domain_arbiter.room_adapters(rec_key)
     await domain_arbiter.async_unregister_growbox(rec_key, "rec_e2", now_utc=dt_util.utcnow())
+
+
+async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """R16-05 E2E: Multi-tent shared Lung Room + active manual overrides survive entry reload."""
+    from homeassistant.core import Context
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.frontend import build_dashboard_config
+
+    track_service_calls(hass)
+    hass.states.async_set("sensor.rl_ta", "24.5")
+    hass.states.async_set("sensor.rl_ha", "48.0")
+    hass.states.async_set("sensor.rl_tb", "24.0")
+    hass.states.async_set("sensor.rl_hb", "52.0")
+    hass.states.async_set("sensor.rl_rt", "21.0")
+    hass.states.async_set("sensor.rl_rh", "54.0")
+    hass.states.async_set("fan.rl_exh_a", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("fan.rl_exh_b", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("switch.rl_room_dehum", "off")
+
+    room_data = MappingProxyType(
+        {
+            CONF_ROOM_NAME: "Shared Reload Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rl_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rl_rh"],
+            CONF_ROOM_DEHUMIDIFIER: "switch.rl_room_dehum",
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+        }
+    )
+
+    entry_a = MockConfigEntry(
+        domain=DOMAIN,
+        title="Tent Reload A",
+        data={
+            CONF_NAME: "Tent Reload A",
+            CONF_TEMP_SENSORS: ["sensor.rl_ta"],
+            CONF_HUMIDITY_SENSORS: ["sensor.rl_ha"],
+            CONF_INITIAL_PHASE: "late_flower",
+            CONF_EXHAUST_FAN: "fan.rl_exh_a",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_id": "rl_room_sub_a",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Reload Room",
+                "unique_id": "shared_reload_room_a",
+                "data": room_data,
+            }
+        ],
+    )
+    entry_b = MockConfigEntry(
+        domain=DOMAIN,
+        title="Tent Reload B",
+        data={
+            CONF_NAME: "Tent Reload B",
+            CONF_TEMP_SENSORS: ["sensor.rl_tb"],
+            CONF_HUMIDITY_SENSORS: ["sensor.rl_hb"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_EXHAUST_FAN: "fan.rl_exh_b",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_id": "rl_room_sub_b",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Reload Room",
+                "unique_id": "shared_reload_room_b",
+                "data": room_data,
+            }
+        ],
+    )
+    entry_a.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_a.entry_id)
+    entry_b.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_b.entry_id)
+    await hass.async_block_till_done()
+
+    coord_a = entry_a.runtime_data.coordinator
+    coord_b = entry_b.runtime_data.coordinator
+    assert coord_a.room_key == coord_b.room_key
+    room_key = coord_a.room_key
+    assert room_key is not None
+    domain_arbiter = coord_a._domain_arbiter
+    room_rt = domain_arbiter._rooms[room_key]
+    assert room_rt.registered_entries == {entry_a.entry_id, entry_b.entry_id}
+    assert set(room_rt.member_refresh_callbacks) == {entry_a.entry_id, entry_b.entry_id}
+
+    # Advance past 90s startup grace & echo windows, then apply real user manual overrides
+    freezer.tick(timedelta(minutes=2))
+    coord_a.override_tracker._started_monotonic = -1000.0
+    coord_a.override_tracker._pending_echo_by_entity.clear()
+    room_rt.override_tracker._started_monotonic = -1000.0
+    room_rt.override_tracker._pending_echo_by_entity.clear()
+    hass.states.async_set(
+        "fan.rl_exh_a",
+        "off",
+        {"percentage": 0, "supported_features": 1},
+        context=Context(user_id="grower-a"),
+    )
+    hass.states.async_set(
+        "switch.rl_room_dehum",
+        "on",
+        context=Context(user_id="grower-room"),
+    )
+    await hass.async_block_till_done()
+    assert coord_a.override_tracker.is_on_hold("fan.rl_exh_a") is True
+    assert room_rt.override_tracker.is_on_hold("switch.rl_room_dehum") is True
+
+    # Reload only Tent A while Tent B stays running on the same shared Lung Room
+    assert await hass.config_entries.async_reload(entry_a.entry_id) is True
+    await hass.async_block_till_done()
+
+    coord_a_reloaded = entry_a.runtime_data.coordinator
+    assert coord_a_reloaded is not coord_a
+    # 1) Tent A manual override persisted and restored across reload
+    assert coord_a_reloaded.override_tracker.is_on_hold("fan.rl_exh_a") is True
+    # 2) Shared Lung Room stays registered with exact member set & intact room override
+    room_rt_after = domain_arbiter._rooms[room_key]
+    assert room_rt_after.registered_entries == {entry_a.entry_id, entry_b.entry_id}
+    assert set(room_rt_after.member_refresh_callbacks) == {entry_a.entry_id, entry_b.entry_id}
+    assert room_rt_after.override_tracker.is_on_hold("switch.rl_room_dehum") is True
+    # 3) Sibling Tent B continues arbitrating cleanly after Tent A reload & sees room hold
+    await coord_b.async_refresh()
+    assert coord_b.data is not None
+    assert coord_b.data.room_arbitration is not None
+    assert "switch.rl_room_dehum" in coord_b.data.room_manual_holds
+    # 4) Dashboard still lists both growboxes & the shared Lung Room view
+    dash = build_dashboard_config(hass)
+    view_titles = {v.get("title") for v in dash["views"]}
+    assert "Tent Reload A" in view_titles
+    assert "Tent Reload B" in view_titles
+
+    # 5) Cleanly unloading both entries tears down the shared Lung Room runtime
+    assert await hass.config_entries.async_unload(entry_a.entry_id) is True
+    assert room_key in domain_arbiter._rooms
+    assert domain_arbiter._rooms[room_key].registered_entries == {entry_b.entry_id}
+    assert await hass.config_entries.async_unload(entry_b.entry_id) is True
+    assert room_key not in domain_arbiter._rooms

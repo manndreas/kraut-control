@@ -65,8 +65,6 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]
-disallow_untyped_defs = false
-warn_unused_ignores = false
 disable_error_code = ["index", "call-overload"]
 
 [tool.coverage.run]

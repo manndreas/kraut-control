@@ -595,7 +595,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
 
     # 4) Diagnostics, System Health, & Dashboard survive coordinator.data is None cleanly
     orig_data = t2.runtime_data.coordinator.data
-    t2.runtime_data.coordinator.data = None  # type: ignore[assignment]
+    t2.runtime_data.coordinator.data = None
     try:
         diag = await async_get_config_entry_diagnostics(hass, t2)
         assert "runtime" not in diag
@@ -626,7 +626,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
         "sensor.label_tent_lifetime_energy"
     )
     assert life_ent is not None
-    life_ent._last_seen_run_kwh = 10.0  # type: ignore[attr-defined]
+    life_ent._last_seen_run_kwh = 10.0
     coord2.stored_state.counters = coord2.stored_state.counters.__class__(
         run_started_at=coord2.stored_state.counters.run_started_at,
         phase_started_at=coord2.stored_state.counters.phase_started_at,

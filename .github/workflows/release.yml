@@ -177,7 +177,7 @@ jobs:
             LICENSE \
             README.md \
             hacs.json \
-            -x '*/__pycache__/*'
+            -x '*/__pycache__/*' '*.pyc' '*.pyo' '*/.DS_Store' '.DS_Store'
 
       - name: Create or update GitHub release
         env:

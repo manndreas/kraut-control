@@ -113,7 +113,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R13** | 4 | Grow-Journal-Card (TS/Lit), Actions, Timeline & Media-Loader | ~4.730 | Mittel | Erledigt | 8/8 umgesetzt (`R13-01`–`R13-08`; inkl. Real-Chromium-Fix für `ha-card` `@container` & `<kc-tooltip>` Overflow) |
 | **R14** | 4 | Field-Guide-Card (TS/Lit), Tabs, `ai_client`, Physik-Rechner, Markdown & SVGs | ~8.510 (2) | Mittel | Erledigt | 7/7 umgesetzt (`R14-01`–`R14-07`; inkl. P0-XSS-Fix, SVG-Generator-Sync & Real-Chromium-Test; **Meilenstein 4 erreicht**) |
 | **R15** | 5 | i18n (EN/DE), `sync_translations`, Strings, Icons, Terminologie & Doku/Guide | ~12.900 (3) | Niedrig | Erledigt | 7/7 umgesetzt (`R15-01`–`R15-07`; inkl. `XB-04` generierter Frontend-Card-i18n, Hassfest-Fix, P0–P4-Tooltips & Doku-/Formel-Abgleich) |
-| **R16** | 5 | Test-Architektur (pytest/Vitest/Browser), CI/CD, Biome/uv-Tooling & Quality Scale | Querschnitt | Mittel | Offen | — |
+| **R16** | 5 | Test-Architektur (pytest/Vitest/Browser), CI/CD, Biome/uv-Tooling & Quality Scale | Querschnitt | Mittel | Erledigt | 8/8 umgesetzt (`R16-01`–`R16-08`; WS-/Browser-Flake-Härtung, Multi-Tent-Reload-E2E, CI-Chromium & `Makefile`-Parität, `npm`-Dependabot, `mypy`-Test-Schärfung & Quality-Scale-Re-Audit; **Meilenstein 5 erreicht**) |
 
 Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (2) inkl. CSS-Styles (~1.090 LOC) und SVG-Templates/Generator (~1.740 LOC); (3) JSON-Übersetzungskataloge + Markdown-Dokumentation + `sync_translations.py`.
 

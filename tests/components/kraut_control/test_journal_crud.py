@@ -666,7 +666,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     # Offline OptionsFlow path (unloaded entry) also persists genetics & dry yield
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    entry.runtime_data = None  # type: ignore[assignment]
+    entry.runtime_data = None
     off_init = await hass.config_entries.options.async_init(entry.entry_id)
     off_m = await hass.config_entries.options.async_configure(
         off_init["flow_id"], {"next_step_id": "manage_run"}
