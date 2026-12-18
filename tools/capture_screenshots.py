@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import math
@@ -419,6 +420,110 @@ def _demo_lights_on_time() -> str:
     if 7 <= hour < 17:
         return "06:00:00"
     return f"{(hour - 4) % 24:02d}:00:00"
+
+
+def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Send a single authenticated WebSocket command to the local demo HA instance."""
+    import aiohttp
+
+    async def _run() -> dict[str, Any]:
+        ws_url = BASE_URL.replace("http://", "ws://") + "/api/websocket"
+        async with aiohttp.ClientSession() as session, session.ws_connect(ws_url) as ws:
+            hello = await ws.receive_json()
+            if hello.get("type") != "auth_required":
+                raise RuntimeError(f"Unexpected WS hello: {hello}")
+            await ws.send_json({"type": "auth", "access_token": token})
+            auth_res = await ws.receive_json()
+            if auth_res.get("type") != "auth_ok":
+                raise RuntimeError(f"WS auth failed: {auth_res}")
+            await ws.send_json({"id": 1, **payload})
+            res: dict[str, Any] = await ws.receive_json()
+            if not res.get("success"):
+                raise RuntimeError(f"WS command failed: {res}")
+            return res
+
+    return asyncio.run(_run())
+
+
+def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
+    """Seed a realistic 6-phase, 85-day run history into Flower Tent 1's store and reload."""
+    # Disable the entry first so HA unloads & flushes cleanly before we patch storage on disk.
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
+    )
+    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
+    deadline = time.monotonic() + 10.0
+    while not store_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    raw = json.loads(store_path.read_text(encoding="utf-8"))
+    data = raw["data"]
+
+    now_utc = datetime.now(UTC)
+    phase_segments: tuple[tuple[str, int], ...] = (
+        ("seedling", 10),
+        ("early_veg", 14),
+        ("late_veg", 12),
+        ("stretch", 14),
+        ("early_flower", 21),
+        ("late_flower", 14),
+    )
+    # 1-based ongoing day: 13 full days elapsed + 1 = Day 14 in late_flower (85d total, 49d flower).
+    completed_days = sum(days for _, days in phase_segments[:-1])
+    ongoing_elapsed = phase_segments[-1][1] - 1
+    run_started = now_utc - timedelta(days=completed_days + ongoing_elapsed)
+
+    cursor = run_started
+    history: list[dict[str, Any]] = []
+    flower_started: datetime | None = None
+    phase_started = run_started
+    for idx, (phase, days) in enumerate(phase_segments):
+        if phase == "stretch" and flower_started is None:
+            flower_started = cursor
+        if idx < len(phase_segments) - 1:
+            end_dt = cursor + timedelta(days=days)
+            history.append(
+                {
+                    "phase": phase,
+                    "started_at": cursor.isoformat(),
+                    "ended_at": end_dt.isoformat(),
+                    "duration_days": days,
+                    "custom_recipe_name": None,
+                }
+            )
+            cursor = end_dt
+        else:
+            phase_started = cursor
+            history.append(
+                {
+                    "phase": phase,
+                    "started_at": cursor.isoformat(),
+                    "ended_at": None,
+                    "duration_days": None,
+                    "custom_recipe_name": None,
+                }
+            )
+
+    data["active_phase"] = "late_flower"
+    data["run_started_at"] = run_started.isoformat()
+    data["phase_started_at"] = phase_started.isoformat()
+    data["flower_started_at"] = (flower_started or phase_started).isoformat()
+    data["completed_flower_days"] = 0
+    data["current_run_phase_history"] = history
+    data["energy_kwh_current_run"] = 184.6
+    data["lifetime_energy_kwh"] = 612.4
+    data["carbon_filter_wear_hours"] = 1240.0
+    data["accumulated_dli_mol_m2_d"] = 21.4
+    # run_stability_sum_hours stores sum(score_pct * hours), so 181356 / 2040 = 88.9% run avg.
+    data["run_stability_sum_hours"] = 181356.0
+    data["run_stability_hours"] = 2040.0
+    store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+    # Re-enable so HA loads the patched multi-phase run cleanly into memory.
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
+    )
 
 
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
@@ -1059,7 +1164,7 @@ def main() -> int:
         camera_entity_id = _create_demo_camera(token)
         _create_demo_ai_task(token)
         print("Configuring KrautControl demo entries & subentries...")
-        _create_growbox_entries(token, camera_entity_id=camera_entity_id)
+        entry1_id, _entry2_id = _create_growbox_entries(token, camera_entity_id=camera_entity_id)
         _wait_for_populated_states(
             token,
             [
@@ -1067,6 +1172,15 @@ def main() -> int:
                 "sensor.coco_drip_zone_irrigation_status",
                 "sensor.drying_tent_60_60_canopy_temperature",
                 "sensor.drying_tent_60_60_leaf_vpd",
+            ],
+        )
+        print("Seeding multi-phase 85-day run history for Flower Tent 1...")
+        _seed_multi_phase_run_history(token, entry1_id)
+        _wait_for_populated_states(
+            token,
+            [
+                "sensor.flower_tent_1_leaf_vpd",
+                "sensor.coco_drip_zone_irrigation_status",
             ],
         )
         print("Creating demo KrautControl automations...")
@@ -1144,26 +1258,32 @@ def main() -> int:
         seeded_entries: tuple[tuple[str, str, timedelta | None, bool], ...] = (
             (
                 "training",
-                "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
-                timedelta(days=26, hours=3),
+                "Topped main stems above the 5th node and started gentle LST tie-downs.",
+                timedelta(days=67, hours=2),
                 False,
             ),
             (
-                "ipm",
-                "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
-                timedelta(days=18, hours=5),
+                "training",
+                "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
+                timedelta(days=53, hours=3),
                 False,
             ),
             (
                 "defoliation",
                 "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
-                timedelta(days=11, hours=2),
+                timedelta(days=41, hours=2),
+                False,
+            ),
+            (
+                "ipm",
+                "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
+                timedelta(days=24, hours=5),
                 False,
             ),
             (
                 "milestone",
                 "Dense bract stacking across all four tops; aromatic resin production picking up.",
-                timedelta(days=4, hours=4),
+                timedelta(days=6, hours=4),
                 False,
             ),
             (
