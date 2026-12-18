@@ -134,19 +134,22 @@ What the workflow does:
    mock entities in
    [tools/demo_config/configuration.yaml](../../tools/demo_config/configuration.yaml).
 3. Completes onboarding and creates two demo growboxes (*Flower Tent 1* and
-   *Drying Tent 60/60*), a *Lung Room* subentry, and an *Irrigation Zone*
-   subentry via the Home Assistant REST flow APIs, then nudges sample values for
-   Recorder sparklines.
-4. Captures 15 compact PNG views in **both** light and dark themes
-   (`30` `*-light.png` / `*-dark.png` files, `1200×760` dashboard/config,
-   `1200×1040` Field Guide tabs, `1000×720` setup dialog) into
-   [docs/images/screenshots/](../images/screenshots) via Playwright and
-   optimizes them offline (`pngquant` or Pillow `FASTOCTREE` + `oxipng`/`optipng`):
-   `dashboard-overview`, `dashboard-tent`, `dashboard-lung-room`,
-   `subview-devices`, `subview-journal`, `field-guide-diagnostics`,
-   `field-guide-calculators`, `field-guide-targets`, `field-guide-handbook`,
-   `field-guide-setup`, `field-guide-ai-check`, `integration-overview`,
-   `device-growbox`, `device-irrigation-zone`, and `setup-step1`.
+   *Drying Tent 60/60*), a *Lung Room* subentry, an *Irrigation Zone* subentry
+   with reservoir sensors, and two *Curing Jar* subentries via the Home
+   Assistant REST flow APIs, then seeds realistic multi-phase journal history,
+   `60/60` drying equilibrium progress, and 24-hour Recorder sparklines.
+4. Captures 17 PNG views in **both** light and dark themes (`34` `*-light.png`
+   / `*-dark.png` files across dashboard, subview, Field Guide, and setup
+   screens) into [docs/images/screenshots/](../images/screenshots) via
+   Playwright and optimizes them offline strictly **losslessly in full truecolor
+   (`RGB`/`RGBA`)** without bit-depth or palette reduction (`oxipng --nb --nc`,
+   `optipng -nb -nc`, or lossless Pillow `compress_level=9`):
+   `dashboard-overview`, `dashboard-tent`, `dashboard-irrigation`,
+   `dashboard-drying`, `dashboard-lung-room`, `subview-devices`,
+   `subview-journal`, `field-guide-diagnostics`, `field-guide-calculators`,
+   `field-guide-targets`, `field-guide-handbook`, `field-guide-setup`,
+   `field-guide-ai-check`, `integration-overview`, `device-growbox`,
+   `device-irrigation-zone`, and `setup-step1`.
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such
 as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.

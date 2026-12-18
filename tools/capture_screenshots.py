@@ -28,6 +28,9 @@ BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
 
 VIEWPORT_MAIN = {"width": 1200, "height": 760}
+VIEWPORT_OVERVIEW = {"width": 1200, "height": 620}
+VIEWPORT_JOURNAL = {"width": 1200, "height": 1420}
+VIEWPORT_IRRIGATION = {"width": 560, "height": 640}
 VIEWPORT_GUIDE = {"width": 1200, "height": 1040}
 VIEWPORT_DIALOG = {"width": 1000, "height": 720}
 
@@ -312,8 +315,8 @@ def _seed_recorder_history() -> None:
 
     def _dry_temp_curve(i: int) -> float:
         frac = i / steps
-        val = 16.2 + 0.25 * math.sin(frac * 6.0 * math.pi)
-        return round(16.2 if i == steps - 1 else val, 2)
+        val = 19.2 + 0.25 * math.sin(frac * 6.0 * math.pi)
+        return round(19.2 if i == steps - 1 else val, 2)
 
     def _dry_rh_curve(i: int) -> float:
         frac = i / steps
@@ -322,8 +325,8 @@ def _seed_recorder_history() -> None:
 
     def _dry_vpd_curve(i: int) -> float:
         frac = i / steps
-        val = 0.74 + 0.02 * math.sin(frac * 6.0 * math.pi)
-        return round(0.74 if i == steps - 1 else val, 2)
+        val = 0.90 + 0.02 * math.sin(frac * 6.0 * math.pi)
+        return round(0.90 if i == steps - 1 else val, 2)
 
     def _room_temp_curve(i: int) -> float:
         frac = i / steps
@@ -526,6 +529,29 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
     )
 
 
+def _seed_drying_tent_state(token: str, entry_id: str) -> None:
+    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's store."""
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
+    )
+    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
+    deadline = time.monotonic() + 10.0
+    while not store_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    raw = json.loads(store_path.read_text(encoding="utf-8"))
+    data = raw["data"]
+    data["drying_equilibrium_hours"] = 14.5
+    data["run_stability_sum_hours"] = 9043.2
+    data["run_stability_hours"] = 96.0
+    store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
+    )
+
+
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
     """Create 2 Growbox entries + Lung Room + Irrigation subentries via REST flow API."""
     # Tent 1: Flower Tent 1 (late_flower, day 35, full actuators + sensors)
@@ -671,6 +697,11 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "irrigation_schedule": {
                 "pulse_seconds": 6,
             },
+            "irrigation_sensors": {
+                "ec_sensor": "sensor.tent_1_reservoir_ec",
+                "ph_sensor": "sensor.tent_1_reservoir_ph",
+                "water_temp_sensor": "sensor.tent_1_reservoir_water_temp",
+            },
         },
         token=token,
     )
@@ -714,6 +745,30 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         token=token,
     )
     entry2_id = res2["result"]["entry_id"]
+
+    # Curing Jars on Drying Tent 60/60 (1 optimal in 58-62%, 1 needing burp at 65.2%)
+    for jar_name, hum_eid, temp_eid in (
+        ("Jar #1 · Main Colas", "sensor.jar_1_humidity", "sensor.jar_1_temperature"),
+        ("Jar #2 · Lower Buds", "sensor.jar_2_humidity", "sensor.jar_2_temperature"),
+    ):
+        sub_jar = _http_json(
+            "POST",
+            "/api/config/config_entries/subentries/flow",
+            {"handler": [entry2_id, "curing_container"]},
+            token=token,
+        )
+        _http_json(
+            "POST",
+            f"/api/config/config_entries/subentries/flow/{sub_jar['flow_id']}",
+            {
+                "container_name": jar_name,
+                "container_humidity_sensor": hum_eid,
+                "container_temp_sensor": temp_eid,
+                "burp_alert_rh_pct": 64.0,
+            },
+            token=token,
+        )
+
     return entry1_id, entry2_id
 
 
@@ -908,7 +963,7 @@ def _capture_theme(
 ) -> dict[str, str]:
     """Capture the complete set of dashboard, Field Guide, and config screenshots for one theme."""
     # 1) Dashboard: Multi-Tent Overview
-    page.set_viewport_size(VIEWPORT_MAIN)
+    page.set_viewport_size(VIEWPORT_OVERVIEW)
     page.goto(f"{BASE_URL}/kraut-control/overview")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _dismiss_http_confirm_if_present(page)
@@ -916,19 +971,58 @@ def _capture_theme(
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
 
     # 2) Dashboard: Flower Tent 1 Cockpit (clean 1-screen tab with Climate Chart & Light Cycle)
+    page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
 
-    # 2b) Subview: Grow Journal & Interactive Timeline
-    page.set_viewport_size(VIEWPORT_GUIDE)
+    # 2a) Dashboard: Irrigation & Root-Zone Card (cleanly framed single-column section crop)
+    page.set_viewport_size(VIEWPORT_IRRIGATION)
+    irr_card = page.locator("kraut-control-irrigation-card").first
+    irr_card.wait_for(timeout=20000)
+    irr_card.evaluate(
+        """(el) => {
+            const section = el.closest('hui-grid-section') || el;
+            section.scrollIntoView({ behavior: 'instant', block: 'center' });
+        }"""
+    )
+    page.wait_for_timeout(450)
+    irr_box = irr_card.evaluate(
+        """(el) => {
+            const section = el.closest('hui-grid-section') || el;
+            const r = section.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }"""
+    )
+    clip_y = max(0.0, float(irr_box["y"]) - 64.0)
+    clip_h = min(float(VIEWPORT_IRRIGATION["height"]) - clip_y, float(irr_box["height"]) + 88.0)
+    page.screenshot(
+        path=str(OUTPUT_DIR / f"dashboard-irrigation-{mode}.png"),
+        clip={
+            "x": 0.0,
+            "y": clip_y,
+            "width": float(VIEWPORT_IRRIGATION["width"]),
+            "height": clip_h,
+        },
+    )
+
+    # 2b) Dashboard: Drying Tent 60/60 (Drying & Curing Card with 60/60 equilibrium & curing jars)
+    page.set_viewport_size(VIEWPORT_MAIN)
+    page.goto(f"{BASE_URL}/kraut-control/drying_tent_60_60")
+    page.locator("kraut-control-curing-card").first.wait_for(timeout=20000)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-drying-{mode}.png"))
+
+    # 2c) Subview: Grow Journal & Interactive Timeline (plus complete Run & Maintenance sidebar)
+    page.set_viewport_size(VIEWPORT_JOURNAL)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
     page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
+    page.locator("kraut-control-run-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"subview-journal-{mode}.png"))
 
-    # 2c) Subview: Regulated Devices & Fine Offsets
+    # 2d) Subview: Regulated Devices & Fine Offsets
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
     page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)
@@ -1155,6 +1249,11 @@ def main() -> int:
                 "switch.humidifier",
                 "switch.dehumidifier",
                 "switch.irrigation_pump",
+                "sensor.tent_1_reservoir_ec",
+                "sensor.tent_1_reservoir_ph",
+                "sensor.tent_1_reservoir_water_temp",
+                "sensor.jar_1_humidity",
+                "sensor.jar_2_humidity",
                 "sensor.lung_room_temperature",
                 "binary_sensor.window",
                 "fan.room_ventilation",
@@ -1164,7 +1263,7 @@ def main() -> int:
         camera_entity_id = _create_demo_camera(token)
         _create_demo_ai_task(token)
         print("Configuring KrautControl demo entries & subentries...")
-        entry1_id, _entry2_id = _create_growbox_entries(token, camera_entity_id=camera_entity_id)
+        entry1_id, entry2_id = _create_growbox_entries(token, camera_entity_id=camera_entity_id)
         _wait_for_populated_states(
             token,
             [
@@ -1176,11 +1275,14 @@ def main() -> int:
         )
         print("Seeding multi-phase 85-day run history for Flower Tent 1...")
         _seed_multi_phase_run_history(token, entry1_id)
+        print("Seeding 60/60 equilibrium progress for Drying Tent 60/60...")
+        _seed_drying_tent_state(token, entry2_id)
         _wait_for_populated_states(
             token,
             [
                 "sensor.flower_tent_1_leaf_vpd",
                 "sensor.coco_drip_zone_irrigation_status",
+                "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
         print("Creating demo KrautControl automations...")
@@ -1326,6 +1428,9 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+        exports_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
+        if exports_dir.exists():
+            shutil.rmtree(exports_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

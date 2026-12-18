@@ -64,6 +64,24 @@ layers:
    can be pumped onto the floor — catching dislodged drippers, kinked lines, or
    probes that slipped out of the pot.
 
+## Irrigation & Root-Zone Dashboard Card
+
+As soon as one or more Irrigation Zones are configured on a growbox, the
+built-in dashboard automatically renders the unified
+**Irrigation & Root-Zone** card (`custom:kraut-control-irrigation-card`),
+scaling cleanly across `1..N` zones with:
+
+- Substrate-aware **VWC target-band gauges** showing live moisture, dryback
+  status, and phase-specific target corridors
+- Live **pulse / soak countdowns** and daily runtime budget progress
+- Clickable **Reservoir EC, pH, and water-temperature** chips with per-metric
+  drift highlighting
+- Integrated top-first **lockout** and **offline leak-sensor** alert banners
+- Inline confirmation bars (`Escape` cancels) guarding **Water now** and
+  **Reset lockout**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone dashboard card" src="./images/screenshots/dashboard-irrigation-dark.png" width="560"></picture>
+
 ## Irrigation Zone Entities
 
 Each Irrigation Zone subentry creates a child device with capability-gated

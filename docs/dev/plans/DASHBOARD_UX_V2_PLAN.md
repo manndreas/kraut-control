@@ -22,7 +22,7 @@
 | **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
-| **Step 8** | Final Screenshots, Docs Sync, Changelog & PR to `main` | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 8** | Final Screenshots, Docs Sync, Changelog & PR to `main` | `[x] Done` | `feat/dashboard-ux-v2` |
 
 ---
 

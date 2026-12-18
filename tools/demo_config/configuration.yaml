@@ -48,18 +48,60 @@ input_number:
     max: 100
     step: 0.5
     initial: 41.5
+  tent_1_reservoir_ec_sim:
+    name: Tent 1 Reservoir EC Sim
+    min: 0
+    max: 5
+    step: 0.1
+    initial: 1.8
+  tent_1_reservoir_ph_sim:
+    name: Tent 1 Reservoir pH Sim
+    min: 4
+    max: 9
+    step: 0.1
+    initial: 6.0
+  tent_1_reservoir_water_temp_sim:
+    name: Tent 1 Reservoir Water Temp Sim
+    min: 10
+    max: 30
+    step: 0.1
+    initial: 20.2
   tent_2_temp_sim:
     name: Tent 2 Temp Sim
     min: 10
     max: 35
     step: 0.1
-    initial: 16.2
+    initial: 19.2
   tent_2_rh_sim:
     name: Tent 2 RH Sim
     min: 20
     max: 90
     step: 0.5
     initial: 59.5
+  jar_1_rh_sim:
+    name: Jar 1 RH Sim
+    min: 30
+    max: 85
+    step: 0.5
+    initial: 60.5
+  jar_1_temp_sim:
+    name: Jar 1 Temp Sim
+    min: 10
+    max: 30
+    step: 0.1
+    initial: 19.4
+  jar_2_rh_sim:
+    name: Jar 2 RH Sim
+    min: 30
+    max: 85
+    step: 0.5
+    initial: 65.2
+  jar_2_temp_sim:
+    name: Jar 2 Temp Sim
+    min: 10
+    max: 30
+    step: 0.1
+    initial: 19.6
   lung_room_temp_sim:
     name: Lung Room Temp Sim
     min: 10
@@ -149,18 +191,58 @@ template:
         unit_of_measurement: "%"
         state_class: measurement
         state: "{{ states('input_number.tent_1_soil_vwc_sim') | float(41.5) }}"
+      - name: "Tent 1 Reservoir EC"
+        unique_id: demo_tent_1_reservoir_ec
+        unit_of_measurement: "mS/cm"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_reservoir_ec_sim') | float(1.8) }}"
+      - name: "Tent 1 Reservoir pH"
+        unique_id: demo_tent_1_reservoir_ph
+        device_class: ph
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_reservoir_ph_sim') | float(6.0) }}"
+      - name: "Tent 1 Reservoir Water Temp"
+        unique_id: demo_tent_1_reservoir_water_temp
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_reservoir_water_temp_sim') | float(20.2) }}"
       - name: "Tent 2 Temperature"
         unique_id: demo_tent_2_temperature
         device_class: temperature
         unit_of_measurement: "°C"
         state_class: measurement
-        state: "{{ states('input_number.tent_2_temp_sim') | float(16.2) }}"
+        state: "{{ states('input_number.tent_2_temp_sim') | float(19.2) }}"
       - name: "Tent 2 Humidity"
         unique_id: demo_tent_2_humidity
         device_class: humidity
         unit_of_measurement: "%"
         state_class: measurement
         state: "{{ states('input_number.tent_2_rh_sim') | float(59.5) }}"
+      - name: "Jar 1 Humidity"
+        unique_id: demo_jar_1_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.jar_1_rh_sim') | float(60.5) }}"
+      - name: "Jar 1 Temperature"
+        unique_id: demo_jar_1_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.jar_1_temp_sim') | float(19.4) }}"
+      - name: "Jar 2 Humidity"
+        unique_id: demo_jar_2_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.jar_2_rh_sim') | float(65.2) }}"
+      - name: "Jar 2 Temperature"
+        unique_id: demo_jar_2_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.jar_2_temp_sim') | float(19.6) }}"
       - name: "Lung Room Temperature"
         unique_id: demo_lung_room_temperature
         device_class: temperature

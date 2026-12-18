@@ -48,9 +48,11 @@ hashed card chunks on demand):
     progressive pagination, lightbox & timelapse GIF viewer, and contextual
     `MD` / `JSON` / `ZIP` export drawer — paired with a right sidebar holding
     the live **Field Guide · Phase Tip** card (`custom:kraut-control-phase-tip-card`),
-    **Run & Lifecycle** (with confirmation-protected finish/start buttons),
-    **Energy & Cost** (including projected run cost), and the 24-hour
-    **Activity** `logbook` card.
+    the consolidated **Run & Maintenance** card (`custom:kraut-control-run-card`
+    with run/phase days, **Current** vs. **Run average** stability, energy &
+    electricity cost forecast, humidity-weighted carbon-filter wear & reset,
+    and inline-confirmed lifecycle actions), and the 24-hour **Activity**
+    `logbook` card.
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` grouped by role (with composite HRV
     supply/extract row, actual → target, localized reason, `P0`–`P4` priority,
@@ -58,7 +60,8 @@ hashed card chunks on demand):
     clearly labeled **Fine Offsets** (phase temperature/VPD offsets).
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
-  across sharing growboxes), centralizing arbiter status, participating tents,
+  across sharing growboxes), centralizing a unified `custom:kraut-control-status-card`
+  (with integrated `lung_room_mold_risk` alerts and participating growboxes),
   window contacts, 24-hour room climate sparklines, a room-scoped **Regulated
   Devices** card (showing composite HRV `In % · Out %` supply/extract targets
   when odor negative pressure is active), and live room `CONFIG` inline tuning
@@ -337,6 +340,10 @@ All views adapt automatically to light and dark themes:
 | Multi-Tent Overview | Dedicated Lung Room |
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.png"></picture> |
+
+| Drying (`60/60`) & Curing | Irrigation & Root-Zone Card |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone card" src="./images/screenshots/dashboard-irrigation-dark.png"></picture> |
 
 | Field Guide — Diagnostics | Field Guide — Targets & Progression |
 | --- | --- |
