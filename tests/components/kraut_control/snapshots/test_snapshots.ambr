@@ -655,7 +655,19 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'icon_tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change operating mode for Snapshot Growbox? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.',
+                  }),
+                }),
                 'name': 'Operating mode',
+                'tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change operating mode for Snapshot Growbox? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.',
+                  }),
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -665,7 +677,19 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'icon_tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change growth phase for Snapshot Growbox? Switching phases immediately updates climate, VPD, and lighting targets.',
+                  }),
+                }),
                 'name': 'Growth phase',
+                'tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change growth phase for Snapshot Growbox? Switching phases immediately updates climate, VPD, and lighting targets.',
+                  }),
+                }),
                 'type': 'tile',
               }),
               dict({

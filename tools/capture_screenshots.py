@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -932,55 +933,14 @@ def _capture_theme(
     return device_map
 
 
-def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
-    """Shrink a PNG offline to TinyPNG-level sizes via pngquant/Pillow + oxipng/optipng."""
+def _optimize_png(path: Path) -> tuple[int, int]:
+    """Optimize a PNG losslessly without ever reducing bit depth or color space."""
     before = path.stat().st_size
-
-    if not lossless:
-        pngquant = shutil.which("pngquant")
-        if pngquant:
-            tmp_path = path.with_suffix(".quant.tmp.png")
-            try:
-                res = subprocess.run(
-                    [
-                        pngquant,
-                        "--quality=75-92",
-                        "--speed",
-                        "1",
-                        "--strip",
-                        "--force",
-                        "--output",
-                        str(tmp_path),
-                        "--",
-                        str(path),
-                    ],
-                    check=False,
-                    capture_output=True,
-                )
-                if res.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size < before:
-                    tmp_path.replace(path)
-            finally:
-                tmp_path.unlink(missing_ok=True)
-        else:
-            from PIL import Image
-
-            with Image.open(path) as img:
-                rgba = img.convert("RGBA") if img.mode not in ("RGB", "RGBA") else img
-                quantized = rgba.quantize(
-                    colors=256,
-                    method=Image.Quantize.FASTOCTREE,
-                    dither=Image.Dither.FLOYDSTEINBERG,
-                )
-                buf = io.BytesIO()
-                quantized.save(buf, format="PNG", optimize=True, compress_level=9)
-                q_data = buf.getvalue()
-            if len(q_data) < path.stat().st_size:
-                path.write_bytes(q_data)
 
     oxipng = shutil.which("oxipng")
     if oxipng:
         subprocess.run(
-            [oxipng, "-o", "4", "--strip", "safe", "--quiet", str(path)],
+            [oxipng, "-o", "4", "--strip", "safe", "--nb", "--nc", "--quiet", str(path)],
             check=False,
             capture_output=True,
         )
@@ -989,7 +949,7 @@ def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
     optipng = shutil.which("optipng")
     if optipng:
         subprocess.run(
-            [optipng, "-o2", "-quiet", str(path)],
+            [optipng, "-o2", "-nb", "-nc", "-quiet", str(path)],
             check=False,
             capture_output=True,
         )
@@ -1008,8 +968,8 @@ def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
     return before, path.stat().st_size
 
 
-def _optimize_screenshots(directory: Path = OUTPUT_DIR, *, lossless: bool = False) -> None:
-    """Optimize all generated light/dark PNG screenshots in ``directory``."""
+def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
+    """Losslessly optimize all generated light/dark PNG screenshots in ``directory``."""
     targets = sorted(
         p for p in directory.glob("*.png") if p.name.endswith(("-light.png", "-dark.png"))
     )
@@ -1018,17 +978,17 @@ def _optimize_screenshots(directory: Path = OUTPUT_DIR, *, lossless: bool = Fals
     total_before = 0
     total_after = 0
     for png in targets:
-        b, a = _optimize_png(png, lossless=lossless)
+        b, a = _optimize_png(png)
         total_before += b
         total_after += a
     saved_pct = (100.0 * (total_before - total_after) / total_before) if total_before else 0.0
     print(
-        f"Optimized {len(targets)} PNGs: "
+        f"Optimized {len(targets)} PNGs (lossless truecolor): "
         f"{total_before / 1024:.0f} KB -> {total_after / 1024:.0f} KB (-{saved_pct:.0f}%)"
     )
 
 
-def _capture_all(tokens: dict[str, Any], *, lossless: bool = False) -> None:
+def _capture_all(tokens: dict[str, Any]) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
@@ -1049,13 +1009,12 @@ def _capture_all(tokens: dict[str, Any], *, lossless: bool = False) -> None:
 
         browser.close()
 
-    _optimize_screenshots(OUTPUT_DIR, lossless=lossless)
+    _optimize_screenshots(OUTPUT_DIR)
 
 
 def main() -> int:
-    lossless = "--lossless" in sys.argv[1:]
     if "--optimize-only" in sys.argv[1:]:
-        _optimize_screenshots(OUTPUT_DIR, lossless=lossless)
+        _optimize_screenshots(OUTPUT_DIR)
         return 0
 
     hass_bin = Path(sys.executable).parent / "hass"
@@ -1163,7 +1122,11 @@ def main() -> int:
                 "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
-        # Seed rich run metadata + Grow Journal entries for the Journal UI 2.0 subview.
+        # Let Recorder flush live entity rows to SQLite before seeding 24h history against them.
+        time.sleep(2.0)
+        print("Seeding 24h Recorder history for sparkline graphs...")
+        _seed_recorder_history()
+        # Seed rich run metadata + staggered multi-day Grow Journal entries + snapshot photo.
         _http_json(
             "POST",
             "/api/services/kraut_control/update_run_metadata",
@@ -1177,26 +1140,63 @@ def main() -> int:
             },
             token=token,
         )
-        for category, text in (
-            ("defoliation", "Cleaned shaded lower leaves below trellis for smooth airflow."),
-            ("watering_feeding", "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely."),
-        ):
+        now_utc = datetime.now(UTC)
+        seeded_entries: tuple[tuple[str, str, timedelta | None, bool], ...] = (
+            (
+                "training",
+                "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
+                timedelta(days=26, hours=3),
+                False,
+            ),
+            (
+                "ipm",
+                "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
+                timedelta(days=18, hours=5),
+                False,
+            ),
+            (
+                "defoliation",
+                "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
+                timedelta(days=11, hours=2),
+                False,
+            ),
+            (
+                "milestone",
+                "Dense bract stacking across all four tops; aromatic resin production picking up.",
+                timedelta(days=4, hours=4),
+                False,
+            ),
+            (
+                "watering_feeding",
+                "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely after coco fertigation.",
+                timedelta(hours=6),
+                False,
+            ),
+            (
+                "note",
+                "Trichome check: ~85% cloudy, 15% amber on upper bracts. Tapering DLI slightly for final ripening.",
+                None,
+                True,
+            ),
+        )
+        for category, text, offset, attach_snap in seeded_entries:
+            payload: dict[str, Any] = {
+                "entity_id": "sensor.flower_tent_1_controller_status",
+                "category": category,
+                "text": text,
+            }
+            if offset is not None:
+                payload["timestamp"] = (now_utc - offset).isoformat()
+            if attach_snap:
+                payload["attach_snapshot"] = True
             _http_json(
                 "POST",
                 "/api/services/kraut_control/add_journal_entry",
-                {
-                    "entity_id": "sensor.flower_tent_1_controller_status",
-                    "category": category,
-                    "text": text,
-                },
+                payload,
                 token=token,
             )
-        # Let Recorder flush live entity rows to SQLite before seeding 24h history against them.
-        time.sleep(2.0)
-        print("Seeding 24h Recorder history for sparkline graphs...")
-        _seed_recorder_history()
         print("Capturing screenshots with Playwright...")
-        _capture_all(tokens, lossless=lossless)
+        _capture_all(tokens)
         print(f"Done! Screenshots saved to {OUTPUT_DIR}")
         return 0
     finally:

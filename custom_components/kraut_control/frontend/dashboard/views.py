@@ -28,6 +28,7 @@ from .common import (
     _heading_badges,
     _language_for_hass,
     _loaded_entries,
+    _navigate_action,
     _pack_tile_pair,
     _resolve_entry,
     _scoped_entity_registry_cache,
@@ -172,11 +173,26 @@ def _build_multi_tent_overview_view(
         elif len(climate_tiles) == 1:
             _set_tile_columns(climate_tiles[0], "full")
         cards.extend(climate_tiles)
+        tent_path = entry_paths[entry.entry_id]
         cards.extend(
             _pack_tile_pair(
                 [
-                    *_tile_if_present(entity_reg, entry.entry_id, "operating_mode", color="teal"),
-                    *_tile_if_present(entity_reg, entry.entry_id, "growth_phase", color="green"),
+                    *_tile_if_present(
+                        entity_reg,
+                        entry.entry_id,
+                        "operating_mode",
+                        color="teal",
+                        tap_action=_navigate_action(tent_path),
+                        icon_tap_action=_navigate_action(tent_path),
+                    ),
+                    *_tile_if_present(
+                        entity_reg,
+                        entry.entry_id,
+                        "growth_phase",
+                        color="green",
+                        tap_action=_navigate_action(tent_path),
+                        icon_tap_action=_navigate_action(tent_path),
+                    ),
                 ]
             )
         )

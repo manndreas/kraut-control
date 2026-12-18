@@ -1201,3 +1201,76 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
+
+
+async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
+    hass: HomeAssistant,
+) -> None:
+    """Verify confirmation-guarded mode/phase tiles in Cockpit and read-only navigation on Overview."""
+    dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
+
+    # 1) All Growboxes overview: operating_mode & growth_phase navigate to the tent (no select dialog)
+    overview = next(v for v in dash["views"] if v["path"] == "overview")
+    expected_paths = {"Flower Box": "flower_box", "Dry Box": "dry_box"}
+    for sec in overview["sections"]:
+        tent_name = sec["cards"][0]["heading"]
+        expected_path = expected_paths[tent_name]
+        by_eid = {c["entity"]: c for c in sec["cards"] if c.get("type") == "tile"}
+        for suffix in ("operating_mode", "growth_phase"):
+            tile = next(c for eid, c in by_eid.items() if eid.endswith(f"_{suffix}"))
+            assert tile["tap_action"] == {
+                "action": "navigate",
+                "navigation_path": expected_path,
+            }
+            assert tile["icon_tap_action"] == {
+                "action": "navigate",
+                "navigation_path": expected_path,
+            }
+            assert tile["tap_action"] is not tile["icon_tap_action"]
+
+    # 2) Tent Cockpit (DE): operating_mode & growth_phase guard both tap and icon tap with confirmation
+    t1_view = next(v for v in dash["views"] if v["path"] == "flower_box")
+    cockpit_tiles = {
+        c["entity"]: c for c in t1_view["sections"][0]["cards"] if c.get("type") == "tile"
+    }
+    mode_tile = cockpit_tiles["select.flower_box_operating_mode"]
+    phase_tile = cockpit_tiles["select.flower_box_growth_phase"]
+    for tile, expected_phrase in (
+        (mode_tile, "Betriebsmodus für Flower Box ändern?"),
+        (phase_tile, "Wachstumsphase für Flower Box ändern?"),
+    ):
+        assert tile["tap_action"]["action"] == "more-info"
+        assert expected_phrase in tile["tap_action"]["confirmation"]["text"]
+        assert tile["icon_tap_action"] == tile["tap_action"]
+        assert tile["tap_action"] is not tile["icon_tap_action"]
+        assert tile["tap_action"]["confirmation"] is not tile["icon_tap_action"]["confirmation"]
+
+    # Tending tiles remain immediate 1-tap actions without confirmation
+    for btn_eid in (
+        "button.flower_box_maintenance_pause_30_min",
+        "button.flower_box_inspection_light_10_min",
+    ):
+        assert "confirmation" not in cockpit_tiles[btn_eid]["tap_action"]
+
+    # 3) English standalone cockpit section + YAML export has zero anchors/aliases
+    from custom_components.kraut_control.frontend.dashboard import (
+        build_section_config,
+        export_dashboard_yaml,
+    )
+
+    en_cockpit = build_section_config(hass, section="cockpit", growbox="Flower Box", language="en")
+    en_tiles = {c["entity"]: c for c in en_cockpit["cards"] if c.get("type") == "tile"}
+    assert (
+        "Change operating mode for Flower Box?"
+        in en_tiles["select.flower_box_operating_mode"]["tap_action"]["confirmation"]["text"]
+    )
+    assert (
+        "Change growth phase for Flower Box?"
+        in en_tiles["select.flower_box_growth_phase"]["tap_action"]["confirmation"]["text"]
+    )
+    exported_yaml = export_dashboard_yaml(hass)
+    assert "&id" not in exported_yaml
+    assert "*id" not in exported_yaml
+
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)

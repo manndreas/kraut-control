@@ -13,6 +13,7 @@ from .common import (
     _build_camera_card,
     _build_status_tiles,
     _button_tile_if_present,
+    _guarded_more_info_action,
     _heading_badges,
     _lookup_entity_entry,
     _lookup_entity_id,
@@ -50,11 +51,27 @@ def _build_cockpit_section(
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
     control_cards.extend(_build_status_tiles(entity_reg, entry))
+    mode_confirm = labels["confirm_change_operating_mode"].format(name=name)
+    phase_confirm = labels["confirm_change_growth_phase"].format(name=name)
     control_cards.extend(
         _pack_tile_pair(
             [
-                *_tile_if_present(entity_reg, entry.entry_id, "operating_mode", color="teal"),
-                *_tile_if_present(entity_reg, entry.entry_id, "growth_phase", color="green"),
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "operating_mode",
+                    color="teal",
+                    tap_action=_guarded_more_info_action(mode_confirm),
+                    icon_tap_action=_guarded_more_info_action(mode_confirm),
+                ),
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "growth_phase",
+                    color="green",
+                    tap_action=_guarded_more_info_action(phase_confirm),
+                    icon_tap_action=_guarded_more_info_action(phase_confirm),
+                ),
             ]
         )
     )

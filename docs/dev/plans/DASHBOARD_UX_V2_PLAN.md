@@ -16,7 +16,7 @@
 | Step | Work Package | Status | Target Branch / Commit |
 | --- | --- | --- | --- |
 | **Step 1** | Quick-Win & Cross-View Consistency Pass | `[x] Done` | `feat/dashboard-ux-v2` |
-| **Step 2** | Cockpit Mode & Phase Guardrails (`Betriebsmodus` & `Wachstumsphase`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 2** | Cockpit Mode & Phase Guardrails (`Betriebsmodus` & `Wachstumsphase`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 3** | Remove `report-download-card` & Lazy-Split `field-guide-card` Tabs | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
@@ -177,9 +177,10 @@ scannable Mission-Control card per growbox:
 
 ### Step 8 — Final Polish, Screenshots, Docs Sync & PR to `main`
 
-- Regenerate all repository Light/Dark screenshots (`make screenshots`),
-  including dedicated captures for the 4 new cards and refreshed overview/tent/
-  lung-room views.
+- Regenerate all repository Light/Dark screenshots (`make screenshots`) with
+  **strictly lossless full color depth** (never quantize/reduce PNG bit depth)
+  and rich multi-day Grow Journal demo content, including dedicated captures
+  for the 4 new cards and refreshed overview/tent/lung-room views.
 - Sync user and developer documentation (`README.md`, `docs/DASHBOARD.md`,
   `docs/IRRIGATION.md`, `docs/DRYING_AND_CURING.md`, `docs/CONTROLS.md`,
   `docs/dev/UI_STYLE_GUIDE.md`, `docs/dev/plans/MASTER_PLAN.md`).

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -276,6 +277,22 @@ def _pack_variable_tiles(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return cards
 
 
+def _guarded_more_info_action(confirmation_text: str) -> dict[str, Any]:
+    """Build a fresh confirmation-guarded ``more-info`` tap action (avoids YAML anchors)."""
+    return {
+        "action": "more-info",
+        "confirmation": {"text": confirmation_text},
+    }
+
+
+def _navigate_action(navigation_path: str) -> dict[str, Any]:
+    """Build a fresh Lovelace ``navigate`` tap action (avoids YAML anchors)."""
+    return {
+        "action": "navigate",
+        "navigation_path": navigation_path,
+    }
+
+
 def _tile_if_present(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -290,6 +307,7 @@ def _tile_if_present(
     label_override: str | None = None,
     vertical: bool = False,
     tap_action: dict[str, Any] | None = None,
+    icon_tap_action: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     item = _lookup_entity_entry(entity_reg, entry_id, key, subentry_id=subentry_id)
     if item is None:
@@ -304,13 +322,15 @@ def _tile_if_present(
     if state_content is not None:
         card["state_content"] = state_content
     if features is not None:
-        card["features"] = features
+        card["features"] = [dict(feature) for feature in features]
     if columns is not None:
         card["grid_options"] = {"columns": columns, "rows": "auto"}
     if visibility is not None:
-        card["visibility"] = visibility
+        card["visibility"] = deepcopy(visibility)
     if tap_action is not None:
         card["tap_action"] = tap_action
+    if icon_tap_action is not None:
+        card["icon_tap_action"] = icon_tap_action
     return [card]
 
 
@@ -340,17 +360,21 @@ def _button_tile_if_present(
     if not cards:
         return []
     card = cards[0]
-    press_action: dict[str, Any] = {
-        "action": "perform-action",
-        "perform_action": "button.press",
-        "target": {"entity_id": card["entity"]},
-    }
-    if confirmation_text is not None:
-        press_action["confirmation"] = {"text": confirmation_text}
-    # Override default more-info tap behavior; copy dicts to avoid YAML anchors on export.
+
+    def _make_press_action() -> dict[str, Any]:
+        action: dict[str, Any] = {
+            "action": "perform-action",
+            "perform_action": "button.press",
+            "target": {"entity_id": card["entity"]},
+        }
+        if confirmation_text is not None:
+            action["confirmation"] = {"text": confirmation_text}
+        return action
+
+    # Override default more-info tap behavior; build fresh nested dicts to avoid YAML anchors.
     card["hide_state"] = True
-    card["tap_action"] = dict(press_action)
-    card["icon_tap_action"] = dict(press_action)
+    card["tap_action"] = _make_press_action()
+    card["icon_tap_action"] = _make_press_action()
     return [card]
 
 

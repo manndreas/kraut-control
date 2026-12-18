@@ -246,6 +246,8 @@
     "confirm_start_new": "Start a fresh grow run in {name} at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved.",
     "confirm_water_now": "Run a single watchdog-bounded watering pulse in {zone}?",
     "confirm_reset_lockout": "Clear the irrigation safety lockout for {zone}? Confirm drippers, probe, and reservoir were inspected first.",
+    "confirm_change_operating_mode": "Change operating mode for {name}? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.",
+    "confirm_change_growth_phase": "Change growth phase for {name}? Switching phases immediately updates climate, VPD, and lighting targets.",
     "tile_pause": "Pause (30m)",
     "tile_inspect": "Inspect (10m)",
     "tile_temp": "Temperature",

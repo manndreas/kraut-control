@@ -246,6 +246,8 @@
     "confirm_start_new": "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten.",
     "confirm_water_now": "Einen einzelnen Watchdog-begrenzten Bewässerungspuls in {zone} auslösen?",
     "confirm_reset_lockout": "Bewässerungs-Sicherheitssperre für {zone} zurücksetzen? Bitte vorher Tropfer, Sensor und Wassertank prüfen.",
+    "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Ratgeber und Standby wirkt sofort auf alle geregelten Geräte.",
+    "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
     "tile_pause": "Pause (30m)",
     "tile_inspect": "Inspektion (10m)",
     "tile_temp": "Temperatur",

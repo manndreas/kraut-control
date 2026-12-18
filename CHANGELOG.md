@@ -14,15 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clean vector icons (removing raw emojis and symbols), Light/Dark contrast
   improvements, mobile-friendly layouts, clickable entity detail dialogs, and
   proper loading, empty, and retryable error states.
-- **Controller Status, Lung Room & Subview Navigation:** Integrated active
-  safety and problem alerts (with live RH/dew-point detail for condensation and
-  Lung-Room mold risk) plus live pause, hold, and inspection countdowns directly
-  into the **Controller Status** card across both Growbox and **Lung Room**
-  views, replacing separate alert tiles and the standalone participating-tents
-  Markdown box. Clarified controller status reason copy to avoid repeating state
-  headlines, aligned **Subview Navigation** with native Home Assistant tiles,
-  and moved it into the **Cockpit** so **Grow Journal** and **Devices & Control**
-  are visible above the fold.
+- **Controller Status, Cockpit Guardrails, Lung Room & Subview Navigation:**
+  Integrated active safety and problem alerts (with live RH/dew-point detail for
+  condensation and Lung-Room mold risk) plus live pause, hold, and inspection
+  countdowns directly into the **Controller Status** card across both Growbox
+  and **Lung Room** views, replacing separate alert tiles and the standalone
+  participating-tents Markdown box. Clarified controller status reason copy to
+  avoid repeating state headlines, protected **Operating mode** and **Growth
+  phase** tiles with Home Assistant confirmation dialogs in the Tent Cockpit
+  (and read-only tent navigation on **All Growboxes**), aligned **Subview
+  Navigation** with native Home Assistant tiles, and moved it into the
+  **Cockpit** so **Grow Journal** and **Devices & Control** are visible above
+  the fold.
 - **Climate History & 24h Light Cycle:** Added a live target gauge (for Leaf
   VPD, Temperature, and Humidity) and instant push updates to the **Climate
   History** card (replacing the separate Leaf-VPD gauge and deduplicating the
