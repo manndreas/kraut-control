@@ -421,8 +421,41 @@ describe("renderDiagLiveTemplate", () => {
     );
     assert.ok(withDliAndNight.textContent?.includes("20.0 °C"));
     assert.ok(withDliAndNight.textContent?.includes("38.5 mol/m²/d"));
-    const tempBadge = withDliAndNight.querySelector(".badge");
-    assert.equal(tempBadge?.className, "badge badge-ok");
+    assert.ok(withDliAndNight.querySelector('.diag-live-head ha-icon[icon="mdi:pulse"]'));
+    assert.ok(!withDliAndNight.textContent?.includes("⚡"));
+    const tempChip = withDliAndNight.querySelector(".diag-live-chip");
+    assert.equal(tempChip?.getAttribute("data-tone"), "is-ok");
+    assert.ok(tempChip?.getAttribute("title")?.includes("Target: 19.0–21.0 °C"));
+
+    // Clickable entity drill-down with more-info callback vs static fallback when entityId is absent
+    const opened: string[] = [];
+    const clickableEl = renderToDiv(
+      renderDiagLiveTemplate(
+        {
+          ...baseCtx,
+          entities: {
+            temp: "sensor.t1_temp",
+            vpd: "sensor.t1_vpd",
+            ppfd: "sensor.t1_ppfd",
+          },
+        },
+        makeLive({ temp: 26.8, vpd: 1.32, ppfd: 860, isLightsOn: true }),
+        "light_stress",
+        ui,
+        ".",
+        (entityId) => opened.push(entityId),
+      ),
+    );
+    const warnTempBtn = clickableEl.querySelector<HTMLButtonElement>(
+      'button.diag-live-chip[data-entity-id="sensor.t1_temp"]',
+    );
+    assert.ok(warnTempBtn);
+    assert.equal(warnTempBtn.getAttribute("data-tone"), "is-warn");
+    assert.ok(warnTempBtn.querySelector('ha-icon[icon="mdi:alert-outline"]'));
+    assert.ok(warnTempBtn.querySelector('ha-icon[icon="mdi:open-in-new"]'));
+    assert.ok(warnTempBtn.getAttribute("title")?.includes("Open details"));
+    warnTempBtn.click();
+    assert.deepEqual(opened, ["sensor.t1_temp"]);
 
     assert.equal(
       renderDiagLiveTemplate({ name: "Empty" }, makeLive(), "light_stress", ui, "."),
@@ -492,27 +525,39 @@ describe("renderDiagLiveTemplate", () => {
     assert.ok(highRisk.textContent?.includes("65%"));
     assert.ok(highRisk.textContent?.includes("1.8 °C"));
     assert.ok(highRisk.textContent?.includes(ui.condensation_on));
-    const dangerBadges = Array.from(highRisk.querySelectorAll(".badge")).map((b) => b.className);
-    assert.deepEqual(dangerBadges, [
-      "badge badge-danger",
-      "badge badge-danger",
-      "badge badge-danger",
-    ]);
+    const dangerTones = Array.from(highRisk.querySelectorAll(".diag-live-chip")).map((b) =>
+      b.getAttribute("data-tone"),
+    );
+    assert.deepEqual(dangerTones, ["is-danger", "is-danger", "is-danger"]);
+    assert.equal(
+      highRisk.querySelectorAll('.diag-live-chip ha-icon[icon="mdi:alert-circle-outline"]').length,
+      3,
+    );
 
     const safe = renderToDiv(
       renderDiagLiveTemplate(
-        { name: "Safe Tent", targets: { rh_pct: [48, 55] } },
+        {
+          name: "Safe Tent",
+          targets: { rh_pct: [48, 55] },
+          entities: { rh: "sensor.safe_rh", condensation_risk: "binary_sensor.safe_cond" },
+        },
         makeLive({ rh: 52, dpSpread: 3.5, condRisk: false }),
         "pm",
         ui,
         ".",
+        () => {},
       ),
     );
     assert.ok(safe.textContent?.includes("52%"));
     assert.ok(safe.textContent?.includes("3.5 °C"));
     assert.ok(safe.textContent?.includes(ui.condensation_off));
-    const okBadges = Array.from(safe.querySelectorAll(".badge")).map((b) => b.className);
-    assert.deepEqual(okBadges, ["badge badge-ok", "badge badge-ok", "badge badge-ok"]);
+    const okTones = Array.from(safe.querySelectorAll(".diag-live-chip")).map((b) =>
+      b.getAttribute("data-tone"),
+    );
+    assert.deepEqual(okTones, ["is-ok", "is-ok", "is-ok"]);
+    // Derived dew-point spread has no entity ID -> renders static span; rh & cond render clickable buttons
+    assert.equal(safe.querySelectorAll("button.diag-live-chip").length, 2);
+    assert.equal(safe.querySelectorAll("span.diag-live-chip").length, 1);
 
     assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "botrytis", ui, "."), nothing);
   });

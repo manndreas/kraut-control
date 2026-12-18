@@ -1649,8 +1649,27 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // Without ai_task_entity, "Ask AI about this symptom" button is hidden
+  // Without ai_task_entity, "Check with AI" button is hidden
   assert.equal(root.querySelector("[data-ask-ai-symptom]"), null);
+  // Zero raw emojis or Unicode arrows in Diagnose tab
+  const diagPanel = mustEl<HTMLElement>(root.querySelector(".diag-tab"), ".diag-tab");
+  assert.ok(!/[⚡✨→↗]/.test(diagPanel.textContent || ""));
+  // Botanical thumbnail and detail SVGs scope <defs> IDs uniquely without collisions
+  assert.ok(diagPanel.querySelector(".diag-sym-thumb svg"));
+  assert.ok(diagPanel.innerHTML.includes("-thumb-"));
+
+  // Clicking a live telemetry chip dispatches Home Assistant's composed hass-more-info dialog
+  const moreInfoIds: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+    if (detail?.entityId) moreInfoIds.push(detail.entityId);
+  });
+  const liveChipBtn = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-live-slot="diag-live"] button.diag-live-chip'),
+    "clickable live chip",
+  );
+  liveChipBtn.click();
+  assert.deepEqual(moreInfoIds, ["sensor.diag_vpd"]);
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-zone="flowers"]'), "flowers zone").click();
   await card.updateComplete;
@@ -1661,11 +1680,13 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
     ).getAttribute("aria-pressed"),
     "true",
   );
+  assert.equal(root.querySelector(".diag-sym-counter")?.textContent?.trim(), "1 / 5");
   const symBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-symptom]"));
   assert.ok(symBtns.length >= 2);
   symBtns[1].click();
   await card.updateComplete;
   assert.equal(symBtns[1].getAttribute("aria-pressed"), "true");
+  assert.equal(root.querySelector(".diag-sym-counter")?.textContent?.trim(), "2 / 5");
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-zone="pests"]'), "pests zone").click();
   await card.updateComplete;
@@ -2086,7 +2107,7 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
   // Stale selectedTentIdx (99) was clamped to 0, and docs_base_url sanitized to GitHub default
   assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "0");
   const chapterLink = mustEl<HTMLAnchorElement>(
-    root.querySelector(".result-footer a.link-btn"),
+    root.querySelector(".diag-result-footer a.diag-chapter-link"),
     "chapter link",
   );
   assert.ok(chapterLink.href.startsWith("https://github.com/"));
@@ -2388,10 +2409,10 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
   const origRO = globalThis.ResizeObserver;
   let roObserved = 0;
   let roDisconnected = 0;
-  const roHolder: { cb: (() => void) | null } = { cb: null };
+  const roHolder: { cbs: Array<() => void> } = { cbs: [] };
   globalThis.ResizeObserver = class MockResizeObserver {
     constructor(cb: () => void) {
-      roHolder.cb = cb;
+      roHolder.cbs.push(cb);
     }
     observe(): void {
       roObserved += 1;
@@ -2513,7 +2534,7 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
     Object.defineProperty(bar, "scrollWidth", { value: 640, configurable: true });
     Object.defineProperty(bar, "clientWidth", { value: 320, configurable: true });
     bar.scrollLeft = 0;
-    roHolder.cb?.();
+    for (const cb of roHolder.cbs) cb();
     assert.equal(wrap.classList.contains("can-scroll-left"), false);
     assert.equal(wrap.classList.contains("can-scroll-right"), true);
 
@@ -2533,6 +2554,53 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
     const beforeLeft = bar.scrollLeft;
     mustEl<HTMLButtonElement>(root.querySelector(".fg-tab-scroll-left"), "scroll left").click();
     assert.ok(bar.scrollLeft < beforeLeft);
+
+    // Symptom horizontal strip scroll chevrons, fallback scrollLeft, and scrollIntoView
+    const symWrap = mustEl<HTMLElement>(
+      root.querySelector(".diag-sym-strip-wrap"),
+      ".diag-sym-strip-wrap",
+    );
+    const symList = mustEl<HTMLElement>(root.querySelector(".diag-sym-list"), ".diag-sym-list");
+    Object.defineProperty(symList, "scrollWidth", { value: 920, configurable: true });
+    Object.defineProperty(symList, "clientWidth", { value: 320, configurable: true });
+    symList.scrollLeft = 0;
+    symList.dispatchEvent(new Event("scroll"));
+    assert.equal(symWrap.classList.contains("can-scroll-left"), false);
+    assert.equal(symWrap.classList.contains("can-scroll-right"), true);
+
+    let symScrollByCalls = 0;
+    symList.scrollBy = (opts?: ScrollToOptions | number) => {
+      symScrollByCalls += 1;
+      if (opts && typeof opts === "object" && typeof opts.left === "number") {
+        symList.scrollLeft += opts.left;
+      }
+    };
+    mustEl<HTMLButtonElement>(
+      root.querySelector(".diag-sym-scroll-right"),
+      "symptom scroll right",
+    ).click();
+    assert.equal(symScrollByCalls, 1);
+    assert.equal(symWrap.classList.contains("can-scroll-left"), true);
+
+    (symList as unknown as { scrollBy?: unknown }).scrollBy = undefined;
+    const beforeSymLeft = symList.scrollLeft;
+    mustEl<HTMLButtonElement>(
+      root.querySelector(".diag-sym-scroll-left"),
+      "symptom scroll left",
+    ).click();
+    assert.ok(symList.scrollLeft < beforeSymLeft);
+
+    const secondSym = mustEl<HTMLButtonElement>(
+      root.querySelectorAll<HTMLButtonElement>(".diag-sym-item")[1],
+      "second symptom item",
+    );
+    let symScrolledIntoView = false;
+    secondSym.scrollIntoView = () => {
+      symScrolledIntoView = true;
+    };
+    secondSym.click();
+    await card.updateComplete;
+    assert.equal(symScrolledIntoView, true);
 
     // Switching tabs calls scrollIntoView on the newly active tab
     const chaptersTab = mustEl<HTMLButtonElement>(

@@ -896,6 +896,8 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
             temp: "sensor.fg_temp",
             rh: "sensor.fg_rh",
             vpd: "sensor.fg_vpd",
+            dp_spread: "sensor.fg_dp",
+            condensation_risk: "binary_sensor.fg_cond",
             dli: "sensor.fg_dli",
           },
         },
@@ -908,8 +910,10 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
       states: {
         "sensor.fg_status": { state: "optimal", attributes: { is_lights_on: true } },
         "sensor.fg_temp": { state: "24.5" },
-        "sensor.fg_rh": { state: "50" },
+        "sensor.fg_rh": { state: "63" },
         "sensor.fg_vpd": { state: "1.28" },
+        "sensor.fg_dp": { state: "1.4" },
+        "binary_sensor.fg_cond": { state: "on" },
         "sensor.fg_dli": { state: "42.0" },
       },
       callWS: async <T>() =>
@@ -936,6 +940,35 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     expect(tabWrap).not.toBeNull();
     expect(tabWrap!.classList.contains("can-scroll-right")).toBe(false);
 
+    // Tab 1 (Diagnostics): 820px renders 2-column Master-Detail split with mini botanical SVGs
+    const diagWorkspace = card.shadowRoot?.querySelector<HTMLElement>(".diag-workspace");
+    expect(diagWorkspace).not.toBeNull();
+    expect(getComputedStyle(diagWorkspace!).gridTemplateColumns.split(" ").length).toBe(2);
+    expect(card.shadowRoot?.querySelectorAll(".diag-sym-thumb svg").length).toBeGreaterThanOrEqual(
+      4,
+    );
+    const symWrap = card.shadowRoot?.querySelector<HTMLElement>(".diag-sym-strip-wrap");
+    expect(symWrap!.classList.contains("can-scroll-right")).toBe(false);
+
+    // Select Flowers -> Botrytis with active condensation risk and check 360px zero-overflow
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-zone="flowers"]')?.click();
+    await nextFrame(card);
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(symWrap!.classList.contains("can-scroll-right")).toBe(true);
+    const diagResult = card.shadowRoot?.querySelector<HTMLElement>(".result-box");
+    expect(diagResult!.scrollWidth).toBeLessThanOrEqual(diagResult!.clientWidth + 1);
+    const diagLiveChips = Array.from(
+      card.shadowRoot?.querySelectorAll<HTMLElement>(".diag-live-chip") || [],
+    );
+    expect(diagLiveChips.length).toBe(3);
+    for (const chip of diagLiveChips) {
+      expect(chip.scrollWidth).toBeLessThanOrEqual(chip.clientWidth + 1);
+    }
+
+    wrapper.style.width = "820px";
+    await nextFrame(card);
     card.shadowRoot?.getElementById("tab-calculators")?.click();
     await nextFrame(card);
     const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");

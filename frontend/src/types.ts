@@ -274,6 +274,7 @@ export interface FieldGuideUiStrings {
   drying_checklist_items: string[];
   live_target_prefix: string;
   live_actual_prefix?: string;
+  live_open_details?: string;
   live_dew_mold?: string;
   live_eq_ready: string;
   live_eq_pending: string;

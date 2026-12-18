@@ -22,7 +22,7 @@
     "diag_confused": "Often confused with",
     "diag_svg_caption": "Schematic pattern — real symptoms vary by cultivar and stage.",
     "diag_note": "Tip: Old damaged leaves will not turn green again — always judge recovery on NEW growth.",
-    "diag_ask_ai_btn": "Ask AI about this symptom →",
+    "diag_ask_ai_btn": "Check with AI",
     "read_chapter": "Read full chapter on GitHub",
     "calc_tabs": {
       "dli": "☀️ PPFD ↔ DLI",
@@ -136,6 +136,7 @@
     "live_dew_mold": "Dew / Mold",
     "live_target_prefix": "Target",
     "live_actual_prefix": "Live",
+    "live_open_details": "Open details",
     "setup_title": "My Setup & Hardware Advisor",
     "setup_col_importance": "Importance",
     "setup_col_subsystem": "Subsystem",

@@ -22,7 +22,7 @@
     "diag_confused": "Oft verwechselt mit",
     "diag_svg_caption": "Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium.",
     "diag_note": "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am NEUAUSTRIEB.",
-    "diag_ask_ai_btn": "Mit KI-Check zu diesem Symptom fragen →",
+    "diag_ask_ai_btn": "Mit KI-Check prüfen",
     "read_chapter": "Kapitel auf GitHub öffnen",
     "calc_tabs": {
       "dli": "☀️ PPFD ↔ DLI",
@@ -136,6 +136,7 @@
     "live_dew_mold": "Taupunkt / Schimmel",
     "live_target_prefix": "Ziel",
     "live_actual_prefix": "Ist",
+    "live_open_details": "Details öffnen",
     "setup_title": "Mein Setup & Hardware-Empfehlungen",
     "setup_col_importance": "Wichtigkeit",
     "setup_col_subsystem": "Subsystem",

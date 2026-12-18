@@ -30,6 +30,7 @@ import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
 import { renderSetupTab } from "../field_guide/tabs/setup.ts";
 import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import { dispatchMoreInfo } from "./shared.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -61,6 +62,7 @@ import type {
   TentContext,
   TriageSymptom,
 } from "../types.ts";
+import { dispatchMoreInfo } from "./shared.ts";
 
 const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
 const DEFAULT_HARDWARE_RECIPES_URL =
@@ -99,6 +101,8 @@ const _PRE_LOCALE_TEXT = {
     retry: "Erneut versuchen",
     scrollLeft: "Tabs nach links scrollen",
     scrollRight: "Tabs nach rechts scrollen",
+    scrollSymLeft: "Symptome nach links scrollen",
+    scrollSymRight: "Symptome nach rechts scrollen",
   },
   en: {
     loading: "Loading Kraut Field Guide…",
@@ -106,6 +110,8 @@ const _PRE_LOCALE_TEXT = {
     retry: "Retry",
     scrollLeft: "Scroll tabs left",
     scrollRight: "Scroll tabs right",
+    scrollSymLeft: "Scroll symptoms left",
+    scrollSymRight: "Scroll symptoms right",
   },
 } as const;
 
@@ -185,6 +191,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _failedLocaleKeys = new Set<string>();
   private _tabResizeObserver: ResizeObserver | null = null;
   private _observedTabBar: HTMLElement | null = null;
+  private _symResizeObserver: ResizeObserver | null = null;
+  private _observedSymList: HTMLElement | null = null;
 
   declare private _config: FieldGuideConfig;
   declare private _lang: string;
@@ -711,6 +719,9 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._tabResizeObserver?.disconnect();
     this._tabResizeObserver = null;
     this._observedTabBar = null;
+    this._symResizeObserver?.disconnect();
+    this._symResizeObserver = null;
+    this._observedSymList = null;
     super.disconnectedCallback();
   }
 
@@ -1180,6 +1191,45 @@ export class KrautControlFieldGuideCard extends LitElement {
     });
   }
 
+  private _updateSymScrollHints(): void {
+    const wrap = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-strip-wrap");
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list");
+    if (!wrap || !list) return;
+    const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+    wrap.classList.toggle("can-scroll-left", maxScroll > 2 && list.scrollLeft > 2);
+    wrap.classList.toggle("can-scroll-right", maxScroll > 2 && list.scrollLeft < maxScroll - 2);
+  }
+
+  private _scrollSymListBy(direction: -1 | 1): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list");
+    if (!list) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const step = Math.max(180, Math.round(list.clientWidth * 0.75));
+    if (typeof list.scrollBy === "function") {
+      list.scrollBy({ left: direction * step, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      list.scrollLeft += direction * step;
+    }
+    this._updateSymScrollHints();
+  }
+
+  private _scrollActiveSymIntoView(): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list");
+    if (!list || list.scrollWidth <= list.clientWidth + 2) return;
+    const btn = list.querySelector<HTMLElement>(".diag-sym-item.active");
+    if (!btn || typeof btn.scrollIntoView !== "function") return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    btn.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      inline: "center",
+      block: "nearest",
+    });
+  }
+
   protected override updated(changed: Map<string, unknown>): void {
     const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar") ?? null;
     if (bar !== this._observedTabBar) {
@@ -1193,6 +1243,20 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._updateTabScrollHints();
     if (changed.has("_tab")) {
       this._scrollActiveTabIntoView();
+    }
+
+    const symList = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list") ?? null;
+    if (symList !== this._observedSymList) {
+      this._symResizeObserver?.disconnect();
+      this._observedSymList = symList;
+      if (symList && typeof ResizeObserver === "function") {
+        this._symResizeObserver = new ResizeObserver(() => this._updateSymScrollHints());
+        this._symResizeObserver.observe(symList);
+      }
+    }
+    this._updateSymScrollHints();
+    if (changed.has("_zoneId") || changed.has("_symptomId")) {
+      this._scrollActiveSymIntoView();
     }
   }
 
@@ -1250,6 +1314,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
 
     const lang = this._lang;
+    const pre = lang === "de" ? _PRE_LOCALE_TEXT.de : _PRE_LOCALE_TEXT.en;
     const t = loc.ui;
     const tabKeys = this._tabKeys();
     const activeTab: FieldGuideTabKey = tabKeys.includes(this._tab) ? this._tab : "diagnostics";
@@ -1267,6 +1332,10 @@ export class KrautControlFieldGuideCard extends LitElement {
         activeCtx,
         live,
         canAskAi,
+        scrollLabels: {
+          left: pre.scrollSymLeft,
+          right: pre.scrollSymRight,
+        },
         callbacks: {
           onSelectZone: (zId, firstSym) => {
             this._zoneId = zId;
@@ -1279,6 +1348,15 @@ export class KrautControlFieldGuideCard extends LitElement {
           },
           onAskAiAboutSymptom: (symptom) => {
             this._askAiAboutSymptom(symptom);
+          },
+          onOpenEntity: (entityId) => {
+            dispatchMoreInfo(this, entityId);
+          },
+          onScrollSymptoms: (direction) => {
+            this._scrollSymListBy(direction);
+          },
+          onSymptomScroll: () => {
+            this._updateSymScrollHints();
           },
         },
       });
@@ -1430,7 +1508,6 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
 
     const contexts = this._tentContexts();
-    const pre = lang === "de" ? _PRE_LOCALE_TEXT.de : _PRE_LOCALE_TEXT.en;
 
     return html`
       <ha-card>

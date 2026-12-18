@@ -503,6 +503,7 @@ export const KC_BUTTON_STYLES = css`
  */
 export const KC_SEGMENTED_STYLES = css`
   .kc-segmented {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;

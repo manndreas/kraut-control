@@ -23,6 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide Diagnostics Tab (`field-guide-card` Tab 1):**
+  Overhauled the leaf-symptom & pest triage workspace to match Home Assistant's
+  native UI language: unified Step 1 into a single-row `.kc-segmented` zone bar
+  with compact plant-silhouette framing (expanding full-width on `< 560px`
+  mobile); introduced a desktop (`≥ 680px`) Master-Detail split pairing a flat
+  symptom list with scoped `50×40px` botanical mini-SVG previews directly beside
+  the diagnosis panel, collapsing on `< 680px` mobile into a compact centered
+  horizontal snap strip (`1 / N` counter + `<`/`>` scroll chevrons) that cuts
+  above-the-fold selector height by up to `371px`; replaced the nested
+  4-layer live-chip grid (fixing the real desktop & `360px` Botrytis
+  condensation-risk overflow bug) with flat, wrap-safe, WCAG-AA/AAA live
+  telemetry chips carrying target-band tooltips and direct Home Assistant
+  `hass-more-info` drill-down; added `box-sizing: border-box` to `.kc-segmented`
+  in `tokens.ts`; elevated *Recommended Action* into a single left-accent
+  callout; and replaced all remaining raw emojis/arrows (`⚡`, `✨`, `→`, `↗`)
+  with MDI `<ha-icon>` icons.
 - **Redesigned Field Guide Shell (`field-guide-card`):** Aligned the outer
   chrome of `custom:kraut-control-field-guide-card` with Home Assistant's native
   visual language by wiring all shared `tokens.ts` primitives
