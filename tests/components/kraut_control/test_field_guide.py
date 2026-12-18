@@ -1317,3 +1317,52 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     # Field guide payload must also survive None numeric options cleanly
     fg_payload = build_field_guide_payload(hass, growbox="R9 Tip Tent", language="en")
     assert fg_payload["type"] == "custom:kraut-control-field-guide-card"
+
+
+def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
+    """Verify GitHub docs URLs pin to the manifest release tag with safe main fallback."""
+    from custom_components.kraut_control.const import (
+        DOCS_GIT_REF,
+        DOCS_GUIDE_BASE_URL,
+        DOCS_HARDWARE_RECIPES_URL,
+        _read_manifest_version,
+        resolve_docs_ref,
+    )
+
+    manifest = json.loads(
+        (_REPO_ROOT / "custom_components" / "kraut_control" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected_ref = f"v{manifest['version']}"
+    assert DOCS_GIT_REF == expected_ref
+    assert DOCS_GUIDE_BASE_URL == (
+        f"https://github.com/manndreas/kraut-control/blob/{expected_ref}/docs/guide"
+    )
+    assert DOCS_HARDWARE_RECIPES_URL == (
+        f"https://github.com/manndreas/kraut-control/blob/{expected_ref}/docs/HARDWARE_RECIPES.md"
+    )
+    assert chapter_url("planning", "en").startswith(f"{DOCS_GUIDE_BASE_URL}/en/")
+
+    assert resolve_docs_ref("0.12.0") == "v0.12.0"
+    assert resolve_docs_ref("1.0.0-rc1") == "v1.0.0-rc1"
+    assert resolve_docs_ref(None) == "main"
+    assert resolve_docs_ref("") == "main"
+    assert resolve_docs_ref("0.0.0") == "main"
+    assert resolve_docs_ref("0.0.0-dev") == "main"
+    assert resolve_docs_ref("1.2.3-dev1") == "main"
+    assert resolve_docs_ref("not-a-version!") == "main"
+
+    assert _read_manifest_version(tmp_path / "missing.json") is None
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{invalid", encoding="utf-8")
+    assert _read_manifest_version(bad_json) is None
+    list_json = tmp_path / "list.json"
+    list_json.write_text("[]", encoding="utf-8")
+    assert _read_manifest_version(list_json) is None
+    num_ver = tmp_path / "num.json"
+    num_ver.write_text('{"version": 123}', encoding="utf-8")
+    assert _read_manifest_version(num_ver) is None
+    ok_json = tmp_path / "ok.json"
+    ok_json.write_text('{"version": "2.3.4"}', encoding="utf-8")
+    assert _read_manifest_version(ok_json) == "2.3.4"

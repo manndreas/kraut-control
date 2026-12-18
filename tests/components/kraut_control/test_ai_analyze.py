@@ -1020,7 +1020,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     assert "manual_override(fan.exh)" in md_rich
     assert "door_open_guard" in md_rich
     assert "custom recipe `My Recipe`" in md_rich
-    assert "no AKF installed" in md_rich
+    assert "no carbon filter installed" in md_rich
     assert "propagation dome active" in md_rich
     assert "**nutrient_drift_detected**" in md_rich
     # Standalone 125.5 W + deduplicated shared strip 30.0 W = 155.5 W

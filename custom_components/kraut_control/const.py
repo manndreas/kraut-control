@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
 from typing import Final
 
 DOMAIN: Final = "kraut_control"
@@ -135,10 +138,38 @@ JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
     JOURNAL_CATEGORY_MILESTONE,
 )
 SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
-DOCS_GUIDE_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob/main/docs/guide"
-DOCS_HARDWARE_RECIPES_URL: Final = (
-    "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md"
-)
+_REPO_BLOB_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob"
+_SEMVER_RELEASE_RE: Final = re.compile(r"^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z]+)*$")
+
+
+def resolve_docs_ref(version: str | None) -> str:
+    """Return the GitHub ref (``v<version>`` or ``main``) used for docs links."""
+    cleaned = (version or "").strip()
+    if (
+        not cleaned
+        or cleaned.startswith("0.0.0")
+        or "dev" in cleaned.lower()
+        or not _SEMVER_RELEASE_RE.fullmatch(cleaned)
+    ):
+        return "main"
+    return f"v{cleaned}"
+
+
+def _read_manifest_version(manifest_path: Path | None = None) -> str | None:
+    """Read integration ``version`` from ``manifest.json`` once at import time."""
+    path = manifest_path or (Path(__file__).resolve().parent / "manifest.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if isinstance(version, str) else None
+
+
+# Pin docs links to the installed release tag (vX.Y.Z) so older installs never 404 on main renames.
+DOCS_GIT_REF: Final = resolve_docs_ref(_read_manifest_version())
+DOCS_GUIDE_BASE_URL: Final = f"{_REPO_BLOB_BASE_URL}/{DOCS_GIT_REF}/docs/guide"
+DOCS_HARDWARE_RECIPES_URL: Final = f"{_REPO_BLOB_BASE_URL}/{DOCS_GIT_REF}/docs/HARDWARE_RECIPES.md"
 
 # Main ConfigEntry data keys (3-step setup)
 CONF_TEMP_SENSORS: Final = "temp_sensors"

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
+  phase-tip, and Setup Advisor GitHub links now pin to the installed
+  integration's release tag (`v<version>` from `manifest.json`, falling back to
+  `main` for dev versions) so older installations keep working if documentation
+  paths are reorganized on `main`.
+- **Terminology & Localization Polish (`Carbon Filter`, `HRV / ERV`, `rF`):**
+  Replaced German-only abbreviations (`AKF`, `KWL`, `WRG`, `SF nematodes`)
+  across English UI strings, translations, AI Grow Check context,
+  documentation, and generated SVG diagrams with idiomatic English terms
+  (`Carbon Filter` / `Carbon`, `HRV / ERV`, *Steinernema feltiae* nematodes)
+  while keeping `AKF`, `KWL`, and `WRG` intact in German; made generic
+  room-ventilation config-flow labels brand-neutral and unified German `rF`,
+  `KI-Grow-Check`, and `Klima-Modus` wording.
 - **Botanical SVG Redesign (Field Guide, Handbook & README):** Redesigned all
   27 Field Guide symptom illustrations and 5 plant-zone silhouettes with a
   unified botanical leaf generator (strictly interior veins and overlays, plus

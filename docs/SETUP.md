@@ -77,7 +77,7 @@ All hardware fields are optional:
   (if the exhaust fan and grow light share the same tent-wide power sensor,
   KrautControl automatically deduplicates it so run energy is never
   double-counted).
-- **Activated carbon filter (AKF) installed:** Enabled by default; caps
+- **Activated carbon filter installed:** Enabled by default; caps
   seedling humidity at `68% RH` to prevent waterlogging activated carbon.
 - **Canopy circulation fan(s):** One or more clip/canopy `fan.*`, `switch.*`,
   `number.*`, or `select.*` entities.
@@ -121,7 +121,7 @@ time:
    - **Room ventilation (HRV) & window contacts:** Room ventilation (`fan.*`,
      `number.*`, or Meltem quick-mode `select.*`), optional secondary **room
      extract fan** (`fan.*` for dual-fan HRV units), **heat/moisture recovery
-     type** (`none` / `heat_recovery` WRG / `enthalpy` ERV) for accurate winter
+     type** (`none` / `heat_recovery` HRV / `enthalpy` ERV) for accurate winter
      drying and summer-bypass physics, optional **odor negative pressure**
      (`+5–20%` extract surplus active only in Early Flower, Late Flower, and
      Drying — requires a separate extract fan; **never enable with open
@@ -132,7 +132,7 @@ time:
    - **Comfort, mold & ventilation limits:** Configurable **lung-room mold
      ceiling** (`45–75% RH`, default `62%`), **room comfort temperature
      guardrails** (`16.0–26.0 °C` default — ideal for bedrooms where you want
-     e.g. `20–22 °C`), **KWL / room ventilation speed bounds** (`0–75%` default
+     e.g. `20–22 °C`), **HRV / room ventilation speed bounds** (`0–75%` default
      for `P3` boosts while `P1` mold alerts can override up to `100%`), and
      Standby release policy (when *Apply baseline ventilation state* is chosen,
      a context-aware follow-up step lets you pick a real device preset or a

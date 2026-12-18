@@ -16,7 +16,7 @@
   <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
   <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
   <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)</text>
-  <text x="20" y="46" font-size="11.5" fill="#4d6352">Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted carbon filter + EC exhaust.</text>
 
   <!-- Lung Room Left -->
   <rect x="20" y="76" width="196" height="318" rx="12" fill="#e1f0fb" stroke="#9ec5e3" stroke-width="1.4" stroke-dasharray="5 3"/>
@@ -24,7 +24,7 @@
   <text x="118" y="116" text-anchor="middle" font-size="10" fill="#4d6352">T_room · RH_room · AH (g/m³)</text>
 
   <rect x="34" y="132" width="168" height="60" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
-  <text x="118" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Dehumidifier / KWL</text>
+  <text x="118" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Dehumidifier / HRV</text>
   <text x="118" y="168" text-anchor="middle" font-size="10" fill="#4d6352">RH ≤ 62% mold ceiling</text>
   <text x="118" y="183" text-anchor="middle" font-size="10" fill="#2274b5">Pre-conditions intake air</text>
 
@@ -45,9 +45,9 @@
   <rect x="243" y="347" width="10" height="22" rx="2" fill="#e1f0fb" stroke="#2274b5" stroke-width="1.2"/>
   <path d="M192 358 H292" stroke="#2274b5" stroke-width="2.6" fill="none" marker-end="url(#arr-b)"/>
 
-  <!-- Top AKF + Inline EC Fan -->
+  <!-- Top Carbon Filter + Inline EC Fan -->
   <rect x="266" y="104" width="104" height="34" rx="8" fill="#3f4d45" stroke="#243029" stroke-width="1.3"/>
-  <text x="318" y="125" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">AKF (Carbon)</text>
+  <text x="318" y="125" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">Carbon Filter</text>
   <rect x="384" y="102" width="92" height="38" rx="8" fill="#dff0e4" stroke="#257a40" stroke-width="1.4"/>
   <text x="430" y="119" text-anchor="middle" font-size="11" font-weight="700" fill="#257a40">EC Exhaust</text>
   <text x="430" y="133" text-anchor="middle" font-size="9.5" fill="#4d6352">25–100% PWM</text>
@@ -230,7 +230,7 @@
   <text x="638" y="191" font-size="12.5" font-weight="700" fill="#1a2d1f">Key Setup Principles</text>
   
   <text x="638" y="216" font-size="10.5" font-weight="700" fill="#1a2d1f">1.</text>
-  <text x="653" y="216" font-size="10.5" font-weight="600" fill="#1a2d1f">Bottom intake → top AKF</text>
+  <text x="653" y="216" font-size="10.5" font-weight="600" fill="#1a2d1f">Bottom intake → top filter</text>
   <text x="653" y="230" font-size="9.5" fill="#6d8272">follows natural warm air rise</text>
   <text x="638" y="254" font-size="10.5" font-weight="700" fill="#1a2d1f">2.</text>
   <text x="653" y="254" font-size="10.5" font-weight="600" fill="#1a2d1f">Gentle oscillating airflow</text>
@@ -239,7 +239,7 @@
   <text x="653" y="292" font-size="10.5" font-weight="600" fill="#1a2d1f">Shaded canopy sensor</text>
   <text x="653" y="306" font-size="9.5" fill="#6d8272">no direct LED radiation bias</text>
   <text x="638" y="330" font-size="10.5" font-weight="700" fill="#1a2d1f">4.</text>
-  <text x="653" y="330" font-size="10.5" font-weight="600" fill="#1a2d1f">AKF cap ≤ 68% RH</text>
+  <text x="653" y="330" font-size="10.5" font-weight="600" fill="#1a2d1f">Carbon cap ≤ 68% RH</text>
   <text x="653" y="344" font-size="9.5" fill="#6d8272">preserves activated carbon</text>
   <text x="638" y="368" font-size="10.5" font-weight="700" fill="#1a2d1f">5.</text>
   <text x="653" y="368" font-size="10.5" font-weight="600" fill="#1a2d1f">Floor leak sensor (P0)</text>

@@ -575,7 +575,7 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   assert.ok(prefilledFocus.value.includes("Stickstoff-Mangel"));
 
   const panelHead = mustEl<HTMLElement>(root.querySelector(".ai-panel-head"), ".ai-panel-head");
-  assert.ok(panelHead.textContent?.includes("AI Grow Check"));
+  assert.ok(panelHead.textContent?.includes("KI-Grow-Check"));
   assert.ok(panelHead.textContent?.includes("Nur Lesen"));
   assert.ok(!panelHead.textContent?.includes("Optionaler"));
 

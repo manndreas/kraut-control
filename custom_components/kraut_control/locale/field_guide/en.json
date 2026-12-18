@@ -759,11 +759,11 @@
       "num": "10",
       "title": "Physics, Formulas & Control Theory",
       "file": "10-physics-formulas-and-control-theory.md",
-      "keywords": "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity ideal gas pi controller anti windup fusion median akf wear deterministic offline physik formeln mathe regelungstechnik taupunkt",
+      "keywords": "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity ideal gas pi controller anti windup fusion median carbon filter akf wear deterministic offline physik formeln mathe regelungstechnik taupunkt",
       "points": [
         "100% local, offline, deterministic psychrometrics (Alduchov-Eskridge 1996 Magnus, Leaf VPD, ideal-gas g/m³) — zero black-box AI in the control loop.",
         "Exhaust PI control freezes integral windup once tent temp or g/m³ reaches the physical Lung-Room intake floor.",
-        "Median outlier filtering (≥ 3 probes), quadratic AKF wear above 60% RH, and linear thermal dimming (31–43 °C) are documented with worked examples."
+        "Median outlier filtering (≥ 3 probes), quadratic carbon-filter wear above 60% RH, and linear thermal dimming (31–43 °C) are documented with worked examples."
       ]
     }
   ],
@@ -775,7 +775,7 @@
       "file": "03-climate-vpd-and-airflow.md"
     },
     {
-      "term": "AKF (Activated Carbon Filter)",
+      "term": "Activated Carbon Filter",
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "Exhaust odor filter packed with microporous carbon. Above ~68% RH, water vapor clogs pores and accelerates filter wear.",
       "file": "00-planning-and-setup-basics.md"
@@ -805,13 +805,13 @@
       "file": "00-planning-and-setup-basics.md"
     },
     {
-      "term": "Heat Recovery Ventilation (HRV / WRG)",
+      "term": "Heat Recovery Exchanger (HRV)",
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "Cross-flow heat exchanger recovering ~85–90% of indoor warmth while exchanging nearly 100% of water vapor — ideal for drying a humid room in winter without chilling it.",
       "file": "00-planning-and-setup-basics.md"
     },
     {
-      "term": "KWL / HRV (Room Ventilation)",
+      "term": "HRV / ERV (Room Ventilation)",
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl's Lung-Room arbiter.",
       "file": "00-planning-and-setup-basics.md"
@@ -837,7 +837,7 @@
     {
       "term": "Negative Pressure",
       "cat": "Climate, Psychrometrics & Airflow",
-      "def": "Slight vacuum inside the tent (walls pull gently inward) maintained by continuous minimum exhaust so all odor exits through the AKF.",
+      "def": "Slight vacuum inside the tent (walls pull gently inward) maintained by continuous minimum exhaust so all odor exits through the carbon filter.",
       "file": "00-planning-and-setup-basics.md"
     },
     {
@@ -1149,7 +1149,7 @@
     {
       "term": "Fungus Gnats",
       "cat": "Diagnostics, Pests & Harvest",
-      "def": "Tiny dark flies hovering over damp topsoil whose larvae nibble fine roots; controlled via proper dryback, yellow sticky traps, Bti, or SF nematodes.",
+      "def": "Tiny dark flies hovering over damp topsoil whose larvae nibble fine roots; controlled via proper dryback, yellow sticky traps, Bti, or Steinernema feltiae nematodes.",
       "file": "07-diagnostics-pests-and-ipm.md"
     },
     {

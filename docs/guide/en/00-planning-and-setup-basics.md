@@ -81,7 +81,7 @@ The room surrounding your tent — your **Lung Room** — supplies every liter o
 
 Aim for **`300–400 W` per `m²`** of high-efficiency full-spectrum white + `660 nm` red LEDs (`>= 2.5 µmol/J`; Nelson & Bugbee, 2014; Both et al., 2017). A dimmable bar-style fixture that spans close to the tent walls gives much better corner-to-corner uniformity than a single small bright puck hanging in the center.
 
-### 2. Exhaust Fan & Activated Carbon Filter (AKF)
+### 2. Exhaust Fan & Activated Carbon Filter
 
 A quick, reliable baseline for air exchange is refreshing the tent volume **`1–2×` per minute** (including ~`30–40%` pressure-drop allowance for the carbon filter and duct bends):
 
@@ -97,7 +97,7 @@ Focus your initial budget on the fundamentals that directly govern plant health 
 
 | Priority | Item | Why It Matters |
 | --- | --- | --- |
-| **Essential** | Tent + dimmable full-spectrum LED + EC exhaust + matched AKF | Core environment, light uniformity, and odor control |
+| **Essential** | Tent + dimmable full-spectrum LED + EC exhaust + matched carbon filter | Core environment, light uniformity, and odor control |
 | **Essential** | `1–2` gentle oscillating canopy circulation fans | Prevents stagnant humid pockets and strengthens stems |
 | **Essential** | `2` accurate digital temp/RH sensors (canopy + Lung Room) | Reliable climate & VPD control (calibrate/compare side-by-side first) |
 | **Essential** | Pots + saucers/drip tray + watering can or pressure sprayer | Clean runoff management and healthy root aeration |
