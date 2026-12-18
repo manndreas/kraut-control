@@ -217,15 +217,23 @@ def _build_growbox_view(
         col3_cards.extend(lighting_sec["cards"])
     if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
         col3_cards.extend(airflow_sec["cards"])
-    col3_cards.append(
-        {
-            "type": "custom:kraut-control-nav-card",
-            "growbox": name,
-            "language": language,
-            "journal_path": journal_path,
-            "devices_path": devices_path,
-            "grid_options": {"columns": "full", "rows": "auto"},
-        }
+    col3_cards.extend(
+        [
+            {
+                "type": "heading",
+                "heading": labels["more_views"],
+                "heading_style": "title",
+                "icon": "mdi:view-grid-outline",
+            },
+            {
+                "type": "custom:kraut-control-nav-card",
+                "growbox": name,
+                "language": language,
+                "journal_path": journal_path,
+                "devices_path": devices_path,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ]
     )
 
     candidate_sections: list[dict[str, Any] | None] = [

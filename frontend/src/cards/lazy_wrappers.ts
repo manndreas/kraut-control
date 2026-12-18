@@ -204,7 +204,7 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-nav-card",
       name: "KrautControl Subview Navigation",
       description:
-        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, and pause counters.",
+        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, pause, and fault counters.",
       preview: true,
     },
     stubConfig: () => ({

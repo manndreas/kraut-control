@@ -20,11 +20,17 @@ export const NAV_CARD_I18N = {
     "note_singular": "{count} note",
     "note_plural": "{count} notes",
     "active_count": "{count} active",
+    "active_of_total": "{active} / {total} active",
     "paused_count": "{count} paused",
     "paused_badge": "{count} paused",
     "fault_badge": "{count} fault",
+    "fault_badge_singular": "{count} fault",
+    "fault_badge_plural": "{count} faults",
     "no_devices": "Offsets & tuning",
     "loading": "Loading…",
+    "retry": "Retry",
+    "nav_aria_label": "Growbox navigation",
+    "no_links": "No subview links configured.",
     "empty_growbox": "No active KrautControl growbox found."
   },
   "de": {
@@ -36,11 +42,17 @@ export const NAV_CARD_I18N = {
     "note_singular": "{count} Notiz",
     "note_plural": "{count} Notizen",
     "active_count": "{count} aktiv",
+    "active_of_total": "{active} / {total} aktiv",
     "paused_count": "{count} pausiert",
     "paused_badge": "{count} pausiert",
     "fault_badge": "{count} Störung",
+    "fault_badge_singular": "{count} Störung",
+    "fault_badge_plural": "{count} Störungen",
     "no_devices": "Offsets & Feintuning",
     "loading": "Lade…",
+    "retry": "Erneut versuchen",
+    "nav_aria_label": "Growbox-Navigation",
+    "no_links": "Keine Unteransichten konfiguriert.",
     "empty_growbox": "Keine aktive KrautControl-Growbox gefunden."
   }
 } as const;

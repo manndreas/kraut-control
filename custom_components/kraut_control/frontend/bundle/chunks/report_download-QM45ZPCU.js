@@ -1,2 +1,0 @@
-// KrautControl Frontend Bundle (TypeScript + Lit + esbuild). Edit frontend/src/ and run `npm run build`.
-import{a,b,c,d,e,f,g,h}from"./chunk-BNQP4PVL.js";import"./chunk-RTXZRZE5.js";import"./chunk-4CB26RIP.js";import"./chunk-2LAVHV7T.js";import"./chunk-EHKR5ERT.js";export{h as KrautControlReportDownloadCard,b as buildReportFilename,g as downloadGrowReport,f as downloadGrowZip,e as parseContentDispositionFilename,a as reportI18n,c as serializeExportResponse,d as triggerBrowserDownload};

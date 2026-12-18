@@ -15,6 +15,7 @@ import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card
 import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
+import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
 import type {
@@ -23,6 +24,7 @@ import type {
   HomeAssistant,
   JournalPayload,
   LightCyclePayload,
+  NavSummaryPayload,
   PhaseTipPayload,
 } from "../../src/types.ts";
 
@@ -897,5 +899,85 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
   } finally {
     wrapper.remove();
     globalThis.fetch = origFetch;
+  }
+});
+
+test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skeleton, and zero overflow at 412px/360px in real Chromium", async () => {
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "412px";
+  const card = new KrautControlNavCard();
+  card.setConfig({
+    growbox: "Growbox Andi",
+    language: "de",
+    journal_path: "growbox-andi-journal",
+    devices_path: "growbox-andi-devices",
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    // 1. Loading phase: inline subtitle skeletons keep exact 56px row height (zero CLS)
+    let resolvePayload: ((v: NavSummaryPayload) => void) | null = null;
+    card.hass = {
+      locale: { language: "de" },
+      states: {},
+      callWS: <T>() =>
+        new Promise<T>((resolve) => {
+          resolvePayload = (v) => resolve(v as T);
+        }),
+    };
+    await waitForShadow(card, ".nav-sub-skel");
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    const firstRow = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      'button[data-nav="journal"]',
+    );
+    expect(haCard).not.toBeNull();
+    expect(firstRow).not.toBeNull();
+    const loadingRowHeight = firstRow!.getBoundingClientRect().height;
+    expect(loadingRowHeight).toBeGreaterThanOrEqual(55);
+    expect(loadingRowHeight).toBeLessThanOrEqual(57.5);
+
+    // 2. Hydrated with long German labels + simultaneous fault & paused
+    resolvePayload!({
+      found: true,
+      language: "de",
+      run_day: 104,
+      snapshot_count: 128,
+      journal_count: 14,
+      has_camera: true,
+      devices_total: 6,
+      devices_active: 3,
+      devices_paused: 2,
+      devices_fault: 2,
+    });
+    await waitForShadow(card, ".nav-badge.is-danger");
+
+    const hydratedRowHeight = firstRow!.getBoundingClientRect().height;
+    expect(Math.abs(hydratedRowHeight - loadingRowHeight)).toBeLessThanOrEqual(1);
+
+    // Exact native HA hui-tile-card X alignment: icon center X=28px, text left X=56px
+    const cardRect = haCard!.getBoundingClientRect();
+    const iconRect = firstRow!
+      .querySelector<HTMLElement>(".nav-icon-wrap")!
+      .getBoundingClientRect();
+    const titleRect = firstRow!.querySelector<HTMLElement>(".nav-title")!.getBoundingClientRect();
+    const iconCenterX = iconRect.left + iconRect.width / 2 - cardRect.left;
+    const textLeftX = titleRect.left - cardRect.left;
+    expect(Math.abs(iconCenterX - 28)).toBeLessThanOrEqual(1);
+    expect(Math.abs(textLeftX - 56)).toBeLessThanOrEqual(1);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Plural German fault badge renders with icon
+    const badge = card.shadowRoot?.querySelector<HTMLElement>(".nav-badge.is-danger");
+    expect(badge?.textContent).toContain("2 Störungen");
+    expect(badge?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:alert-circle-outline");
+
+    // 360px mobile baseline: zero horizontal overflow
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  } finally {
+    wrapper.remove();
   }
 });

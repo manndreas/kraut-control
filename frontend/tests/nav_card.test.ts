@@ -10,6 +10,7 @@ setupDom();
 const {
   KrautControlNavCard,
   formatDevicesNavSubtitle,
+  formatFaultBadgeLabel,
   formatJournalNavSubtitle,
   resolveNavigationPath,
 } = await import("../src/cards/nav-card.ts");
@@ -40,7 +41,7 @@ test("resolveNavigationPath resolves relative and absolute Lovelace subview path
   assert.equal(resolveNavigationPath("/kraut-control/tent", "///sub/view"), "/sub/view");
 });
 
-test("formatJournalNavSubtitle & formatDevicesNavSubtitle format singular/plural and camera state", () => {
+test("formatJournalNavSubtitle, formatDevicesNavSubtitle, and formatFaultBadgeLabel handle singular/plural, deduplication, and camera state", () => {
   const base: NavSummaryPayload = {
     found: true,
     language: "de",
@@ -58,8 +59,10 @@ test("formatJournalNavSubtitle & formatDevicesNavSubtitle format singular/plural
       photo_plural: "{count} Fotos",
       note_singular: "{count} Notiz",
       note_plural: "{count} Notizen",
-      active_count: "{count} aktiv",
+      active_of_total: "{active} / {total} aktiv",
       paused_count: "{count} pausiert",
+      fault_badge_singular: "{count} Störung",
+      fault_badge_plural: "{count} Störungen",
       no_devices: "Offsets & Feintuning",
     },
   };
@@ -72,8 +75,25 @@ test("formatJournalNavSubtitle & formatDevicesNavSubtitle format singular/plural
     formatJournalNavSubtitle({ ...base, has_camera: false, snapshot_count: 1, journal_count: 1 }),
     "Tag 9 · 1 Foto · 1 Notiz",
   );
-  assert.equal(formatDevicesNavSubtitle(base), "3 aktiv · 1 pausiert");
+  // Calm & paused-only: omits `paused` from subtitle to avoid duplicating the right-hand pause badge
+  assert.equal(formatDevicesNavSubtitle({ ...base, devices_paused: 0 }), "3 / 4 aktiv");
+  assert.equal(formatDevicesNavSubtitle(base), "3 / 4 aktiv");
+  // Simultaneous fault + paused: fault occupies right badge slot so paused is preserved in subtitle
+  assert.equal(
+    formatDevicesNavSubtitle({ ...base, devices_total: 5, devices_active: 2, devices_fault: 2 }),
+    "2 / 5 aktiv · 1 pausiert",
+  );
+  assert.equal(
+    formatDevicesNavSubtitle({ ...base, devices_paused: 0, devices_fault: 1 }),
+    "3 / 4 aktiv",
+  );
   assert.equal(formatDevicesNavSubtitle({ ...base, devices_total: 0 }), "Offsets & Feintuning");
+
+  // Fault badge grammar (DE & EN singular/plural)
+  assert.equal(formatFaultBadgeLabel(1, base), "1 Störung");
+  assert.equal(formatFaultBadgeLabel(2, base), "2 Störungen");
+  assert.equal(formatFaultBadgeLabel(1, null, "en"), "1 fault");
+  assert.equal(formatFaultBadgeLabel(3, null, "en"), "3 faults");
 
   // Default English fallback labels when labels are omitted
   assert.equal(
@@ -107,12 +127,23 @@ test("formatJournalNavSubtitle & formatDevicesNavSubtitle format singular/plural
       devices_active: 2,
       devices_paused: 1,
     }),
-    "2 active · 1 paused",
+    "2 / 3 active",
+  );
+  assert.equal(
+    formatDevicesNavSubtitle({
+      found: true,
+      language: "en",
+      devices_total: 3,
+      devices_active: 1,
+      devices_paused: 1,
+      devices_fault: 1,
+    }),
+    "1 / 3 active · 1 paused",
   );
   assert.equal(formatDevicesNavSubtitle({ found: true, language: "en" }), "Offsets & tuning");
 });
 
-test("KrautControlNavCard renders live counters, amber pause badge, navigates cleanly, and refreshes on state change", async () => {
+test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates cleanly, and refreshes on state change", async () => {
   assert.ok(customElements.get("kraut-control-nav-card"));
 
   let wsCalls = 0;
@@ -167,10 +198,11 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
           photo_plural: "{count} Fotos",
           note_singular: "{count} Notiz",
           note_plural: "{count} Notizen",
-          active_count: "{count} aktiv",
+          active_of_total: "{active} / {total} aktiv",
           paused_count: "{count} pausiert",
           paused_badge: "{count} pausiert",
-          fault_badge: "{count} Störung",
+          fault_badge_singular: "{count} Störung",
+          fault_badge_plural: "{count} Störungen",
         },
       } as T;
     },
@@ -190,11 +222,14 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
     await settle(el);
 
     assert.equal(wsCalls, 1);
+    const navLandmark = el.shadowRoot!.querySelector("nav.nav-list");
+    assert.ok(navLandmark, "expected semantic <nav> landmark");
     const txt1 = el.shadowRoot!.textContent || "";
     assert.match(txt1, /Tagebuch & Verlauf/);
     assert.match(txt1, /Tag 9 · 8 Fotos · 2 Notizen/);
     assert.match(txt1, /Geräte & Regelung/);
-    assert.match(txt1, /3 aktiv · 0 pausiert/);
+    assert.match(txt1, /3 \/ 4 aktiv/);
+    assert.doesNotMatch(txt1, /0 pausiert/);
     assert.equal(el.shadowRoot!.querySelector(".nav-badge"), null);
 
     const journalBtn = el.shadowRoot!.querySelector(
@@ -205,14 +240,21 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
     assert.equal(locationChangedEvents, 1);
     assert.match(pushedUrl, /growbox-andi-journal$/);
 
-    // Pause count changes in HA state -> reactive WS refresh shows amber badge without F5
+    // Pause count changes in HA state -> reactive WS refresh shows WCAG AA icon badge without F5
     pausedCount = 1;
     el.hass = buildHass(1);
     await settle(el);
     assert.equal(wsCalls, 2);
     const warnBadge = el.shadowRoot!.querySelector(".nav-badge.is-warn");
     assert.ok(warnBadge, "expected amber paused badge");
+    assert.equal(
+      warnBadge.querySelector("ha-icon")?.getAttribute("icon"),
+      "mdi:pause-circle-outline",
+    );
     assert.match(warnBadge.textContent || "", /1 pausiert/);
+    // Subtitle does not duplicate the pause badge
+    const devSub = el.shadowRoot!.querySelector('button[data-nav="devices"] .nav-sub');
+    assert.equal(devSub?.textContent?.trim(), "3 / 4 aktiv");
   } finally {
     window.removeEventListener("location-changed", onLocationChanged);
     window.history.pushState = origPushState;
@@ -220,7 +262,7 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
   }
 });
 
-test("KrautControlNavCard handles sizing, devices navigation, fault badges, empty/error states, and stale-seq guard", async () => {
+test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/no-links states, retry recovery, and stale-seq guard", async () => {
   assert.deepEqual(KrautControlNavCard.getStubConfig(), {
     type: "custom:kraut-control-nav-card",
     journal_path: "growbox-journal",
@@ -248,7 +290,7 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(el.hass, null);
 
-    // 1. Missing callWS returns early and renders Loading… placeholders
+    // 1. Missing callWS renders clickable rows with inline subtitle skeletons (zero CLS)
     el.setConfig({
       journal_path: "tent-journal",
       devices_path: "tent-devices",
@@ -257,9 +299,15 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     el.hass = noWsHass;
     assert.equal(el.hass, noWsHass);
     await settle(el);
-    assert.ok(el.shadowRoot!.textContent!.includes("Loading…"));
+    const skels = el.shadowRoot!.querySelectorAll(".nav-sub-skel.kc-skel-box");
+    assert.equal(skels.length, 2, "expected inline subtitle skeletons on both rows");
+    assert.equal(skels[0].getAttribute("aria-busy"), "true");
+    // Navigation works immediately even while loading
+    (el.shadowRoot!.querySelector('button[data-nav="journal"]') as HTMLButtonElement).click();
+    assert.equal(locationEvents, 1);
+    assert.match(pushedUrl, /tent-journal$/);
 
-    // 2. setConfig after hass sends entity_id; fault badge takes precedence over paused
+    // 2. setConfig after hass sends entity_id; fault badge takes precedence with plural grammar & icon
     const wsMsgs: Array<Record<string, unknown>> = [];
     let currentPayload: NavSummaryPayload = {
       found: true,
@@ -305,14 +353,19 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     assert.ok(root.querySelector(".nav-icon-wrap.is-danger"));
     const faultBadge = root.querySelector(".nav-badge.is-danger");
     assert.ok(faultBadge);
-    assert.ok(faultBadge.textContent!.includes("2 fault"));
+    assert.equal(
+      faultBadge.querySelector("ha-icon")?.getAttribute("icon"),
+      "mdi:alert-circle-outline",
+    );
+    assert.ok(faultBadge.textContent!.includes("2 faults"));
+    assert.ok(root.textContent!.includes("2 / 4 active · 1 paused"));
     assert.ok(root.textContent!.includes("Journal & History"));
     assert.ok(root.textContent!.includes("Devices & Control"));
 
     const devicesBtn = root.querySelector('button[data-nav="devices"]') as HTMLButtonElement;
     assert.ok(devicesBtn);
     devicesBtn.click();
-    assert.equal(locationEvents, 1);
+    assert.equal(locationEvents, 2);
     assert.match(pushedUrl, /tent-devices$/);
 
     // Unchanged watch key skips duplicate WS call
@@ -326,7 +379,7 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     await settle(el);
     assert.equal(wsMsgs.length, callsBeforeUnchanged + 1);
 
-    // 3. Hiding devices row via show_devices: false and omitting journal_path
+    // 3. Hiding devices row via show_devices: false and omitting journal_path renders calm no-links state
     el.setConfig({
       entity: "sensor.cfg_status",
       devices_path: "tent-devices",
@@ -335,6 +388,9 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     await settle(el);
     assert.equal(root.querySelector('button[data-nav="journal"]'), null);
     assert.equal(root.querySelector('button[data-nav="devices"]'), null);
+    assert.ok(
+      root.querySelector(".kc-empty-state")?.textContent?.includes("No subview links configured."),
+    );
 
     // 4. Empty / not-found states (custom message and fallback message)
     currentPayload = {
@@ -344,47 +400,106 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     };
     el.setConfig({ journal_path: "tent-journal" });
     await settle(el);
-    assert.ok(root.querySelector(".nav-empty")?.textContent?.includes("No tent configured yet."));
+    assert.ok(
+      root.querySelector(".kc-empty-state")?.textContent?.includes("No tent configured yet."),
+    );
 
     currentPayload = { found: false, language: "en" };
     el.setConfig({ journal_path: "tent-journal" });
     await settle(el);
     assert.ok(
       root
-        .querySelector(".nav-empty")
+        .querySelector(".kc-empty-state")
         ?.textContent?.includes("No active KrautControl growbox found."),
     );
 
-    // 5. Error handling & cooldown (fresh element so _data starts null)
+    // 5. Error handling, cooldown, still-clickable rows, and explicit Retry button
     const errEl = document.createElement("kraut-control-nav-card") as InstanceType<
       typeof KrautControlNavCard
     >;
     document.body.appendChild(errEl);
     try {
       let errCalls = 0;
+      let shouldFail = true;
       const errHass: HomeAssistant = {
         locale: { language: "en" },
         callWS: async <T>(): Promise<T> => {
           errCalls += 1;
-          throw { code: "unknown_error", message: "Nav backend offline" };
+          if (shouldFail) {
+            throw { code: "unknown_error", message: "Nav backend offline" };
+          }
+          return {
+            found: true,
+            language: "en",
+            run_day: 6,
+            journal_count: 1,
+            snapshot_count: 0,
+            has_camera: false,
+            devices_total: 2,
+            devices_active: 2,
+            devices_paused: 0,
+            devices_fault: 0,
+          } as T;
         },
       };
-      errEl.setConfig(undefined as unknown as NavCardConfig);
+      errEl.setConfig({
+        journal_path: "err-journal",
+        devices_path: "err-devices",
+      });
       errEl.hass = errHass;
       await settle(errEl);
       assert.equal(errCalls, 1);
       assert.ok(
         errEl
-          .shadowRoot!.querySelector(".kc-alert.is-error")
+          .shadowRoot!.querySelector(".kc-error-box")
           ?.textContent?.includes("Nav backend offline"),
       );
+      // Navigation rows stay clickable below the error box and omit loading skeletons
+      assert.equal(errEl.shadowRoot!.querySelector(".nav-sub-skel"), null);
+      const errJournalBtn = errEl.shadowRoot!.querySelector(
+        'button[data-nav="journal"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(errJournalBtn, "navigation must stay accessible during counter error");
+      errJournalBtn.click();
+      assert.match(pushedUrl, /err-journal$/);
 
       // Immediate same-key hass update is suppressed by retry cooldown
       errEl.hass = errHass;
       await settle(errEl);
       assert.equal(errCalls, 1);
+
+      // Clicking explicit Retry bypasses cooldown and recovers live counters
+      shouldFail = false;
+      const retryBtn = errEl.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement | null;
+      assert.ok(retryBtn, "expected Retry button inside error box");
+      retryBtn.click();
+      await settle(errEl);
+      assert.equal(errCalls, 2);
+      assert.equal(errEl.shadowRoot!.querySelector(".kc-error-box"), null);
+      assert.ok(errEl.shadowRoot!.textContent!.includes("Day 6 · 1 note"));
+      assert.ok(errEl.shadowRoot!.textContent!.includes("2 / 2 active"));
     } finally {
       errEl.remove();
+    }
+
+    // 5b. Error state with undefined config (no rows configured) renders standalone error box
+    const bareErrEl = document.createElement("kraut-control-nav-card") as InstanceType<
+      typeof KrautControlNavCard
+    >;
+    document.body.appendChild(bareErrEl);
+    try {
+      bareErrEl.setConfig(undefined as unknown as NavCardConfig);
+      bareErrEl.hass = {
+        locale: { language: "en" },
+        callWS: async () => {
+          throw new Error("Offline");
+        },
+      };
+      await settle(bareErrEl);
+      assert.ok(bareErrEl.shadowRoot!.querySelector(".kc-error-box"));
+      assert.equal(bareErrEl.shadowRoot!.querySelector(".nav-list"), null);
+    } finally {
+      bareErrEl.remove();
     }
 
     // 6. Stale sequence guard on both resolve and reject (fresh element)
@@ -413,14 +528,14 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
       // Stale #1 resolves -> ignored
       pending[0].resolve({ found: false, language: "en", empty_message: "STALE" });
       await settle(staleEl);
-      assert.equal(staleEl.shadowRoot!.querySelector(".nav-empty") !== null, false);
+      assert.equal(staleEl.shadowRoot!.querySelector(".kc-empty-state") !== null, false);
 
       staleEl.setConfig({ growbox: "C", journal_path: "j-c" });
       assert.equal(pending.length, 3);
       // Stale #2 rejects -> ignored
       pending[1].reject(new Error("stale err"));
       await settle(staleEl);
-      assert.equal(staleEl.shadowRoot!.querySelector(".kc-alert.is-error") !== null, false);
+      assert.equal(staleEl.shadowRoot!.querySelector(".kc-error-box") !== null, false);
 
       // Fresh #3 resolves -> rendered
       pending[2].resolve({
@@ -446,7 +561,7 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
   }
 });
 
-test("KrautControlNavCard subscribes via push updates and surfaces subscription error fallback", async () => {
+test("KrautControlNavCard subscribes via push updates and recovers cleanly on Retry after subscription error", async () => {
   const el = document.createElement("kraut-control-nav-card") as InstanceType<
     typeof KrautControlNavCard
   >;
@@ -512,7 +627,7 @@ test("KrautControlNavCard subscribes via push updates and surfaces subscription 
     });
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Day 7 · 2 photos · 4 notes"));
-    assert.ok(el.shadowRoot!.textContent!.includes("3 active · 0 paused"));
+    assert.ok(el.shadowRoot!.textContent!.includes("3 / 3 active"));
 
     sub.pushCb({
       found: true,
@@ -531,14 +646,30 @@ test("KrautControlNavCard subscribes via push updates and surfaces subscription 
       el.shadowRoot!.querySelector(".nav-badge.is-warn")?.textContent?.includes("2 paused"),
     );
 
-    // Subscription failure + callWS fallback failure triggers onError handler
+    // Subscription failure + callWS fallback failure triggers onError handler; Retry clears cooldown
+    let subAttempts = 0;
+    let shouldFail = true;
     el.setConfig({ growbox: "Broken Tent", journal_path: "j" });
     el.hass = {
       locale: { language: "en" },
       states: {},
       connection: {
-        subscribeMessage: async () => {
-          throw new Error("subscribe unsupported");
+        subscribeMessage: async <T>(cb: (ev: T) => void) => {
+          subAttempts += 1;
+          if (shouldFail) {
+            throw new Error("subscribe unsupported");
+          }
+          cb({
+            found: true,
+            language: "en",
+            run_day: 10,
+            journal_count: 1,
+            snapshot_count: 0,
+            has_camera: false,
+          } as T);
+          return () => {
+            unsubCalled += 1;
+          };
         },
       },
       callWS: async () => {
@@ -547,11 +678,18 @@ test("KrautControlNavCard subscribes via push updates and surfaces subscription 
     };
     await settle(el);
     assert.ok(unsubCalled >= 1);
+    assert.equal(subAttempts, 1);
     assert.ok(
-      el
-        .shadowRoot!.querySelector(".kc-alert.is-error")
-        ?.textContent?.includes("Push fallback failed"),
+      el.shadowRoot!.querySelector(".kc-error-box")?.textContent?.includes("Push fallback failed"),
     );
+
+    // Explicit Retry resets WsSubscriptionController fallback cooldown and re-subscribes immediately
+    shouldFail = false;
+    (el.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement).click();
+    await settle(el);
+    assert.equal(subAttempts, 2);
+    assert.equal(el.shadowRoot!.querySelector(".kc-error-box"), null);
+    assert.ok(el.shadowRoot!.textContent!.includes("Day 10 · 1 note"));
   } finally {
     el.remove();
   }

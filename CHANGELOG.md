@@ -23,6 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Subview Navigation Card & Column 3 Dashboard Heading:** Aligned
+  `custom:kraut-control-nav-card` pixel-for-pixel with Home Assistant's native
+  `56px` `hui-tile-card` geometry (`X = 28px` icon center, `X = 56px` text
+  edge, `22px` icons, `14px / 20px / 500` titles, `12px / 16px` tabular
+  subtitles), added WCAG 2.1 AA pause/fault pill badges with semantic MDI icons
+  and proper EN/DE singular/plural grammar (`1 fault` / `2 faults`, `1 Störung`
+  / `2 Störungen`), simplified the Devices subtitle to calm `active / total`
+  ratios without duplicating the pause badge while preserving paused counts
+  during active faults, kept navigation rows immediately clickable with
+  zero-CLS inline subtitle skeletons and a `KC_CARD_CHROME_STYLES` Retry error
+  banner, and added a native **More views** / **Weitere Ansichten** section
+  heading above the navigation card in Growbox Column 3 so subview links stay
+  clearly separated from Airflow controls.
 - **Redesigned Climate History Card with Integrated Target Bullet-Gauge & Live
   Push:** Overhauled `custom:kraut-control-climate-chart-card` into a 4-tier
   Home Assistant–native layout (`KC_CARD_CHROME_STYLES` + `KC_SEGMENTED_STYLES`)

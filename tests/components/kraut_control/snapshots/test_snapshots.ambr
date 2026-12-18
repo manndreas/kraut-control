@@ -866,6 +866,12 @@
                 'type': 'tile',
               }),
               dict({
+                'heading': 'More views',
+                'heading_style': 'title',
+                'icon': 'mdi:view-grid-outline',
+                'type': 'heading',
+              }),
+              dict({
                 'devices_path': 'snapshot_growbox-devices',
                 'grid_options': dict({
                   'columns': 'full',

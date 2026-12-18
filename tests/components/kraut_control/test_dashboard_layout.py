@@ -911,6 +911,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert "Cockpit" in t1_all_headings
     assert "Beleuchtung" in t1_all_headings
     assert "Luftstrom" in t1_all_headings
+    assert "Weitere Ansichten" in t1_all_headings
     assert "Abluft" in t1_all_headings
     assert "Umluft" in t1_all_headings
     assert all("Lung Room" not in str(h) for h in t1_all_headings)
