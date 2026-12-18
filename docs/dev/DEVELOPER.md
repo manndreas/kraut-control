@@ -10,6 +10,9 @@ Developer documentation under `docs/dev/` follows a clean 3-tier layout
 (living reference docs, active plans under `plans/`, and completed history
 under `archive/`):
 
+- [UI & UX Style Guide](./UI_STYLE_GUIDE.md) — Home Assistant–first visual
+  system, tokens, contrast/halo rules, card anatomy, accessibility, and review
+  checklist for all Lovelace cards
 - [Master Plan & Roadmap](./plans/MASTER_PLAN.md) — product specification,
   5-layer architecture, ADRs, and milestone checklist
 - [Deep Review Action Plan](./plans/DEEP_REVIEW_ACTION_PLAN.md) — step-by-step

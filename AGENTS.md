@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Guidance for AI agents and contributors working in this repository. Rationale
-and architecture details live in [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md)
+and architecture details live in [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md),
+[docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md),
 and [docs/dev/plans/MASTER_PLAN.md](./docs/dev/plans/MASTER_PLAN.md); this file
 holds the actionable rules.
 
@@ -107,7 +108,7 @@ When you change… update all of these together:
 | Persisted runtime state (`store.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `migration.py` |
 | Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
-| Visible dashboard or config-flow UI | Snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
+| Visible dashboard or config-flow UI | Follow [docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md) (HA-native tokens, MDI icons, Light/Dark contrast, `360px` mobile zero-overflow, `more-info`, honest unavailable/skeleton/error states); update snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
 
 ## Code Comments
 
