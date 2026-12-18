@@ -18,7 +18,7 @@
 | **Step 1** | Quick-Win & Cross-View Consistency Pass | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 2** | Cockpit Mode & Phase Guardrails (`Betriebsmodus` & `Wachstumsphase`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 3** | Remove `report-download-card` & Lazy-Split `field-guide-card` Tabs | `[x] Done` | `feat/dashboard-ux-v2` |
-| **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
@@ -115,19 +115,25 @@ Trim dead redundancy and cut frontend payload weight:
 
 ### Step 4 — New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`)
 
-Replace the multi-tile per-zone stack in `sections_run.py` with a single
-HA-native card for all configured irrigation zones:
+Replace the multi-tile per-zone stack in `sections_run.py` (`Irrigation &
+Substrate`, Section 4 of the Tent view) with a single HA-native card for all
+configured irrigation zones:
 
-- **Multi-zone rows:** Compact per-zone rows scaling cleanly from 1 to N zones.
+- **Multi-zone rows:** Compact per-zone rows scaling cleanly from 1 to N zones
+  with hairline dividers, live pulse/soak countdowns, and daily runtime progress.
 - **Substrate-aware VWC target-band gauge:** Visual target-band bullet bar
-  (matching `climate-chart-card`'s VPD gauge language) with live VWC %,
-  dryback/soak/pulse state, and daily runtime.
-- **Reservoir & safety chips:** Compact EC, pH, and reservoir water-temperature
-  chips with drift highlighting; integrated red `irrigation_lockout` banner with
-  confirmed reset button; confirmation-guarded `Water now` action.
-- **Full integration:** Thin-JS / Fat-Python widget payload + WebSocket updates,
-  standalone self-hydration via `growbox`, EN/DE i18n, unit & Chromium browser
-  tests.
+  using a dynamically padded window (`±20%` around `[low, high]`, clamped to
+  `0–100%`, matching `climate-chart-card`'s VPD gauge language) with live VWC %,
+  status pill, and phase-aware target range.
+- **Reservoir & safety chips:** Compact clickable EC, pH, and reservoir
+  water-temperature chips with per-metric drift highlighting; integrated red
+  `irrigation_lockout` banner and amber `leak_sensor_unavailable` warning.
+- **Inline confirmation guardrails:** Inline confirmation bar inside the zone
+  row (matching `journal-card`'s `.jr-confirm-bar`, `Escape` cancels) for both
+  `Water now` and `Reset lockout`.
+- **Full integration:** Thin-JS / Fat-Python widget payload + WebSocket push
+  subscription (`WsSubscriptionController`), lazy chunk wrapper, standalone
+  self-hydration via `growbox`, EN/DE i18n, unit & Chromium browser tests.
 
 ### Step 5 — New Card: Drying & Curing (`kraut-control-curing-card`)
 

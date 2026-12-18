@@ -2076,3 +2076,273 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     assert sec_span1 is not None and "column_span" not in sec_span1
     sec_span2 = _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2)
     assert sec_span2 is not None and sec_span2["column_span"] == 2
+
+
+async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) -> None:
+    """Cover irrigation_overview payload builder across modes, VWC bands, drift, lockouts, and WS."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_EC_SENSOR,
+        CONF_INITIAL_PHASE,
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_PH_SENSOR,
+        CONF_PULSE_SECONDS,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_TEMP_SENSORS,
+        CONF_WATER_TEMP_SENSOR,
+        CONF_ZONE_NAME,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        WS_TYPE_IRRIGATION_OVERVIEW,
+    )
+    from custom_components.kraut_control.coordinator.irrigation import IrrigationZoneRuntime
+    from custom_components.kraut_control.engine import (
+        IrrigationMode,
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+        SubstrateType,
+    )
+    from custom_components.kraut_control.frontend import build_irrigation_overview_response
+    from custom_components.kraut_control.frontend.widgets.irrigation import (
+        _classify_vwc_status,
+        _status_severity,
+    )
+
+    # Not-found payload when no growboxes exist
+    missing = build_irrigation_overview_response(hass, growbox="Ghost Tent", language="en")
+    assert missing["found"] is False
+    assert missing["zones"] == []
+
+    # Pure severity & VWC classification edge cases
+    assert _status_severity(IrrigationZoneStatus.LOCKED_LEAK) == "error"
+    assert _status_severity(IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE) == "warning"
+    assert _status_severity(IrrigationZoneStatus.PULSING) == "active"
+    assert _status_severity(IrrigationZoneStatus.SOAKING) == "info"
+    assert _status_severity(IrrigationZoneStatus.DARK_WINDOW_BLOCKED) == "info"
+    assert _status_severity(IrrigationZoneStatus.STANDBY) == "info"
+    assert _status_severity(IrrigationZoneStatus.IDLE) == "ok"
+    assert _classify_vwc_status(has_vwc_sensor=False, vwc_pct=45.0, low=35.0, high=62.0) == "none"
+    assert (
+        _classify_vwc_status(has_vwc_sensor=True, vwc_pct=None, low=35.0, high=62.0)
+        == "unavailable"
+    )
+    assert _classify_vwc_status(has_vwc_sensor=True, vwc_pct=30.0, low=35.0, high=62.0) == "dry"
+    assert _classify_vwc_status(has_vwc_sensor=True, vwc_pct=70.0, low=35.0, high=62.0) == "wet"
+    assert _classify_vwc_status(has_vwc_sensor=True, vwc_pct=46.5, low=35.0, high=62.0) == "in_band"
+
+    # Seed sensors for 2 zones: Zone 1 (Coco VWC + EC/pH/Water temp), Zone 2 (Interval-only)
+    hass.states.async_set("sensor.irr_t_temp", "24.8")
+    hass.states.async_set("sensor.irr_t_rh", "50.0")
+    hass.states.async_set("switch.irr_z1_pump", "off")
+    hass.states.async_set("switch.irr_z2_valve", "off")
+    hass.states.async_set("sensor.irr_z1_vwc", "46.5")
+    hass.states.async_set("sensor.irr_z1_ec", "0.2")  # low drift (< 0.4)
+    hass.states.async_set("sensor.irr_z1_ph", "7.3")  # high drift (> 6.8)
+    hass.states.async_set("sensor.irr_z1_wtemp", STATE_UNAVAILABLE)
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Irr Widget Tent",
+        data={
+            CONF_NAME: "Irr Widget Tent",
+            CONF_TEMP_SENSORS: ["sensor.irr_t_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.irr_t_rh"],
+            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Coco Drip",
+                "unique_id": "irr_z1",
+                "data": {
+                    CONF_ZONE_NAME: "Coco Drip",
+                    CONF_IRRIGATION_ACTUATOR: "switch.irr_z1_pump",
+                    CONF_SUBSTRATE_TYPE: SubstrateType.COCO_ROCKWOOL.value,
+                    CONF_IRRIGATION_MODE: IrrigationMode.MOISTURE_AUTOPILOT.value,
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.irr_z1_vwc",
+                    CONF_EC_SENSOR: "sensor.irr_z1_ec",
+                    CONF_PH_SENSOR: "sensor.irr_z1_ph",
+                    CONF_WATER_TEMP_SENSOR: "sensor.irr_z1_wtemp",
+                    CONF_PULSE_SECONDS: 15,
+                },
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Soil Interval",
+                "unique_id": "irr_z2",
+                "data": {
+                    CONF_ZONE_NAME: "Soil Interval",
+                    CONF_IRRIGATION_ACTUATOR: "switch.irr_z2_valve",
+                    CONF_SUBSTRATE_TYPE: SubstrateType.STANDARD_SOIL.value,
+                    CONF_IRRIGATION_MODE: IrrigationMode.INTERVAL.value,
+                    CONF_INTERVAL_HOURS: 12.5,
+                    CONF_PULSE_SECONDS: 20,
+                },
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # 1) Normal multi-zone response (EN & DE)
+    res_en = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")
+    assert res_en["found"] is True
+    assert len(res_en["zones"]) == 2
+    z1, z2 = res_en["zones"]
+    assert z1["name"] == "Coco Drip"
+    assert z1["target_vwc_band"] == [35.0, 62.0]
+    assert z1["vwc_status"] == "in_band"
+    assert z1["ec"]["status"] == "low"
+    assert z1["ph"]["status"] == "high"
+    assert z1["water_temp"]["status"] == "unavailable"
+    assert z1["can_water_now"] is True
+    assert z1["can_reset_lockout"] is False
+
+    assert z2["name"] == "Soil Interval"
+    assert z2["has_vwc_sensor"] is False
+    assert z2["vwc_status"] == "none"
+    assert z2["mode_label"] == "Interval (12.5h)"
+    assert z2["ec"] is None and z2["ph"] is None and z2["water_temp"] is None
+
+    res_de = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")
+    assert res_de["zones"][0]["substrate_label"] == "Coco / Steinwolle"
+    assert res_de["zones"][1]["mode_label"] == "Intervall (12.5 h)"
+
+    # 2) Active pulse (with & without next_transition_utc), soaking, lockout, and coord.data=None
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
+    z1_sid = coord.irrigation_zone_subentries[0].subentry_id
+    rt1 = orig_data.irrigation_zones[z1_sid]
+    now_utc = dt_util.utcnow()
+
+    # Pulsing with explicit next_transition_utc + soaking with soak_until fallback
+    pulsing_rt = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            status=IrrigationZoneStatus.PULSING,
+            next_transition_utc=now_utc + timedelta(seconds=12),
+            state=replace(rt1.result.state, pulse_started_at=now_utc, pulse_target_seconds=15.0),
+        ),
+    )
+    coord.data = replace(
+        orig_data, irrigation_zones={**orig_data.irrigation_zones, z1_sid: pulsing_rt}
+    )
+    pulsing_res = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")
+    assert pulsing_res["zones"][0]["is_pulsing"] is True
+    assert pulsing_res["zones"][0]["pulse_ends_at_iso"] is not None
+    assert pulsing_res["zones"][0]["can_water_now"] is False
+
+    # Pulsing without next_transition_utc uses pulse_started_at + pulse_target_seconds
+    pulsing_fallback = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            status=IrrigationZoneStatus.MANUAL_PULSE,
+            next_transition_utc=None,
+            state=replace(rt1.result.state, pulse_started_at=now_utc, pulse_target_seconds=15.0),
+        ),
+    )
+    coord.data = replace(
+        orig_data, irrigation_zones={**orig_data.irrigation_zones, z1_sid: pulsing_fallback}
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")["zones"][
+            0
+        ]["pulse_ends_at_iso"]
+        is not None
+    )
+
+    # Soaking + last_completed_watering_at + lockout state
+    soaking_rt = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            status=IrrigationZoneStatus.SOAKING,
+            next_transition_utc=None,
+            state=replace(
+                rt1.result.state,
+                soak_until=now_utc + timedelta(minutes=5),
+                last_completed_watering_at=now_utc - timedelta(minutes=10),
+                pulses_in_current_cycle=2,
+            ),
+        ),
+    )
+    coord.data = replace(
+        orig_data, irrigation_zones={**orig_data.irrigation_zones, z1_sid: soaking_rt}
+    )
+    soak_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert soak_z["is_soaking"] is True
+    assert soak_z["soak_until_iso"] is not None
+    assert soak_z["last_watered_iso"] is not None
+    assert soak_z["pulses_in_cycle"] == 2
+
+    locked_rt = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+            state=replace(
+                rt1.result.state,
+                locked_status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+            ),
+        ),
+    )
+    coord.data = replace(
+        orig_data, irrigation_zones={**orig_data.irrigation_zones, z1_sid: locked_rt}
+    )
+    locked_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")[
+        "zones"
+    ][0]
+    assert locked_z["is_locked"] is True
+    assert locked_z["can_reset_lockout"] is True
+    assert locked_z["can_water_now"] is False
+    assert locked_z["lockout_reason"] == "kein Bodenfeuchte-Anstieg nach Bewässerung"
+
+    # Graceful fallback when coord.data is None
+    coord.data = None
+    coord.stored_state.irrigation_zones[z1_sid] = IrrigationZonePersistentState(
+        daily_runtime_seconds=25.0
+    )
+    try:
+        no_data_res = build_irrigation_overview_response(
+            hass, growbox="Irr Widget Tent", language="en"
+        )
+        assert no_data_res["found"] is True
+        assert no_data_res["zones"][0]["daily_runtime_s"] == 25.0
+        assert no_data_res["zones"][0]["vwc_unavailable"] is True
+    finally:
+        coord.data = orig_data
+
+    # 3) Direct one-shot WS handler returns the same payload
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_IRRIGATION_OVERVIEW]
+    sent: list[tuple[int, dict[str, Any]]] = []
+
+    class _Conn:
+        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
+            sent.append((msg_id, payload))
+
+    validated = schema(
+        {
+            "id": 77,
+            "type": WS_TYPE_IRRIGATION_OVERVIEW,
+            "growbox": "Irr Widget Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, _Conn(), validated)
+    assert len(sent) == 1
+    assert sent[0][0] == 77
+    assert sent[0][1]["found"] is True
+    assert len(sent[0][1]["zones"]) == 2

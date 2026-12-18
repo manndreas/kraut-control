@@ -252,6 +252,20 @@ automatically via WebSocket:
   show_header: true              # optional (default: true)
   ```
 
+- **KrautControl Irrigation & Root-Zone
+  (`custom:kraut-control-irrigation-card`):** Multi-zone irrigation overview
+  with dynamically padded substrate-aware VWC target-band gauges, live pulse
+  and soak countdowns, daily runtime budget bars, clickable EC, pH, and water
+  temperature reservoir chips with per-metric drift highlights, integrated
+  safety lockout / offline leak-sensor banners, and inline confirmation bars
+  for **Water now** and **Reset lockout**:
+
+  ```yaml
+  type: custom:kraut-control-irrigation-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)
 
 If you prefer a standard user-editable dashboard without registering a frontend

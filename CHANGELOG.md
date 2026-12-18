@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Irrigation & Root-Zone Card (`custom:kraut-control-irrigation-card`):**
+  Replaced the multi-tile per-zone irrigation stack with one compact,
+  Home Assistant–native multi-zone card featuring a dynamically padded
+  substrate-aware VWC target-band gauge, live pulse and soak countdowns, daily
+  runtime budget progress, clickable EC/pH/water-temperature chips with
+  per-metric drift highlights, integrated lockout and offline leak-sensor
+  banners, inline confirmation bars for **Water now** and **Reset lockout**,
+  and real-time WebSocket push updates.
+
 ### Changed
 
 - **Home Assistant–Native Dashboard Redesign:** Unified all KrautControl

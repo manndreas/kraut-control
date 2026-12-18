@@ -13,6 +13,7 @@ import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/
 import { KrautControlActuatorsCard } from "../../src/cards/actuators-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card.ts";
 import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
+import { KrautControlIrrigationCard } from "../../src/cards/irrigation-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
 import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
@@ -22,6 +23,7 @@ import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
   HomeAssistant,
+  IrrigationOverviewPayload,
   JournalPayload,
   LightCyclePayload,
   NavSummaryPayload,
@@ -1394,6 +1396,187 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
 
     // 360px mobile baseline: zero horizontal overflow
     wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inline confirm bar, and zero overflow at 412px/360px in real Chromium", async () => {
+  const payload: IrrigationOverviewPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e1",
+    growbox: "Flower Tent 1",
+    phase: "late_flower",
+    phase_label: "Späte Blüte / Reife",
+    operating_mode: "autopilot",
+    server_now_utc: new Date().toISOString(),
+    zones: [
+      {
+        zone_id: "z1",
+        name: "Coco Drip Zone",
+        substrate: "coco_rockwool",
+        substrate_label: "Coco / Steinwolle",
+        mode: "moisture_autopilot",
+        mode_label: "Pulse & Soak",
+        status: "idle",
+        status_label: "Bereit",
+        severity: "ok",
+        is_locked: false,
+        lockout_reason: null,
+        is_pulsing: false,
+        is_soaking: false,
+        pulse_ends_at_iso: null,
+        soak_until_iso: null,
+        last_watered_iso: new Date(Date.now() - 45 * 60_000).toISOString(),
+        pulses_in_cycle: 0,
+        advisor_recommendation: null,
+        has_vwc_sensor: true,
+        vwc_pct: 46.5,
+        vwc_unavailable: false,
+        target_vwc_band: [35, 62],
+        vwc_status: "in_band",
+        daily_runtime_s: 36,
+        daily_max_s: 180,
+        daily_budget_pct: 20,
+        pulse_seconds: 15,
+        interval_hours: 24,
+        nutrient_drift: true,
+        reservoir_empty: false,
+        leak_detected: false,
+        leak_sensor_unavailable: false,
+        ec: {
+          value: 1.85,
+          min: 0.4,
+          max: 3.2,
+          unit: "mS/cm",
+          status: "ok",
+          entity_id: "sensor.coco_ec",
+        },
+        ph: {
+          value: 5.95,
+          min: 5.4,
+          max: 6.8,
+          unit: "",
+          status: "ok",
+          entity_id: "sensor.coco_ph",
+        },
+        water_temp: {
+          value: 25.6,
+          min: 16.0,
+          max: 24.0,
+          unit: "°C",
+          status: "high",
+          entity_id: "sensor.coco_wtemp",
+        },
+        entities: {
+          status: "sensor.coco_status",
+          soil_moisture: "sensor.coco_vwc",
+          daily_runtime: "sensor.coco_daily",
+          water_now: "button.coco_water_now",
+          reset_lockout: "button.coco_reset",
+        },
+        can_water_now: true,
+        can_reset_lockout: false,
+      },
+      {
+        zone_id: "z2",
+        name: "Living Soil Bed",
+        substrate: "living_soil",
+        substrate_label: "Living Soil",
+        mode: "moisture_autopilot",
+        mode_label: "Pulse & Soak",
+        status: "locked_no_moisture_response",
+        status_label: "Gesperrt (kein Feuchteanstieg)",
+        severity: "error",
+        is_locked: true,
+        lockout_reason: "kein Bodenfeuchte-Anstieg nach Bewässerung",
+        is_pulsing: false,
+        is_soaking: false,
+        pulse_ends_at_iso: null,
+        soak_until_iso: null,
+        last_watered_iso: null,
+        pulses_in_cycle: 0,
+        advisor_recommendation: null,
+        has_vwc_sensor: true,
+        vwc_pct: 41.0,
+        vwc_unavailable: false,
+        target_vwc_band: [45, 56],
+        vwc_status: "dry",
+        daily_runtime_s: 150,
+        daily_max_s: 180,
+        daily_budget_pct: 83.3,
+        pulse_seconds: 12,
+        interval_hours: 24,
+        nutrient_drift: false,
+        reservoir_empty: false,
+        leak_detected: false,
+        leak_sensor_unavailable: false,
+        ec: null,
+        ph: null,
+        water_temp: null,
+        entities: {
+          status: "sensor.soil_status",
+          soil_moisture: "sensor.soil_vwc",
+          daily_runtime: "sensor.soil_daily",
+          water_now: "button.soil_water_now",
+          reset_lockout: "button.soil_reset",
+        },
+        can_water_now: false,
+        can_reset_lockout: true,
+      },
+    ],
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "412px";
+  const card = new KrautControlIrrigationCard();
+  card.setConfig({ growbox: "Flower Tent 1", language: "de", show_header: false });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await waitForShadow(card, ".irr-gauge-needle");
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Real VWC gauge track & needle geometry
+    const track = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-track");
+    const needle = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-needle");
+    expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
+    expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
+
+    // Water now button meets >= 36px touch target & opens inline confirm bar
+    const waterBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="z1"]');
+    expect(waterBtn).not.toBeNull();
+    expect(waterBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(35);
+    waterBtn!.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector('[data-confirm-water="z1"]')).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Escape closes inline confirm bar
+    haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector('[data-confirm-water="z1"]')).toBeNull();
+
+    // Lockout banner & drift chip render cleanly
+    expect(card.shadowRoot?.querySelector('[data-lockout-banner="z2"]')).not.toBeNull();
+    expect(card.shadowRoot?.querySelector('[data-chip="water_temp"].is-drift')).not.toBeNull();
+
+    // 360px mobile baseline: zero horizontal overflow (including open confirm bar)
+    wrapper.style.width = "360px";
+    waterBtn!.click();
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {

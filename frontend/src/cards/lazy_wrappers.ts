@@ -324,4 +324,22 @@ export function registerAllLazyCards(): void {
     gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
     load: async () => (await import("./journal-card.ts")).KrautControlJournalCard,
   });
+
+  registerLazyCard({
+    tagName: "kraut-control-irrigation-card",
+    card: {
+      type: "kraut-control-irrigation-card",
+      name: "KrautControl Irrigation & Root-Zone",
+      description:
+        "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-irrigation-card",
+      show_header: true,
+    }),
+    cardSize: 3,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./irrigation-card.ts")).KrautControlIrrigationCard,
+  });
 }

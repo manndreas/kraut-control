@@ -925,118 +925,14 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'blue',
-                'entity': 'sensor.main_bed_irrigation_status',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Irrigation status',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'cyan',
-                'entity': 'button.main_bed_water_now_bounded_pulse',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'hide_state': True,
-                'icon_tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Run a single watchdog-bounded watering pulse in Main Bed?',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_water_now_bounded_pulse',
-                  }),
-                }),
-                'name': 'Water now',
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Run a single watchdog-bounded watering pulse in Main Bed?',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_water_now_bounded_pulse',
-                  }),
-                }),
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Irrigation safety lockout',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
-                    'state': 'on',
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'button.main_bed_reset_irrigation_lockout',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'hide_state': True,
-                'icon_tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Clear the irrigation safety lockout for Main Bed? Confirm drippers, probe, and reservoir were inspected first.',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_reset_irrigation_lockout',
-                  }),
-                }),
-                'name': 'Reset irrigation lockout',
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Clear the irrigation safety lockout for Main Bed? Confirm drippers, probe, and reservoir were inspected first.',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_reset_irrigation_lockout',
-                  }),
-                }),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
-                    'state': 'on',
-                  }),
-                ]),
-              }),
-              dict({
-                'entity': 'sensor.main_bed_soil_moisture',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Soil moisture',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.main_bed_daily_irrigation_runtime',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Today runtime',
-                'type': 'tile',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-irrigation-card',
               }),
             ]),
             'type': 'grid',

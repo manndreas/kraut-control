@@ -1014,21 +1014,15 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "number.flower_box_minimum_circulation_speed",
         "number.flower_box_maximum_circulation_speed",
     )
-    _assert_pair_aligned(
-        t1_by_heading["Bewässerung & Substrat"],
-        "sensor.bed_a_irrigation_status",
-        "button.bed_a_water_now_bounded_pulse",
-    )
-    _assert_pair_aligned(
-        t1_by_heading["Bewässerung & Substrat"],
-        "sensor.bed_a_soil_moisture",
-        "sensor.bed_a_daily_irrigation_runtime",
-    )
-    _assert_pair_aligned(
-        t1_by_heading["Bewässerung & Substrat"],
-        "sensor.bed_a_reservoir_ec",
-        "sensor.bed_a_reservoir_ph",
-    )
+    irr_section_cards = t1_by_heading["Bewässerung & Substrat"]
+    assert len(irr_section_cards) == 2
+    assert irr_section_cards[1] == {
+        "type": "custom:kraut-control-irrigation-card",
+        "growbox": "Flower Box",
+        "language": "de",
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
 
     # Journal subview: wide column_span=2 log + sidebar splitting Run Lifecycle & Energy
     assert t1_journal["sections"][0]["column_span"] == 2

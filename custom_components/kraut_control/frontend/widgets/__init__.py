@@ -13,6 +13,7 @@ from .actuators import (
 )
 from .climate import _compute_dark_intervals_utc, build_climate_targets_response
 from .common import _friendly_name, _is_grow_light_dimmable
+from .irrigation import build_irrigation_overview_response
 from .journal import (
     _timeline_sort_key,
     build_journal_response,
@@ -34,6 +35,7 @@ __all__ = [
     "_timeline_sort_key",
     "build_actuator_overview_response",
     "build_climate_targets_response",
+    "build_irrigation_overview_response",
     "build_journal_response",
     "build_light_cycle_response",
     "build_nav_summary_response",

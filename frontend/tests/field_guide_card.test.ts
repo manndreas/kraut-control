@@ -691,8 +691,9 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   const fileInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-photos"), "#in-ai-photos");
   Object.defineProperty(fileInput, "files", { value: [jpegBlob, jpegBlob2], configurable: true });
   fileInput.dispatchEvent(new Event("change"));
-  await new Promise((r) => setTimeout(r, 30));
-  await card.updateComplete;
+  for (let i = 0; i < 40 && root.querySelectorAll(".ai-photo-thumb").length < 2; i += 1) {
+    await settle(card);
+  }
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 2);
 
   mustEl<HTMLButtonElement>(root.querySelector(".ai-photo-remove"), "remove btn").click();

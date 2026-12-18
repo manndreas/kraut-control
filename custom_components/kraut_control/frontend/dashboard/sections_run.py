@@ -10,7 +10,6 @@ from homeassistant.helpers import entity_registry as er
 from ...const import (
     CONF_POWER_SENSOR,
     CONF_ROOM_NAME,
-    CONF_ZONE_NAME,
     DEFAULT_NAME,
     DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
@@ -22,7 +21,6 @@ from ...models import KrautControlConfigEntry
 from ..field_guide import cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,
-    _button_tile_if_present,
     _lookup_entity_id,
     _pack_tile_pair,
     _tile_if_present,
@@ -30,154 +28,35 @@ from .common import (
 from .guide_context import _show_field_guide_for_entry
 
 
-def _build_irrigation_zone_cards(
-    entity_reg: er.EntityRegistry,
-    entry_id: str,
-    irr_sub: Any,
-    *,
-    show_subtitle: bool,
-    labels: dict[str, str],
-) -> list[dict[str, Any]]:
-    sid = irr_sub.subentry_id
-    cards: list[dict[str, Any]] = []
-    if show_subtitle:
-        cards.append(
-            {
-                "type": "heading",
-                "heading": irr_sub.title,
-                "heading_style": "subtitle",
-            }
-        )
-    zone_label = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
-    cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(
-                    entity_reg,
-                    entry_id,
-                    "irrigation_status",
-                    subentry_id=sid,
-                    color="blue",
-                ),
-                *_button_tile_if_present(
-                    entity_reg,
-                    entry_id,
-                    "water_now",
-                    subentry_id=sid,
-                    color="cyan",
-                    confirmation_text=labels["confirm_water_now"].format(zone=zone_label),
-                    label_override=labels["tile_water_now"],
-                ),
-            ]
-        )
-    )
-    if (
-        lock_eid := _lookup_entity_id(entity_reg, entry_id, "irrigation_lockout", subentry_id=sid)
-    ) is not None:
-        lock_vis = [{"condition": "state", "entity": lock_eid, "state": "on"}]
-        cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry_id,
-                "irrigation_lockout",
-                subentry_id=sid,
-                color="red",
-                columns="full",
-                visibility=lock_vis,
-            )
-        )
-        cards.extend(
-            _button_tile_if_present(
-                entity_reg,
-                entry_id,
-                "reset_irrigation_lockout",
-                subentry_id=sid,
-                color="amber",
-                columns="full",
-                visibility=lock_vis,
-                confirmation_text=labels["confirm_reset_lockout"].format(zone=zone_label),
-            )
-        )
-    if (
-        drift_eid := _lookup_entity_id(
-            entity_reg, entry_id, "reservoir_nutrient_drift", subentry_id=sid
-        )
-    ) is not None:
-        cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry_id,
-                "reservoir_nutrient_drift",
-                subentry_id=sid,
-                color="orange",
-                columns="full",
-                visibility=[{"condition": "state", "entity": drift_eid, "state": "on"}],
-            )
-        )
-    cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(entity_reg, entry_id, "soil_moisture", subentry_id=sid),
-                *_tile_if_present(
-                    entity_reg,
-                    entry_id,
-                    "irrigation_daily_runtime",
-                    subentry_id=sid,
-                    label_override=labels["tile_today_runtime"],
-                ),
-            ]
-        )
-    )
-    cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(entity_reg, entry_id, "reservoir_ec", subentry_id=sid),
-                *_tile_if_present(entity_reg, entry_id, "reservoir_ph", subentry_id=sid),
-            ]
-        )
-    )
-    cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry_id,
-            "reservoir_water_temperature",
-            subentry_id=sid,
-            columns="full",
-            label_override=labels["tile_water_temp"],
-        )
-    )
-    return cards
-
-
 def _build_irrigation_section(
-    entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
+    name: str,
     labels: dict[str, str],
+    language: str,
 ) -> dict[str, Any] | None:
     """Build Modular Irrigation Zones section when configured."""
     zones = entry.runtime_data.coordinator.irrigation_zone_subentries
     if not zones:
         return None
-    irr_cards: list[dict[str, Any]] = [
-        {
-            "type": "heading",
-            "heading": labels["irrigation"],
-            "heading_style": "title",
-            "icon": "mdi:watering-can-outline",
-        }
-    ]
-    for irr_sub in zones:
-        irr_cards.extend(
-            _build_irrigation_zone_cards(
-                entity_reg,
-                entry.entry_id,
-                irr_sub,
-                show_subtitle=len(zones) > 1,
-                labels=labels,
-            )
-        )
-    return {"type": "grid", "cards": irr_cards}
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["irrigation"],
+                "heading_style": "title",
+                "icon": "mdi:watering-can-outline",
+            },
+            {
+                "type": "custom:kraut-control-irrigation-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ],
+    }
 
 
 def _build_drying_and_curing_section(

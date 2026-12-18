@@ -31,6 +31,9 @@ type ActuatorScope = Literal["tent", "irrigation", "lung_room"]
 type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
+type IrrigationSeverity = Literal["ok", "active", "info", "warning", "error"]
+type IrrigationVwcStatus = Literal["in_band", "dry", "wet", "unavailable", "none"]
+type IrrigationMetricStatus = Literal["ok", "low", "high", "unavailable"]
 
 
 class PhaseReference(TypedDict):
@@ -644,3 +647,86 @@ class AiUploadPhotoPayload(TypedDict):
     media_content_id: str
     media_content_type: str
     bytes: int
+
+
+class IrrigationMetricReading(TypedDict):
+    """Single optional reservoir telemetry reading (EC, pH, or water temperature)."""
+
+    value: float | None
+    min: float
+    max: float
+    unit: str
+    status: IrrigationMetricStatus
+    entity_id: NotRequired[str | None]
+
+
+class IrrigationZoneEntities(TypedDict):
+    """Home Assistant entity IDs associated with an irrigation zone."""
+
+    status: NotRequired[str | None]
+    soil_moisture: NotRequired[str | None]
+    daily_runtime: NotRequired[str | None]
+    lockout: NotRequired[str | None]
+    nutrient_drift: NotRequired[str | None]
+    water_now: NotRequired[str | None]
+    reset_lockout: NotRequired[str | None]
+    actuator: NotRequired[str | None]
+
+
+class IrrigationZonePayload(TypedDict):
+    """Single irrigation zone snapshot inside ``IrrigationOverviewPayload``."""
+
+    zone_id: str
+    name: str
+    substrate: str
+    substrate_label: str
+    mode: str
+    mode_label: str
+    status: str
+    status_label: str
+    severity: IrrigationSeverity
+    is_locked: bool
+    lockout_reason: NotRequired[str | None]
+    is_pulsing: bool
+    is_soaking: bool
+    pulse_ends_at_iso: NotRequired[str | None]
+    soak_until_iso: NotRequired[str | None]
+    last_watered_iso: NotRequired[str | None]
+    pulses_in_cycle: int
+    advisor_recommendation: NotRequired[str | None]
+    has_vwc_sensor: bool
+    vwc_pct: float | None
+    vwc_unavailable: bool
+    target_vwc_band: NumberBand
+    vwc_status: IrrigationVwcStatus
+    daily_runtime_s: float
+    daily_max_s: float
+    daily_budget_pct: float
+    pulse_seconds: float
+    interval_hours: float
+    nutrient_drift: bool
+    reservoir_empty: bool
+    leak_detected: bool
+    leak_sensor_unavailable: bool
+    ec: NotRequired[IrrigationMetricReading | None]
+    ph: NotRequired[IrrigationMetricReading | None]
+    water_temp: NotRequired[IrrigationMetricReading | None]
+    entities: IrrigationZoneEntities
+    can_water_now: bool
+    can_reset_lockout: bool
+
+
+class IrrigationOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/irrigation_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    operating_mode: NotRequired[str]
+    server_now_utc: NotRequired[str]
+    zones: list[IrrigationZonePayload]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]

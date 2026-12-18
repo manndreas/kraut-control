@@ -34,6 +34,7 @@ from ..const import (
     WS_TYPE_CLIMATE_TARGETS,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_IRRIGATION_OVERVIEW,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_NAV_SUMMARY,
@@ -55,6 +56,7 @@ from .subscriptions import async_notify_frontend_update, register_subscription_c
 from .widgets import (
     build_actuator_overview_response,
     build_climate_targets_response,
+    build_irrigation_overview_response,
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
@@ -72,6 +74,7 @@ __all__ = [
     "build_climate_targets_response",
     "build_dashboard_config",
     "build_field_guide_payload",
+    "build_irrigation_overview_response",
     "build_journal_response",
     "build_light_cycle_response",
     "build_nav_summary_response",
@@ -251,6 +254,19 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
             {
                 vol.Required("type"): WS_TYPE_CLIMATE_TARGETS,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_IRRIGATION_OVERVIEW,
+        _ws_handle_irrigation_overview,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_IRRIGATION_OVERVIEW,
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
@@ -624,6 +640,24 @@ def _ws_handle_climate_targets(
     connection.send_result(
         msg["id"],
         build_climate_targets_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_irrigation_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live multi-zone irrigation & root-zone telemetry for ``irrigation-card``."""
+    connection.send_result(
+        msg["id"],
+        build_irrigation_overview_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
             growbox=_clean_opt_str(msg.get("growbox")),

@@ -96,7 +96,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ctx.entity_reg, ctx.entry, labels=ctx.labels
     ),
     "irrigation": lambda ctx: _build_irrigation_section(
-        ctx.entity_reg, ctx.entry, labels=ctx.labels
+        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "drying_curing": lambda ctx: _build_drying_and_curing_section(
         ctx.entity_reg, ctx.entry, labels=ctx.labels
@@ -257,7 +257,7 @@ def _build_growbox_view(
             entity_reg, entry, name=name, labels=labels, language=language
         ),
         {"type": "grid", "cards": col3_cards} if col3_cards else None,
-        _build_irrigation_section(entity_reg, entry, labels=labels),
+        _build_irrigation_section(entry, name=name, labels=labels, language=language),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),
     ]
     return {

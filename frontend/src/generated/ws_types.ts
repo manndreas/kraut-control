@@ -22,6 +22,12 @@ export type JournalRunStatus = "active" | "completed";
 
 export type TransitionAction = "on" | "off";
 
+export type IrrigationSeverity = "ok" | "active" | "info" | "warning" | "error";
+
+export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "none";
+
+export type IrrigationMetricStatus = "ok" | "low" | "high" | "unavailable";
+
 export interface PhaseReference {
   phase: string;
   names?: Record<string, string>;
@@ -557,4 +563,79 @@ export interface AiUploadPhotoPayload {
   media_content_id: string;
   media_content_type: string;
   bytes: number;
+}
+
+export interface IrrigationMetricReading {
+  value: number | null;
+  min: number;
+  max: number;
+  unit: string;
+  status: IrrigationMetricStatus;
+  entity_id?: string | null;
+}
+
+export interface IrrigationZoneEntities {
+  status?: string | null;
+  soil_moisture?: string | null;
+  daily_runtime?: string | null;
+  lockout?: string | null;
+  nutrient_drift?: string | null;
+  water_now?: string | null;
+  reset_lockout?: string | null;
+  actuator?: string | null;
+}
+
+export interface IrrigationZonePayload {
+  zone_id: string;
+  name: string;
+  substrate: string;
+  substrate_label: string;
+  mode: string;
+  mode_label: string;
+  status: string;
+  status_label: string;
+  severity: IrrigationSeverity;
+  is_locked: boolean;
+  lockout_reason?: string | null;
+  is_pulsing: boolean;
+  is_soaking: boolean;
+  pulse_ends_at_iso?: string | null;
+  soak_until_iso?: string | null;
+  last_watered_iso?: string | null;
+  pulses_in_cycle: number;
+  advisor_recommendation?: string | null;
+  has_vwc_sensor: boolean;
+  vwc_pct: number | null;
+  vwc_unavailable: boolean;
+  target_vwc_band: NumberBand;
+  vwc_status: IrrigationVwcStatus;
+  daily_runtime_s: number;
+  daily_max_s: number;
+  daily_budget_pct: number;
+  pulse_seconds: number;
+  interval_hours: number;
+  nutrient_drift: boolean;
+  reservoir_empty: boolean;
+  leak_detected: boolean;
+  leak_sensor_unavailable: boolean;
+  ec?: IrrigationMetricReading | null;
+  ph?: IrrigationMetricReading | null;
+  water_temp?: IrrigationMetricReading | null;
+  entities: IrrigationZoneEntities;
+  can_water_now: boolean;
+  can_reset_lockout: boolean;
+}
+
+export interface IrrigationOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  phase?: string;
+  phase_label?: string;
+  operating_mode?: string;
+  server_now_utc?: string;
+  zones: IrrigationZonePayload[];
+  labels?: Record<string, string>;
+  empty_message?: string;
 }
