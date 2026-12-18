@@ -1700,6 +1700,19 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     lc_sw = build_light_cycle_response(hass, growbox="Switched UIS Tent", language="en")
     assert lc_sw["is_dimmable"] is True
     assert lc_sw["sunrise_ramp_minutes"] > 0.0
+    assert lc_sw["actual_light_unavailable"] is False
+
+    # Unavailable grow-light entity reports actual_light_unavailable honestly instead of "off"
+    prev_relay_state = hass.states.get("switch.sd_relay")
+    hass.states.async_set("switch.sd_relay", "unavailable")
+    lc_unavail = build_light_cycle_response(hass, growbox="Switched UIS Tent", language="en")
+    assert lc_unavail["actual_light_unavailable"] is True
+    assert lc_unavail["actual_light_is_on"] is None
+    assert lc_unavail["current_light_pct"] is None
+    if prev_relay_state is not None:
+        hass.states.async_set(
+            "switch.sd_relay", prev_relay_state.state, prev_relay_state.attributes
+        )
 
     # R10-07: journal survives None electricity_price_per_kwh without crashing
     jr = build_journal_response(hass, growbox="Switched UIS Tent", language="en")

@@ -4,17 +4,23 @@ import {
   BAR_W,
   BAR_X,
   BAR_Y,
+  buildTimelineAriaLabel,
+  computeLightCycleAlerts,
   computeLightCycleGeometry,
   computeLiveLocalMinutes,
   computeMinutesUntilTransition,
+  describeTimelineMinute,
   formatCountdownMinutes,
   formatGeneticsLabel,
   formatHHMM,
   formatLightLiveReadout,
   formatRampWindows,
   formatRatio,
+  isMinuteInSegments,
+  isScheduleExpectingLight,
   MIN_RAMP_VISUAL_W,
   MINUTES_PER_DAY,
+  minToPct,
   minToX,
   splitIntervalSegments,
   splitWindowSegments,
@@ -230,7 +236,8 @@ describe("light_cycle/geometry cycle layout & timers", () => {
 
 describe("light_cycle/geometry formatting helpers", () => {
   it("formats countdowns, bar X coordinates, HH:MM, ratios, and ramp windows", () => {
-    expect(formatCountdownMinutes(-5)).toBe("0 min");
+    expect(formatCountdownMinutes(-5)).toBe("< 1 min");
+    expect(formatCountdownMinutes(0.2, "< 1 Min.")).toBe("< 1 Min.");
     expect(formatCountdownMinutes(18)).toBe("18 min");
     expect(formatCountdownMinutes(120)).toBe("2 h");
     expect(formatCountdownMinutes(635)).toBe("10 h 35 min");
@@ -240,6 +247,15 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(minToX(720)).toBe(BAR_X + BAR_W / 2);
     expect(minToX(1440)).toBe(BAR_X + BAR_W);
     expect(minToX(2000)).toBe(BAR_X + BAR_W);
+
+    expect(minToPct(-10)).toBe(0);
+    expect(minToPct(720)).toBe(50);
+    expect(minToPct(1440)).toBe(100);
+    expect(minToPct(2000)).toBe(100);
+
+    expect(isMinuteInSegments(400, [{ startMin: 360, endMin: 1080 }])).toBe(true);
+    expect(isMinuteInSegments(1080, [{ startMin: 360, endMin: 1080 }])).toBe(false);
+    expect(isMinuteInSegments(-30, [{ startMin: 1380, endMin: 1440 }])).toBe(true);
 
     expect(formatHHMM(0)).toBe("00:00");
     expect(formatHHMM(365.9)).toBe("06:05");
@@ -326,5 +342,266 @@ describe("light_cycle/geometry formatting helpers", () => {
         }),
       ),
     ).toEqual({ isOn: false, text: "Off · 1.5 W" });
+
+    // Unavailable lamp never fakes schedule state and reports optional power reading
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_unavailable: true,
+          is_lights_on: true,
+          current_light_power_w: 0.1,
+        }),
+      ),
+    ).toEqual({
+      isOn: false,
+      isUnavailable: true,
+      isMismatch: true,
+      mismatchSeverity: "warn",
+      text: "Unavailable",
+    });
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_unavailable: true,
+          current_light_power_w: 120.4,
+        }),
+      ),
+    ).toEqual({
+      isOn: false,
+      isUnavailable: true,
+      isMismatch: true,
+      mismatchSeverity: "warn",
+      text: "Unavailable · 120 W",
+    });
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_unavailable: true,
+          current_light_power_w: 3.24,
+        }),
+      ),
+    ).toEqual({
+      isOn: false,
+      isUnavailable: true,
+      isMismatch: true,
+      mismatchSeverity: "warn",
+      text: "Unavailable · 3.2 W",
+    });
+
+    // Schedule mismatch detection: flowering light leak (danger), dark-period on (warn), day off (warn)
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: false,
+          actual_light_is_on: true,
+          dark_period_light_leak_guard: true,
+        }),
+      ),
+    ).toMatchObject({ isOn: true, isMismatch: true, mismatchSeverity: "danger" });
+
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: false,
+          actual_light_is_on: true,
+          dark_period_light_leak_guard: false,
+        }),
+      ),
+    ).toMatchObject({ isOn: true, isMismatch: true, mismatchSeverity: "warn" });
+
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: true,
+          actual_light_is_on: false,
+          thermal_shutoff_active: false,
+        }),
+      ),
+    ).toMatchObject({ isOn: false, isMismatch: true, mismatchSeverity: "warn" });
+
+    // Thermal shutoff explains off-during-day; inspection light explains on-during-dark
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: true,
+          actual_light_is_on: false,
+          thermal_shutoff_active: true,
+        }),
+      ),
+    ).toEqual({ isOn: false, text: "Off" });
+
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: false,
+          actual_light_is_on: true,
+          inspection_light_active: true,
+        }),
+      ),
+    ).toEqual({ isOn: true, text: "On" });
+  });
+
+  it("evaluates schedule expectation, prioritized alerts, timeline inspection, and aria summaries", () => {
+    expect(isScheduleExpectingLight(makePayload({ mode: "continuous_light" }))).toBe(true);
+    expect(isScheduleExpectingLight(makePayload({ mode: "continuous_dark" }))).toBe(false);
+    expect(isScheduleExpectingLight(makePayload({ mode: "normal", is_lights_on: true }))).toBe(
+      true,
+    );
+    expect(isScheduleExpectingLight(makePayload({ mode: "normal", is_lights_on: undefined }))).toBe(
+      null,
+    );
+
+    // Flowering light-leak alert takes danger severity
+    const leakAlerts = computeLightCycleAlerts(
+      makePayload({
+        has_grow_light: true,
+        is_lights_on: false,
+        actual_light_is_on: true,
+        dark_period_light_leak_guard: true,
+      }),
+    );
+    expect(leakAlerts.map((a) => [a.id, a.severity])).toEqual([["light_leak", "danger"]]);
+
+    // Unprotected dark on -> warn, thermal dim -> warn, inspection -> warn, active purge -> info
+    const multiAlerts = computeLightCycleAlerts(
+      makePayload({
+        has_grow_light: true,
+        is_lights_on: false,
+        actual_light_is_on: true,
+        dark_period_light_leak_guard: false,
+        thermal_dimming_active: true,
+        in_pre_dark_purge: true,
+      }),
+    );
+    expect(multiAlerts.map((a) => a.id)).toEqual(["lamp_on_dark", "thermal_dim", "pre_dark_purge"]);
+
+    // Lamp unavailable & lamp off during day & thermal shutoff + inspection
+    const unavailAlerts = computeLightCycleAlerts(
+      makePayload({
+        has_grow_light: true,
+        actual_light_unavailable: true,
+        inspection_light_active: true,
+      }),
+    );
+    expect(unavailAlerts.map((a) => a.id)).toEqual(["lamp_unavailable", "inspection"]);
+
+    const offDayAlerts = computeLightCycleAlerts(
+      makePayload({
+        has_grow_light: true,
+        is_lights_on: true,
+        actual_light_is_on: false,
+      }),
+    );
+    expect(offDayAlerts.map((a) => a.id)).toEqual(["lamp_off_day"]);
+
+    const shutoffAlerts = computeLightCycleAlerts(
+      makePayload({
+        has_grow_light: true,
+        is_lights_on: true,
+        actual_light_is_on: false,
+        thermal_shutoff_active: true,
+        thermal_dimming_active: true,
+      }),
+    );
+    expect(shutoffAlerts.map((a) => a.id)).toEqual(["thermal_shutoff"]);
+
+    // Timeline minute inspection covers sunrise, sunset, purge, quiet hours, and protected dark
+    const geom = computeLightCycleGeometry(
+      makePayload({
+        lights_on_minutes: 360,
+        hours_on: 12,
+        sunrise_ramp_minutes: 20,
+        sunset_ramp_minutes: 20,
+        pre_dark_purge_minutes: 30,
+        quiet_hours_enabled: true,
+        quiet_hours_start_minutes: 1050,
+        quiet_hours_end_minutes: 420,
+      }),
+    );
+    const dawn = describeTimelineMinute(
+      365,
+      makePayload({ dark_period_light_leak_guard: true }),
+      geom,
+      "en",
+    );
+    expect(dawn.timeText).toBe("06:05");
+    expect(dawn.isLit).toBe(true);
+    expect(dawn.tags).toEqual(["Day period", "Sunrise", "Quiet hours"]);
+
+    const dusk = describeTimelineMinute(1070, makePayload(), geom, "en");
+    expect(dusk.tags).toEqual(["Day period", "Sunset", "Pre-Dark Purge", "Quiet hours"]);
+
+    const nightProtected = describeTimelineMinute(
+      1200,
+      makePayload({ dark_period_light_leak_guard: true }),
+      geom,
+      "en",
+    );
+    expect(nightProtected.isLit).toBe(false);
+    expect(nightProtected.tags).toEqual(["Dark period protected", "Quiet hours"]);
+
+    const nightPlain = describeTimelineMinute(1200, makePayload(), geom, "en");
+    expect(nightPlain.tags).toEqual(["Dark period", "Quiet hours"]);
+
+    // Screen-reader aria summaries for normal, protected dark, continuous_dark, continuous_light
+    expect(
+      buildTimelineAriaLabel(
+        makePayload({
+          is_lights_on: true,
+          lights_on_time: "06:00",
+          lights_off_time: "00:00",
+          next_transition_local: "00:00",
+          next_transition_action: "off",
+        }),
+        720,
+        90,
+        "en",
+      ),
+    ).toContain("Lights off at 00:00 (in 1 h 30 min)");
+
+    expect(
+      buildTimelineAriaLabel(
+        makePayload({
+          is_lights_on: false,
+          dark_period_light_leak_guard: true,
+          lights_on_time: "20:00",
+          lights_off_time: "08:00",
+          next_transition_action: "on",
+        }),
+        840,
+        null,
+        "en",
+      ),
+    ).toContain("Dark period protected (18/6), 20:00–08:00, Lights on at 20:00, 14:00");
+
+    expect(
+      buildTimelineAriaLabel(makePayload({ mode: "continuous_dark" }), 600, null, "en"),
+    ).toContain("Continuous dark (0/24)");
+
+    expect(
+      buildTimelineAriaLabel(makePayload({ mode: "continuous_light" }), 600, null, "en"),
+    ).toContain("Continuous light (24/0)");
+
+    expect(
+      buildTimelineAriaLabel(
+        makePayload({
+          is_lights_on: false,
+          dark_period_light_leak_guard: false,
+          lights_on_time: undefined,
+          lights_off_time: undefined,
+        }),
+        600,
+        null,
+        "en",
+      ),
+    ).toContain("Dark period");
   });
 });

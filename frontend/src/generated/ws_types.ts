@@ -270,6 +270,7 @@ export interface LightCyclePayload {
   mode?: LightCycleMode;
   is_lights_on?: boolean;
   actual_light_is_on?: boolean | null;
+  actual_light_unavailable?: boolean;
   current_light_pct?: number | null;
   current_light_power_w?: number | null;
   light_power_sensor_entity_id?: string | null;

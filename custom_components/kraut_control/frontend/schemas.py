@@ -323,6 +323,7 @@ class LightCyclePayload(TypedDict):
     mode: NotRequired[LightCycleMode]
     is_lights_on: NotRequired[bool]
     actual_light_is_on: NotRequired[bool | None]
+    actual_light_unavailable: NotRequired[bool]
     current_light_pct: NotRequired[float | None]
     current_light_power_w: NotRequired[float | None]
     light_power_sensor_entity_id: NotRequired[str | None]

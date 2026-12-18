@@ -22,24 +22,34 @@ export class KrautControlTooltip extends LitElement {
     }
 
     .kc-tip-btn {
+      position: relative;
       appearance: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 18px;
-      height: 18px;
-      padding: 0 4px;
-      margin-left: 3px;
+      box-sizing: border-box;
+      min-width: var(--kc-tip-size, 18px);
+      height: var(--kc-tip-size, 18px);
+      padding: 0 3px;
+      margin-left: var(--kc-tip-gap, 3px);
       border-radius: 999px;
       border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.42));
       background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
       color: var(--secondary-text-color, #666);
       font-family: inherit;
-      font-size: 11px;
+      font-size: var(--kc-tip-font-size, 11px);
       font-weight: 700;
       line-height: 1;
       cursor: help;
+      transform: translateY(var(--kc-tip-offset-y, 0px));
       transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    /* Expand touch/pointer hit area to >= 29x29px (WCAG 2.5.8 >= 24px) without bloating inline chips. */
+    .kc-tip-btn::after {
+      content: "";
+      position: absolute;
+      inset: -7px;
     }
 
     .kc-tip-btn:hover,

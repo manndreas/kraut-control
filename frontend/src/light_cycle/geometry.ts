@@ -1,6 +1,6 @@
 /**
- * Pure 24-hour light-cycle geometry, countdown, and formatting helpers for
- * `custom:kraut-control-light-cycle-card`.
+ * Pure 24-hour light-cycle geometry, alert evaluation, timeline inspection,
+ * countdown, and formatting helpers for `custom:kraut-control-light-cycle-card`.
  */
 
 import { resolveCardLabels } from "../cards/shared.ts";
@@ -30,11 +30,28 @@ export interface LightCycleGeometry {
 
 export interface LightLiveReadout {
   isOn: boolean;
+  isUnavailable?: boolean;
+  isMismatch?: boolean;
+  mismatchSeverity?: "danger" | "warn";
   text: string;
 }
 
+export interface LightCycleAlert {
+  id: string;
+  severity: "danger" | "warn" | "info";
+  icon: string;
+  text: string;
+}
+
+export interface TimelineInspection {
+  minute: number;
+  timeText: string;
+  isLit: boolean;
+  tags: string[];
+}
+
 export const MINUTES_PER_DAY = 1440;
-// SVG 600px viewBox geometry (4px side inset prevents clipping the `now` cursor at 00:00/24:00);
+// SVG 600px viewBox geometry (4px side inset keeps rounded bar edges crisp inside the frame);
 // MIN_RAMP_VISUAL_W keeps short sunrise/sunset ramps visible on a 24h scale.
 export const BAR_X = 4;
 export const BAR_W = 592;
@@ -65,6 +82,12 @@ export function splitWindowSegments(startMin: number, endMin: number): TimelineS
   const e = ((endMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const dur = s === e ? MINUTES_PER_DAY : (e - s + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   return splitIntervalSegments(s, dur);
+}
+
+/** Return true if a local minute `0..1440` falls inside any timeline segment. */
+export function isMinuteInSegments(minute: number, segments: readonly TimelineSegment[]): boolean {
+  const m = ((minute % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  return segments.some((seg) => m >= seg.startMin && m < seg.endMin);
 }
 
 /** Compute all 24h bar segments (lit, ramps, pre-dark purge, quiet hours). */
@@ -124,9 +147,18 @@ export function computeLightCycleGeometry(data: LightCyclePayload): LightCycleGe
   };
 }
 
-/** Format a minute countdown cleanly (e.g. `10 h 35 min` or `18 min`). */
-export function formatCountdownMinutes(totalMinutes: number): string {
+/**
+ * Format a minute countdown cleanly (e.g. `10 h 35 min`, `18 min`, or `< 1 min`
+ * when fewer than 30 seconds remain so the card never displays a stale `in 0 min`).
+ */
+export function formatCountdownMinutes(
+  totalMinutes: number,
+  lessThanMinuteLabel = "< 1 min",
+): string {
   const clamped = Math.max(0, Math.round(totalMinutes));
+  if (clamped < 1) {
+    return lessThanMinuteLabel;
+  }
   const hours = Math.floor(clamped / 60);
   const mins = clamped % 60;
   if (hours <= 0) {
@@ -179,6 +211,12 @@ export function minToX(minutes: number): number {
   return BAR_X + (clamped / MINUTES_PER_DAY) * BAR_W;
 }
 
+/** Convert a local minute `0..1440` into a bar percentage `0..100` matching `minToX`. */
+export function minToPct(minutes: number): number {
+  const clamped = Math.max(0, Math.min(MINUTES_PER_DAY, minutes));
+  return (clamped / MINUTES_PER_DAY) * 100;
+}
+
 export function formatHHMM(minutes: number): string {
   const total = ((Math.floor(minutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const h = String(Math.floor(total / 60)).padStart(2, "0");
@@ -223,17 +261,147 @@ export function formatGeneticsLabel(
   return geneticsType ? String(geneticsType) : null;
 }
 
-/** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`). */
+/**
+ * Return whether the photoperiod schedule currently expects the grow light to be on,
+ * or `null` if the payload omits schedule state (`is_lights_on`) in normal mode.
+ */
+export function isScheduleExpectingLight(data: LightCyclePayload): boolean | null {
+  const mode = data.mode ?? "normal";
+  if (mode === "continuous_light") return true;
+  if (mode === "continuous_dark") return false;
+  return typeof data.is_lights_on === "boolean" ? data.is_lights_on : null;
+}
+
+/**
+ * Evaluate prioritized active alerts & overrides for the top banner stack:
+ * P0 thermal shutoff, flowering light-leak / schedule mismatch, unavailable lamp,
+ * thermal dimming, inspection light, and active pre-dark purge.
+ */
+export function computeLightCycleAlerts(data: LightCyclePayload, lang?: string): LightCycleAlert[] {
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const alerts: LightCycleAlert[] = [];
+  const expectedOn = isScheduleExpectingLight(data);
+
+  if (data.thermal_shutoff_active) {
+    alerts.push({
+      id: "thermal_shutoff",
+      severity: "danger",
+      icon: "mdi:thermometer-alert",
+      text: labels.thermal_shutoff,
+    });
+  }
+
+  if (data.has_grow_light) {
+    if (data.actual_light_unavailable) {
+      alerts.push({
+        id: "lamp_unavailable",
+        severity: "warn",
+        icon: "mdi:lightbulb-off-outline",
+        text: labels.alert_lamp_unavailable,
+      });
+    } else if (
+      data.actual_light_is_on === true &&
+      expectedOn === false &&
+      !data.inspection_light_active
+    ) {
+      alerts.push({
+        id: data.dark_period_light_leak_guard ? "light_leak" : "lamp_on_dark",
+        severity: data.dark_period_light_leak_guard ? "danger" : "warn",
+        icon: "mdi:lightbulb-alert-outline",
+        text: data.dark_period_light_leak_guard
+          ? labels.alert_light_leak
+          : labels.alert_lamp_on_in_dark,
+      });
+    } else if (
+      data.actual_light_is_on === false &&
+      expectedOn === true &&
+      !data.thermal_shutoff_active
+    ) {
+      alerts.push({
+        id: "lamp_off_day",
+        severity: "warn",
+        icon: "mdi:lightbulb-off-outline",
+        text: labels.alert_lamp_off_in_day,
+      });
+    }
+  }
+
+  if (!data.thermal_shutoff_active && data.thermal_dimming_active) {
+    alerts.push({
+      id: "thermal_dim",
+      severity: "warn",
+      icon: "mdi:thermometer-alert",
+      text: labels.thermal_dim,
+    });
+  }
+
+  if (data.inspection_light_active) {
+    alerts.push({
+      id: "inspection",
+      severity: "warn",
+      icon: "mdi:flashlight",
+      text: labels.inspection_active,
+    });
+  }
+
+  if ((data.mode ?? "normal") === "normal" && data.in_pre_dark_purge) {
+    alerts.push({
+      id: "pre_dark_purge",
+      severity: "info",
+      icon: "mdi:weather-sunset-down",
+      text: labels.purge_active,
+    });
+  }
+
+  return alerts;
+}
+
+/** Format the live grow-light status chip (`On · 75% · 145 W` / `Off` / `Unavailable`). */
 export function formatLightLiveReadout(
   data: LightCyclePayload,
   lang?: string,
 ): LightLiveReadout | null {
   if (!data.has_grow_light) return null;
   const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
-  const isOn =
-    typeof data.actual_light_is_on === "boolean"
-      ? data.actual_light_is_on
-      : Boolean(data.is_lights_on);
+
+  if (data.actual_light_unavailable) {
+    const parts: string[] = [labels.state_unavailable];
+    if (
+      typeof data.current_light_power_w === "number" &&
+      Number.isFinite(data.current_light_power_w) &&
+      data.current_light_power_w >= 0.5
+    ) {
+      const rounded =
+        data.current_light_power_w >= 10
+          ? Math.round(data.current_light_power_w).toString()
+          : data.current_light_power_w.toFixed(1);
+      parts.push(`${rounded} W`);
+    }
+    return {
+      isOn: false,
+      isUnavailable: true,
+      isMismatch: true,
+      mismatchSeverity: "warn",
+      text: parts.join(" · "),
+    };
+  }
+
+  const hasActual = typeof data.actual_light_is_on === "boolean";
+  const isOn = hasActual ? (data.actual_light_is_on as boolean) : Boolean(data.is_lights_on);
+  const expectedOn = isScheduleExpectingLight(data);
+
+  let isMismatch = false;
+  let mismatchSeverity: "danger" | "warn" | undefined;
+  if (hasActual && expectedOn !== null) {
+    if (isOn && !expectedOn && !data.inspection_light_active) {
+      isMismatch = true;
+      mismatchSeverity = data.dark_period_light_leak_guard ? "danger" : "warn";
+    } else if (!isOn && expectedOn && !data.thermal_shutoff_active) {
+      isMismatch = true;
+      mismatchSeverity = "warn";
+    }
+  }
+
   const stateLabel = isOn ? labels.state_on : labels.state_off;
   const parts: string[] = [stateLabel];
   if (
@@ -257,5 +425,92 @@ export function formatLightLiveReadout(
         : data.current_light_power_w.toFixed(1);
     parts.push(`${rounded} W`);
   }
-  return { isOn, text: parts.join(" · ") };
+  const result: LightLiveReadout = { isOn, text: parts.join(" · ") };
+  if (isMismatch) {
+    result.isMismatch = true;
+    result.mismatchSeverity = mismatchSeverity;
+  }
+  return result;
+}
+
+/** Describe the schedule layers active at an inspected minute along the 24h bar. */
+export function describeTimelineMinute(
+  minute: number,
+  data: LightCyclePayload,
+  geom: LightCycleGeometry,
+  lang?: string,
+): TimelineInspection {
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const clamped = Math.max(0, Math.min(MINUTES_PER_DAY - 1, Math.round(minute)));
+  const isLit = isMinuteInSegments(clamped, geom.litSegments);
+  const tags: string[] = [
+    isLit
+      ? labels.day_period
+      : data.dark_period_light_leak_guard
+        ? labels.dark_period_protected
+        : labels.dark_period,
+  ];
+  if (isMinuteInSegments(clamped, geom.sunriseSegments)) {
+    tags.push(labels.sunrise_short);
+  }
+  if (isMinuteInSegments(clamped, geom.sunsetSegments)) {
+    tags.push(labels.sunset_short);
+  }
+  if (isMinuteInSegments(clamped, geom.purgeSegments)) {
+    tags.push(labels.purge_label);
+  }
+  if (isMinuteInSegments(clamped, geom.quietSegments)) {
+    tags.push(labels.quiet_hours_label);
+  }
+  return {
+    minute: clamped,
+    timeText: formatHHMM(clamped),
+    isLit,
+    tags,
+  };
+}
+
+/** Build a descriptive screen-reader summary for the 24h photoperiod timeline. */
+export function buildTimelineAriaLabel(
+  data: LightCyclePayload,
+  liveMin: number,
+  remainMin: number | null,
+  lang?: string,
+): string {
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const mode = data.mode ?? "normal";
+  const parts: string[] = [labels.heading];
+
+  if (mode === "continuous_dark") {
+    parts.push(labels.continuous_dark);
+  } else if (mode === "continuous_light") {
+    parts.push(labels.continuous_light);
+  } else {
+    const period = data.is_lights_on
+      ? labels.day_period
+      : data.dark_period_light_leak_guard
+        ? labels.dark_period_protected
+        : labels.dark_period;
+    parts.push(`${period} (${formatRatio(data.hours_on ?? 0, data.hours_off ?? 24)})`);
+    if (data.lights_on_time && data.lights_off_time) {
+      parts.push(`${data.lights_on_time}–${data.lights_off_time}`);
+    }
+    const switchTime =
+      data.next_transition_local ||
+      (data.next_transition_action === "off" ? data.lights_off_time : data.lights_on_time) ||
+      "";
+    if (switchTime) {
+      const actionTmpl =
+        data.next_transition_action === "off" ? labels.lights_off_at : labels.lights_on_at;
+      const actionText = actionTmpl.replaceAll("{time}", switchTime);
+      if (remainMin !== null) {
+        const dur = formatCountdownMinutes(remainMin, labels.less_than_minute);
+        parts.push(`${actionText} (${labels.in_duration.replaceAll("{duration}", dur)})`);
+      } else {
+        parts.push(actionText);
+      }
+    }
+  }
+  parts.push(formatHHMM(liveMin));
+  return parts.join(", ");
 }

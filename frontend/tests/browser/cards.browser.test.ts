@@ -452,6 +452,29 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
   const lblCenterX = lblRect.left + lblRect.width / 2;
   expect(Math.abs(lblCenterX - svgCenterX)).toBeLessThanOrEqual(4);
 
+  // Verify 06:00 and 18:00 axis labels sit centered under 25% and 75% ticks
+  const axisLabels = Array.from(
+    card.shadowRoot?.querySelectorAll<HTMLElement>(".lc-axis-lbl") ?? [],
+  );
+  expect(axisLabels.length).toBe(5);
+  const lbl06Rect = axisLabels[1].getBoundingClientRect();
+  const lbl18Rect = axisLabels[3].getBoundingClientRect();
+  expect(
+    Math.abs(lbl06Rect.left + lbl06Rect.width / 2 - (svgRect.left + svgRect.width * 0.25)),
+  ).toBeLessThanOrEqual(3);
+  expect(
+    Math.abs(lbl18Rect.left + lbl18Rect.width / 2 - (svgRect.left + svgRect.width * 0.75)),
+  ).toBeLessThanOrEqual(3);
+
+  // Sub-tracks & fixed bar height hold on 360px mobile with zero horizontal overflow
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  expect(svg!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+  expect(card.shadowRoot?.querySelectorAll(".lc-subtrack").length).toBe(2);
+
   wrapper.remove();
 });
 
