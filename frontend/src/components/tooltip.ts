@@ -21,25 +21,40 @@ export class KrautControlTooltip extends LitElement {
       vertical-align: middle;
     }
 
+    /* Keep open tooltip bubble above later sibling pills/buttons inside wrapped rows. */
+    :host([data-open]) {
+      z-index: 50;
+    }
+
     .kc-tip-btn {
+      position: relative;
       appearance: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 18px;
-      height: 18px;
-      padding: 0 4px;
-      margin-left: 3px;
+      box-sizing: border-box;
+      min-width: var(--kc-tip-size, 18px);
+      height: var(--kc-tip-size, 18px);
+      padding: 0 3px;
+      margin-left: var(--kc-tip-gap, 3px);
       border-radius: 999px;
       border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.42));
       background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
       color: var(--secondary-text-color, #666);
       font-family: inherit;
-      font-size: 11px;
+      font-size: var(--kc-tip-font-size, 11px);
       font-weight: 700;
       line-height: 1;
       cursor: help;
+      transform: translateY(var(--kc-tip-offset-y, 0px));
       transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    /* Expand touch/pointer hit area to >= 29x29px (WCAG 2.5.8 >= 24px) without bloating inline chips. */
+    .kc-tip-btn::after {
+      content: "";
+      position: absolute;
+      inset: -7px;
     }
 
     .kc-tip-btn:hover,
@@ -140,6 +155,9 @@ export class KrautControlTooltip extends LitElement {
   }
 
   protected override updated(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has("_open")) {
+      this.toggleAttribute("data-open", this._open);
+    }
     if (changed.has("_open") || (this._open && changed.has("text"))) {
       this._syncViewportShift();
     }
@@ -148,13 +166,24 @@ export class KrautControlTooltip extends LitElement {
   private _syncViewportShift(): void {
     const bubble = this.shadowRoot?.getElementById("kc-tip-bubble");
     if (!bubble) return;
-    // Reset shift before measuring so repeated opens/text updates don't compound offsets.
+    // Reset horizontal shift and vertical placement before measuring so repeated opens don't compound.
+    const basePos = this.position === "bottom" ? "bottom" : "top";
+    bubble.classList.toggle("is-top", basePos === "top");
+    bubble.classList.toggle("is-bottom", basePos === "bottom");
     bubble.style.setProperty("--kc-tip-shift", "0px");
     if (!this._open || typeof window === "undefined" || !window.innerWidth) return;
     const rect = bubble.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const margin = 8;
     const vw = window.innerWidth;
+    const vh = window.innerHeight || 0;
+    if (basePos === "top" && rect.top < margin) {
+      bubble.classList.remove("is-top");
+      bubble.classList.add("is-bottom");
+    } else if (basePos === "bottom" && vh > 0 && rect.bottom > vh - margin) {
+      bubble.classList.remove("is-bottom");
+      bubble.classList.add("is-top");
+    }
     let shift = 0;
     if (rect.right > vw - margin) {
       shift = vw - margin - rect.right;

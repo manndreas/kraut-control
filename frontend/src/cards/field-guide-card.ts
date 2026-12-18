@@ -13,6 +13,7 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { runGrowboxAiAnalysis } from "../field_guide/ai_client.ts";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
@@ -30,7 +31,16 @@ import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
 import { renderSetupTab } from "../field_guide/tabs/setup.ts";
 import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_SELECT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_DIVIDER_LIST_STYLES,
+  KC_INPUT_STYLES,
+  KC_SEGMENTED_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
 import type {
   AiAnalysisResult,
   CalculatorInputs,
@@ -52,6 +62,7 @@ import type {
   TentContext,
   TriageSymptom,
 } from "../types.ts";
+import { dispatchMoreInfo } from "./shared.ts";
 
 const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
 const DEFAULT_HARDWARE_RECIPES_URL =
@@ -74,6 +85,40 @@ const _VALID_TABS: readonly FieldGuideTabKey[] = [
   "setup",
 ];
 
+const _TAB_ICONS: Record<FieldGuideTabKey, string> = {
+  diagnostics: "mdi:stethoscope",
+  ai_check: "mdi:creation",
+  calculators: "mdi:calculator-variant-outline",
+  targets: "mdi:target",
+  setup: "mdi:wrench-outline",
+  chapters: "mdi:book-open-page-variant-outline",
+};
+
+const _PRE_LOCALE_TEXT = {
+  de: {
+    loading: "Kraut-Praxis-Guide wird geladen…",
+    loadError: "Praxis-Guide-Übersetzungen konnten nicht geladen werden",
+    retry: "Erneut versuchen",
+    scrollLeft: "Tabs nach links scrollen",
+    scrollRight: "Tabs nach rechts scrollen",
+    scrollSymLeft: "Symptome nach links scrollen",
+    scrollSymRight: "Symptome nach rechts scrollen",
+    scrollCatLeft: "Kategorien nach links scrollen",
+    scrollCatRight: "Kategorien nach rechts scrollen",
+  },
+  en: {
+    loading: "Loading Kraut Field Guide…",
+    loadError: "Failed to load Field Guide translations",
+    retry: "Retry",
+    scrollLeft: "Scroll tabs left",
+    scrollRight: "Scroll tabs right",
+    scrollSymLeft: "Scroll symptoms left",
+    scrollSymRight: "Scroll symptoms right",
+    scrollCatLeft: "Scroll categories left",
+    scrollCatRight: "Scroll categories right",
+  },
+} as const;
+
 function _normalizeKey(raw: string): string {
   return raw
     .trim()
@@ -83,7 +128,17 @@ function _normalizeKey(raw: string): string {
 }
 
 export class KrautControlFieldGuideCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_SELECT_STYLES, FIELD_GUIDE_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    KC_SEGMENTED_STYLES,
+    KC_SELECT_STYLES,
+    KC_INPUT_STYLES,
+    KC_ALERT_STYLES,
+    KC_DIVIDER_LIST_STYLES,
+    FIELD_GUIDE_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -117,6 +172,10 @@ export class KrautControlFieldGuideCard extends LitElement {
     _calcDirty: { state: true },
     _liveTick: { state: true },
     _aiRev: { state: true },
+    _aiSourcesOpen: { state: true },
+    _aiCopied: { state: true },
+    _checklistOpenOverride: { state: true },
+    _highlightedRecId: { state: true },
   };
 
   static getStubConfig(): FieldGuideConfig {
@@ -128,7 +187,6 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _rawConfig: FieldGuideConfig = {};
   private _hass: HomeAssistant | null = null;
-  private _langManual = false;
   private _geneticsManual = false;
   private _restoredTabFromSession = false;
   private _aiStateByTent: Record<string, TentAiState> = {};
@@ -139,6 +197,14 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _hydrateSeq = 0;
   private _disconnected = false;
   private _failedLocaleKeys = new Set<string>();
+  private _tabResizeObserver: ResizeObserver | null = null;
+  private _observedTabBar: HTMLElement | null = null;
+  private _symResizeObserver: ResizeObserver | null = null;
+  private _observedSymList: HTMLElement | null = null;
+  private _catResizeObserver: ResizeObserver | null = null;
+  private _observedCatStrip: HTMLElement | null = null;
+  private _aiCopyTimer: ReturnType<typeof setTimeout> | null = null;
+  private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 
   declare private _config: FieldGuideConfig;
   declare private _lang: string;
@@ -171,6 +237,10 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _calcDirty: boolean;
   declare private _liveTick: number;
   declare private _aiRev: number;
+  declare private _aiSourcesOpen: boolean;
+  declare private _aiCopied: boolean;
+  declare private _checklistOpenOverride: boolean | null;
+  declare private _highlightedRecId: string | null;
 
   constructor() {
     super();
@@ -205,6 +275,10 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._calcDirty = false;
     this._liveTick = 0;
     this._aiRev = 0;
+    this._aiSourcesOpen = false;
+    this._aiCopied = false;
+    this._checklistOpenOverride = null;
+    this._highlightedRecId = null;
     this._restoreSessionState();
   }
 
@@ -255,10 +329,6 @@ export class KrautControlFieldGuideCard extends LitElement {
         this._symptomId = saved.symptomId;
       }
       if (typeof saved.search === "string") this._search = saved.search;
-      if (saved.langManual && typeof saved.lang === "string" && saved.lang) {
-        this._lang = saved.lang;
-        this._langManual = true;
-      }
       if (
         saved.geneticsManual &&
         (saved.genetics === "photoperiod" || saved.genetics === "autoflower")
@@ -358,8 +428,6 @@ export class KrautControlFieldGuideCard extends LitElement {
         zoneId: this._zoneId,
         symptomId: this._symptomId,
         search: this._search,
-        lang: this._lang,
-        langManual: this._langManual,
         genetics: this._genetics,
         geneticsManual: this._geneticsManual,
         phaseChartMetric: this._phaseChartMetric,
@@ -459,6 +527,70 @@ export class KrautControlFieldGuideCard extends LitElement {
     const ai = this._aiState(ctx);
     if (ai.busy) return;
     ai.photos = ai.photos.filter((p) => p.id !== photoId);
+    this._aiRev += 1;
+  }
+
+  private _clearRecHighlight(): void {
+    if (this._recHighlightTimer !== null) {
+      clearTimeout(this._recHighlightTimer);
+      this._recHighlightTimer = null;
+    }
+    this._highlightedRecId = null;
+  }
+
+  private _highlightRecommendation(elementId: string): void {
+    this._clearRecHighlight();
+    this._highlightedRecId = elementId;
+    this._recHighlightTimer = setTimeout(() => {
+      this._recHighlightTimer = null;
+      if (!this._disconnected) {
+        this._highlightedRecId = null;
+      }
+    }, 1800);
+  }
+
+  private _clearAiCopyState(): void {
+    if (this._aiCopyTimer !== null) {
+      clearTimeout(this._aiCopyTimer);
+      this._aiCopyTimer = null;
+    }
+    this._aiCopied = false;
+  }
+
+  private _copyAiResult(ctx: TentContext): void {
+    const text = this._aiState(ctx).result?.analysis?.trim();
+    if (!text) return;
+    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+    if (clipboard && typeof clipboard.writeText === "function") {
+      void clipboard.writeText(text).catch(() => {
+        // Ignore clipboard permission errors in restricted contexts.
+      });
+    }
+    this._clearAiCopyState();
+    this._aiCopied = true;
+    this._aiCopyTimer = setTimeout(() => {
+      this._aiCopyTimer = null;
+      if (!this._disconnected) {
+        this._aiCopied = false;
+      }
+    }, 2000);
+  }
+
+  private _clearAiResult(ctx: TentContext): void {
+    const ai = this._aiState(ctx);
+    if (ai.busy) return;
+    ai.result = null;
+    ai.error = null;
+    this._clearAiCopyState();
+    this._persistSessionState();
+    this._aiRev += 1;
+  }
+
+  private _resetAiSections(ctx: TentContext): void {
+    const ai = this._aiState(ctx);
+    if (ai.busy) return;
+    ai.selectedSections = null;
+    this._persistSessionState();
     this._aiRev += 1;
   }
 
@@ -567,8 +699,10 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _applyEffectiveConfig(config: FieldGuideConfig): void {
     this._config = config;
-    if (!this._langManual && config.language) {
-      this._lang = this._normalizeLang(config.language);
+    const haLang = this._hass?.locale?.language || this._hass?.language;
+    const effectiveLang = haLang || config.language;
+    if (effectiveLang) {
+      this._lang = this._normalizeLang(effectiveLang);
     }
     // Honor explicit YAML initial_tab, but let a restored session tab beat the "diagnostics"
     // stub default from getStubConfig() while ignoring backend-hydrated initial_tab values.
@@ -666,6 +800,17 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._disconnected = true;
     this._hydrateSeq += 1;
     this._hydrating = false;
+    this._tabResizeObserver?.disconnect();
+    this._tabResizeObserver = null;
+    this._observedTabBar = null;
+    this._symResizeObserver?.disconnect();
+    this._symResizeObserver = null;
+    this._observedSymList = null;
+    this._catResizeObserver?.disconnect();
+    this._catResizeObserver = null;
+    this._observedCatStrip = null;
+    this._clearAiCopyState();
+    this._clearRecHighlight();
     super.disconnectedCallback();
   }
 
@@ -735,19 +880,17 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!this._hydrated && !this._hydrateFailed && !this._hydrating && !this._disconnected) {
       void this._hydrateFromBackend();
     }
-    if (!this._langManual && hass) {
-      const raw = hass.locale?.language || hass.language;
-      if (raw) {
-        const detected = this._normalizeLang(raw);
-        if (detected !== this._lang) {
-          this._lang = detected;
-          if (!this._calcDirty) {
-            this._syncLiveIntoCalculators();
-          }
-          this._ensureLocale(this._lang);
-          this._lastLiveSig = this._computeLiveSignature(hass);
-          return;
+    const raw = hass.locale?.language || hass.language;
+    if (raw) {
+      const detected = this._normalizeLang(raw);
+      if (detected !== this._lang) {
+        this._lang = detected;
+        if (!this._calcDirty) {
+          this._syncLiveIntoCalculators();
         }
+        this._ensureLocale(this._lang);
+        this._lastLiveSig = this._computeLiveSignature(hass);
+        return;
       }
     }
     const nextSig = this._computeLiveSignature(hass);
@@ -1012,6 +1155,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!ctx?.entities?.status || !this._hass) return;
     const ai = this._aiState(ctx);
     if (ai.busy) return;
+    this._aiSourcesOpen = false;
+    this._clearAiCopyState();
     const photosToUpload = [...ai.photos];
     const uploadedPhotoIds = new Set(photosToUpload.map((p) => p.id));
     ai.busy = true;
@@ -1052,6 +1197,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     ev.preventDefault();
     const nextTab = keys[nextIdx];
     this._tab = nextTab;
+    this._aiSourcesOpen = false;
+    this._clearAiCopyState();
     this._persistSessionState();
     void this.updateComplete.then(() => {
       const btn = this.shadowRoot?.getElementById(`tab-${nextTab}`);
@@ -1066,6 +1213,10 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!Number.isInteger(idx) || idx < 0) return;
     this._selectedTentIdx = idx;
     this._calcDirty = false;
+    this._aiSourcesOpen = false;
+    this._checklistOpenOverride = null;
+    this._clearAiCopyState();
+    this._clearRecHighlight();
     const nextCtx = this._activeTent();
     if (!this._geneticsManual && nextCtx?.genetics) {
       this._genetics = nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
@@ -1100,6 +1251,211 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
   }
 
+  private _updateTabScrollHints(): void {
+    const wrap = this.shadowRoot?.querySelector<HTMLElement>(".fg-tab-bar-wrap");
+    const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+    if (!wrap || !bar) return;
+    const maxScroll = Math.max(0, bar.scrollWidth - bar.clientWidth);
+    wrap.classList.toggle("can-scroll-left", bar.scrollLeft > 2);
+    wrap.classList.toggle("can-scroll-right", maxScroll > 2 && bar.scrollLeft < maxScroll - 2);
+  }
+
+  private _scrollTabBarBy(direction: -1 | 1): void {
+    const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+    if (!bar) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const step = Math.max(140, Math.round(bar.clientWidth * 0.65));
+    if (typeof bar.scrollBy === "function") {
+      bar.scrollBy({ left: direction * step, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      bar.scrollLeft += direction * step;
+    }
+    this._updateTabScrollHints();
+  }
+
+  private _scrollActiveTabIntoView(): void {
+    const btn = this.shadowRoot?.getElementById(`tab-${this._tab}`);
+    if (!btn || typeof btn.scrollIntoView !== "function") return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    btn.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      inline: "nearest",
+      block: "nearest",
+    });
+  }
+
+  private _updateSymScrollHints(): void {
+    const wrap = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-strip-wrap");
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list");
+    if (!wrap || !list) return;
+    const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+    wrap.classList.toggle("can-scroll-left", maxScroll > 2 && list.scrollLeft > 2);
+    wrap.classList.toggle("can-scroll-right", maxScroll > 2 && list.scrollLeft < maxScroll - 2);
+  }
+
+  private _scrollSymListBy(direction: -1 | 1): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list");
+    if (!list) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const step = Math.max(180, Math.round(list.clientWidth * 0.75));
+    if (typeof list.scrollBy === "function") {
+      list.scrollBy({ left: direction * step, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      list.scrollLeft += direction * step;
+    }
+    this._updateSymScrollHints();
+  }
+
+  private _scrollActiveSymIntoView(): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list");
+    if (!list || list.scrollWidth <= list.clientWidth + 2) return;
+    const btn = list.querySelector<HTMLElement>(".diag-sym-item.active");
+    if (!btn || typeof btn.scrollIntoView !== "function") return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    btn.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      inline: "center",
+      block: "nearest",
+    });
+  }
+
+  private _updateCatScrollHints(): void {
+    const wrap = this.shadowRoot?.querySelector<HTMLElement>(".hb-cat-strip-wrap");
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    if (!wrap || !list) return;
+    const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+    wrap.classList.toggle("can-scroll-left", maxScroll > 2 && list.scrollLeft > 2);
+    wrap.classList.toggle("can-scroll-right", maxScroll > 2 && list.scrollLeft < maxScroll - 2);
+  }
+
+  private _scrollCatStripBy(direction: -1 | 1): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    if (!list) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const step = Math.max(160, Math.round(list.clientWidth * 0.72));
+    if (typeof list.scrollBy === "function") {
+      list.scrollBy({ left: direction * step, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      list.scrollLeft += direction * step;
+    }
+    this._updateCatScrollHints();
+  }
+
+  private _scrollActiveCatIntoView(): void {
+    const list = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    if (!list || list.scrollWidth <= list.clientWidth + 2) return;
+    const btn = list.querySelector<HTMLElement>(".hb-cat-chip.is-active");
+    if (!btn) return;
+    const listRect = list.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    if (btnRect.width > 0 && listRect.width > 0) {
+      const btnCenter = btnRect.left - listRect.left + list.scrollLeft + btnRect.width / 2;
+      const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+      list.scrollLeft = Math.max(0, Math.min(maxScroll, btnCenter - list.clientWidth / 2));
+      this._updateCatScrollHints();
+      return;
+    }
+    if (typeof btn.scrollIntoView === "function") {
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      btn.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
+  }
+
+  protected override updated(changed: Map<string, unknown>): void {
+    const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar") ?? null;
+    if (bar !== this._observedTabBar) {
+      this._tabResizeObserver?.disconnect();
+      this._observedTabBar = bar;
+      if (bar && typeof ResizeObserver === "function") {
+        this._tabResizeObserver = new ResizeObserver(() => this._updateTabScrollHints());
+        this._tabResizeObserver.observe(bar);
+      }
+    }
+    this._updateTabScrollHints();
+    if (changed.has("_tab")) {
+      this._scrollActiveTabIntoView();
+    }
+
+    const symList = this.shadowRoot?.querySelector<HTMLElement>(".diag-sym-list") ?? null;
+    if (symList !== this._observedSymList) {
+      this._symResizeObserver?.disconnect();
+      this._observedSymList = symList;
+      if (symList && typeof ResizeObserver === "function") {
+        this._symResizeObserver = new ResizeObserver(() => this._updateSymScrollHints());
+        this._symResizeObserver.observe(symList);
+      }
+    }
+    this._updateSymScrollHints();
+    if (changed.has("_zoneId") || changed.has("_symptomId")) {
+      this._scrollActiveSymIntoView();
+    }
+
+    const catStrip = this.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills") ?? null;
+    if (catStrip !== this._observedCatStrip) {
+      this._catResizeObserver?.disconnect();
+      this._observedCatStrip = catStrip;
+      if (catStrip && typeof ResizeObserver === "function") {
+        this._catResizeObserver = new ResizeObserver(() => this._updateCatScrollHints());
+        this._catResizeObserver.observe(catStrip);
+      }
+    }
+    this._updateCatScrollHints();
+    if (
+      changed.has("_glossaryCategoryIdx") ||
+      changed.has("_handbookMode") ||
+      changed.has("_tab")
+    ) {
+      this._scrollActiveCatIntoView();
+    }
+    if (
+      this._tab === "targets" &&
+      (changed.has("_tab") ||
+        changed.has("_loadedLang") ||
+        changed.has("_selectedTentIdx") ||
+        changed.has("_phaseChartMetric"))
+    ) {
+      this._centerActivePhaseChart();
+    }
+  }
+
+  private _centerActivePhaseChart(): void {
+    const scroller = this.shadowRoot?.querySelector<HTMLElement>(".targets-chart-scroll");
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 2) return;
+    const col =
+      scroller.querySelector<SVGGraphicsElement>('[data-selected-phase-col="true"]') ||
+      scroller.querySelector<SVGGraphicsElement>('[data-active-phase-col="true"]');
+    if (!col) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const colRect = col.getBoundingClientRect();
+    if (colRect.width <= 0) return;
+    const colCenterInScroller =
+      colRect.left - scrollerRect.left + scroller.scrollLeft + colRect.width / 2;
+    const targetLeft = Math.max(
+      0,
+      Math.min(
+        scroller.scrollWidth - scroller.clientWidth,
+        colCenterInScroller - scroller.clientWidth / 2,
+      ),
+    );
+    scroller.scrollLeft = targetLeft;
+  }
+
   protected override render(): TemplateResult {
     // Reference reactive counters so Lit tracks AI/live state changes.
     void this._liveTick;
@@ -1107,27 +1463,54 @@ export class KrautControlFieldGuideCard extends LitElement {
 
     const loc = this._localeData();
     if (!loc) {
+      const pre = this._lang === "de" ? _PRE_LOCALE_TEXT.de : _PRE_LOCALE_TEXT.en;
       if (this._localeError) {
         return html`
           <ha-card>
-            <div class="hint" role="alert">
-              Failed to load Field Guide translations (${this._localeError}).
+            <div class="kc-error-box" role="alert">
+              <span class="kc-error-msg">
+                <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                <span>${pre.loadError} (${this._localeError}).</span>
+              </span>
               <button
                 type="button"
-                class="mini-btn"
-                style="margin-left:8px"
+                class="kc-retry-btn"
                 @click=${() => this._ensureLocale(this._lang, true)}
               >
-                Retry
+                <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                <span>${pre.retry}</span>
               </button>
             </div>
           </ha-card>
         `;
       }
-      return html`<ha-card><div class="hint">Loading Kraut Field Guide…</div></ha-card>`;
+      return html`
+        <ha-card>
+          <div
+            class="kc-skeleton fg-skeleton"
+            role="status"
+            aria-busy="true"
+            aria-label=${pre.loading}
+          >
+            <div class="kc-skel-row">
+              <div class="kc-skel-box" style="width:172px;height:20px"></div>
+              <div class="kc-skel-box" style="width:128px;height:34px"></div>
+            </div>
+            <div class="fg-skel-tabs">
+              <div class="kc-skel-box" style="width:86px;height:24px"></div>
+              <div class="kc-skel-box" style="width:82px;height:24px"></div>
+              <div class="kc-skel-box" style="width:80px;height:24px"></div>
+              <div class="kc-skel-box" style="width:88px;height:24px"></div>
+            </div>
+            <div class="kc-skel-box" style="width:42%;height:14px"></div>
+            <div class="kc-skel-box fg-skel-panel"></div>
+          </div>
+        </ha-card>
+      `;
     }
 
     const lang = this._lang;
+    const pre = lang === "de" ? _PRE_LOCALE_TEXT.de : _PRE_LOCALE_TEXT.en;
     const t = loc.ui;
     const tabKeys = this._tabKeys();
     const activeTab: FieldGuideTabKey = tabKeys.includes(this._tab) ? this._tab : "diagnostics";
@@ -1145,6 +1528,10 @@ export class KrautControlFieldGuideCard extends LitElement {
         activeCtx,
         live,
         canAskAi,
+        scrollLabels: {
+          left: pre.scrollSymLeft,
+          right: pre.scrollSymRight,
+        },
         callbacks: {
           onSelectZone: (zId, firstSym) => {
             this._zoneId = zId;
@@ -1158,6 +1545,15 @@ export class KrautControlFieldGuideCard extends LitElement {
           onAskAiAboutSymptom: (symptom) => {
             this._askAiAboutSymptom(symptom);
           },
+          onOpenEntity: (entityId) => {
+            dispatchMoreInfo(this, entityId);
+          },
+          onScrollSymptoms: (direction) => {
+            this._scrollSymListBy(direction);
+          },
+          onSymptomScroll: () => {
+            this._updateSymScrollHints();
+          },
         },
       });
       bodyTpl = diag.template;
@@ -1167,6 +1563,8 @@ export class KrautControlFieldGuideCard extends LitElement {
         activeCtx,
         aiState: activeCtx ? this._aiState(activeCtx) : null,
         activeSymptom: this._activeSymptom(loc),
+        sourcesOpen: this._aiSourcesOpen,
+        copied: this._aiCopied,
         callbacks: {
           onAiFocusInput: (val) => {
             const ctx = this._activeTent();
@@ -1179,7 +1577,28 @@ export class KrautControlFieldGuideCard extends LitElement {
           onSelectAiPrompt: (promptText) => {
             const ctx = this._activeTent();
             if (ctx) {
-              this._aiState(ctx).focus = promptText;
+              const ai = this._aiState(ctx);
+              if (ai.busy) return;
+              const isSame = ai.focus.trim() === promptText.trim();
+              ai.focus = isSame ? "" : promptText;
+              this._persistSessionState();
+              this._aiRev += 1;
+              if (!isSame) {
+                void this.updateComplete.then(() => {
+                  const input = this.shadowRoot?.getElementById("in-ai-focus");
+                  if (input && typeof input.focus === "function") {
+                    input.focus();
+                  }
+                });
+              }
+            }
+          },
+          onClearAiFocus: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              const ai = this._aiState(ctx);
+              if (ai.busy) return;
+              ai.focus = "";
               this._persistSessionState();
               this._aiRev += 1;
               void this.updateComplete.then(() => {
@@ -1190,10 +1609,26 @@ export class KrautControlFieldGuideCard extends LitElement {
               });
             }
           },
+          onToggleAiSourcesOpen: () => {
+            this._aiSourcesOpen = !this._aiSourcesOpen;
+          },
+          onCloseAiSources: () => {
+            this._aiSourcesOpen = false;
+            void this.updateComplete.then(() => {
+              const btn = this.shadowRoot?.getElementById("btn-ai-sources");
+              if (btn instanceof HTMLElement) btn.focus();
+            });
+          },
           onToggleAiSection: (sectionKey) => {
             const ctx = this._activeTent();
             if (ctx) {
               this._toggleAiSection(ctx, sectionKey);
+            }
+          },
+          onResetAiSections: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._resetAiSections(ctx);
             }
           },
           onAddAiPhotos: (files) => {
@@ -1210,6 +1645,18 @@ export class KrautControlFieldGuideCard extends LitElement {
           },
           onRunAiCheck: () => {
             void this._runAiCheck();
+          },
+          onCopyAiResult: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._copyAiResult(ctx);
+            }
+          },
+          onClearAiResult: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._clearAiResult(ctx);
+            }
           },
         },
       });
@@ -1238,9 +1685,21 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._persistSessionState();
           },
           onResetLive: () => this._resetCalculatorsToLive(),
+          onEditDayBasis: () => {
+            this._calcKind = "vpd";
+            this._persistSessionState();
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-air-temp");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
         },
       });
     } else if (activeTab === "targets") {
+      const effectivePhase = activeCtx?.phase || this._config.active_phase || null;
+      const defaultChecklistOpen = effectivePhase === "drying" || effectivePhase === "curing";
       bodyTpl = renderTargetsTab({
         loc,
         lang,
@@ -1253,6 +1712,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         live,
         liveEntries: this._allLiveEntries(),
         allLiveZones: this._allLiveZones(),
+        checklistOpen: this._checklistOpenOverride ?? defaultChecklistOpen,
         callbacks: {
           onSelectPhaseMetric: (metric) => {
             this._phaseChartMetric = metric;
@@ -1263,13 +1723,22 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._geneticsManual = true;
             this._persistSessionState();
           },
+          onOpenEntity: (entityId) => {
+            dispatchMoreInfo(this, entityId);
+          },
+          onToggleChecklist: (open) => {
+            this._checklistOpenOverride = open;
+          },
         },
       });
     } else if (activeTab === "setup") {
+      const contexts = this._tentContexts();
       bodyTpl = renderSetupTab({
         loc,
         lang,
         reports: this._config.setup_advisor || [],
+        activeTentName: contexts.length >= 2 ? (activeCtx?.name ?? null) : null,
+        highlightedRecId: this._highlightedRecId,
         recipesUrl: this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
         docsUrl: (file) => this._docsUrl(file),
         callbacks: {
@@ -1280,6 +1749,7 @@ export class KrautControlFieldGuideCard extends LitElement {
             this.shadowRoot
               ?.getElementById(elementId)
               ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" });
+            this._highlightRecommendation(elementId);
           },
         },
       });
@@ -1290,6 +1760,10 @@ export class KrautControlFieldGuideCard extends LitElement {
         search: this._search,
         glossaryCategoryIdx: this._glossaryCategoryIdx,
         docsUrl: (file) => this._docsUrl(file),
+        scrollLabels: {
+          left: pre.scrollCatLeft,
+          right: pre.scrollCatRight,
+        },
         callbacks: {
           onSelectHandbookMode: (mode) => {
             this._handbookMode = mode;
@@ -1299,9 +1773,38 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._search = value;
             this._persistSessionState();
           },
+          onClearSearch: () => {
+            this._search = "";
+            this._persistSessionState();
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-search");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
+          onResetFilters: () => {
+            this._search = "";
+            if (this._handbookMode === "glossary") {
+              this._glossaryCategoryIdx = null;
+            }
+            this._persistSessionState();
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-search");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
           onSelectGlossaryCategory: (categoryIdx) => {
             this._glossaryCategoryIdx = categoryIdx;
             this._persistSessionState();
+          },
+          onScrollCategories: (direction) => {
+            this._scrollCatStripBy(direction);
+          },
+          onCategoryScroll: () => {
+            this._updateCatScrollHints();
           },
         },
       });
@@ -1311,85 +1814,88 @@ export class KrautControlFieldGuideCard extends LitElement {
 
     return html`
       <ha-card>
-        <div class="header">
-          <div>
-            <div class="title">${t.title}</div>
-            <div class="subtitle">${t.subtitle}</div>
+        <div class="fg-header">
+          <div class="kc-card-title fg-title">
+            <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
+            <span>${t.title}</span>
           </div>
-          <div class="header-controls">
-            ${
-              contexts.length >= 2
-                ? html`
-                  <select
-                    id="sel-tent"
-                    class="tent-select kc-select"
-                    aria-label=${t.tent_selector_label}
-                    .value=${String(this._selectedTentIdx)}
-                    @change=${this._onTentSelectChange}
-                  >
-                    ${contexts.map(
-                      (c, idx) => html`
-                        <option
-                          value=${idx}
-                          ?selected=${idx === this._selectedTentIdx}
-                        >
-                          ${c.name}
-                        </option>
-                      `,
-                    )}
-                  </select>
-                `
-                : nothing
-            }
-            <div
-              class="lang-switch"
-              role="group"
-              aria-label=${t.lang_selector_label || "Language"}
-            >
-              ${this._availableLocales().map(
-                (code) => html`
-                  <button
-                    type="button"
-                    class="lang-btn ${lang === code ? "active" : ""}"
-                    aria-pressed=${lang === code ? "true" : "false"}
-                    data-lang=${code}
-                    @click=${() => {
-                      this._lang = code;
-                      this._langManual = true;
-                      this._ensureLocale(code);
-                      this._persistSessionState();
-                    }}
-                  >
-                    ${code.toUpperCase()}
-                  </button>
-                `,
-              )}
-            </div>
-          </div>
+          ${
+            contexts.length >= 2
+              ? html`
+                <select
+                  id="sel-tent"
+                  class="tent-select kc-select"
+                  aria-label=${t.tent_selector_label}
+                  .value=${String(this._selectedTentIdx)}
+                  @change=${this._onTentSelectChange}
+                >
+                  ${contexts.map(
+                    (c, idx) => html`
+                      <option
+                        value=${idx}
+                        ?selected=${idx === this._selectedTentIdx}
+                      >
+                        ${c.name}
+                      </option>
+                    `,
+                  )}
+                </select>
+              `
+              : nothing
+          }
         </div>
-        <div class="tab-bar" role="tablist" aria-label=${t.title}>
-          ${tabKeys.map((key) => {
-            const active = activeTab === key;
-            return html`
-              <button
-                type="button"
-                class="tab-btn ${active ? "active" : ""}"
-                id=${`tab-${key}`}
-                role="tab"
-                aria-selected=${active ? "true" : "false"}
-                aria-controls=${`panel-${key}`}
-                tabindex=${active ? "0" : "-1"}
-                data-tab=${key}
-                @click=${() => {
-                  this._tab = key;
-                  this._persistSessionState();
-                }}
-                @keydown=${this._onTabKeydown}
-              >
-                ${t.tabs[key]}
-              </button>
-            `;
-          })}
+        <div class="fg-tab-bar-wrap">
+          <button
+            type="button"
+            class="fg-tab-scroll fg-tab-scroll-left"
+            tabindex="-1"
+            aria-label=${pre.scrollLeft}
+            @click=${() => this._scrollTabBarBy(-1)}
+          >
+            <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+          </button>
+          <div
+            class="tab-bar"
+            role="tablist"
+            aria-label=${t.title}
+            @scroll=${this._updateTabScrollHints}
+          >
+            ${tabKeys.map((key) => {
+              const active = activeTab === key;
+              return html`
+                <button
+                  type="button"
+                  class="tab-btn ${active ? "active" : ""}"
+                  id=${`tab-${key}`}
+                  role="tab"
+                  aria-selected=${active ? "true" : "false"}
+                  aria-controls=${`panel-${key}`}
+                  tabindex=${active ? "0" : "-1"}
+                  data-tab=${key}
+                  @click=${() => {
+                    this._tab = key;
+                    this._aiSourcesOpen = false;
+                    this._clearAiCopyState();
+                    this._clearRecHighlight();
+                    this._persistSessionState();
+                  }}
+                  @keydown=${this._onTabKeydown}
+                >
+                  <ha-icon icon=${_TAB_ICONS[key]} aria-hidden="true"></ha-icon>
+                  <span>${t.tabs[key]}</span>
+                </button>
+              `;
+            })}
+          </div>
+          <button
+            type="button"
+            class="fg-tab-scroll fg-tab-scroll-right"
+            tabindex="-1"
+            aria-label=${pre.scrollRight}
+            @click=${() => this._scrollTabBarBy(1)}
+          >
+            <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+          </button>
         </div>
         <div
           id=${`panel-${activeTab}`}
@@ -1399,22 +1905,26 @@ export class KrautControlFieldGuideCard extends LitElement {
           ${bodyTpl}
         </div>
         <div class="card-footer">
-          <span>${t.footer_prefix}</span>
-          <a
-            class="footer-link"
-            href="https://github.com/sponsors/manndreas"
-            target="_blank"
-            rel="noopener noreferrer"
-            >${t.footer_sponsors}</a
-          >
-          <span>·</span>
-          <a
-            class="footer-link"
-            href="https://ko-fi.com/manndreas"
-            target="_blank"
-            rel="noopener noreferrer"
-            >${t.footer_kofi}</a
-          >
+          <span class="fg-footer-text">${t.footer_prefix}</span>
+          <span class="fg-footer-links">
+            <a
+              class="footer-link"
+              href="https://github.com/sponsors/manndreas"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>${t.footer_sponsors}</span><ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            </a>
+            <span class="fg-footer-sep" aria-hidden="true">·</span>
+            <a
+              class="footer-link"
+              href="https://ko-fi.com/manndreas"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>${t.footer_kofi}</span><ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            </a>
+          </span>
         </div>
       </ha-card>
     `;

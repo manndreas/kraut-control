@@ -10,6 +10,9 @@ Developer documentation under `docs/dev/` follows a clean 3-tier layout
 (living reference docs, active plans under `plans/`, and completed history
 under `archive/`):
 
+- [UI & UX Style Guide](./UI_STYLE_GUIDE.md) — Home Assistant–first visual
+  system, tokens, contrast/halo rules, card anatomy, accessibility, and review
+  checklist for all Lovelace cards
 - [Master Plan & Roadmap](./plans/MASTER_PLAN.md) — product specification,
   5-layer architecture, ADRs, and milestone checklist
 - [Deep Review Action Plan](./plans/DEEP_REVIEW_ACTION_PLAN.md) — step-by-step
@@ -133,7 +136,7 @@ What the workflow does:
    Recorder sparklines.
 4. Captures 15 compact PNG views in **both** light and dark themes
    (`30` `*-light.png` / `*-dark.png` files, `1200×760` dashboard/config,
-   `1200×1000` Field Guide tabs, `1000×720` setup dialog) into
+   `1200×1040` Field Guide tabs, `1000×720` setup dialog) into
    [docs/images/screenshots/](../images/screenshots) via Playwright and
    optimizes them offline (`pngquant` or Pillow `FASTOCTREE` + `oxipng`/`optipng`):
    `dashboard-overview`, `dashboard-tent`, `dashboard-lung-room`,

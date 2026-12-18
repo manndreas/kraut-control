@@ -551,15 +551,17 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
       typeof KrautControlReportDownloadCard
     >;
     assert.equal(card.getCardSize(), 2);
-    assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
+    assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
 
     document.body.appendChild(card);
 
-    // Setting hass without callWS safely skips hydration
+    // Setting hass without callWS safely skips hydration and shows waiting empty state
     const bareHass = { language: "de" } as unknown as HomeAssistant;
     card.hass = bareHass;
     assert.equal(card.hass, bareHass);
     await settle(card);
+    assert.ok(card.shadowRoot?.querySelector(".kc-empty-state"));
+    assert.ok(card.shadowRoot?.textContent?.includes("Warte auf KrautControl"));
 
     // Stale hydration sequence guard across overlapping hass/setConfig calls
     let hydrateCalls = 0;
@@ -575,6 +577,9 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     };
     card.hass = slowHydrateHass;
     assert.equal(hydrateCalls, 1);
+    await settle(card);
+    // Proportional loading skeleton renders while auto-discovery is in flight
+    assert.ok(card.shadowRoot?.querySelector('.kc-skeleton[aria-busy="true"]'));
 
     // Calling setConfig mid-flight increments _hydrateSeq so the stale response is ignored
     card.setConfig(null as unknown as Record<string, never>);
@@ -631,6 +636,8 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     await settle(card);
 
     assert.ok(card.shadowRoot?.querySelector('.dl-status[role="status"]'));
+    assert.equal(jsonBtn.getAttribute("aria-busy"), "true");
+    assert.equal(jsonBtn.querySelector("ha-icon")?.getAttribute("icon"), "mdi:loading");
 
     releaseDownload({ response: { runs: [] } });
     await settle(card);
@@ -655,13 +662,18 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     const alertEl = card.shadowRoot?.querySelector('.kc-alert.is-error[role="alert"]');
     assert.ok(alertEl);
     assert.ok(alertEl.textContent?.includes("Disk full"));
+    assert.equal(
+      alertEl.querySelector(".dl-alert-body ha-icon")?.getAttribute("icon"),
+      "mdi:alert-circle-outline",
+    );
     const dismissBtn = card.shadowRoot?.querySelector(".kc-alert-dismiss") as HTMLButtonElement;
     assert.ok(dismissBtn);
+    assert.equal(dismissBtn.querySelector("ha-icon")?.getAttribute("icon"), "mdi:close");
     dismissBtn.click();
     await settle(card);
     assert.equal(card.shadowRoot?.querySelector(".kc-alert"), null);
 
-    // Hydration error sets 15s backoff and recovers with resolved entity/name
+    // Hydration error shows error box with Retry button, sets 15s backoff, and recovers on Retry or expiry
     let retryCalls = 0;
     let fakeNow = 1_000_000;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
@@ -671,11 +683,12 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
       const flakyHass: HomeAssistant = {
         callWS: async <T = unknown>(): Promise<T> => {
           retryCalls += 1;
-          if (retryCalls === 1) {
+          if (retryCalls <= 2) {
             throw new Error("integration booting");
           }
           return {
             found: true,
+            entry_id: "entry_retry",
             growbox: "Retry Tent",
             status_entity_id: "sensor.retry_tent_status",
           } as T;
@@ -684,24 +697,92 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
       card.hass = flakyHass;
       await settle(card);
       assert.equal(retryCalls, 1);
+      assert.ok(card.shadowRoot?.querySelector('.kc-error-box[role="alert"]'));
+      assert.ok(card.shadowRoot?.textContent?.includes("integration booting"));
 
-      // Within 15s backoff window -> does NOT retry
+      // Within 15s backoff window -> passive hass tick does NOT retry
       card.hass = { ...flakyHass };
       await settle(card);
       assert.equal(retryCalls, 1);
 
-      // After 15s backoff expires -> retries, resolves entity and growbox name
+      // Clicking Retry bypasses backoff immediately
+      const retryBtn = card.shadowRoot?.querySelector(".kc-retry-btn") as HTMLButtonElement;
+      assert.ok(retryBtn);
+      retryBtn.click();
+      await settle(card);
+      assert.equal(retryCalls, 2);
+
+      // After 15s backoff expires -> passive hass tick retries and resolves entity, entry_id, and growbox badge
       fakeNow += 16_000;
       card.hass = { ...flakyHass };
       await settle(card);
-      assert.equal(retryCalls, 2);
+      assert.equal(retryCalls, 3);
       const mdBtnAfterRetry = card.shadowRoot?.querySelector(
         '[data-report-format="markdown"]',
       ) as HTMLButtonElement;
+      assert.ok(mdBtnAfterRetry);
       assert.equal(mdBtnAfterRetry.disabled, false);
+      assert.equal(card.shadowRoot?.querySelector(".kc-badge")?.textContent?.trim(), "Retry Tent");
+      // Without fetchWithAuth, ZIP button stays hidden
+      assert.equal(card.shadowRoot?.querySelector('[data-report-format="zip"]'), null);
     } finally {
       nowSpy.mockRestore();
     }
+
+    // ZIP button appears when entry_id + fetchWithAuth are available, downloads ZIP, and respects show_header: false
+    const zipUrls: string[] = [];
+    card.hass = null;
+    card.setConfig({ growbox: "Flower Tent", show_header: false, language: "en" });
+    card.hass = {
+      locale: { language: "en" },
+      fetchWithAuth: async (url: string) => {
+        zipUrls.push(url);
+        return {
+          ok: true,
+          status: 200,
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === "content-disposition"
+                ? 'attachment; filename="flower-tent-all.zip"'
+                : null,
+          },
+          blob: async () => new Blob(["ZIPBYTES"], { type: "application/zip" }),
+        } as unknown as Response;
+      },
+      callWS: async <T = unknown>(): Promise<T> =>
+        ({
+          found: true,
+          entry_id: "entry_zip_1",
+          growbox: "Flower Tent",
+          status_entity_id: "sensor.flower_tent_status",
+        }) as T,
+    };
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector(".kc-card-header"), null);
+    const zipBtn = card.shadowRoot?.querySelector(
+      '[data-report-format="zip"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(zipBtn);
+    assert.ok(zipBtn.getAttribute("title")?.includes("ZIP"));
+    zipBtn.click();
+    await settle(card);
+    assert.deepEqual(zipUrls, ["/api/kraut_control/export_zip/entry_zip_1/all"]);
+    dismissFallbackToast();
+
+    // Not-found hydration displays server empty_message (or fallback) in calm empty state
+    card.hass = null;
+    card.setConfig({ growbox: "Ghost Tent", language: "de" });
+    card.hass = {
+      locale: { language: "de" },
+      callWS: async <T = unknown>(): Promise<T> =>
+        ({ found: false, empty_message: "Growbox 'Ghost Tent' nicht gefunden." }) as T,
+    };
+    await settle(card);
+    assert.ok(
+      card.shadowRoot
+        ?.querySelector(".kc-empty-state")
+        ?.textContent?.includes("Growbox 'Ghost Tent' nicht gefunden."),
+    );
 
     card.setConfig({ entity: "sensor.de_box", language: "de" });
     card.hass = {
@@ -738,11 +819,8 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     discCard.remove();
     resolveDisc({ found: true, status_entity_id: "sensor.disc_box", growbox: "Disc Tent" });
     await settle(discCard);
-    const discMdBtn = discCard.shadowRoot?.querySelector(
-      '[data-report-format="markdown"]',
-    ) as HTMLButtonElement | null;
-    assert.ok(discMdBtn);
-    assert.equal(discMdBtn.disabled, true);
+    assert.equal(discCard.shadowRoot?.querySelector('[data-report-format="markdown"]'), null);
+    assert.ok(discCard.shadowRoot?.querySelector(".kc-empty-state"));
 
     card.remove();
   } finally {

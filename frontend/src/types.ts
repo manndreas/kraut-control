@@ -62,6 +62,7 @@ export type {
   ClimateTargetsLive,
   ClimateTargetsPayload,
   ClimateTargetsPhotoperiod,
+  ClimateTargetsUnavailable,
   DeviationLocaleItem,
   DeviationRecord,
   FieldGuideConfig,
@@ -83,6 +84,7 @@ export type {
   PhaseTipDeviation,
   PhaseTipPayload,
   PhaseTipSubstrateNote,
+  PhaseTipTarget,
   SetupAdvisorLocaleData,
   SetupAdvisorReport,
   SetupCapabilityItem,
@@ -155,9 +157,7 @@ export interface GlossaryItem {
 
 export interface FieldGuideUiStrings {
   title: string;
-  subtitle: string;
   tent_selector_label: string;
-  lang_selector_label?: string;
   tabs: Record<string, string>;
   footer_prefix: string;
   footer_sponsors: string;
@@ -175,11 +175,19 @@ export interface FieldGuideUiStrings {
   diag_ask_ai_btn?: string;
   ai_title: string;
   ai_readonly_badge?: string;
+  ai_readonly_tip?: string;
+  ai_prompts_label?: string;
   ai_setup_hint?: string;
   ai_focus_placeholder: string;
+  ai_focus_clear?: string;
   ai_run_btn: string;
   ai_running: string;
+  ai_running_hint?: string;
   ai_error: string;
+  ai_retry_btn?: string;
+  ai_copy_btn?: string;
+  ai_copied?: string;
+  ai_clear_result?: string;
   ai_cam_yes: string;
   ai_cam_dark: string;
   ai_cam_no: string;
@@ -189,12 +197,17 @@ export interface FieldGuideUiStrings {
   ai_sources_btn?: string;
   ai_sources_all?: string;
   ai_sources_title?: string;
+  ai_sources_reset_all?: string;
   ai_sources?: Record<string, string>;
   ai_photo_btn?: string;
   ai_photo_btn_title?: string;
+  ai_photo_ephemeral?: string;
   ai_photo_remove?: string;
   ai_photo_error?: string;
   calc_reset_live?: string;
+  calc_live_synced?: string;
+  calc_sim_active?: string;
+  calc_dli_mode_label?: string;
   calc_tabs?: Record<string, string>;
   calc_ec_ppm_heading?: string;
   calc_ec_mix_heading?: string;
@@ -210,15 +223,19 @@ export interface FieldGuideUiStrings {
   calc_req_ppfd: string;
   calc_dli_out: string;
   calc_lux_est: string;
+  calc_lux_tip?: string;
   calc_vpd_title: string;
   calc_air_temp: string;
   calc_rh: string;
   calc_leaf_offset: string;
+  calc_leaf_offset_tip?: string;
   calc_leaf_vpd: string;
   calc_leaf_temp: string;
   calc_dew_point: string;
   calc_dp_spread: string;
   calc_night_title: string;
+  calc_night_basis_label?: string;
+  calc_night_basis_edit?: string;
   calc_night_temp: string;
   calc_room_temp: string;
   calc_room_rh: string;
@@ -234,11 +251,16 @@ export interface FieldGuideUiStrings {
   calc_intake_wet: string;
   calc_ec_title: string;
   calc_ec_in: string;
+  calc_ppm_500_sub?: string;
+  calc_ppm_640_sub?: string;
+  calc_ppm_700_sub?: string;
   calc_tap_ec: string;
   calc_base_ec: string;
   calc_volume_l: string;
   calc_tap_out: string;
   calc_ro_out: string;
+  calc_mix_legend_tap?: string;
+  calc_mix_legend_ro?: string;
   calc_ro_none: string;
   calc_ro_ratio: string;
   calc_tent_low: string;
@@ -253,6 +275,8 @@ export interface FieldGuideUiStrings {
   deviations_rec: string;
   targets_genetics_photo: string;
   targets_genetics_auto: string;
+  targets_veg_short?: string;
+  targets_flower_short?: string;
   targets_phases: string;
   targets_substrates: string;
   targets_akf_note: string;
@@ -274,6 +298,7 @@ export interface FieldGuideUiStrings {
   drying_checklist_items: string[];
   live_target_prefix: string;
   live_actual_prefix?: string;
+  live_open_details?: string;
   live_dew_mold?: string;
   live_eq_ready: string;
   live_eq_pending: string;
@@ -284,6 +309,11 @@ export interface FieldGuideUiStrings {
   condensation_off: string;
   hb_chapters: string;
   hb_glossary: string;
+  hb_search_clear?: string;
+  hb_reset_filters?: string;
+  hb_chapter_link?: string;
+  hb_chapter_short?: string;
+  hb_glossary_short?: string;
   search_placeholder: string;
   glossary_search_placeholder: string;
   glossary_cat_all?: string;
@@ -300,6 +330,7 @@ export interface FieldGuideUiStrings {
   chart_target_band?: string;
   chart_rh_cap?: string;
   chart_live_marker?: string;
+  chart_sim_marker?: string;
   chart_vpd_low?: string;
   chart_vpd_seedling?: string;
   chart_vpd_veg?: string;
@@ -320,13 +351,16 @@ export interface FieldGuideUiStrings {
   setup_title: string;
   setup_legend_title?: string;
   setup_tiers?: Record<string, string>;
+  setup_status_rec_one?: string;
   setup_status_recs: string;
   setup_status_warmup: string;
   setup_status_ok: string;
   setup_row_see_rec?: string;
   setup_rec_heading: string;
+  setup_warmup_title?: string;
   setup_warmup_note: string;
   setup_all_good: string;
+  setup_empty?: string;
   setup_col_importance?: string;
   setup_col_subsystem: string;
   setup_col_tier: string;

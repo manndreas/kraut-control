@@ -9,7 +9,7 @@ setupDom();
 
 const { KrautControlPhaseTipCard } = await import("../src/cards/phase-tip-card.ts");
 
-test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase changes", async () => {
+test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, and refreshes live on growth_phase changes", async () => {
   assert.ok(customElements.get("kraut-control-phase-tip-card"));
   assert.ok(window.customCards?.some((c) => c.type === "kraut-control-phase-tip-card"));
   assert.equal(
@@ -37,9 +37,16 @@ test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase chan
         phase_entity_id: "select.flower_tent_growth_phase",
         status_entity_id: "sensor.flower_tent_controller_status",
         heading: "Field Guide · Phase Tip",
-        phase_title: "Early Veg",
+        phase_title: "Early Veg (Custom Vegi)",
+        custom_recipe_name: "Custom Vegi",
         targets_label: "Targets",
         targets_summary: "24.5–25.5 °C · 60–65% RH · VPD 0.80–1.00 kPa",
+        targets: [
+          { key: "temp", label: "Temperature", value: "24.5–25.5 °C", detail: "Night 20–21 °C" },
+          { key: "rh", label: "Target RH", value: "60–65% RH", detail: "Max 68% RH" },
+          { key: "vpd", label: "Leaf VPD", value: "0.80–1.00 kPa" },
+          { key: "dli", label: "DLI", value: "20–30 mol/m²/d", detail: "309–463 µmol/m²/s" },
+        ],
         deviates_label: "Customized vs. recommendation",
         rec_short: "rec.",
         deviations: [
@@ -50,15 +57,19 @@ test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase chan
             source: "Offset",
           },
         ],
-        tips: ["Keep leaf VPD steady in early veg."],
+        tips: [
+          "Keep **leaf VPD** steady at `0.80–1.00 kPa` without <img src=x onerror=alert(1)>.",
+          "**When to advance:** Switch to *Late Veg* once side branches accelerate.",
+        ],
         substrate_tips: [
           {
             label: "Substrate",
             name: "Coco",
             vwc_band: "50–68",
-            tip: "Pulse frequently.",
+            tip: "Pulse at `pH 5.6–6.2` frequently.",
           },
         ],
+        field_guide_path: "field-guide",
         chapter_label: "Read full chapter: 02 — Light & Photosynthesis",
         chapter_url: "https://example.invalid/ch02.md",
       };
@@ -75,6 +86,11 @@ test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase chan
       phase_title: "Early / Mid Flower",
       targets_label: "Targets",
       targets_summary: "24–25 °C · 48–52% RH",
+      targets: [
+        { key: "temp", label: "Temperature", value: "24–25 °C" },
+        { key: "rh", label: "Target RH", value: "48–52% RH" },
+        { key: "vpd", label: "Leaf VPD", value: "1.20–1.40 kPa" },
+      ],
       deviations: [],
       tips: ["Maintain dehumidification after lights off."],
       substrate_tips: [],
@@ -94,12 +110,51 @@ test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase chan
   card.hass = baseHass;
   await settle(card);
 
+  const root = card.shadowRoot!;
   assert.equal(wsCalls.length, 1);
   assert.equal(wsCalls[0].type, "kraut_control/phase_tip");
   assert.equal(wsCalls[0].growbox, "Flower Tent");
-  assert.ok(card.shadowRoot?.textContent?.includes("Early Veg"));
-  assert.ok(card.shadowRoot?.textContent?.includes("Customized vs. recommendation"));
-  assert.ok(card.shadowRoot?.textContent?.includes("Coco"));
+
+  // Phase title deduplicated from custom_recipe_name badge
+  assert.equal(root.querySelector(".pt-phase-title")?.textContent?.trim(), "Early Veg");
+  assert.ok(root.querySelector(".pt-recipe-badge")?.textContent?.includes("Custom Vegi"));
+  assert.equal(root.querySelectorAll(".pt-target-tile").length, 4);
+  assert.ok(root.textContent?.includes("Customized vs. recommendation"));
+  assert.ok(root.textContent?.includes("Coco"));
+
+  // Inline Markdown is rendered as HTML elements with zero raw markdown delimiters & zero XSS
+  assert.ok(!root.textContent?.includes("**When to advance:**"));
+  assert.ok(!root.textContent?.includes("`0.80–1.00 kPa`"));
+  assert.equal(root.querySelector("img"), null, "raw HTML must stay escaped literal text");
+  assert.ok(root.querySelector(".pt-tip-body strong")?.textContent === "leaf VPD");
+  assert.ok(root.querySelector(".pt-tip-body code.pt-code")?.textContent === "0.80–1.00 kPa");
+  assert.ok(root.querySelector(".pt-advance em")?.textContent === "Late Veg");
+  assert.ok(root.querySelector(".pt-sub-tip code.pt-code")?.textContent === "pH 5.6–6.2");
+
+  // Clickable Phase button dispatches HA hass-more-info for phase_entity_id
+  const moreInfoEvents: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoEvents.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  });
+  const phaseBtn = root.querySelector<HTMLButtonElement>(".pt-phase-btn");
+  assert.ok(phaseBtn);
+  phaseBtn.click();
+  assert.deepEqual(moreInfoEvents, ["select.flower_tent_growth_phase"]);
+
+  // Clickable in-app Field Guide button triggers HA location-changed navigation
+  let navEvents = 0;
+  const onNav = () => {
+    navEvents += 1;
+  };
+  window.addEventListener("location-changed", onNav);
+  try {
+    const guideBtn = root.querySelector<HTMLButtonElement>(".pt-guide-btn");
+    assert.ok(guideBtn);
+    guideBtn.click();
+    assert.equal(navEvents, 1);
+  } finally {
+    window.removeEventListener("location-changed", onNav);
+  }
 
   // Unrelated state update does NOT re-fetch
   card.hass = {
@@ -112,7 +167,7 @@ test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase chan
   await settle(card);
   assert.equal(wsCalls.length, 1);
 
-  // Switching growth_phase entity triggers automatic live refresh
+  // Switching growth_phase entity triggers automatic live refresh (3-column grid variant)
   card.hass = {
     ...baseHass,
     states: {
@@ -122,26 +177,28 @@ test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase chan
   };
   await settle(card);
   assert.equal(wsCalls.length, 2);
-  assert.ok(card.shadowRoot?.textContent?.includes("Early / Mid Flower"));
+  assert.ok(root.textContent?.includes("Early / Mid Flower"));
+  assert.ok(root.querySelector(".pt-targets-grid.is-cols-3"));
   card.remove();
 });
 
-test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error states, and retry cooldown", async () => {
+test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error states, and Retry button", async () => {
   const card = document.createElement("kraut-control-phase-tip-card") as InstanceType<
     typeof KrautControlPhaseTipCard
   >;
   document.body.appendChild(card);
 
   const nowSpy = vi.spyOn(Date, "now");
-  let fakeNow = 2_000_000;
+  const fakeNow = 2_000_000;
   nowSpy.mockImplementation(() => fakeNow);
 
   try {
     assert.equal(card.getCardSize(), 4);
-    assert.deepEqual(card.getGridOptions(), { columns: 12, rows: "auto" });
+    assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(card.hass, null);
 
     await settle(card);
+    assert.ok(card.shadowRoot!.querySelector(".kc-empty-state"));
     assert.ok(card.shadowRoot!.textContent!.includes("Waiting for KrautControl…"));
 
     // hass without callWS stays in waiting state safely
@@ -151,7 +208,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
     await settle(card);
     assert.ok(card.shadowRoot!.textContent!.includes("Waiting for KrautControl…"));
 
-    // Loading state while WS call is in-flight
+    // Loading state while WS call is in-flight renders pulsing skeleton with aria-busy & aria-label
     let resolvePending!: (val: PhaseTipPayload) => void;
     const sentMsgs: Array<Record<string, unknown>> = [];
     const loadingHass: HomeAssistant = {
@@ -166,7 +223,9 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
     };
     card.hass = loadingHass;
     await settle(card);
-    assert.ok(card.shadowRoot!.textContent!.includes("Loading KrautControl phase tip…"));
+    const skel = card.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]');
+    assert.ok(skel);
+    assert.equal(skel.getAttribute("aria-label"), "Loading KrautControl phase tip…");
 
     // Calling setConfig while hass is set triggers refresh with entity_id (and without growbox)
     card.setConfig({ entity: "select.my_phase" });
@@ -196,7 +255,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
     await settle(card);
     assert.ok(card.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
 
-    // Error + 15s cooldown + recovery (fresh card so _data starts null)
+    // Error + 15s cooldown + explicit Retry button recovery
     const errCard = document.createElement("kraut-control-phase-tip-card") as InstanceType<
       typeof KrautControlPhaseTipCard
     >;
@@ -224,21 +283,22 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
       errCard.hass = makeErrHass();
       await settle(errCard);
       assert.equal(errCalls, 1);
-      const errEl = errCard.shadowRoot!.querySelector('.pt-error[role="alert"]');
+      const errEl = errCard.shadowRoot!.querySelector('.kc-error-box[role="alert"]');
       assert.ok(errEl);
       assert.ok(errEl.textContent!.includes("Phase tip backend unreachable"));
 
-      // Immediate identical hass assignment is throttled by cooldown
+      // Immediate identical hass assignment is throttled by 15 s cooldown
       errCard.hass = makeErrHass();
       await settle(errCard);
       assert.equal(errCalls, 1);
 
-      // Advancing past 15s retries and recovers
-      fakeNow += 16_000;
-      errCard.hass = makeErrHass();
+      // Clicking explicit Retry button bypasses cooldown and recovers immediately
+      const retryBtn = errCard.shadowRoot!.querySelector<HTMLButtonElement>(".kc-retry-btn");
+      assert.ok(retryBtn);
+      retryBtn.click();
       await settle(errCard);
       assert.equal(errCalls, 2);
-      assert.equal(errCard.shadowRoot!.querySelector(".pt-error") !== null, false);
+      assert.equal(errCard.shadowRoot!.querySelector(".kc-error-box"), null);
       assert.ok(errCard.shadowRoot!.textContent!.includes("Recovered cleanly."));
     } finally {
       errCard.remove();
@@ -252,7 +312,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
   }
 });
 
-test("Phase Tip card supports show_header toggle, multiple deviations, German locale, missing optionals, and URL safety", async () => {
+test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German locale, missing optionals, and URL safety", async () => {
   const card = document.createElement("kraut-control-phase-tip-card") as InstanceType<
     typeof KrautControlPhaseTipCard
   >;
@@ -264,6 +324,7 @@ test("Phase Tip card supports show_header toggle, multiple deviations, German lo
       found: true,
       language: "de",
       heading: "Praxis-Guide · Phasen-Tipp",
+      phase: "late_flower",
       phase_title: "Späte Blüte",
       targets_label: "Ziele",
       targets_summary: "22–24 °C · 42–48% rF",
@@ -297,45 +358,86 @@ test("Phase Tip card supports show_header toggle, multiple deviations, German lo
       },
     };
 
-    // German locale: 2 deviations joined with ·, no growbox badge, unsafe URL blocked
+    // German locale: fallback targets_summary when targets omitted, 2 structured deviations, no growbox badge, unsafe URL blocked
     card.setConfig({ language: "de", show_header: true });
     card.hass = hass;
     await settle(card);
 
     assert.equal(wsMsgs[0].language, "de");
     const root = card.shadowRoot!;
-    assert.ok(root.querySelector(".pt-header"));
-    assert.equal(root.querySelector(".pt-tent-badge"), null);
-    assert.ok(root.querySelector(".pt-deviations")?.textContent?.includes(" · "));
+    assert.ok(root.querySelector(".kc-card-header"));
+    assert.equal(root.querySelector(".kc-badge"), null);
+    assert.ok(root.querySelector(".pt-targets-fallback")?.textContent?.includes("22–24 °C"));
+    assert.equal(root.querySelectorAll(".pt-dev-row").length, 2);
     assert.ok(root.querySelector(".pt-deviations")?.textContent?.includes("rF max"));
     assert.equal(root.querySelector(".pt-footer"), null, "unsafe chapter_url must not render");
 
-    // show_header: false, missing targets_summary/arrays, and valid http:// chapter_url
+    // show_header: false, 2-col structured targets (drying), empty arrays, valid http:// chapter_url
     payload = {
       found: true,
       language: "de",
       heading: "Praxis-Guide",
+      phase: "drying",
       phase_title: "Trocknung",
+      targets: [
+        { key: "temp", label: "Temperatur", value: "18–20 °C", detail: "0/24 dunkel" },
+        { key: "rh", label: "Ziel-rF", value: "55–60% rF", detail: "Max 65% rF" },
+      ],
       chapter_label: "Trocknungs-Kapitel",
       chapter_url: "http://example.invalid/drying",
     };
     card.setConfig({ language: "de", show_header: false });
     await settle(card);
 
-    assert.equal(root.querySelector(".pt-header"), null);
-    assert.equal(root.querySelector(".pt-targets"), null);
+    assert.equal(root.querySelector(".kc-card-header"), null);
+    assert.ok(root.querySelector(".pt-targets-grid.is-cols-2"));
     assert.equal(root.querySelector(".pt-deviations"), null);
     assert.equal(
-      root.querySelector("ul.pt-list"),
+      root.querySelector("ul.pt-tips-list"),
       null,
-      "empty tips/subTips must not render empty <ul>",
+      "empty tips must not render empty <ul>",
     );
-    const link = root.querySelector("a.pt-link") as HTMLAnchorElement | null;
+    const link = root.querySelector("a.pt-chapter-link") as HTMLAnchorElement | null;
     assert.ok(link);
     assert.equal(link.getAttribute("href"), "http://example.invalid/drying");
     assert.ok(link.textContent!.includes("Trocknungs-Kapitel"));
 
-    // German waiting / loading / not-found fallback copy
+    // Minimal payload with no phase_title / no targets renders cleanly without empty blocks
+    payload = {
+      found: true,
+      language: "de",
+      heading: "Praxis-Guide",
+    };
+    card.setConfig({ language: "de", show_header: false });
+    await settle(card);
+    assert.equal(root.querySelector(".pt-phase-row"), null);
+    assert.equal(root.querySelector(".pt-targets-grid"), null);
+    assert.equal(root.querySelector(".pt-targets-fallback"), null);
+
+    // Fallback phase label when phase_entity_id exists without phase_title, plus recipe-only row
+    payload = {
+      found: true,
+      language: "de",
+      heading: "Praxis-Guide",
+      phase_entity_id: "select.tent_phase",
+    };
+    card.setConfig({ language: "de", show_header: true });
+    await settle(card);
+    assert.equal(root.querySelector(".pt-phase-btn .pt-phase-title")?.textContent?.trim(), "Phase");
+
+    payload = {
+      found: true,
+      language: "de",
+      heading: "Praxis-Guide",
+      custom_recipe_name: "Solo-Rezept",
+    };
+    card.setConfig({ language: "de", show_header: false });
+    await settle(card);
+    assert.equal(root.querySelector(".pt-phase-btn"), null);
+    assert.equal(root.querySelector(".pt-phase-identity"), null);
+    assert.ok(root.querySelector(".pt-recipe-badge")?.textContent?.includes("Solo-Rezept"));
+
+    // German waiting / loading skeleton / not-found fallback copy
     const deCard = document.createElement("kraut-control-phase-tip-card") as InstanceType<
       typeof KrautControlPhaseTipCard
     >;
@@ -355,7 +457,10 @@ test("Phase Tip card supports show_header toggle, multiple deviations, German lo
           }),
       };
       await settle(deCard);
-      assert.ok(deCard.shadowRoot!.textContent!.includes("KrautControl-Phasentipp wird geladen…"));
+      const deSkel = deCard.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]');
+      assert.ok(deSkel);
+      assert.equal(deSkel.getAttribute("aria-label"), "KrautControl-Phasentipp wird geladen…");
+
       resolveDe({ found: false, language: "de", heading: "" });
       await settle(deCard);
       assert.ok(
@@ -450,7 +555,7 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
     // Stale #2 rejects -> ignored
     pending[1].reject(new Error("stale rejection"));
     await settle(card);
-    assert.equal(card.shadowRoot!.querySelector(".pt-error"), null);
+    assert.equal(card.shadowRoot!.querySelector(".kc-error-box"), null);
 
     // Fresh #3 resolves -> applied
     pending[2].resolve({

@@ -543,9 +543,10 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert isinstance(st_obj.attributes.get("status_reason"), str)
     assert st_obj.attributes["status_reason"] != ""
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
-    assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
-    # Climate history chart replaces the 3 unnamed standard sensor sparklines below Leaf VPD gauge
+    # Climate history chart integrates the horizontal target Bullet-Gauge directly, omitting
+    # both the separate semicircular Leaf VPD gauge and unnamed standard sensor sparklines
     canopy_cards = tent_view["sections"][1]["cards"]
+    assert all(c.get("type") != "gauge" for c in canopy_cards)
     assert all(c.get("type") != "sensor" for c in canopy_cards)
     chart_cards = [
         c for c in canopy_cards if c.get("type") == "custom:kraut-control-climate-chart-card"
@@ -575,9 +576,19 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         for c in sec["cards"]
         if isinstance(c.get("entity"), str)
     }
-    assert "binary_sensor.growbox_andi_condensation_mold_risk" in overview_entities
-    assert "binary_sensor.growbox_andi_device_or_sensor_fault" in overview_entities
-    assert "binary_sensor.growbox_andi_sensor_fusion_degraded" in overview_entities
+    # Integrated problem alerts live inside the overview status cards (zero separate HA tiles)
+    overview_status_cards = [
+        c
+        for sec in dash["views"][0]["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    ]
+    assert len(overview_status_cards) == 2
+    t1_overview_alerts = {a["entity"] for a in overview_status_cards[0].get("alerts", [])}
+    assert "binary_sensor.growbox_andi_condensation_mold_risk" in t1_overview_alerts
+    assert "binary_sensor.growbox_andi_device_or_sensor_fault" in t1_overview_alerts
+    assert "binary_sensor.growbox_andi_sensor_fusion_degraded" in t1_overview_alerts
+    assert "binary_sensor.growbox_andi_device_or_sensor_fault" not in overview_entities
 
     # Curing phase hides Leaf VPD gauge & sparkline (no target VPD band in curing)
     await t2.runtime_data.coordinator.async_select_phase_option("curing")
@@ -601,22 +612,18 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     st_card = status_cards[0]
     assert st_card["type"] == "custom:kraut-control-status-card"
     assert st_card["resume_entity"] == "button.growbox_andi_resume_autopilot"
+    assert st_card["maintenance_pause_ends_entity"] == "sensor.growbox_andi_maintenance_pause_ends"
+    assert st_card["manual_hold_ends_entity"] == "sensor.growbox_andi_manual_hold_ends"
     assert st_card["grid_options"] == {"columns": "full", "rows": "auto"}
 
-    overview_status_cards = [
-        c
-        for sec in dash["views"][0]["sections"]
-        for c in sec["cards"]
-        if c.get("type") == "custom:kraut-control-status-card"
-    ]
-    assert len(overview_status_cards) == 2
-
-    fault_tile = next(
-        c
-        for c in dash["views"][1]["sections"][0]["cards"]
-        if c.get("entity") == "binary_sensor.growbox_andi_device_or_sensor_fault"
+    fault_alert = next(
+        a
+        for a in st_card.get("alerts", [])
+        if a["entity"] == "binary_sensor.growbox_andi_device_or_sensor_fault"
     )
-    assert fault_tile["state_content"] == ["state", "fault_summary"]
+    assert fault_alert["kind"] == "device_fault"
+    assert fault_alert["severity"] == "error"
+    assert fault_alert["detail_attribute"] == "fault_summary"
 
     for (ctype, _eid), card in by_entity.items():
         if ctype in ("tile", "gauge", "sensor", "thermostat"):
@@ -904,6 +911,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert "Cockpit" in t1_all_headings
     assert "Beleuchtung" in t1_all_headings
     assert "Luftstrom" in t1_all_headings
+    assert "Weitere Ansichten" in t1_all_headings
     assert "Abluft" in t1_all_headings
     assert "Umluft" in t1_all_headings
     assert all("Lung Room" not in str(h) for h in t1_all_headings)
@@ -928,21 +936,23 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     t2_cockpit_pos = _simulate_section_rows(t2_view["sections"][0]["cards"])
     assert t2_cockpit_pos["button.dry_box_maintenance_pause_30_min"][2] == 12
 
-    # 4) Conditional Lung Room mold alert in Cockpit with navigation to lung-rooms
+    # 4) Integrated Lung Room mold alert inside Cockpit status card with navigation to lung-rooms
     t1_cockpit_cards = t1_view["sections"][0]["cards"]
-    room_mold_alert = next(
-        c
-        for c in t1_cockpit_cards
-        if c.get("entity") == "binary_sensor.andis_room_room_mold_condensation_risk"
+    t1_status_card = next(
+        c for c in t1_cockpit_cards if c.get("type") == "custom:kraut-control-status-card"
     )
-    assert room_mold_alert["visibility"] == [
-        {
-            "condition": "state",
-            "entity": "binary_sensor.andis_room_room_mold_condensation_risk",
-            "state": "on",
-        }
-    ]
-    assert room_mold_alert["tap_action"] == {"action": "navigate", "navigation_path": "lung-rooms"}
+    room_mold_alert = next(
+        a
+        for a in t1_status_card.get("alerts", [])
+        if a["entity"] == "binary_sensor.andis_room_room_mold_condensation_risk"
+    )
+    assert room_mold_alert["kind"] == "lung_room_mold_risk"
+    assert room_mold_alert["severity"] == "error"
+    assert room_mold_alert["navigation_path"] == "lung-rooms"
+    assert all(
+        c.get("entity") != "binary_sensor.andis_room_room_mold_condensation_risk"
+        for c in t1_cockpit_cards
+    )
 
     # 5) Zero duplicates & context-sensitive dew-point spread badge (ΔT)
     t1_json = str(t1_view)
@@ -1176,8 +1186,16 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     )
     t1.runtime_data.coordinator.data = None
     tip_sec = build_section_config(hass, section="phase_tip", growbox="Flower Box", language="en")
-    assert tip_sec["cards"][1]["type"] == "markdown"
-    assert tip_sec["cards"][1]["content"]
+    assert tip_sec["cards"][1]["type"] == "custom:kraut-control-phase-tip-card"
+    assert tip_sec["cards"][1]["growbox"] == "Flower Box"
+    assert tip_sec["cards"][1]["show_header"] is False
+    # Also verify live WS phase_tip payload handles coord.data is None + None options cleanly
+    from custom_components.kraut_control.frontend import build_phase_tip_response
+
+    tip_payload = build_phase_tip_response(hass, growbox="Flower Box", language="en")
+    assert tip_payload["found"] is True
+    assert tip_payload["targets"]
+    assert tip_payload["markdown"]
 
     # R10-09: EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None

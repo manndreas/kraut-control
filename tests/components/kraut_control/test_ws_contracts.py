@@ -43,6 +43,7 @@ from custom_components.kraut_control.frontend.schemas import (
     PhaseTipDeviation,
     PhaseTipPayload,
     PhaseTipSubstrateNote,
+    PhaseTipTarget,
     SetupAdvisorLocaleData,
     SetupAdvisorReport,
     SetupCapabilityItem,
@@ -204,6 +205,8 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
 
     tip = build_phase_tip_response(hass, growbox=name, language="en")
     _assert_matches_typeddict(tip, PhaseTipPayload, label="phase_tip")
+    for target in tip.get("targets", ()):
+        _assert_matches_typeddict(target, PhaseTipTarget, label="phase_tip.target")
     for dev in tip.get("deviations", ()):
         _assert_matches_typeddict(dev, PhaseTipDeviation, label="phase_tip.deviation")
     for st in tip.get("substrate_tips", ()):

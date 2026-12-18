@@ -216,8 +216,12 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
   assert.ok(root.textContent!.includes("Licht an um 20:00"));
   assert.ok(root.textContent!.includes("4 h 12 min"));
-  assert.ok(root.textContent!.includes("Blüte-Dunkelphasen-Schutz"));
   assert.ok(root.textContent!.includes("Nachtruhe"));
+  // Protected dark period attaches the guard tooltip directly to the status pill (no duplicate chip)
+  assert.ok(root.querySelector(".lc-phase-pill kc-tooltip"));
+  assert.equal(root.querySelector(".lc-chip.is-guard"), null);
+  // Dedicated purge & quiet-hours sub-tracks render cleanly below the main bar
+  assert.equal(root.querySelectorAll(".lc-subtrack").length, 2);
 
   el.hass = {
     ...hass,
@@ -494,7 +498,7 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
     assert.equal(el.hass, null);
     assert.equal(el.getCardSize(), 2);
-    assert.deepEqual(el.getGridOptions(), { columns: 12, rows: "auto" });
+    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
     // Null hass and callWS-less hass do not crash
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
@@ -526,16 +530,20 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     assert.equal(subMsgs[0].growbox, "Veg Tent");
     assert.equal(subMsgs[0].entity_id, "sensor.veg_status");
     assert.ok(el.shadowRoot!.textContent!.includes("Continuous light (24/0)"));
+    assert.ok(el.shadowRoot!.textContent!.includes("No scheduled switch"));
     assert.ok(el.shadowRoot!.querySelector(".lc-phase-pill.is-day"));
-    assert.ok(el.shadowRoot!.querySelector(".lc-now-lbl.is-start"));
-    // Missing entry_id falls back to lc-clip-default, missing growbox hides tent badge
-    assert.ok(el.shadowRoot!.querySelector('clipPath[id="lc-clip-default"]'));
+    // Live label uses smooth CSS clamp() without abrupt edge classes; missing growbox hides tent badge
+    assert.ok(
+      (el.shadowRoot!.querySelector(".lc-now-lbl")?.getAttribute("style") || "").includes("clamp("),
+    );
     assert.equal(el.shadowRoot!.querySelector(".lc-tent-badge"), null);
 
-    // Near end of day (> 92% -> is-end alignment), then not-found fallback states
+    // Near end of day keeps smooth clamped style, then not-found fallback states
     pushCb!({ ...basePayload, server_local_minutes: 1410 });
     await settle(el);
-    assert.ok(el.shadowRoot!.querySelector(".lc-now-lbl.is-end"));
+    assert.ok(
+      (el.shadowRoot!.querySelector(".lc-now-lbl")?.getAttribute("style") || "").includes("clamp("),
+    );
 
     pushCb!({ found: false, language: "en", empty_message: "Custom no growbox." });
     await settle(el);
@@ -652,10 +660,13 @@ test("Lit Light Cycle card renders all status badges, asymmetric ramps, dim suff
     assert.equal(wsMsgs[0].entity_id, "sensor.custom_status");
     const root = el.shadowRoot!;
     const txt = root.textContent || "";
-    assert.ok(txt.includes("Day period (0/24) · 75%"));
+    assert.ok(txt.includes("Day period (0/24)"));
+    assert.ok(!txt.includes("Day period (0/24) · 75%"));
     assert.ok(txt.includes("Lights off at 18:00"));
     assert.ok(txt.includes("15 / 30 min"));
-    assert.ok(root.querySelector(".lc-chip.is-purge"));
+    assert.ok(root.querySelector('[data-alert-id="pre_dark_purge"]'));
+    assert.ok(root.querySelector('[data-alert-id="inspection"]'));
+    assert.ok(root.querySelector('[data-alert-id="thermal_shutoff"]'));
     assert.ok(root.querySelector(".lc-chip.is-lamp:not(.is-on)"));
     assert.ok(txt.includes("Inspection light active"));
     assert.ok(txt.includes("Thermal shutoff (P0)"));
@@ -857,8 +868,10 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 
-    // Unsafe chars in entry_id ("bad id/1") are stripped from SVG clipPath ID
-    assert.ok(el.shadowRoot!.querySelector('clipPath[id="lc-clip-badid1"]'));
+    // Timeline carries descriptive aria-label and renders cleanly without SVG clipPath IDs
+    const barStage = el.shadowRoot!.querySelector(".lc-bar-stage");
+    assert.ok(barStage);
+    assert.ok((barStage.getAttribute("aria-label") || "").includes("06:00–18:00"));
     assert.equal(refreshCalls, 0);
 
     // Crossing transition boundary in push mode calls _wsSub.refresh()
@@ -893,5 +906,173 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     elFallback.remove();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test("Lit Light Cycle card supports more-info drilldown, interactive scrubbing, alerts, and error retry", async () => {
+  let failOnce = true;
+  let calls = 0;
+  const moreInfoIds: string[] = [];
+
+  const payload: LightCyclePayload = {
+    found: true,
+    language: "de",
+    entry_id: "ux1",
+    growbox: "Blütezelt",
+    phase: "early_flower",
+    phase_label: "Frühe Blüte",
+    genetics_type: "photoperiod",
+    has_grow_light: true,
+    grow_light_entity_id: "light.blute_led",
+    quiet_hours_entity_id: "switch.blute_quiet",
+    is_dimmable: true,
+    mode: "normal",
+    is_lights_on: false,
+    actual_light_is_on: true,
+    actual_light_unavailable: false,
+    current_light_pct: 100,
+    current_light_power_w: 220,
+    lights_on_time: "20:00",
+    lights_off_time: "08:00",
+    lights_on_minutes: 1200,
+    lights_off_minutes: 480,
+    hours_on: 12,
+    hours_off: 12,
+    sunrise_ramp_minutes: 20,
+    sunset_ramp_minutes: 20,
+    pre_dark_purge_minutes: 20,
+    quiet_hours_enabled: true,
+    quiet_hours_start: "22:00",
+    quiet_hours_end: "07:00",
+    quiet_hours_start_minutes: 1320,
+    quiet_hours_end_minutes: 420,
+    dark_period_light_leak_guard: true,
+    server_local_minutes: 720,
+  };
+
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  el.addEventListener("hass-more-info", (ev) => {
+    const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+    if (detail?.entityId) moreInfoIds.push(detail.entityId);
+  });
+  document.body.appendChild(el);
+
+  try {
+    el.setConfig({ growbox: "Blütezelt", show_header: true });
+    el.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T>(): Promise<T> => {
+        calls += 1;
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("Temporary WS error");
+        }
+        return payload as T;
+      },
+    };
+    await settle(el);
+
+    // Error state renders Retry button that recovers immediately
+    const retryBtn = el.shadowRoot!.querySelector<HTMLButtonElement>(".lc-retry-btn");
+    assert.ok(retryBtn);
+    retryBtn.click();
+    await settle(el);
+    assert.equal(calls, 2);
+
+    const root = el.shadowRoot!;
+    // Standalone header shows phase_label badge
+    assert.ok(root.querySelector(".lc-phase-badge")?.textContent?.includes("Frühe Blüte"));
+    // Light-leak danger alert appears at top + danger styling on lamp chip
+    assert.ok(root.querySelector('[data-alert-id="light_leak"].is-danger'));
+    const lampBtn = root.querySelector<HTMLButtonElement>("button.lc-chip.is-lamp.is-danger");
+    assert.ok(lampBtn);
+    lampBtn.click();
+
+    // Quiet hours legend button opens more-info for quiet_hours_entity_id
+    const quietBtn = root.querySelector<HTMLButtonElement>("button.lc-legend-btn");
+    assert.ok(quietBtn);
+    quietBtn.click();
+    assert.deepEqual(moreInfoIds, ["light.blute_led", "switch.blute_quiet"]);
+
+    // Keyboard scrubbing on timeline opens floating inspection pill & Escape dismisses it
+    const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
+    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await settle(el);
+    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("12:15"));
+    assert.ok(root.querySelector(".lc-scrub-cursor"));
+
+    barStage.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+    );
+    await settle(el);
+    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("11:15"));
+
+    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await settle(el);
+    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("00:00"));
+
+    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await settle(el);
+    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("23:59"));
+
+    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(el);
+    assert.equal(root.querySelector(".lc-scrub-tip"), null);
+
+    // Pointer scrubbing on timeline updates and clears on mouse leave
+    barStage.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 240,
+        height: 28,
+        right: 240,
+        bottom: 28,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    barStage.dispatchEvent(
+      new PointerEvent("pointerdown", { clientX: 60, pointerType: "touch", bubbles: true }),
+    );
+    await settle(el);
+    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("06:00"));
+
+    barStage.dispatchEvent(
+      new PointerEvent("pointermove", { clientX: 180, pointerType: "mouse", bubbles: true }),
+    );
+    await settle(el);
+    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("18:00"));
+
+    barStage.dispatchEvent(
+      new PointerEvent("pointerleave", { pointerType: "mouse", bubbles: true }),
+    );
+    await settle(el);
+    assert.equal(root.querySelector(".lc-scrub-tip"), null);
+
+    // Day phase with armed flowering guard shows guard chip without duplication; unavailable lamp shows warn
+    el.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T>(): Promise<T> =>
+        ({
+          ...payload,
+          is_lights_on: true,
+          actual_light_is_on: null,
+          actual_light_unavailable: true,
+        }) as T,
+    };
+    el.setConfig({ growbox: "Blütezelt", show_header: false });
+    await settle(el);
+    assert.ok(root.querySelector(".lc-chip.is-guard"));
+    assert.ok(root.querySelector('[data-alert-id="lamp_unavailable"].is-warn'));
+    assert.ok(
+      root.querySelector(".lc-chip.is-lamp.is-warn")?.textContent?.includes("Nicht verfügbar"),
+    );
+  } finally {
+    el.remove();
   }
 });

@@ -17,12 +17,14 @@ from ..const import (
     EXPORT_DIR_NAME,
     SIGNAL_FRONTEND_UPDATE,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
     WS_TYPE_SUBSCRIBE_JOURNAL,
     WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
 )
 from .widgets import (
     build_actuator_overview_response,
+    build_climate_targets_response,
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
@@ -345,6 +347,28 @@ def _ws_subscribe_light_cycle(
     )
 
 
+@callback
+def _ws_subscribe_climate_targets(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    language = _clean_opt_str(msg.get("language"))
+    growbox = _clean_opt_str(msg.get("growbox"))
+    entity_id = _clean_opt_str(msg.get("entity_id"))
+    _subscribe_widget_payload(
+        hass,
+        connection,
+        msg["id"],
+        build_payload=lambda: build_climate_targets_response(
+            hass,
+            language=language,
+            growbox=growbox,
+            entity_id=entity_id,
+        ),
+    )
+
+
 def register_subscription_commands(hass: HomeAssistant) -> None:
     """Register all KrautControl push-subscription WebSocket commands."""
     websocket_api.async_register_command(
@@ -395,6 +419,19 @@ def register_subscription_commands(hass: HomeAssistant) -> None:
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
             {
                 vol.Required("type"): WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
+        _ws_subscribe_climate_targets,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,

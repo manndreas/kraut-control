@@ -567,7 +567,7 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
   try {
     assert.equal(el.hass, null);
     assert.equal(el.getCardSize(), 4);
-    assert.deepEqual(el.getGridOptions(), { columns: 12, rows: "auto" });
+    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
     el.hass = null;
@@ -586,8 +586,10 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     assert.equal(metaCall.entity_id, "sensor.scrub_status");
 
     const root = el.shadowRoot!;
-    // Unavailable live VPD sensor falls back to meta.live.vpd_kpa (1.15)
-    assert.ok(root.textContent!.includes("1.15 kPa"));
+    // Unavailable live VPD sensor honestly renders "Unavailable" instead of stale meta.live (1.15)
+    assert.ok(root.textContent!.includes("Unavailable"));
+    assert.ok(!root.textContent!.includes("1.15 kPa"));
+    assert.ok(root.querySelector(".cc-bullet"));
     assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Mold ceiling"));
 
     const wsCountBeforeNoop = wsMsgs.length;
@@ -640,14 +642,24 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     await settle(el);
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // ArrowLeft starts scrubbing from the last point; unrelated keys (Tab) keep tooltip open
+    // ArrowLeft, Shift+ArrowLeft/Right, Home, and End scrub smoothly; unrelated keys keep tooltip open
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     await settle(el);
     assert.ok(root.querySelector(".cc-tooltip"));
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    plotWrap.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+    );
     await settle(el);
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    plotWrap.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }),
+    );
     await settle(el);
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await settle(el);
+    assert.ok(root.querySelector(".cc-tooltip"));
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await settle(el);
+    assert.ok(root.querySelector(".cc-tooltip"));
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     await settle(el);
     assert.ok(root.querySelector(".cc-tooltip"));
@@ -1012,6 +1024,170 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     el.remove();
     resolveTempSeries({ "sensor.temp": [{ s: "99.0", lu: nowMs / 1000 }] });
     await vi.advanceTimersByTimeAsync(20);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, more-info drill-downs, and Tier-1 alerts", async () => {
+  vi.useFakeTimers();
+  try {
+    const nowMs = Date.parse("2026-06-15T12:00:00Z");
+    vi.setSystemTime(nowMs);
+
+    let pushCb = null as ((payload: ClimateTargetsPayload) => void) | null;
+    let shouldFailSubscribe = true;
+    let shouldFailSeries = false;
+    let fallbackMetaCalls = 0;
+
+    const basePayload: ClimateTargetsPayload = {
+      found: true,
+      language: "de",
+      entry_id: "e-push",
+      growbox: "Blütezelt",
+      phase: "early_flower",
+      phase_label: "Frühe Blüte",
+      entities: {
+        vpd: "sensor.push_vpd",
+        temp: "sensor.push_temp",
+        rh: "sensor.push_rh",
+        phase: "select.push_phase",
+      },
+      live: { vpd_kpa: 1.22, temp_c: 25.0, rh_pct: 64.0 },
+      targets: {
+        vpd_kpa: [1.0, 1.35],
+        day_temp_c: [24.0, 26.0],
+        night_temp_c: [19.0, 21.0],
+        rh_pct: [45.0, 55.0],
+        hard_max_rh_pct: 60.0,
+        akf_cap_active: true,
+      },
+      photoperiod: {
+        mode: "normal",
+        is_lights_on: true,
+        lights_on_minutes: 360,
+        hours_on: 12,
+        tz_offset_minutes: 60,
+      },
+      server_now_utc: new Date(nowMs).toISOString(),
+    };
+
+    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+      typeof KrautControlClimateChartCard
+    >;
+    document.body.appendChild(el);
+    el.setConfig({ growbox: "Blütezelt", show_header: true });
+
+    const moreInfoEvents: string[] = [];
+    el.addEventListener("hass-more-info", (ev) => {
+      moreInfoEvents.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    });
+
+    const makePushHass = (): HomeAssistant => ({
+      language: "de",
+      states: {
+        "sensor.push_vpd": { state: "unavailable" },
+        "sensor.push_temp": { state: "25.0" },
+        "sensor.push_rh": { state: "64.0" },
+      },
+      connection: {
+        subscribeMessage: async <T>(
+          cb: (event: T) => void,
+          msg: Record<string, unknown>,
+        ): Promise<() => void> => {
+          assert.equal(msg.type, "kraut_control/subscribe_climate_targets");
+          if (shouldFailSubscribe) {
+            throw new Error("subscribe unavailable");
+          }
+          pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
+          return () => {
+            pushCb = null;
+          };
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/climate_targets") {
+          fallbackMetaCalls += 1;
+          if (shouldFailSubscribe) {
+            throw new Error("Meta WS failed");
+          }
+          return basePayload as T;
+        }
+        if (shouldFailSeries) {
+          throw new Error("Database busy");
+        }
+        const eid = (msg.entity_ids as string[])[0];
+        return {
+          [eid]: [
+            { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
+            { s: "1.22", lu: (nowMs - 60_000) / 1000 },
+          ],
+        } as T;
+      },
+    });
+
+    // 1) Initial subscription + fallback both fail -> renders Retry error box
+    el.hass = makePushHass();
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    assert.ok(root.querySelector(".kc-error-box")?.textContent?.includes("Meta WS failed"));
+
+    // 2) Clicking Retry recovers and establishes live push subscription
+    shouldFailSubscribe = false;
+    root.querySelector<HTMLButtonElement>(".kc-retry-btn")!.click();
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.ok(pushCb !== null);
+    // While awaiting initial push event, pulsing card skeleton renders
+    assert.ok(root.querySelector(".kc-skeleton"));
+
+    pushCb!(basePayload);
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+
+    // Both Tier-1 alerts render: VPD sensor unavailable + RH (64 %) > AKF ceiling (60 %)
+    const alerts = root.querySelectorAll(".cc-alert-banner");
+    assert.equal(alerts.length, 2);
+    assert.ok(alerts[0].classList.contains("is-warn"));
+    assert.ok(alerts[1].classList.contains("is-danger"));
+
+    // Clickable phase badge & toolbar sensor more-info button dispatch hass-more-info
+    root.querySelector<HTMLButtonElement>(".cc-phase-btn")!.click();
+    root.querySelector<HTMLButtonElement>(".cc-more-info-btn")!.click();
+    assert.deepEqual(moreInfoEvents, ["select.push_phase", "sensor.push_vpd"]);
+
+    // Non-AKF ceiling alert wording & static phase badge when phase entity is absent
+    pushCb!({
+      ...basePayload,
+      entities: { ...basePayload.entities, phase: null },
+      targets: { ...basePayload.targets!, akf_cap_active: false },
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.ok(root.querySelector(".cc-phase-badge"));
+    assert.ok(root.querySelector(".cc-alert-banner.is-danger")?.textContent?.includes("60 %"));
+
+    // Series failure renders inline Retry button and recovers on click
+    shouldFailSeries = true;
+    root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.ok(root.querySelector(".cc-series-error")?.textContent?.includes("Database busy"));
+
+    shouldFailSeries = false;
+    root.querySelector<HTMLButtonElement>(".cc-series-error .kc-retry-btn")!.click();
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(root.querySelector(".cc-series-error"), null);
+    assert.ok(root.querySelector("svg.cc-plot-svg"));
+
+    // 5-minute periodic refresh triggers WS refresh on subscribed stream
+    const callsBeforeTimer = fallbackMetaCalls;
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal(fallbackMetaCalls, callsBeforeTimer + 1);
+
+    el.remove();
   } finally {
     vi.useRealTimers();
   }

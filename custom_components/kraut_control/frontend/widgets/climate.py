@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -56,6 +56,14 @@ def _compute_dark_intervals_utc(
         if clipped_end > clipped_start:
             intervals.append([clipped_start.isoformat(), clipped_end.isoformat()])
     return intervals
+
+
+def _is_entity_unavailable(hass: HomeAssistant, entity_id: str | None) -> bool:
+    """Return True when a discovered entity exists in HA state machine as unavailable/unknown."""
+    if not entity_id:
+        return False
+    state_obj = hass.states.get(entity_id)
+    return state_obj is not None and state_obj.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
 def build_climate_targets_response(
@@ -116,15 +124,26 @@ def build_climate_targets_response(
     phase_val = coord.stored_state.active_phase.value
     phase_label = t_or(resolved_lang, f"phases.{phase_val}", phase_val)
 
+    vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd", entity_map=entity_map)
+    temp_eid = _lookup_entity_id(
+        entity_reg, entry.entry_id, "canopy_temperature", entity_map=entity_map
+    )
+    rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
+    unavailable: dict[str, bool] = {
+        "vpd": _is_entity_unavailable(hass, vpd_eid),
+        "temp": _is_entity_unavailable(hass, temp_eid),
+        "rh": _is_entity_unavailable(hass, rh_eid),
+    }
+
     live: dict[str, float | None] = {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
     if coord.data is not None:
         gb = coord.data.snapshot.growbox
         metrics = coord.data.result.growbox_metrics
-        if metrics is not None:
+        if metrics is not None and not unavailable["vpd"]:
             live["vpd_kpa"] = round(metrics.leaf_vpd_kpa, 2)
-        if gb.temperature_c is not None:
+        if gb.temperature_c is not None and not unavailable["temp"]:
             live["temp_c"] = round(gb.temperature_c, 1)
-        if gb.relative_humidity_pct is not None:
+        if gb.relative_humidity_pct is not None and not unavailable["rh"]:
             live["rh_pct"] = round(gb.relative_humidity_pct, 1)
 
     vpd_band = (
@@ -141,13 +160,9 @@ def build_climate_targets_response(
         "phase": phase_val,
         "phase_label": phase_label,
         "entities": {
-            "vpd": _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd", entity_map=entity_map),
-            "temp": _lookup_entity_id(
-                entity_reg, entry.entry_id, "canopy_temperature", entity_map=entity_map
-            ),
-            "rh": _lookup_entity_id(
-                entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map
-            ),
+            "vpd": vpd_eid,
+            "temp": temp_eid,
+            "rh": rh_eid,
             "status": _lookup_entity_id(
                 entity_reg, entry.entry_id, "status", entity_map=entity_map
             ),
@@ -156,6 +171,7 @@ def build_climate_targets_response(
             ),
         },
         "live": live,
+        "unavailable": unavailable,
         "targets": {
             "vpd_kpa": vpd_band,
             "day_temp_c": [round(targets.day_temp_c.low, 1), round(targets.day_temp_c.high, 1)],

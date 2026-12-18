@@ -143,11 +143,14 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         if (gen !== this._mountGen || !this.isConnected) return;
         this._retryAfterMs = Date.now() + _LAZY_RETRY_COOLDOWN_MS;
         const msg = err instanceof Error ? err.message : String(err);
+        const cardWrap = document.createElement("ha-card");
+        cardWrap.style.cssText =
+          "display:block;padding:12px 14px;background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);";
         const box = document.createElement("div");
         box.className = "kc-lazy-error";
         box.setAttribute("role", "alert");
         box.style.cssText =
-          "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px;border-radius:10px;border:1px solid var(--error-color,#db4437);color:var(--error-color,#db4437);font-size:13px;";
+          "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:6px;background:color-mix(in srgb,var(--error-color,#e53935) 10%,transparent);border:1px solid color-mix(in srgb,var(--error-color,#e53935) 40%,transparent);border-left:3px solid var(--error-color,#e53935);color:var(--primary-text-color);font-size:13px;line-height:1.4;";
         const text = document.createElement("span");
         text.textContent = `Failed to load ${spec.tagName}: ${msg}`;
         const retryBtn = document.createElement("button");
@@ -155,13 +158,14 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         retryBtn.className = "kc-lazy-retry";
         retryBtn.textContent = "Retry";
         retryBtn.style.cssText =
-          "padding:4px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;";
+          "padding:5px 10px;min-height:30px;border-radius:6px;border:1px solid var(--divider-color,rgba(127,127,127,0.36));background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:600;cursor:pointer;";
         retryBtn.addEventListener("click", () => {
           this._retryAfterMs = 0;
           void this._mountInner(true);
         });
         box.append(text, retryBtn);
-        this.replaceChildren(box);
+        cardWrap.append(box);
+        this.replaceChildren(cardWrap);
       } finally {
         if (gen === this._mountGen) {
           this._loading = false;
@@ -185,7 +189,7 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-status-card",
       name: "KrautControl Controller Status",
       description:
-        "Multi-line growbox controller status card with semantic accent bar, P0–P4 priority context, and direct Resume Autopilot action.",
+        "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, and direct Resume Autopilot action.",
       preview: true,
     },
     stubConfig: () => ({ type: "custom:kraut-control-status-card" }),
@@ -200,7 +204,7 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-nav-card",
       name: "KrautControl Subview Navigation",
       description:
-        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, and pause counters.",
+        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, pause, and fault counters.",
       preview: true,
     },
     stubConfig: () => ({
@@ -219,8 +223,8 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-climate-chart-card",
       name: "KrautControl Climate History",
       description:
-        "Interactive Leaf VPD, Temperature, and Humidity trend chart with green target bands and dark-period shading.",
-      preview: false,
+        "Interactive Leaf VPD, Temperature, and Humidity trend chart with horizontal target bullet-gauge, green target bands, and dark-period shading.",
+      preview: true,
       documentationURL: "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
     },
     stubConfig: () => ({
@@ -230,7 +234,7 @@ export function registerAllLazyCards(): void {
       show_header: true,
     }),
     cardSize: 4,
-    gridOptions: { columns: 12, rows: "auto" },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./climate-chart-card.ts")).KrautControlClimateChartCard,
   });
 
@@ -266,7 +270,7 @@ export function registerAllLazyCards(): void {
       show_header: true,
     }),
     cardSize: 4,
-    gridOptions: { columns: 12, rows: "auto" },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./phase-tip-card.ts")).KrautControlPhaseTipCard,
   });
 
@@ -276,7 +280,7 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-light-cycle-card",
       name: "KrautControl 24h Light Cycle",
       description:
-        "Graphical 24-hour photoperiod bar with live time marker, ramps, pre-dark purge, quiet hours, flowering guard, and DST-safe next switch countdown.",
+        "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
       preview: true,
     },
     stubConfig: () => ({
@@ -284,7 +288,7 @@ export function registerAllLazyCards(): void {
       show_header: true,
     }),
     cardSize: 2,
-    gridOptions: { columns: 12, rows: "auto" },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./light-cycle-card.ts")).KrautControlLightCycleCard,
   });
 
@@ -302,7 +306,7 @@ export function registerAllLazyCards(): void {
       show_header: true,
     }),
     cardSize: 3,
-    gridOptions: { columns: 12, rows: "auto" },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./actuators-card.ts")).KrautControlActuatorsCard,
   });
 
@@ -312,7 +316,7 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-journal-card",
       name: "KrautControl Grow Journal & Photo Timeline",
       description:
-        "Run switcher, editable run metadata, backdatable grow notes with automatic climate context, two-level interactive phase/calendar timeline, authenticated camera snapshot gallery, and MD/JSON/ZIP downloads.",
+        "Run switcher, editable run metadata, backdatable grow notes with MDI categories & automatic climate context, sleek phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
       preview: true,
     },
     stubConfig: () => ({ type: "custom:kraut-control-journal-card" }),
@@ -327,12 +331,12 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-report-download-card",
       name: "KrautControl Grow Report Download",
       description:
-        "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON).",
+        "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, ZIP).",
       preview: true,
     },
     stubConfig: () => ({ type: "custom:kraut-control-report-download-card" }),
     cardSize: 2,
-    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("../report_download.ts")).KrautControlReportDownloadCard,
   });
 }

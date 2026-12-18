@@ -601,129 +601,45 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'red',
-                'entity': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Device or sensor fault',
-                'state_content': list([
-                  'state',
-                  'fault_summary',
-                ]),
-                'type': 'tile',
-                'visibility': list([
+                'alerts': list([
                   dict({
-                    'condition': 'state',
+                    'detail_attribute': 'fault_summary',
                     'entity': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
-                    'state': 'on',
+                    'kind': 'device_fault',
+                    'severity': 'error',
                   }),
-                ]),
-              }),
-              dict({
-                'color': 'orange',
-                'entity': 'binary_sensor.snapshot_growbox_sensor_fusion_degraded',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Sensor fusion degraded',
-                'type': 'tile',
-                'visibility': list([
                   dict({
-                    'condition': 'state',
                     'entity': 'binary_sensor.snapshot_growbox_sensor_fusion_degraded',
-                    'state': 'on',
+                    'kind': 'sensor_degraded',
+                    'severity': 'warning',
                   }),
-                ]),
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Condensation / mold risk',
-                'type': 'tile',
-                'visibility': list([
                   dict({
-                    'condition': 'state',
                     'entity': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
-                    'state': 'on',
+                    'kind': 'condensation_risk',
+                    'severity': 'error',
                   }),
-                ]),
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Room mold / condensation risk',
-                'tap_action': dict({
-                  'action': 'navigate',
-                  'navigation_path': 'lung-rooms',
-                }),
-                'type': 'tile',
-                'visibility': list([
                   dict({
-                    'condition': 'state',
                     'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                    'state': 'on',
+                    'kind': 'lung_room_mold_risk',
+                    'navigation_path': 'lung-rooms',
+                    'severity': 'error',
+                  }),
+                  dict({
+                    'context': 'Main Bed',
+                    'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
+                    'kind': 'irrigation_lockout',
+                    'severity': 'error',
                   }),
                 ]),
-              }),
-              dict({
                 'entity': 'sensor.snapshot_growbox_controller_status',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'maintenance_pause_ends_entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
+                'manual_hold_ends_entity': 'sensor.snapshot_growbox_manual_hold_ends',
                 'resume_entity': 'button.snapshot_growbox_resume_autopilot',
                 'type': 'custom:kraut-control-status-card',
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Maintenance pause ends',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
-                    'state_not': list([
-                      'unknown',
-                      'unavailable',
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'orange',
-                'entity': 'sensor.snapshot_growbox_manual_hold_ends',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Manual hold ends',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'sensor.snapshot_growbox_manual_hold_ends',
-                    'state_not': list([
-                      'unknown',
-                      'unavailable',
-                    ]),
-                  }),
-                ]),
               }),
               dict({
                 'color': 'teal',
@@ -845,28 +761,6 @@
                 'type': 'heading',
               }),
               dict({
-                'entity': 'sensor.snapshot_growbox_leaf_vpd',
-                'max': 2.2,
-                'min': 0.2,
-                'name': 'Leaf VPD (1.20–1.40)',
-                'needle': True,
-                'segments': list([
-                  dict({
-                    'color': '#42a5f5',
-                    'from': 0.2,
-                  }),
-                  dict({
-                    'color': '#66bb6a',
-                    'from': 1.2,
-                  }),
-                  dict({
-                    'color': '#ffa726',
-                    'from': 1.4,
-                  }),
-                ]),
-                'type': 'gauge',
-              }),
-              dict({
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
@@ -970,6 +864,12 @@
                 }),
                 'name': 'Quiet hours',
                 'type': 'tile',
+              }),
+              dict({
+                'heading': 'More views',
+                'heading_style': 'title',
+                'icon': 'mdi:view-grid-outline',
+                'type': 'heading',
               }),
               dict({
                 'devices_path': 'snapshot_growbox-devices',
@@ -1203,18 +1103,14 @@
                 'type': 'heading',
               }),
               dict({
-                'content': '''
-                  **Early / Mid Flower** · Targets: `24–25 °C · 48–52% RH · VPD 1.20–1.40 kPa · DLI 40–50 (926–1157 µmol/m²/s)`
-                  
-                  - Peak photosynthesis window (`40–50 mol/m²/d` DLI): keep Leaf VPD in `1.20–1.40 kPa` and circulation steady across colas.
-                  - Taper nitrogen slightly after stretch while keeping `Ca`, `Mg`, and `K` steady — avoid excessive PK mega-doses.
-                  - Stop all foliar sprays now; rely strictly on climate control and beneficial predators if pests appear.
-                  - **When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest).
-                  - **Substrate (Coco / Rockwool, VWC `35–62%`):** Feed balanced nutrients + Cal-Mag at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup.
-                  
-                  [Read full chapter: 05 — Nutrients, pH & EC](https://github.com/manndreas/kraut-control/blob/<DOCS_GIT_REF>/docs/guide/en/05-nutrients-ph-and-ec.md)
-                ''',
-                'type': 'markdown',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-phase-tip-card',
               }),
               dict({
                 'heading': 'Run & Lifecycle',

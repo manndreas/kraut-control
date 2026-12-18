@@ -13,6 +13,7 @@ import type {
   ClimateTargetsBandConfig,
   ClimateTargetsPayload,
   ClimateTimeInterval,
+  HassEntityState,
   NumberBand,
 } from "../types.ts";
 
@@ -32,7 +33,32 @@ export interface YDomain {
   ticks: number[];
 }
 
-export type MetricStatus = "in_range" | "above" | "below" | "neutral";
+export type MetricStatus =
+  "in_range" | "above" | "below" | "above_ceiling" | "unavailable" | "neutral";
+
+export interface LiveMetricReading {
+  value: number | null;
+  unavailable: boolean;
+}
+
+export interface SeriesBounds {
+  min: number;
+  max: number;
+}
+
+export interface BulletGaugeGeometry {
+  min: number;
+  max: number;
+  targetLow: number;
+  targetHigh: number;
+  lowPct: number;
+  highPct: number;
+  widthPct: number;
+  ceilingVal: number | null;
+  ceilingPct: number | null;
+  needlePct: number | null;
+  status: MetricStatus;
+}
 
 export interface LightDarkSegment extends ClimateTimeInterval {
   isDark: boolean;
@@ -52,6 +78,20 @@ export const METRIC_COLORS: Record<ClimateChartMetric, string> = {
   vpd: "#0ea5e9",
   temp: "#f59e0b",
   rh: "#3b82f6",
+};
+
+export const METRIC_ICONS: Record<ClimateChartMetric, string> = {
+  vpd: "mdi:leaf-circle-outline",
+  temp: "mdi:thermometer",
+  rh: "mdi:water-percent",
+};
+
+export const STATUS_ICONS: Record<Exclude<MetricStatus, "neutral">, string> = {
+  in_range: "mdi:check-circle",
+  above: "mdi:arrow-up-bold-circle",
+  below: "mdi:arrow-down-bold-circle",
+  above_ceiling: "mdi:alert-circle",
+  unavailable: "mdi:minus-circle-outline",
 };
 
 /** Parse epoch seconds, epoch milliseconds, or ISO timestamp into epoch ms. */
@@ -458,14 +498,26 @@ export function findNearestPointIndex(
   return lo;
 }
 
-/** Classify a live value against the active target band (respecting day/night for temperature). */
+/**
+ * Classify a live value against the active target band (respecting day/night for temperature,
+ * hard mold/AKF ceiling for humidity, and explicit sensor unavailability).
+ */
 export function classifyMetricStatus(
   value: number | null,
   metric: ClimateChartMetric,
   targets?: ClimateTargetsBandConfig | null,
   isLightsOn: boolean = true,
+  isUnavailable: boolean = false,
 ): MetricStatus {
+  if (isUnavailable) return "unavailable";
   if (value === null || !Number.isFinite(value) || !targets) return "neutral";
+  if (
+    metric === "rh" &&
+    Number.isFinite(targets.hard_max_rh_pct) &&
+    value > targets.hard_max_rh_pct
+  ) {
+    return "above_ceiling";
+  }
   let band: NumberBand | null = null;
   if (metric === "vpd") band = targets.vpd_kpa;
   else if (metric === "temp") band = isLightsOn ? targets.day_temp_c : targets.night_temp_c;
@@ -474,6 +526,134 @@ export function classifyMetricStatus(
   if (value < band[0]) return "below";
   if (value > band[1]) return "above";
   return "in_range";
+}
+
+/**
+ * Resolve the live reading for `metric` without masking HA `unavailable`/`unknown`
+ * sentinel states behind stale cached payload values.
+ */
+export function resolveLiveMetricReading(
+  metric: ClimateChartMetric,
+  states: Record<string, HassEntityState | undefined> | undefined,
+  meta: ClimateTargetsPayload | null,
+): LiveMetricReading {
+  const eid = meta?.entities?.[metric];
+  if (eid && states && eid in states) {
+    const rawState = states[eid]?.state;
+    const normalized = typeof rawState === "string" ? rawState.trim().toLowerCase() : "";
+    if (normalized === "unavailable" || normalized === "unknown") {
+      return { value: null, unavailable: true };
+    }
+    const parsed = parseFiniteState(rawState);
+    if (parsed !== null) {
+      return { value: parsed, unavailable: false };
+    }
+  }
+  if (meta?.unavailable?.[metric] === true) {
+    return { value: null, unavailable: true };
+  }
+  const fallback = meta?.live;
+  if (!fallback) return { value: null, unavailable: false };
+  const val =
+    metric === "vpd"
+      ? (fallback.vpd_kpa ?? null)
+      : metric === "temp"
+        ? (fallback.temp_c ?? null)
+        : (fallback.rh_pct ?? null);
+  return { value: val !== null && Number.isFinite(val) ? val : null, unavailable: false };
+}
+
+/** Compute observed `[min, max]` bounds across a downsampled or hourly-statistics series. */
+export function computeSeriesBounds(points: readonly ClimateChartPoint[]): SeriesBounds | null {
+  if (points.length === 0) return null;
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const pt of points) {
+    if (pt.v < min) min = pt.v;
+    if (pt.v > max) max = pt.v;
+    if (pt.min !== undefined && pt.min < min) min = pt.min;
+    if (pt.max !== undefined && pt.max > max) max = pt.max;
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  return { min, max };
+}
+
+/**
+ * Compute horizontal Bullet-Gauge percentages for the active metric's target band,
+ * optional hard RH ceiling, and live halo needle position.
+ */
+export function computeBulletGauge(
+  metric: ClimateChartMetric,
+  liveValue: number | null,
+  targets?: ClimateTargetsBandConfig | null,
+  isLightsOn: boolean = true,
+  isUnavailable: boolean = false,
+): BulletGaugeGeometry | null {
+  if (!targets) return null;
+  const band: NumberBand | null =
+    metric === "vpd"
+      ? targets.vpd_kpa
+      : metric === "temp"
+        ? isLightsOn
+          ? targets.day_temp_c
+          : targets.night_temp_c
+        : targets.rh_pct;
+  if (!band || band[1] < band[0]) return null;
+
+  const hasLive = !isUnavailable && liveValue !== null && Number.isFinite(liveValue);
+  let scaleMin: number;
+  let scaleMax: number;
+
+  if (metric === "vpd") {
+    scaleMin = Math.max(0, Math.min(0.2, band[0] - 0.35));
+    scaleMax = Math.max(2.2, band[1] + 0.45);
+    if (hasLive) {
+      scaleMin = Math.min(scaleMin, Math.max(0, liveValue - 0.1));
+      scaleMax = Math.max(scaleMax, liveValue + 0.1);
+    }
+  } else if (metric === "temp") {
+    scaleMin = Math.min(targets.day_temp_c[0], targets.night_temp_c[0]) - 3.5;
+    scaleMax = Math.max(targets.day_temp_c[1], targets.night_temp_c[1]) + 3.5;
+    if (hasLive) {
+      scaleMin = Math.min(scaleMin, liveValue - 1.0);
+      scaleMax = Math.max(scaleMax, liveValue + 1.0);
+    }
+  } else {
+    const hardMax = Number.isFinite(targets.hard_max_rh_pct) ? targets.hard_max_rh_pct : band[1];
+    scaleMin = Math.max(0, Math.min(25, band[0] - 15));
+    scaleMax = Math.min(100, Math.max(80, hardMax + 12, band[1] + 15));
+    if (hasLive) {
+      scaleMin = Math.max(0, Math.min(scaleMin, liveValue - 3));
+      scaleMax = Math.min(100, Math.max(scaleMax, liveValue + 3));
+    }
+  }
+
+  const span = Math.max(0.0001, scaleMax - scaleMin);
+  const pctOf = (v: number): number => Math.max(0, Math.min(100, ((v - scaleMin) / span) * 100));
+
+  const lowPct = pctOf(band[0]);
+  const highPct = pctOf(band[1]);
+  const widthPct = Math.max(1.5, highPct - lowPct);
+
+  const ceilingVal =
+    metric === "rh" && Number.isFinite(targets.hard_max_rh_pct) ? targets.hard_max_rh_pct : null;
+  const ceilingPct = ceilingVal !== null ? pctOf(ceilingVal) : null;
+  const needlePct = hasLive ? pctOf(liveValue) : null;
+  const status = classifyMetricStatus(liveValue, metric, targets, isLightsOn, isUnavailable);
+
+  return {
+    min: scaleMin,
+    max: scaleMax,
+    targetLow: band[0],
+    targetHigh: band[1],
+    lowPct,
+    highPct,
+    widthPct,
+    ceilingVal,
+    ceilingPct,
+    needlePct,
+    status,
+  };
 }
 
 /** Return true when a WS error indicates the optional HA `recorder` integration is absent. */

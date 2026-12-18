@@ -15,7 +15,8 @@ KrautControl includes dedicated physics guards for both stages.
 You can enter post-harvest drying in three ways:
 
 1. **Dashboard button (recommended):** Press **Finish run (Drying)** in the
-   growbox's **Run Telemetry & Energy** section and confirm the prompt.
+   **Run & Lifecycle** section of the growbox's **Grow Journal** subview and
+   confirm the prompt.
 2. **Guided Options form:** Open **Configure → Manage Grow Run → Finish active
    run**, optionally attach harvest notes and save a backup report.
 3. **Automation / action:** Call `kraut_control.finish_run` (or switch the

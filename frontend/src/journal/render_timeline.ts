@@ -1,14 +1,16 @@
 /**
- * Pure Lit template renderers for Grow Journal timeline & gallery views:
- * - Macro Phase Bar & collapsible Calendar (`renderMacroTimeline`)
- * - Selected Day Summary card (`renderDaySummary`)
- * - Photo Timeline strip & Snapshot-Now header (`renderGallery`)
+ * Pure Lit template renderers for Grow Journal timeline, calendar & photo gallery views:
+ * - Sleek pill-segmented Phase Progress Bar & flat clickable legend (`renderPhaseProgress`)
+ * - Collapsible Monthly Calendar drawer with dot legend (`renderCalendarDrawer`)
+ * - Selected Day Summary callout (`renderDaySummary`)
+ * - Responsive Photo Grid Gallery with progressive pagination (`renderPhotoGallery`)
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+
 import type { JournalCardI18nKey } from "../generated/card_i18n.ts";
-import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../types.ts";
-import { formatClimateContext, formatJournalTimestamp, formatRangeStat } from "./formatters.ts";
+import type { JournalRunSummary, JournalSnapshotItem } from "../types.ts";
+import { formatClimateContext, formatRangeStat } from "./formatters.ts";
 import {
   buildCalendarMonthGrid,
   formatCalendarMonthLabel,
@@ -17,252 +19,195 @@ import {
   type MacroTimelineModel,
 } from "./timeline.ts";
 
-export interface MacroTimelineProps {
+export interface PhaseProgressProps {
+  model: MacroTimelineModel;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  selectedPhaseFilter: string | null;
+  onTogglePhase: (phase: string) => void;
+}
+
+export function renderPhaseProgress(props: PhaseProgressProps): TemplateResult | typeof nothing {
+  const { model, labels: L } = props;
+  if (!model.segments.length) return nothing;
+  const daysUnit = L.days_unit;
+
+  return html`
+    <div class="jr-phase-progress" data-macro-timeline="true">
+      <div class="jr-macro-bar" role="group" aria-label=${L.timeline_bar_heading}>
+        ${model.segments.map((seg) => {
+          const isSelected = props.selectedPhaseFilter === seg.phase;
+          const isDimmed = props.selectedPhaseFilter !== null && !isSelected;
+          const segTitle = `${seg.phaseLabel} · ${seg.durationDays} ${daysUnit}`;
+          return html`
+            <button
+              type="button"
+              class="jr-macro-seg ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dimmed" : ""}"
+              style="width:${seg.widthPct.toFixed(2)}%;background:${seg.color}"
+              data-macro-phase=${seg.phase}
+              aria-pressed=${isSelected ? "true" : "false"}
+              aria-label=${segTitle}
+              title=${segTitle}
+              @click=${() => props.onTogglePhase(seg.phase)}
+            ></button>
+          `;
+        })}
+      </div>
+
+      <div class="jr-macro-legend">
+        ${model.segments.map((seg) => {
+          const selected = props.selectedPhaseFilter === seg.phase;
+          const dimmed = props.selectedPhaseFilter !== null && !selected;
+          return html`
+            <button
+              type="button"
+              class="jr-phase-legend-btn ${selected ? "is-selected" : ""} ${dimmed ? "is-dimmed" : ""}"
+              data-legend-phase=${seg.phase}
+              aria-pressed=${selected ? "true" : "false"}
+              @click=${() => props.onTogglePhase(seg.phase)}
+            >
+              <span class="jr-dot" style="--cat-color:${seg.color}" aria-hidden="true"></span>
+              <span class="jr-phase-legend-name">${seg.phaseLabel}</span>
+              <span class="jr-phase-legend-dur jr-tabular">${seg.durationDays} ${daysUnit}</span>
+            </button>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
+export interface CalendarDrawerProps {
+  open: boolean;
   model: MacroTimelineModel;
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
-  calendarOpen: boolean;
   calendarYear: number;
   calendarMonth0: number;
-  selectedPhaseFilter: string | null;
   selectedDateKey: string | null;
-  onToggleCalendar: () => void;
-  onTogglePhase: (phase: string) => void;
   onToggleDay: (dateKey: string) => void;
   onShiftCalendarMonth: (delta: number) => void;
 }
 
-export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult | typeof nothing {
+export function renderCalendarDrawer(props: CalendarDrawerProps): TemplateResult | typeof nothing {
+  if (!props.open) return nothing;
   const { model, lang, labels: L } = props;
-  if (!model.segments.length && !model.days.length) return nothing;
   const dayPrefix = L.day_prefix;
-  const daysUnit = L.days_unit;
   // Must stay Monday-first to match buildCalendarMonthGrid() column alignment.
   const weekdays = L.weekdays_short
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const calCells = props.calendarOpen
-    ? buildCalendarMonthGrid(
-        props.calendarYear,
-        props.calendarMonth0,
-        model.daysByDate,
-        model.startDateKey,
-        model.endDateKey,
-      )
-    : [];
+  const calCells = buildCalendarMonthGrid(
+    props.calendarYear,
+    props.calendarMonth0,
+    model.daysByDate,
+    model.startDateKey,
+    model.endDateKey,
+  );
 
   return html`
-    <div class="jr-macro-wrap" data-macro-timeline="true">
-      <div class="jr-macro-head">
-        <span class="jr-macro-head-left">
-          <ha-icon icon="mdi:chart-timeline-variant"></ha-icon>
-          ${L.timeline_bar_heading} · ${dayPrefix} 1–${model.totalDays}
+    <div class="jr-cal-wrap" data-calendar-grid="true">
+      <div class="jr-cal-nav">
+        <button
+          type="button"
+          class="kc-icon-btn jr-cal-nav-btn"
+          data-cal-prev="true"
+          aria-label=${L.prev_month}
+          @click=${() => props.onShiftCalendarMonth(-1)}
+        >
+          <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+        </button>
+        <span class="jr-cal-month-title">
+          ${formatCalendarMonthLabel(props.calendarYear, props.calendarMonth0, lang)}
         </span>
         <button
           type="button"
-          class="jr-chip-btn ${props.calendarOpen ? "is-active" : ""}"
-          data-toggle-calendar="true"
-          aria-expanded=${props.calendarOpen ? "true" : "false"}
-          @click=${props.onToggleCalendar}
+          class="kc-icon-btn jr-cal-nav-btn"
+          data-cal-next="true"
+          aria-label=${L.next_month}
+          @click=${() => props.onShiftCalendarMonth(1)}
         >
-          <ha-icon icon="mdi:calendar-month-outline"></ha-icon>
-          ${L.calendar_toggle}
+          <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
         </button>
       </div>
-
-      <div class="jr-macro-bar-wrap">
-        <div class="jr-macro-bar" role="group" aria-label=${L.timeline_bar_heading}>
-          ${model.segments.map((seg) => {
-            const isSelected = props.selectedPhaseFilter === seg.phase;
-            const isDimmed = props.selectedPhaseFilter !== null && !isSelected;
-            // Hide inline text below 14% width to avoid clipping; title/legend still show it.
-            return html`
-              <button
-                type="button"
-                class="jr-macro-seg ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dimmed" : ""}"
-                style="width:${seg.widthPct.toFixed(2)}%;background:${seg.color}"
-                data-macro-phase=${seg.phase}
-                aria-pressed=${isSelected ? "true" : "false"}
-                title=${`${seg.phaseLabel} (${seg.durationDays} ${daysUnit})`}
-                @click=${() => props.onTogglePhase(seg.phase)}
-              >
-                ${seg.widthPct >= 14 ? seg.phaseLabel : ""}
-              </button>
-            `;
-          })}
-        </div>
-
-        ${
-          model.days.length
-            ? html`
-              <div class="jr-macro-markers">
-                ${model.days.map((day) => {
-                  const cls = day.hasMilestone
-                    ? "is-milestone"
-                    : day.photoCount > 0 && day.noteCount === 0
-                      ? "is-photo"
-                      : "";
-                  const selected = props.selectedDateKey === day.dateKey;
-                  const tip = `${dayPrefix} ${day.runDay} (${formatShortDate(day.dateKey, lang)}) · ${day.photoCount} 📷 · ${day.noteCount} 📝`;
-                  return html`
-                    <button
-                      type="button"
-                      class="jr-marker-btn ${cls} ${selected ? "is-selected" : ""}"
-                      style="left:${day.positionPct.toFixed(2)}%"
-                      data-macro-day=${day.dateKey}
-                      aria-label=${tip}
-                      title=${tip}
-                      @click=${() => props.onToggleDay(day.dateKey)}
-                    ></button>
-                  `;
-                })}
-              </div>
-            `
-            : nothing
-        }
-      </div>
-
-      ${
-        model.segments.length
-          ? html`
-            <div class="jr-macro-legend">
-              ${model.segments.map((seg) => {
-                const selected = props.selectedPhaseFilter === seg.phase;
-                return html`
-                  <button
-                    type="button"
-                    class="jr-phase-pill ${selected ? "is-selected" : ""}"
-                    data-legend-phase=${seg.phase}
-                    aria-pressed=${selected ? "true" : "false"}
-                    @click=${() => props.onTogglePhase(seg.phase)}
-                  >
-                    <span class="jr-dot" style="--cat-color:${seg.color}"></span>
-                    ${seg.phaseLabel} · ${seg.durationDays} ${daysUnit}
-                  </button>
-                `;
-              })}
-            </div>
-          `
-          : nothing
-      }
-
-      ${
-        model.days.length
-          ? html`
-            <div class="jr-day-strip" role="group" aria-label=${L.day_summary_heading}>
-              ${model.days.map((day) => {
-                const selected = props.selectedDateKey === day.dateKey;
-                return html`
-                  <button
-                    type="button"
-                    class="jr-day-chip ${selected ? "is-selected" : ""}"
-                    data-day-chip=${day.dateKey}
-                    aria-pressed=${selected ? "true" : "false"}
-                    @click=${() => props.onToggleDay(day.dateKey)}
-                  >
-                    <span>${dayPrefix} ${day.runDay} · ${formatShortDate(day.dateKey, lang)}</span>
-                    <span class="jr-day-dots">
-                      ${day.photoCount > 0 ? html`<span class="jr-mini-dot is-photo"></span>` : nothing}
-                      ${day.noteCount > 0 ? html`<span class="jr-mini-dot is-note"></span>` : nothing}
-                      ${day.hasMilestone ? html`<span class="jr-mini-dot is-milestone"></span>` : nothing}
+      <div class="jr-cal-grid">
+        ${weekdays.map((wd) => html`<div class="jr-cal-wd">${wd}</div>`)}
+        ${calCells.map((cell) => {
+          if (!cell.dateKey || cell.dayNum === null) {
+            return html`<div class="jr-cal-cell" aria-hidden="true"></div>`;
+          }
+          const b = cell.bucket;
+          const selected = props.selectedDateKey === cell.dateKey;
+          const cls = [
+            "jr-cal-cell",
+            cell.inRunRange ? "is-in-run" : "",
+            b ? "has-activity" : "",
+            selected ? "is-selected" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          const ariaParts = [formatShortDate(cell.dateKey, lang)];
+          if (b) {
+            ariaParts.push(`${dayPrefix} ${b.runDay}`);
+            if (b.photoCount > 0) {
+              ariaParts.push(L.day_photos_count.replace("{count}", String(b.photoCount)));
+            }
+            if (b.noteCount > 0) {
+              ariaParts.push(L.day_notes_count.replace("{count}", String(b.noteCount)));
+            }
+          }
+          return html`
+            <button
+              type="button"
+              class=${cls}
+              ?disabled=${!b}
+              data-cal-day=${cell.dateKey}
+              aria-label=${ariaParts.join(" · ")}
+              aria-pressed=${selected ? "true" : "false"}
+              @click=${() => {
+                if (b) props.onToggleDay(cell.dateKey!);
+              }}
+            >
+              <span>${cell.dayNum}</span>
+              ${
+                b
+                  ? html`
+                    <span class="jr-day-dots" aria-hidden="true">
+                      ${b.photoCount > 0 ? html`<span class="jr-mini-dot is-photo"></span>` : nothing}
+                      ${b.noteCount > 0 ? html`<span class="jr-mini-dot is-note"></span>` : nothing}
+                      ${b.hasMilestone ? html`<span class="jr-mini-dot is-milestone"></span>` : nothing}
                     </span>
-                  </button>
-                `;
-              })}
-            </div>
-          `
-          : nothing
-      }
-
-      ${
-        props.calendarOpen
-          ? html`
-            <div class="jr-cal-wrap" data-calendar-grid="true">
-              <div class="jr-cal-nav">
-                <button
-                  type="button"
-                  class="jr-icon-btn"
-                  data-cal-prev="true"
-                  aria-label=${L.prev_month}
-                  @click=${() => props.onShiftCalendarMonth(-1)}
-                >
-                  <ha-icon icon="mdi:chevron-left"></ha-icon>
-                </button>
-                <span>
-                  ${formatCalendarMonthLabel(props.calendarYear, props.calendarMonth0, lang)}
-                </span>
-                <button
-                  type="button"
-                  class="jr-icon-btn"
-                  data-cal-next="true"
-                  aria-label=${L.next_month}
-                  @click=${() => props.onShiftCalendarMonth(1)}
-                >
-                  <ha-icon icon="mdi:chevron-right"></ha-icon>
-                </button>
-              </div>
-              <div class="jr-cal-grid">
-                ${weekdays.map((wd) => html`<div class="jr-cal-wd">${wd}</div>`)}
-                ${calCells.map((cell) => {
-                  if (!cell.dateKey || cell.dayNum === null) {
-                    return html`<div class="jr-cal-cell" aria-hidden="true"></div>`;
-                  }
-                  const b = cell.bucket;
-                  const selected = props.selectedDateKey === cell.dateKey;
-                  const cls = [
-                    "jr-cal-cell",
-                    cell.inRunRange ? "is-in-run" : "",
-                    b ? "has-activity" : "",
-                    selected ? "is-selected" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ");
-                  return html`
-                    <button
-                      type="button"
-                      class=${cls}
-                      ?disabled=${!b}
-                      data-cal-day=${cell.dateKey}
-                      aria-pressed=${selected ? "true" : "false"}
-                      @click=${() => {
-                        if (b) props.onToggleDay(cell.dateKey!);
-                      }}
-                    >
-                      <span>${cell.dayNum}</span>
-                      ${
-                        b
-                          ? html`
-                            <span class="jr-day-dots">
-                              ${b.photoCount > 0 ? html`<span class="jr-mini-dot is-photo"></span>` : nothing}
-                              ${b.noteCount > 0 ? html`<span class="jr-mini-dot is-note"></span>` : nothing}
-                              ${b.hasMilestone ? html`<span class="jr-mini-dot is-milestone"></span>` : nothing}
-                            </span>
-                          `
-                          : nothing
-                      }
-                    </button>
-                  `;
-                })}
-              </div>
-            </div>
-          `
-          : nothing
-      }
+                  `
+                  : nothing
+              }
+            </button>
+          `;
+        })}
+      </div>
+      <div class="jr-cal-legend">
+        <span class="jr-cal-legend-item">
+          <span class="jr-mini-dot is-photo" aria-hidden="true"></span>
+          ${L.calendar_legend_photo}
+        </span>
+        <span class="jr-cal-legend-item">
+          <span class="jr-mini-dot is-note" aria-hidden="true"></span>
+          ${L.calendar_legend_note}
+        </span>
+        <span class="jr-cal-legend-item">
+          <span class="jr-mini-dot is-milestone" aria-hidden="true"></span>
+          ${L.calendar_legend_milestone}
+        </span>
+      </div>
     </div>
   `;
 }
 
 export interface DaySummaryProps {
   bucket: GrowDayBucket | undefined;
-  allSnapshots: JournalSnapshotItem[];
-  mediaUrls: Record<string, string>;
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClearDayFilter: () => void;
-  onOpenSnapshot: (globalIndex: number) => void;
-  onImageError: (path: string | null | undefined) => void;
 }
 
 export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeof nothing {
@@ -278,7 +223,7 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
     <div class="jr-day-summary" data-day-summary="true">
       <div class="jr-day-summary-head">
         <div class="jr-day-summary-title">
-          <ha-icon icon="mdi:calendar-today"></ha-icon>
+          <ha-icon icon="mdi:calendar-today" aria-hidden="true"></ha-icon>
           <span>
             ${dayPrefix} ${bucket.runDay} · ${formatShortDate(bucket.dateKey, lang)}
             ${bucket.phaseLabel ? ` · ${bucket.phaseLabel}` : ""}
@@ -286,23 +231,20 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
         </div>
         <button
           type="button"
-          class="jr-chip-btn is-active"
+          class="kc-btn-secondary jr-clear-chip"
           data-clear-day-filter="true"
           @click=${props.onClearDayFilter}
         >
-          ${L.all_days_label} ✕
+          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+          <span>${L.clear_filters}</span>
         </button>
       </div>
 
-      <div class="jr-day-climate-grid">
+      <div class="jr-day-climate-grid jr-tabular">
         <span>
-          <strong>
-            ${L.day_photos_count.replace("{count}", String(bucket.photoCount))}
-          </strong>
+          <strong>${L.day_photos_count.replace("{count}", String(bucket.photoCount))}</strong>
           ·
-          <strong>
-            ${L.day_notes_count.replace("{count}", String(bucket.noteCount))}
-          </strong>
+          <strong>${L.day_notes_count.replace("{count}", String(bucket.noteCount))}</strong>
         </span>
         ${
           tempStr || rhStr || vpdStr
@@ -315,165 +257,177 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
             : html`<span>${L.day_no_climate}</span>`
         }
       </div>
-
-      ${
-        bucket.snapshots.length
-          ? html`
-            <div class="jr-strip">
-              ${bucket.snapshots.map((snap) => {
-                // Resolve index in allSnapshots so lightbox nav steps across the full run.
-                const globalIdx = props.allSnapshots.findIndex(
-                  (s) => s.file_path === snap.file_path,
-                );
-                // data-media-path lets JournalMediaLoader lazy-hydrate mediaUrls.
-                const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
-                return html`
-                  <button
-                    type="button"
-                    class="jr-thumb-card"
-                    data-media-path=${snap.image_url || nothing}
-                    @click=${() => {
-                      if (globalIdx >= 0) props.onOpenSnapshot(globalIdx);
-                    }}
-                  >
-                    ${
-                      src
-                        ? html`<img
-                          class="jr-thumb-img"
-                          src=${src}
-                          alt=${`${dayPrefix} ${snap.run_day}`}
-                          @error=${() => props.onImageError(snap.image_url)}
-                        />`
-                        : html`<span class="jr-thumb-placeholder">
-                          <ha-icon icon="mdi:camera-outline"></ha-icon>
-                        </span>`
-                    }
-                    <span class="jr-thumb-meta">
-                      ${formatJournalTimestamp(snap.captured_at, lang)}
-                    </span>
-                  </button>
-                `;
-              })}
-            </div>
-          `
-          : nothing
-      }
     </div>
   `;
 }
 
-export interface GalleryProps {
-  payload: JournalPayload;
-  run: JournalRunSummary;
-  snapshots: JournalSnapshotItem[];
-  mediaUrls: Record<string, string>;
-  capturingSnapshot: boolean;
+export interface PaginationProps {
+  shown: number;
+  total: number;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
-  onCaptureSnapshotNow: () => void;
+  onLoadMore: () => void;
+  onShowAll: () => void;
+}
+
+export function renderPaginationFooter(props: PaginationProps): TemplateResult | typeof nothing {
+  if (props.total <= props.shown) return nothing;
+  const L = props.labels;
+  return html`
+    <div class="jr-pagination" data-journal-pagination="true">
+      <span class="jr-pagination-info jr-tabular">
+        ${L.showing_count.replace("{shown}", String(props.shown)).replace("{total}", String(props.total))}
+      </span>
+      <div class="jr-pagination-actions">
+        <button
+          type="button"
+          class="kc-btn-secondary"
+          data-load-more="true"
+          @click=${props.onLoadMore}
+        >
+          <ha-icon icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
+          <span>${L.load_more}</span>
+        </button>
+        <button
+          type="button"
+          class="jr-link-btn"
+          data-show-all="true"
+          @click=${props.onShowAll}
+        >
+          ${L.show_all}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+export interface PhotoGalleryProps {
+  run: JournalRunSummary;
+  snapshots: Array<{ snap: JournalSnapshotItem; globalIndex: number }>;
+  totalMatchingCount: number;
+  totalSnapshotCount: number;
+  hasActiveFilters: boolean;
+  mediaUrls: Record<string, string>;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
   onOpenTimelapse: (run: JournalRunSummary) => void;
-  onOpenSnapshot: (index: number) => void;
+  onOpenSnapshot: (globalIndex: number) => void;
+  onClearFilters: () => void;
+  onLoadMore: () => void;
+  onShowAll: () => void;
   onImageError: (path: string | null | undefined) => void;
 }
 
-export function renderGallery(props: GalleryProps): TemplateResult | typeof nothing {
-  const { payload, run, snapshots, labels: L } = props;
-  const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
-  if (!snapshots.length && !run.timelapse_url && !showCaptureBtn) return nothing;
+export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
+  const { run, snapshots, labels: L } = props;
   const dayPrefix = L.day_prefix;
-  const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
-  const guardTip = payload.dark_period_light_leak_guard
-    ? L.dark_guard_flowering
-    : L.dark_guard_night;
+  const isFiltered = props.totalMatchingCount !== props.totalSnapshotCount;
+  const showHeader = Boolean(run.timelapse_url) || isFiltered;
 
   return html`
-    <div class="jr-gallery-wrap">
-      <div class="jr-subhead">
-        <span class="jr-subhead-title">
-          <ha-icon icon="mdi:camera-burst"></ha-icon>
-          ${L.photos_heading} (${snapshots.length})
-        </span>
-        <div class="jr-subhead-actions">
-          ${
-            showCaptureBtn
-              ? html`
-                <button
-                  type="button"
-                  class="jr-chip-btn"
-                  data-capture-snapshot="true"
-                  ?disabled=${!canCaptureNow || props.capturingSnapshot}
-                  @click=${props.onCaptureSnapshotNow}
-                >
-                  <ha-icon icon="mdi:camera-outline"></ha-icon>
-                  ${props.capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
-                </button>
-                ${
-                  !canCaptureNow
-                    ? html`
-                      <kc-tooltip
-                        label=${L.snapshot_now_btn}
-                        text=${guardTip}
-                      ></kc-tooltip>
-                    `
-                    : nothing
-                }
-              `
-              : nothing
-          }
-          ${
-            run.timelapse_url
-              ? html`
-                <button
-                  type="button"
-                  class="jr-chip-btn"
-                  data-open-timelapse="true"
-                  @click=${() => props.onOpenTimelapse(run)}
-                >
-                  <ha-icon icon="mdi:play-circle-outline"></ha-icon>
-                  ${L.play_timelapse}
-                </button>
-              `
-              : nothing
-          }
-        </div>
-      </div>
+    <div class="jr-gallery-wrap" data-photo-gallery="true">
+      ${
+        showHeader
+          ? html`
+            <div class="jr-gallery-head">
+              ${
+                isFiltered
+                  ? html`
+                    <span class="jr-gallery-count jr-tabular">
+                      ${props.totalMatchingCount} / ${props.totalSnapshotCount} ${L.photos_unit}
+                    </span>
+                  `
+                  : html`<span></span>`
+              }
+              ${
+                run.timelapse_url
+                  ? html`
+                    <button
+                      type="button"
+                      class="kc-btn-secondary"
+                      data-open-timelapse="true"
+                      @click=${() => props.onOpenTimelapse(run)}
+                    >
+                      <ha-icon icon="mdi:play-circle-outline" aria-hidden="true"></ha-icon>
+                      <span>${L.play_timelapse}</span>
+                    </button>
+                  `
+                  : nothing
+              }
+            </div>
+          `
+          : nothing
+      }
+
       ${
         snapshots.length
           ? html`
-            <div class="jr-strip">
-              ${snapshots.map((snap, idx) => {
+            <div class="jr-photo-grid">
+              ${snapshots.map(({ snap, globalIndex }) => {
                 // data-media-path lets JournalMediaLoader lazy-hydrate mediaUrls.
                 const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
                 const climate = formatClimateContext(snap);
                 return html`
                   <button
                     type="button"
-                    class="jr-thumb-card"
-                    data-snap-idx=${String(idx)}
+                    class="jr-photo-card"
+                    data-snap-idx=${String(globalIndex)}
                     data-media-path=${snap.image_url || nothing}
-                    @click=${() => props.onOpenSnapshot(idx)}
+                    @click=${() => props.onOpenSnapshot(globalIndex)}
                   >
-                    ${
-                      src
-                        ? html`<img
-                          class="jr-thumb-img"
-                          src=${src}
-                          alt=${`${dayPrefix} ${snap.run_day} ${snap.phase_label}`}
-                          @error=${() => props.onImageError(snap.image_url)}
-                        />`
-                        : html`<span class="jr-thumb-placeholder">
-                          <ha-icon icon="mdi:camera-outline"></ha-icon>
-                        </span>`
-                    }
-                    <span class="jr-thumb-meta">
-                      <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
+                    <span class="jr-photo-media">
+                      ${
+                        src
+                          ? html`<img
+                            class="jr-photo-img"
+                            src=${src}
+                            alt=${`${dayPrefix} ${snap.run_day} ${snap.phase_label}`}
+                            @error=${() => props.onImageError(snap.image_url)}
+                          />`
+                          : html`<span class="jr-thumb-placeholder">
+                            <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+                          </span>`
+                      }
                     </span>
-                    ${climate ? html`<span class="jr-thumb-meta">${climate}</span>` : nothing}
+                    <span class="jr-photo-meta">
+                      <span class="jr-photo-title jr-tabular">
+                        <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
+                      </span>
+                      ${
+                        climate
+                          ? html`<span class="jr-photo-climate jr-tabular">${climate}</span>`
+                          : nothing
+                      }
+                    </span>
                   </button>
                 `;
               })}
             </div>
+            ${renderPaginationFooter({
+              shown: snapshots.length,
+              total: props.totalMatchingCount,
+              labels: L,
+              onLoadMore: props.onLoadMore,
+              onShowAll: props.onShowAll,
+            })}
           `
-          : nothing
+          : html`
+            <div class="kc-empty-state jr-empty-block">
+              <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+              <span>${props.hasActiveFilters ? L.empty_filtered : L.empty_photos}</span>
+              ${
+                props.hasActiveFilters
+                  ? html`
+                    <button
+                      type="button"
+                      class="kc-btn-secondary"
+                      @click=${props.onClearFilters}
+                    >
+                      ${L.clear_filters}
+                    </button>
+                  `
+                  : nothing
+              }
+            </div>
+          `
       }
     </div>
   `;

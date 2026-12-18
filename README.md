@@ -34,7 +34,7 @@ mold, and flood safety first.
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
 | 🛡️ **Safety first** | A strict 5-tier priority stack, device-fault detection, Repair wizards, and an importable critical-alert blueprint. |
 | 🫙 **Drying & curing** | Dedicated `60/60` drying profile, 24 h equilibrium detection, and BLE jar hygrometers with burp alerts. |
-| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a clean 1-screen growbox cockpit (Status card, interactive Climate History Chart with target bands & dark-period shading, 24h Light Cycle), dedicated **Grow Journal** & **Devices & Control** subviews, Lung-Room tab with HRV/ERV physics, native Home Assistant Activity Log, and authenticated `MD` / `JSON` / `ZIP` exports. |
+| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a clean 1-screen growbox cockpit (Status card with integrated alerts & timers, interactive Climate History Chart with target gauge, target bands & dark-period shading, 24h Light Cycle), dedicated **Grow Journal** & **Devices & Control** subviews, Lung-Room tab with HRV/ERV physics, native Home Assistant Activity Log, and authenticated `MD` / `JSON` / `ZIP` exports. |
 | 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with live tent comparisons, illustrated symptom triage, calculators, glossary, and a data-driven Hardware Advisor. |
 
 ## How It Works
@@ -91,7 +91,7 @@ optional read-only **AI Grow Check** (with bilingual prompt chips, selectable
 telemetry sources, ephemeral user photo uploads, and formatted Markdown output),
 live *Actual vs. Target* tent comparisons, four live calculators (PPFD ↔ DLI, Leaf
 VPD / dew-point, Night-Spike & `g/m³` air-exchange, and EC ↔ PPM / RO water
-mix), a searchable glossary, phase-specific cockpit tips, and a data-driven
+mix), a searchable glossary, live phase-specific tips, and a data-driven
 **My Setup & Hardware Advisor** that suggests brand-neutral upgrades only when
 real runtime data shows a climate bottleneck.
 
@@ -154,9 +154,9 @@ dashboard, Field Guide, and setup screenshots live in the
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-journal-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-journal-light.png"><img alt="KrautControl Grow Journal and interactive timeline subview" src="./docs/images/screenshots/subview-journal-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.png"><img alt="KrautControl Regulated Devices table and fine offsets subview" src="./docs/images/screenshots/subview-devices-dark.png"></picture> |
 
-| Field Guide — Calculators & VPD Map | Field Guide — Read-Only AI Grow Check |
+| Field Guide — Interactive Calculators | Field Guide — Read-Only AI Grow Check |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.png"><img alt="KrautControl Field Guide interactive calculators and VPD map" src="./docs/images/screenshots/field-guide-calculators-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-ai-check-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-ai-check-light.png"><img alt="KrautControl Field Guide read-only AI Grow Check tab" src="./docs/images/screenshots/field-guide-ai-check-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.png"><img alt="KrautControl Field Guide interactive calculators" src="./docs/images/screenshots/field-guide-calculators-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-ai-check-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-ai-check-light.png"><img alt="KrautControl Field Guide read-only AI Grow Check tab" src="./docs/images/screenshots/field-guide-ai-check-dark.png"></picture> |
 
 ## Hardware Compatibility
 
@@ -219,6 +219,7 @@ it can be used.
 ### Developing
 
 - [Developer Guide & Architecture](./docs/dev/DEVELOPER.md)
+- [UI & UX Style Guide](./docs/dev/UI_STYLE_GUIDE.md)
 - [Master Plan & Roadmap](./docs/dev/plans/MASTER_PLAN.md)
 - [Feature Ideas & Backlog](./docs/dev/IDEAS.md)
 - [Integration Quality Scale Assessment](./docs/dev/INTEGRATION_QUALITY_SCALE.md)

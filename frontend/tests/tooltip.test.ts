@@ -171,9 +171,11 @@ test("kc-tooltip cleans up listeners when text is cleared while open, stops Ente
   btn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true }));
   assert.equal(parentKeydowns, 0);
 
-  // Viewport clamping shifts bubble inward when overflowing right or left edge
+  // Viewport clamping shifts bubble inward horizontally AND flips vertically near top/bottom edges
   const origInnerWidth = window.innerWidth;
+  const origInnerHeight = window.innerHeight;
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 360 });
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: 640 });
   const origGetRect = bubble.getBoundingClientRect.bind(bubble);
   try {
     bubble.getBoundingClientRect = () =>
@@ -190,28 +192,57 @@ test("kc-tooltip cleans up listeners when text is cleared while open, stops Ente
       }) as DOMRect;
     btn.click();
     await settle(tip);
+    assert.equal(tip.hasAttribute("data-open"), true);
     assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "-88px");
+    assert.equal(bubble.classList.contains("is-top"), true);
 
     btn.click();
     await settle(tip);
+    assert.equal(tip.hasAttribute("data-open"), false);
+    // Top overflow (rect.top < 8) flips default top tooltip to .is-bottom
     bubble.getBoundingClientRect = () =>
       ({
         left: -40,
         right: 160,
         width: 200,
         height: 40,
-        top: 20,
-        bottom: 60,
+        top: -12,
+        bottom: 28,
         x: -40,
-        y: 20,
+        y: -12,
         toJSON: () => ({}),
       }) as DOMRect;
     btn.click();
     await settle(tip);
     assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "48px");
+    assert.equal(bubble.classList.contains("is-bottom"), true);
+    assert.equal(bubble.classList.contains("is-top"), false);
+
+    // Bottom overflow (rect.bottom > innerHeight - 8) flips position="bottom" tooltip to .is-top
+    btn.click();
+    await settle(tip);
+    tip.position = "bottom";
+    await settle(tip);
+    bubble.getBoundingClientRect = () =>
+      ({
+        left: 40,
+        right: 240,
+        width: 200,
+        height: 50,
+        top: 605,
+        bottom: 655,
+        x: 40,
+        y: 605,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    btn.click();
+    await settle(tip);
+    assert.equal(bubble.classList.contains("is-top"), true);
+    assert.equal(bubble.classList.contains("is-bottom"), false);
   } finally {
     bubble.getBoundingClientRect = origGetRect;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: origInnerWidth });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: origInnerHeight });
   }
 
   // Clearing text while open closes tooltip and removes global listeners

@@ -214,6 +214,13 @@ export interface FieldGuideConfig {
   grid_options?: Record<string, string | number>;
 }
 
+export interface PhaseTipTarget {
+  key: "temp" | "rh" | "vpd" | "dli";
+  label: string;
+  value: string;
+  detail?: string;
+}
+
 export interface PhaseTipDeviation {
   label: string;
   configured: string;
@@ -238,8 +245,10 @@ export interface PhaseTipPayload {
   status_entity_id?: string | null;
   heading: string;
   phase_title?: string;
+  custom_recipe_name?: string | null;
   targets_label?: string;
   targets_summary?: string;
+  targets?: PhaseTipTarget[];
   deviates_label?: string;
   rec_short?: string;
   deviations?: PhaseTipDeviation[];
@@ -270,6 +279,7 @@ export interface LightCyclePayload {
   mode?: LightCycleMode;
   is_lights_on?: boolean;
   actual_light_is_on?: boolean | null;
+  actual_light_unavailable?: boolean;
   current_light_pct?: number | null;
   current_light_power_w?: number | null;
   light_power_sensor_entity_id?: string | null;
@@ -502,6 +512,12 @@ export interface ClimateTargetsLive {
   rh_pct?: number | null;
 }
 
+export interface ClimateTargetsUnavailable {
+  vpd?: boolean;
+  temp?: boolean;
+  rh?: boolean;
+}
+
 export interface ClimateTargetsBandConfig {
   vpd_kpa: NumberBand | null;
   day_temp_c: NumberBand;
@@ -528,6 +544,7 @@ export interface ClimateTargetsPayload {
   phase_label?: string;
   entities?: ClimateTargetsEntities;
   live?: ClimateTargetsLive;
+  unavailable?: ClimateTargetsUnavailable;
   targets?: ClimateTargetsBandConfig;
   photoperiod?: ClimateTargetsPhotoperiod;
   dark_intervals?: Array<readonly [string, string]>;

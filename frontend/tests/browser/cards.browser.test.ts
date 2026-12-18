@@ -15,12 +15,18 @@ import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card
 import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
+import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
+import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
+import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
+import { KrautControlReportDownloadCard } from "../../src/report_download.ts";
 import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
   HomeAssistant,
   JournalPayload,
   LightCyclePayload,
+  NavSummaryPayload,
+  PhaseTipPayload,
 } from "../../src/types.ts";
 
 async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
@@ -80,6 +86,15 @@ test("kc-tooltip renders within viewport bounds and dismisses on Escape in real 
   await nextFrame(tip);
   expect(trigger!.getAttribute("aria-expanded")).toBe("false");
   expect(bubble!.classList.contains("is-open")).toBe(false);
+
+  // Top-edge tooltip (< 8px from viewport top) automatically flips downward into viewport bounds
+  host.style.top = "4px";
+  trigger!.click();
+  await nextFrame(tip);
+  expect(bubble!.classList.contains("is-bottom")).toBe(true);
+  expect(bubble!.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+  trigger!.click();
+  await nextFrame(tip);
 
   host.remove();
 });
@@ -206,11 +221,20 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
 
   const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
   expect(haCard).not.toBeNull();
+  expect(getComputedStyle(haCard!).display).toBe("block");
+  expect(getComputedStyle(haCard!).overflow).toBe("visible");
   const cardRect = card.getBoundingClientRect();
   expect(cardRect.width).toBeGreaterThanOrEqual(700);
   expect(cardRect.height).toBeGreaterThan(100);
   expect(card.shadowRoot?.textContent || "").toContain("Canopy looks healthy in real Chromium.");
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  // Photos tab switches to 4-column grid at 820px and 2-column grid at 360px
+  card.shadowRoot?.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')?.click();
+  await nextFrame(card);
+  const photoGrid = card.shadowRoot?.querySelector<HTMLElement>(".jr-photo-grid");
+  expect(photoGrid).not.toBeNull();
+  expect(getComputedStyle(photoGrid!).gridTemplateColumns.split(" ").length).toBe(4);
 
   const editRunBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
     '[data-toggle-edit-run="true"]',
@@ -222,12 +246,20 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(2);
 
   card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')?.click();
+  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')?.click();
   await nextFrame(card);
   wrapper.style.width = "360px";
   await nextFrame(card);
   expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(365);
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(1);
+  expect(getComputedStyle(photoGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+
+  // Export drawer also fits cleanly at 360px with zero horizontal overflow
+  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')?.click();
+  await nextFrame(card);
+  expect(card.shadowRoot?.querySelector('[data-export-panel="true"]')).not.toBeNull();
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
   const thumbBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-snap-idx="0"]');
   expect(thumbBtn).not.toBeNull();
@@ -332,10 +364,10 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
   wrapper.remove();
 });
 
-test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout have zero overflow in Chromium", async () => {
+test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px mobile layout have zero overflow in Chromium", async () => {
   const payload: ActuatorOverviewPayload = {
     found: true,
-    language: "en",
+    language: "de",
     entry_id: "e1",
     growbox: "Browser Tent",
     operating_mode: "autopilot",
@@ -349,11 +381,11 @@ test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout ha
         scope: "tent",
         scope_label: "Growbox",
         role: "exhaust_fan",
-        role_label: "Exhaust fan",
+        role_label: "Abluft",
         icon: "mdi:fan",
         actual_is_on: true,
         actual_level_pct: 40,
-        actual_label: "40%",
+        actual_label: "Stufe 2 (20 %)",
         is_unavailable: false,
         has_command: true,
         is_converged: false,
@@ -363,39 +395,85 @@ test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout ha
         target_label: "60%",
         priority: "P2",
         reason_key: "high_vpd",
-        reason_label: "Canopy humidity control",
+        reason_label: "passive Abluftkühlung",
         control_state: "excluded",
-        control_state_label: "Paused",
+        control_state_label: "Pausiert",
         excluded: true,
         excluded_until: "2026-12-18T14:00:00Z",
         manual_hold_until: null,
         power_w: 24.5,
       },
+      {
+        actuator_id: "humidifier.dehum",
+        name: "Entfeuchter Zelt",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "dehumidifier",
+        role_label: "Luftentfeuchter",
+        icon: "mdi:air-humidifier-off",
+        actual_is_on: false,
+        actual_level_pct: null,
+        actual_label: "Nicht verfügbar",
+        is_unavailable: true,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_level_pct: 52,
+        target_preset_mode: null,
+        target_label: "52 % rF",
+        priority: "P1",
+        reason_key: "actuator_unavailable",
+        reason_label: "verknüpfter Aktor nicht verfügbar",
+        control_state: "unavailable",
+        control_state_label: "Nicht verfügbar",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
     ],
   };
 
   const wrapper = document.createElement("div");
-  wrapper.style.width = "712px"; // 680px inner container width after 16px card padding on each side
+  wrapper.style.width = "820px";
   const card = new KrautControlActuatorsCard();
-  card.setConfig({ growbox: "Browser Tent", show_header: true });
+  card.setConfig({ growbox: "Browser Tent", show_header: true, language: "de" });
   wrapper.appendChild(card);
   document.body.appendChild(wrapper);
   card.hass = {
-    language: "en",
+    language: "de",
     states: {},
     callWS: async <T>() => payload as unknown as T,
   };
   const head = await waitForShadow<HTMLElement>(card, ".ac-table-head");
-  const wrap = card.shadowRoot?.querySelector<HTMLElement>(".ac-wrap");
-  expect(wrap).not.toBeNull();
-  expect(head).not.toBeNull();
-  expect(getComputedStyle(head!).display).toBe("grid");
-  expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(getComputedStyle(haCard!).display).toBe("block");
+  expect(getComputedStyle(haCard!).overflow).toBe("visible");
+  expect(getComputedStyle(head).display).toBe("grid");
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-  wrapper.style.width = "360px";
+  // Tier 1 shows both fault & paused chips + >= 32px Resume all button
+  const faultChip = card.shadowRoot?.querySelector<HTMLElement>(".ac-status-chip.is-fault");
+  const resumeAllBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-resume-all-btn");
+  expect(faultChip?.textContent).toContain("1 Störung");
+  expect(resumeAllBtn).not.toBeNull();
+  expect(resumeAllBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+
+  // Opening duration drawer renders >= 32px touch-friendly buttons with zero overflow
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-extend-btn")?.click();
   await nextFrame(card);
-  expect(getComputedStyle(head!).display).toBe("none");
-  expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
+  const menuBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-menu-btn");
+  expect(menuBtn).not.toBeNull();
+  expect(menuBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+
+  // Lung-Room 412px narrow layout & 360px mobile baseline
+  for (const w of ["412px", "360px"]) {
+    wrapper.style.width = w;
+    await nextFrame(card);
+    expect(getComputedStyle(head).display).toBe("none");
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  }
 
   wrapper.remove();
 });
@@ -452,6 +530,323 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
   const lblCenterX = lblRect.left + lblRect.width / 2;
   expect(Math.abs(lblCenterX - svgCenterX)).toBeLessThanOrEqual(4);
 
+  // Verify 06:00 and 18:00 axis labels sit centered under 25% and 75% ticks
+  const axisLabels = Array.from(
+    card.shadowRoot?.querySelectorAll<HTMLElement>(".lc-axis-lbl") ?? [],
+  );
+  expect(axisLabels.length).toBe(5);
+  const lbl06Rect = axisLabels[1].getBoundingClientRect();
+  const lbl18Rect = axisLabels[3].getBoundingClientRect();
+  expect(
+    Math.abs(lbl06Rect.left + lbl06Rect.width / 2 - (svgRect.left + svgRect.width * 0.25)),
+  ).toBeLessThanOrEqual(3);
+  expect(
+    Math.abs(lbl18Rect.left + lbl18Rect.width / 2 - (svgRect.left + svgRect.width * 0.75)),
+  ).toBeLessThanOrEqual(3);
+
+  // Sub-tracks & fixed bar height hold on 360px mobile with zero horizontal overflow
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  expect(svg!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+  expect(card.shadowRoot?.querySelectorAll(".lc-subtrack").length).toBe(2);
+
+  wrapper.remove();
+});
+
+test("kraut-control-phase-tip-card adapts target grid via @container, renders inline Markdown safely, and has zero overflow at 360px", async () => {
+  const payload: PhaseTipPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e1",
+    growbox: "Blütezelt",
+    phase: "late_flower",
+    phase_entity_id: "select.blutezelt_growth_phase",
+    heading: "Kraut-Guide · Phasen-Tipp",
+    phase_title: "Späte Blüte (Terpen-Finish)",
+    custom_recipe_name: "Terpen-Finish",
+    targets_label: "Ziele",
+    targets_summary: "21–23 °C · 40–45% rF · VPD 1,35–1,55 kPa",
+    targets: [
+      { key: "temp", label: "Temperatur", value: "21–23 °C", detail: "Nacht 17–19 °C" },
+      { key: "rh", label: "Ziel-rF", value: "40–45% rF", detail: "Max 52% rF" },
+      { key: "vpd", label: "Blatt-VPD", value: "1,35–1,55 kPa" },
+      { key: "dli", label: "DLI", value: "35–42 mol/m²/d", detail: "810–972 µmol/m²/s" },
+    ],
+    deviates_label: "Abweichend von der Empfehlung",
+    rec_short: "Empf.",
+    deviations: [
+      {
+        label: "Tag-Temp",
+        configured: "21–23 °C",
+        recommended: "22–24 °C",
+        source: "Rezept: Terpen-Finish",
+      },
+    ],
+    tips: [
+      "Botrytis-Schutz: rF bei `42–48%` auf den **Brakteen** halten (<img src=x onerror=alert(1)>).",
+      "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen.",
+    ],
+    substrate_tips: [
+      {
+        label: "Substrat",
+        name: "Coco / Steinwolle",
+        vwc_band: "50–68",
+        tip: "Nährlösung bei `pH 5,6–6,2` geben.",
+      },
+    ],
+    field_guide_path: "field-guide",
+    chapter_label: "Vollständiges Kapitel lesen: 08 — Ernte",
+    chapter_url: "https://example.invalid/ch08.md",
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "680px";
+  const card = new KrautControlPhaseTipCard();
+  card.setConfig({ growbox: "Blütezelt", show_header: true, language: "de" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  card.hass = {
+    language: "de",
+    states: {},
+    callWS: async <T>() => payload as unknown as T,
+  };
+
+  const grid = await waitForShadow<HTMLElement>(card, ".pt-targets-grid");
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(4);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  expect(card.shadowRoot?.textContent || "").not.toContain("**Wann weiter:**");
+  expect(card.shadowRoot?.textContent || "").not.toContain("`42–48%`");
+  expect(card.shadowRoot?.querySelector("img")).toBeNull();
+
+  // Clickable Phase pill dispatches composed hass-more-info
+  let moreInfoId = "";
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+  });
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn")?.click();
+  expect(moreInfoId).toBe("select.blutezelt_growth_phase");
+
+  // 360px mobile collapses target grid to 2 columns with zero horizontal overflow,
+  // and trailing chapter link word + open-in-new icon stay glued on the same line
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  const chapterTail = card.shadowRoot?.querySelector<HTMLElement>(".pt-chapter-tail");
+  expect(chapterTail).not.toBeNull();
+  expect(getComputedStyle(chapterTail!).whiteSpace).toBe("nowrap");
+
+  wrapper.remove();
+});
+
+test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and zero overflow at 360px in Chromium", async () => {
+  const futureIso = new Date(Date.now() + 14 * 60_000).toISOString();
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "560px";
+  const card = new KrautControlStatusCard();
+  card.setConfig({
+    entity: "sensor.browser_tent_status",
+    resume_entity: "button.browser_tent_resume",
+    maintenance_pause_ends_entity: "sensor.browser_tent_maint_ends",
+    language: "de",
+    alerts: [
+      {
+        entity: "binary_sensor.browser_tent_fault",
+        kind: "device_fault",
+        severity: "error",
+        detail_attribute: "fault_summary",
+      },
+      {
+        entity: "binary_sensor.browser_room_mold",
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        navigation_path: "lung-rooms",
+      },
+    ],
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  card.hass = {
+    language: "de",
+    locale: { language: "de" },
+    states: {
+      "sensor.browser_tent_status": {
+        state: "out_of_range",
+        attributes: {
+          status_reason:
+            "Zu feucht · Entfeuchter läuft auf Maximalstufe, Blatt-Taupunktabstand kritisch",
+          active_priority: "P1_MOLD_GUARD",
+          maintenance_pause_active: true,
+          excluded_actuators_count: 1,
+          excluded_actuator_names: ["Steckdose Umluft"],
+        },
+      },
+      "sensor.browser_tent_maint_ends": { state: futureIso },
+      "binary_sensor.browser_tent_fault": {
+        state: "on",
+        attributes: {
+          fault_summary: "Abluftventilator nicht verfügbar, Luftbefeuchter-Tank leer",
+        },
+      },
+      "binary_sensor.browser_room_mold": { state: "on", attributes: {} },
+    },
+    callWS: async <T>() => ({}) as T,
+  };
+
+  const haCard = await waitForShadow<HTMLElement>(card, "ha-card.tone-red");
+  // Outer card escalates to tone-red while controller state icon keeps truthful state-tone-amber
+  expect(haCard.classList.contains("state-tone-amber")).toBe(true);
+  expect(card.shadowRoot?.querySelectorAll(".st-alert-item").length).toBe(2);
+  expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+  // Verify exact 56px HA hui-tile-card left text edge alignment (10px pad + 36px icon + 10px gap = 56px + 1px border)
+  const titleEl = card.shadowRoot?.querySelector<HTMLElement>(".st-state-title");
+  expect(titleEl).not.toBeNull();
+  const textOffsetFromCardInnerLeft =
+    titleEl!.getBoundingClientRect().left -
+    (haCard.getBoundingClientRect().left + haCard.clientLeft);
+  expect(Math.abs(textOffsetFromCardInnerLeft - 56)).toBeLessThanOrEqual(1.5);
+
+  // Clicking primary button dispatches composed hass-more-info
+  let moreInfoId = "";
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+  });
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".st-primary-btn")?.click();
+  expect(moreInfoId).toBe("sensor.browser_tent_status");
+
+  // 360px mobile keeps zero horizontal overflow with stacked alerts, timer, paused chip & resume
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+  wrapper.remove();
+});
+
+test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, tooltips, and zero overflow at 412px and 360px in Chromium", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "560px";
+  const card = new KrautControlClimateChartCard();
+  card.setConfig({
+    growbox: "Blütezelt",
+    language: "de",
+    show_header: true,
+    default_metric: "rh",
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  card.hass = {
+    language: "de",
+    locale: { language: "de" },
+    states: {
+      "sensor.browser_vpd": { state: "1.28" },
+      "sensor.browser_temp": { state: "25.4" },
+      "sensor.browser_rh": { state: "58.0" },
+      "sensor.browser_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "select.browser_phase": { state: "early_flower" },
+    },
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      if (msg.type === "kraut_control/climate_targets") {
+        const payload: ClimateTargetsPayload = {
+          found: true,
+          language: "de",
+          entry_id: "cc-b1",
+          growbox: "Blütezelt",
+          phase: "early_flower",
+          phase_label: "Frühe Blüte",
+          entities: {
+            vpd: "sensor.browser_vpd",
+            temp: "sensor.browser_temp",
+            rh: "sensor.browser_rh",
+            status: "sensor.browser_status",
+            phase: "select.browser_phase",
+          },
+          live: { vpd_kpa: 1.28, temp_c: 25.4, rh_pct: 58.0 },
+          targets: {
+            vpd_kpa: [1.0, 1.35],
+            day_temp_c: [24.0, 26.5],
+            night_temp_c: [19.5, 21.5],
+            rh_pct: [45.0, 55.0],
+            hard_max_rh_pct: 60.0,
+            akf_cap_active: true,
+          },
+          photoperiod: {
+            mode: "normal",
+            is_lights_on: true,
+            lights_on_minutes: 360,
+            hours_on: 12,
+            tz_offset_minutes: 60,
+          },
+          dark_intervals: [
+            [new Date(nowMs - 18 * h).toISOString(), new Date(nowMs - 6 * h).toISOString()],
+          ],
+          server_now_utc: new Date(nowMs).toISOString(),
+        };
+        return payload as T;
+      }
+      const eid = ((msg.entity_ids as string[] | undefined) ?? ["sensor.browser_rh"])[0];
+      return {
+        [eid]: [
+          { s: "49.0", lu: (nowMs - 16 * h) / 1000 },
+          { s: "61.5", lu: (nowMs - 9 * h) / 1000 },
+          { s: "58.0", lu: (nowMs - 30_000) / 1000 },
+        ],
+      } as T;
+    },
+  };
+
+  const plotSvg = await waitForShadow<SVGSVGElement>(card, "svg.cc-plot-svg");
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(getComputedStyle(haCard!).display).toBe("block");
+  expect(getComputedStyle(haCard!).overflow).toBe("visible");
+  expect(plotSvg.getBoundingClientRect().height).toBeGreaterThanOrEqual(160);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  // Horizontal Bullet-Gauge renders target band, AKF ceiling tick, and clamped live needle
+  const bullet = card.shadowRoot?.querySelector<HTMLElement>(".cc-bullet");
+  const needle = card.shadowRoot?.querySelector<HTMLElement>(".cc-bullet-needle");
+  expect(bullet).not.toBeNull();
+  expect(needle).not.toBeNull();
+  expect(bullet!.getBoundingClientRect().width).toBeGreaterThan(200);
+  expect(card.shadowRoot?.querySelector(".cc-bullet-ceil-tick")).not.toBeNull();
+
+  // Toolbar range switcher and sensor drill-down button share identical 36px height
+  const rangesEl = card.shadowRoot?.querySelector<HTMLElement>(".cc-ranges");
+  const moreInfoBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".cc-more-info-btn");
+  expect(rangesEl).not.toBeNull();
+  expect(moreInfoBtn).not.toBeNull();
+  expect(
+    Math.abs(
+      rangesEl!.getBoundingClientRect().height - moreInfoBtn!.getBoundingClientRect().height,
+    ),
+  ).toBeLessThanOrEqual(1);
+
+  // Toolbar sensor drill-down dispatches composed hass-more-info
+  let moreInfoId = "";
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+  });
+  moreInfoBtn?.click();
+  expect(moreInfoId).toBe("sensor.browser_rh");
+
+  // 412px 1-column HA section width & 360px mobile maintain zero horizontal overflow
+  wrapper.style.width = "412px";
+  await nextFrame(card);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
   wrapper.remove();
 });
 
@@ -501,7 +896,113 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
             temp: "sensor.fg_temp",
             rh: "sensor.fg_rh",
             vpd: "sensor.fg_vpd",
+            dp_spread: "sensor.fg_dp",
+            condensation_risk: "binary_sensor.fg_cond",
             dli: "sensor.fg_dli",
+          },
+        },
+        {
+          entry_id: "fg-e2",
+          name: "Browser Dry Tent",
+          phase: "drying",
+          genetics: "photoperiod",
+          is_lights_on: false,
+        },
+      ],
+      setup_advisor: [
+        {
+          growbox: "Browser Flower Tent",
+          setup_stage: "precision",
+          observed_hours: 96,
+          warmup_hours: 72,
+          warmup_complete: true,
+          i18n: {
+            en: {
+              setup_stage_label: "Precision Autopilot",
+              capabilities: [
+                {
+                  subsystem: "light",
+                  label: "Grow light",
+                  tier: "variable",
+                  tier_code: "T4",
+                  tier_label: "Variable / Loop",
+                  importance: "core",
+                  importance_label: "Core",
+                  advisor_status: "",
+                  detail: "0 W power relay, PPFD sensor",
+                },
+                {
+                  subsystem: "dehumidification",
+                  label: "Dehumidification",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "high",
+                  importance_label: "High",
+                  advisor_status: "bottleneck",
+                  recommendation_code: "add_dehumidifier",
+                  detail: "",
+                },
+                {
+                  subsystem: "heating",
+                  label: "Heating",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "situational",
+                  importance_label: "Situational",
+                  advisor_status: "room_ok",
+                  advisor_status_label: "Not needed for your room ✓",
+                  detail: "",
+                },
+                {
+                  subsystem: "cooling",
+                  label: "Cooling",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "situational",
+                  importance_label: "Situational",
+                  advisor_status: "",
+                  detail: "",
+                },
+              ],
+              recommendations: [
+                {
+                  code: "add_dehumidifier",
+                  priority: "P1",
+                  title: "Dehumidifier (Lung Room)",
+                  reason: "Humidity exceeded target for 18.4% of the last 96 h.",
+                },
+              ],
+            },
+          },
+        },
+        {
+          growbox: "Browser Dry Tent",
+          setup_stage: "full",
+          observed_hours: 120,
+          warmup_hours: 72,
+          warmup_complete: true,
+          i18n: {
+            en: {
+              setup_stage_label: "Full Autopilot",
+              capabilities: [
+                {
+                  subsystem: "light",
+                  label: "Grow light",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "not_needed",
+                  importance_label: "Not needed",
+                  advisor_status: "not_needed",
+                  advisor_status_label: "Not needed for this phase",
+                  detail: "",
+                },
+              ],
+              recommendations: [],
+            },
           },
         },
       ],
@@ -513,8 +1014,10 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
       states: {
         "sensor.fg_status": { state: "optimal", attributes: { is_lights_on: true } },
         "sensor.fg_temp": { state: "24.5" },
-        "sensor.fg_rh": { state: "50" },
+        "sensor.fg_rh": { state: "63" },
         "sensor.fg_vpd": { state: "1.28" },
+        "sensor.fg_dp": { state: "1.4" },
+        "binary_sensor.fg_cond": { state: "on" },
         "sensor.fg_dli": { state: "42.0" },
       },
       callWS: async <T>() =>
@@ -530,10 +1033,52 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
 
     const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     expect(haCard).not.toBeNull();
+    expect(getComputedStyle(haCard!).overflow).toBe("visible");
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(card.shadowRoot?.querySelector(".lang-switch")).toBeNull();
+    expect(card.shadowRoot?.querySelector(".subtitle")).toBeNull();
+    expect(
+      card.shadowRoot?.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'),
+    ).not.toBeNull();
+    const tabWrap = card.shadowRoot?.querySelector<HTMLElement>(".fg-tab-bar-wrap");
+    expect(tabWrap).not.toBeNull();
+    expect(tabWrap!.classList.contains("can-scroll-right")).toBe(false);
 
+    // Tab 1 (Diagnostics): 820px renders 2-column Master-Detail split with mini botanical SVGs
+    const diagWorkspace = card.shadowRoot?.querySelector<HTMLElement>(".diag-workspace");
+    expect(diagWorkspace).not.toBeNull();
+    expect(getComputedStyle(diagWorkspace!).gridTemplateColumns.split(" ").length).toBe(2);
+    expect(card.shadowRoot?.querySelectorAll(".diag-sym-thumb svg").length).toBeGreaterThanOrEqual(
+      4,
+    );
+    const symWrap = card.shadowRoot?.querySelector<HTMLElement>(".diag-sym-strip-wrap");
+    expect(symWrap!.classList.contains("can-scroll-right")).toBe(false);
+
+    // Select Flowers -> Botrytis with active condensation risk and check 360px zero-overflow
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-zone="flowers"]')?.click();
+    await nextFrame(card);
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(symWrap!.classList.contains("can-scroll-right")).toBe(true);
+    const diagResult = card.shadowRoot?.querySelector<HTMLElement>(".result-box");
+    expect(diagResult!.scrollWidth).toBeLessThanOrEqual(diagResult!.clientWidth + 1);
+    const diagLiveChips = Array.from(
+      card.shadowRoot?.querySelectorAll<HTMLElement>(".diag-live-chip") || [],
+    );
+    expect(diagLiveChips.length).toBe(3);
+    for (const chip of diagLiveChips) {
+      expect(chip.scrollWidth).toBeLessThanOrEqual(chip.clientWidth + 1);
+    }
+
+    wrapper.style.width = "820px";
+    await nextFrame(card);
     card.shadowRoot?.getElementById("tab-calculators")?.click();
     await nextFrame(card);
+    expect(card.shadowRoot?.querySelector(".panel-card")).toBeNull();
+    const calcSubnav = card.shadowRoot?.querySelector<HTMLElement>(".calc-subnav");
+    expect(calcSubnav).not.toBeNull();
+    expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(4);
     const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");
     expect(calcSplit).not.toBeNull();
     expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(2);
@@ -541,19 +1086,69 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     expect(dliSvg).not.toBeNull();
     expect(dliSvg!.getBoundingClientRect().width).toBeGreaterThan(200);
 
-    // 560px crosses @container (max-width: 680px) -> collapses to 1 column
+    // 560px crosses @container (max-width: 680px) -> collapses to 1 column & 2x2 calculator subnav
     wrapper.style.width = "560px";
     await nextFrame(card);
     expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(1);
+    expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(2);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // 360px mobile: zero overflow & zero badge overflow across all 4 calculators + zero-CLS live bar
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    const liveBar = card.shadowRoot?.querySelector<HTMLElement>("[data-calc-live-bar]");
+    const syncedHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
+    const ppfdSlider = card.shadowRoot?.getElementById("in-ppfd") as HTMLInputElement | null;
+    if (ppfdSlider) {
+      ppfdSlider.value = "940";
+      ppfdSlider.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+    }
+    const simHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
+    expect(Math.abs(simHeight - syncedHeight)).toBeLessThanOrEqual(2);
+    for (const kind of ["dli", "vpd", "night", "ec"] as const) {
+      card.shadowRoot?.querySelector<HTMLButtonElement>(`[data-calc="${kind}"]`)?.click();
+      await nextFrame(card);
+      expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+      const haRight = haCard!.getBoundingClientRect().right;
+      for (const pill of card.shadowRoot?.querySelectorAll<HTMLElement>(".calc-status-pill") ||
+        []) {
+        expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(haRight + 1);
+      }
+    }
+    // At 360px, underline tab bar stays single-row and exposes right scroll cue
+    const tabBar = card.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+    expect(tabBar!.getBoundingClientRect().height).toBeLessThanOrEqual(46);
+    expect(tabWrap!.classList.contains("can-scroll-right")).toBe(true);
+
+    // AI Check tab: full-width multiline textarea, in-flow inline sources drawer (zero clipping),
+    // and NUL-sentinel Markdown XSS safety across desktop (820px) and mobile (360px)
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-ai_check")?.click();
+    await nextFrame(card);
+    const sourcesBtn = card.shadowRoot?.getElementById(
+      "btn-ai-sources",
+    ) as HTMLButtonElement | null;
+    expect(sourcesBtn).not.toBeNull();
+    sourcesBtn!.click();
+    await nextFrame(card);
+    const sourcesDrawer = card.shadowRoot?.getElementById("ai-sources-drawer");
+    const sourcesGrid = card.shadowRoot?.querySelector<HTMLElement>(".ai-sources-grid");
+    expect(sourcesDrawer).not.toBeNull();
+    expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+    expect(sourcesDrawer!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      haCard!.getBoundingClientRect().bottom + 1,
+    );
 
     wrapper.style.width = "360px";
     await nextFrame(card);
+    const focusTextarea = card.shadowRoot?.getElementById("in-ai-focus");
+    expect(focusTextarea).not.toBeNull();
+    expect(focusTextarea!.getBoundingClientRect().width).toBeGreaterThanOrEqual(300);
+    expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(1);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // NUL-sentinel Markdown XSS payload must not produce executable onclick attributes
     wrapper.style.width = "820px";
-    card.shadowRoot?.getElementById("tab-ai_check")?.click();
     await nextFrame(card);
     await card._runAiCheck();
     await nextFrame(card);
@@ -565,8 +1160,310 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
       expect(a.hasAttribute("onclick")).toBe(false);
       expect(a.getAttribute("href")?.startsWith("https://")).toBe(true);
     }
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Targets tab: zero-clipping desktop tables (820px), responsive 2-col stacked rows (360px),
+    // HTML+SVG VWC corridors without scroll, clickable more-info chips, and collapsible 60/60 checklist
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-targets")?.click();
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
+      expect(tw.scrollWidth).toBeLessThanOrEqual(tw.clientWidth + 1);
+    }
+    const targetsChecklist = card.shadowRoot?.querySelector<HTMLDetailsElement>(
+      "details.targets-checklist",
+    );
+    expect(targetsChecklist).not.toBeNull();
+    expect(targetsChecklist!.open).toBe(false);
+    let targetsMoreInfo = "";
+    card.addEventListener("hass-more-info", (ev) => {
+      targetsMoreInfo = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+    });
+    card.shadowRoot?.querySelector<HTMLButtonElement>("tr.row-active button.live-inline")?.click();
+    expect(targetsMoreInfo.length).toBeGreaterThan(0);
+
+    // 360px mobile: 1-line key-value rows with hidden thead & empty "—" metrics, zero table scroll
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const phaseThead = card.shadowRoot?.querySelector<HTMLElement>(".targets-phase-table thead");
+    expect(getComputedStyle(phaseThead!).display).toBe("none");
+    const activeRow = card.shadowRoot?.querySelector<HTMLElement>(
+      ".targets-phase-table tbody tr.row-active",
+    );
+    expect(getComputedStyle(activeRow!).display).toBe("flex");
+    expect(getComputedStyle(activeRow!).flexDirection).toBe("column");
+    const metricCell = activeRow!.querySelector<HTMLElement>("td.targets-cell-metric");
+    expect(getComputedStyle(metricCell!).flexDirection).toBe("row");
+    const emptyMetricCell = card.shadowRoot?.querySelector<HTMLElement>(
+      ".targets-phase-table td.is-empty",
+    );
+    expect(emptyMetricCell).not.toBeNull();
+    expect(getComputedStyle(emptyMetricCell!).display).toBe("none");
+    for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
+      expect(tw.scrollWidth).toBeLessThanOrEqual(tw.clientWidth + 1);
+    }
+    const vwcBox = card.shadowRoot?.querySelector<HTMLElement>(".vwc-chart-box");
+    expect(vwcBox).not.toBeNull();
+    expect(vwcBox!.scrollWidth).toBeLessThanOrEqual(vwcBox!.clientWidth + 1);
+
+    // Setup tab: follows #sel-tent, top-first recommendations, zero-scroll 820px & 360px layout,
+    // and wrap-safe All-Good banner (no badge overflow at 360px)
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-setup")?.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelectorAll(".setup-report").length).toBe(1);
+    expect(card.shadowRoot?.querySelector(".setup-report-title")?.textContent).toContain(
+      "Browser Flower Tent",
+    );
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const setupWrap = card.shadowRoot?.querySelector<HTMLElement>(".setup-table-wrap");
+    expect(setupWrap).not.toBeNull();
+    expect(setupWrap!.scrollWidth).toBeLessThanOrEqual(setupWrap!.clientWidth + 1);
+    const recBoxEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-rec-box");
+    const setupTableEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-table");
+    expect(recBoxEl).not.toBeNull();
+    expect(setupTableEl).not.toBeNull();
+    expect(recBoxEl!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      setupTableEl!.getBoundingClientRect().top + 1,
+    );
+
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(setupWrap!.scrollWidth).toBeLessThanOrEqual(setupWrap!.clientWidth + 1);
+    const setupThead = card.shadowRoot?.querySelector<HTMLElement>(".setup-table thead");
+    expect(getComputedStyle(setupThead!).display).toBe("none");
+    const firstSetupRow = card.shadowRoot?.querySelector<HTMLElement>(".setup-table tbody tr");
+    expect(getComputedStyle(firstSetupRow!).display).toBe("grid");
+    const emptySetupDetail = card.shadowRoot?.querySelector<HTMLElement>(
+      ".setup-table td.setup-detail-cell.is-empty",
+    );
+    expect(emptySetupDetail).not.toBeNull();
+    expect(getComputedStyle(emptySetupDetail!).display).toBe("none");
+    const setupLinkTail = card.shadowRoot?.querySelector<HTMLElement>(".setup-link-tail");
+    expect(setupLinkTail).not.toBeNull();
+    expect(getComputedStyle(setupLinkTail!).whiteSpace).toBe("nowrap");
+
+    // Switch #sel-tent to Browser Dry Tent -> All-Good banner fits 360px with zero overflow
+    const tentSelect = card.shadowRoot?.getElementById("sel-tent") as HTMLSelectElement | null;
+    expect(tentSelect).not.toBeNull();
+    tentSelect!.value = "1";
+    tentSelect!.dispatchEvent(new Event("change"));
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector(".setup-ok-box")).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Chapters & Glossary tab: single-row 40px desktop toolbar (820px), zero raw arrows,
+    // single-row scrollable mobile category strip & below-content chapter links (360px)
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-chapters")?.click();
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const hbSeg = card.shadowRoot?.querySelector<HTMLElement>(".hb-mode-seg");
+    const hbSearch = card.shadowRoot?.getElementById("in-search") as HTMLInputElement | null;
+    expect(hbSeg).not.toBeNull();
+    expect(hbSearch).not.toBeNull();
+    expect(Math.round(hbSearch!.getBoundingClientRect().height)).toBe(40);
+    expect(
+      Math.abs(hbSeg!.getBoundingClientRect().top - hbSearch!.getBoundingClientRect().top),
+    ).toBeLessThanOrEqual(2);
+    const firstChTitle = card.shadowRoot?.querySelector<HTMLElement>(".chapter-title");
+    const firstChLink = card.shadowRoot?.querySelector<HTMLElement>(".chapter-link");
+    expect(
+      Math.abs(
+        firstChTitle!.getBoundingClientRect().top - firstChLink!.getBoundingClientRect().top,
+      ),
+    ).toBeLessThanOrEqual(6);
+
+    // Switch to Glossary at 360px: toolbar stacks, category chips stay single-row & scrollable,
+    // and empty-state reset clears filters cleanly with zero horizontal overflow
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    const firstChPoints = card.shadowRoot?.querySelector<HTMLElement>(".chapter-points");
+    expect(firstChLink!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      firstChPoints!.getBoundingClientRect().bottom - 1,
+    );
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-hbmode="glossary"]')?.click();
+    await nextFrame(card);
+    expect(hbSearch!.getBoundingClientRect().top).toBeGreaterThan(
+      hbSeg!.getBoundingClientRect().bottom,
+    );
+    const catStrip = card.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+    const catWrap = card.shadowRoot?.querySelector<HTMLElement>(".hb-cat-strip-wrap");
+    expect(catStrip).not.toBeNull();
+    expect(catStrip!.getBoundingClientRect().height).toBeLessThanOrEqual(44);
+    expect(catWrap!.classList.contains("can-scroll-right")).toBe(true);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Empty search shows clear & reset buttons; reset restores all 80 terms
+    hbSearch!.value = "zzz_no_match";
+    hbSearch!.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    const resetBtn = card.shadowRoot?.querySelector<HTMLButtonElement>("[data-search-reset]");
+    expect(resetBtn).not.toBeNull();
+    resetBtn!.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelectorAll("[data-glossary-term]").length).toBe(80);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
     globalThis.fetch = origFetch;
+  }
+});
+
+test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skeleton, and zero overflow at 412px/360px in real Chromium", async () => {
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "412px";
+  const card = new KrautControlNavCard();
+  card.setConfig({
+    growbox: "Growbox Andi",
+    language: "de",
+    journal_path: "growbox-andi-journal",
+    devices_path: "growbox-andi-devices",
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    // 1. Loading phase: inline subtitle skeletons keep exact 56px row height (zero CLS)
+    let resolvePayload: ((v: NavSummaryPayload) => void) | null = null;
+    card.hass = {
+      locale: { language: "de" },
+      states: {},
+      callWS: <T>() =>
+        new Promise<T>((resolve) => {
+          resolvePayload = (v) => resolve(v as T);
+        }),
+    };
+    await waitForShadow(card, ".nav-sub-skel");
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    const firstRow = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      'button[data-nav="journal"]',
+    );
+    expect(haCard).not.toBeNull();
+    expect(firstRow).not.toBeNull();
+    const loadingRowHeight = firstRow!.getBoundingClientRect().height;
+    expect(loadingRowHeight).toBeGreaterThanOrEqual(55);
+    expect(loadingRowHeight).toBeLessThanOrEqual(57.5);
+
+    // 2. Hydrated with long German labels + simultaneous fault & paused
+    resolvePayload!({
+      found: true,
+      language: "de",
+      run_day: 104,
+      snapshot_count: 128,
+      journal_count: 14,
+      has_camera: true,
+      devices_total: 6,
+      devices_active: 3,
+      devices_paused: 2,
+      devices_fault: 2,
+    });
+    await waitForShadow(card, ".nav-badge.is-danger");
+
+    const hydratedRowHeight = firstRow!.getBoundingClientRect().height;
+    expect(Math.abs(hydratedRowHeight - loadingRowHeight)).toBeLessThanOrEqual(1);
+
+    // Exact native HA hui-tile-card X alignment: icon center X=28px, text left X=56px
+    const cardRect = haCard!.getBoundingClientRect();
+    const iconRect = firstRow!
+      .querySelector<HTMLElement>(".nav-icon-wrap")!
+      .getBoundingClientRect();
+    const titleRect = firstRow!.querySelector<HTMLElement>(".nav-title")!.getBoundingClientRect();
+    const iconCenterX = iconRect.left + iconRect.width / 2 - cardRect.left;
+    const textLeftX = titleRect.left - cardRect.left;
+    expect(Math.abs(iconCenterX - 28)).toBeLessThanOrEqual(1);
+    expect(Math.abs(textLeftX - 56)).toBeLessThanOrEqual(1);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Plural German fault badge renders with icon
+    const badge = card.shadowRoot?.querySelector<HTMLElement>(".nav-badge.is-danger");
+    expect(badge?.textContent).toContain("2 Störungen");
+    expect(badge?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:alert-circle-outline");
+
+    // 360px mobile baseline: zero horizontal overflow
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-report-download-card adapts cleanly across 680px/412px/360px with ZIP support and resilient states in real Chromium", async () => {
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "680px";
+  const card = new KrautControlReportDownloadCard();
+  card.setConfig({ growbox: "Blütezelt 1", language: "de" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    // 1. Loading skeleton renders while auto-discovery is pending
+    let resolvePayload: ((v: PhaseTipPayload) => void) | null = null;
+    card.hass = {
+      locale: { language: "de" },
+      fetchWithAuth: async () => new Response(new Blob(["ZIP"]), { status: 200 }),
+      callWS: <T>() =>
+        new Promise<T>((resolve) => {
+          resolvePayload = (v) => resolve(v as T);
+        }),
+    };
+    await waitForShadow(card, '.kc-skeleton[aria-busy="true"]');
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(getComputedStyle(haCard!).display).toBe("block");
+    expect(getComputedStyle(haCard!).overflow).toBe("visible");
+
+    // 2. Hydrated with entry_id + fetchWithAuth -> Markdown, JSON, and ZIP buttons
+    resolvePayload!({
+      found: true,
+      language: "de",
+      entry_id: "entry_browser_1",
+      growbox: "Blütezelt 1",
+      status_entity_id: "sensor.blutezelt_1_controller_status",
+      heading: "Phase",
+    });
+    const zipBtn = await waitForShadow<HTMLButtonElement>(card, '[data-report-format="zip"]');
+    const mdBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-report-format="markdown"]',
+    )!;
+    const jsonBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-report-format="json"]',
+    )!;
+    const selectEl = card.shadowRoot!.querySelector<HTMLSelectElement>("#sel-report-scope")!;
+
+    // At 680px (>= 600px container), select and buttons sit cleanly on a single row
+    expect(
+      Math.abs(selectEl.getBoundingClientRect().top - mdBtn.getBoundingClientRect().top),
+    ).toBeLessThanOrEqual(2);
+    expect(mdBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(jsonBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(zipBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(card.shadowRoot?.querySelector(".kc-badge")?.textContent?.trim()).toBe("Blütezelt 1");
+
+    // At 412px (1-col HA section) and 360px (mobile), controls stack with buttons flush to select width
+    for (const width of ["412px", "360px"]) {
+      wrapper.style.width = width;
+      await nextFrame(card);
+      const selRect = selectEl.getBoundingClientRect();
+      const mdRect = mdBtn.getBoundingClientRect();
+      const zipRect = zipBtn.getBoundingClientRect();
+      expect(mdRect.top).toBeGreaterThan(selRect.bottom);
+      expect(Math.abs(mdRect.left - selRect.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(zipRect.right - selRect.right)).toBeLessThanOrEqual(1);
+      expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    }
+  } finally {
+    wrapper.remove();
   }
 });

@@ -2,10 +2,13 @@
  * Standalone & Dashboard 24-Hour Light Cycle Card
  * (`custom:kraut-control-light-cycle-card`).
  *
- * Displays a compact 24h SVG timeline (00:00–24:00) with overnight wrap
- * support, live moving time marker, sunrise/sunset ramps, pre-dark purge,
- * quiet hours overlay, flowering dark-period guard badge, 0/24 & 24/0 modes,
- * and a DST-safe countdown to the next light transition.
+ * Displays a 4-tier 24h photoperiod overview:
+ * 1. Top prioritized alerts / overrides (P0 thermal shutoff, flowering light-leak /
+ *    schedule mismatch, unavailable lamp, thermal dimming, inspection light, active purge)
+ * 2. Primary schedule phase + DST-safe next transition countdown
+ * 3. Fixed-height 24h photoperiod timeline with high-contrast halo marker, dedicated
+ *    purge & quiet-hours sub-tracks, pixel-aligned ticks, and hover/touch/keyboard scrubbing
+ * 4. Clickable live lamp status (HA more-info), genetics badge, and lightweight legend
  */
 
 import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
@@ -15,49 +18,75 @@ import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../generated/card_i18n.ts";
 import {
-  BAR_H,
-  BAR_W,
-  BAR_X,
-  BAR_Y,
+  buildTimelineAriaLabel,
+  computeLightCycleAlerts,
   computeLightCycleGeometry,
   computeLiveLocalMinutes,
   computeMinutesUntilTransition,
+  describeTimelineMinute,
   formatCountdownMinutes,
   formatGeneticsLabel,
   formatHHMM,
   formatLightLiveReadout,
   formatRampWindows,
   formatRatio,
+  isMinuteInSegments,
+  isScheduleExpectingLight,
+  type LightCycleAlert,
   type LightCycleCardConfig,
   type LightCycleGeometry,
   type LightLiveReadout,
   MIN_RAMP_VISUAL_W,
-  minToX,
+  MINUTES_PER_DAY,
+  minToPct,
   splitIntervalSegments,
   splitWindowSegments,
+  type TimelineInspection,
   type TimelineSegment,
 } from "../light_cycle/geometry.ts";
 import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_TOKENS } from "../styles/tokens.ts";
+import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
-import { quantizePowerState, resolveCardLang, tCard, unrefTimer } from "./shared.ts";
+import {
+  dispatchMoreInfo,
+  quantizePowerState,
+  resolveCardLang,
+  tCard,
+  unrefTimer,
+} from "./shared.ts";
 
-export type { LightCycleCardConfig, LightCycleGeometry, LightLiveReadout, TimelineSegment };
+export type {
+  LightCycleAlert,
+  LightCycleCardConfig,
+  LightCycleGeometry,
+  LightLiveReadout,
+  TimelineInspection,
+  TimelineSegment,
+};
 export {
+  buildTimelineAriaLabel,
+  computeLightCycleAlerts,
   computeLightCycleGeometry,
   computeLiveLocalMinutes,
   computeMinutesUntilTransition,
+  describeTimelineMinute,
   formatCountdownMinutes,
   formatGeneticsLabel,
   formatLightLiveReadout,
   formatRampWindows,
+  isMinuteInSegments,
+  isScheduleExpectingLight,
+  minToPct,
   splitIntervalSegments,
   splitWindowSegments,
 };
 
+const _SVG_W = 600;
+const _SVG_H = 28;
+
 export class KrautControlLightCycleCard extends LitElement {
-  static override styles = [KC_TOKENS, LIGHT_CYCLE_STYLES];
+  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, LIGHT_CYCLE_STYLES];
 
   static override properties = {
     _config: { state: true },
@@ -65,6 +94,7 @@ export class KrautControlLightCycleCard extends LitElement {
     _loading: { state: true },
     _error: { state: true },
     _nowMs: { state: true },
+    _scrubMin: { state: true },
   };
 
   static getStubConfig(): LightCycleCardConfig {
@@ -89,6 +119,7 @@ export class KrautControlLightCycleCard extends LitElement {
   declare private _loading: boolean;
   declare private _error: string | null;
   declare private _nowMs: number;
+  declare private _scrubMin: number | null;
 
   constructor() {
     super();
@@ -97,6 +128,7 @@ export class KrautControlLightCycleCard extends LitElement {
     this._loading = false;
     this._error = null;
     this._nowMs = Date.now();
+    this._scrubMin = null;
     this._wsSub = new WsSubscriptionController<LightCyclePayload>(this, {
       subscribeType: "kraut_control/subscribe_light_cycle",
       fallbackType: "kraut_control/light_cycle",
@@ -182,7 +214,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: 12, rows: "auto" };
+    return { columns: "full", rows: "auto" };
   }
 
   private _resolvedLang(): string {
@@ -218,6 +250,9 @@ export class KrautControlLightCycleCard extends LitElement {
 
   private _syncPushSubscription(force = false): boolean {
     if (!this._hass?.connection?.subscribeMessage) return false;
+    if (!this._data && !this._error) {
+      this._loading = true;
+    }
     const lang = this._resolvedLang();
     const params: Record<string, unknown> = { language: lang };
     if (this._config.growbox) params.growbox = this._config.growbox;
@@ -282,165 +317,288 @@ export class KrautControlLightCycleCard extends LitElement {
     return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, this._data?.labels, params);
   }
 
+  private _onRetryClick(): void {
+    this._retryAfterMs = 0;
+    this._error = null;
+    void this._maybeRefresh(true);
+  }
+
+  private _openEntityMoreInfo(entityId: string | null | undefined): void {
+    if (entityId) {
+      dispatchMoreInfo(this, entityId);
+    }
+  }
+
+  private _minuteFromPointerEvent(ev: PointerEvent): number | null {
+    const target = ev.currentTarget as HTMLElement | null;
+    if (!target) return null;
+    const rect = target.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return null;
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    return Math.min(MINUTES_PER_DAY - 1, Math.round(ratio * MINUTES_PER_DAY));
+  }
+
+  private _onBarPointerDown(ev: PointerEvent): void {
+    const min = this._minuteFromPointerEvent(ev);
+    if (min !== null) {
+      this._scrubMin = min;
+    }
+  }
+
+  private _onBarPointerMove(ev: PointerEvent): void {
+    if (ev.pointerType !== "mouse" && ev.buttons === 0) return;
+    const min = this._minuteFromPointerEvent(ev);
+    if (min !== null) {
+      this._scrubMin = min;
+    }
+  }
+
+  private _onBarPointerLeave(ev: PointerEvent): void {
+    if (ev.pointerType === "mouse") {
+      this._scrubMin = null;
+    }
+  }
+
+  private _onBarBlur(): void {
+    this._scrubMin = null;
+  }
+
+  private _onBarKeyDown(ev: KeyboardEvent, liveMin: number): void {
+    if (ev.key === "Escape") {
+      if (this._scrubMin !== null) {
+        ev.stopPropagation();
+        this._scrubMin = null;
+      }
+      return;
+    }
+    const step = ev.shiftKey ? 60 : 15;
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      const base = this._scrubMin ?? Math.round(liveMin);
+      this._scrubMin = (base - step + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      const base = this._scrubMin ?? Math.round(liveMin);
+      this._scrubMin = (base + step) % MINUTES_PER_DAY;
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      this._scrubMin = 0;
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      this._scrubMin = MINUTES_PER_DAY - 1;
+    }
+  }
+
+  private _renderAlerts(alerts: readonly LightCycleAlert[]): TemplateResult | typeof nothing {
+    if (alerts.length === 0) return nothing;
+    return html`
+      <div class="lc-alerts" role="status" aria-live="polite">
+        ${alerts.map(
+          (alert) => html`
+            <div
+              class="lc-alert-banner is-${alert.severity}"
+              data-alert-id=${alert.id}
+            >
+              <ha-icon icon=${alert.icon} aria-hidden="true"></ha-icon>
+              <span>${alert.text}</span>
+            </div>
+          `,
+        )}
+      </div>
+    `;
+  }
+
   private _renderTimelineSvg(
     d: LightCyclePayload,
     geom: LightCycleGeometry,
     liveMin: number,
+    remainMin: number | null,
   ): TemplateResult {
-    const safeClipSuffix = (d.entry_id || "default").replace(/[^a-zA-Z0-9_-]/g, "");
-    const clipId = `lc-clip-${safeClipSuffix || "default"}`;
-    const nowX = minToX(liveMin);
-    const nowPct = Math.max(0, Math.min(100, (nowX / 600) * 100));
+    const lang = this._resolvedLang();
+    const nowPct = minToPct(liveMin);
     const nowText = formatHHMM(liveMin);
-    // Flip label alignment near 00:00/24:00 edges so centered text stays within the track.
-    const nowAlignCls = nowPct < 8 ? "is-start" : nowPct > 92 ? "is-end" : "";
     const rampLabel = this._lbl("ramp_label");
+    const ariaLabel = buildTimelineAriaLabel(d, liveMin, remainMin, lang);
+    const inspection =
+      this._scrubMin !== null ? describeTimelineMinute(this._scrubMin, d, geom, lang) : null;
+    const scrubPct = inspection !== null ? minToPct(inspection.minute) : null;
+
+    const toSvgX = (min: number): number =>
+      (Math.max(0, Math.min(MINUTES_PER_DAY, min)) / MINUTES_PER_DAY) * _SVG_W;
+    const hasPurgeTrack = geom.purgeSegments.length > 0;
+    const hasQuietTrack = geom.quietSegments.length > 0;
 
     return html`
       <div class="lc-timeline">
         <div class="lc-now-track" aria-hidden="true">
           <span
-            class="lc-now-lbl ${nowAlignCls}"
-            style="left:${nowPct.toFixed(2)}%"
+            class="lc-now-lbl ${inspection ? "is-dimmed" : ""}"
+            style="left:clamp(16px, ${nowPct.toFixed(2)}%, calc(100% - 16px))"
           >
             ${nowText}
           </span>
+          ${
+            inspection && scrubPct !== null
+              ? html`
+                <span
+                  class="lc-scrub-tip ${scrubPct < 30 ? "is-start" : scrubPct > 70 ? "is-end" : ""}"
+                  style=${scrubPct < 30 || scrubPct > 70 ? "" : `left:${scrubPct.toFixed(2)}%`}
+                >
+                  <strong>${inspection.timeText}</strong>
+                  <span>· ${inspection.tags.join(" · ")}</span>
+                </span>
+              `
+              : nothing
+          }
         </div>
-        <div class="lc-svg-wrap">
-          <svg
-            class="lc-svg"
-            viewBox="0 0 600 40"
-            role="img"
-            aria-label="${this._lbl("heading")}"
-          >
-            <defs>
-              <clipPath id="${clipId}">
-                <rect
-                  x="${BAR_X}"
-                  y="${BAR_Y}"
-                  width="${BAR_W}"
-                  height="${BAR_H}"
-                  rx="7"
-                  ry="7"
-                ></rect>
-              </clipPath>
-              <linearGradient id="lc-lit-grad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#fbbf24"></stop>
-                <stop offset="100%" stop-color="#f59e0b"></stop>
-              </linearGradient>
-              <linearGradient id="lc-sunrise-grad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#312e81" stop-opacity="0.92"></stop>
-                <stop offset="48%" stop-color="#ea580c" stop-opacity="0.72"></stop>
-                <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"></stop>
-              </linearGradient>
-              <linearGradient id="lc-sunset-grad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#f59e0b" stop-opacity="0"></stop>
-                <stop offset="52%" stop-color="#ea580c" stop-opacity="0.72"></stop>
-                <stop offset="100%" stop-color="#312e81" stop-opacity="0.92"></stop>
-              </linearGradient>
-            </defs>
 
-            <!-- Dark-period base track -->
-            <g clip-path="url(#${clipId})">
-              <rect
-                x="${BAR_X}"
-                y="${BAR_Y}"
-                width="${BAR_W}"
-                height="${BAR_H}"
-                fill="#263159"
-              ></rect>
+        <div
+          class="lc-bar-stage"
+          role="img"
+          tabindex="0"
+          aria-label=${ariaLabel}
+          @pointerdown=${this._onBarPointerDown}
+          @pointermove=${this._onBarPointerMove}
+          @pointerleave=${this._onBarPointerLeave}
+          @blur=${this._onBarBlur}
+          @keydown=${(ev: KeyboardEvent) => this._onBarKeyDown(ev, liveMin)}
+        >
+          <div class="lc-svg-wrap">
+            <svg
+              class="lc-svg"
+              viewBox="0 0 ${_SVG_W} ${_SVG_H}"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="lc-lit-grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#fbbf24"></stop>
+                  <stop offset="100%" stop-color="#f59e0b"></stop>
+                </linearGradient>
+                <linearGradient id="lc-sunrise-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#312e81" stop-opacity="0.92"></stop>
+                  <stop offset="48%" stop-color="#ea580c" stop-opacity="0.72"></stop>
+                  <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"></stop>
+                </linearGradient>
+                <linearGradient id="lc-sunset-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0"></stop>
+                  <stop offset="52%" stop-color="#ea580c" stop-opacity="0.72"></stop>
+                  <stop offset="100%" stop-color="#312e81" stop-opacity="0.92"></stop>
+                </linearGradient>
+              </defs>
+
+              <!-- Dark-period base track -->
+              <rect x="0" y="0" width="${_SVG_W}" height="${_SVG_H}" fill="#263159"></rect>
 
               <!-- Lit segments (supports overnight wrap) -->
               ${geom.litSegments.map((seg) => {
-                const x = minToX(seg.startMin);
-                const w = Math.max(1, minToX(seg.endMin) - x);
-                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-lit-grad)"></rect>`;
+                const x = toSvgX(seg.startMin);
+                const w = Math.max(1, toSvgX(seg.endMin) - x);
+                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-lit-grad)"></rect>`;
               })}
 
-              <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps) -->
+              <!-- Sunrise ramp overlay (enforces visual minimum width for short ramps) -->
               ${geom.sunriseSegments.map((seg) => {
-                const x = minToX(seg.startMin);
-                const naturalW = minToX(seg.endMin) - x;
-                const maxAvailW = BAR_X + BAR_W - x;
+                const x = toSvgX(seg.startMin);
+                const naturalW = toSvgX(seg.endMin) - x;
+                const maxAvailW = _SVG_W - x;
                 const w = Math.min(maxAvailW, Math.max(MIN_RAMP_VISUAL_W, naturalW));
                 const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
-                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunrise-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
+                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-sunrise-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
               })}
 
               <!-- Sunset ramp overlay -->
               ${geom.sunsetSegments.map((seg) => {
-                const xEnd = minToX(seg.endMin);
-                const naturalW = xEnd - minToX(seg.startMin);
-                const maxAvailW = xEnd - BAR_X;
-                const w = Math.min(maxAvailW, Math.max(MIN_RAMP_VISUAL_W, naturalW));
-                // Anchor widened ramp to lights-off edge so short ramps stay flush with dark.
-                const x = Math.max(BAR_X, xEnd - w);
+                const xEnd = toSvgX(seg.endMin);
+                const naturalW = xEnd - toSvgX(seg.startMin);
+                const w = Math.min(xEnd, Math.max(MIN_RAMP_VISUAL_W, naturalW));
+                const x = Math.max(0, xEnd - w);
                 const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
-                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunset-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
+                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-sunset-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
               })}
+            </svg>
+          </div>
 
-              <!-- Pre-Dark Purge band (top ribbon before lights-off) -->
-              ${geom.purgeSegments.map((seg) => {
-                const x = minToX(seg.startMin);
-                const w = Math.max(4, minToX(seg.endMin) - x);
-                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="6" fill="#00acc1" fill-opacity="0.95"></rect>`;
-              })}
+          <!-- Dedicated sub-tracks for Pre-Dark Purge & Quiet Hours (no mobile collapse / ramp clash) -->
+          ${
+            hasPurgeTrack || hasQuietTrack
+              ? html`
+                <div class="lc-subtracks" aria-hidden="true">
+                  ${
+                    hasPurgeTrack
+                      ? html`
+                        <div class="lc-subtrack">
+                          ${geom.purgeSegments.map((seg) => {
+                            const leftPct = minToPct(seg.startMin);
+                            const widthPct = minToPct(seg.endMin - seg.startMin);
+                            return html`
+                              <span
+                                class="lc-subseg is-purge ${d.in_pre_dark_purge ? "is-active" : ""}"
+                                style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"
+                              ></span>
+                            `;
+                          })}
+                        </div>
+                      `
+                      : nothing
+                  }
+                  ${
+                    hasQuietTrack
+                      ? html`
+                        <div class="lc-subtrack">
+                          ${geom.quietSegments.map((seg) => {
+                            const leftPct = minToPct(seg.startMin);
+                            const widthPct = minToPct(seg.endMin - seg.startMin);
+                            return html`
+                              <span
+                                class="lc-subseg is-quiet"
+                                style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"
+                              ></span>
+                            `;
+                          })}
+                        </div>
+                      `
+                      : nothing
+                  }
+                </div>
+              `
+              : nothing
+          }
 
-              <!-- Quiet hours overlay (bottom ribbon) -->
-              ${geom.quietSegments.map((seg) => {
-                const x = minToX(seg.startMin);
-                const w = Math.max(3, minToX(seg.endMin) - x);
-                return svg`<rect x="${x}" y="${BAR_Y + BAR_H - 5}" width="${w}" height="5" fill="#9575cd" fill-opacity="0.92"></rect>`;
-              })}
-            </g>
+          <!-- Crisp HTML live wall-clock cursor with high-contrast halo -->
+          <div
+            class="lc-now-cursor"
+            style="left:clamp(4px, ${nowPct.toFixed(2)}%, calc(100% - 4px))"
+            aria-hidden="true"
+          ></div>
 
-            <!-- Subtle outer border -->
-            <rect
-              x="${BAR_X}"
-              y="${BAR_Y}"
-              width="${BAR_W}"
-              height="${BAR_H}"
-              rx="7"
-              ry="7"
-              fill="none"
-              stroke="var(--divider-color, rgba(127, 127, 127, 0.35))"
-              stroke-width="1"
-            ></rect>
-
-            <!-- Hour grid ticks -->
-            ${[0, 360, 720, 1080, 1440].map((m) => {
-              const x = minToX(m);
-              return svg`
-                <line x1="${x}" y1="${BAR_Y + BAR_H}" x2="${x}" y2="${BAR_Y + BAR_H + 5}" stroke="var(--divider-color, rgba(127, 127, 127, 0.55))" stroke-width="1"></line>
-              `;
-            })}
-
-            <!-- Live wall-clock marker -->
-            <line
-              x1="${nowX}"
-              y1="${BAR_Y - 3}"
-              x2="${nowX}"
-              y2="${BAR_Y + BAR_H + 4}"
-              stroke="var(--primary-text-color, #111)"
-              stroke-width="2"
-            ></line>
-            <circle
-              cx="${nowX}"
-              cy="${BAR_Y - 3}"
-              r="3.5"
-              fill="var(--primary-color, #03a9f4)"
-              stroke="var(--ha-card-background, #fff)"
-              stroke-width="1.5"
-            ></circle>
-          </svg>
+          ${
+            scrubPct !== null
+              ? html`
+                <div
+                  class="lc-scrub-cursor"
+                  style="left:${scrubPct.toFixed(2)}%"
+                  aria-hidden="true"
+                ></div>
+              `
+              : nothing
+          }
         </div>
-        <!-- HTML hour axis labels: never shrink with SVG width -->
+
+        <!-- Pixel-aligned ticks & HTML hour axis labels -->
+        <div class="lc-ticks-row" aria-hidden="true">
+          <span class="lc-tick" style="left:0%"></span>
+          <span class="lc-tick" style="left:25%"></span>
+          <span class="lc-tick" style="left:50%"></span>
+          <span class="lc-tick" style="left:75%"></span>
+          <span class="lc-tick is-end" style="left:100%"></span>
+        </div>
         <div class="lc-axis-row" aria-hidden="true">
-          <span>00:00</span>
-          <span>06:00</span>
-          <span>12:00</span>
-          <span>18:00</span>
-          <span>24:00</span>
+          <span class="lc-axis-lbl is-start">00:00</span>
+          <span class="lc-axis-lbl is-mid" style="left:25%">06:00</span>
+          <span class="lc-axis-lbl is-mid" style="left:50%">12:00</span>
+          <span class="lc-axis-lbl is-mid" style="left:75%">18:00</span>
+          <span class="lc-axis-lbl is-end">24:00</span>
         </div>
       </div>
     `;
@@ -450,15 +608,46 @@ export class KrautControlLightCycleCard extends LitElement {
     if (this._error) {
       return html`
         <ha-card>
-          <div class="lc-error" role="alert">${this._error}</div>
+          <div class="kc-error-box lc-error" role="alert">
+            <span class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+              <span>${this._error}</span>
+            </span>
+            <button
+              type="button"
+              class="kc-retry-btn lc-retry-btn"
+              @click=${this._onRetryClick}
+            >
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              ${this._lbl("retry_btn")}
+            </button>
+          </div>
         </ha-card>
       `;
     }
     if (!this._data) {
+      if (this._loading) {
+        return html`
+          <ha-card>
+            <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
+              <div class="kc-skel-row">
+                <span class="kc-skel-box" style="width:42%"></span>
+                <span class="kc-skel-box" style="width:30%"></span>
+              </div>
+              <div class="kc-skel-box lc-skel-bar"></div>
+              <div class="kc-skel-row">
+                <span class="kc-skel-box" style="width:34%"></span>
+                <span class="kc-skel-box" style="width:38%"></span>
+              </div>
+            </div>
+          </ha-card>
+        `;
+      }
       return html`
         <ha-card>
-          <div class="lc-hint">
-            ${this._loading ? this._lbl("loading") : this._lbl("waiting")}
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+            <span>${this._lbl("waiting")}</span>
           </div>
         </ha-card>
       `;
@@ -466,39 +655,53 @@ export class KrautControlLightCycleCard extends LitElement {
     if (!this._data.found) {
       return html`
         <ha-card>
-          <div class="lc-hint">
-            ${this._data.empty_message || this._lbl("empty_growbox")}
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+            <span>${this._data.empty_message || this._lbl("empty_growbox")}</span>
           </div>
         </ha-card>
       `;
     }
 
     const d = this._data;
+    const lang = this._resolvedLang();
     const showHeader = this._config.show_header !== false;
     const mode = d.mode ?? "normal";
     const geom = computeLightCycleGeometry(d);
     const liveMin = computeLiveLocalMinutes(d, this._nowMs, this._fetchedAtMs);
     const ratio = formatRatio(d.hours_on ?? 0, d.hours_off ?? 24);
     const remainMin = computeMinutesUntilTransition(d, this._nowMs);
+    const alerts = computeLightCycleAlerts(d, lang);
 
+    const isDayPhase =
+      mode === "continuous_light" || (mode === "normal" && Boolean(d.is_lights_on));
+    const isProtectedDark =
+      mode === "normal" && !d.is_lights_on && Boolean(d.dark_period_light_leak_guard);
+
+    let statusIcon: string;
     let statusText: string;
     let countdownHtml: TemplateResult | typeof nothing = nothing;
+
     if (mode === "continuous_dark") {
-      statusText = `🌙 ${this._lbl("continuous_dark")}`;
+      statusIcon = "mdi:weather-night";
+      statusText = this._lbl("continuous_dark");
+      countdownHtml = html`<span class="lc-countdown">${this._lbl("no_scheduled_switch")}</span>`;
     } else if (mode === "continuous_light") {
-      statusText = `☀️ ${this._lbl("continuous_light")}`;
+      statusIcon = "mdi:white-balance-sunny";
+      statusText = this._lbl("continuous_light");
+      countdownHtml = html`<span class="lc-countdown">${this._lbl("no_scheduled_switch")}</span>`;
     } else {
-      const isDay = Boolean(d.is_lights_on);
-      const periodLabel = isDay
-        ? `☀️ ${this._lbl("day_period")}`
-        : d.dark_period_light_leak_guard
-          ? `🛡️ ${this._lbl("dark_period_protected")}`
-          : `🌙 ${this._lbl("dark_period")}`;
-      const dimSuffix =
-        isDay && d.is_dimmable && typeof d.current_light_pct === "number" && d.current_light_pct > 0
-          ? ` · ${Math.round(d.current_light_pct)}%`
-          : "";
-      statusText = `${periodLabel} (${ratio})${dimSuffix}`;
+      statusIcon = isDayPhase
+        ? "mdi:white-balance-sunny"
+        : isProtectedDark
+          ? "mdi:shield-lock-outline"
+          : "mdi:weather-night";
+      const periodLabel = isDayPhase
+        ? this._lbl("day_period")
+        : isProtectedDark
+          ? this._lbl("dark_period_protected")
+          : this._lbl("dark_period");
+      statusText = `${periodLabel} (${ratio})`;
 
       const switchTime =
         d.next_transition_local ||
@@ -511,7 +714,9 @@ export class KrautControlLightCycleCard extends LitElement {
             : this._lbl("lights_on_at", { time: switchTime });
         const durText =
           remainMin !== null
-            ? this._lbl("in_duration", { duration: formatCountdownMinutes(remainMin) })
+            ? this._lbl("in_duration", {
+                duration: formatCountdownMinutes(remainMin, this._lbl("less_than_minute")),
+              })
             : "";
         countdownHtml = html`
           <span class="lc-countdown">
@@ -530,7 +735,6 @@ export class KrautControlLightCycleCard extends LitElement {
         ? `${sunriseMin} / ${sunsetMin} min`
         : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
     const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
-    const lang = this._resolvedLang();
     const lightReadout = formatLightLiveReadout(d, lang);
     const geneticsLabel = formatGeneticsLabel(d.genetics_type, d.labels, lang);
     const isAutoflower =
@@ -538,16 +742,50 @@ export class KrautControlLightCycleCard extends LitElement {
         .trim()
         .toLowerCase() === "autoflower";
 
+    // Show armed flowering-guard chip during day/continuous modes; in dark period it is already
+    // represented with its tooltip on the primary status pill to avoid duplicate badges.
+    const showArmedGuardChip = Boolean(d.dark_period_light_leak_guard) && !isProtectedDark;
+    const hasLiveRow = Boolean(
+      lightReadout || (!showHeader && geneticsLabel) || showArmedGuardChip,
+    );
+    const hasLegendRow = Boolean(
+      (mode === "normal" && d.lights_on_time && d.lights_off_time) ||
+        hasRamps ||
+        hasPurge ||
+        d.quiet_hours_enabled,
+    );
+
+    const lampToneCls = lightReadout?.isMismatch
+      ? lightReadout.mismatchSeverity === "danger"
+        ? "is-danger"
+        : "is-warn"
+      : lightReadout?.isOn
+        ? "is-on"
+        : "";
+    const lampIcon = lightReadout?.isUnavailable
+      ? "mdi:lightbulb-off-outline"
+      : lightReadout?.isMismatch
+        ? "mdi:lightbulb-alert-outline"
+        : lightReadout?.isOn
+          ? "mdi:lightbulb-on-outline"
+          : "mdi:lightbulb-outline";
+
     return html`
       <ha-card>
         ${
           showHeader
             ? html`
-              <div class="lc-header">
-                <div class="lc-title">
-                  ☀️ ${this._lbl("heading")}
+              <div class="kc-card-header">
+                <div class="kc-card-title">
+                  <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("heading")}</span>
                 </div>
-                <div class="lc-header-badges">
+                <div class="kc-card-header-badges">
+                  ${
+                    d.phase_label
+                      ? html`<span class="kc-badge lc-phase-badge">${d.phase_label}</span>`
+                      : nothing
+                  }
                   ${
                     geneticsLabel
                       ? html`
@@ -558,159 +796,205 @@ export class KrautControlLightCycleCard extends LitElement {
                         >
                           <ha-icon
                             icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
+                            aria-hidden="true"
                           ></ha-icon>
                           ${geneticsLabel}
                         </span>
                       `
                       : nothing
                   }
-                  ${d.growbox ? html`<span class="lc-tent-badge">${d.growbox}</span>` : nothing}
+                  ${
+                    d.growbox
+                      ? html`<span class="kc-badge lc-tent-badge">${d.growbox}</span>`
+                      : nothing
+                  }
                 </div>
               </div>
             `
             : nothing
         }
 
+        ${this._renderAlerts(alerts)}
+
         <div class="lc-status-row">
-          <span
-            class="lc-phase-pill ${
-              mode === "continuous_light" || d.is_lights_on ? "is-day" : "is-dark"
-            }"
-          >
-            ${statusText}
-          </span>
-          ${countdownHtml}
-        </div>
-
-        ${this._renderTimelineSvg(d, geom, liveMin)}
-
-        <div class="lc-badges">
-          ${
-            !showHeader && geneticsLabel
-              ? html`
-                <span
-                  class="lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
-                  data-genetics-badge="true"
-                  data-genetics-type=${String(d.genetics_type || "")}
-                >
-                  <ha-icon
-                    icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
-                  ></ha-icon>
-                  ${geneticsLabel}
-                </span>
-              `
-              : nothing
-          }
-          ${
-            lightReadout
-              ? html`
-                <span
-                  class="lc-chip is-lamp ${lightReadout.isOn ? "is-on" : ""}"
-                >
-                  <ha-icon
-                    icon="${
-                      lightReadout.isOn ? "mdi:lightbulb-on-outline" : "mdi:lightbulb-outline"
-                    }"
-                  ></ha-icon>
-                  ${this._lbl("lamp_label")}: ${lightReadout.text}
-                </span>
-              `
-              : nothing
-          }
-          ${
-            mode === "normal" && d.lights_on_time && d.lights_off_time
-              ? html`
-                <span class="lc-chip">
-                  <span class="lc-dot" style="background:#f59e0b"></span>
-                  ${d.lights_on_time}–${d.lights_off_time}
-                </span>
-              `
-              : nothing
-          }
-          ${
-            d.dark_period_light_leak_guard
-              ? html`
-                <span class="lc-chip is-guard">
-                  🛡️ ${this._lbl("flowering_guard")}
+          <span class="lc-phase-pill ${isDayPhase ? "is-day" : "is-dark"}">
+            <ha-icon icon=${statusIcon} aria-hidden="true"></ha-icon>
+            <span>${statusText}</span>
+            ${
+              isProtectedDark
+                ? html`
                   <kc-tooltip
                     label=${this._lbl("flowering_guard")}
                     text=${this._lbl("flowering_guard_tooltip")}
                   ></kc-tooltip>
-                </span>
-              `
-              : nothing
-          }
-          ${
-            hasRamps
-              ? html`
-                <span class="lc-chip">
-                  ${this._lbl("ramp_label")}:
-                  ${rampDurationText}
-                  <kc-tooltip
-                    label=${this._lbl("ramp_label")}
-                    text=${[formatRampWindows(geom), this._lbl("ramp_tooltip")]
-                      .filter(Boolean)
-                      .join(" — ")}
-                  ></kc-tooltip>
-                </span>
-              `
-              : nothing
-          }
-          ${
-            hasPurge
-              ? html`
-                <span class="lc-chip ${d.in_pre_dark_purge ? "is-purge" : ""}">
-                  <span class="lc-dot" style="background:#00acc1"></span>
-                  ${this._lbl("purge_label")}:
-                  ${Math.round(d.pre_dark_purge_minutes ?? 0)} min
-                  <kc-tooltip
-                    label=${this._lbl("purge_label")}
-                    text=${this._lbl("purge_tooltip")}
-                  ></kc-tooltip>
-                </span>
-              `
-              : nothing
-          }
-          ${
-            d.quiet_hours_enabled
-              ? html`
-                <span class="lc-chip">
-                  <span class="lc-dot" style="background:#9575cd"></span>
-                  ${this._lbl("quiet_hours_label")}:
-                  ${d.quiet_hours_start}–${d.quiet_hours_end}
-                  <kc-tooltip
-                    label=${this._lbl("quiet_hours_label")}
-                    text=${this._lbl("quiet_hours_tooltip")}
-                  ></kc-tooltip>
-                </span>
-              `
-              : nothing
-          }
-          ${
-            d.inspection_light_active
-              ? html`
-                <span class="lc-chip is-warn">
-                  🔦 ${this._lbl("inspection_active")}
-                </span>
-              `
-              : nothing
-          }
-          ${
-            d.thermal_shutoff_active
-              ? html`
-                <span class="lc-chip is-danger">
-                  🌡️ ${this._lbl("thermal_shutoff")}
-                </span>
-              `
-              : d.thermal_dimming_active
-                ? html`
-                  <span class="lc-chip is-warn">
-                    🌡️ ${this._lbl("thermal_dim")}
-                  </span>
                 `
                 : nothing
-          }
+            }
+          </span>
+          ${countdownHtml}
         </div>
+
+        ${this._renderTimelineSvg(d, geom, liveMin, remainMin)}
+
+        ${
+          hasLiveRow
+            ? html`
+              <div class="lc-live-row">
+                ${
+                  lightReadout
+                    ? d.grow_light_entity_id
+                      ? html`
+                        <button
+                          type="button"
+                          class="lc-chip is-lamp ${lampToneCls}"
+                          title=${this._lbl("open_details")}
+                          @click=${() => this._openEntityMoreInfo(d.grow_light_entity_id)}
+                        >
+                          <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
+                          <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
+                          <ha-icon
+                            class="lc-open-hint"
+                            icon="mdi:open-in-new"
+                            aria-hidden="true"
+                          ></ha-icon>
+                        </button>
+                      `
+                      : html`
+                        <span class="lc-chip is-lamp ${lampToneCls}">
+                          <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
+                          <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
+                        </span>
+                      `
+                    : nothing
+                }
+                ${
+                  !showHeader && geneticsLabel
+                    ? html`
+                      <span
+                        class="lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
+                        data-genetics-badge="true"
+                        data-genetics-type=${String(d.genetics_type || "")}
+                      >
+                        <ha-icon
+                          icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
+                          aria-hidden="true"
+                        ></ha-icon>
+                        ${geneticsLabel}
+                      </span>
+                    `
+                    : nothing
+                }
+                ${
+                  showArmedGuardChip
+                    ? html`
+                      <span class="lc-chip is-guard">
+                        <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
+                        <span>${this._lbl("flowering_guard")}</span>
+                        <kc-tooltip
+                          label=${this._lbl("flowering_guard")}
+                          text=${this._lbl("flowering_guard_tooltip")}
+                        ></kc-tooltip>
+                      </span>
+                    `
+                    : nothing
+                }
+              </div>
+            `
+            : nothing
+        }
+
+        ${
+          hasLegendRow
+            ? html`
+              <div class="lc-legend">
+                ${
+                  mode === "normal" && d.lights_on_time && d.lights_off_time
+                    ? html`
+                      <span class="lc-legend-item">
+                        <span class="lc-dot" style="background:#f59e0b"></span>
+                        <span>${d.lights_on_time}–${d.lights_off_time}</span>
+                      </span>
+                    `
+                    : nothing
+                }
+                ${
+                  hasRamps
+                    ? html`
+                      <span class="lc-legend-item">
+                        <span class="lc-dot is-ramp"></span>
+                        <span>${this._lbl("ramp_label")}: ${rampDurationText}</span>
+                        <kc-tooltip
+                          label=${this._lbl("ramp_label")}
+                          text=${[formatRampWindows(geom), this._lbl("ramp_tooltip")]
+                            .filter(Boolean)
+                            .join(" — ")}
+                        ></kc-tooltip>
+                      </span>
+                    `
+                    : nothing
+                }
+                ${
+                  hasPurge
+                    ? html`
+                      <span class="lc-legend-item ${d.in_pre_dark_purge ? "is-active-purge" : ""}">
+                        <span class="lc-dot" style="background:#00acc1"></span>
+                        <span>
+                          ${this._lbl("purge_label")}:
+                          ${Math.round(d.pre_dark_purge_minutes ?? 0)} min
+                        </span>
+                        <kc-tooltip
+                          label=${this._lbl("purge_label")}
+                          text=${this._lbl("purge_tooltip")}
+                        ></kc-tooltip>
+                      </span>
+                    `
+                    : nothing
+                }
+                ${
+                  d.quiet_hours_enabled
+                    ? html`
+                      <span class="lc-legend-item">
+                        ${
+                          d.quiet_hours_entity_id
+                            ? html`
+                              <button
+                                type="button"
+                                class="lc-legend-btn"
+                                title=${this._lbl("open_details")}
+                                @click=${() => this._openEntityMoreInfo(d.quiet_hours_entity_id)}
+                              >
+                                <span class="lc-dot" style="background:#9575cd"></span>
+                                <span>
+                                  ${this._lbl("quiet_hours_label")}:
+                                  ${d.quiet_hours_start}–${d.quiet_hours_end}
+                                </span>
+                                <ha-icon
+                                  class="lc-open-hint"
+                                  icon="mdi:open-in-new"
+                                  aria-hidden="true"
+                                ></ha-icon>
+                              </button>
+                            `
+                            : html`
+                              <span class="lc-dot" style="background:#9575cd"></span>
+                              <span>
+                                ${this._lbl("quiet_hours_label")}:
+                                ${d.quiet_hours_start}–${d.quiet_hours_end}
+                              </span>
+                            `
+                        }
+                        <kc-tooltip
+                          label=${this._lbl("quiet_hours_label")}
+                          text=${this._lbl("quiet_hours_tooltip")}
+                        ></kc-tooltip>
+                      </span>
+                    `
+                    : nothing
+                }
+              </div>
+            `
+            : nothing
+        }
       </ha-card>
     `;
   }
@@ -722,6 +1006,6 @@ registerCustomCard({
   type: "kraut-control-light-cycle-card",
   name: "KrautControl 24h Light Cycle",
   description:
-    "Graphical 24-hour photoperiod bar with live time marker, ramps, pre-dark purge, quiet hours, flowering guard, and DST-safe next switch countdown.",
+    "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
   preview: true,
 });

@@ -180,7 +180,9 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
       "P2 tooltip must reflect equipment & filter protection",
     );
 
-    (root.querySelector(".st-body") as HTMLElement).click();
+    const primaryBtn = root.querySelector(".st-primary-btn") as HTMLButtonElement;
+    assert.ok(primaryBtn);
+    primaryBtn.click();
     assert.deepEqual(moreInfoEntities, ["sensor.growbox_andi_controller_status"]);
 
     const resumeBtn = root.querySelector(
@@ -313,39 +315,24 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
 
     const root = el.shadowRoot!;
     assert.ok(root.querySelector("ha-card.tone-blue"));
-    const iconBtn = root.querySelector(".st-icon-wrap") as HTMLButtonElement;
-    assert.equal(iconBtn.getAttribute("aria-label"), "Flower Tent Controller");
-    iconBtn.click();
+    const primaryBtn = root.querySelector(".st-primary-btn") as HTMLButtonElement;
+    assert.ok(primaryBtn);
+    assert.equal(primaryBtn.getAttribute("aria-label"), "Flower Tent Controller: Cooling (active)");
+    primaryBtn.click();
     assert.deepEqual(moreInfoEntities, ["sensor.tent_status"]);
-
-    const body = root.querySelector(".st-body") as HTMLElement;
-    const enterEv = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
-    body.dispatchEvent(enterEv);
-    assert.equal(enterEv.defaultPrevented, true);
-    assert.equal(moreInfoEntities.length, 2);
-
-    const spaceEv = new KeyboardEvent("keydown", { key: " ", cancelable: true });
-    body.dispatchEvent(spaceEv);
-    assert.equal(spaceEv.defaultPrevented, true);
-    assert.equal(moreInfoEntities.length, 3);
-
-    const escEv = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
-    body.dispatchEvent(escEv);
-    assert.equal(escEv.defaultPrevented, false);
-    assert.equal(moreInfoEntities.length, 3);
 
     // Without config.name, aria-label falls back to localized headingFallback
     el.setConfig({ entity: "sensor.tent_status", language: "en" });
     await settle(el);
     assert.equal(
-      root.querySelector(".st-icon-wrap")?.getAttribute("aria-label"),
-      "Controller status",
+      root.querySelector(".st-primary-btn")?.getAttribute("aria-label"),
+      "Controller status: Cooling (active)",
     );
 
     el.hass = null;
     assert.equal(el.hass, null);
     await settle(el);
-    assert.ok(root.querySelector(".st-hint"));
+    assert.ok(root.querySelector(".kc-empty-state"));
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     el.remove();
@@ -410,15 +397,17 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
     await settle(el);
     assert.ok(root.textContent!.includes("Manual switch toggle"));
 
-    // unavailable & unknown without status_reason show localized unavailable subtitle
+    // unavailable & unknown without status_reason show honest detail subtitle (no duplicate title)
     el.hass = makeHass({ state: "unavailable" });
     await settle(el);
     assert.ok(root.querySelector("ha-card.tone-grey"));
-    assert.ok(root.textContent!.includes("Status unavailable"));
+    assert.ok(root.textContent!.includes("Unavailable"));
+    assert.ok(root.textContent!.includes("Waiting for KrautControl integration data."));
 
     el.hass = makeHass({ state: "unknown", attributes: {} });
     await settle(el);
-    assert.ok(root.textContent!.includes("Status unavailable"));
+    assert.ok(root.textContent!.includes("Unknown"));
+    assert.ok(root.textContent!.includes("Waiting for KrautControl integration data."));
 
     // optimal without attributes omits subtitle, priority badge, chip, and resume button
     el.hass = makeHass({ state: "optimal" });
@@ -462,7 +451,9 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
     });
     await settle(el);
     assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "custom_future_state");
-    assert.equal(root.querySelector(".st-paused-chip")?.getAttribute("title"), "");
+    // Non-array excluded_actuator_names renders paused chip without tooltip
+    assert.ok(root.querySelector(".st-paused-chip"));
+    assert.equal(root.querySelector(".st-paused-chip kc-tooltip"), null);
   } finally {
     el.remove();
   }
@@ -583,7 +574,7 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     el.setConfig({ growbox: "Tent A" });
     el.hass = { locale: { language: "en" }, states: {} } as unknown as HomeAssistant;
     await settle(el);
-    assert.ok(el.shadowRoot!.querySelector(".st-hint"));
+    assert.ok(el.shadowRoot!.querySelector(".kc-empty-state"));
 
     // 2. setConfig after hass triggers hydration with growbox and resolves entity
     const wsCalls: Array<Record<string, unknown>> = [];
@@ -672,11 +663,14 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     el.hass = makeErrHass();
     await settle(el);
     assert.equal(errCalls, 1);
+    assert.ok(el.shadowRoot!.querySelector("ha-card.is-chrome-state"));
+    assert.ok(el.shadowRoot!.querySelector(".kc-error-box"));
+    assert.ok(el.shadowRoot!.textContent!.includes("ws disconnected"));
     el.hass = makeErrHass();
     await settle(el);
     assert.equal(errCalls, 1);
-    fakeNow += 16_000;
-    el.hass = makeErrHass();
+    // Explicit Retry button resets cooldown immediately and recovers
+    (el.shadowRoot!.querySelector('[data-action="retry-hydrate"]') as HTMLButtonElement).click();
     await settle(el);
     assert.equal(errCalls, 2);
     assert.ok(el.shadowRoot!.textContent!.includes("Heating"));
@@ -704,6 +698,10 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     el.hass = null;
     el.setConfig({ growbox: "Stale 1" });
     el.hass = deferredHass;
+    await settle(el);
+    // While hydrating, card shows pulsing skeleton loader
+    assert.ok(el.shadowRoot!.querySelector('ha-card[aria-busy="true"]'));
+    assert.ok(el.shadowRoot!.querySelector(".st-skel-wrap"));
     // Assigning hass again while _hydrating is true must not spawn another WS call
     el.hass = deferredHass;
     assert.equal(resolvers.length, 1);
@@ -720,14 +718,14 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
       status_entity_id: "sensor.stale",
     });
     await settle(el);
-    assert.ok(el.shadowRoot!.querySelector(".st-hint"));
+    assert.ok(el.shadowRoot!.querySelector(".st-skel-wrap"));
 
     // Interrupt again -> seq increments, then stale #2 rejects -> ignored
     el.setConfig({ growbox: "Fresh 3" });
     assert.equal(resolvers.length, 3);
     resolvers[1].reject(new Error("stale failure"));
     await settle(el);
-    assert.ok(el.shadowRoot!.querySelector(".st-hint"));
+    assert.ok(el.shadowRoot!.querySelector(".st-skel-wrap"));
 
     // Fresh #3 resolves -> applied
     resolvers[2].resolve({
@@ -785,11 +783,15 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
     await settle(el);
 
     const root = el.shadowRoot!;
-    const body = root.querySelector(".st-body") as HTMLElement;
-    const tip = root.querySelector("kc-tooltip") as HTMLElement;
-    assert.ok(body);
+    const primaryBtn = root.querySelector(".st-primary-btn") as HTMLElement;
+    const tip = root.querySelector(".st-prio kc-tooltip") as HTMLElement;
+    assert.ok(primaryBtn);
     assert.ok(tip);
-    assert.equal(body.contains(tip), false, "kc-tooltip must not be nested inside role=button");
+    assert.equal(
+      primaryBtn.contains(tip),
+      false,
+      "kc-tooltip must not be nested inside primary button",
+    );
 
     // Pressing Enter or Space on the tooltip trigger must NOT open hass-more-info
     const tipBtn = tip.shadowRoot!.querySelector("button.kc-tip-btn") as HTMLButtonElement;
@@ -799,11 +801,17 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
     tipBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true }));
     assert.equal(moreInfoEntities.length, 0);
 
-    // Changing excluded_actuator_names with same count updates chip title
-    assert.equal(root.querySelector(".st-paused-chip")?.getAttribute("title"), "Umluft 1");
+    // Changing excluded_actuator_names with same count updates paused-devices tooltip text
+    const getPausedTipText = (): string => {
+      const pTip = root.querySelector(".st-paused-chip kc-tooltip") as
+        | (HTMLElement & { text?: string })
+        | null;
+      return String(pTip?.getAttribute("text") || pTip?.text || "");
+    };
+    assert.equal(getPausedTipText(), "Umluft 1");
     el.hass = makeHass(["Abluft 2"]);
     await settle(el);
-    assert.equal(root.querySelector(".st-paused-chip")?.getAttribute("title"), "Abluft 2");
+    assert.equal(getPausedTipText(), "Abluft 2");
 
     (root.querySelector('[data-action="resume-autopilot"]') as HTMLButtonElement).click();
     await settle(el);
@@ -832,9 +840,150 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
       status_entity_id: "sensor.disc_status",
     });
     await settle(discEl);
-    assert.ok(discEl.shadowRoot!.querySelector(".st-hint"));
+    assert.ok(discEl.shadowRoot!.querySelector(".kc-empty-state"));
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     el.remove();
+  }
+});
+
+test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 countdown timers, and ticks live", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-12-18T12:00:00Z"));
+
+  const moreInfoEntities: string[] = [];
+  const navEvents: number[] = [];
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  const onNav = (): void => {
+    navEvents.push(1);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+  window.addEventListener("location-changed", onNav);
+
+  const el = document.createElement("kraut-control-status-card") as InstanceType<
+    typeof KrautControlStatusCard
+  >;
+  document.body.appendChild(el);
+
+  try {
+    el.setConfig({
+      entity: "sensor.tent_status",
+      resume_entity: "button.tent_resume",
+      maintenance_pause_ends_entity: "sensor.tent_maint_ends",
+      manual_hold_ends_entity: "sensor.tent_hold_ends",
+      language: "de",
+      alerts: [
+        {
+          entity: "binary_sensor.tent_sensor_degraded",
+          kind: "sensor_degraded",
+          severity: "warning",
+        },
+        {
+          entity: "binary_sensor.tent_device_fault",
+          kind: "device_fault",
+          severity: "error",
+          detail_attribute: "fault_summary",
+        },
+        {
+          entity: "binary_sensor.room_mold",
+          kind: "lung_room_mold_risk",
+          severity: "error",
+          navigation_path: "lung-rooms",
+        },
+      ],
+    });
+
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "optimal",
+          attributes: {
+            status_reason: "Alles im grünen Bereich",
+            active_priority: "P3_OPTIMIZATION",
+            inspection_light_active: true,
+            inspection_light_ends_at: "2026-12-18T12:05:00Z",
+          },
+        },
+        "sensor.tent_maint_ends": { state: "2026-12-18T12:14:00Z" },
+        "sensor.tent_hold_ends": { state: "unknown" },
+        "binary_sensor.tent_sensor_degraded": { state: "on", attributes: {} },
+        "binary_sensor.tent_device_fault": {
+          state: "on",
+          attributes: { fault_summary: "Abluft offline" },
+        },
+        "binary_sensor.room_mold": { state: "on", attributes: {} },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    // Active error alerts escalate card accent from green to red while keeping state icon green
+    assert.ok(root.querySelector("ha-card.tone-red.state-tone-green"));
+    const alertBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".st-alert-item"));
+    assert.equal(alertBtns.length, 3);
+    // Error alerts sorted before warning alert
+    assert.equal(alertBtns[0].dataset.alertEntity, "binary_sensor.tent_device_fault");
+    assert.ok(alertBtns[0].textContent!.includes("Abluft offline"));
+    assert.equal(alertBtns[1].dataset.alertEntity, "binary_sensor.room_mold");
+    assert.equal(alertBtns[2].dataset.alertEntity, "binary_sensor.tent_sensor_degraded");
+
+    // Clicking tent fault alert opens more-info
+    alertBtns[0].click();
+    assert.deepEqual(moreInfoEntities, ["binary_sensor.tent_device_fault"]);
+
+    // Clicking lung-room alert navigates via HA SPA router
+    alertBtns[1].click();
+    assert.equal(navEvents.length, 1);
+
+    // Timer chips render maintenance pause (button -> more-info) & inspection light (span)
+    const maintChip = root.querySelector(
+      'button[data-timer-kind="maintenance_pause"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(maintChip);
+    assert.ok(maintChip.textContent!.includes("noch 14 Min."));
+    maintChip.click();
+    assert.deepEqual(moreInfoEntities, [
+      "binary_sensor.tent_device_fault",
+      "sensor.tent_maint_ends",
+    ]);
+
+    const inspChip = root.querySelector('span[data-timer-kind="inspection_light"]');
+    assert.ok(inspChip);
+    assert.ok(inspChip.textContent!.includes("noch 5 Min."));
+
+    // Advance fake timers 60 s -> interval updates countdown automatically
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settle(el);
+    assert.ok(maintChip.textContent!.includes("noch 13 Min."));
+
+    // Clearing alerts & timers restores calm green tone and stops interval cleanly
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "optimal",
+          attributes: { status_reason: "Alles im grünen Bereich" },
+        },
+        "sensor.tent_maint_ends": { state: "unknown" },
+        "sensor.tent_hold_ends": { state: "unknown" },
+        "binary_sensor.tent_sensor_degraded": { state: "off", attributes: {} },
+        "binary_sensor.tent_device_fault": { state: "off", attributes: {} },
+        "binary_sensor.room_mold": { state: "off", attributes: {} },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    assert.ok(root.querySelector("ha-card.tone-green"));
+    assert.equal(root.querySelector(".st-alerts-stack"), null);
+    assert.equal(root.querySelector(".st-footer"), null);
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    window.removeEventListener("location-changed", onNav);
+    el.remove();
+    vi.useRealTimers();
   }
 });

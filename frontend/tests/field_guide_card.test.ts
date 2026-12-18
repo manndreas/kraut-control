@@ -183,7 +183,9 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes("/ 80"),
   );
 
-  // hass.locale auto-detection switches to DE until overridden by manual language click
+  // hass.locale auto-detection follows HA's live language with no manual switcher
+  assert.equal(root.querySelector(".lang-switch"), null);
+  assert.equal(root.querySelector(".subtitle"), null);
   card.hass = {
     ...card.hass!,
     locale: { language: "de-DE" },
@@ -191,14 +193,19 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await settle(card);
   assert.ok(root.textContent?.includes("Kraut-Praxis-Guide"));
 
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  card.hass = {
+    ...card.hass!,
+    locale: { language: "en-US" },
+  };
   await settle(card);
   assert.ok(root.textContent?.includes("Kraut Field Guide"));
 
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="de"]'), "lang de").click();
+  card.hass = {
+    ...card.hass!,
+    locale: { language: "de-DE" },
+  };
   await settle(card);
   assert.ok(root.textContent?.includes("Kraut-Praxis-Guide"));
-  assert.ok(root.innerHTML.includes('aria-label="Sprache"'));
   assert.ok(root.innerHTML.includes('role="tabpanel"'));
   assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
 
@@ -408,7 +415,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
   await card.updateComplete;
   const setupHtml = root.innerHTML;
-  assert.ok(setupHtml.includes("Mein Setup &amp; Hardware-Empfehlungen"));
+  assert.ok(setupHtml.includes("Flower Tent"));
   assert.ok(setupHtml.includes('class="tier-legend"'));
   assert.ok(setupHtml.includes("Präzisions-Autopilot"));
   assert.ok(setupHtml.includes("T4 · Stufenlos / Regelkreis"));
@@ -418,13 +425,20 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(setupHtml.includes('data-imp-icon="core"'));
   assert.ok(setupHtml.includes('data-imp-icon="situational"'));
   assert.ok(!setupHtml.includes("★ Kern"));
-  assert.ok(setupHtml.includes("Für deinen Raum nicht nötig ✓"));
+  assert.ok(setupHtml.includes("Für deinen Raum nicht nötig"));
+  assert.ok(!setupHtml.includes("✓"));
+  assert.ok(!setupHtml.includes("↓"));
+  assert.ok(!setupHtml.includes("↗"));
   assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
+  assert.ok(root.querySelector('.setup-warmup-box [role="progressbar"]'));
   // Duplicate report download bar removed from My Setup
   assert.equal(root.querySelector(".setup-download-bar"), null);
   assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
 
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  card.hass = {
+    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+    locale: { language: "en" },
+  };
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await settle(card);
   mustEl<HTMLButtonElement>(
@@ -574,10 +588,12 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   );
   assert.ok(prefilledFocus.value.includes("Stickstoff-Mangel"));
 
-  const panelHead = mustEl<HTMLElement>(root.querySelector(".ai-panel-head"), ".ai-panel-head");
-  assert.ok(panelHead.textContent?.includes("KI-Grow-Check"));
-  assert.ok(panelHead.textContent?.includes("Nur Lesen"));
-  assert.ok(!panelHead.textContent?.includes("Optionaler"));
+  const contextBar = mustEl<HTMLElement>(root.querySelector(".ai-context-bar"), ".ai-context-bar");
+  assert.ok(contextBar.textContent?.includes("Schnell-Prompts"));
+  assert.ok(contextBar.textContent?.includes("Nur Lesen"));
+  assert.ok(contextBar.querySelector("kc-tooltip"));
+  assert.ok(!root.innerHTML.includes("✨"));
+  assert.ok(!root.innerHTML.includes("📷"));
 
   assert.ok(root.querySelector('[data-ai-chip="overall"]'));
   assert.ok(root.querySelector('[data-ai-chip="climate"]'));
@@ -586,26 +602,72 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   assert.ok(root.querySelector('[data-ai-chip="energy"]'));
   const symChip = root.querySelector('[data-ai-chip^="symptom_"]') as HTMLButtonElement | null;
   assert.ok(symChip);
+  assert.ok(symChip.querySelector('ha-icon[icon="mdi:stethoscope"]'));
 
-  // Prompt chips only prefill #in-ai-focus and must not trigger a backend WS call
-  mustEl<HTMLButtonElement>(root.querySelector('[data-ai-chip="climate"]'), "climate chip").click();
+  // Prompt chips only prefill #in-ai-focus (and toggle off on second click) without backend WS call
+  const climateChip = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-ai-chip="climate"]'),
+    "climate chip",
+  );
+  climateChip.click();
   await card.updateComplete;
-  const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  const focusInput = mustEl<HTMLTextAreaElement>(
+    root.getElementById("in-ai-focus"),
+    "#in-ai-focus",
+  );
   assert.ok(focusInput.value.includes("Blatt-VPD"));
+  assert.equal(climateChip.getAttribute("aria-pressed"), "true");
   assert.equal(wsCalls.length, 0);
 
-  const summaryEl = mustEl<HTMLElement>(
-    root.querySelector("#ai-sources-dropdown summary"),
-    "sources summary",
+  // Clicking the active chip toggles it off and clears focus; clicking again restores it
+  climateChip.click();
+  await card.updateComplete;
+  assert.equal(focusInput.value, "");
+  assert.equal(climateChip.getAttribute("aria-pressed"), "false");
+  climateChip.click();
+  await card.updateComplete;
+  assert.ok(focusInput.value.includes("Blatt-VPD"));
+  // Clear-focus icon button clears textarea
+  mustEl<HTMLButtonElement>(
+    root.querySelector("[data-ai-clear-focus]"),
+    "clear focus button",
+  ).click();
+  await card.updateComplete;
+  assert.equal(focusInput.value, "");
+  climateChip.click();
+  await card.updateComplete;
+
+  const sourcesBtn = mustEl<HTMLButtonElement>(
+    root.getElementById("btn-ai-sources"),
+    "#btn-ai-sources",
   );
-  assert.ok(summaryEl.textContent?.includes("6/6"));
+  assert.ok(sourcesBtn.textContent?.includes("6/6"));
+  assert.equal(sourcesBtn.getAttribute("aria-expanded"), "false");
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
+  sourcesBtn.click();
+  await card.updateComplete;
+  assert.equal(sourcesBtn.getAttribute("aria-expanded"), "true");
+  assert.ok(root.getElementById("ai-sources-drawer"));
   const camBox = mustEl<HTMLInputElement>(
     root.querySelector('input[data-ai-section="camera"]'),
     "camera checkbox",
   );
   camBox.click();
   await card.updateComplete;
-  assert.ok(summaryEl.textContent?.includes("5/6"));
+  assert.ok(sourcesBtn.textContent?.includes("5/6"));
+  // Reset-all button restores all sections cleanly, then toggle camera off again for submit check
+  mustEl<HTMLButtonElement>(
+    root.querySelector("[data-ai-sources-reset]"),
+    "sources reset button",
+  ).click();
+  await card.updateComplete;
+  assert.ok(sourcesBtn.textContent?.includes("6/6"));
+  mustEl<HTMLInputElement>(
+    root.querySelector('input[data-ai-section="camera"]'),
+    "camera checkbox",
+  ).click();
+  await card.updateComplete;
+  assert.ok(sourcesBtn.textContent?.includes("5/6"));
 
   const jpegBlob = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "leaf1.jpg", {
     type: "image/jpeg",
@@ -649,7 +711,39 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   assert.ok(aiMd.querySelector("strong")?.textContent?.includes("VPD:"));
   assert.equal(aiMd.querySelector("script"), null);
   assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("+1 Foto(s)"));
+  assert.ok(!root.querySelector(".ai-result-box")?.innerHTML.includes("📷"));
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 0);
+  // Running AI check auto-closes the inline sources drawer
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
+
+  // Copy & Clear result actions
+  let copiedText = "";
+  const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (txt: string) => {
+        copiedText = txt;
+      },
+    },
+  });
+  try {
+    const copyBtn = mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ai-copy]"),
+      "copy result button",
+    );
+    copyBtn.click();
+    await card.updateComplete;
+    assert.ok(copiedText.includes("Klima-Check"));
+    assert.ok(copyBtn.classList.contains("is-copied"));
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "clear result button").click();
+    await card.updateComplete;
+    assert.equal(root.querySelector(".ai-result-box"), null);
+  } finally {
+    if (origClipboard) {
+      Object.defineProperty(navigator, "clipboard", origClipboard);
+    }
+  }
 
   // Switching to Dry Tent shows 60/60 drying chip and hides leaf_photo/energy chips
   const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
@@ -804,8 +898,11 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
     mustEl(root.querySelector("[data-search-count]"), "count").textContent?.includes("11 / 80"),
   );
 
-  // Switching language EN preserves category index filter
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  // Switching HA language to EN preserves category index filter
+  card.hass = {
+    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+    locale: { language: "en" },
+  };
   await settle(card);
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 11);
   assert.ok(root.querySelector('[data-glossary-term="Control Tiers (T0–T4)"]'));
@@ -964,10 +1061,10 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   assert.equal(root.querySelectorAll(".setup-report").length, 3);
-  assert.ok(root.querySelector('[data-imp-icon="high"]'));
-  assert.ok(root.querySelector('[data-imp-icon="optional"]'));
-  assert.ok(root.querySelector('[data-imp-icon="not_needed"]'));
-  assert.ok(root.querySelector('[data-imp-icon="core"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="high"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="optional"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="not_needed"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="core"]'));
   assert.ok(root.querySelector(".badge-tier-3"));
   assert.ok(root.querySelector(".badge-tier-2"));
   assert.ok(root.querySelector(".badge-warn"));
@@ -978,11 +1075,27 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   assert.ok(root.textContent?.includes("Full Autopilot"));
   assert.ok(root.textContent?.includes("Starter"));
   assert.ok(root.textContent?.includes("Dry Box"));
+  // Recommendations sit above the capability table; flat tier legend sits below reports
+  const firstReport = mustEl<HTMLElement>(root.querySelector(".setup-report"), ".setup-report");
+  const recBox = mustEl<HTMLElement>(firstReport.querySelector(".setup-rec-box"), ".setup-rec-box");
+  const setupTable = mustEl<HTMLElement>(firstReport.querySelector(".setup-table"), ".setup-table");
+  assert.ok(Boolean(recBox.compareDocumentPosition(setupTable) & Node.DOCUMENT_POSITION_FOLLOWING));
+  const tierLegend = mustEl<HTMLElement>(root.querySelector(".tier-legend"), ".tier-legend");
+  assert.ok(
+    Boolean(firstReport.compareDocumentPosition(tierLegend) & Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+  // Warmup progressbar reports percentage cleanly
+  const prog = mustEl<HTMLElement>(
+    root.querySelector('.setup-warmup-box [role="progressbar"]'),
+    "warmup progressbar",
+  );
+  assert.equal(prog.getAttribute("aria-valuenow"), "26");
 
   // Non-http hardware_recipes_url must not render the recipes link
   const footerLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>(".result-footer a"));
   assert.equal(footerLinks.length, 1);
   assert.ok(footerLinks[0].href.includes("00-"));
+  assert.ok(footerLinks[0].querySelector(".setup-link-tail"));
 
   const recTarget = mustEl<HTMLElement>(
     root.getElementById("rec-0-upgrade_fan"),
@@ -996,13 +1109,105 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
     root.querySelector('[data-scroll-rec="rec-0-upgrade_fan"]'),
     "scroll rec button",
   ).click();
+  await card.updateComplete;
   assert.deepEqual(scrolledWith, { behavior: "smooth", block: "center" });
+  assert.ok(recTarget.classList.contains("is-highlighted"));
 
-  // Switch to DE so report 1 falls back to i18n.en and report 3 falls back to top-level fields
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="de"]'), "lang de").click();
+  // Switch HA language to DE so report 1 falls back to i18n.en and report 3 falls back to top-level fields
+  card.hass = {
+    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+    locale: { language: "de" },
+  };
   await settle(card);
   assert.ok(root.textContent?.includes("Full Autopilot"));
   assert.ok(root.textContent?.includes("BLE sensor"));
+
+  // With 2+ tent_contexts, Tab 5 follows the global #sel-tent dropdown
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "setup",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      { entry_id: "t1", name: "Main Tent", phase: "early_flower" },
+      { entry_id: "t2", name: "Veg Tent", phase: "early_veg" },
+    ],
+    setup_advisor: [
+      {
+        growbox: "Main Tent",
+        setup_stage: "precision",
+        observed_hours: 96,
+        warmup_hours: 72,
+        warmup_complete: true,
+        capabilities: [],
+        recommendations: [
+          { code: "add_leak_sensor", priority: "P0", title: "Leak sensor", reason: "Flood cutoff" },
+        ],
+      },
+      {
+        growbox: "Veg Tent",
+        setup_stage: "starter",
+        observed_hours: 18.5,
+        warmup_hours: 72,
+        warmup_complete: false,
+        capabilities: [],
+        recommendations: [],
+      },
+    ],
+  });
+  await settle(card);
+  assert.equal(root.querySelectorAll(".setup-report").length, 1);
+  assert.ok(root.querySelector(".setup-report-title")?.textContent?.includes("Main Tent"));
+  assert.ok(root.textContent?.includes("1 Empfehlung"));
+  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  tentSel.value = "1";
+  tentSel.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".setup-report").length, 1);
+  assert.ok(root.querySelector(".setup-report-title")?.textContent?.includes("Veg Tent"));
+  assert.ok(root.querySelector(".setup-warmup-box"));
+
+  // Unmatched activeTentName falls back cleanly to all reports
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "setup",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      { entry_id: "t1", name: "Unknown Tent", phase: "early_flower" },
+      { entry_id: "t2", name: "Other Tent", phase: "early_veg" },
+    ],
+    setup_advisor: [
+      {
+        growbox: "Main Tent",
+        setup_stage: "precision",
+        observed_hours: 96,
+        warmup_hours: 72,
+        warmup_complete: true,
+        capabilities: [],
+        recommendations: [
+          { code: "tip_1", priority: "P2", title: "Tip 1", reason: "Reason 1" },
+          { code: "tip_2", priority: "P3", title: "Tip 2", reason: "Reason 2" },
+        ],
+      },
+      {
+        growbox: "Veg Tent",
+        setup_stage: "starter",
+        observed_hours: 0,
+        warmup_hours: 72,
+        warmup_complete: false,
+        capabilities: [],
+        recommendations: [],
+      },
+    ],
+  });
+  await settle(card);
+  assert.equal(root.querySelectorAll(".setup-report").length, 2);
+  assert.ok(root.querySelector(".setup-rec-box.is-info"));
 
   card.remove();
 });
@@ -1188,10 +1393,42 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   assert.ok(root.textContent?.includes("Coco Bed"));
   assert.ok(root.textContent?.includes("Jar A"));
 
-  // Live RH 64 exceeds max_rh_pct 60 -> badge-danger
+  // Live RH 64 exceeds max_rh_pct 60 -> badge-danger, and clickable live chips open more-info
   assert.ok(root.querySelector("tr.row-active .live-inline.badge-danger"));
   assert.ok(root.textContent?.includes("1.22 kPa"));
   assert.ok(root.textContent?.includes("820"));
+  const openedEntities: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    openedEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  });
+  mustEl<HTMLButtonElement>(
+    root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.main_rh"]'),
+    "clickable live RH chip",
+  ).click();
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-live-slot="targets-extra"] button[data-entity-id="sensor.jar_a_rh"]'),
+    "clickable extra live jar chip",
+  ).click();
+  assert.deepEqual(openedEntities, ["sensor.main_rh", "sensor.jar_a_rh"]);
+
+  // 60/60 checklist collapses during early_flower, toggles open on click, and stays open across live ticks
+  const checklist = mustEl<HTMLDetailsElement>(
+    root.querySelector("details.targets-checklist"),
+    "60/60 checklist details",
+  );
+  assert.equal(checklist.open, false);
+  mustEl<HTMLElement>(checklist.querySelector("summary"), "checklist summary").click();
+  await card.updateComplete;
+  assert.equal(checklist.open, true);
+  card.hass = {
+    ...card.hass,
+    states: {
+      ...card.hass.states,
+      "sensor.main_temp": { state: "25.3", attributes: {} },
+    },
+  };
+  await card.updateComplete;
+  assert.equal(checklist.open, true);
 
   for (const metric of ["temp", "rh", "dli", "vpd"] as const) {
     const btn = mustEl<HTMLButtonElement>(
@@ -1227,6 +1464,11 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   await card.updateComplete;
   assert.ok(root.textContent?.includes("0.95 kPa"));
   assert.ok(root.textContent?.includes("450"));
+  // Switching tent resets manual checklist toggle override back to phase-based default (closed in early_veg)
+  assert.equal(
+    mustEl<HTMLDetailsElement>(root.querySelector("details.targets-checklist"), "checklist").open,
+    false,
+  );
 
   // Confirm live-signature diff tracks zone sensors
   card.hass = {
@@ -1243,7 +1485,7 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
     language: "en",
     locale_base_url: "/kraut_control_static/field_guide_locale",
     initial_tab: "targets",
-    active_phase: "early_veg",
+    active_phase: "drying",
     active_substrate: "standard_soil",
     phases: [...FALLBACK_PHASES],
     substrates: [...FALLBACK_SUBSTRATES],
@@ -1252,6 +1494,13 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   await settle(card);
   assert.equal(root.querySelector(".deviations-box"), null);
   assert.ok(root.querySelectorAll("tr.row-active").length >= 2);
+  // Drying phase auto-opens and highlights the 60/60 checklist
+  const dryingChecklist = mustEl<HTMLDetailsElement>(
+    root.querySelector("details.targets-checklist"),
+    "drying checklist",
+  );
+  assert.equal(dryingChecklist.open, true);
+  assert.ok(dryingChecklist.classList.contains("is-active"));
 
   card.remove();
 });
@@ -1328,9 +1577,15 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // Curing phase renders drying chip and default 3 sections
+  // Curing phase renders drying chip and default 3 sections inside inline drawer
   assert.ok(root.querySelector('[data-ai-chip="drying"]'));
-  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
+  const sourcesBtn = mustEl<HTMLButtonElement>(
+    root.getElementById("btn-ai-sources"),
+    "#btn-ai-sources",
+  );
+  assert.ok(sourcesBtn.textContent?.includes("3/3"));
+  sourcesBtn.click();
+  await card.updateComplete;
 
   const hwBox = mustEl<HTMLInputElement>(
     root.querySelector('input[data-ai-section="hardware"]'),
@@ -1338,16 +1593,29 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   );
   hwBox.click();
   await card.updateComplete;
-  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("2/3"));
+  assert.ok(sourcesBtn.textContent?.includes("2/3"));
   hwBox.click();
   await card.updateComplete;
-  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
+  assert.ok(sourcesBtn.textContent?.includes("3/3"));
+  mustEl<HTMLButtonElement>(root.querySelector(".ai-sources-close"), "sources close btn").click();
+  await card.updateComplete;
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
 
-  const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  const focusInput = mustEl<HTMLTextAreaElement>(
+    root.getElementById("in-ai-focus"),
+    "#in-ai-focus",
+  );
   focusInput.value = "Check cure humidity";
   focusInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(focusInput.value, "Check cure humidity");
+  // Shift+Enter keeps multiline editing without triggering submit
+  const wsBeforeShiftEnter = wsCallCount;
+  focusInput.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, cancelable: true }),
+  );
+  await card.updateComplete;
+  assert.equal(wsCallCount, wsBeforeShiftEnter);
 
   const fileInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-photos"), "#in-ai-photos");
   let fileInputClicked = false;
@@ -1404,11 +1672,22 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   assert.ok(root.querySelector(".ai-result-box"));
 
   mode = "error";
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  focusInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
   await settle(card);
-  assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("AI backend timeout"));
+  assert.ok(
+    root.querySelector('.kc-error-box[role="alert"]')?.textContent?.includes("AI backend timeout"),
+  );
+  // Retry button re-runs the AI check cleanly
+  mode = "empty";
+  mustEl<HTMLButtonElement>(root.querySelector("[data-ai-retry]"), "ai retry btn").click();
+  await settle(card);
+  assert.ok(root.querySelector(".ai-result-box"));
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-copy]"), "empty copy btn").disabled,
+    true,
+  );
 
-  // Busy guard: while a run is in flight, duplicate runs and photo removal are ignored
+  // Busy guard: while a run is in flight, loading skeleton renders and duplicate runs/photo removal are ignored
   Object.defineProperty(fileInput, "files", { value: [makeJpg("busy.jpg")], configurable: true });
   fileInput.dispatchEvent(new Event("change"));
   await new Promise((r) => setTimeout(r, 30));
@@ -1419,8 +1698,13 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   const beforeCalls = wsCallCount;
   const runPromise = card._runAiCheck();
   await card.updateComplete;
+  assert.ok(root.querySelector('.ai-loading-box[aria-busy="true"]'));
   assert.equal(
     mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").disabled,
+    true,
+  );
+  assert.equal(
+    mustEl<HTMLTextAreaElement>(root.getElementById("in-ai-focus"), "#in-ai-focus").disabled,
     true,
   );
   await card._runAiCheck();
@@ -1517,13 +1801,29 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
     await card.updateComplete;
   };
 
+  // Zero emojis / raw unicode glyphs in calculator chrome; flat workspace + segmented subnav
+  assert.equal(root.querySelector(".panel-card"), null);
+  assert.ok(root.querySelector(".kc-segmented.calc-subnav"));
+  for (const emoji of ["☀️", "🌡️", "🌙", "💧", "↺", "✓"]) {
+    assert.ok(!root.innerHTML.includes(emoji), `Unexpected glyph ${emoji} in Calculators tab`);
+  }
+  assert.ok(root.querySelector('[data-calc="dli"] ha-icon[icon="mdi:white-balance-sunny"]'));
+  assert.ok(root.querySelector("[data-calc-live-bar] .calc-live-state.is-synced"));
+  assert.equal(root.getElementById("btn-reset-live"), null);
+
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd").value, "710");
+  assert.ok(root.getElementById("out-ppfd")?.textContent?.includes("µmol/m²/s"));
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "18");
+  assert.ok(root.querySelector(".metric-tile.is-primary #out-dli"));
+  assert.ok(root.querySelector(".calc-tip-label kc-tooltip"));
+  assert.ok(root.querySelector("#out-dli-badge.calc-status-pill ha-icon"));
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-hours="20"]'), "preset 20h").click();
   await card.updateComplete;
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "20");
+  assert.ok(root.querySelector("[data-calc-live-bar] .calc-live-state.is-sim"));
   assert.ok(root.getElementById("btn-reset-live"));
+  assert.ok(root.querySelector('#btn-reset-live ha-icon[icon="mdi:restore"]'));
 
   await setSlider("in-hours", "16");
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "16");
@@ -1555,25 +1855,44 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   await card.updateComplete;
   assert.ok(root.getElementById("in-ppfd"));
 
-  // VPD tab: no tent target badge when vpd_kpa target is omitted
+  // VPD tab: no tent target badge when vpd_kpa target is omitted; leaf-offset tooltip present
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "vpd pill").click();
   await card.updateComplete;
   assert.equal(root.getElementById("out-vpd-tent-badge"), null);
+  assert.ok(root.querySelector(".calc-tip-label kc-tooltip"));
   await setSlider("in-rh", "62");
   await setSlider("in-leaf-offset", "0.5");
   assert.ok(root.getElementById("out-leaf-offset")?.textContent?.includes("+0.5"));
 
-  // Night tab: adjust nightTemp, roomTemp, roomRh so room AH > tent AH (negative deltaAh)
+  // Night tab: displays daytime tent basis banner with jump-to-VPD action + adjust night sliders
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill").click();
+  await card.updateComplete;
+  const nightBasis = mustEl<HTMLElement>(
+    root.querySelector("[data-night-basis]"),
+    "[data-night-basis]",
+  );
+  assert.ok(nightBasis.textContent?.includes("24.5 °C"));
+  assert.ok(nightBasis.textContent?.includes("62%"));
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-calc-jump="vpd"]'),
+    "night basis edit link",
+  ).click();
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-calc-panel="vpd"]'));
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill again").click();
   await card.updateComplete;
   await setSlider("in-night-temp", "18.5");
   await setSlider("in-room-temp", "28");
   await setSlider("in-room-rh", "80");
   assert.ok(root.getElementById("out-delta-ah")?.textContent?.includes("-"));
 
-  // EC tab: adjust all 4 EC sliders including extreme ratios where tapPct < 18 and roPct < 18
+  // EC tab: PPM scale subtitles, mix-ratio legend, and extreme ratios where tapPct < 18 and roPct < 18
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="ec"]'), "ec pill").click();
   await card.updateComplete;
+  assert.ok(root.textContent?.includes("US · Hanna"));
+  assert.ok(root.textContent?.includes("EU · Eutech"));
+  assert.ok(root.textContent?.includes("AU · Truncheon"));
+  assert.ok(root.querySelector(".mix-ratio-legend"));
   await setSlider("in-ec", "2.1");
   await setSlider("in-mix-l", "25");
   // tapEc = 1.5, baseEc = 0.05 -> tapPct ~ 3% (< 18%)
@@ -1633,8 +1952,27 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // Without ai_task_entity, "Ask AI about this symptom" button is hidden
+  // Without ai_task_entity, "Check with AI" button is hidden
   assert.equal(root.querySelector("[data-ask-ai-symptom]"), null);
+  // Zero raw emojis or Unicode arrows in Diagnose tab
+  const diagPanel = mustEl<HTMLElement>(root.querySelector(".diag-tab"), ".diag-tab");
+  assert.ok(!/[⚡✨→↗]/.test(diagPanel.textContent || ""));
+  // Botanical thumbnail and detail SVGs scope <defs> IDs uniquely without collisions
+  assert.ok(diagPanel.querySelector(".diag-sym-thumb svg"));
+  assert.ok(diagPanel.innerHTML.includes("-thumb-"));
+
+  // Clicking a live telemetry chip dispatches Home Assistant's composed hass-more-info dialog
+  const moreInfoIds: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+    if (detail?.entityId) moreInfoIds.push(detail.entityId);
+  });
+  const liveChipBtn = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-live-slot="diag-live"] button.diag-live-chip'),
+    "clickable live chip",
+  );
+  liveChipBtn.click();
+  assert.deepEqual(moreInfoIds, ["sensor.diag_vpd"]);
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-zone="flowers"]'), "flowers zone").click();
   await card.updateComplete;
@@ -1645,11 +1983,13 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
     ).getAttribute("aria-pressed"),
     "true",
   );
+  assert.equal(root.querySelector(".diag-sym-counter")?.textContent?.trim(), "1 / 5");
   const symBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-symptom]"));
   assert.ok(symBtns.length >= 2);
   symBtns[1].click();
   await card.updateComplete;
   assert.equal(symBtns[1].getAttribute("aria-pressed"), "true");
+  assert.equal(root.querySelector(".diag-sym-counter")?.textContent?.trim(), "2 / 5");
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-zone="pests"]'), "pests zone").click();
   await card.updateComplete;
@@ -1687,7 +2027,6 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
         ai_photo_badge: "",
         diag_ask_ai_btn: "",
         glossary_cat_all: "",
-        lang_selector_label: "",
         setup_tiers: undefined,
         setup_legend_title: "",
         setup_col_importance: "",
@@ -1797,6 +2136,8 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
     mustEl<HTMLButtonElement>(r1.getElementById("tab-ai_check"), "c1 ai tab").click();
     await c1.updateComplete;
     assert.equal(r1.querySelector(".ai-chips-row"), null);
+    mustEl<HTMLButtonElement>(r1.getElementById("btn-ai-sources"), "c1 sources btn").click();
+    await c1.updateComplete;
     mustEl<HTMLInputElement>(
       r1.querySelector('input[data-ai-section="hardware"]'),
       "c1 hw box",
@@ -1956,23 +2297,105 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
 
+  // No raw "↗" arrow symbols anywhere in redesigned Chapters & Glossary markup
+  assert.ok(!root.innerHTML.includes("↗"));
+  assert.equal(root.querySelector("[data-search-clear]"), null);
+  assert.equal(
+    root.querySelector('[data-chapter-num="00"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:floor-plan",
+  );
+  assert.equal(
+    root.querySelector('[data-chapter-num="03"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:thermometer-water",
+  );
+  assert.equal(
+    root.querySelector('[data-chapter-num="10"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:function-variant",
+  );
+
   searchInput.value = "zzznonexistentchapter999";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 0);
   assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 11"));
+  assert.ok(root.querySelector("[data-search-clear]"));
+  assert.ok(root.querySelector("[data-search-reset]"));
 
+  // Empty-state reset in Chapters mode clears search and restores all 11 chapters
+  mustEl<HTMLButtonElement>(root.querySelector("[data-search-reset]"), "chapters reset").click();
+  await card.updateComplete;
+  assert.equal(searchInput.value, "");
+  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+
+  // Search clear button clears query in place
+  searchInput.value = "zzznonexistentchapter999";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary btn").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
   assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 80"));
+  assert.ok(!root.innerHTML.includes("↗"));
 
-  searchInput.value = "";
-  searchInput.dispatchEvent(new Event("input"));
+  mustEl<HTMLButtonElement>(root.querySelector("[data-search-clear]"), "clear search btn").click();
   await card.updateComplete;
+  assert.equal(searchInput.value, "");
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+  // In "All" view, category badges render on rows and precise Ch. NN / Glossary labels appear
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 80);
+  const vpdRow = mustEl<HTMLElement>(
+    root.querySelector('[data-glossary-term="Leaf VPD (kPa)"]'),
+    "Leaf VPD row",
+  );
+  assert.ok(vpdRow.querySelector(".glossary-row-link")?.textContent?.includes("Ch. 03"));
+  const advisorRow = mustEl<HTMLElement>(
+    root.querySelector('[data-glossary-term="Advisor / Shadow Mode"]'),
+    "Advisor row",
+  );
+  assert.ok(advisorRow.querySelector(".glossary-row-link")?.textContent?.includes("Glossary"));
+
+  // Selecting a category hides redundant per-row category badges
   mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="0"]'), "cat 0 pill").click();
   await card.updateComplete;
   assert.ok(root.querySelectorAll("[data-glossary-term]").length < 80);
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 0);
+
+  // Empty-state reset in Glossary mode clears BOTH search and category filter
+  searchInput.value = "zzznomatch";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
+  mustEl<HTMLButtonElement>(root.querySelector("[data-search-reset]"), "glossary reset").click();
+  await card.updateComplete;
+  assert.equal(searchInput.value, "");
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 80);
+
+  // Exercise mobile category strip scroll buttons, scroll event, and scrollIntoView
+  const catStrip = mustEl<HTMLElement>(root.querySelector(".glossary-cat-pills"), "cat strip");
+  Object.defineProperty(catStrip, "scrollWidth", { value: 900, configurable: true });
+  Object.defineProperty(catStrip, "clientWidth", { value: 300, configurable: true });
+  let scrollIntoViewCalled = false;
+  const cat0Btn = mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="0"]'), "cat0");
+  cat0Btn.scrollIntoView = () => {
+    scrollIntoViewCalled = true;
+  };
+  cat0Btn.click();
+  await card.updateComplete;
+  assert.equal(scrollIntoViewCalled, true);
+
+  let scrollByLeft: number | null = null;
+  catStrip.scrollBy = (opts?: ScrollToOptions | number) => {
+    scrollByLeft = typeof opts === "number" ? opts : (opts?.left ?? 0);
+  };
+  mustEl<HTMLButtonElement>(root.querySelector(".hb-cat-scroll-right"), "cat scroll right").click();
+  assert.ok(scrollByLeft !== null && scrollByLeft > 0);
+  // Also exercise fallback when scrollBy is unavailable
+  (catStrip as unknown as { scrollBy?: unknown }).scrollBy = undefined;
+  catStrip.scrollLeft = 200;
+  mustEl<HTMLButtonElement>(root.querySelector(".hb-cat-scroll-left"), "cat scroll left").click();
+  assert.ok(catStrip.scrollLeft < 200);
+  catStrip.dispatchEvent(new Event("scroll"));
 
   mustEl<HTMLButtonElement>(
     root.querySelector('[data-glossary-cat="all"]'),
@@ -2015,8 +2438,6 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
       zoneId: "unknown_zone",
       symptomId: "unknown_symptom",
       search: "VPD",
-      lang: "en",
-      langManual: true,
       genetics: "autoflower",
       geneticsManual: true,
       dliMode: "dli_to_ppfd",
@@ -2073,7 +2494,7 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
   // Stale selectedTentIdx (99) was clamped to 0, and docs_base_url sanitized to GitHub default
   assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "0");
   const chapterLink = mustEl<HTMLAnchorElement>(
-    root.querySelector(".result-footer a.link-btn"),
+    root.querySelector(".diag-result-footer a.diag-chapter-link"),
     "chapter link",
   );
   assert.ok(chapterLink.href.startsWith("https://github.com/"));
@@ -2346,17 +2767,21 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   assert.ok(root.textContent?.includes("20/4"));
   assert.ok(root.textContent?.includes("556–694"), "Expected 20h auto PPFD fallback 556–694");
 
-  // AI Check tab: Escape closes open #ai-sources-dropdown and corrupt session result was discarded
+  // AI Check tab: Escape closes open inline #ai-sources-drawer and corrupt session result was discarded
   mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
   await card.updateComplete;
   assert.equal(root.querySelector(".ai-md"), null);
-  const details = mustEl<HTMLDetailsElement>(
-    root.getElementById("ai-sources-dropdown"),
-    "ai-sources-dropdown",
+  const sourcesToggle = mustEl<HTMLButtonElement>(
+    root.getElementById("btn-ai-sources"),
+    "btn-ai-sources",
   );
-  details.open = true;
-  details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-  assert.equal(details.open, false);
+  sourcesToggle.click();
+  await card.updateComplete;
+  const drawer = mustEl<HTMLElement>(root.getElementById("ai-sources-drawer"), "ai-sources-drawer");
+  drawer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await card.updateComplete;
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
+  assert.equal(sourcesToggle.getAttribute("aria-expanded"), "false");
 
   const firstChip = root.querySelector<HTMLButtonElement>(".ai-chip");
   assert.ok(firstChip);
@@ -2367,4 +2792,224 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   assert.equal(card.hass, null);
 
   card.remove();
+});
+
+test("Field Guide shell renders HA-native header, MDI underline tabs, scroll chevrons, skeleton, and localized error box", async () => {
+  window.sessionStorage?.clear?.();
+  const origFetch = globalThis.fetch;
+  const origRO = globalThis.ResizeObserver;
+  let roObserved = 0;
+  let roDisconnected = 0;
+  const roHolder: { cbs: Array<() => void> } = { cbs: [] };
+  globalThis.ResizeObserver = class MockResizeObserver {
+    constructor(cb: () => void) {
+      roHolder.cbs.push(cb);
+    }
+    observe(): void {
+      roObserved += 1;
+    }
+    disconnect(): void {
+      roDisconnected += 1;
+    }
+    unobserve(): void {}
+  } as unknown as typeof ResizeObserver;
+
+  try {
+    // 1. Loading skeleton (DE) with aria-busy before locale resolves
+    const fetchHolder: { resolve: ((res: Response) => void) | null } = { resolve: null };
+    globalThis.fetch = (async () =>
+      new Promise<Response>((resolve) => {
+        fetchHolder.resolve = resolve;
+      })) as typeof fetch;
+
+    const loadCard = new KrautControlFieldGuideCard();
+    loadCard.setConfig({
+      language: "de",
+      locale_base_url: "/__shell_test_loading",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+    });
+    document.body.appendChild(loadCard);
+    await loadCard.updateComplete;
+    const skel = loadCard.shadowRoot?.querySelector<HTMLElement>(".kc-skeleton");
+    assert.ok(skel, "expected .kc-skeleton while locale is loading");
+    assert.equal(skel.getAttribute("aria-busy"), "true");
+    assert.ok(skel.getAttribute("aria-label")?.includes("Kraut-Praxis-Guide"));
+    loadCard.remove();
+    fetchHolder.resolve?.({ ok: false, status: 500, json: async () => ({}) } as Response);
+
+    // 2. Locale error box in DE with mdi:alert-outline and .kc-retry-btn
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as typeof fetch;
+
+    const errCard = new KrautControlFieldGuideCard();
+    errCard.setConfig({
+      language: "de",
+      locale_base_url: "/__shell_test_error_de",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+    });
+    document.body.appendChild(errCard);
+    await new Promise((r) => setTimeout(r, 25));
+    await errCard.updateComplete;
+    const errBox = errCard.shadowRoot?.querySelector<HTMLElement>('.kc-error-box[role="alert"]');
+    assert.ok(errBox, "expected .kc-error-box on locale load error");
+    assert.ok(errBox.textContent?.includes("Praxis-Guide-Übersetzungen"));
+    assert.ok(errBox.querySelector('ha-icon[icon="mdi:alert-outline"]'));
+    const retryBtn = errBox.querySelector<HTMLButtonElement>(".kc-retry-btn");
+    assert.ok(retryBtn);
+    assert.ok(retryBtn.textContent?.includes("Erneut versuchen"));
+    errCard.remove();
+
+    // 3. Loaded shell: MDI header icon, 6 MDI underline tabs without raw emojis, scroll chevrons, footer links
+    globalThis.fetch = origFetch;
+    const card = new KrautControlFieldGuideCard();
+    card.setConfig({
+      language: "de",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "t1",
+          name: "Zelt 1",
+          phase: "early_flower",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.t1_status" },
+        },
+        {
+          entry_id: "t2",
+          name: "Zelt 2",
+          phase: "early_veg",
+          entities: { status: "sensor.t2_status" },
+        },
+      ],
+      setup_advisor: [
+        {
+          growbox: "Zelt 1",
+          observed_hours: 72,
+          warmup_hours: 48,
+          capabilities: [],
+          recommendations: [],
+        },
+      ],
+    });
+    document.body.appendChild(card);
+    await settle(card);
+
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    assert.ok(root.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'));
+    assert.equal(root.querySelector(".subtitle"), null);
+    assert.equal(root.querySelector(".lang-switch"), null);
+
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>(".tab-btn"));
+    assert.equal(tabs.length, 6);
+    for (const tab of tabs) {
+      assert.ok(tab.querySelector("ha-icon"), `expected MDI icon on ${tab.id}`);
+      assert.ok(!tab.textContent?.includes("✨"), `unexpected raw emoji in ${tab.id}`);
+    }
+
+    // Footer external links include mdi:open-in-new
+    const footerIcons = root.querySelectorAll(
+      '.card-footer .footer-link ha-icon[icon="mdi:open-in-new"]',
+    );
+    assert.equal(footerIcons.length, 2);
+
+    // Tab scroll overflow & chevron buttons (scrollBy + fallback scrollLeft)
+    assert.ok(roObserved >= 1, "expected ResizeObserver attached to .tab-bar");
+    const wrap = mustEl<HTMLElement>(root.querySelector(".fg-tab-bar-wrap"), ".fg-tab-bar-wrap");
+    const bar = mustEl<HTMLElement>(root.querySelector(".tab-bar"), ".tab-bar");
+    Object.defineProperty(bar, "scrollWidth", { value: 640, configurable: true });
+    Object.defineProperty(bar, "clientWidth", { value: 320, configurable: true });
+    bar.scrollLeft = 0;
+    for (const cb of roHolder.cbs) cb();
+    assert.equal(wrap.classList.contains("can-scroll-left"), false);
+    assert.equal(wrap.classList.contains("can-scroll-right"), true);
+
+    let scrollByCalls = 0;
+    bar.scrollBy = (opts?: ScrollToOptions | number) => {
+      scrollByCalls += 1;
+      if (opts && typeof opts === "object" && typeof opts.left === "number") {
+        bar.scrollLeft += opts.left;
+      }
+    };
+    mustEl<HTMLButtonElement>(root.querySelector(".fg-tab-scroll-right"), "scroll right").click();
+    assert.equal(scrollByCalls, 1);
+    assert.equal(wrap.classList.contains("can-scroll-left"), true);
+
+    // Fallback path when scrollBy is unavailable
+    (bar as unknown as { scrollBy?: unknown }).scrollBy = undefined;
+    const beforeLeft = bar.scrollLeft;
+    mustEl<HTMLButtonElement>(root.querySelector(".fg-tab-scroll-left"), "scroll left").click();
+    assert.ok(bar.scrollLeft < beforeLeft);
+
+    // Symptom horizontal strip scroll chevrons, fallback scrollLeft, and scrollIntoView
+    const symWrap = mustEl<HTMLElement>(
+      root.querySelector(".diag-sym-strip-wrap"),
+      ".diag-sym-strip-wrap",
+    );
+    const symList = mustEl<HTMLElement>(root.querySelector(".diag-sym-list"), ".diag-sym-list");
+    Object.defineProperty(symList, "scrollWidth", { value: 920, configurable: true });
+    Object.defineProperty(symList, "clientWidth", { value: 320, configurable: true });
+    symList.scrollLeft = 0;
+    symList.dispatchEvent(new Event("scroll"));
+    assert.equal(symWrap.classList.contains("can-scroll-left"), false);
+    assert.equal(symWrap.classList.contains("can-scroll-right"), true);
+
+    let symScrollByCalls = 0;
+    symList.scrollBy = (opts?: ScrollToOptions | number) => {
+      symScrollByCalls += 1;
+      if (opts && typeof opts === "object" && typeof opts.left === "number") {
+        symList.scrollLeft += opts.left;
+      }
+    };
+    mustEl<HTMLButtonElement>(
+      root.querySelector(".diag-sym-scroll-right"),
+      "symptom scroll right",
+    ).click();
+    assert.equal(symScrollByCalls, 1);
+    assert.equal(symWrap.classList.contains("can-scroll-left"), true);
+
+    (symList as unknown as { scrollBy?: unknown }).scrollBy = undefined;
+    const beforeSymLeft = symList.scrollLeft;
+    mustEl<HTMLButtonElement>(
+      root.querySelector(".diag-sym-scroll-left"),
+      "symptom scroll left",
+    ).click();
+    assert.ok(symList.scrollLeft < beforeSymLeft);
+
+    const secondSym = mustEl<HTMLButtonElement>(
+      root.querySelectorAll<HTMLButtonElement>(".diag-sym-item")[1],
+      "second symptom item",
+    );
+    let symScrolledIntoView = false;
+    secondSym.scrollIntoView = () => {
+      symScrolledIntoView = true;
+    };
+    secondSym.click();
+    await card.updateComplete;
+    assert.equal(symScrolledIntoView, true);
+
+    // Switching tabs calls scrollIntoView on the newly active tab
+    const chaptersTab = mustEl<HTMLButtonElement>(
+      root.getElementById("tab-chapters"),
+      "tab-chapters",
+    );
+    let tabScrolled = false;
+    chaptersTab.scrollIntoView = () => {
+      tabScrolled = true;
+    };
+    chaptersTab.click();
+    await card.updateComplete;
+    assert.equal(tabScrolled, true);
+
+    card.remove();
+    assert.ok(roDisconnected >= 1, "expected ResizeObserver disconnected on card removal");
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.ResizeObserver = origRO;
+  }
 });

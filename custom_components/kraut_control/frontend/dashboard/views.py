@@ -24,7 +24,6 @@ from .common import (
     _build_entry_paths,
     _build_shared_room_status_eids,
     _build_status_tiles,
-    _build_tent_alert_tiles,
     _fallback_grid_section,
     _heading_badges,
     _language_for_hass,
@@ -149,8 +148,7 @@ def _build_multi_tent_overview_view(
             heading_card["badges"] = badges
 
         cards: list[dict[str, Any]] = [heading_card]
-        cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
-        cards.extend(_build_tent_alert_tiles(entity_reg, entry, include_irrigation=True))
+        cards.extend(_build_status_tiles(entity_reg, entry))
         climate_tiles: list[dict[str, Any]] = []
         for key, label_key in (
             ("canopy_temperature", "tile_temp"),
@@ -219,15 +217,23 @@ def _build_growbox_view(
         col3_cards.extend(lighting_sec["cards"])
     if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
         col3_cards.extend(airflow_sec["cards"])
-    col3_cards.append(
-        {
-            "type": "custom:kraut-control-nav-card",
-            "growbox": name,
-            "language": language,
-            "journal_path": journal_path,
-            "devices_path": devices_path,
-            "grid_options": {"columns": "full", "rows": "auto"},
-        }
+    col3_cards.extend(
+        [
+            {
+                "type": "heading",
+                "heading": labels["more_views"],
+                "heading_style": "title",
+                "icon": "mdi:view-grid-outline",
+            },
+            {
+                "type": "custom:kraut-control-nav-card",
+                "growbox": name,
+                "language": language,
+                "journal_path": journal_path,
+                "devices_path": devices_path,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ]
     )
 
     candidate_sections: list[dict[str, Any] | None] = [

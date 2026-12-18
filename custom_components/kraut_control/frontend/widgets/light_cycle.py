@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -28,26 +28,50 @@ from .common import (
 )
 
 
+def _is_light_entity_unavailable(
+    hass: HomeAssistant,
+    light_adapter: HardwareAdapter | None,
+    grow_light_eid: str,
+) -> bool:
+    watched = light_adapter.watched_entity_ids if light_adapter is not None else (grow_light_eid,)
+    for eid in watched:
+        st = hass.states.get(eid)
+        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return True
+    return False
+
+
 def _read_light_telemetry(
+    hass: HomeAssistant,
     adapters: dict[str, HardwareAdapter],
     grow_light_eid: str | None,
     now_utc: datetime,
-) -> tuple[bool | None, float | None, float | None, str | None]:
+) -> tuple[bool | None, bool, float | None, float | None, str | None]:
     if grow_light_eid is None:
-        return None, None, None, None
+        return None, False, None, None, None
     light_adapter = adapters.get(grow_light_eid)
+    is_unavailable = _is_light_entity_unavailable(hass, light_adapter, grow_light_eid)
     if light_adapter is None:
-        return None, None, None, None
+        return None, is_unavailable, None, None, None
     light_snap = light_adapter.read_snapshot(now_utc=now_utc)
+    current_light_power_w = round(light_snap.power_w, 1) if light_snap.power_w is not None else None
+    if is_unavailable:
+        return (
+            None,
+            True,
+            None,
+            current_light_power_w,
+            light_adapter.power_sensor_entity_id,
+        )
     if light_snap.is_on:
         current_light_pct = (
             round(light_snap.level_pct, 1) if light_snap.level_pct is not None else 100.0
         )
     else:
         current_light_pct = 0.0
-    current_light_power_w = round(light_snap.power_w, 1) if light_snap.power_w is not None else None
     return (
         light_snap.is_on,
+        False,
         current_light_pct,
         current_light_power_w,
         light_adapter.power_sensor_entity_id,
@@ -125,10 +149,11 @@ def build_light_cycle_response(
     )
     (
         actual_light_is_on,
+        actual_light_unavailable,
         current_light_pct,
         current_light_power_w,
         light_power_sensor_entity_id,
-    ) = _read_light_telemetry(coord.adapters, grow_light_eid, now_utc)
+    ) = _read_light_telemetry(hass, coord.adapters, grow_light_eid, now_utc)
 
     lights_on_min = round(time_to_minutes(cfg.lights_on_time), 2)
     lights_off_min = (
@@ -183,6 +208,7 @@ def build_light_cycle_response(
         "mode": mode,
         "is_lights_on": photo_win.is_lights_on,
         "actual_light_is_on": actual_light_is_on,
+        "actual_light_unavailable": actual_light_unavailable,
         "current_light_pct": current_light_pct,
         "current_light_power_w": current_light_power_w,
         "light_power_sensor_entity_id": light_power_sensor_entity_id,

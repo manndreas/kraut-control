@@ -9,6 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Home Assistant–Native Dashboard Redesign (All 9 Cards):** Unified all
+  KrautControl dashboard cards with Home Assistant's native look and feel,
+  clean vector icons (removing raw emojis and symbols), Light/Dark contrast
+  improvements, mobile-friendly layouts, clickable entity detail dialogs, and
+  proper loading, empty, and retryable error states.
+- **Controller Status & Subview Navigation:** Integrated active safety and
+  problem alerts (light leaks, device faults, condensation, Lung-Room mold
+  risk, and irrigation lockouts) plus live pause, hold, and inspection
+  countdowns directly into the **Controller Status** card, replacing the
+  separate conditional alert and timer tiles. Aligned **Subview Navigation**
+  with native Home Assistant tiles, added clearer pause/fault badges, and added
+  a **More views** heading above it on the growbox tab.
+- **Climate History & 24h Light Cycle:** Added a live target gauge (for Leaf
+  VPD, Temperature, and Humidity) and instant push updates to the **Climate
+  History** card (replacing the separate Leaf-VPD gauge), along with
+  keyboard/touch chart scrubbing and clearer offline-sensor banners. Reworked
+  the **24h Light Cycle** card with top-priority safety and schedule-mismatch
+  alerts, honest unavailable lamp reporting, dedicated Pre-Dark Purge and Quiet
+  Hours tracks, and interactive timeline scrubbing.
+- **Grow Journal, Phase Tip, Regulated Devices & Report Download:** Decluttered
+  the **Grow Journal** with a sleek phase progress bar, collapsible monthly
+  calendar, dedicated **Photos** gallery tab, search and category filters,
+  progressive loading for long runs, and a compact **Export** drawer. Upgraded
+  the dashboard's **Phase Tip** section to a live-updating card with structured
+  target tiles and milestone hints, simplified **Regulated Devices** on narrow
+  screens with fault counts and clearer pause controls, and added **ZIP**
+  bundle downloads to the standalone **Grow Report Download** card.
+- **Field Guide Overhaul (All 6 Tabs):** Redesigned the **Field Guide** with a
+  Home Assistant–style tab bar that automatically follows Home Assistant's
+  language (removing the duplicate language switcher):
+  - **Diagnostics & AI Check:** Added a side-by-side desktop symptom/diagnosis
+    view, compact mobile symptom carousel, clickable live sensor chips,
+    multi-line AI prompt box, and inline data-sources selector.
+  - **Calculators & Targets:** Added interactive sliders with a live-sync vs.
+    simulation reset bar, clearer DLI/VPD/Night-Spike charts, unclipped desktop
+    tables, compact mobile rows, and a collapsible `60/60` Drying & Curing
+    checklist.
+  - **My Setup & Handbook:** Moved upgrade recommendations above the capability
+    matrix, scoped multi-tent views to the selected tent, refreshed the
+    11-chapter **Handbook** with thematic chapter icons, and upgraded the
+    80-term **Glossary** with an inline search bar, horizontally scrollable
+    mobile category chips, and one-click filter reset.
 - **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
   phase-tip, and Setup Advisor GitHub links now pin to the installed
   integration's release tag (`v<version>` from `manifest.json`, falling back to

@@ -259,6 +259,15 @@ class FieldGuideConfig(TypedDict):
     grid_options: NotRequired[dict[str, str | int]]
 
 
+class PhaseTipTarget(TypedDict):
+    """Single structured target metric in ``PhaseTipPayload``."""
+
+    key: Literal["temp", "rh", "vpd", "dli"]
+    label: str
+    value: str
+    detail: NotRequired[str]
+
+
 class PhaseTipDeviation(TypedDict):
     """Single target deviation row in ``PhaseTipPayload``."""
 
@@ -289,8 +298,10 @@ class PhaseTipPayload(TypedDict):
     status_entity_id: NotRequired[str | None]
     heading: str
     phase_title: NotRequired[str]
+    custom_recipe_name: NotRequired[str | None]
     targets_label: NotRequired[str]
     targets_summary: NotRequired[str]
+    targets: NotRequired[list[PhaseTipTarget]]
     deviates_label: NotRequired[str]
     rec_short: NotRequired[str]
     deviations: NotRequired[list[PhaseTipDeviation]]
@@ -323,6 +334,7 @@ class LightCyclePayload(TypedDict):
     mode: NotRequired[LightCycleMode]
     is_lights_on: NotRequired[bool]
     actual_light_is_on: NotRequired[bool | None]
+    actual_light_unavailable: NotRequired[bool]
     current_light_pct: NotRequired[float | None]
     current_light_power_w: NotRequired[float | None]
     light_power_sensor_entity_id: NotRequired[str | None]
@@ -577,6 +589,14 @@ class ClimateTargetsLive(TypedDict):
     rh_pct: NotRequired[float | None]
 
 
+class ClimateTargetsUnavailable(TypedDict):
+    """Per-metric unavailability flags in ``ClimateTargetsPayload``."""
+
+    vpd: NotRequired[bool]
+    temp: NotRequired[bool]
+    rh: NotRequired[bool]
+
+
 class ClimateTargetsBandConfig(TypedDict):
     """Target bands rendered on ``climate-chart-card``."""
 
@@ -609,6 +629,7 @@ class ClimateTargetsPayload(TypedDict):
     phase_label: NotRequired[str]
     entities: NotRequired[ClimateTargetsEntities]
     live: NotRequired[ClimateTargetsLive]
+    unavailable: NotRequired[ClimateTargetsUnavailable]
     targets: NotRequired[ClimateTargetsBandConfig]
     photoperiod: NotRequired[ClimateTargetsPhotoperiod]
     dark_intervals: NotRequired[list[tuple[str, str]]]

@@ -97,9 +97,10 @@ All hardware fields are optional:
 
 1. **Open the `KrautControl` sidebar dashboard:** Verify that canopy
    temperature, humidity, Leaf VPD, and your active phase look right.
-2. **Skim the built-in Field Guide:** Check the **Field Guide · Phase Tip**
-   card in your tent cockpit (including when to switch to the next phase) or
-   open the **Field Guide** tab for Chapter `00` and live calculators.
+2. **Skim the built-in Field Guide:** Check the live **Field Guide · Phase Tip**
+   card in your tent's **Grow Journal** subview (including when to switch to the
+   next phase) or open the **Field Guide** tab for Chapter `00` and live
+   calculators.
 3. **Add extras only when you need them:** Lung Room, Irrigation Zones, Custom
    Phase Recipes, and Curing Jars are all optional — let the basics run
    smoothly for a couple of days first.

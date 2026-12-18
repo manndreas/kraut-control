@@ -1,26 +1,63 @@
 /**
- * Sleek Multi-Line Controller Status Card (`custom:kraut-control-status-card`).
+ * Home Assistant-native Controller Status & Active Health Card
+ * (`custom:kraut-control-status-card`).
  *
- * Replaces the single-line truncated HA tile in the Cockpit and Overview with:
- * - Multi-line wrapping `status_reason` (never cuts off German or English text)
- * - Colored left status accent bar + semantic MDI icon matching every ControllerStatus
- * - P0–P4 active priority badge with accessible `<kc-tooltip>` explanation
- * - Direct "Resume Autopilot" action button whenever a pause, manual hold,
- *   inspection light, or per-device exclusion is active
+ * 3-tier layout following `docs/dev/UI_STYLE_GUIDE.md`:
+ * - Tier 1: Integrated active P0/P1 problem stack (0 px when healthy) with
+ *   multi-line fault details, `hass-more-info` drill-down, and SPA navigation
+ * - Tier 2: Single accessible primary status surface with semantic accent bar,
+ *   multi-line wrapping reason, and WCAG AA `P0`–`P4` badge + `<kc-tooltip>`
+ * - Tier 3: Active pause/hold/inspection countdown chips, paused-device tooltip,
+ *   and direct "Resume Autopilot" action button
  * - Zero extra WebSocket traffic when `entity` is configured (pure reactive
- *   reads from `hass.states[entity]`)
+ *   reads from `hass.states`)
  */
 
-import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
-import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/card_i18n.ts";
+import { STATUS_CARD_I18N } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_ALERT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import {
+  collectActiveAlerts,
+  collectActiveTimers,
+  formatPriorityBadge,
+  type ResolvedStatusAlert,
+  type ResolvedStatusTimer,
+  resolveEffectiveCardTone,
+  resolveStatusPresentation,
+  type StatusAlertConfig,
+  type StatusLocaleStrings,
+  type StatusPresentation,
+  type StatusTone,
+  shouldShowResumeAction,
+} from "../status/helpers.ts";
+import { STATUS_CARD_STYLES } from "../status/styles.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../types.ts";
-import { dispatchMoreInfo, resolveCardLabels, resolveCardLang } from "./shared.ts";
+import {
+  dispatchMoreInfo,
+  navigateToLovelacePath,
+  resolveCardLabels,
+  resolveCardLang,
+  unrefTimer,
+} from "./shared.ts";
+
+export {
+  formatPriorityBadge,
+  resolveStatusPresentation,
+  type StatusAlertConfig,
+  type StatusPresentation,
+  type StatusTone,
+  shouldShowResumeAction,
+};
 
 export interface StatusCardConfig {
   type?: string;
@@ -29,293 +66,32 @@ export interface StatusCardConfig {
   growbox?: string;
   name?: string;
   language?: string;
+  alerts?: StatusAlertConfig[];
+  maintenance_pause_ends_entity?: string;
+  manual_hold_ends_entity?: string;
 }
 
-export type StatusTone = "green" | "blue" | "amber" | "orange" | "red" | "cyan" | "grey";
-
-export interface StatusPresentation {
-  tone: StatusTone;
-  icon: string;
-}
-
-type StatusLocaleStrings = Readonly<Record<StatusCardI18nKey, string>>;
-
-const _RESUMABLE_STATES = new Set([
-  "paused_maintenance",
-  "paused_door_open",
-  "paused_window_open",
-  "manual_override",
-  "inspection_light",
-]);
-
-/** Map every `ControllerStatus` state value to its semantic accent tone and MDI icon. */
-export function resolveStatusPresentation(state: string | null | undefined): StatusPresentation {
-  switch (state) {
-    case "optimal":
-      return { tone: "green", icon: "mdi:check-circle-outline" };
-    case "cooling_passive":
-      return { tone: "blue", icon: "mdi:fan" };
-    case "cooling_active":
-      return { tone: "blue", icon: "mdi:snowflake" };
-    case "heating":
-      return { tone: "blue", icon: "mdi:fire" };
-    case "humidifying":
-      return { tone: "blue", icon: "mdi:water-plus" };
-    case "dehumidifying":
-      return { tone: "blue", icon: "mdi:water-minus" };
-    case "pre_dark_purge":
-      return { tone: "blue", icon: "mdi:weather-sunset-down" };
-    case "out_of_range":
-      return { tone: "amber", icon: "mdi:alert-outline" };
-    case "paused_door_open":
-      return { tone: "amber", icon: "mdi:door-open" };
-    case "paused_window_open":
-      return { tone: "amber", icon: "mdi:window-open-variant" };
-    case "paused_maintenance":
-      return { tone: "amber", icon: "mdi:pause-circle-outline" };
-    case "inspection_light":
-      return { tone: "amber", icon: "mdi:flashlight" };
-    case "manual_override":
-      return { tone: "orange", icon: "mdi:hand-back-left-outline" };
-    case "emergency_leak_lockout":
-      return { tone: "red", icon: "mdi:water-alert" };
-    case "emergency_thermal_cutoff":
-      return { tone: "red", icon: "mdi:thermometer-alert" };
-    case "fault_empty_tank":
-      return { tone: "red", icon: "mdi:cup-off-outline" };
-    case "advisor_observing":
-      return { tone: "cyan", icon: "mdi:eye-outline" };
-    // standby, unknown, unavailable, and any future fallback status
-    default:
-      return { tone: "grey", icon: "mdi:power-standby" };
-  }
-}
-
-/** Normalize raw `active_priority` attribute (e.g. `P2_CLIMATE` or `P2`) to `P0`..`P4`. */
-export function formatPriorityBadge(raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  const match = /^P([0-4])/i.exec(raw.trim());
-  return match ? `P${match[1]}` : null;
-}
-
-/** Return true when the status card should offer a direct "Resume Autopilot" action. */
-export function shouldShowResumeAction(
-  stateObj: HassEntityState | undefined,
-  resumeEntity: string | null | undefined,
-): boolean {
-  if (!resumeEntity || !stateObj) return false;
-  if (_RESUMABLE_STATES.has(stateObj.state)) return true;
-  // Also check attributes because higher-priority states (e.g. active cooling) can mask
-  // concurrent pauses, manual holds, or per-device exclusions.
-  const attrs = stateObj.attributes ?? {};
-  if (
-    attrs.maintenance_pause_active === true ||
-    attrs.inspection_light_active === true ||
-    attrs.manual_override_active === true
-  ) {
-    return true;
-  }
-  const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
-  return Number.isFinite(excludedCount) && excludedCount > 0;
-}
+const _TIMER_TICK_MS = 30_000;
 
 export class KrautControlStatusCard extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_ALERT_STYLES,
-    css`
-      ha-card {
-        position: relative;
-        /* Keep visible so <kc-tooltip> popovers are not clipped by the card bounds. */
-        overflow: visible;
-        padding: 12px 14px 12px 16px;
-        color: var(--primary-text-color);
-        background: var(--kc-surface-card);
-        border-left: 4px solid var(--kc-status-accent, var(--kc-divider));
-      }
-
-      ha-card.tone-green {
-        --kc-status-accent: var(--success-color, #4caf50);
-      }
-      ha-card.tone-blue {
-        --kc-status-accent: var(--info-color, #2196f3);
-      }
-      ha-card.tone-amber {
-        --kc-status-accent: var(--warning-color, #ff9800);
-      }
-      ha-card.tone-orange {
-        --kc-status-accent: #fb8c00;
-      }
-      ha-card.tone-red {
-        --kc-status-accent: var(--error-color, #e53935);
-      }
-      ha-card.tone-cyan {
-        --kc-status-accent: #00acc1;
-      }
-      ha-card.tone-grey {
-        --kc-status-accent: var(--disabled-text-color, #9e9e9e);
-      }
-
-      .st-main {
-        display: flex;
-        align-items: flex-start;
-        gap: 12px;
-      }
-
-      .st-icon-wrap {
-        flex: 0 0 38px;
-        width: 38px;
-        height: 38px;
-        border-radius: 50%;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--kc-status-accent);
-        background: color-mix(in srgb, var(--kc-status-accent) 14%, transparent);
-        --mdc-icon-size: 22px;
-        cursor: pointer;
-        border: none;
-        padding: 0;
-      }
-
-      .st-content {
-        flex: 1 1 auto;
-        min-width: 0;
-      }
-
-      .st-body {
-        flex: 1 1 auto;
-        min-width: 0;
-        cursor: pointer;
-        border-radius: var(--kc-radius-s, 6px);
-      }
-
-      .st-top-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-
-      .st-state-title {
-        font-size: var(--kc-font-l, 1rem);
-        font-weight: 600;
-        line-height: var(--kc-lh-tight);
-        color: var(--primary-text-color);
-        word-break: break-word;
-      }
-
-      .st-meta-badges {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        flex-wrap: wrap;
-      }
-
-      .st-prio {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        padding: 2px 8px;
-        border-radius: var(--kc-radius-pill);
-        font-size: var(--kc-font-xs);
-        font-weight: 700;
-        line-height: 1.25;
-        letter-spacing: 0.02em;
-      }
-      .st-prio.prio-p0 {
-        background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
-        color: var(--error-color, #e53935);
-      }
-      .st-prio.prio-p1 {
-        background: color-mix(in srgb, #f4511e 18%, transparent);
-        color: #f4511e;
-      }
-      .st-prio.prio-p2 {
-        background: color-mix(in srgb, var(--warning-color, #ff9800) 18%, transparent);
-        color: color-mix(in srgb, var(--warning-color, #e65100) 75%, var(--primary-text-color));
-      }
-      .st-prio.prio-p3 {
-        background: color-mix(in srgb, #26a69a 18%, transparent);
-        color: color-mix(in srgb, #00897b 65%, var(--primary-text-color));
-      }
-      .st-prio.prio-p4 {
-        background: color-mix(in srgb, #5c6bc0 18%, transparent);
-        color: color-mix(in srgb, #5c6bc0 65%, var(--primary-text-color));
-      }
-
-      .st-paused-chip {
-        display: inline-flex;
-        align-items: center;
-        padding: 2px 8px;
-        border-radius: var(--kc-radius-pill);
-        font-size: var(--kc-font-xs);
-        font-weight: 600;
-        background: color-mix(in srgb, var(--warning-color, #ff9800) 16%, transparent);
-        border: 1px solid color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
-        color: var(--primary-text-color);
-      }
-
-      .st-reason {
-        margin-top: 3px;
-        font-size: var(--kc-font-m, 0.875rem);
-        line-height: var(--kc-lh-normal);
-        color: var(--secondary-text-color);
-        white-space: normal;
-        overflow-wrap: anywhere;
-        cursor: pointer;
-      }
-
-      .st-actions {
-        margin-top: 10px;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-
-      .st-resume-btn {
-        appearance: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 36px;
-        padding: 6px 14px;
-        border-radius: var(--kc-radius-pill);
-        border: 1px solid color-mix(in srgb, var(--warning-color, #ff9800) 60%, transparent);
-        background: color-mix(in srgb, var(--warning-color, #ff9800) 16%, transparent);
-        color: var(--primary-text-color);
-        font-family: inherit;
-        font-size: var(--kc-font-s);
-        font-weight: 600;
-        cursor: pointer;
-        --mdc-icon-size: 18px;
-        transition: background-color 0.15s ease, border-color 0.15s ease;
-      }
-
-      .st-resume-btn:hover:not(:disabled) {
-        background: color-mix(in srgb, var(--warning-color, #ff9800) 26%, transparent);
-        border-color: var(--warning-color, #ff9800);
-      }
-
-      .st-resume-btn:disabled {
-        opacity: 0.55;
-        cursor: wait;
-      }
-
-      .st-hint {
-        font-size: var(--kc-font-m);
-        color: var(--secondary-text-color);
-      }
-    `,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    STATUS_CARD_STYLES,
   ];
 
   static override properties = {
     _config: { state: true },
     _resolvedEntity: { state: true },
+    _hydrating: { state: true },
+    _hydrateError: { state: true },
+    _notFound: { state: true },
     _busy: { state: true },
     _error: { state: true },
     _stateSig: { state: true },
+    _nowMs: { state: true },
   };
 
   static getStubConfig(): StatusCardConfig {
@@ -325,30 +101,39 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   private _hass: HomeAssistant | null = null;
-  private _hydrating = false;
   private _hydrateSeq = 0;
   private _hydrateAttemptedKey = "";
   private _hydrateRetryAfterMs = 0;
+  private _countdownTimer: ReturnType<typeof setInterval> | null = null;
 
   declare private _config: StatusCardConfig;
   declare private _resolvedEntity: string | null;
+  declare private _hydrating: boolean;
+  declare private _hydrateError: string | null;
+  declare private _notFound: boolean;
   declare private _busy: boolean;
   declare private _error: string | null;
   declare private _stateSig: string;
+  declare private _nowMs: number;
 
   constructor() {
     super();
     this._config = {};
     this._resolvedEntity = null;
+    this._hydrating = false;
+    this._hydrateError = null;
+    this._notFound = false;
     this._busy = false;
     this._error = null;
     this._stateSig = "";
+    this._nowMs = Date.now();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._hydrateSeq += 1;
     this._hydrating = false;
+    this._stopCountdownTimer();
   }
 
   setConfig(config: StatusCardConfig): void {
@@ -356,9 +141,12 @@ export class KrautControlStatusCard extends LitElement {
     this._resolvedEntity = this._config.entity || null;
     this._hydrateSeq += 1;
     this._hydrating = false;
+    this._hydrateError = null;
+    this._notFound = false;
     this._hydrateAttemptedKey = "";
     this._hydrateRetryAfterMs = 0;
     this._error = null;
+    this._nowMs = Date.now();
     this._syncStateSignature();
     if (!this._resolvedEntity && this._hass) {
       void this._hydrateEntity();
@@ -396,14 +184,33 @@ export class KrautControlStatusCard extends LitElement {
     return this._config.entity || this._resolvedEntity || null;
   }
 
-  // `_hass` is intentionally non-reactive; derive `_stateSig` from only the watched entity's
-  // displayed fields so unrelated HA state ticks do not trigger re-renders.
+  private _ensureCountdownTimer(active: boolean): void {
+    if (active && this._countdownTimer === null) {
+      this._countdownTimer = setInterval(() => {
+        this._nowMs = Date.now();
+      }, _TIMER_TICK_MS);
+      unrefTimer(this._countdownTimer);
+    } else if (!active && this._countdownTimer !== null) {
+      this._stopCountdownTimer();
+    }
+  }
+
+  private _stopCountdownTimer(): void {
+    if (this._countdownTimer !== null) {
+      clearInterval(this._countdownTimer);
+      this._countdownTimer = null;
+    }
+  }
+
+  // `_hass` is intentionally non-reactive; derive `_stateSig` from only the watched status,
+  // alert, and timer entities so unrelated HA state ticks do not trigger re-renders.
   private _syncStateSignature(): void {
     const lang = this._resolvedLang();
     const eid = this._entityId();
-    const st = eid && this._hass?.states ? this._hass.states[eid] : undefined;
+    const states = this._hass?.states;
+    const st = eid && states ? states[eid] : undefined;
     const attrs = st?.attributes ?? {};
-    const sig = [
+    const parts: string[] = [
       lang,
       eid || "",
       st?.state ?? "",
@@ -414,10 +221,37 @@ export class KrautControlStatusCard extends LitElement {
       Array.isArray(attrs.excluded_actuator_names) ? attrs.excluded_actuator_names.join(",") : "",
       String(attrs.maintenance_pause_active ?? ""),
       String(attrs.inspection_light_active ?? ""),
+      String(attrs.inspection_light_ends_at ?? ""),
       String(attrs.manual_override_active ?? ""),
       Array.isArray(attrs.manual_override_names) ? attrs.manual_override_names.join(",") : "",
-    ].join("|");
+    ];
+
+    if (this._config.alerts) {
+      for (const alert of this._config.alerts) {
+        const aState = alert?.entity && states ? states[alert.entity] : undefined;
+        const aDetail =
+          alert?.detail_attribute && aState?.attributes
+            ? String(aState.attributes[alert.detail_attribute] ?? "")
+            : "";
+        parts.push(
+          alert?.entity || "",
+          aState?.state ?? "",
+          String(aState?.attributes?.friendly_name ?? ""),
+          aDetail,
+        );
+      }
+    }
+
+    if (this._config.maintenance_pause_ends_entity) {
+      parts.push(states?.[this._config.maintenance_pause_ends_entity]?.state ?? "");
+    }
+    if (this._config.manual_hold_ends_entity) {
+      parts.push(states?.[this._config.manual_hold_ends_entity]?.state ?? "");
+    }
+
+    const sig = parts.join("|");
     if (sig !== this._stateSig) {
+      this._nowMs = Date.now();
       this._stateSig = sig;
     }
   }
@@ -430,6 +264,8 @@ export class KrautControlStatusCard extends LitElement {
     }
     const seq = ++this._hydrateSeq;
     this._hydrating = true;
+    this._hydrateError = null;
+    this._notFound = false;
     this._hydrateAttemptedKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
     try {
       const msg: Record<string, unknown> = {
@@ -444,12 +280,15 @@ export class KrautControlStatusCard extends LitElement {
       if (res?.found && res.status_entity_id) {
         this._resolvedEntity = res.status_entity_id;
         this._hydrateRetryAfterMs = 0;
+        this._notFound = false;
         this._syncStateSignature();
       } else {
+        this._notFound = true;
         this._hydrateRetryAfterMs = Date.now() + 15000;
       }
-    } catch {
+    } catch (err) {
       if (seq !== this._hydrateSeq) return;
+      this._hydrateError = extractHaErrorMessage(err);
       this._hydrateRetryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._hydrateSeq) {
@@ -458,17 +297,26 @@ export class KrautControlStatusCard extends LitElement {
     }
   }
 
-  private _openMoreInfo(): void {
-    const eid = this._entityId();
+  private _onRetryHydrate(): void {
+    this._hydrateRetryAfterMs = 0;
+    this._hydrateAttemptedKey = "";
+    this._hydrateError = null;
+    this._notFound = false;
+    void this._hydrateEntity();
+  }
+
+  private _openMoreInfo(entityId?: string | null): void {
+    const eid = entityId ?? this._entityId();
     if (!eid) return;
     dispatchMoreInfo(this, eid);
   }
 
-  private _onBodyKeyDown(ev: KeyboardEvent): void {
-    if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      this._openMoreInfo();
+  private _onAlertClick(alert: ResolvedStatusAlert): void {
+    if (alert.navigationPath) {
+      navigateToLovelacePath(alert.navigationPath);
+      return;
     }
+    dispatchMoreInfo(this, alert.entity);
   }
 
   private async _onResumeClick(ev: Event): Promise<void> {
@@ -534,26 +382,144 @@ export class KrautControlStatusCard extends LitElement {
     if (reason) return reason;
 
     if (state === "unavailable" || state === "unknown") {
-      return t.unavailable;
+      return t.unavailable_detail;
     }
     return "";
+  }
+
+  private _renderAlerts(
+    alerts: readonly ResolvedStatusAlert[],
+    t: StatusLocaleStrings,
+  ): TemplateResult | typeof nothing {
+    if (alerts.length === 0) return nothing;
+    return html`
+      <div
+        class="st-alerts-stack"
+        role="status"
+        aria-live="polite"
+        aria-label=${t.alerts_region_label}
+      >
+        ${alerts.map(
+          (alert) => html`
+            <button
+              type="button"
+              class="st-alert-item sev-${alert.severity}"
+              data-alert-entity=${alert.entity}
+              title=${alert.navigationPath ? t.open_lung_rooms : t.open_details}
+              @click=${() => this._onAlertClick(alert)}
+            >
+              <ha-icon
+                class="st-alert-icon"
+                icon=${alert.icon}
+                aria-hidden="true"
+              ></ha-icon>
+              <span class="st-alert-text">
+                <span class="st-alert-title">${alert.title}</span>
+                ${
+                  alert.detail
+                    ? html`<span class="st-alert-detail">${alert.detail}</span>`
+                    : nothing
+                }
+              </span>
+              <ha-icon
+                class="st-alert-affordance"
+                icon=${alert.navigationPath ? "mdi:arrow-right" : "mdi:open-in-new"}
+                aria-hidden="true"
+              ></ha-icon>
+            </button>
+          `,
+        )}
+      </div>
+    `;
+  }
+
+  private _renderTimerChip(timer: ResolvedStatusTimer, t: StatusLocaleStrings): TemplateResult {
+    const content = html`
+      <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
+      <span>${timer.label}</span>
+      <span class="st-chip-sep" aria-hidden="true">·</span>
+      <span>${timer.remainingLabel}</span>
+    `;
+    if (timer.entity) {
+      return html`
+        <button
+          type="button"
+          class="st-chip st-timer-chip kind-${timer.kind}"
+          data-timer-kind=${timer.kind}
+          title=${t.open_details}
+          @click=${() => this._openMoreInfo(timer.entity)}
+        >
+          ${content}
+        </button>
+      `;
+    }
+    return html`
+      <span class="st-chip st-timer-chip kind-${timer.kind}" data-timer-kind=${timer.kind}>
+        ${content}
+      </span>
+    `;
+  }
+
+  private _renderMissingState(t: StatusLocaleStrings): TemplateResult {
+    if (this._hydrating) {
+      return html`
+        <ha-card class="tone-grey is-chrome-state" aria-busy="true" aria-label=${t.waiting}>
+          <div class="st-skel-wrap">
+            <div class="kc-skel-box st-skel-circle"></div>
+            <div class="st-skel-lines">
+              <div class="kc-skel-box" style="width: 44%; height: 15px;"></div>
+              <div class="kc-skel-box" style="width: 78%; height: 13px;"></div>
+            </div>
+          </div>
+        </ha-card>
+      `;
+    }
+    if (this._hydrateError) {
+      return html`
+        <ha-card class="tone-grey is-chrome-state">
+          <div class="kc-error-box" role="alert">
+            <span class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+              <span>${t.hydrate_error} ${this._hydrateError}</span>
+            </span>
+            <button
+              type="button"
+              class="kc-retry-btn"
+              data-action="retry-hydrate"
+              @click=${this._onRetryHydrate}
+            >
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              ${t.retry_btn}
+            </button>
+          </div>
+        </ha-card>
+      `;
+    }
+    return html`
+      <ha-card class="tone-grey is-chrome-state">
+        <div class="kc-empty-state">
+          <ha-icon icon="mdi:power-standby" aria-hidden="true"></ha-icon>
+          <span>${this._notFound ? t.empty_growbox : t.waiting}</span>
+        </div>
+      </ha-card>
+    `;
   }
 
   protected override render(): TemplateResult {
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
     const eid = this._entityId();
-    const stateObj = eid && this._hass?.states ? this._hass.states[eid] : undefined;
+    const states = this._hass?.states;
+    const stateObj = eid && states ? states[eid] : undefined;
 
     if (!stateObj) {
-      return html`
-        <ha-card class="tone-grey">
-          <div class="st-hint">${t.waiting}</div>
-        </ha-card>
-      `;
+      this._ensureCountdownTimer(false);
+      return this._renderMissingState(t);
     }
 
     const attrs = stateObj.attributes ?? {};
     const pres = resolveStatusPresentation(stateObj.state);
+    const activeAlerts = collectActiveAlerts(this._config.alerts, states, t);
+    const effectiveTone = resolveEffectiveCardTone(pres.tone, activeAlerts);
     const titleText = this._formatStateTitle(stateObj, t);
     const subtitle = this._buildSubtitle(stateObj, t);
     const prio = formatPriorityBadge(attrs.active_priority);
@@ -561,89 +527,112 @@ export class KrautControlStatusCard extends LitElement {
       ? (t as Readonly<Record<string, string>>)[`prio_${prio.toLowerCase()}`] || ""
       : "";
     const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
+    const hasExcluded = Number.isFinite(excludedCount) && excludedCount > 0;
     const excludedNames = Array.isArray(attrs.excluded_actuator_names)
       ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
       : [];
+    const activeTimers = collectActiveTimers(this._config, stateObj, states, this._nowMs, t);
+    this._ensureCountdownTimer(activeTimers.length > 0);
     const showResume = shouldShowResumeAction(stateObj, this._config.resume_entity);
+    const showFooter = activeTimers.length > 0 || hasExcluded || showResume;
+    const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
 
     return html`
-      <ha-card class="tone-${pres.tone}">
+      <ha-card class="tone-${effectiveTone} state-tone-${pres.tone}">
+        ${this._renderAlerts(activeAlerts, t)}
+
         <div class="st-main">
           <button
             type="button"
-            class="st-icon-wrap"
-            aria-label=${this._config.name || t.heading_fallback}
-            @click=${this._openMoreInfo}
+            class="st-primary-btn"
+            aria-label=${primaryLabel}
+            title=${t.open_details}
+            @click=${() => this._openMoreInfo()}
           >
-            <ha-icon icon=${pres.icon}></ha-icon>
+            <span class="st-icon-wrap" aria-hidden="true">
+              <ha-icon icon=${pres.icon} aria-hidden="true"></ha-icon>
+            </span>
+            <span class="st-text-col">
+              <span class="st-title-line">
+                <span class="st-state-title">${titleText}</span>
+                <ha-icon
+                  class="st-drill-icon"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </span>
+              ${subtitle ? html`<div class="st-reason">${subtitle}</div>` : nothing}
+            </span>
           </button>
 
-          <div class="st-content">
-            <div class="st-top-row">
-              <div
-                class="st-body"
-                role="button"
-                tabindex="0"
-                @click=${this._openMoreInfo}
-                @keydown=${this._onBodyKeyDown}
-              >
-                <span class="st-state-title">${titleText}</span>
-              </div>
-              <span class="st-meta-badges">
-                ${
-                  Number.isFinite(excludedCount) && excludedCount > 0
-                    ? html`
-                      <span
-                        class="st-paused-chip"
-                        title=${excludedNames.join(", ")}
-                      >
-                        ${t.paused_devices.replace("{count}", String(excludedCount))}
-                      </span>
-                    `
-                    : nothing
-                }
-                ${
-                  prio
-                    ? html`
-                      <span class="st-prio prio-${prio.toLowerCase()}">
-                        ${prio}
-                        ${
-                          prioTip
-                            ? html`<kc-tooltip
-                              label=${prio}
-                              text=${prioTip}
-                            ></kc-tooltip>`
-                            : nothing
-                        }
-                      </span>
-                    `
-                    : nothing
-                }
-              </span>
-            </div>
-
-            ${
-              subtitle
-                ? html`<div class="st-reason" @click=${this._openMoreInfo}>${subtitle}</div>`
-                : nothing
-            }
-          </div>
+          ${
+            prio
+              ? html`
+                <span class="st-meta-badges">
+                  <span class="st-prio prio-${prio.toLowerCase()}">
+                    <span class="st-prio-dot" aria-hidden="true"></span>
+                    <span>${prio}</span>
+                    ${
+                      prioTip
+                        ? html`<kc-tooltip label=${prio} text=${prioTip}></kc-tooltip>`
+                        : nothing
+                    }
+                  </span>
+                </span>
+              `
+              : nothing
+          }
         </div>
 
         ${
-          showResume
+          showFooter
             ? html`
-              <div class="st-actions">
-                <button
-                  type="button"
-                  class="st-resume-btn"
-                  data-action="resume-autopilot"
-                  ?disabled=${this._busy}
-                  @click=${this._onResumeClick}
-                >
-                  <ha-icon icon="mdi:play"></ha-icon>
-                  ${t.resume_btn}
-                </button>
+              <div class="st-footer">
+                ${
+                  activeTimers.length > 0 || hasExcluded
+                    ? html`
+                      <div class="st-chips">
+                        ${activeTimers.map((timer) => this._renderTimerChip(timer, t))}
+                        ${
+                          hasExcluded
+                            ? html`
+                              <span class="st-chip st-paused-chip">
+                                <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+                                <span>${t.paused_devices.replace("{count}", String(excludedCount))}</span>
+                                ${
+                                  excludedNames.length > 0
+                                    ? html`<kc-tooltip
+                                      label=${t.paused_devices_label}
+                                      text=${excludedNames.join(", ")}
+                                    ></kc-tooltip>`
+                                    : nothing
+                                }
+                              </span>
+                            `
+                            : nothing
+                        }
+                      </div>
+                    `
+                    : nothing
+                }
+                ${
+                  showResume
+                    ? html`
+                      <div class="st-actions">
+                        <button
+                          type="button"
+                          class="kc-btn-tonal st-resume-btn"
+                          data-action="resume-autopilot"
+                          ?disabled=${this._busy}
+                          @click=${this._onResumeClick}
+                        >
+                          <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
+                          ${t.resume_btn}
+                        </button>
+                      </div>
+                    `
+                    : nothing
+                }
               </div>
             `
             : nothing
@@ -653,7 +642,10 @@ export class KrautControlStatusCard extends LitElement {
           this._error
             ? html`
               <div class="kc-alert is-error" role="alert">
-                <span>${this._error}</span>
+                <span class="st-error-body">
+                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                  <span>${this._error}</span>
+                </span>
                 <button
                   type="button"
                   class="kc-alert-dismiss"
@@ -662,7 +654,7 @@ export class KrautControlStatusCard extends LitElement {
                     this._error = null;
                   }}
                 >
-                  ✕
+                  <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
                 </button>
               </div>
             `
@@ -679,6 +671,6 @@ registerCustomCard({
   type: "kraut-control-status-card",
   name: "KrautControl Controller Status",
   description:
-    "Multi-line growbox controller status card with semantic accent bar, P0–P4 priority context, and direct Resume Autopilot action.",
+    "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, and direct Resume Autopilot action.",
   preview: true,
 });

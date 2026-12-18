@@ -2,18 +2,16 @@
  * Live Regulated Devices & Per-Device Exclusion Card
  * (`custom:kraut-control-actuators-card`).
  *
- * Features (P4 redesign):
- * - Responsive container-query (`@container`) layout: 6-column table on desktop
- *   (`>= 680px`) and clean 2-line divider list on mobile (`< 680px`), no box-in-box.
- * - Role-colored icons when active, muted when off, amber when paused/hold, red on
- *   fault, plus subtle active status dot (respecting `prefers-reduced-motion`).
- * - Capability-honest Actual / Target display: single clean value when converged,
- *   highlighted `Actual → Target` arrow only on real divergence, no fake percentages
- *   for binary smart plugs.
- * - Composite Meltem KWL ventilation display (`In 20% · Out 20%`) with one pause control.
- * - Scope headings (`scope: "all"`) & visual grouping for `>= 2` same-role devices.
- * - Compact `36×36px` icon-only Pause / Resume / Extend (`+`) buttons and scope-isolated
- *   "Resume all" button (never calls global `resume_autopilot`).
+ * Home Assistant-native 4-tier layout following `docs/dev/UI_STYLE_GUIDE.md`:
+ * - Tier 0: Optional `.kc-card-header` (`show_header !== false`) with MDI icon & growbox badge.
+ * - Tier 1: Unified fault / pause / manual-hold strip + scope-isolated "Resume all" button
+ *   and compact P0 safety reminder (0 px when healthy).
+ * - Tier 2/3: `@container`-responsive layout — 6-column desktop table (`>= 680px`) and clean
+ *   2-level mobile/narrow list (`< 680px`) with 34px circular HA icon badges, WCAG 2.1 AA
+ *   `P0`–`P4` pills and `Actual → Target` divergence pills, role grouping, and inline
+ *   duration drawer.
+ * - Resilient states: zero-CLS `.kc-skeleton`, `.kc-empty-state`, `.kc-error-box` with Retry,
+ *   and dismissible `.kc-alert.is-error` for service errors.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
@@ -25,6 +23,7 @@ import {
   formatRemainingUntil,
   type GroupedDeviceItem,
   groupActuatorDevices,
+  isFaultDevice,
   priorityClass,
   type RoleGroupItem,
   roleAccentColor,
@@ -37,7 +36,12 @@ import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { ACTUATORS_CARD_I18N, type ActuatorsCardI18nKey } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { ActuatorOverviewDevice, ActuatorOverviewPayload, HomeAssistant } from "../types.ts";
 import {
@@ -60,6 +64,7 @@ export {
   formatDeviceStatusDisplay,
   formatRemainingUntil,
   groupActuatorDevices,
+  isFaultDevice,
   quantizePowerState,
   roleAccentColor,
 };
@@ -69,7 +74,13 @@ const _POWER_REFRESH_THROTTLE_MS = 2500;
 const _PERIODIC_REFRESH_MS = 30000;
 
 export class KrautControlActuatorsCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_DIVIDER_LIST_STYLES, ACTUATORS_CARD_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    KC_ALERT_STYLES,
+    ACTUATORS_CARD_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -237,8 +248,8 @@ export class KrautControlActuatorsCard extends LitElement {
     return Math.max(3, Math.min(8, 1 + Math.ceil(count * 0.7)));
   }
 
-  getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: 12, rows: "auto" };
+  getGridOptions(): { columns: string; rows: string } {
+    return { columns: "full", rows: "auto" };
   }
 
   private _resolvedLang(): string {
@@ -401,6 +412,13 @@ export class KrautControlActuatorsCard extends LitElement {
     }
   }
 
+  private _retryFetch(): void {
+    this._error = null;
+    this._retryAfterMs = 0;
+    this._loading = true;
+    void this._maybeRefresh(true);
+  }
+
   private _lbl(
     key: ActuatorsCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
@@ -531,10 +549,22 @@ export class KrautControlActuatorsCard extends LitElement {
     this._openMenuMode = mode;
   }
 
+  private _renderPriorityBadge(priority: string): TemplateResult {
+    return html`
+      <span class="ac-prio ${priorityClass(priority)}">
+        <span class="ac-prio-dot" aria-hidden="true"></span>
+        <span>${priority}</span>
+      </span>
+    `;
+  }
+
   private _renderDurationMenu(dev: ActuatorOverviewDevice, busy: boolean): TemplateResult {
     const isExtend = this._openMenuMode === "extend";
     return html`
       <div class="ac-menu" data-menu-mode="${this._openMenuMode}">
+        <span class="ac-menu-label">
+          ${isExtend ? this._lbl("extend_by_label") : this._lbl("pause_for_label")}
+        </span>
         <button
           type="button"
           class="ac-menu-btn"
@@ -591,7 +621,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const isSubrow = Boolean(opts?.isSubrow);
     const isExcluded = dev.excluded;
     const isHold = dev.control_state === "manual_hold";
-    const isFault = dev.control_state === "unavailable" || dev.control_state === "mode_conflict";
+    const isFault = isFaultDevice(dev);
     const isPausedOrHold = isExcluded || isHold;
 
     const rowClasses = ["ac-row"];
@@ -605,10 +635,13 @@ export class KrautControlActuatorsCard extends LitElement {
     const pauseMenuOpen = menuOpen && this._openMenuMode === "pause";
     const extendMenuOpen = menuOpen && this._openMenuMode === "extend";
 
-    const iconClasses = ["ac-icon"];
-    if (isFault) iconClasses.push("is-fault");
-    else if (isPausedOrHold) iconClasses.push("is-paused");
-    else if (!dev.actual_is_on) iconClasses.push("is-off");
+    const iconStateClass = isFault
+      ? "is-fault"
+      : isPausedOrHold
+        ? "is-paused"
+        : !dev.actual_is_on
+          ? "is-off"
+          : "";
 
     const dotClasses = ["ac-dot"];
     if (isFault) dotClasses.push("is-fault");
@@ -620,17 +653,29 @@ export class KrautControlActuatorsCard extends LitElement {
       }
     }
 
+    const lang = this._resolvedLang();
+    const lessThanMin = this._lbl("less_than_minute");
     let ctrlPill: TemplateResult | typeof nothing = nothing;
     if (isExcluded) {
-      const rem = formatRemainingUntil(dev.excluded_until, this._nowMs);
+      const rem = formatRemainingUntil(dev.excluded_until, this._nowMs, lang, lessThanMin);
       const text = rem
         ? this._lbl("paused_remaining", { duration: rem })
         : this._lbl("paused_indefinite");
-      ctrlPill = html`<span class="ac-ctrl-pill">⏸ ${text}</span>`;
+      ctrlPill = html`
+        <span class="ac-ctrl-pill">
+          <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+          <span>${text}</span>
+        </span>
+      `;
     } else if (isHold) {
-      const rem = formatRemainingUntil(dev.manual_hold_until, this._nowMs);
+      const rem = formatRemainingUntil(dev.manual_hold_until, this._nowMs, lang, lessThanMin);
       const text = rem ? this._lbl("hold_remaining", { duration: rem }) : dev.control_state_label;
-      ctrlPill = html`<span class="ac-ctrl-pill">✋ ${text}</span>`;
+      ctrlPill = html`
+        <span class="ac-ctrl-pill">
+          <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
+          <span>${text}</span>
+        </span>
+      `;
     }
 
     const status = formatDeviceStatusDisplay(dev);
@@ -642,6 +687,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const pauseLabel = this._lbl("pause_btn");
     const resumeLabel = this._lbl("resume_btn");
     const extendLabel = this._lbl("extend_btn");
+    const openDetailsLabel = this._lbl("open_details");
 
     return html`
       <div
@@ -660,56 +706,59 @@ export class KrautControlActuatorsCard extends LitElement {
           type="button"
           class="ac-ident"
           @click=${() => this._openMoreInfo(dev.actuator_id)}
-          title="${dev.actuator_id}"
+          title="${openDetailsLabel} · ${dev.actuator_id}"
         >
           ${
             !isSubrow
-              ? html`<ha-icon
-                class="${iconClasses.join(" ")}"
-                icon="${dev.icon}"
-              ></ha-icon>`
+              ? html`
+                <span class="ac-icon-wrap ${iconStateClass}" aria-hidden="true">
+                  <ha-icon
+                    class="ac-icon ${iconStateClass}"
+                    icon="${dev.icon}"
+                    aria-hidden="true"
+                  ></ha-icon>
+                </span>
+              `
               : nothing
           }
           <span class="ac-ident-text">
-            <span class="ac-name">${dev.name}</span>
+            <span class="ac-name-line">
+              <span class="ac-name">${dev.name}</span>
+              <ha-icon class="ac-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            </span>
             ${!isSubrow ? html`<span class="ac-sub">${dev.role_label}</span>` : nothing}
           </span>
         </button>
 
         <div class="ac-meta">
-          <div class="ac-status-cell">
-            <span class="${dotClasses.join(" ")}" aria-hidden="true"></span>
-            <span class="ac-val-actual">${status.primary}</span>
-            ${
-              status.diverging && status.target
-                ? html`
-                  <span class="ac-arrow" aria-hidden="true">→</span>
-                  <span class="ac-val-target">${status.target}</span>
-                `
-                : nothing
-            }
-            ${status.hint ? html`<span class="ac-val-hint">${status.hint}</span>` : nothing}
-          </div>
+          <div class="ac-telemetry">
+            <div class="ac-status-cell">
+              <span class="${dotClasses.join(" ")}" aria-hidden="true"></span>
+              <span class="ac-val-actual">${status.primary}</span>
+              ${
+                status.diverging && status.target
+                  ? html`
+                    <span class="ac-arrow" aria-hidden="true">→</span>
+                    <span class="ac-val-target">${status.target}</span>
+                  `
+                  : nothing
+              }
+              ${status.hint ? html`<span class="ac-val-hint">${status.hint}</span>` : nothing}
+            </div>
 
-          <div class="ac-power-cell ${hasPower ? "" : "is-empty"}">
-            ${hasPower ? `${dev.power_w} W` : "—"}
+            <div class="ac-telemetry-right">
+              <div class="ac-power-cell ${hasPower ? "" : "is-empty"}">
+                ${hasPower ? `${dev.power_w} W` : "—"}
+              </div>
+
+              <div class="ac-prio-cell">
+                ${showPrio && dev.priority ? this._renderPriorityBadge(dev.priority) : nothing}
+              </div>
+            </div>
           </div>
 
           <div class="ac-reason-cell">
-            ${ctrlPill}
-            ${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
-          </div>
-
-          <div class="ac-prio-cell">
-            ${
-              showPrio
-                ? html`
-                  <span class="ac-prio ${priorityClass(dev.priority)}">
-                    ${dev.priority}
-                  </span>
-                `
-                : nothing
-            }
+            ${ctrlPill}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
           </div>
         </div>
 
@@ -719,37 +768,37 @@ export class KrautControlActuatorsCard extends LitElement {
               ? html`
                 <button
                   type="button"
-                  class="ac-icon-btn ac-extend-btn"
+                  class="kc-icon-btn ac-icon-btn ac-extend-btn"
                   ?disabled=${busy}
                   aria-label="${extendLabel}"
                   title="${extendLabel}"
                   aria-expanded=${extendMenuOpen ? "true" : "false"}
                   @click=${() => this._toggleMenu(dev.actuator_id, "extend")}
                 >
-                  <ha-icon icon="mdi:plus"></ha-icon>
+                  <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
                 </button>
                 <button
                   type="button"
-                  class="ac-icon-btn is-resume ac-resume-btn"
+                  class="kc-icon-btn ac-icon-btn is-resume ac-resume-btn"
                   ?disabled=${busy}
                   aria-label="${resumeLabel}"
                   title="${resumeLabel}"
                   @click=${() => this._setExclusion(dev.actuator_id, false)}
                 >
-                  <ha-icon icon="mdi:play"></ha-icon>
+                  <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
                 </button>
               `
               : html`
                 <button
                   type="button"
-                  class="ac-icon-btn ac-pause-btn"
+                  class="kc-icon-btn ac-icon-btn ac-pause-btn"
                   ?disabled=${busy}
                   aria-label="${pauseLabel}"
                   title="${pauseLabel}"
                   aria-expanded=${pauseMenuOpen ? "true" : "false"}
                   @click=${() => this._toggleMenu(dev.actuator_id, "pause")}
                 >
-                  <ha-icon icon="mdi:pause"></ha-icon>
+                  <ha-icon icon="mdi:pause" aria-hidden="true"></ha-icon>
                 </button>
               `
           }
@@ -762,14 +811,9 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _renderRoleGroup(group: RoleGroupItem): TemplateResult {
     const anyOn = group.devices.some((d) => d.actual_is_on);
-    const anyFault = group.devices.some(
-      (d) => d.control_state === "unavailable" || d.control_state === "mode_conflict",
-    );
+    const anyFault = group.devices.some((d) => isFaultDevice(d));
     const allPaused = group.devices.every((d) => d.excluded || d.control_state === "manual_hold");
-    const iconClasses = ["ac-icon"];
-    if (anyFault) iconClasses.push("is-fault");
-    else if (allPaused) iconClasses.push("is-paused");
-    else if (!anyOn) iconClasses.push("is-off");
+    const iconStateClass = anyFault ? "is-fault" : allPaused ? "is-paused" : !anyOn ? "is-off" : "";
 
     return html`
       <div class="ac-group" data-role-group="${group.role}">
@@ -778,10 +822,13 @@ export class KrautControlActuatorsCard extends LitElement {
           style="--ac-icon-color: ${roleAccentColor(group.role)};"
         >
           <div class="ac-group-ident">
-            <ha-icon
-              class="${iconClasses.join(" ")}"
-              icon="${group.icon}"
-            ></ha-icon>
+            <span class="ac-icon-wrap ${iconStateClass}" aria-hidden="true">
+              <ha-icon
+                class="ac-icon ${iconStateClass}"
+                icon="${group.icon}"
+                aria-hidden="true"
+              ></ha-icon>
+            </span>
             <span class="ac-group-title">${group.roleLabel}</span>
             <span class="ac-group-count">${group.devices.length}</span>
           </div>
@@ -794,9 +841,7 @@ export class KrautControlActuatorsCard extends LitElement {
             group.sharedPriority
               ? html`
                 <div class="ac-group-prio">
-                  <span class="ac-prio ${priorityClass(group.sharedPriority)}">
-                    ${group.sharedPriority}
-                  </span>
+                  ${this._renderPriorityBadge(group.sharedPriority)}
                 </div>
               `
               : nothing
@@ -813,19 +858,57 @@ export class KrautControlActuatorsCard extends LitElement {
     `;
   }
 
+  private _renderLoadingSkeleton(): TemplateResult {
+    return html`
+      <ha-card>
+        <div class="kc-skeleton" aria-busy="true" aria-label="${this._lbl("loading")}">
+          ${[0, 1, 2].map(
+            (i) => html`
+              <div class="ac-skel-row">
+                <div class="kc-skel-box ac-skel-circle"></div>
+                <div class="ac-skel-lines">
+                  <div class="kc-skel-box" style="width: ${i === 1 ? "46%" : "58%"}; height: 14px;"></div>
+                  <div class="kc-skel-box" style="width: ${i === 2 ? "62%" : "38%"}; height: 12px;"></div>
+                </div>
+                <div class="kc-skel-box ac-skel-action"></div>
+              </div>
+            `,
+          )}
+        </div>
+      </ha-card>
+    `;
+  }
+
   protected override render(): TemplateResult {
     if (this._error) {
       return html`
         <ha-card>
-          <div class="ac-error" role="alert">${this._error}</div>
+          <div class="kc-error-box" role="alert">
+            <span class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+              <span>${this._error}</span>
+            </span>
+            <button
+              type="button"
+              class="kc-retry-btn"
+              @click=${() => this._retryFetch()}
+            >
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              <span>${this._lbl("retry_btn")}</span>
+            </button>
+          </div>
         </ha-card>
       `;
     }
     if (!this._data) {
+      if (this._loading) {
+        return this._renderLoadingSkeleton();
+      }
       return html`
         <ha-card>
-          <div class="ac-hint">
-            ${this._loading ? this._lbl("loading") : this._lbl("waiting")}
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
+            <span>${this._lbl("waiting")}</span>
           </div>
         </ha-card>
       `;
@@ -833,8 +916,9 @@ export class KrautControlActuatorsCard extends LitElement {
     if (!this._data.found) {
       return html`
         <ha-card>
-          <div class="ac-hint">
-            ${this._data.empty_message || this._lbl("empty_growbox")}
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
+            <span>${this._data.empty_message || this._lbl("empty_growbox")}</span>
           </div>
         </ha-card>
       `;
@@ -846,6 +930,8 @@ export class KrautControlActuatorsCard extends LitElement {
     const excludedCount = d.excluded_count ?? 0;
     const holdCount = d.manual_hold_count ?? 0;
     const pausedOrHeldCount = excludedCount + holdCount;
+    const faultCount = devices.filter(isFaultDevice).length;
+    const showTier1 = faultCount > 0 || pausedOrHeldCount > 0;
     const sections = groupActuatorDevices(devices);
 
     return html`
@@ -854,57 +940,95 @@ export class KrautControlActuatorsCard extends LitElement {
           ${
             showHeader
               ? html`
-                <div class="ac-header">
-                  <div class="ac-title">
-                    ⚙️ ${this._lbl("heading")}
+                <div class="kc-card-header">
+                  <div class="kc-card-title">
+                    <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
+                    <span>${this._lbl("heading")}</span>
                   </div>
-                  ${d.growbox ? html`<span class="ac-badge">${d.growbox}</span>` : nothing}
+                  ${
+                    d.growbox
+                      ? html`
+                        <div class="kc-card-header-badges">
+                          <span class="kc-badge">${d.growbox}</span>
+                        </div>
+                      `
+                      : nothing
+                  }
                 </div>
               `
               : nothing
           }
 
           ${
-            pausedOrHeldCount > 0
+            showTier1
               ? html`
-                <div class="ac-summary-bar">
+                <div class="ac-tier1" role="status" aria-live="polite">
+                  <div class="ac-summary-bar">
+                    <div class="ac-summary-chips">
+                      ${
+                        faultCount > 0
+                          ? html`
+                            <span class="ac-status-chip is-fault">
+                              <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                              <span>
+                                ${this._lbl(
+                                  faultCount === 1
+                                    ? "summary_fault_singular"
+                                    : "summary_fault_plural",
+                                  { count: faultCount },
+                                )}
+                              </span>
+                            </span>
+                          `
+                          : nothing
+                      }
+                      ${
+                        excludedCount > 0
+                          ? html`
+                            <span class="ac-status-chip is-amber">
+                              <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+                              <span>${this._lbl("summary_excluded", { count: excludedCount })}</span>
+                            </span>
+                          `
+                          : nothing
+                      }
+                      ${
+                        holdCount > 0
+                          ? html`
+                            <span class="ac-status-chip is-amber">
+                              <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
+                              <span>${this._lbl("summary_holds", { count: holdCount })}</span>
+                            </span>
+                          `
+                          : nothing
+                      }
+                    </div>
+                    ${
+                      pausedOrHeldCount > 0
+                        ? html`
+                          <button
+                            type="button"
+                            class="kc-btn-secondary ac-resume-all-btn"
+                            ?disabled=${this._resumingAll || this._busyIds.size > 0}
+                            @click=${() => this._resumeAllInScope()}
+                          >
+                            <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
+                            <span>${this._lbl("resume_all_btn")}</span>
+                          </button>
+                        `
+                        : nothing
+                    }
+                  </div>
                   ${
                     excludedCount > 0
                       ? html`
-                        <span class="ac-badge is-amber">
-                          ⏸ ${this._lbl("summary_excluded", { count: excludedCount })}
-                        </span>
+                        <div class="ac-safety-note">
+                          <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
+                          <span>${this._lbl("p0_safety_note")}</span>
+                        </div>
                       `
                       : nothing
                   }
-                  ${
-                    holdCount > 0
-                      ? html`
-                        <span class="ac-badge is-amber">
-                          ✋ ${this._lbl("summary_holds", { count: holdCount })}
-                        </span>
-                      `
-                      : nothing
-                  }
-                  <button
-                    type="button"
-                    class="ac-resume-all-btn"
-                    ?disabled=${this._resumingAll || this._busyIds.size > 0}
-                    @click=${() => this._resumeAllInScope()}
-                  >
-                    <ha-icon icon="mdi:play"></ha-icon>
-                    ${this._lbl("resume_all_btn")}
-                  </button>
-                </div>
-              `
-              : nothing
-          }
-
-          ${
-            excludedCount > 0
-              ? html`
-                <div class="ac-safety-note">
-                  🛡️ ${this._lbl("p0_safety_note")}
                 </div>
               `
               : nothing
@@ -912,24 +1036,41 @@ export class KrautControlActuatorsCard extends LitElement {
 
           ${
             this._actionError
-              ? html`<div class="ac-error" role="alert">
-                ${this._actionError}
-              </div>`
+              ? html`
+                <div class="kc-alert is-error ac-action-alert" role="alert">
+                  <span class="ac-alert-body">
+                    <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                    <span>${this._actionError}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="kc-alert-dismiss"
+                    aria-label="${this._lbl("dismiss_btn")}"
+                    title="${this._lbl("dismiss_btn")}"
+                    @click=${() => {
+                      this._actionError = null;
+                    }}
+                  >
+                    <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                  </button>
+                </div>
+              `
               : nothing
           }
 
           ${
             devices.length === 0
               ? html`
-                <div class="ac-hint">
-                  ${this._lbl("empty")}
+                <div class="kc-empty-state">
+                  <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("empty")}</span>
                 </div>
               `
               : html`
                 <div class="ac-table-head">
                   <div>${this._lbl("col_device")}</div>
-                  <div>
-                    ${this._lbl("col_status")}
+                  <div class="ac-th-status">
+                    <span>${this._lbl("col_status")}</span>
                     <kc-tooltip
                       .text=${this._lbl("col_status_tip")}
                       .label=${this._lbl("col_status")}

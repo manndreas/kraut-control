@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { test } from "vitest";
+
+import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
+import {
+  collectActiveAlerts,
+  collectActiveTimers,
+  formatPriorityBadge,
+  formatRemainingCountdown,
+  resolveAlertMeta,
+  resolveEffectiveCardTone,
+  resolveStatusPresentation,
+  shouldShowResumeAction,
+} from "../src/status/helpers.ts";
+
+const EN = STATUS_CARD_I18N.en;
+const DE = STATUS_CARD_I18N.de;
+
+test("resolveStatusPresentation, formatPriorityBadge, and shouldShowResumeAction cover all statuses and edge cases", () => {
+  const expectedTones: Record<string, string> = {
+    optimal: "green",
+    cooling_passive: "blue",
+    cooling_active: "blue",
+    heating: "blue",
+    humidifying: "blue",
+    dehumidifying: "blue",
+    pre_dark_purge: "blue",
+    out_of_range: "amber",
+    paused_door_open: "amber",
+    paused_window_open: "amber",
+    paused_maintenance: "amber",
+    inspection_light: "amber",
+    manual_override: "orange",
+    emergency_leak_lockout: "red",
+    emergency_thermal_cutoff: "red",
+    fault_empty_tank: "red",
+    advisor_observing: "cyan",
+    standby: "grey",
+    unknown: "grey",
+    unavailable: "grey",
+  };
+  for (const [state, tone] of Object.entries(expectedTones)) {
+    const pres = resolveStatusPresentation(state);
+    assert.equal(pres.tone, tone, `unexpected tone for ${state}`);
+    assert.ok(pres.icon.startsWith("mdi:"), `missing mdi icon for ${state}`);
+  }
+  assert.deepEqual(resolveStatusPresentation(null), { tone: "grey", icon: "mdi:power-standby" });
+  assert.deepEqual(resolveStatusPresentation(undefined), {
+    tone: "grey",
+    icon: "mdi:power-standby",
+  });
+  assert.deepEqual(resolveStatusPresentation("future_mode"), {
+    tone: "grey",
+    icon: "mdi:power-standby",
+  });
+
+  assert.equal(formatPriorityBadge("P0_SAFETY"), "P0");
+  assert.equal(formatPriorityBadge("P1_MOLD_GUARD"), "P1");
+  assert.equal(formatPriorityBadge("P2_CLIMATE"), "P2");
+  assert.equal(formatPriorityBadge("P3_OPTIMIZATION"), "P3");
+  assert.equal(formatPriorityBadge("P4_CONVENIENCE"), "P4");
+  assert.equal(formatPriorityBadge(""), null);
+  assert.equal(formatPriorityBadge("   "), null);
+  assert.equal(formatPriorityBadge(null), null);
+  assert.equal(formatPriorityBadge(undefined), null);
+  assert.equal(formatPriorityBadge(42), null);
+  assert.equal(formatPriorityBadge("P9_INVALID"), null);
+  assert.equal(formatPriorityBadge("UNKNOWN"), null);
+
+  assert.equal(
+    shouldShowResumeAction({ state: "optimal", attributes: {} }, "button.t_resume"),
+    false,
+  );
+  assert.equal(shouldShowResumeAction({ state: "optimal" }, "button.t_resume"), false);
+  assert.equal(shouldShowResumeAction(undefined, "button.t_resume"), false);
+  assert.equal(
+    shouldShowResumeAction({ state: "paused_maintenance", attributes: {} }, "button.t_resume"),
+    true,
+  );
+  assert.equal(
+    shouldShowResumeAction(
+      { state: "optimal", attributes: { maintenance_pause_active: true } },
+      "button.t_resume",
+    ),
+    true,
+  );
+  assert.equal(
+    shouldShowResumeAction(
+      { state: "optimal", attributes: { inspection_light_active: true } },
+      "button.t_resume",
+    ),
+    true,
+  );
+  assert.equal(
+    shouldShowResumeAction(
+      { state: "optimal", attributes: { manual_override_active: true } },
+      "button.t_resume",
+    ),
+    true,
+  );
+  assert.equal(
+    shouldShowResumeAction(
+      { state: "optimal", attributes: { excluded_actuators_count: 2 } },
+      "button.t_resume",
+    ),
+    true,
+  );
+  assert.equal(
+    shouldShowResumeAction(
+      { state: "optimal", attributes: { excluded_actuators_count: "bad" } },
+      "button.t_resume",
+    ),
+    false,
+  );
+  assert.equal(
+    shouldShowResumeAction({ state: "paused_maintenance", attributes: {} }, null),
+    false,
+  );
+});
+
+test("resolveAlertMeta, collectActiveAlerts, and resolveEffectiveCardTone filter, localize, sort, and escalate", () => {
+  assert.equal(resolveAlertMeta("dark_period_light_leak").severity, "error");
+  assert.equal(resolveAlertMeta("device_fault").severity, "error");
+  assert.equal(resolveAlertMeta("condensation_risk").severity, "error");
+  assert.equal(resolveAlertMeta("lung_room_mold_risk").severity, "error");
+  assert.equal(resolveAlertMeta("irrigation_lockout").severity, "error");
+  assert.equal(resolveAlertMeta("sensor_degraded").severity, "warning");
+  assert.equal(resolveAlertMeta(undefined).severity, "warning");
+
+  assert.deepEqual(collectActiveAlerts(undefined, {}, EN), []);
+  assert.deepEqual(collectActiveAlerts([], {}, EN), []);
+  assert.deepEqual(collectActiveAlerts([{ entity: "binary_sensor.a" }], undefined, EN), []);
+
+  const states = {
+    "binary_sensor.info_alert": {
+      state: "on",
+      attributes: { friendly_name: "Info Sensor" },
+    },
+    "binary_sensor.sensor_degraded": {
+      state: "on",
+      attributes: {},
+    },
+    "binary_sensor.device_fault": {
+      state: "on",
+      attributes: { fault_summary: "Exhaust offline" },
+    },
+    "binary_sensor.off_alert": {
+      state: "off",
+      attributes: {},
+    },
+    "binary_sensor.unavail_alert": {
+      state: "unavailable",
+      attributes: {},
+    },
+    "binary_sensor.irrigation_lock": {
+      state: "on",
+      attributes: {},
+    },
+    "binary_sensor.room_mold": {
+      state: "on",
+      attributes: { friendly_name: "Basement Mold" },
+    },
+    "binary_sensor.raw_fallback": {
+      state: "on",
+    },
+  };
+
+  const active = collectActiveAlerts(
+    [
+      { entity: "" },
+      { entity: "binary_sensor.off_alert", kind: "condensation_risk" },
+      { entity: "binary_sensor.unavail_alert", kind: "condensation_risk" },
+      { entity: "binary_sensor.info_alert", severity: "info", icon: "mdi:information-outline" },
+      { entity: "binary_sensor.sensor_degraded", kind: "sensor_degraded" },
+      {
+        entity: "binary_sensor.device_fault",
+        kind: "device_fault",
+        detail_attribute: "fault_summary",
+      },
+      {
+        entity: "binary_sensor.irrigation_lock",
+        kind: "irrigation_lockout",
+        context: "Zone Left",
+      },
+      {
+        entity: "binary_sensor.room_mold",
+        kind: "lung_room_mold_risk",
+        name: "Custom Room Mold",
+        navigation_path: "lung-rooms",
+      },
+      { entity: "binary_sensor.raw_fallback" },
+    ],
+    states,
+    DE,
+  );
+
+  // Sorted: error (3), then warning (2), then info (1)
+  assert.equal(active.length, 6);
+  assert.deepEqual(
+    active.map((a) => [a.entity, a.severity]),
+    [
+      ["binary_sensor.device_fault", "error"],
+      ["binary_sensor.irrigation_lock", "error"],
+      ["binary_sensor.room_mold", "error"],
+      ["binary_sensor.sensor_degraded", "warning"],
+      ["binary_sensor.raw_fallback", "warning"],
+      ["binary_sensor.info_alert", "info"],
+    ],
+  );
+  assert.equal(active[0].title, DE.alert_device_fault);
+  assert.equal(active[0].detail, "Exhaust offline");
+  assert.equal(active[1].title, `${DE.alert_irrigation_lockout} · Zone Left`);
+  assert.equal(active[2].title, "Custom Room Mold");
+  assert.equal(active[2].navigationPath, "lung-rooms");
+  assert.equal(active[4].title, "binary_sensor.raw_fallback");
+  assert.equal(active[5].title, "Info Sensor");
+  assert.equal(active[5].icon, "mdi:information-outline");
+
+  // Effective tone escalation
+  assert.equal(resolveEffectiveCardTone("green", []), "green");
+  assert.equal(resolveEffectiveCardTone("green", [active[0]]), "red");
+  assert.equal(resolveEffectiveCardTone("blue", [active[3]]), "amber");
+  assert.equal(resolveEffectiveCardTone("orange", [active[3]]), "orange");
+  assert.equal(resolveEffectiveCardTone("green", [active[5]]), "green");
+});
+
+test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exact hours, h+m, and expired values", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
+
+  assert.equal(formatRemainingCountdown(now - 1000, now, EN), null);
+  assert.equal(formatRemainingCountdown(now, now, EN), null);
+  assert.equal(formatRemainingCountdown(Number.NaN, now, EN), null);
+  assert.equal(formatRemainingCountdown(now + 25_000, now, EN), "< 1 min");
+  assert.equal(formatRemainingCountdown(now + 25_000, now, DE), "< 1 Min.");
+  assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, EN), "14 min left");
+  assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, DE), "noch 14 Min.");
+  assert.equal(formatRemainingCountdown(now + 120 * 60_000, now, EN), "2 h left");
+  assert.equal(formatRemainingCountdown(now + 120 * 60_000, now, DE), "noch 2 h");
+  assert.equal(formatRemainingCountdown(now + 75 * 60_000, now, EN), "1 h 15 min left");
+  assert.equal(formatRemainingCountdown(now + 75 * 60_000, now, DE), "noch 1 h 15 Min.");
+
+  const timers = collectActiveTimers(
+    {
+      maintenance_pause_ends_entity: "sensor.maint_ends",
+      manual_hold_ends_entity: "sensor.hold_ends",
+    },
+    {
+      state: "paused_maintenance",
+      attributes: {
+        inspection_light_active: true,
+        inspection_light_ends_at: "2026-12-18T12:08:00Z",
+      },
+    },
+    {
+      "sensor.maint_ends": { state: "2026-12-18T12:14:00Z" },
+      "sensor.hold_ends": { state: "2026-12-18T12:42:00Z" },
+    },
+    now,
+    DE,
+  );
+  assert.equal(timers.length, 3);
+  assert.equal(timers[0].kind, "maintenance_pause");
+  assert.equal(timers[0].remainingLabel, "noch 14 Min.");
+  assert.equal(timers[0].entity, "sensor.maint_ends");
+  assert.equal(timers[1].kind, "manual_hold");
+  assert.equal(timers[1].remainingLabel, "noch 42 Min.");
+  assert.equal(timers[2].kind, "inspection_light");
+  assert.equal(timers[2].remainingLabel, "noch 8 Min.");
+  assert.equal(timers[2].entity, undefined);
+
+  // Unknown, unavailable, non-string, invalid date, and past timestamps are ignored
+  const emptyTimers = collectActiveTimers(
+    {
+      maintenance_pause_ends_entity: "sensor.maint_ends",
+      manual_hold_ends_entity: "sensor.hold_ends",
+    },
+    {
+      state: "inspection_light",
+      attributes: {
+        inspection_light_ends_at: "not-a-date",
+      },
+    },
+    {
+      "sensor.maint_ends": { state: "unknown" },
+      "sensor.hold_ends": { state: "2026-12-18T11:59:00Z" },
+    },
+    now,
+    EN,
+  );
+  assert.deepEqual(emptyTimers, []);
+
+  // Inspection inactive ignores inspection_light_ends_at even if in the future
+  const inactiveInsp = collectActiveTimers(
+    {},
+    {
+      state: "optimal",
+      attributes: {
+        inspection_light_active: false,
+        inspection_light_ends_at: "2026-12-18T12:30:00Z",
+      },
+    },
+    undefined,
+    now,
+    EN,
+  );
+  assert.deepEqual(inactiveInsp, []);
+});

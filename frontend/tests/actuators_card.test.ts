@@ -11,11 +11,12 @@ const {
   formatDeviceStatusDisplay,
   formatRemainingUntil,
   groupActuatorDevices,
+  isFaultDevice,
   quantizePowerState,
   roleAccentColor,
 } = await import("../src/cards/actuators-card.ts");
 
-test("formatRemainingUntil formats minutes, hours, and days cleanly", () => {
+test("formatRemainingUntil formats minutes, hours, days, German units, and < 1 min cleanly", () => {
   const now = Date.parse("2026-06-01T12:00:00Z");
   assert.equal(formatRemainingUntil(null, now), null);
   assert.equal(formatRemainingUntil("invalid", now), null);
@@ -23,6 +24,14 @@ test("formatRemainingUntil formats minutes, hours, and days cleanly", () => {
   assert.equal(formatRemainingUntil("2026-06-01T14:00:00Z", now), "2 h");
   assert.equal(formatRemainingUntil("2026-06-01T13:42:00Z", now), "1 h 42 min");
   assert.equal(formatRemainingUntil("2026-06-02T15:00:00Z", now), "1 d 3 h");
+  assert.equal(formatRemainingUntil("2026-06-02T12:00:00Z", now), "1 d");
+  assert.equal(formatRemainingUntil("2026-06-01T12:00:30Z", now, "en", "< 1 min"), "< 1 min");
+  assert.equal(formatRemainingUntil("2026-06-01T12:25:00Z", now, "de"), "25 Min.");
+  assert.equal(formatRemainingUntil("2026-06-01T14:00:00Z", now, "de"), "2 Std.");
+  assert.equal(formatRemainingUntil("2026-06-01T13:42:00Z", now, "de"), "1 Std. 42 Min.");
+  assert.equal(formatRemainingUntil("2026-06-02T15:00:00Z", now, "de"), "1 T 3 Std.");
+  assert.equal(formatRemainingUntil("2026-06-02T12:00:00Z", now, "de"), "1 T");
+  assert.equal(formatRemainingUntil("2026-06-01T12:00:30Z", now, "de", "< 1 Min."), "< 1 Min.");
 });
 
 test("Lit Actuators card renders devices, opens more-info, and calls exclusion service", async () => {
@@ -402,9 +411,16 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
     });
     await settle(el);
     assert.equal(wsCalls, 3);
-    const errText = el.shadowRoot!.querySelector(".ac-error")?.textContent || "";
+    const errText = el.shadowRoot!.querySelector(".kc-error-box")?.textContent || "";
     assert.ok(errText.includes("Backend temporarily busy"));
     assert.ok(!errText.includes("[object Object]"));
+    // Clicking Retry clears error state and immediately re-fetches
+    failNextWs = false;
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".kc-retry-btn")!.click();
+    await settle(el);
+    assert.equal(wsCalls, 4);
+    assert.equal(el.shadowRoot!.querySelector(".kc-error-box"), null);
+    assert.ok(el.shadowRoot!.textContent!.includes("Grow Light"));
   } finally {
     el.remove();
   }
@@ -830,7 +846,7 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
     assert.equal(el.hass, null);
     assert.equal(el.getCardSize(), 4);
-    assert.deepEqual(el.getGridOptions(), { columns: 12, rows: "auto" });
+    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
     el.setConfig({
       growbox: "Push Tent",
@@ -889,7 +905,7 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     };
     await settle(el);
     assert.ok(
-      el.shadowRoot!.querySelector(".ac-error")?.textContent?.includes("Push fallback failed"),
+      el.shadowRoot!.querySelector(".kc-error-box")?.textContent?.includes("Push fallback failed"),
     );
   } finally {
     el.remove();
@@ -1062,10 +1078,18 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     await settle(el);
 
     const root = el.shadowRoot!;
-    assert.equal(root.querySelector(".ac-header"), null);
+    assert.equal(root.querySelector(".kc-card-header"), null);
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"].is-fault'));
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-icon.is-fault'));
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-dot.is-fault'));
+    assert.ok(root.querySelector(".ac-status-chip.is-fault")?.textContent?.includes("1 fault"));
+    assert.equal(isFaultDevice(payload.devices[0]), false);
+    assert.equal(isFaultDevice(payload.devices[1]), true);
+    // Ensure zero system emojis in rendered DOM
+    const renderedText = root.textContent || "";
+    for (const emoji of ["⚙️", "⏸", "✋", "🛡️"]) {
+      assert.ok(!renderedText.includes(emoji), `Unexpected system emoji: ${emoji}`);
+    }
     assert.ok(root.querySelector('[data-actuator-id="switch.heater"] .ac-val-hint'));
     assert.ok(root.textContent!.includes("Manual hold"));
     // Differing reasons/priorities in a role group suppress shared header labels
@@ -1123,11 +1147,17 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     failSingleService = true;
     pauseBtn.click();
     await settle(el);
+    assert.ok(root.querySelector(".ac-menu-label")?.textContent?.includes("Pause for:"));
     root.querySelector<HTMLButtonElement>(".ac-menu-btn")!.click();
     await settle(el);
     assert.ok(
-      root.querySelector('.ac-error[role="alert"]')?.textContent?.includes("Exclusion failed"),
+      root
+        .querySelector('.kc-alert.is-error[role="alert"]')
+        ?.textContent?.includes("Exclusion failed"),
     );
+    root.querySelector<HTMLButtonElement>(".kc-alert-dismiss")!.click();
+    await settle(el);
+    assert.equal(root.querySelector(".kc-alert.is-error"), null);
     failSingleService = false;
 
     // Resume All partial failure: first succeeds, second throws -> sets _actionError and refreshes
@@ -1138,7 +1168,9 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
     await settle(el);
     assert.ok(
-      root.querySelector('.ac-error[role="alert"]')?.textContent?.includes("Second resume failed"),
+      root
+        .querySelector('.kc-alert.is-error[role="alert"]')
+        ?.textContent?.includes("Second resume failed"),
     );
     assert.ok(
       wsCalls.filter((m) => m.type === "kraut_control/actuator_overview").length > wsBeforePartial,
@@ -1149,7 +1181,9 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
     await settle(el);
     assert.ok(
-      root.querySelector('.ac-error[role="alert"]')?.textContent?.includes("Second resume failed"),
+      root
+        .querySelector('.kc-alert.is-error[role="alert"]')
+        ?.textContent?.includes("Second resume failed"),
     );
   } finally {
     el.remove();
@@ -1209,7 +1243,7 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("No actuators configured"));
-    assert.equal(el.shadowRoot!.querySelector(".ac-header .ac-badge"), null);
+    assert.equal(el.shadowRoot!.querySelector(".kc-card-header .kc-badge"), null);
 
     responsePayload = {
       found: true,
@@ -1410,6 +1444,8 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
       },
     };
     el2.setConfig({ growbox: "B" });
+    await el2.updateComplete;
+    assert.ok(el2.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]'));
     el2.setConfig({ growbox: "C" });
     resolveFirst({ found: false, language: "en", empty_message: "STALE" });
     rejectSecond(new Error("STALE ERR"));
@@ -1535,6 +1571,64 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     assert.equal(unsubCalls, 0);
     el.hass = null;
     assert.equal(unsubCalls, 1);
+  } finally {
+    el.remove();
+  }
+});
+
+test("Lit Actuators card shows plural German fault chip without Resume all when only faults exist", async () => {
+  const makeFault = (id: string, name: string) => ({
+    actuator_id: id,
+    name,
+    scope: "tent" as const,
+    scope_label: "Growbox",
+    role: "exhaust_fan",
+    role_label: "Abluft",
+    icon: "mdi:fan",
+    actual_is_on: false,
+    actual_level_pct: null,
+    actual_label: "Nicht verfügbar",
+    is_unavailable: true,
+    has_command: false,
+    target_turn_on: null,
+    target_level_pct: null,
+    target_preset_mode: null,
+    target_label: "—",
+    priority: "P0",
+    reason_key: "actuator_unavailable",
+    reason_label: "verknüpfter Aktor nicht verfügbar",
+    control_state: "unavailable" as const,
+    control_state_label: "Nicht verfügbar",
+    excluded: false,
+    excluded_until: null,
+    manual_hold_until: null,
+    power_w: null,
+  });
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ language: "de", show_header: false });
+    el.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "de",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [makeFault("fan.a", "Abluft 1"), makeFault("fan.b", "Abluft 2")],
+        }) as unknown as T,
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    assert.ok(root.querySelector(".ac-status-chip.is-fault")?.textContent?.includes("2 Störungen"));
+    assert.equal(root.querySelector(".ac-resume-all-btn"), null);
+    assert.equal(root.querySelector(".ac-safety-note"), null);
   } finally {
     el.remove();
   }
