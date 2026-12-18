@@ -416,6 +416,3 @@ reset_carbon_filter_wear:
   target:
     entity:
       - integration: kraut_control
-    device:
-      - integration: kraut_control
-    area: {}
