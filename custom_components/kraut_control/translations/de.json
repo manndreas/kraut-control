@@ -171,7 +171,7 @@
           "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose, 0-10V-Kanal oder Stufen-Auswahl.",
           "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte.",
           "exhaust_fan": "Haupt-Abluftlüfter, stufenlose Drehzahl-Entität oder mehrstufige Auswahl.",
-          "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % RLF zum Schutz der Aktivkohle.",
+          "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % rF zum Schutz der Aktivkohle.",
           "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen oder Stufen-Entitäten im Zelt."
         },
         "sections": {
@@ -450,7 +450,7 @@
               "name": "Raumlüftung (KWL) & Fensterkontakte",
               "description": "Optionale Wohnraumlüftung/KWL, zweiter Abluftventilator und Fenster-/Türkontakte zum Pausieren aktiver Raumklimatisierung.",
               "data": {
-                "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
+                "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Modus-Select)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
                 "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
                 "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
@@ -459,7 +459,7 @@
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
-                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
+                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
                 "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
@@ -488,7 +488,7 @@
               "name": "Komfort-, Schimmel- & Lüftungsgrenzen",
               "description": "Grenzwerte für Raum-Schimmelschutz, Wohnkomfort-Temperatur, KWL-Drehzahlbereich und Standby-Verhalten.",
               "data": {
-                "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
+                "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. rF)",
                 "min_room_temp_c": "Minimale Raum-Komforttemperatur",
                 "max_room_temp_c": "Maximale Raum-Komforttemperatur",
                 "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
@@ -542,7 +542,7 @@
               "name": "Raumlüftung (KWL) & Fensterkontakte",
               "description": "Optionale Wohnraumlüftung/KWL, zweiter Abluftventilator und Fenster-/Türkontakte zum Pausieren aktiver Raumklimatisierung.",
               "data": {
-                "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
+                "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Modus-Select)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
                 "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
                 "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
@@ -551,7 +551,7 @@
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
-                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
+                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
                 "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
@@ -580,7 +580,7 @@
               "name": "Komfort-, Schimmel- & Lüftungsgrenzen",
               "description": "Grenzwerte für Raum-Schimmelschutz, Wohnkomfort-Temperatur, KWL-Drehzahlbereich und Standby-Verhalten.",
               "data": {
-                "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
+                "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. rF)",
                 "min_room_temp_c": "Minimale Raum-Komforttemperatur",
                 "max_room_temp_c": "Maximale Raum-Komforttemperatur",
                 "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
@@ -902,13 +902,13 @@
             "container_name": "Behälter- / Sortenname",
             "container_humidity_sensor": "Luftfeuchtesensor im Glas",
             "container_temp_sensor": "Temperatursensor im Glas (optional)",
-            "burp_alert_rh_pct": "Lüftungs-Warnschwelle (Burp RLF)"
+            "burp_alert_rh_pct": "Lüftungs-Warnschwelle (Burp rF)"
           },
           "data_description": {
             "container_name": "Bezeichnung für dieses Glas oder diesen Beutel (z. B. Glas #1 — Haze).",
             "container_humidity_sensor": "BLE- oder Funksensor für die relative Luftfeuchte im Behälter.",
             "container_temp_sensor": "Optionaler Temperatursensor im Curing-Behälter.",
-            "burp_alert_rh_pct": "Meldet Lüftungsbedarf zum Schimmelschutz, sobald die Glas-RLF diesen Wert überschreitet."
+            "burp_alert_rh_pct": "Meldet Lüftungsbedarf zum Schimmelschutz, sobald die Glas-rF diesen Wert überschreitet."
           }
         },
         "reconfigure": {
@@ -918,13 +918,13 @@
             "container_name": "Behälter- / Sortenname",
             "container_humidity_sensor": "Luftfeuchtesensor im Glas",
             "container_temp_sensor": "Temperatursensor im Glas (optional)",
-            "burp_alert_rh_pct": "Lüftungs-Warnschwelle (Burp RLF)"
+            "burp_alert_rh_pct": "Lüftungs-Warnschwelle (Burp rF)"
           },
           "data_description": {
             "container_name": "Bezeichnung für dieses Glas oder diesen Beutel (z. B. Glas #1 — Haze).",
             "container_humidity_sensor": "BLE- oder Funksensor für die relative Luftfeuchte im Behälter.",
             "container_temp_sensor": "Optionaler Temperatursensor im Curing-Behälter.",
-            "burp_alert_rh_pct": "Meldet Lüftungsbedarf zum Schimmelschutz, sobald die Glas-RLF diesen Wert überschreitet."
+            "burp_alert_rh_pct": "Meldet Lüftungsbedarf zum Schimmelschutz, sobald die Glas-rF diesen Wert überschreitet."
           }
         }
       },
@@ -1410,7 +1410,7 @@
       }
     },
     "analyze_growbox": {
-      "name": "Growbox analysieren (Read-Only AI-Check)",
+      "name": "Growbox analysieren (Nur-Lesen KI-Check)",
       "description": "Führt eine rein beratende Auswertung über Home Assistants ai_task.generate_data mit aktuellen Run-Daten und optionalem Lichtphasen-Kamerabild durch (nie in Dunkelphasen).",
       "fields": {
         "ai_task_entity": {
@@ -1828,7 +1828,7 @@
       "message": "Wartungspause in {growbox} abgelehnt: Betriebsmodus zuerst auf Autopilot stellen."
     },
     "invalid_hvac_mode": {
-      "message": "Nicht unterstützter HVAC-Modus {hvac_mode} für {growbox}."
+      "message": "Nicht unterstützter Klima-Modus {hvac_mode} für {growbox}."
     },
     "invalid_temperature_range": {
       "message": "Ungültiger Temperatur-Zielwert für {growbox}: Untergrenze darf Obergrenze nicht überschreiten und Werte müssen endlich sein."

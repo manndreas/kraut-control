@@ -450,7 +450,7 @@
               "name": "Room ventilation (HRV) & window contacts",
               "description": "Optional central ventilation / HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
               "data": {
-                "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
+                "room_ventilation_entity": "Room ventilation (fan, speed number, or preset select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
                 "ventilation_recovery_type": "Heat / moisture recovery type",
                 "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
@@ -459,7 +459,7 @@
                 "window_open_delay_seconds": "Door / window open debounce delay"
               },
               "data_description": {
-                "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
+                "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
                 "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. SAFETY WARNING: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
@@ -542,7 +542,7 @@
               "name": "Room ventilation (HRV) & window contacts",
               "description": "Optional central ventilation / HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
               "data": {
-                "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
+                "room_ventilation_entity": "Room ventilation (fan, speed number, or preset select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
                 "ventilation_recovery_type": "Heat / moisture recovery type",
                 "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
@@ -551,7 +551,7 @@
                 "window_open_delay_seconds": "Door / window open debounce delay"
               },
               "data_description": {
-                "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
+                "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
                 "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. SAFETY WARNING: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",

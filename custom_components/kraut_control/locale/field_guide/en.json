@@ -1149,7 +1149,7 @@
     {
       "term": "Fungus Gnats",
       "cat": "Diagnostics, Pests & Harvest",
-      "def": "Tiny dark flies hovering over damp topsoil whose larvae nibble fine roots; controlled via proper dryback, yellow sticky traps, Bti, or SF nematodes.",
+      "def": "Tiny dark flies hovering over damp topsoil whose larvae nibble fine roots; controlled via proper dryback, yellow sticky traps, Bti, or Steinernema feltiae nematodes.",
       "file": "07-diagnostics-pests-and-ipm.md"
     },
     {
