@@ -86,7 +86,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Ja |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Ja |
 | **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Ja |
-| **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Ja |
+| **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…:`) | `XS` | `Niedrig` | `Mittel` | `P1a` | Ja |
 | **B-03** | Bonus-Fund (Cold-Boot-Bug) | `has_dimmable_grow_light()` legt `switch.*_pflege_dimmlicht` & Dimm-Entities beim Kaltstart fälschlich neu an | `S` | `Niedrig` | `Mittel` | `P1b` | Ja |
 
 ---
@@ -235,7 +235,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 
 #### W-13 — An/Aus-Status über Icon-Farbe + farbigen/animierten Dot darstellen
 
-- **Bewertung:** Top-Idee! Aktuell braucht das Gerät eine eigene `An · `-Textangabe in einer Monospace-Pill, während das Geräte-Icon links immer einheitlich blau ist — egal ob das Gerät läuft oder aus ist!
+- **Bewertung:** Top-Idee! Aktuell braucht das Gerät eine eigene `An ·`-Textangabe in einer Monospace-Pill, während das Geräte-Icon links immer einheitlich blau ist — egal ob das Gerät läuft oder aus ist!
 - **Lösung:**
   - **Aktiv (An):** Icon in Rollen-/Aktivfarbe (z. B. Amber für Lampe, Cyan für Lüfter, Blau für Befeuchter, Orange für Heizung) + dezenter grüner/aktiver Status-Dot (optional mit sanftem CSS-Pulse bei aktiv regelnden Geräten, `prefers-reduced-motion` respektieren!).
   - **Inaktiv (Aus):** Gedämpftes Icon (`--disabled-text-color`) + grauer Dot.
@@ -496,6 +496,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 #### W-38 — Gehoverte Tabellenzeilen überall hervorheben
 
 - **Lösung:** In `styles.ts` global für alle Tabellen im Field Guide (und im neuen Tabellen-Layout von `actuators-card.ts`):
+
   ```css
   tbody tr {
     transition: background-color 0.12s ease;
@@ -507,6 +508,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, transparent);
   }
   ```
+
 - **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P7` · **Umgesetzt:** Nein
 
 #### W-39 — Deutlich unterschiedlichere Farben bei „Mein Setup“
@@ -691,7 +693,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
      - Im HA-Log stehen **2.326 Warnungen** von `custom_components.ac_infinity.core`:
        `Unable to update device controls. Retry attempt 1/4 in 1s … Unable to refresh device settings for controller … port 2`
      - Und **1.162 Warnungen** von `kraut_control.adapters.base`:
-       `Failed to dispatch exhaust_fan command to number.andi_growbox_exhaust_air_on_power_level (passive_exhaust_modulation): `
+       `Failed to dispatch exhaust_fan command to number.andi_growbox_exhaust_air_on_power_level (passive_exhaust_modulation):`
      - Deshalb steht `Abluft Einschaltstufe` im Live-System aktuell bei `Stufe 2 (20 %)` obwohl KrautControl `50 %` anfordert, **und** `binary_sensor.andis_growbox_growbox_andi_gerate_oder_sensorausfall` ist **`on`**!
      - **Ursache:** Die `ac_infinity`-Integration spricht über die AC-Infinity-Cloud-API; bei jedem `number.set_value` + `select.select_option` hintereinander oder bei Cloud-Rate-Limits/Timeouts überschreitet deren 4×-Retry den 15s-Timeout von KrautControl (`DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS = 15.0`).
      - **Lösung in KrautControl:**
@@ -835,8 +837,8 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 
 #### B-02 (DX-Bug) — Leere Fehlermeldung im Log bei `TimeoutError`
 
-- **Fundort:** `adapters/base.py` (und Live-Log Z. 808: `Failed to dispatch exhaust_fan command …: `).
-- **Root Cause:** `str(TimeoutError())` ist in Python der leere String `""`, daher endet die Logzeile mit `: ` ohne Ursache.
+- **Fundort:** `adapters/base.py` (und Live-Log Z. 808: `Failed to dispatch exhaust_fan command …:`).
+- **Root Cause:** `str(TimeoutError())` ist in Python der leere String `""`, daher endet die Logzeile mit `:` ohne Ursache.
 - **Lösung:** `err_detail = str(err) or type(err).__name__` (z. B. `TimeoutError (15s)`).
 - **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P1a` · **Umgesetzt:** Nein
 
