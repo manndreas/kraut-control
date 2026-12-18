@@ -82,10 +82,13 @@ const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
 export function resolveStatusPresentation(state: string | null | undefined): StatusPresentation {
   switch (state) {
     case "optimal":
+    case "idle":
       return { tone: "green", icon: "mdi:check-circle-outline" };
     case "cooling_passive":
+    case "ventilation_boost":
       return { tone: "blue", icon: "mdi:fan" };
     case "cooling_active":
+    case "cooling":
       return { tone: "blue", icon: "mdi:snowflake" };
     case "heating":
       return { tone: "blue", icon: "mdi:fire" };
@@ -95,6 +98,10 @@ export function resolveStatusPresentation(state: string | null | undefined): Sta
       return { tone: "blue", icon: "mdi:water-minus" };
     case "pre_dark_purge":
       return { tone: "blue", icon: "mdi:weather-sunset-down" };
+    case "ventilation_throttled":
+      return { tone: "amber", icon: "mdi:fan-minus" };
+    case "mold_guard":
+      return { tone: "orange", icon: "mdi:water-alert-outline" };
     case "out_of_range":
       return { tone: "amber", icon: "mdi:alert-outline" };
     case "paused_door_open":
@@ -119,6 +126,18 @@ export function resolveStatusPresentation(state: string | null | undefined): Sta
     default:
       return { tone: "grey", icon: "mdi:power-standby" };
   }
+}
+
+/** Return true when `subtitle` merely repeats `title` (ignoring case/punctuation). */
+export function isRedundantSubtitle(title: string, subtitle: string): boolean {
+  const norm = (s: string): string =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß]+/gi, " ")
+      .trim();
+  const a = norm(title);
+  const b = norm(subtitle);
+  return Boolean(a && b && a === b);
 }
 
 /** Normalize raw `active_priority` attribute (e.g. `P2_CLIMATE` or `P2`) to `P0`..`P4`. */

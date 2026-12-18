@@ -19,6 +19,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import "../components/tooltip.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import { downloadGrowReport, downloadGrowZip } from "../export_client.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../generated/card_i18n.ts";
 import {
   addJournalEntryService,
@@ -69,7 +70,6 @@ import {
   toLocalDateKey,
 } from "../journal/timeline.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { downloadGrowReport, downloadGrowZip } from "../report_download.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,

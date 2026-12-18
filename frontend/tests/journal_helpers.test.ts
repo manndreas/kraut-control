@@ -1372,5 +1372,29 @@ describe("R13 input validation & timeline edge cases", () => {
     expect(model.segments).toHaveLength(2);
     const dayKey = toLocalDateKey("2026-06-10T10:00:00Z");
     expect(model.daysByDate.get(dayKey)?.runDay).toBe(12);
+    // Ongoing open phase uses 1-based day calculation matching backend phase_day/run_day
+    const ongoing = buildMacroTimeline(
+      makeRun({
+        run_id: "r-ongoing",
+        active_phase: "late_flower",
+        active_phase_label: "Late Flower",
+        started_at: "2026-11-14T18:00:00Z",
+        finished_at: null,
+        total_days: 35,
+      }),
+      [
+        {
+          phase: "late_flower",
+          phase_label: "Late Flower",
+          started_at: "2026-11-14T18:00:00Z",
+          ended_at: null,
+          duration_days: null,
+        },
+      ],
+      [],
+      [],
+      Date.parse("2026-12-18T18:30:00Z"),
+    );
+    expect(ongoing.segments[0].durationDays).toBe(35);
   });
 });

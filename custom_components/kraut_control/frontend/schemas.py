@@ -31,6 +31,50 @@ type ActuatorScope = Literal["tent", "irrigation", "lung_room"]
 type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
+type IrrigationSeverity = Literal["ok", "active", "info", "warning", "error"]
+type IrrigationVwcStatus = Literal["in_band", "dry", "wet", "unavailable", "none"]
+type IrrigationMetricStatus = Literal["ok", "low", "high", "unavailable"]
+type CuringEquilibriumState = Literal[
+    "ready",
+    "holding",
+    "paused_intervention",
+    "waiting_rh",
+    "unavailable",
+]
+type CuringJarRhStatus = Literal[
+    "burp_needed",
+    "elevated",
+    "in_band",
+    "dry",
+    "too_dry",
+    "unavailable",
+]
+type CuringMetricCheckStatus = Literal["ok", "low", "high", "unavailable"]
+type RunStabilityLevel = Literal["good", "warn", "poor"]
+type RunLimitingFactor = Literal[
+    "optimal",
+    "temperature",
+    "vpd",
+    "humidity",
+    "mold_risk",
+    "humidity_ceiling",
+    "sensor_unavailable",
+]
+type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
+type OverviewMetricStatus = Literal[
+    "in_range", "below", "above", "above_ceiling", "unavailable", "neutral"
+]
+type OverviewAlertSeverity = Literal["error", "warning", "info"]
+type OverviewAlertKind = Literal[
+    "dark_period_light_leak",
+    "device_fault",
+    "condensation_risk",
+    "lung_room_mold_risk",
+    "irrigation_lockout",
+    "sensor_degraded",
+    "curing_burp_needed",
+]
+type OverviewTimerKind = Literal["maintenance_pause", "manual_hold", "inspection_light"]
 
 
 class PhaseReference(TypedDict):
@@ -644,3 +688,341 @@ class AiUploadPhotoPayload(TypedDict):
     media_content_id: str
     media_content_type: str
     bytes: int
+
+
+class IrrigationMetricReading(TypedDict):
+    """Single optional reservoir telemetry reading (EC, pH, or water temperature)."""
+
+    value: float | None
+    min: float
+    max: float
+    unit: str
+    status: IrrigationMetricStatus
+    entity_id: NotRequired[str | None]
+
+
+class IrrigationZoneEntities(TypedDict):
+    """Home Assistant entity IDs associated with an irrigation zone."""
+
+    status: NotRequired[str | None]
+    soil_moisture: NotRequired[str | None]
+    daily_runtime: NotRequired[str | None]
+    lockout: NotRequired[str | None]
+    nutrient_drift: NotRequired[str | None]
+    water_now: NotRequired[str | None]
+    reset_lockout: NotRequired[str | None]
+    actuator: NotRequired[str | None]
+
+
+class IrrigationZonePayload(TypedDict):
+    """Single irrigation zone snapshot inside ``IrrigationOverviewPayload``."""
+
+    zone_id: str
+    name: str
+    substrate: str
+    substrate_label: str
+    mode: str
+    mode_label: str
+    status: str
+    status_label: str
+    severity: IrrigationSeverity
+    is_locked: bool
+    lockout_reason: NotRequired[str | None]
+    is_pulsing: bool
+    is_soaking: bool
+    pulse_ends_at_iso: NotRequired[str | None]
+    soak_until_iso: NotRequired[str | None]
+    last_watered_iso: NotRequired[str | None]
+    pulses_in_cycle: int
+    advisor_recommendation: NotRequired[str | None]
+    has_vwc_sensor: bool
+    vwc_pct: float | None
+    vwc_unavailable: bool
+    target_vwc_band: NumberBand
+    vwc_status: IrrigationVwcStatus
+    daily_runtime_s: float
+    daily_max_s: float
+    daily_budget_pct: float
+    pulse_seconds: float
+    interval_hours: float
+    nutrient_drift: bool
+    reservoir_empty: bool
+    leak_detected: bool
+    leak_sensor_unavailable: bool
+    ec: NotRequired[IrrigationMetricReading | None]
+    ph: NotRequired[IrrigationMetricReading | None]
+    water_temp: NotRequired[IrrigationMetricReading | None]
+    entities: IrrigationZoneEntities
+    can_water_now: bool
+    can_reset_lockout: bool
+
+
+class IrrigationOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/irrigation_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    operating_mode: NotRequired[str]
+    server_now_utc: NotRequired[str]
+    zones: list[IrrigationZonePayload]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class CuringClimateCheck(TypedDict):
+    """Live drying 60/60 climate check chip (temperature or relative humidity)."""
+
+    value: float | None
+    band: NumberBand
+    unit: str
+    status: CuringMetricCheckStatus
+    entity_id: NotRequired[str | None]
+
+
+class CuringDryingPayload(TypedDict):
+    """Drying 60/60 equilibrium readiness telemetry inside ``CuringOverviewPayload``."""
+
+    is_drying_phase: bool
+    drying_day: int
+    typical_days_band: NumberBand
+    equilibrium_hours: float
+    equilibrium_target_hours: float
+    equilibrium_pct: float
+    equilibrium_ready: bool
+    equilibrium_state: CuringEquilibriumState
+    equilibrium_rh_band: NumberBand
+    active_moisture_intervention: bool
+    canopy_rh_pct: float | None
+    temp_check: CuringClimateCheck
+    rh_check: CuringClimateCheck
+    equilibrium_entity_id: NotRequired[str | None]
+
+
+class CuringContainerEntities(TypedDict):
+    """Home Assistant entity IDs associated with a curing jar or Grove Bag."""
+
+    humidity: NotRequired[str | None]
+    burp_needed: NotRequired[str | None]
+    temperature: NotRequired[str | None]
+
+
+class CuringContainerPayload(TypedDict):
+    """Single curing jar or Grove Bag snapshot inside ``CuringOverviewPayload``."""
+
+    container_id: str
+    name: str
+    humidity_pct: float | None
+    temperature_c: float | None
+    has_temp_sensor: bool
+    target_rh_band: NumberBand
+    burp_alert_rh_pct: float
+    burp_needed: bool
+    rh_status: CuringJarRhStatus
+    entities: CuringContainerEntities
+
+
+class CuringOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/curing_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    phase_day: NotRequired[int]
+    operating_mode: NotRequired[str]
+    status_entity_id: NotRequired[str | None]
+    server_now_utc: NotRequired[str]
+    drying: NotRequired[CuringDryingPayload | None]
+    containers: list[CuringContainerPayload]
+    burp_needed_count: NotRequired[int]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class RunEnergyPayload(TypedDict):
+    """Run & lifetime energy and electricity cost projection inside ``RunOverviewPayload``."""
+
+    live_power_w: float | None
+    live_power_entity_id: NotRequired[str | None]
+    run_energy_kwh: float
+    lifetime_energy_kwh: float
+    run_cost: float
+    projected_cost: float | None
+    projected_total_kwh: float | None
+    avg_daily_cost: float | None
+    assumed_remaining_days: int
+    warmup_complete: bool
+    warmup_remaining_hours: float
+    currency: str
+    tariff_per_kwh: float
+    run_energy_entity_id: NotRequired[str | None]
+    lifetime_energy_entity_id: NotRequired[str | None]
+    run_cost_entity_id: NotRequired[str | None]
+    projected_cost_entity_id: NotRequired[str | None]
+
+
+class RunCarbonFilterPayload(TypedDict):
+    """Humidity-weighted activated-carbon filter wear telemetry."""
+
+    wear_hours: float
+    max_hours: float
+    wear_pct: float
+    status: RunCarbonFilterStatus
+    current_multiplier: float
+    canopy_rh_pct: float | None
+    entity_id: NotRequired[str | None]
+
+
+class RunOverviewEntities(TypedDict):
+    """Home Assistant entity IDs linked to the run overview card."""
+
+    status: NotRequired[str | None]
+    growth_phase: NotRequired[str | None]
+    phase_day: NotRequired[str | None]
+    run_day: NotRequired[str | None]
+    stability_score: NotRequired[str | None]
+
+
+class RunOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/run_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    run_id: NotRequired[str]
+    run_number: NotRequired[int]
+    run_name: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    phase_day: NotRequired[int]
+    run_day: NotRequired[int]
+    genetics_type: NotRequired[str]
+    stability_current_pct: NotRequired[float]
+    stability_run_avg_pct: NotRequired[float | None]
+    stability_level: NotRequired[RunStabilityLevel]
+    limiting_factor: NotRequired[RunLimitingFactor]
+    energy: NotRequired[RunEnergyPayload | None]
+    carbon_filter: NotRequired[RunCarbonFilterPayload | None]
+    entities: NotRequired[RunOverviewEntities]
+    server_now_utc: NotRequired[str]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class OverviewAlertItem(TypedDict):
+    """Single active problem alert inside ``GrowboxOverviewPayload``."""
+
+    kind: OverviewAlertKind
+    severity: OverviewAlertSeverity
+    title: str
+    detail: str
+    entity_id: NotRequired[str | None]
+    navigation_path: NotRequired[str | None]
+
+
+class OverviewTimerItem(TypedDict):
+    """Single active pause, hold, or inspection-light countdown inside ``GrowboxOverviewPayload``."""
+
+    kind: OverviewTimerKind
+    ends_at_utc: str
+    entity_id: NotRequired[str | None]
+
+
+class OverviewStatusPayload(TypedDict):
+    """Controller status, priority tier, and active overrides inside ``GrowboxOverviewPayload``."""
+
+    state: str
+    label: str
+    reason: str
+    priority: NotRequired[str | None]
+    advisor_recommendation: NotRequired[str | None]
+    excluded_actuators_count: int
+    excluded_actuator_names: list[str]
+    timers: list[OverviewTimerItem]
+
+
+class OverviewMetricPayload(TypedDict):
+    """Single target-band classified climate KPI inside ``GrowboxOverviewPayload``."""
+
+    value: float | None
+    unit: str
+    target_band: NumberBand | None
+    hard_max: NotRequired[float | None]
+    status: OverviewMetricStatus
+    entity_id: NotRequired[str | None]
+
+
+class OverviewMetricsPayload(TypedDict):
+    """Canopy Temperature, Relative Humidity, and Leaf VPD KPIs."""
+
+    temp: OverviewMetricPayload
+    rh: OverviewMetricPayload
+    vpd: OverviewMetricPayload
+
+
+class OverviewLightPayload(TypedDict):
+    """Compact grow-light photoperiod summary for lit growboxes."""
+
+    is_on: bool
+    unavailable: bool
+    is_dimmable: bool
+    level_pct: float | None
+    mode: LightCycleMode
+    entity_id: NotRequired[str | None]
+
+
+class OverviewDryingPayload(TypedDict):
+    """Compact drying 60/60 equilibrium summary for drying-phase tents."""
+
+    equilibrium_hours: float
+    equilibrium_target_hours: float
+    equilibrium_ready: bool
+    entity_id: NotRequired[str | None]
+
+
+class OverviewEntitiesPayload(TypedDict):
+    """Home Assistant entity IDs linked to the growbox overview card."""
+
+    status: NotRequired[str | None]
+    temp: NotRequired[str | None]
+    rh: NotRequired[str | None]
+    vpd: NotRequired[str | None]
+    operating_mode: NotRequired[str | None]
+    growth_phase: NotRequired[str | None]
+    stability_score: NotRequired[str | None]
+    camera: NotRequired[str | None]
+
+
+class GrowboxOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/growbox_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    navigation_path: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    phase_day: NotRequired[int]
+    run_day: NotRequired[int]
+    operating_mode: NotRequired[str]
+    operating_mode_label: NotRequired[str]
+    status: NotRequired[OverviewStatusPayload]
+    alerts: NotRequired[list[OverviewAlertItem]]
+    metrics: NotRequired[OverviewMetricsPayload]
+    light: NotRequired[OverviewLightPayload | None]
+    drying: NotRequired[OverviewDryingPayload | None]
+    stability_current_pct: NotRequired[float]
+    stability_level: NotRequired[RunStabilityLevel]
+    camera_entity_id: NotRequired[str | None]
+    entities: NotRequired[OverviewEntitiesPayload]
+    server_now_utc: NotRequired[str]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]

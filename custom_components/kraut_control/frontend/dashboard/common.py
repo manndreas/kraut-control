@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -14,7 +15,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
 from ...const import (
-    CAMERA_VIEW_AUTO,
     CONF_CAMERA_VIEW,
     CONF_ROOM_NAME,
     CONF_TENT_CAMERA,
@@ -276,6 +276,14 @@ def _pack_variable_tiles(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return cards
 
 
+def _guarded_more_info_action(confirmation_text: str) -> dict[str, Any]:
+    """Build a fresh confirmation-guarded ``more-info`` tap action (avoids YAML anchors)."""
+    return {
+        "action": "more-info",
+        "confirmation": {"text": confirmation_text},
+    }
+
+
 def _tile_if_present(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -290,6 +298,7 @@ def _tile_if_present(
     label_override: str | None = None,
     vertical: bool = False,
     tap_action: dict[str, Any] | None = None,
+    icon_tap_action: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     item = _lookup_entity_entry(entity_reg, entry_id, key, subentry_id=subentry_id)
     if item is None:
@@ -304,13 +313,15 @@ def _tile_if_present(
     if state_content is not None:
         card["state_content"] = state_content
     if features is not None:
-        card["features"] = features
+        card["features"] = [dict(feature) for feature in features]
     if columns is not None:
         card["grid_options"] = {"columns": columns, "rows": "auto"}
     if visibility is not None:
-        card["visibility"] = visibility
+        card["visibility"] = deepcopy(visibility)
     if tap_action is not None:
         card["tap_action"] = tap_action
+    if icon_tap_action is not None:
+        card["icon_tap_action"] = icon_tap_action
     return [card]
 
 
@@ -340,17 +351,21 @@ def _button_tile_if_present(
     if not cards:
         return []
     card = cards[0]
-    press_action: dict[str, Any] = {
-        "action": "perform-action",
-        "perform_action": "button.press",
-        "target": {"entity_id": card["entity"]},
-    }
-    if confirmation_text is not None:
-        press_action["confirmation"] = {"text": confirmation_text}
-    # Override default more-info tap behavior; copy dicts to avoid YAML anchors on export.
+
+    def _make_press_action() -> dict[str, Any]:
+        action: dict[str, Any] = {
+            "action": "perform-action",
+            "perform_action": "button.press",
+            "target": {"entity_id": card["entity"]},
+        }
+        if confirmation_text is not None:
+            action["confirmation"] = {"text": confirmation_text}
+        return action
+
+    # Override default more-info tap behavior; build fresh nested dicts to avoid YAML anchors.
     card["hide_state"] = True
-    card["tap_action"] = dict(press_action)
-    card["icon_tap_action"] = dict(press_action)
+    card["tap_action"] = _make_press_action()
+    card["icon_tap_action"] = _make_press_action()
     return [card]
 
 
@@ -360,12 +375,17 @@ def _heading_badges(
     keys: tuple[str, ...],
     *,
     subentry_id: str | None = None,
+    names: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     badges: list[dict[str, Any]] = []
     for key in keys:
         eid = _lookup_entity_id(entity_reg, entry_id, key, subentry_id=subentry_id)
         if eid is not None:
-            badges.append({"type": "entity", "entity": eid})
+            badge: dict[str, Any] = {"type": "entity", "entity": eid}
+            if names and (label := names.get(key)):
+                badge["name"] = label
+                badge["state_content"] = ["name", "state"]
+            badges.append(badge)
     return badges
 
 
@@ -378,19 +398,12 @@ def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
 
 def _build_camera_card(
     entry: KrautControlConfigEntry,
-    *,
-    is_overview: bool,
 ) -> dict[str, Any] | None:
-    """Build a native Home Assistant ``picture-entity`` camera card."""
+    """Build a native Home Assistant ``picture-entity`` live camera card for Cockpit."""
     cam_id = _camera_entity_id(entry)
     if cam_id is None:
         return None
-    # Force "auto" snapshots on overview to avoid N simultaneous live camera streams.
-    cam_view = (
-        CAMERA_VIEW_AUTO
-        if is_overview
-        else str(entry.options.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
-    )
+    cam_view = str(entry.options.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
     return {
         "type": "picture-entity",
         "entity": cam_id,
@@ -411,7 +424,7 @@ def _build_status_alert_configs(
         ("dark_period_light_leak", "error", None),
         ("device_fault", "error", "fault_summary"),
         ("sensor_degraded", "warning", None),
-        ("condensation_risk", "error", None),
+        ("condensation_risk", "error", "detail"),
     ):
         if (eid := _lookup_entity_id(entity_reg, entry.entry_id, key)) is not None:
             alert: dict[str, Any] = {
@@ -435,6 +448,7 @@ def _build_status_alert_configs(
                 "entity": room_mold_eid,
                 "kind": "lung_room_mold_risk",
                 "severity": "error",
+                "detail_attribute": "detail",
                 "navigation_path": LUNG_ROOMS_VIEW_PATH,
             }
         )

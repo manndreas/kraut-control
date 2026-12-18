@@ -326,17 +326,74 @@ export function registerAllLazyCards(): void {
   });
 
   registerLazyCard({
-    tagName: "kraut-control-report-download-card",
+    tagName: "kraut-control-irrigation-card",
     card: {
-      type: "kraut-control-report-download-card",
-      name: "KrautControl Grow Report Download",
+      type: "kraut-control-irrigation-card",
+      name: "KrautControl Irrigation & Root-Zone",
       description:
-        "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, ZIP).",
+        "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
       preview: true,
     },
-    stubConfig: () => ({ type: "custom:kraut-control-report-download-card" }),
-    cardSize: 2,
+    stubConfig: () => ({
+      type: "custom:kraut-control-irrigation-card",
+      show_header: true,
+    }),
+    cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("../report_download.ts")).KrautControlReportDownloadCard,
+    load: async () => (await import("./irrigation-card.ts")).KrautControlIrrigationCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-curing-card",
+    card: {
+      type: "kraut-control-curing-card",
+      name: "KrautControl Drying & Curing",
+      description:
+        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and 1-tap Grow Journal burp logging.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-curing-card",
+      show_header: true,
+    }),
+    cardSize: 3,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./curing-card.ts")).KrautControlCuringCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-run-card",
+    card: {
+      type: "kraut-control-run-card",
+      name: "KrautControl Run, Energy & Maintenance",
+      description:
+        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter (AKF) wear bar with reset, and guarded lifecycle actions.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-run-card",
+      show_header: true,
+    }),
+    cardSize: 4,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./run-card.ts")).KrautControlRunCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-overview-card",
+    card: {
+      type: "kraut-control-overview-card",
+      name: "KrautControl Growbox Overview",
+      description:
+        "Mission-Control growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-overview-card",
+      show_camera: true,
+    }),
+    cardSize: 5,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./overview-card.ts")).KrautControlOverviewCard,
   });
 }

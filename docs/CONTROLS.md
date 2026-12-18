@@ -103,7 +103,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Absolute humidity** (`g/m³`) | Always *(disabled by default)* | Water vapor mass per cubic meter of tent air, derived from fused canopy temperature and RH for cross-zone drying/cooling comparisons. |
 | `sensor` | **Climate stability score** (`%`) | Always | Live exponential moving average (`0–100%`) tracking how consistently canopy temperature, Leaf VPD, and mold/RH ceilings remain inside the active phase targets (freezing on sensor dropouts; attributes expose `instant_score`, `run_average_score`, `temp_penalty`, `vpd_penalty`, `mold_penalty`, and `limiting_factor`, and archived run reports record the tending-free time-weighted average across the entire grow run). |
 | `sensor` | **Daily light integral (DLI)** (`mol/m²/d`) | PPFD/Lux sensor, or grow light + calibrated `nominal_ppfd_umol` | Cumulative daily photon flux integrated over lights-on time from live PPFD/Lux (`source: measured`, converted via `lux_to_ppfd_factor`) or estimated from fixture dim level when a calibrated 100% canopy PPFD is explicitly configured in Options (`source: estimated`); resets daily at `lights_on_time`. |
-| `sensor` | **Carbon filter weighted wear** (`h`) | Exhaust fan + carbon filter enabled *(disabled by default)* | Operating hours weighted by humidity stress above `60% RH` (persisted in `Store`). |
+| `sensor` | **Carbon filter weighted wear** (`h`) | Exhaust fan + carbon filter enabled *(disabled by default)* | Operating hours weighted by humidity stress above `60% RH` (persisted in `Store`; resettable via the **Run & Maintenance** card or `kraut_control.reset_carbon_filter_wear`). |
 | `sensor` | **Grow run energy** (`kWh`) | Any power sensor linked or auto-discovered | Cumulative `kWh` integrated across bound and device-discovered smart-plug power sensors (light, exhaust, circulation, humidifier, dehumidifier, heater, cooler, irrigation pump; deduplicated if shared) for the current grow run. |
 | `sensor` | **Lifetime energy** (`kWh`) | Any power sensor linked or auto-discovered | Monotonic `RestoreSensor` (`TOTAL_INCREASING`) compatible with the Home Assistant Energy Dashboard; never resets on `start_new_run`. |
 | `sensor` | **Grow run electricity cost** | Any power sensor linked or auto-discovered | `Grow run energy × electricity_price_per_kwh` in your Home Assistant currency. Attributes (`last_run_*`, `archived_runs_count`) also surface the latest archived run's ID, name, days, drying days, kWh, cost, and stability score after `finish_run` or `start_new_run`. |
@@ -153,10 +153,10 @@ Home Assistant Recorder's default 10-day purge window.
 You can finish a harvest or start your next run directly from the UI without
 opening Developer Tools:
 
-- **Dashboard Confirmation Buttons:** In the **Run & Lifecycle** section of each
-  growbox's **Grow Journal** subview, phase-aware buttons (**Finish run
-  (Drying)**, **Finish drying (Curing)**, and **Start new run**) open a native
-  Home Assistant confirmation dialog before executing.
+- **Dashboard Confirmation Buttons:** In the **Run & Maintenance** card
+  (`custom:kraut-control-run-card`) of each growbox's **Grow Journal** subview,
+  phase-aware buttons (**Finish (Drying)**, **Finish (Curing)**, and **New
+  run**) open an inline confirmation bar (`Escape` cancels) before executing.
 - **Guided Options Dialog:** Open **Settings → Devices & services →
   KrautControl → Configure → Manage Grow Run** to enter an optional strain/run
   name, starting phase, phase day (e.g., for rooted clones), operating mode,
@@ -360,6 +360,13 @@ access immediately, and refreshes or removes the run's `timelapse.gif`.
 Updates `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`,
 `substrate_note`, or `dry_yield_grams` (with automatic `g/kWh` efficiency
 calculation) on the active run or any archived run.
+
+### `kraut_control.reset_carbon_filter_wear`
+
+Resets the humidity-weighted activated-carbon filter (AKF) wear counter back to
+`0.0 h` and persists the reset in `Store` after installing a replacement filter.
+
+- **Target:** Growbox entity, device, area, floor, or label
 
 ### `kraut_control.export_dashboard_config`
 

@@ -10,6 +10,7 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
@@ -167,13 +168,12 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     coord1 = t1.runtime_data.coordinator
     assert coord1.data.snapshot.growbox.ppfd_umol == pytest.approx(600.0)
 
-    # Camera picture-entity sits at bottom of Overview & Cockpit so vitals stay above the fold
+    # Overview renders unified overview-card with camera preview enabled; Cockpit keeps native picture-entity at bottom
     dash_cfg = build_dashboard_config(hass)
-    assert any(
-        c.get("type") == "picture-entity"
-        for sec in dash_cfg["views"][0]["sections"]
-        for c in sec["cards"]
-    )
+    overview_cards = [c for sec in dash_cfg["views"][0]["sections"] for c in sec["cards"]]
+    assert len(overview_cards) == 2
+    assert all(c.get("type") == "custom:kraut-control-overview-card" for c in overview_cards)
+    assert overview_cards[0].get("show_camera") is True
     first_section_cards = dash_cfg["views"][1]["sections"][0]["cards"]
     assert first_section_cards[0].get("type") == "heading"
     assert first_section_cards[-1].get("type") == "picture-entity"
@@ -569,26 +569,14 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert dash_de_override["views"][0]["title"] == "Alle Growboxen"
     assert dash_de_override["views"][-1]["title"] == "Kraut-Guide"
 
-    # Multi-tent overview must surface all three conditional safety alerts
-    overview_entities = {
-        c.get("entity")
-        for sec in dash["views"][0]["sections"]
-        for c in sec["cards"]
-        if isinstance(c.get("entity"), str)
-    }
-    # Integrated problem alerts live inside the overview status cards (zero separate HA tiles)
-    overview_status_cards = [
-        c
-        for sec in dash["views"][0]["sections"]
-        for c in sec["cards"]
-        if c.get("type") == "custom:kraut-control-status-card"
-    ]
-    assert len(overview_status_cards) == 2
-    t1_overview_alerts = {a["entity"] for a in overview_status_cards[0].get("alerts", [])}
-    assert "binary_sensor.growbox_andi_condensation_mold_risk" in t1_overview_alerts
-    assert "binary_sensor.growbox_andi_device_or_sensor_fault" in t1_overview_alerts
-    assert "binary_sensor.growbox_andi_sensor_fusion_degraded" in t1_overview_alerts
-    assert "binary_sensor.growbox_andi_device_or_sensor_fault" not in overview_entities
+    # Multi-tent overview renders one unified custom:kraut-control-overview-card per tent (zero raw HA entity tiles)
+    overview_cards = [c for sec in dash["views"][0]["sections"] for c in sec["cards"]]
+    assert len(overview_cards) == 2
+    assert all(c.get("type") == "custom:kraut-control-overview-card" for c in overview_cards)
+    assert overview_cards[0]["growbox"] == "Growbox Andi"
+    assert overview_cards[0]["navigation_path"] == "growbox_andi"
+    assert overview_cards[1]["growbox"] == "Drying Tent"
+    assert overview_cards[1]["navigation_path"] == "drying_tent"
 
     # Curing phase hides Leaf VPD gauge & sparkline (no target VPD band in curing)
     await t2.runtime_data.coordinator.async_select_phase_option("curing")
@@ -629,13 +617,16 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         if ctype in ("tile", "gauge", "sensor", "thermostat"):
             assert not str(card.get("name", "")).startswith("Growbox Andi")
 
-    subtitles = [
-        c.get("heading")
-        for c in all_cards
-        if c.get("type") == "heading" and c.get("heading_style") == "subtitle"
-    ]
-    assert "Jar Alpha" in subtitles
-    assert "Jar Beta" in subtitles
+    from custom_components.kraut_control.frontend import build_curing_overview_response
+
+    curing_cards = [c for c in all_cards if c.get("type") == "custom:kraut-control-curing-card"]
+    assert len(curing_cards) == 1
+    assert curing_cards[0]["growbox"] == "Growbox Andi"
+    assert curing_cards[0]["show_header"] is False
+    curing_data = build_curing_overview_response(hass, growbox="Growbox Andi", language="en")
+    jar_names = [jar["name"] for jar in curing_data["containers"]]
+    assert "Jar Alpha" in jar_names
+    assert "Jar Beta" in jar_names
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
@@ -901,7 +892,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
             if feat.get("type") == "numeric-input":
                 assert feat.get("style") == "buttons"
 
-    # 3) Column 3 combines Lighting + Airflow + Nav Card; Dry Box omits Lighting
+    # 3) Cockpit hosts Nav Card above the fold; Column 3 combines Lighting + Airflow; Dry Box omits Lighting
     t1_all_headings = [
         c.get("heading")
         for sec in t1_view["sections"]
@@ -911,14 +902,13 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert "Cockpit" in t1_all_headings
     assert "Beleuchtung" in t1_all_headings
     assert "Luftstrom" in t1_all_headings
-    assert "Weitere Ansichten" in t1_all_headings
+    assert "Weitere Ansichten" not in t1_all_headings
     assert "Abluft" in t1_all_headings
     assert "Umluft" in t1_all_headings
     assert all("Lung Room" not in str(h) for h in t1_all_headings)
     t1_nav = next(
         c
-        for sec in t1_view["sections"]
-        for c in sec["cards"]
+        for c in t1_view["sections"][0]["cards"]
         if c.get("type") == "custom:kraut-control-nav-card"
     )
     assert t1_nav["journal_path"] == "flower_box-journal"
@@ -1015,42 +1005,44 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "number.flower_box_minimum_circulation_speed",
         "number.flower_box_maximum_circulation_speed",
     )
-    _assert_pair_aligned(
-        t1_by_heading["Bewässerung & Substrat"],
-        "sensor.bed_a_irrigation_status",
-        "button.bed_a_water_now_bounded_pulse",
-    )
-    _assert_pair_aligned(
-        t1_by_heading["Bewässerung & Substrat"],
-        "sensor.bed_a_soil_moisture",
-        "sensor.bed_a_daily_irrigation_runtime",
-    )
-    _assert_pair_aligned(
-        t1_by_heading["Bewässerung & Substrat"],
-        "sensor.bed_a_reservoir_ec",
-        "sensor.bed_a_reservoir_ph",
-    )
+    irr_section_cards = t1_by_heading["Bewässerung & Substrat"]
+    assert len(irr_section_cards) == 2
+    assert irr_section_cards[1] == {
+        "type": "custom:kraut-control-irrigation-card",
+        "growbox": "Flower Box",
+        "language": "de",
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
 
-    # Journal subview: wide column_span=2 log + sidebar splitting Run Lifecycle & Energy
+    # Journal subview: wide column_span=2 log + sidebar consolidating Run, Energy & Maintenance
     assert t1_journal["sections"][0]["column_span"] == 2
     journal_sidebar_cards = t1_journal["sections"][1]["cards"]
     sidebar_headings = [
         c.get("heading") for c in journal_sidebar_cards if c.get("type") == "heading"
     ]
-    assert "Durchgang & Lebenszyklus" in sidebar_headings
-    assert "Energie & Kosten" in sidebar_headings
+    assert "Durchgang & Wartung" in sidebar_headings
+    assert "Energie & Kosten" not in sidebar_headings
+    run_cards = [
+        c for c in journal_sidebar_cards if c.get("type") == "custom:kraut-control-run-card"
+    ]
+    assert len(run_cards) == 1
+    assert run_cards[0]["growbox"] == "Flower Box"
+    assert run_cards[0]["show_header"] is False
+    assert run_cards[0]["grid_options"]["columns"] == "full"
+
+    # Standalone section: energy remains backwards-compatible for custom YAML dashboards
+    from custom_components.kraut_control.frontend import build_section_config
+
+    energy_sec = build_section_config(hass, section="energy", growbox="Flower Box", language="de")
+    assert energy_sec["cards"][0]["heading"] == "Energie & Kosten"
     _assert_pair_aligned(
-        journal_sidebar_cards,
-        "sensor.flower_box_phase_day",
-        "sensor.flower_box_grow_run_day",
-    )
-    _assert_pair_aligned(
-        journal_sidebar_cards,
+        energy_sec["cards"],
         "sensor.flower_box_grow_run_energy",
         "sensor.flower_box_lifetime_energy",
     )
     _assert_pair_aligned(
-        journal_sidebar_cards,
+        energy_sec["cards"],
         "sensor.flower_box_grow_run_electricity_cost",
         "sensor.flower_box_projected_run_electricity_cost",
     )
@@ -1121,31 +1113,31 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert len(spark_cards) == 1
     assert spark_cards[0]["grid_options"] == {"columns": "full", "rows": 2}
 
-    # R10-08 (3): disabling 1 or 2 overview climate tiles packs remaining tiles cleanly
-    ent_reg.async_update_entity(
-        "sensor.flower_box_leaf_vpd", disabled_by=er.RegistryEntryDisabler.USER
-    )
-    ov_view_2 = build_view_config(hass, view="overview", language="en")
-    t1_ov_tiles_2 = [
-        c
-        for c in ov_view_2["sections"][0]["cards"]
-        if c.get("entity")
-        in ("sensor.flower_box_canopy_temperature", "sensor.flower_box_canopy_humidity")
+    # Step 7: overview view and standalone overview section use full-width custom:kraut-control-overview-card
+    ov_view = build_view_config(hass, view="overview", language="en")
+    assert len(ov_view["sections"]) == 2
+    assert ov_view["sections"][0]["cards"] == [
+        {
+            "type": "custom:kraut-control-overview-card",
+            "growbox": "Flower Box",
+            "language": "en",
+            "navigation_path": "flower_box",
+            "show_camera": True,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
     ]
-    assert [c["grid_options"]["columns"] for c in t1_ov_tiles_2] == [6, 6]
-
-    ent_reg.async_update_entity(
-        "sensor.flower_box_canopy_humidity", disabled_by=er.RegistryEntryDisabler.USER
-    )
-    ov_view_1 = build_view_config(hass, view="overview", language="en")
-    t1_ov_tiles_1 = [
-        c
-        for c in ov_view_1["sections"][0]["cards"]
-        if c.get("entity") == "sensor.flower_box_canopy_temperature"
+    ov_sec = build_section_config(hass, section="overview", growbox="Flower Box", language="de")
+    assert ov_sec["cards"] == [
+        {
+            "type": "custom:kraut-control-overview-card",
+            "growbox": "Flower Box",
+            "language": "de",
+            "show_camera": True,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
     ]
-    assert [c["grid_options"]["columns"] for c in t1_ov_tiles_1] == ["full"]
 
-    # R10-08 (4): curing jar tiles use columns="full"
+    # Step 5: drying_curing section uses full-width custom:kraut-control-curing-card
     hass.states.async_set("sensor.r10_jar_rh", "61.0")
     jar_flow = await hass.config_entries.subentries.async_init(
         (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
@@ -1163,14 +1155,36 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     cure_sec = build_section_config(
         hass, section="drying_curing", growbox="Flower Box", language="en"
     )
-    jar_tiles = [
-        c
-        for c in cure_sec["cards"]
-        if isinstance(c.get("entity"), str)
-        and ("r10_jar" in c["entity"] or "curing" in c["entity"])
-    ]
-    assert len(jar_tiles) >= 2
-    assert all(c["grid_options"]["columns"] == "full" for c in jar_tiles)
+    assert cure_sec["cards"][0]["type"] == "heading"
+    assert cure_sec["cards"][1]["type"] == "custom:kraut-control-curing-card"
+    assert cure_sec["cards"][1]["growbox"] == "Flower Box"
+    assert cure_sec["cards"][1]["show_header"] is False
+    assert cure_sec["cards"][1]["grid_options"]["columns"] == "full"
+
+    # Dedicated drying tent without grow light promotes Drying & Curing into Column 3 above Airflow
+    hass.states.async_set("sensor.dry_col3_t", "19.0")
+    hass.states.async_set("sensor.dry_col3_h", "59.0")
+    hass.states.async_set("fan.dry_col3_ex", "on", {"percentage": 35})
+    dry_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Dry Col3 Tent",
+        data={
+            "name": "Dry Col3 Tent",
+            CONF_TEMP_SENSORS: ["sensor.dry_col3_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.dry_col3_h"],
+            CONF_EXHAUST_FAN: "fan.dry_col3_ex",
+            CONF_INITIAL_PHASE: "drying",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    dry_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(dry_entry.entry_id)
+    await hass.async_block_till_done()
+    dry_view = build_view_config(hass, view="growbox", growbox="Dry Col3 Tent", language="en")
+    assert len(dry_view["sections"]) == 3
+    col3_types = [c["type"] for c in dry_view["sections"][2]["cards"]]
+    assert "custom:kraut-control-curing-card" in col3_types
+    assert col3_types.index("custom:kraut-control-curing-card") < col3_types.index("tile")
 
     # R10-07: phase_tip uses live effective_targets() when coord.data is None and tolerates
     # None numeric options without crashing.
@@ -1199,6 +1213,70 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
 
     # R10-09: EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None
+
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)
+
+
+async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
+    hass: HomeAssistant,
+) -> None:
+    """Verify confirmation-guarded mode/phase tiles in Cockpit and read-only navigation on Overview."""
+    dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
+
+    # 1) All Growboxes overview: unified read-only overview-card per tent (zero interactive select tiles)
+    overview = next(v for v in dash["views"] if v["path"] == "overview")
+    expected_paths = {"Flower Box": "flower_box", "Dry Box": "dry_box"}
+    for sec in overview["sections"]:
+        assert len(sec["cards"]) == 1
+        card = sec["cards"][0]
+        assert card["type"] == "custom:kraut-control-overview-card"
+        assert card["navigation_path"] == expected_paths[card["growbox"]]
+        assert card["show_camera"] is True
+
+    # 2) Tent Cockpit (DE): operating_mode & growth_phase guard both tap and icon tap with confirmation
+    t1_view = next(v for v in dash["views"] if v["path"] == "flower_box")
+    cockpit_tiles = {
+        c["entity"]: c for c in t1_view["sections"][0]["cards"] if c.get("type") == "tile"
+    }
+    mode_tile = cockpit_tiles["select.flower_box_operating_mode"]
+    phase_tile = cockpit_tiles["select.flower_box_growth_phase"]
+    for tile, expected_phrase in (
+        (mode_tile, "Betriebsmodus für Flower Box ändern?"),
+        (phase_tile, "Wachstumsphase für Flower Box ändern?"),
+    ):
+        assert tile["tap_action"]["action"] == "more-info"
+        assert expected_phrase in tile["tap_action"]["confirmation"]["text"]
+        assert tile["icon_tap_action"] == tile["tap_action"]
+        assert tile["tap_action"] is not tile["icon_tap_action"]
+        assert tile["tap_action"]["confirmation"] is not tile["icon_tap_action"]["confirmation"]
+
+    # Tending tiles remain immediate 1-tap actions without confirmation
+    for btn_eid in (
+        "button.flower_box_maintenance_pause_30_min",
+        "button.flower_box_inspection_light_10_min",
+    ):
+        assert "confirmation" not in cockpit_tiles[btn_eid]["tap_action"]
+
+    # 3) English standalone cockpit section + YAML export has zero anchors/aliases
+    from custom_components.kraut_control.frontend.dashboard import (
+        build_section_config,
+        export_dashboard_yaml,
+    )
+
+    en_cockpit = build_section_config(hass, section="cockpit", growbox="Flower Box", language="en")
+    en_tiles = {c["entity"]: c for c in en_cockpit["cards"] if c.get("type") == "tile"}
+    assert (
+        "Change operating mode for Flower Box?"
+        in en_tiles["select.flower_box_operating_mode"]["tap_action"]["confirmation"]["text"]
+    )
+    assert (
+        "Change growth phase for Flower Box?"
+        in en_tiles["select.flower_box_growth_phase"]["tap_action"]["confirmation"]["text"]
+    )
+    exported_yaml = export_dashboard_yaml(hass)
+    assert "&id" not in exported_yaml
+    assert "*id" not in exported_yaml
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)

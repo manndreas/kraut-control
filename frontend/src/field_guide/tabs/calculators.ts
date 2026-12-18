@@ -14,12 +14,15 @@ import type {
   LiveTentReading,
   TentContext,
 } from "../../types.ts";
-import { renderDliChartSvg, renderNightSpikeChartSvg, renderVpdHeatmapSvg } from "../charts.ts";
+import {
+  renderDliChartSvg,
+  renderNightSpikeChartSvg,
+  renderVpdHeatmapSvg,
+} from "../charts_calculators.ts";
+import { type CalcSliderKey, VALID_CALC_KINDS } from "../constants.ts";
 import { computeCalculatorState, fmtNum } from "../physics.ts";
 
-export type CalcSliderKey = keyof Omit<CalculatorInputs, "dliMode">;
-
-export const VALID_CALC_KINDS: readonly CalculatorKey[] = ["dli", "vpd", "night", "ec"];
+export { type CalcSliderKey, VALID_CALC_KINDS };
 
 const _CALC_ICONS: Record<CalculatorKey, string> = {
   dli: "mdi:white-balance-sunny",

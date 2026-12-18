@@ -980,6 +980,26 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     assert.ok(root.querySelector("ha-card.tone-green"));
     assert.equal(root.querySelector(".st-alerts-stack"), null);
     assert.equal(root.querySelector(".st-footer"), null);
+
+    // Lung-room style context_subtitle renders cleanly and redundant status_reason is suppressed
+    el.setConfig({
+      entity: "sensor.room_status",
+      language: "de",
+      context_subtitle: "Zelte: Flower Tent 1",
+    });
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.room_status": {
+          state: "idle",
+          attributes: { status_reason: "Ruhend (passiv)" },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    assert.ok(root.querySelector("ha-card.tone-green"));
+    assert.equal(root.querySelector(".st-reason")?.textContent?.trim(), "Zelte: Flower Tent 1");
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     window.removeEventListener("location-changed", onNav);

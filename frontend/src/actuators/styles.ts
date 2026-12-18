@@ -530,7 +530,8 @@ export const ACTUATORS_CARD_STYLES = css`
     align-items: center;
   }
 
-  .ac-prio-cell:empty {
+  .ac-prio-cell:empty,
+  .ac-prio-cell.is-empty {
     display: none;
   }
 
@@ -853,8 +854,11 @@ export const ACTUATORS_CARD_STYLES = css`
       justify-content: center;
     }
 
-    .ac-prio-cell:empty {
+    .ac-prio-cell:empty,
+    .ac-prio-cell.is-empty {
       display: inline-flex;
+      color: var(--secondary-text-color);
+      font-size: var(--kc-font-xs);
     }
 
     .ac-group-head {

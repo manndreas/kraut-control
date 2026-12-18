@@ -863,7 +863,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
         "Curing burp (Jar Alpha)",
     } <= dev_labels
 
-    # Button tiles press directly with hidden Unknown/timestamp state; irrigation buttons confirm
+    # Button tiles press directly with hidden Unknown/timestamp state; irrigation uses custom card
     all_tent_cards = [c for sec in dash["views"][0]["sections"] for c in sec["cards"]]
     maint_tile = next(
         c for c in all_tent_cards if str(c.get("entity", "")).endswith("_maintenance_pause_30_min")
@@ -874,14 +874,12 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert maint_tile["icon_tap_action"] == maint_tile["tap_action"]
     assert "confirmation" not in maint_tile["tap_action"]
 
-    water_tile = next(
-        c for c in all_tent_cards if str(c.get("entity", "")).endswith("_water_now_bounded_pulse")
+    irr_card = next(
+        c for c in all_tent_cards if c.get("type") == "custom:kraut-control-irrigation-card"
     )
-    assert water_tile["name"] == "Water now"
-    assert water_tile["hide_state"] is True
-    assert water_tile["tap_action"]["perform_action"] == "button.press"
-    assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
-    assert water_tile["icon_tap_action"] == water_tile["tap_action"]
+    assert irr_card["growbox"] == "WebRTC Tent"
+    assert irr_card["show_header"] is False
+    assert irr_card["grid_options"] == {"columns": "full", "rows": "auto"}
 
     # Report download is centralized inside Grow Journal (no duplicate card in Telemetry)
     all_dash_cards = [c for v in dash["views"] for sec in v["sections"] for c in sec["cards"]]

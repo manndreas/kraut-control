@@ -23,6 +23,7 @@ import {
   collectActiveAlerts,
   collectActiveTimers,
   formatPriorityBadge,
+  isRedundantSubtitle,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
   resolveEffectiveCardTone,
@@ -65,6 +66,7 @@ export interface StatusCardConfig {
   resume_entity?: string;
   growbox?: string;
   name?: string;
+  context_subtitle?: string;
   language?: string;
   alerts?: StatusAlertConfig[];
   maintenance_pause_ends_entity?: string;
@@ -362,9 +364,14 @@ export class KrautControlStatusCard extends LitElement {
     return (t as Readonly<Record<string, string>>)[`state_${stateObj.state}`] || stateObj.state;
   }
 
-  private _buildSubtitle(stateObj: HassEntityState, t: StatusLocaleStrings): string {
+  private _buildSubtitle(
+    stateObj: HassEntityState,
+    titleText: string,
+    t: StatusLocaleStrings,
+  ): string {
     const attrs = stateObj.attributes ?? {};
     const state = stateObj.state;
+    const contextSub = (this._config.context_subtitle ?? "").trim();
 
     if (state === "advisor_observing") {
       const rec = String(attrs.advisor_recommendation ?? "").trim();
@@ -378,8 +385,11 @@ export class KrautControlStatusCard extends LitElement {
       return `${t.held_prefix} ${overrideNames.join(", ")}`;
     }
 
-    const reason = String(attrs.status_reason ?? "").trim();
+    const rawReason = String(attrs.status_reason ?? "").trim();
+    const reason = rawReason && !isRedundantSubtitle(titleText, rawReason) ? rawReason : "";
+    if (reason && contextSub) return `${reason} · ${contextSub}`;
     if (reason) return reason;
+    if (contextSub) return contextSub;
 
     if (state === "unavailable" || state === "unknown") {
       return t.unavailable_detail;
@@ -521,7 +531,7 @@ export class KrautControlStatusCard extends LitElement {
     const activeAlerts = collectActiveAlerts(this._config.alerts, states, t);
     const effectiveTone = resolveEffectiveCardTone(pres.tone, activeAlerts);
     const titleText = this._formatStateTitle(stateObj, t);
-    const subtitle = this._buildSubtitle(stateObj, t);
+    const subtitle = this._buildSubtitle(stateObj, titleText, t);
     const prio = formatPriorityBadge(attrs.active_priority);
     const prioTip = prio
       ? (t as Readonly<Record<string, string>>)[`prio_${prio.toLowerCase()}`] || ""

@@ -635,6 +635,7 @@ export class KrautControlClimateChartCard extends LitElement {
       });
     }
     if (
+      !this._config.suppress_mold_alert_banner &&
       !rhReading.unavailable &&
       rhReading.value !== null &&
       targets &&

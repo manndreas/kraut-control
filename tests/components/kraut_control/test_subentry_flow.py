@@ -351,10 +351,13 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     lr_view = next(v for v in shared_dash["views"] if v["path"] == "lung-rooms")
     assert lr_view["title"] == "Lung Rooms"
     assert len(lr_view["sections"]) == 6
-    tents_md = next(
-        c["content"] for c in lr_view["sections"][0]["cards"] if c.get("type") == "markdown"
+    room_status_card = next(
+        c
+        for c in lr_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
     )
-    assert "Veg Tent" in tents_md and "Flower Tent" in tents_md
+    assert "Veg Tent" in room_status_card["context_subtitle"]
+    assert "Flower Tent" in room_status_card["context_subtitle"]
     # Shared Lung Room Activity card (inline in Col 1) + both tents' Journal subview Activity cards
     shared_lr_logbook = next(
         c for c in lr_view["sections"][0]["cards"] if c.get("type") == "logbook"

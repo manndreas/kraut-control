@@ -592,6 +592,11 @@
                 'badges': list([
                   dict({
                     'entity': 'sensor.snapshot_growbox_phase_day',
+                    'name': 'Day',
+                    'state_content': list([
+                      'name',
+                      'state',
+                    ]),
                     'type': 'entity',
                   }),
                 ]),
@@ -614,11 +619,13 @@
                     'severity': 'warning',
                   }),
                   dict({
+                    'detail_attribute': 'detail',
                     'entity': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
                     'kind': 'condensation_risk',
                     'severity': 'error',
                   }),
                   dict({
+                    'detail_attribute': 'detail',
                     'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
                     'kind': 'lung_room_mold_risk',
                     'navigation_path': 'lung-rooms',
@@ -648,7 +655,19 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'icon_tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change operating mode for Snapshot Growbox? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.',
+                  }),
+                }),
                 'name': 'Operating mode',
+                'tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change operating mode for Snapshot Growbox? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.',
+                  }),
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -658,7 +677,19 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'icon_tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change growth phase for Snapshot Growbox? Switching phases immediately updates climate, VPD, and lighting targets.',
+                  }),
+                }),
                 'name': 'Growth phase',
+                'tap_action': dict({
+                  'action': 'more-info',
+                  'confirmation': dict({
+                    'text': 'Change growth phase for Snapshot Growbox? Switching phases immediately updates climate, VPD, and lighting targets.',
+                  }),
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -711,6 +742,17 @@
                 }),
                 'type': 'tile',
               }),
+              dict({
+                'devices_path': 'snapshot_growbox-devices',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'journal_path': 'snapshot_growbox-journal',
+                'language': 'en',
+                'type': 'custom:kraut-control-nav-card',
+              }),
             ]),
             'type': 'grid',
           }),
@@ -720,6 +762,11 @@
                 'badges': list([
                   dict({
                     'entity': 'sensor.snapshot_growbox_leaf_dew_point_spread',
+                    'name': 'Dew spread',
+                    'state_content': list([
+                      'name',
+                      'state',
+                    ]),
                     'type': 'entity',
                     'visibility': list([
                       dict({
@@ -768,6 +815,7 @@
                 'growbox': 'Snapshot Growbox',
                 'language': 'en',
                 'show_header': False,
+                'suppress_mold_alert_banner': True,
                 'type': 'custom:kraut-control-climate-chart-card',
               }),
             ]),
@@ -865,23 +913,6 @@
                 'name': 'Quiet hours',
                 'type': 'tile',
               }),
-              dict({
-                'heading': 'More views',
-                'heading_style': 'title',
-                'icon': 'mdi:view-grid-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'devices_path': 'snapshot_growbox-devices',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'growbox': 'Snapshot Growbox',
-                'journal_path': 'snapshot_growbox-journal',
-                'language': 'en',
-                'type': 'custom:kraut-control-nav-card',
-              }),
             ]),
             'type': 'grid',
           }),
@@ -894,118 +925,14 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'blue',
-                'entity': 'sensor.main_bed_irrigation_status',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Irrigation status',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'cyan',
-                'entity': 'button.main_bed_water_now_bounded_pulse',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'hide_state': True,
-                'icon_tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Run a single watchdog-bounded watering pulse in Main Bed?',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_water_now_bounded_pulse',
-                  }),
-                }),
-                'name': 'Water now',
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Run a single watchdog-bounded watering pulse in Main Bed?',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_water_now_bounded_pulse',
-                  }),
-                }),
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Irrigation safety lockout',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
-                    'state': 'on',
-                  }),
-                ]),
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'button.main_bed_reset_irrigation_lockout',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'hide_state': True,
-                'icon_tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Clear the irrigation safety lockout for Main Bed? Confirm drippers, probe, and reservoir were inspected first.',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_reset_irrigation_lockout',
-                  }),
-                }),
-                'name': 'Reset irrigation lockout',
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Clear the irrigation safety lockout for Main Bed? Confirm drippers, probe, and reservoir were inspected first.',
-                  }),
-                  'perform_action': 'button.press',
-                  'target': dict({
-                    'entity_id': 'button.main_bed_reset_irrigation_lockout',
-                  }),
-                }),
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
-                    'state': 'on',
-                  }),
-                ]),
-              }),
-              dict({
-                'entity': 'sensor.main_bed_soil_moisture',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Soil moisture',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.main_bed_daily_irrigation_runtime',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Today runtime',
-                'type': 'tile',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-irrigation-card',
               }),
             ]),
             'type': 'grid',
@@ -1019,40 +946,14 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'green',
-                'entity': 'binary_sensor.snapshot_growbox_drying_equilibrium_reached',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Drying equilibrium reached',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.cure_jar_1_jar_humidity',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Jar humidity',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Burp jar needed',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
-                    'state': 'on',
-                  }),
-                ]),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-curing-card',
               }),
             ]),
             'type': 'grid',
@@ -1113,174 +1014,20 @@
                 'type': 'custom:kraut-control-phase-tip-card',
               }),
               dict({
-                'heading': 'Run & Lifecycle',
+                'heading': 'Run & Maintenance',
                 'heading_style': 'title',
                 'icon': 'mdi:chart-box-outline',
                 'type': 'heading',
               }),
               dict({
-                'entity': 'sensor.snapshot_growbox_phase_day',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Phase day',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_day',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Grow run day',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_climate_stability_score',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Stability',
-                'type': 'tile',
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'icon': 'mdi:flag-checkered',
-                'icon_height': '24px',
-                'name': 'Finish run (Drying)',
-                'show_state': False,
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Finish active grow run in Snapshot Growbox, archive its summary, and switch to 60/60 Drying?',
-                  }),
-                  'data': dict({
-                    'next_phase': 'drying',
-                  }),
-                  'perform_action': 'kraut_control.finish_run',
-                  'target': dict({
-                    'entity_id': 'select.snapshot_growbox_growth_phase',
-                  }),
-                }),
-                'type': 'button',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'select.snapshot_growbox_growth_phase',
-                    'state_not': list([
-                      'drying',
-                      'curing',
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'icon': 'mdi:bottle-tonic-outline',
-                'icon_height': '24px',
-                'name': 'Finish drying (Curing)',
-                'show_state': False,
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Record drying duration for Snapshot Growbox, move to Curing, and switch the growbox to Standby?',
-                  }),
-                  'data': dict({
-                    'next_phase': 'curing',
-                  }),
-                  'perform_action': 'kraut_control.finish_run',
-                  'target': dict({
-                    'entity_id': 'select.snapshot_growbox_growth_phase',
-                  }),
-                }),
-                'type': 'button',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'select.snapshot_growbox_growth_phase',
-                    'state': 'drying',
-                  }),
-                ]),
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'icon': 'mdi:sprout-outline',
-                'icon_height': '24px',
-                'name': 'Start new run',
-                'show_state': False,
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Start a fresh grow run in Snapshot Growbox at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved.',
-                  }),
-                  'data': dict({
-                    'initial_phase': 'seedling',
-                  }),
-                  'perform_action': 'kraut_control.start_new_run',
-                  'target': dict({
-                    'entity_id': 'select.snapshot_growbox_growth_phase',
-                  }),
-                }),
-                'type': 'button',
-              }),
-              dict({
-                'badges': list([
-                  dict({
-                    'entity': 'sensor.snap_power',
-                    'type': 'entity',
-                  }),
-                ]),
-                'heading': 'Energy & Cost',
-                'heading_style': 'title',
-                'icon': 'mdi:lightning-bolt-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_energy',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Run energy',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_lifetime_energy',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Total energy',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Run cost',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_projected_run_electricity_cost',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Forecast (avg)',
-                'type': 'tile',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-run-card',
               }),
               dict({
                 'heading': 'Activity',
@@ -1355,7 +1102,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 'full',
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Temporary phase offset',
@@ -1370,7 +1117,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Day temperature offset',
@@ -1385,7 +1132,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Night temperature offset',
@@ -1400,13 +1147,14 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 'full',
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Leaf VPD target offset',
                 'type': 'tile',
               }),
             ]),
+            'column_span': 2,
             'type': 'grid',
           }),
         ]),
@@ -1428,35 +1176,21 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'blue',
+                'alerts': list([
+                  dict({
+                    'detail_attribute': 'detail',
+                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
+                    'kind': 'lung_room_mold_risk',
+                    'severity': 'error',
+                  }),
+                ]),
+                'context_subtitle': 'Tents: Snapshot Growbox',
                 'entity': 'sensor.basement_room_room_status',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Room status',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Room mold / condensation risk',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                    'state': 'on',
-                  }),
-                ]),
-              }),
-              dict({
-                'content': '**Participating growboxes:** Snapshot Growbox',
-                'type': 'markdown',
+                'type': 'custom:kraut-control-status-card',
               }),
               dict({
                 'heading': 'Activity',
@@ -2505,8 +2239,11 @@
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_room_mold_condensation_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'detail': '',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room mold / condensation risk',
+      'max_rh_pct': 62.0,
+      'relative_humidity_pct': 48.0,
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.basement_room_room_mold_condensation_risk',
@@ -2658,8 +2395,12 @@
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_condensation_mold_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'detail': '',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
+      'dew_point_spread_c': 11.1,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Condensation / mold risk',
+      'max_rh_pct': 58.0,
+      'relative_humidity_pct': 50.0,
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
@@ -5148,7 +4889,7 @@
       'reason_key': 'passive_exhaust_cooling',
       'safety_events': list([
       ]),
-      'status_reason': 'passive exhaust cooling',
+      'status_reason': 'exhausting heat with cooler intake air',
     }),
     'context': <ANY>,
     'entity_id': 'sensor.snapshot_growbox_controller_status',

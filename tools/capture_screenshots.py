@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import math
@@ -14,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,9 @@ BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
 
 VIEWPORT_MAIN = {"width": 1200, "height": 760}
+VIEWPORT_OVERVIEW = {"width": 1200, "height": 620}
+VIEWPORT_JOURNAL = {"width": 1200, "height": 1420}
+VIEWPORT_IRRIGATION = {"width": 560, "height": 640}
 VIEWPORT_GUIDE = {"width": 1200, "height": 1040}
 VIEWPORT_DIALOG = {"width": 1000, "height": 720}
 
@@ -310,8 +315,8 @@ def _seed_recorder_history() -> None:
 
     def _dry_temp_curve(i: int) -> float:
         frac = i / steps
-        val = 16.2 + 0.25 * math.sin(frac * 6.0 * math.pi)
-        return round(16.2 if i == steps - 1 else val, 2)
+        val = 19.2 + 0.25 * math.sin(frac * 6.0 * math.pi)
+        return round(19.2 if i == steps - 1 else val, 2)
 
     def _dry_rh_curve(i: int) -> float:
         frac = i / steps
@@ -320,8 +325,8 @@ def _seed_recorder_history() -> None:
 
     def _dry_vpd_curve(i: int) -> float:
         frac = i / steps
-        val = 0.74 + 0.02 * math.sin(frac * 6.0 * math.pi)
-        return round(0.74 if i == steps - 1 else val, 2)
+        val = 0.90 + 0.02 * math.sin(frac * 6.0 * math.pi)
+        return round(0.90 if i == steps - 1 else val, 2)
 
     def _room_temp_curve(i: int) -> float:
         frac = i / steps
@@ -418,6 +423,133 @@ def _demo_lights_on_time() -> str:
     if 7 <= hour < 17:
         return "06:00:00"
     return f"{(hour - 4) % 24:02d}:00:00"
+
+
+def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Send a single authenticated WebSocket command to the local demo HA instance."""
+    import aiohttp
+
+    async def _run() -> dict[str, Any]:
+        ws_url = BASE_URL.replace("http://", "ws://") + "/api/websocket"
+        async with aiohttp.ClientSession() as session, session.ws_connect(ws_url) as ws:
+            hello = await ws.receive_json()
+            if hello.get("type") != "auth_required":
+                raise RuntimeError(f"Unexpected WS hello: {hello}")
+            await ws.send_json({"type": "auth", "access_token": token})
+            auth_res = await ws.receive_json()
+            if auth_res.get("type") != "auth_ok":
+                raise RuntimeError(f"WS auth failed: {auth_res}")
+            await ws.send_json({"id": 1, **payload})
+            res: dict[str, Any] = await ws.receive_json()
+            if not res.get("success"):
+                raise RuntimeError(f"WS command failed: {res}")
+            return res
+
+    return asyncio.run(_run())
+
+
+def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
+    """Seed a realistic 6-phase, 85-day run history into Flower Tent 1's store and reload."""
+    # Disable the entry first so HA unloads & flushes cleanly before we patch storage on disk.
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
+    )
+    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
+    deadline = time.monotonic() + 10.0
+    while not store_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    raw = json.loads(store_path.read_text(encoding="utf-8"))
+    data = raw["data"]
+
+    now_utc = datetime.now(UTC)
+    phase_segments: tuple[tuple[str, int], ...] = (
+        ("seedling", 10),
+        ("early_veg", 14),
+        ("late_veg", 12),
+        ("stretch", 14),
+        ("early_flower", 21),
+        ("late_flower", 14),
+    )
+    # 1-based ongoing day: 13 full days elapsed + 1 = Day 14 in late_flower (85d total, 49d flower).
+    completed_days = sum(days for _, days in phase_segments[:-1])
+    ongoing_elapsed = phase_segments[-1][1] - 1
+    run_started = now_utc - timedelta(days=completed_days + ongoing_elapsed)
+
+    cursor = run_started
+    history: list[dict[str, Any]] = []
+    flower_started: datetime | None = None
+    phase_started = run_started
+    for idx, (phase, days) in enumerate(phase_segments):
+        if phase == "stretch" and flower_started is None:
+            flower_started = cursor
+        if idx < len(phase_segments) - 1:
+            end_dt = cursor + timedelta(days=days)
+            history.append(
+                {
+                    "phase": phase,
+                    "started_at": cursor.isoformat(),
+                    "ended_at": end_dt.isoformat(),
+                    "duration_days": days,
+                    "custom_recipe_name": None,
+                }
+            )
+            cursor = end_dt
+        else:
+            phase_started = cursor
+            history.append(
+                {
+                    "phase": phase,
+                    "started_at": cursor.isoformat(),
+                    "ended_at": None,
+                    "duration_days": None,
+                    "custom_recipe_name": None,
+                }
+            )
+
+    data["active_phase"] = "late_flower"
+    data["run_started_at"] = run_started.isoformat()
+    data["phase_started_at"] = phase_started.isoformat()
+    data["flower_started_at"] = (flower_started or phase_started).isoformat()
+    data["completed_flower_days"] = 0
+    data["current_run_phase_history"] = history
+    data["energy_kwh_current_run"] = 184.6
+    data["lifetime_energy_kwh"] = 612.4
+    data["carbon_filter_wear_hours"] = 1240.0
+    data["accumulated_dli_mol_m2_d"] = 21.4
+    # run_stability_sum_hours stores sum(score_pct * hours), so 181356 / 2040 = 88.9% run avg.
+    data["run_stability_sum_hours"] = 181356.0
+    data["run_stability_hours"] = 2040.0
+    store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+    # Re-enable so HA loads the patched multi-phase run cleanly into memory.
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
+    )
+
+
+def _seed_drying_tent_state(token: str, entry_id: str) -> None:
+    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's store."""
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
+    )
+    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
+    deadline = time.monotonic() + 10.0
+    while not store_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    raw = json.loads(store_path.read_text(encoding="utf-8"))
+    data = raw["data"]
+    data["drying_equilibrium_hours"] = 14.5
+    data["run_stability_sum_hours"] = 9043.2
+    data["run_stability_hours"] = 96.0
+    store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+    _ws_command(
+        token,
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
+    )
 
 
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
@@ -565,6 +697,11 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "irrigation_schedule": {
                 "pulse_seconds": 6,
             },
+            "irrigation_sensors": {
+                "ec_sensor": "sensor.tent_1_reservoir_ec",
+                "ph_sensor": "sensor.tent_1_reservoir_ph",
+                "water_temp_sensor": "sensor.tent_1_reservoir_water_temp",
+            },
         },
         token=token,
     )
@@ -608,6 +745,30 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         token=token,
     )
     entry2_id = res2["result"]["entry_id"]
+
+    # Curing Jars on Drying Tent 60/60 (1 optimal in 58-62%, 1 needing burp at 65.2%)
+    for jar_name, hum_eid, temp_eid in (
+        ("Jar #1 · Main Colas", "sensor.jar_1_humidity", "sensor.jar_1_temperature"),
+        ("Jar #2 · Lower Buds", "sensor.jar_2_humidity", "sensor.jar_2_temperature"),
+    ):
+        sub_jar = _http_json(
+            "POST",
+            "/api/config/config_entries/subentries/flow",
+            {"handler": [entry2_id, "curing_container"]},
+            token=token,
+        )
+        _http_json(
+            "POST",
+            f"/api/config/config_entries/subentries/flow/{sub_jar['flow_id']}",
+            {
+                "container_name": jar_name,
+                "container_humidity_sensor": hum_eid,
+                "container_temp_sensor": temp_eid,
+                "burp_alert_rh_pct": 64.0,
+            },
+            token=token,
+        )
+
     return entry1_id, entry2_id
 
 
@@ -802,7 +963,7 @@ def _capture_theme(
 ) -> dict[str, str]:
     """Capture the complete set of dashboard, Field Guide, and config screenshots for one theme."""
     # 1) Dashboard: Multi-Tent Overview
-    page.set_viewport_size(VIEWPORT_MAIN)
+    page.set_viewport_size(VIEWPORT_OVERVIEW)
     page.goto(f"{BASE_URL}/kraut-control/overview")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _dismiss_http_confirm_if_present(page)
@@ -810,19 +971,58 @@ def _capture_theme(
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
 
     # 2) Dashboard: Flower Tent 1 Cockpit (clean 1-screen tab with Climate Chart & Light Cycle)
+    page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
 
-    # 2b) Subview: Grow Journal & Interactive Timeline
-    page.set_viewport_size(VIEWPORT_GUIDE)
+    # 2a) Dashboard: Irrigation & Root-Zone Card (cleanly framed single-column section crop)
+    page.set_viewport_size(VIEWPORT_IRRIGATION)
+    irr_card = page.locator("kraut-control-irrigation-card").first
+    irr_card.wait_for(timeout=20000)
+    irr_card.evaluate(
+        """(el) => {
+            const section = el.closest('hui-grid-section') || el;
+            section.scrollIntoView({ behavior: 'instant', block: 'center' });
+        }"""
+    )
+    page.wait_for_timeout(450)
+    irr_box = irr_card.evaluate(
+        """(el) => {
+            const section = el.closest('hui-grid-section') || el;
+            const r = section.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }"""
+    )
+    clip_y = max(0.0, float(irr_box["y"]) - 64.0)
+    clip_h = min(float(VIEWPORT_IRRIGATION["height"]) - clip_y, float(irr_box["height"]) + 88.0)
+    page.screenshot(
+        path=str(OUTPUT_DIR / f"dashboard-irrigation-{mode}.png"),
+        clip={
+            "x": 0.0,
+            "y": clip_y,
+            "width": float(VIEWPORT_IRRIGATION["width"]),
+            "height": clip_h,
+        },
+    )
+
+    # 2b) Dashboard: Drying Tent 60/60 (Drying & Curing Card with 60/60 equilibrium & curing jars)
+    page.set_viewport_size(VIEWPORT_MAIN)
+    page.goto(f"{BASE_URL}/kraut-control/drying_tent_60_60")
+    page.locator("kraut-control-curing-card").first.wait_for(timeout=20000)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-drying-{mode}.png"))
+
+    # 2c) Subview: Grow Journal & Interactive Timeline (plus complete Run & Maintenance sidebar)
+    page.set_viewport_size(VIEWPORT_JOURNAL)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
     page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
+    page.locator("kraut-control-run-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"subview-journal-{mode}.png"))
 
-    # 2c) Subview: Regulated Devices & Fine Offsets
+    # 2d) Subview: Regulated Devices & Fine Offsets
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
     page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)
@@ -932,55 +1132,14 @@ def _capture_theme(
     return device_map
 
 
-def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
-    """Shrink a PNG offline to TinyPNG-level sizes via pngquant/Pillow + oxipng/optipng."""
+def _optimize_png(path: Path) -> tuple[int, int]:
+    """Optimize a PNG losslessly without ever reducing bit depth or color space."""
     before = path.stat().st_size
-
-    if not lossless:
-        pngquant = shutil.which("pngquant")
-        if pngquant:
-            tmp_path = path.with_suffix(".quant.tmp.png")
-            try:
-                res = subprocess.run(
-                    [
-                        pngquant,
-                        "--quality=75-92",
-                        "--speed",
-                        "1",
-                        "--strip",
-                        "--force",
-                        "--output",
-                        str(tmp_path),
-                        "--",
-                        str(path),
-                    ],
-                    check=False,
-                    capture_output=True,
-                )
-                if res.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size < before:
-                    tmp_path.replace(path)
-            finally:
-                tmp_path.unlink(missing_ok=True)
-        else:
-            from PIL import Image
-
-            with Image.open(path) as img:
-                rgba = img.convert("RGBA") if img.mode not in ("RGB", "RGBA") else img
-                quantized = rgba.quantize(
-                    colors=256,
-                    method=Image.Quantize.FASTOCTREE,
-                    dither=Image.Dither.FLOYDSTEINBERG,
-                )
-                buf = io.BytesIO()
-                quantized.save(buf, format="PNG", optimize=True, compress_level=9)
-                q_data = buf.getvalue()
-            if len(q_data) < path.stat().st_size:
-                path.write_bytes(q_data)
 
     oxipng = shutil.which("oxipng")
     if oxipng:
         subprocess.run(
-            [oxipng, "-o", "4", "--strip", "safe", "--quiet", str(path)],
+            [oxipng, "-o", "4", "--strip", "safe", "--nb", "--nc", "--quiet", str(path)],
             check=False,
             capture_output=True,
         )
@@ -989,7 +1148,7 @@ def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
     optipng = shutil.which("optipng")
     if optipng:
         subprocess.run(
-            [optipng, "-o2", "-quiet", str(path)],
+            [optipng, "-o2", "-nb", "-nc", "-quiet", str(path)],
             check=False,
             capture_output=True,
         )
@@ -1008,8 +1167,8 @@ def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
     return before, path.stat().st_size
 
 
-def _optimize_screenshots(directory: Path = OUTPUT_DIR, *, lossless: bool = False) -> None:
-    """Optimize all generated light/dark PNG screenshots in ``directory``."""
+def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
+    """Losslessly optimize all generated light/dark PNG screenshots in ``directory``."""
     targets = sorted(
         p for p in directory.glob("*.png") if p.name.endswith(("-light.png", "-dark.png"))
     )
@@ -1018,17 +1177,17 @@ def _optimize_screenshots(directory: Path = OUTPUT_DIR, *, lossless: bool = Fals
     total_before = 0
     total_after = 0
     for png in targets:
-        b, a = _optimize_png(png, lossless=lossless)
+        b, a = _optimize_png(png)
         total_before += b
         total_after += a
     saved_pct = (100.0 * (total_before - total_after) / total_before) if total_before else 0.0
     print(
-        f"Optimized {len(targets)} PNGs: "
+        f"Optimized {len(targets)} PNGs (lossless truecolor): "
         f"{total_before / 1024:.0f} KB -> {total_after / 1024:.0f} KB (-{saved_pct:.0f}%)"
     )
 
 
-def _capture_all(tokens: dict[str, Any], *, lossless: bool = False) -> None:
+def _capture_all(tokens: dict[str, Any]) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
@@ -1049,13 +1208,12 @@ def _capture_all(tokens: dict[str, Any], *, lossless: bool = False) -> None:
 
         browser.close()
 
-    _optimize_screenshots(OUTPUT_DIR, lossless=lossless)
+    _optimize_screenshots(OUTPUT_DIR)
 
 
 def main() -> int:
-    lossless = "--lossless" in sys.argv[1:]
     if "--optimize-only" in sys.argv[1:]:
-        _optimize_screenshots(OUTPUT_DIR, lossless=lossless)
+        _optimize_screenshots(OUTPUT_DIR)
         return 0
 
     hass_bin = Path(sys.executable).parent / "hass"
@@ -1091,6 +1249,11 @@ def main() -> int:
                 "switch.humidifier",
                 "switch.dehumidifier",
                 "switch.irrigation_pump",
+                "sensor.tent_1_reservoir_ec",
+                "sensor.tent_1_reservoir_ph",
+                "sensor.tent_1_reservoir_water_temp",
+                "sensor.jar_1_humidity",
+                "sensor.jar_2_humidity",
                 "sensor.lung_room_temperature",
                 "binary_sensor.window",
                 "fan.room_ventilation",
@@ -1100,13 +1263,25 @@ def main() -> int:
         camera_entity_id = _create_demo_camera(token)
         _create_demo_ai_task(token)
         print("Configuring KrautControl demo entries & subentries...")
-        _create_growbox_entries(token, camera_entity_id=camera_entity_id)
+        entry1_id, entry2_id = _create_growbox_entries(token, camera_entity_id=camera_entity_id)
         _wait_for_populated_states(
             token,
             [
                 "sensor.flower_tent_1_leaf_vpd",
                 "sensor.coco_drip_zone_irrigation_status",
                 "sensor.drying_tent_60_60_canopy_temperature",
+                "sensor.drying_tent_60_60_leaf_vpd",
+            ],
+        )
+        print("Seeding multi-phase 85-day run history for Flower Tent 1...")
+        _seed_multi_phase_run_history(token, entry1_id)
+        print("Seeding 60/60 equilibrium progress for Drying Tent 60/60...")
+        _seed_drying_tent_state(token, entry2_id)
+        _wait_for_populated_states(
+            token,
+            [
+                "sensor.flower_tent_1_leaf_vpd",
+                "sensor.coco_drip_zone_irrigation_status",
                 "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
@@ -1163,7 +1338,11 @@ def main() -> int:
                 "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
-        # Seed rich run metadata + Grow Journal entries for the Journal UI 2.0 subview.
+        # Let Recorder flush live entity rows to SQLite before seeding 24h history against them.
+        time.sleep(2.0)
+        print("Seeding 24h Recorder history for sparkline graphs...")
+        _seed_recorder_history()
+        # Seed rich run metadata + staggered multi-day Grow Journal entries + snapshot photo.
         _http_json(
             "POST",
             "/api/services/kraut_control/update_run_metadata",
@@ -1177,26 +1356,69 @@ def main() -> int:
             },
             token=token,
         )
-        for category, text in (
-            ("defoliation", "Cleaned shaded lower leaves below trellis for smooth airflow."),
-            ("watering_feeding", "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely."),
-        ):
+        now_utc = datetime.now(UTC)
+        seeded_entries: tuple[tuple[str, str, timedelta | None, bool], ...] = (
+            (
+                "training",
+                "Topped main stems above the 5th node and started gentle LST tie-downs.",
+                timedelta(days=67, hours=2),
+                False,
+            ),
+            (
+                "training",
+                "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
+                timedelta(days=53, hours=3),
+                False,
+            ),
+            (
+                "defoliation",
+                "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
+                timedelta(days=41, hours=2),
+                False,
+            ),
+            (
+                "ipm",
+                "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
+                timedelta(days=24, hours=5),
+                False,
+            ),
+            (
+                "milestone",
+                "Dense bract stacking across all four tops; aromatic resin production picking up.",
+                timedelta(days=6, hours=4),
+                False,
+            ),
+            (
+                "watering_feeding",
+                "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely after coco fertigation.",
+                timedelta(hours=6),
+                False,
+            ),
+            (
+                "note",
+                "Trichome check: ~85% cloudy, 15% amber on upper bracts. Tapering DLI slightly for final ripening.",
+                None,
+                True,
+            ),
+        )
+        for category, text, offset, attach_snap in seeded_entries:
+            payload: dict[str, Any] = {
+                "entity_id": "sensor.flower_tent_1_controller_status",
+                "category": category,
+                "text": text,
+            }
+            if offset is not None:
+                payload["timestamp"] = (now_utc - offset).isoformat()
+            if attach_snap:
+                payload["attach_snapshot"] = True
             _http_json(
                 "POST",
                 "/api/services/kraut_control/add_journal_entry",
-                {
-                    "entity_id": "sensor.flower_tent_1_controller_status",
-                    "category": category,
-                    "text": text,
-                },
+                payload,
                 token=token,
             )
-        # Let Recorder flush live entity rows to SQLite before seeding 24h history against them.
-        time.sleep(2.0)
-        print("Seeding 24h Recorder history for sparkline graphs...")
-        _seed_recorder_history()
         print("Capturing screenshots with Playwright...")
-        _capture_all(tokens, lossless=lossless)
+        _capture_all(tokens)
         print(f"Done! Screenshots saved to {OUTPUT_DIR}")
         return 0
     finally:
@@ -1206,6 +1428,9 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+        exports_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
+        if exports_dir.exists():
+            shutil.rmtree(exports_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

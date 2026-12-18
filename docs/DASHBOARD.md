@@ -9,19 +9,22 @@ All dashboard generation runs in Python via WebSocket
 (`kraut_control/dashboard_config`, `kraut_control/field_guide_config`,
 `kraut_control/phase_tip`, `kraut_control/light_cycle`,
 `kraut_control/actuator_overview`, `kraut_control/journal`,
-`kraut_control/nav_summary`, and `kraut_control/climate_targets`, plus live
-server-push subscriptions `subscribe_nav`, `subscribe_actuators`,
-`subscribe_light_cycle`, `subscribe_journal`, and
-`subscribe_climate_targets`), paired with a code-split
-TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
+`kraut_control/nav_summary`, `kraut_control/climate_targets`,
+`kraut_control/irrigation_overview`, `kraut_control/curing_overview`,
+`kraut_control/run_overview`, and `kraut_control/growbox_overview`, plus live
+server-push subscriptions for all nine reactive cockpit cards), paired with a
+code-split TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
 `/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
 hashed card chunks on demand):
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
-  `2` or more growboxes are configured, giving an aligned side-by-side status
-  card (with integrated P0/P1 safety alerts and live pause/hold timers),
-  compact 3-up canopy vitals (Temperature / Humidity / Leaf VPD), mode/phase,
-  and optional camera overview of your entire perpetual-harvest setup.
+  `2` or more growboxes are configured, rendering one compact
+  `custom:kraut-control-overview-card` per growbox with 1-tap tent navigation,
+  read-only phase/day and mode pills, top-first active P0/P1 alerts (`+N more`
+  overflow), compact controller status with `P0`–`P4` tooltip, target-band
+  colored canopy KPIs (Temperature / Humidity / Leaf VPD), contextual light or
+  `60/60` equilibrium + stability footer, and an optional compact camera
+  snapshot preview opening native live streaming on tap.
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
   with a calm, scannable cockpit using `custom:kraut-control-status-card` (with
   integrated active P0/P1 problem alerts, live pause/hold/inspection countdowns,
@@ -45,9 +48,11 @@ hashed card chunks on demand):
     progressive pagination, lightbox & timelapse GIF viewer, and contextual
     `MD` / `JSON` / `ZIP` export drawer — paired with a right sidebar holding
     the live **Field Guide · Phase Tip** card (`custom:kraut-control-phase-tip-card`),
-    **Run & Lifecycle** (with confirmation-protected finish/start buttons),
-    **Energy & Cost** (including projected run cost), and the 24-hour
-    **Activity** `logbook` card.
+    the consolidated **Run & Maintenance** card (`custom:kraut-control-run-card`
+    with run/phase days, **Current** vs. **Run average** stability, energy &
+    electricity cost forecast, humidity-weighted carbon-filter wear & reset,
+    and inline-confirmed lifecycle actions), and the 24-hour **Activity**
+    `logbook` card.
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` grouped by role (with composite HRV
     supply/extract row, actual → target, localized reason, `P0`–`P4` priority,
@@ -55,7 +60,8 @@ hashed card chunks on demand):
     clearly labeled **Fine Offsets** (phase temperature/VPD offsets).
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
-  across sharing growboxes), centralizing arbiter status, participating tents,
+  across sharing growboxes), centralizing a unified `custom:kraut-control-status-card`
+  (with integrated `lung_room_mold_risk` alerts and participating growboxes),
   window contacts, 24-hour room climate sparklines, a room-scoped **Regulated
   Devices** card (showing composite HRV `In % · Out %` supply/extract targets
   when odor negative pressure is active), and live room `CONFIG` inline tuning
@@ -98,16 +104,18 @@ your first growbox is set up — no YAML copy-pasting required.
   sensor fault**, **Sensor fusion degraded**, **Condensation risk**, **Lung-Room
   mold risk**, and **Irrigation lockout**) and live pause/hold/inspection
   countdowns render directly inside the **Controller Status** card alongside
-  **Resume autopilot**, while zone-level **Irrigation lockout reset**,
-  **Reservoir drift**, and **Curing burp** tiles use native Lovelace conditional
-  `visibility` so your screen stays clean during normal operation.
-- The **Run & Lifecycle** section (in each growbox's **Grow Journal** subview
-  sidebar) includes confirmation-protected **Finish run (Drying)**, **Finish
-  drying (Curing)**, and **Start new run** buttons with phase-aware visibility,
-  while authenticated 1-click `Markdown`, `JSON`, and `ZIP` report downloads
-  live directly inside the **Grow Journal** export drawer (and are also
-  available as the standalone `custom:kraut-control-report-download-card`
-  without exposing public files under `www/`).
+  **Resume autopilot**, while zone-level **Irrigation lockout / drift** and
+  container-level **Burp needed** alerts surface directly inside the dedicated
+  **Irrigation & Root-Zone** and **Drying & Curing** cards so your screen stays
+  clean during normal operation.
+- The **Run & Maintenance** card (in each growbox's **Grow Journal** subview
+  sidebar) consolidates run/phase days, **Current** vs. **Run average** climate
+  stability, energy & electricity cost projections, humidity-weighted **Carbon
+  filter (AKF)** wear with guarded reset, and inline-confirmed **Finish
+  (Drying)**, **Finish (Curing)**, and **New run** lifecycle actions, while
+  authenticated 1-click `Markdown`, `JSON`, and `ZIP` report downloads live
+  directly inside the **Grow Journal** export drawer without exposing public
+  files under `www/`.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to
@@ -166,12 +174,12 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # overview | cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All nine Lit custom cards register themselves in Home Assistant's visual **Add
+All twelve Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 
@@ -253,10 +261,65 @@ automatically via WebSocket:
   show_header: true              # optional (default: true)
   ```
 
-- **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**
-  Authenticated 1-click browser downloads (`Markdown`, `JSON`, and `ZIP` bundle
-  with photos & timelapse) for any growbox (`growbox`, `entity`, and
-  `show_header` optional when only 1 growbox exists).
+- **KrautControl Irrigation & Root-Zone
+  (`custom:kraut-control-irrigation-card`):** Multi-zone irrigation overview
+  with dynamically padded substrate-aware VWC target-band gauges, live pulse
+  and soak countdowns, daily runtime budget bars, clickable EC, pH, and water
+  temperature reservoir chips with per-metric drift highlights, integrated
+  safety lockout / offline leak-sensor banners, and inline confirmation bars
+  for **Water now** and **Reset lockout**:
+
+  ```yaml
+  type: custom:kraut-control-irrigation-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Drying & Curing (`custom:kraut-control-curing-card`):**
+  Harvest-stage overview shown automatically during `drying` / `curing` or when
+  curing containers are configured (automatically promoted into Column 3 above
+  **Airflow** on dedicated drying tents without a grow light). Displays Drying
+  `60/60` day count, 24-hour passive equilibrium progress with engine status
+  feedback, clickable live `60/60` Temp/RH target-band chips, per-container
+  `58–62% RH` bullet gauges with burp-threshold markers and WCAG AA **Burp
+  needed** pills, optional jar temperature probes, and 1-tap Grow Journal burp
+  logging:
+
+  ```yaml
+  type: custom:kraut-control-curing-card
+  growbox: Drying Tent 60/60     # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
+  Consolidated Grow Journal sidebar card combining active run/phase days,
+  **Current** vs. **Run average** climate stability with limiting-factor
+  feedback, live wattage and run/lifetime energy + electricity cost forecast
+  (with 24h warmup status), humidity-weighted **Carbon filter (AKF)** wear bar
+  with guarded `kraut_control.reset_carbon_filter_wear` reset, and
+  inline-confirmed lifecycle transitions (**Finish (Drying)**, **Finish
+  (Curing)**, **New run**):
+
+  ```yaml
+  type: custom:kraut-control-run-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Growbox Overview (`custom:kraut-control-overview-card`):**
+  Compact Mission-Control summary for multi-tent setups or home dashboards with
+  1-tap navigation into the growbox view, read-only phase + phase-day and
+  operating-mode pills, top-first P0/P1 alerts with `+N more` overflow counter,
+  compact controller status with `P0`–`P4` tooltip and live pause/hold timers,
+  3 target-band colored climate KPIs (`Temp`, `Humidity`, `Leaf VPD`), a
+  contextual light / `60/60` equilibrium + stability footer, and an optional
+  compact camera snapshot preview opening HA's native live camera dialog:
+
+  ```yaml
+  type: custom:kraut-control-overview-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_camera: true              # optional (default: true)
+  ```
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)
 
@@ -277,6 +340,10 @@ All views adapt automatically to light and dark themes:
 | Multi-Tent Overview | Dedicated Lung Room |
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.png"></picture> |
+
+| Drying (`60/60`) & Curing | Irrigation & Root-Zone Card |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone card" src="./images/screenshots/dashboard-irrigation-dark.png"></picture> |
 
 | Field Guide — Diagnostics | Field Guide — Targets & Progression |
 | --- | --- |

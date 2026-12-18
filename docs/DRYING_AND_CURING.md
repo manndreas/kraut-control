@@ -14,9 +14,9 @@ KrautControl includes dedicated physics guards for both stages.
 
 You can enter post-harvest drying in three ways:
 
-1. **Dashboard button (recommended):** Press **Finish run (Drying)** in the
-   **Run & Lifecycle** section of the growbox's **Grow Journal** subview and
-   confirm the prompt.
+1. **Dashboard button (recommended):** Press **Finish (Drying)** in the
+   **Run & Maintenance** card (`custom:kraut-control-run-card`) in the growbox's
+   **Grow Journal** subview and confirm the inline prompt.
 2. **Guided Options form:** Open **Configure → Manage Grow Run → Finish active
    run**, optionally attach harvest notes and save a backup report.
 3. **Automation / action:** Call `kraut_control.finish_run` (or switch the
@@ -74,3 +74,23 @@ Bag** subentry per container:
   (default `64.0% RH`), **Burp jar needed** turns `on` and fires the
   `kraut_control.curing_burp_needed` automation trigger so you can vent moisture
   before mold or ammonia notes develop.
+
+---
+
+## Drying & Curing Dashboard Card
+
+Whenever a growbox enters **Drying (`60/60`)** or **Curing** — or has one or
+more **Curing Jar / Bag** subentries configured — KrautControl automatically
+renders the **Drying & Curing** card (`custom:kraut-control-curing-card`,
+promoted into Column 3 above **Airflow** on dedicated drying tents without a
+grow light):
+
+- **Drying `60/60` equilibrium tracker:** Shows drying day (`Day X · 10–14 d`),
+  the 24-hour passive equilibrium progress bar with live engine status, and
+  clickable `60/60` Temperature/Humidity target-band check chips.
+- **Curing container gauges:** Displays each jar or Grove Bag on a focused
+  `58–62% RH` sweet-spot gauge with its burp-threshold marker, optional
+  clickable temperature probe, high-contrast **Burp needed** alert pills, and a
+  1-tap **Log burp** button writing straight into the Grow Journal.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture>

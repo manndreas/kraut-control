@@ -22,6 +22,32 @@ export type JournalRunStatus = "active" | "completed";
 
 export type TransitionAction = "on" | "off";
 
+export type IrrigationSeverity = "ok" | "active" | "info" | "warning" | "error";
+
+export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "none";
+
+export type IrrigationMetricStatus = "ok" | "low" | "high" | "unavailable";
+
+export type CuringEquilibriumState = "ready" | "holding" | "paused_intervention" | "waiting_rh" | "unavailable";
+
+export type CuringJarRhStatus = "burp_needed" | "elevated" | "in_band" | "dry" | "too_dry" | "unavailable";
+
+export type CuringMetricCheckStatus = "ok" | "low" | "high" | "unavailable";
+
+export type RunStabilityLevel = "good" | "warn" | "poor";
+
+export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" | "mold_risk" | "humidity_ceiling" | "sensor_unavailable";
+
+export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
+
+export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceiling" | "unavailable" | "neutral";
+
+export type OverviewAlertSeverity = "error" | "warning" | "info";
+
+export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "sensor_degraded" | "curing_burp_needed";
+
+export type OverviewTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
+
 export interface PhaseReference {
   phase: string;
   names?: Record<string, string>;
@@ -557,4 +583,298 @@ export interface AiUploadPhotoPayload {
   media_content_id: string;
   media_content_type: string;
   bytes: number;
+}
+
+export interface IrrigationMetricReading {
+  value: number | null;
+  min: number;
+  max: number;
+  unit: string;
+  status: IrrigationMetricStatus;
+  entity_id?: string | null;
+}
+
+export interface IrrigationZoneEntities {
+  status?: string | null;
+  soil_moisture?: string | null;
+  daily_runtime?: string | null;
+  lockout?: string | null;
+  nutrient_drift?: string | null;
+  water_now?: string | null;
+  reset_lockout?: string | null;
+  actuator?: string | null;
+}
+
+export interface IrrigationZonePayload {
+  zone_id: string;
+  name: string;
+  substrate: string;
+  substrate_label: string;
+  mode: string;
+  mode_label: string;
+  status: string;
+  status_label: string;
+  severity: IrrigationSeverity;
+  is_locked: boolean;
+  lockout_reason?: string | null;
+  is_pulsing: boolean;
+  is_soaking: boolean;
+  pulse_ends_at_iso?: string | null;
+  soak_until_iso?: string | null;
+  last_watered_iso?: string | null;
+  pulses_in_cycle: number;
+  advisor_recommendation?: string | null;
+  has_vwc_sensor: boolean;
+  vwc_pct: number | null;
+  vwc_unavailable: boolean;
+  target_vwc_band: NumberBand;
+  vwc_status: IrrigationVwcStatus;
+  daily_runtime_s: number;
+  daily_max_s: number;
+  daily_budget_pct: number;
+  pulse_seconds: number;
+  interval_hours: number;
+  nutrient_drift: boolean;
+  reservoir_empty: boolean;
+  leak_detected: boolean;
+  leak_sensor_unavailable: boolean;
+  ec?: IrrigationMetricReading | null;
+  ph?: IrrigationMetricReading | null;
+  water_temp?: IrrigationMetricReading | null;
+  entities: IrrigationZoneEntities;
+  can_water_now: boolean;
+  can_reset_lockout: boolean;
+}
+
+export interface IrrigationOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  phase?: string;
+  phase_label?: string;
+  operating_mode?: string;
+  server_now_utc?: string;
+  zones: IrrigationZonePayload[];
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface CuringClimateCheck {
+  value: number | null;
+  band: NumberBand;
+  unit: string;
+  status: CuringMetricCheckStatus;
+  entity_id?: string | null;
+}
+
+export interface CuringDryingPayload {
+  is_drying_phase: boolean;
+  drying_day: number;
+  typical_days_band: NumberBand;
+  equilibrium_hours: number;
+  equilibrium_target_hours: number;
+  equilibrium_pct: number;
+  equilibrium_ready: boolean;
+  equilibrium_state: CuringEquilibriumState;
+  equilibrium_rh_band: NumberBand;
+  active_moisture_intervention: boolean;
+  canopy_rh_pct: number | null;
+  temp_check: CuringClimateCheck;
+  rh_check: CuringClimateCheck;
+  equilibrium_entity_id?: string | null;
+}
+
+export interface CuringContainerEntities {
+  humidity?: string | null;
+  burp_needed?: string | null;
+  temperature?: string | null;
+}
+
+export interface CuringContainerPayload {
+  container_id: string;
+  name: string;
+  humidity_pct: number | null;
+  temperature_c: number | null;
+  has_temp_sensor: boolean;
+  target_rh_band: NumberBand;
+  burp_alert_rh_pct: number;
+  burp_needed: boolean;
+  rh_status: CuringJarRhStatus;
+  entities: CuringContainerEntities;
+}
+
+export interface CuringOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  phase?: string;
+  phase_label?: string;
+  phase_day?: number;
+  operating_mode?: string;
+  status_entity_id?: string | null;
+  server_now_utc?: string;
+  drying?: CuringDryingPayload | null;
+  containers: CuringContainerPayload[];
+  burp_needed_count?: number;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface RunEnergyPayload {
+  live_power_w: number | null;
+  live_power_entity_id?: string | null;
+  run_energy_kwh: number;
+  lifetime_energy_kwh: number;
+  run_cost: number;
+  projected_cost: number | null;
+  projected_total_kwh: number | null;
+  avg_daily_cost: number | null;
+  assumed_remaining_days: number;
+  warmup_complete: boolean;
+  warmup_remaining_hours: number;
+  currency: string;
+  tariff_per_kwh: number;
+  run_energy_entity_id?: string | null;
+  lifetime_energy_entity_id?: string | null;
+  run_cost_entity_id?: string | null;
+  projected_cost_entity_id?: string | null;
+}
+
+export interface RunCarbonFilterPayload {
+  wear_hours: number;
+  max_hours: number;
+  wear_pct: number;
+  status: RunCarbonFilterStatus;
+  current_multiplier: number;
+  canopy_rh_pct: number | null;
+  entity_id?: string | null;
+}
+
+export interface RunOverviewEntities {
+  status?: string | null;
+  growth_phase?: string | null;
+  phase_day?: string | null;
+  run_day?: string | null;
+  stability_score?: string | null;
+}
+
+export interface RunOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  run_id?: string;
+  run_number?: number;
+  run_name?: string;
+  phase?: string;
+  phase_label?: string;
+  phase_day?: number;
+  run_day?: number;
+  genetics_type?: string;
+  stability_current_pct?: number;
+  stability_run_avg_pct?: number | null;
+  stability_level?: RunStabilityLevel;
+  limiting_factor?: RunLimitingFactor;
+  energy?: RunEnergyPayload | null;
+  carbon_filter?: RunCarbonFilterPayload | null;
+  entities?: RunOverviewEntities;
+  server_now_utc?: string;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface OverviewAlertItem {
+  kind: OverviewAlertKind;
+  severity: OverviewAlertSeverity;
+  title: string;
+  detail: string;
+  entity_id?: string | null;
+  navigation_path?: string | null;
+}
+
+export interface OverviewTimerItem {
+  kind: OverviewTimerKind;
+  ends_at_utc: string;
+  entity_id?: string | null;
+}
+
+export interface OverviewStatusPayload {
+  state: string;
+  label: string;
+  reason: string;
+  priority?: string | null;
+  advisor_recommendation?: string | null;
+  excluded_actuators_count: number;
+  excluded_actuator_names: string[];
+  timers: OverviewTimerItem[];
+}
+
+export interface OverviewMetricPayload {
+  value: number | null;
+  unit: string;
+  target_band: NumberBand | null;
+  hard_max?: number | null;
+  status: OverviewMetricStatus;
+  entity_id?: string | null;
+}
+
+export interface OverviewMetricsPayload {
+  temp: OverviewMetricPayload;
+  rh: OverviewMetricPayload;
+  vpd: OverviewMetricPayload;
+}
+
+export interface OverviewLightPayload {
+  is_on: boolean;
+  unavailable: boolean;
+  is_dimmable: boolean;
+  level_pct: number | null;
+  mode: LightCycleMode;
+  entity_id?: string | null;
+}
+
+export interface OverviewDryingPayload {
+  equilibrium_hours: number;
+  equilibrium_target_hours: number;
+  equilibrium_ready: boolean;
+  entity_id?: string | null;
+}
+
+export interface OverviewEntitiesPayload {
+  status?: string | null;
+  temp?: string | null;
+  rh?: string | null;
+  vpd?: string | null;
+  operating_mode?: string | null;
+  growth_phase?: string | null;
+  stability_score?: string | null;
+  camera?: string | null;
+}
+
+export interface GrowboxOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  navigation_path?: string;
+  phase?: string;
+  phase_label?: string;
+  phase_day?: number;
+  run_day?: number;
+  operating_mode?: string;
+  operating_mode_label?: string;
+  status?: OverviewStatusPayload;
+  alerts?: OverviewAlertItem[];
+  metrics?: OverviewMetricsPayload;
+  light?: OverviewLightPayload | null;
+  drying?: OverviewDryingPayload | null;
+  stability_current_pct?: number;
+  stability_level?: RunStabilityLevel;
+  camera_entity_id?: string | null;
+  entities?: OverviewEntitiesPayload;
+  server_now_utc?: string;
+  labels?: Record<string, string>;
+  empty_message?: string;
 }

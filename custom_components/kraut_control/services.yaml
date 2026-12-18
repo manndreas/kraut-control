@@ -411,3 +411,8 @@ delete_journal_entry:
       required: false
       selector:
         text:
+
+reset_carbon_filter_wear:
+  target:
+    entity:
+      - integration: kraut_control

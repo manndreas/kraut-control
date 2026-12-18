@@ -669,7 +669,7 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
     isoToDatetimeLocal,
     datetimeLocalToIso,
   } = await import("../src/journal/timeline.ts");
-  const { parseContentDispositionFilename } = await import("../src/report_download.ts");
+  const { parseContentDispositionFilename } = await import("../src/export_client.ts");
 
   assert.equal(toLocalDateKey(null), "");
   assert.equal(

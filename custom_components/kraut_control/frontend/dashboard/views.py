@@ -20,20 +20,14 @@ from ...i18n import normalize_language, t_section
 from ...models import KrautControlConfigEntry
 from ..field_guide import build_field_guide_view
 from .common import (
-    _build_camera_card,
     _build_entry_paths,
     _build_shared_room_status_eids,
-    _build_status_tiles,
     _fallback_grid_section,
-    _heading_badges,
     _language_for_hass,
     _loaded_entries,
-    _pack_tile_pair,
     _resolve_entry,
     _scoped_entity_registry_cache,
-    _set_tile_columns,
     _subview_paths_for,
-    _tile_if_present,
 )
 from .guide_context import (
     _build_field_guide_kwargs,
@@ -75,6 +69,18 @@ _SectionBuilder = Callable[[_SectionBuildContext], dict[str, Any] | None]
 
 # Keys are part of the public `ll-strategy-section-kraut-control` YAML/UI contract.
 _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
+    "overview": lambda ctx: {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "custom:kraut-control-overview-card",
+                "growbox": ctx.name,
+                "language": ctx.language,
+                "show_camera": True,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            }
+        ],
+    },
     "cockpit": lambda ctx: _build_cockpit_section(
         ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, show_name=True
     ),
@@ -95,13 +101,13 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ctx.entity_reg, ctx.entry, labels=ctx.labels
     ),
     "irrigation": lambda ctx: _build_irrigation_section(
-        ctx.entity_reg, ctx.entry, labels=ctx.labels
+        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "drying_curing": lambda ctx: _build_drying_and_curing_section(
-        ctx.entity_reg, ctx.entry, labels=ctx.labels
+        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "telemetry": lambda ctx: _build_run_lifecycle_section(
-        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels
+        name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "energy": lambda ctx: _build_energy_section(ctx.entity_reg, ctx.entry, labels=ctx.labels),
     "journal": lambda ctx: _build_journal_section(
@@ -120,68 +126,31 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
 
 
 def _build_multi_tent_overview_view(
-    entity_reg: er.EntityRegistry,
     entries: list[KrautControlConfigEntry],
     *,
     entry_paths: dict[str, str],
     labels: dict[str, str],
+    language: str,
 ) -> dict[str, Any]:
+    """Build the Mission-Control All Growboxes view with one unified card per growbox."""
     sections: list[dict[str, Any]] = []
     for entry in entries:
         name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
-        heading_card: dict[str, Any] = {
-            "type": "heading",
-            "heading": name,
-            "heading_style": "title",
-            "icon": "mdi:greenhouse",
-            "tap_action": {
-                "action": "navigate",
-                "navigation_path": entry_paths[entry.entry_id],
-            },
-        }
-        badges = _heading_badges(
-            entity_reg,
-            entry.entry_id,
-            ("leaf_vpd", "phase_day"),
+        sections.append(
+            {
+                "type": "grid",
+                "cards": [
+                    {
+                        "type": "custom:kraut-control-overview-card",
+                        "growbox": name,
+                        "language": language,
+                        "navigation_path": entry_paths[entry.entry_id],
+                        "show_camera": True,
+                        "grid_options": {"columns": "full", "rows": "auto"},
+                    }
+                ],
+            }
         )
-        if badges:
-            heading_card["badges"] = badges
-
-        cards: list[dict[str, Any]] = [heading_card]
-        cards.extend(_build_status_tiles(entity_reg, entry))
-        climate_tiles: list[dict[str, Any]] = []
-        for key, label_key in (
-            ("canopy_temperature", "tile_temp"),
-            ("canopy_humidity", "tile_humidity"),
-            ("leaf_vpd", None),
-        ):
-            climate_tiles.extend(
-                _tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    key,
-                    columns=4,
-                    vertical=True,
-                    label_override=labels[label_key] if label_key is not None else None,
-                )
-            )
-        if len(climate_tiles) == 2:
-            for tile in climate_tiles:
-                _set_tile_columns(tile, 6)
-        elif len(climate_tiles) == 1:
-            _set_tile_columns(climate_tiles[0], "full")
-        cards.extend(climate_tiles)
-        cards.extend(
-            _pack_tile_pair(
-                [
-                    *_tile_if_present(entity_reg, entry.entry_id, "operating_mode", color="teal"),
-                    *_tile_if_present(entity_reg, entry.entry_id, "growth_phase", color="green"),
-                ]
-            )
-        )
-        if (cam_card := _build_camera_card(entry, is_overview=True)) is not None:
-            cards.append(cam_card)
-        sections.append({"type": "grid", "cards": cards})
 
     return {
         "type": "sections",
@@ -206,44 +175,51 @@ def _build_growbox_view(
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     journal_path, devices_path = _subview_paths_for(view_path)
 
-    # Column 3 combines Lighting + compact Airflow + reactive Subview Navigation
-    # so standard growboxes fill 3 balanced desktop columns on a single screen.
+    # Column 3 combines Lighting + compact Airflow so standard growboxes fill
+    # 3 balanced desktop columns, while Subview Navigation sits prominently in Cockpit.
+    # Dedicated drying/curing tents without a grow light promote Drying & Curing into
+    # Column 3 above Airflow so the hidden Lighting slot stays balanced.
     col3_cards: list[dict[str, Any]] = []
-    if (
-        lighting_sec := _build_lighting_section(
-            entity_reg, entry, name=name, labels=labels, language=language
-        )
-    ) is not None:
+    lighting_sec = _build_lighting_section(
+        entity_reg, entry, name=name, labels=labels, language=language
+    )
+    drying_curing_sec = _build_drying_and_curing_section(
+        entry, name=name, labels=labels, language=language
+    )
+    if lighting_sec is not None:
         col3_cards.extend(lighting_sec["cards"])
+        standalone_drying_sec = drying_curing_sec
+    else:
+        if drying_curing_sec is not None:
+            col3_cards.extend(drying_curing_sec["cards"])
+        standalone_drying_sec = None
     if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
         col3_cards.extend(airflow_sec["cards"])
-    col3_cards.extend(
-        [
-            {
-                "type": "heading",
-                "heading": labels["more_views"],
-                "heading_style": "title",
-                "icon": "mdi:view-grid-outline",
-            },
-            {
-                "type": "custom:kraut-control-nav-card",
-                "growbox": name,
-                "language": language,
-                "journal_path": journal_path,
-                "devices_path": devices_path,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
-        ]
-    )
+
+    nav_card: dict[str, Any] = {
+        "type": "custom:kraut-control-nav-card",
+        "growbox": name,
+        "language": language,
+        "journal_path": journal_path,
+        "devices_path": devices_path,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
 
     candidate_sections: list[dict[str, Any] | None] = [
-        _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=False),
+        _build_cockpit_section(
+            entity_reg,
+            entry,
+            name=name,
+            labels=labels,
+            show_name=False,
+            nav_card=nav_card,
+        ),
         _build_canopy_physics_section(
             entity_reg, entry, name=name, labels=labels, language=language
         ),
-        {"type": "grid", "cards": col3_cards},
-        _build_irrigation_section(entity_reg, entry, labels=labels),
-        _build_drying_and_curing_section(entity_reg, entry, labels=labels),
+        {"type": "grid", "cards": col3_cards} if col3_cards else None,
+        _build_irrigation_section(entry, name=name, labels=labels, language=language),
+        standalone_drying_sec,
     ]
     return {
         "type": "sections",
@@ -274,8 +250,7 @@ def _build_growbox_journal_subview(
     sidebar_cards: list[dict[str, Any]] = []
     for sub_sec in (
         _build_field_guide_tip_section(entry, language=language),
-        _build_run_lifecycle_section(entity_reg, entry, name=name, labels=labels),
-        _build_energy_section(entity_reg, entry, labels=labels),
+        _build_run_lifecycle_section(name=name, labels=labels, language=language),
         _build_activity_log_section(
             entity_reg,
             entry,
@@ -323,7 +298,7 @@ def _build_growbox_devices_subview(
             scope="tent",
             column_span=2,
         ),
-        _build_fine_offsets_section(entity_reg, entry, labels=labels),
+        _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2),
     )
     sections = [sec for sec in candidate_sections if sec is not None]
     return {
@@ -382,10 +357,10 @@ def build_dashboard_config(
         if len(loaded_entries) >= 2:
             views.append(
                 _build_multi_tent_overview_view(
-                    entity_reg,
                     loaded_entries,
                     entry_paths=entry_paths,
                     labels=labels,
+                    language=resolved_lang,
                 )
             )
 
@@ -512,10 +487,10 @@ def build_view_config(
 
         if view_key == "overview":
             return _build_multi_tent_overview_view(
-                entity_reg,
                 loaded_entries,
                 entry_paths=entry_paths,
                 labels=labels,
+                language=resolved_lang,
             )
 
         if view_key == "lung_rooms":

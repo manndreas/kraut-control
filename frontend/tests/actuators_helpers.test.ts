@@ -5,6 +5,7 @@ import {
   groupActuatorDevices,
   priorityClass,
   roleAccentColor,
+  shouldShowPriorityBadge,
 } from "../src/actuators/helpers.ts";
 import type { ActuatorOverviewDevice } from "../src/types.ts";
 
@@ -235,5 +236,58 @@ describe("actuators/helpers", () => {
     expect(priorityClass("P4")).toBe("prio-p4");
     expect(priorityClass("P5")).toBe("prio-none");
     expect(priorityClass(null)).toBe("prio-none");
+  });
+
+  it("suppresses alarming priority badges for idle off devices while keeping active guards", () => {
+    // Inactive humidifier sitting idle should not flash red P1 from global arbiter
+    expect(
+      shouldShowPriorityBadge(
+        makeDevice({
+          actual_is_on: false,
+          target_turn_on: false,
+          priority: "P1",
+          reason_key: "idle",
+          control_state: "active",
+        }),
+      ),
+    ).toBe(false);
+    // Active device keeps its P1 badge
+    expect(
+      shouldShowPriorityBadge(
+        makeDevice({
+          actual_is_on: true,
+          target_turn_on: true,
+          priority: "P1",
+          reason_key: "mold_guard_purge",
+          control_state: "active",
+        }),
+      ),
+    ).toBe(true);
+    // Off device held off by an explicit safety guard keeps its P0/P1 badge
+    expect(
+      shouldShowPriorityBadge(
+        makeDevice({
+          actual_is_on: false,
+          target_turn_on: false,
+          priority: "P0",
+          reason_key: "emergency_thermal_cutoff",
+          control_state: "active",
+        }),
+      ),
+    ).toBe(true);
+    // Excluded/faulted/manual-hold device keeps badge
+    expect(
+      shouldShowPriorityBadge(
+        makeDevice({
+          actual_is_on: false,
+          target_turn_on: false,
+          priority: "P2",
+          reason_key: "idle",
+          excluded: true,
+        }),
+      ),
+    ).toBe(true);
+    // Null priority never renders a badge
+    expect(shouldShowPriorityBadge(makeDevice({ priority: null }))).toBe(false);
   });
 });

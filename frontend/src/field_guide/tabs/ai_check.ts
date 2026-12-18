@@ -12,8 +12,10 @@ import type {
   TentContext,
   TriageSymptom,
 } from "../../types.ts";
-import { AI_MAX_PHOTOS } from "../image_resize.ts";
+import { AI_MAX_PHOTOS, buildSymptomPromptText } from "../constants.ts";
 import { renderSafeMarkdownHtml } from "../markdown.ts";
+
+export { buildSymptomPromptText };
 
 const DEFAULT_AI_SECTIONS = ["live_climate", "statistics", "hardware"] as const;
 
@@ -63,14 +65,6 @@ function resolveSelectedSections(available: readonly string[], ai: TentAiState):
   }
   const picked = new Set(ai.selectedSections);
   return available.filter((sec) => picked.has(sec));
-}
-
-export function buildSymptomPromptText(symptom: TriageSymptom, t: FieldGuideUiStrings): string {
-  const tpl = t.ai_prompts?.symptom_text;
-  if (tpl) {
-    return tpl.replace("{cause}", symptom.cause).replace("{symptom}", symptom.label);
-  }
-  return `${symptom.cause} (${symptom.label})`;
 }
 
 function buildPromptChips(

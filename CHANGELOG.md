@@ -7,70 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Growbox Overview Card (`All Growboxes`):** Replaced the stacked per-tent
+  tiles on **All Growboxes** with one unified Mission-Control card per growbox
+  featuring 1-tap tent navigation, read-only phase/day and operating-mode pills,
+  a top-first active P0/P1 alert strip with `+N more` overflow, compact
+  controller status (`P0`–`P4` tooltip & live timers), target-band colored
+  canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`), a contextual light / `60/60`
+  equilibrium + stability footer, and an optional compact camera preview.
+- **Irrigation & Root-Zone Card:** Replaced the multi-tile per-zone irrigation
+  stack with one compact multi-zone card featuring substrate-aware VWC
+  target-band gauges, live pulse/soak countdowns, daily runtime progress,
+  clickable EC/pH/water-temperature chips with drift highlights, integrated
+  lockout and offline leak-sensor banners, and inline confirmation bars for
+  **Water now** and **Reset lockout**.
+- **Drying & Curing Card:** Added a dedicated harvest-stage card (auto-promoted
+  into Column 3 on dedicated drying tents) displaying Drying `60/60` day and
+  24-hour equilibrium progress, clickable Temp/RH target checks, `58–62% RH`
+  curing container gauges with **Burp needed** alert pills, optional jar
+  temperature probes, and 1-tap Grow Journal burp logging.
+- **Run, Energy & Maintenance Card & Carbon Filter Reset:** Consolidated the
+  Grow Journal sidebar's lifecycle and energy tiles into one card showing
+  run/phase days, **Current** vs. **Run average** stability, live power and
+  electricity cost projections, a humidity-weighted carbon-filter wear bar with
+  guarded reset (`kraut_control.reset_carbon_filter_wear`), and inline-confirmed
+  **Finish (Drying)**, **Finish (Curing)**, and **New run** controls.
+
 ### Changed
 
-- **Home Assistant–Native Dashboard Redesign (All 9 Cards):** Unified all
-  KrautControl dashboard cards with Home Assistant's native look and feel,
-  clean vector icons (removing raw emojis and symbols), Light/Dark contrast
-  improvements, mobile-friendly layouts, clickable entity detail dialogs, and
-  proper loading, empty, and retryable error states.
-- **Controller Status & Subview Navigation:** Integrated active safety and
-  problem alerts (light leaks, device faults, condensation, Lung-Room mold
-  risk, and irrigation lockouts) plus live pause, hold, and inspection
-  countdowns directly into the **Controller Status** card, replacing the
-  separate conditional alert and timer tiles. Aligned **Subview Navigation**
-  with native Home Assistant tiles, added clearer pause/fault badges, and added
-  a **More views** heading above it on the growbox tab.
-- **Climate History & 24h Light Cycle:** Added a live target gauge (for Leaf
-  VPD, Temperature, and Humidity) and instant push updates to the **Climate
-  History** card (replacing the separate Leaf-VPD gauge), along with
-  keyboard/touch chart scrubbing and clearer offline-sensor banners. Reworked
-  the **24h Light Cycle** card with top-priority safety and schedule-mismatch
-  alerts, honest unavailable lamp reporting, dedicated Pre-Dark Purge and Quiet
-  Hours tracks, and interactive timeline scrubbing.
-- **Grow Journal, Phase Tip, Regulated Devices & Report Download:** Decluttered
-  the **Grow Journal** with a sleek phase progress bar, collapsible monthly
-  calendar, dedicated **Photos** gallery tab, search and category filters,
-  progressive loading for long runs, and a compact **Export** drawer. Upgraded
-  the dashboard's **Phase Tip** section to a live-updating card with structured
-  target tiles and milestone hints, simplified **Regulated Devices** on narrow
-  screens with fault counts and clearer pause controls, and added **ZIP**
-  bundle downloads to the standalone **Grow Report Download** card.
-- **Field Guide Overhaul (All 6 Tabs):** Redesigned the **Field Guide** with a
-  Home Assistant–style tab bar that automatically follows Home Assistant's
-  language (removing the duplicate language switcher):
-  - **Diagnostics & AI Check:** Added a side-by-side desktop symptom/diagnosis
-    view, compact mobile symptom carousel, clickable live sensor chips,
-    multi-line AI prompt box, and inline data-sources selector.
-  - **Calculators & Targets:** Added interactive sliders with a live-sync vs.
-    simulation reset bar, clearer DLI/VPD/Night-Spike charts, unclipped desktop
-    tables, compact mobile rows, and a collapsible `60/60` Drying & Curing
-    checklist.
-  - **My Setup & Handbook:** Moved upgrade recommendations above the capability
-    matrix, scoped multi-tent views to the selected tent, refreshed the
-    11-chapter **Handbook** with thematic chapter icons, and upgraded the
-    80-term **Glossary** with an inline search bar, horizontally scrollable
-    mobile category chips, and one-click filter reset.
-- **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
-  phase-tip, and Setup Advisor GitHub links now pin to the installed
-  integration's release tag (`v<version>` from `manifest.json`, falling back to
-  `main` for dev versions) so older installations keep working if documentation
-  paths are reorganized on `main`.
-- **Terminology & Localization Polish (`Carbon Filter`, `HRV / ERV`, `rF`):**
-  Replaced German-only abbreviations (`AKF`, `KWL`, `WRG`, `SF nematodes`)
-  across English UI strings, translations, AI Grow Check context,
-  documentation, and generated SVG diagrams with idiomatic English terms
-  (`Carbon Filter` / `Carbon`, `HRV / ERV`, *Steinernema feltiae* nematodes)
-  while keeping `AKF`, `KWL`, and `WRG` intact in German; made generic
-  room-ventilation config-flow labels brand-neutral and unified German `rF`,
-  `KI-Grow-Check`, and `Klima-Modus` wording.
-- **Botanical SVG Redesign (Field Guide, Handbook & README):** Redesigned all
-  27 Field Guide symptom illustrations and 5 plant-zone silhouettes with a
-  unified botanical leaf generator (strictly interior veins and overlays, plus
-  tuned dark-mode contrast) and closed multi-bract flower cones. Harmonized
-  margins, typography, alignment, and footer spacing across all 12 handbook
-  chapter diagrams (`Ch. 00`–`Ch. 10`) and updated the light/dark README
-  architecture diagrams with aligned cards and the new botanical leaf emblem.
+- **Home Assistant–Native Dashboard Redesign & Cockpit Guardrails:** Unified all
+  12 dashboard cards with Home Assistant's native styling, MDI vector icons
+  (removing raw emojis), Light/Dark contrast improvements, clickable entity
+  detail dialogs, and loading/empty/retry states. Integrated active P0/P1 alerts
+  and live timers into **Controller Status** across both Growbox and **Lung
+  Room** views, protected **Operating mode** and **Growth phase** switches with
+  confirmation dialogs in the Tent Cockpit, aligned **Subview Navigation** with
+  native tiles, and elevated it above the fold.
+- **Climate History & 24h Light Cycle:** Added an integrated live target gauge
+  and instant push updates to **Climate History** (replacing the separate
+  Leaf-VPD gauge and deduplicating mold alerts alongside Controller Status) plus
+  keyboard/touch scrubbing. Reworked **24h Light Cycle** with top-priority
+  safety/mismatch banners, honest unavailable lamp reporting, dedicated Pre-Dark
+  Purge and Quiet Hours tracks, and interactive scrubbing.
+- **Grow Journal, Phase Tip & Regulated Devices:** Decluttered **Grow Journal**
+  with a multi-phase progress bar, collapsible monthly calendar, dedicated
+  **Photos** gallery tab, search/category filters, progressive loading, and an
+  integrated `Markdown` / `JSON` / `ZIP` **Export** drawer. Upgraded **Phase
+  Tip** to a live-updating card and simplified **Regulated Devices** on narrow
+  screens with fault counts and clearer pause controls.
+- **Field Guide Overhaul & On-Demand Tab Loading (All 6 Tabs):** Redesigned
+  **Field Guide** with a Home Assistant–native tab bar that follows HA's
+  configured language automatically and lazy-loads each tab on demand:
+  side-by-side desktop / carousel mobile **Diagnostics**, dedicated **AI Check**
+  with inline data-source selection, live-sync **Calculators**, compact mobile
+  **Targets** + `60/60` checklist, tent-scoped **My Setup**, and icon-indexed
+  **Handbook** + searchable 80-term **Glossary**.
+- **Botanical SVG, Brand & Localization Polish:** Redesigned all 27 Field Guide
+  symptom illustrations, 5 plant-zone silhouettes, 12 handbook chapter diagrams,
+  README architecture diagrams, and light/dark brand banners/icons; replaced
+  German-only abbreviations (`AKF`, `KWL`, `WRG`) with idiomatic English terms
+  (`Carbon Filter`, `HRV / ERV`) across English strings and docs; and pinned
+  in-app GitHub documentation links to the installed release tag (`v<version>`).
+
+### Removed
+
+- **Standalone Report Download Card:** Removed the redundant standalone
+  `custom:kraut-control-report-download-card` from the frontend bundle and Card
+  Picker; authenticated 1-click `Markdown`, `JSON`, and `ZIP` exports remain
+  available inside the **Grow Journal** card's **Export** drawer.
 
 ## [0.12.0] - 2026-12-18
 

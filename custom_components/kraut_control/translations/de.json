@@ -1534,6 +1534,10 @@
           "description": "Optionale Run-ID des Durchgangs (durchsucht sonst zuerst den aktiven, dann archivierte Durchgänge)."
         }
       }
+    },
+    "reset_carbon_filter_wear": {
+      "name": "AKF-Verschleiß zurücksetzen",
+      "description": "Setzt den feuchtegewichteten Aktivkohlefilter-Verschleißzähler nach einem Filterwechsel auf 0 Stunden zurück."
     }
   },
   "triggers": {

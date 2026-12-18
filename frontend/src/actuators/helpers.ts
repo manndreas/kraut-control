@@ -45,6 +45,29 @@ export interface ScopeSection {
   items: GroupedDeviceItem[];
 }
 
+const _IDLE_PRIO_REASONS = new Set([
+  "idle",
+  "optimal",
+  "standby",
+  "standby_monitoring",
+  "dark_period",
+  "irrigation_pulse_complete",
+]);
+
+/**
+ * Return true when the device's priority tier should be rendered as a colored badge.
+ *
+ * Idle devices sitting `Off` with calm/target-band-reached reasons should not inherit an
+ * alarming `P1` badge from another actuator's mold/dehumidification escalation.
+ */
+export function shouldShowPriorityBadge(dev: ActuatorOverviewDevice): boolean {
+  if (!dev.priority) return false;
+  if (isFaultDevice(dev) || dev.excluded || dev.control_state === "manual_hold") return true;
+  if (dev.actual_is_on || dev.target_turn_on === true) return true;
+  const key = (dev.reason_key ?? "").trim();
+  return Boolean(key && !_IDLE_PRIO_REASONS.has(key));
+}
+
 /** Return true when a device currently has an active hardware or controller fault. */
 export function isFaultDevice(dev: ActuatorOverviewDevice): boolean {
   return (
@@ -195,7 +218,8 @@ export function groupActuatorDevices(devices: ActuatorOverviewDevice[]): ScopeSe
       const allSameReason =
         Boolean(first.reason_label) && list.every((d) => d.reason_label === first.reason_label);
       const allSamePrio =
-        Boolean(first.priority) && list.every((d) => d.priority === first.priority);
+        shouldShowPriorityBadge(first) &&
+        list.every((d) => shouldShowPriorityBadge(d) && d.priority === first.priority);
       return {
         kind: "group",
         role: r,

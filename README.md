@@ -6,7 +6,11 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/blob/main/LICENSE)
 
-![KrautControl banner](./docs/images/logo-banner-flipped.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/logo-banner-flipped-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/logo-banner-flipped.png">
+  <img alt="KrautControl banner" src="./docs/images/logo-banner-flipped.png" width="800">
+</picture>
 
 **The physics-aware autopilot for indoor growboxes in Home Assistant.**
 
@@ -34,7 +38,7 @@ mold, and flood safety first.
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
 | 🛡️ **Safety first** | A strict 5-tier priority stack, device-fault detection, Repair wizards, and an importable critical-alert blueprint. |
 | 🫙 **Drying & curing** | Dedicated `60/60` drying profile, 24 h equilibrium detection, and BLE jar hygrometers with burp alerts. |
-| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a clean 1-screen growbox cockpit (Status card with integrated alerts & timers, interactive Climate History Chart with target gauge, target bands & dark-period shading, 24h Light Cycle), dedicated **Grow Journal** & **Devices & Control** subviews, Lung-Room tab with HRV/ERV physics, native Home Assistant Activity Log, and authenticated `MD` / `JSON` / `ZIP` exports. |
+| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a unified **All Growboxes** overview, a clean 1-screen growbox cockpit (Controller Status with integrated alerts & timers, confirmation-guarded mode/phase switching, interactive Climate History with target gauge, 24h Light Cycle), dedicated **Irrigation & Root-Zone** and **Drying & Curing** cards, **Grow Journal** (with **Run & Maintenance** energy/AKF tracking and `MD` / `JSON` / `ZIP` exports) & **Devices & Control** subviews, a shared **Lung Room** tab with HRV/ERV physics, and native Home Assistant Activity Log. |
 | 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with live tent comparisons, illustrated symptom triage, calculators, glossary, and a data-driven Hardware Advisor. |
 
 ## How It Works

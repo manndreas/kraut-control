@@ -411,7 +411,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
     dynamically via WebSocket (`kraut_control/dashboard_config`), paired with a
     code-split TypeScript + Lit `esbuild` frontend under `frontend/src/` that
     registers a live sidebar dashboard (`kraut-control`) by default and
-    lazy-loads nine Home Assistant–native custom cards on demand.
+    lazy-loads twelve Home Assistant–native custom cards on demand.
   - Automatically renders a **Multi-Tent Overview** tab (when `>= 2` growboxes
     are configured), **one clean main tab per Growbox** with dedicated **Grow
     Journal** and **Devices & Control** subviews, a shared **Lung Rooms** tab,
@@ -502,6 +502,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] `v0.11.0` Q&A Round 3 & interactive dashboard cards ([archive/QA_ROUND3_ACTION_PLAN.md](../archive/plans/QA_ROUND3_ACTION_PLAN.md)): modular View & Section strategies, standalone self-hydrating cards, 24h Light Cycle card, Regulated Devices exclusion card, Grow Journal & photo timeline, and collapsible subentry forms
 - [x] `v0.12.0` Wishlist UX overhaul & deep review (`R1`–`R16`): TypeScript + Lit code-split frontend with Vitest + real-Chromium browser tests, per-tent **Grow Journal** and **Devices & Control** subviews, Climate History chart with WebSocket push subscriptions, Grow Journal 2.0 + ZIP bundles, HRV/ERV & odor negative pressure, standalone AI Check tab, and 80-term glossary
 - [x] Home Assistant–first UI & UX redesign across all 9 Lovelace cards ([UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md)): unified design tokens, integrated Cockpit alerts/timers and Climate target gauge, decluttered Grow Journal with Photos gallery & Export drawer, live Phase Tip section, and complete 6-tab Field Guide overhaul
+- [x] Dashboard UX & card architecture v2 ([DASHBOARD_UX_V2_PLAN.md](./DASHBOARD_UX_V2_PLAN.md)): cross-view consistency pass, Cockpit mode/phase guardrails, removal of redundant `report-download-card`, Field Guide tab lazy-loading, and 4 new domain cards (`Irrigation`, `Drying & Curing`, `Run/Energy/Maintenance`, `Growbox Overview`)
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
 - [x] Complete UI, runtime, and entity translations (`en` and `de`, structured for community locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)

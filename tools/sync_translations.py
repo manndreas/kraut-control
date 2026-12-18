@@ -42,8 +42,11 @@ CARD_I18N_SECTIONS: Final[tuple[tuple[str, str, str], ...]] = (
     ("journal_card", "JOURNAL_CARD_I18N", "JournalCardI18nKey"),
     ("climate_chart", "CLIMATE_CHART_I18N", "ClimateChartI18nKey"),
     ("status_card", "STATUS_CARD_I18N", "StatusCardI18nKey"),
-    ("report_download", "REPORT_DOWNLOAD_I18N", "ReportDownloadI18nKey"),
     ("phase_tip_card", "PHASE_TIP_CARD_I18N", "PhaseTipCardI18nKey"),
+    ("irrigation_card", "IRRIGATION_CARD_I18N", "IrrigationCardI18nKey"),
+    ("curing_card", "CURING_CARD_I18N", "CuringCardI18nKey"),
+    ("run_card", "RUN_CARD_I18N", "RunCardI18nKey"),
+    ("overview_card", "OVERVIEW_CARD_I18N", "OverviewCardI18nKey"),
 )
 
 

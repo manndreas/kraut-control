@@ -244,18 +244,24 @@ lowest urgency:
 ### Interactive Controls, Tabs & Form Inputs
 
 Reuse the shared primitives in [tokens.ts](../../frontend/src/styles/tokens.ts)
-across all interactive cards (`actuators`, `climate-chart`, `report-download`,
-`journal`, `field-guide`):
+across all interactive cards (`actuators`, `climate-chart`, `journal`,
+`field-guide`, `irrigation`, `curing`, `run`, `overview`):
 
 - **Buttons (`KC_BUTTON_STYLES`):**
   - `.kc-btn-tonal` (`min-height: 36px` pill, `primary-color` tint +
     `--primary-text-color`) for primary card actions (*Resume Autopilot*,
-    *+ New entry*, *Download*, *Run AI Check*).
+    *+ New entry*, *Water now*, *Log burp*, *Run AI Check*).
   - `.kc-btn-secondary` (`min-height: 32px` pill, subtle fill + strong border)
-    for secondary/navigation actions (*Open Field Guide*, *Edit*, *Cancel*).
+    for secondary/navigation actions (*Open Field Guide*, *Edit*, *Replaced*,
+    *Cancel*).
   - `.kc-icon-btn` (`36×36px` rounded square) for compact row actions
     (Pause/Extend/Edit/Delete); add `.is-danger` for destructive actions and
     always guard irreversible deletes/resets with confirmation.
+- **Inline confirmation bars:** Guard high-impact actions (*Water now*, *Reset
+  lockout*, *Carbon filter replaced*, *Finish / New run*, journal delete) with
+  an inline confirmation bar inside the card/row (`role="region"` or
+  `role="alertdialog"`, `Escape` cancels, focus moves cleanly) rather than
+  browser `window.confirm()` dialogs.
 - **Segmented tabs & filters (`KC_SEGMENTED_STYLES`):** Use `.kc-segmented` +
   `.kc-seg-btn` (`aria-selected="true"` for `role="tablist"` or
   `aria-pressed="true"` for filter toggles) so metric switchers, time ranges,

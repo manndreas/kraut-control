@@ -2,7 +2,7 @@
  * Client-side image scaling for ephemeral AI Grow Check user photo uploads.
  */
 
-export const AI_MAX_PHOTOS = 3;
+export { AI_MAX_PHOTOS } from "./constants.ts";
 export const AI_MAX_IMAGE_EDGE_PX = 1600;
 export const AI_JPEG_QUALITY = 0.84;
 export const AI_RETRY_JPEG_QUALITY = 0.68;
