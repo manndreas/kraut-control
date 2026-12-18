@@ -7,292 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **Home Assistant–First UI & UX Style Guide & Shared Design Primitives:** Added
-  `docs/dev/UI_STYLE_GUIDE.md` defining the shared 4-tier card hierarchy,
-  exact `56px` `hui-tile-card` alignment rules, single left-accent bar
-  hierarchy, WCAG 2.1 AA Light/Dark contrast rules, MDI-only iconography, and
-  `360px` / 1-column section responsive baselines. Expanded
-  `frontend/src/styles/tokens.ts` and `frontend/src/components/tooltip.ts` with
-  reusable `KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES` (tonal, secondary, and
-  `36×36px` icon buttons), `KC_SEGMENTED_STYLES` (tab/filter tracks),
-  `KC_INPUT_STYLES` (`40px` form fields matching `KC_SELECT_STYLES`), card-host
-  hover/focus stacking, and automatic vertical viewport flipping on
-  `<kc-tooltip>`.
-
 ### Changed
 
-- **Redesigned Field Guide Handbook & Glossary Tab (`field-guide-card` Tab 6) &
-  Final Legacy CSS Cleanup:** Overhauled the 11-chapter Handbook and 80-term
-  Glossary tab to complete the Field Guide HA-native redesign: replaced the
-  legacy `.pill` mode buttons, `.mini-btn` category boxes, and `37px`
-  `.search-input` with a unified `.kc-segmented` switcher (`Chapters` /
-  `Glossary` with MDI icons) and matching `40px` `.kc-input` search bar
-  featuring a leading `mdi:magnify` icon, inline `mdi:close` clear button, and
-  `tabular-nums` match counter (`11 / 80`) arranged in a single desktop toolbar
-  row (`>= 640px`) that stacks cleanly below `640px`; converted the 7 glossary
-  category filters into slim HA-native pill chips that collapse into a
-  single-row horizontally scrollable strip with fade/chevron cues and automatic
-  scroll-into-view below `560px` (eliminating the 5-row mobile button wall);
-  replaced low-contrast white-on-cyan `.chapter-num` boxes (`2.66:1`) with
-  thematic `32×32px` HA tonal MDI icon badges per chapter (`00`–`10`) paired
-  with a subtle tabular chapter number prefix (`03 ·`); restructured
-  chapter and glossary rows via CSS Grid so mobile chapter links sit cleanly
-  below bullet points (instead of interrupting titles and copy), glossary
-  category badges appear only in the `"All"` view (hidden when a specific
-  category is filtered), and verbose 80× `"Read full chapter on GitHub ↗"`
-  links become concise wrap-safe source links (`Ch. 03` / `Glossary` +
-  `mdi:open-in-new`, removing all raw `↗` glyphs); added a `.kc-empty-state`
-  with one-click `"Reset filters"` action for zero-match searches; and removed
-  all remaining unused legacy CSS rules from `frontend/src/field_guide/styles.ts`
-  (`0` orphaned selectors).
-- **Redesigned Field Guide My Setup Tab (`field-guide-card` Tab 5):** Overhauled
-  the 2-axis My Setup & Hardware Advisor tab for Home Assistant–native visual
-  clarity, top-first urgency, WCAG 2.1 AA contrast, and zero `360px` overflow:
-  scoped multi-tent reports to follow the global card-header tent selector
-  (`#sel-tent`) when 2+ tents are present (falling back cleanly to all reports
-  in standalone configs); elevated evidence-based upgrade recommendations and
-  warmup/all-good callouts above the capability matrix with a single `3px`
-  severity left-accent bar, two-line recommendation titles/reasons, a visual
-  warmup progress bar (`role="progressbar"`), and a wrap-safe All-Good banner
-  fixing the `360px` card overflow caused by a `nowrap` `.badge`; added a brief
-  highlight pulse when jumping to a recommendation from a bottleneck row;
-  replaced hand-rolled inline importance SVGs and raw `✓`/`↓`/`↗` symbols with
-  100% MDI `<ha-icon>` indicators, WCAG-AA `--primary-text-color` labels/badges,
-  and wrap-safe external footer links (`mdi:open-in-new`); fixed the `6px`
-  details indent misalignment and the CSS specificity bug that greyed out active
-  bottleneck rows; added a responsive, zero-scroll CSS grid row layout for the
-  capability matrix below `640px` (hiding empty `—` details on mobile); moved
-  the T0–T4 control-tier legend into a lightweight flat strip below the matrix;
-  and added clean singular/plural recommendation counts (`1 recommendation` vs.
-  `N recommendations` in EN/DE).
-- **Redesigned Field Guide Targets & Substrates Tab (`field-guide-card` Tab 4):**
-  Overhauled the Phase & Substrate Targets workspace for HA-native consistency,
-  zero desktop clipping, and full `360px` mobile legibility: upgraded the
-  deviations callout with a `3px` warning left-accent bar, `mdi:tune-variant`
-  icon, hairline-separated rows, and clean `tabular-nums` values (removing raw
-  monospace `<code>` blocks); switched both the phase-chart metric selector and
-  the genetics toggle to `.kc-segmented` tracks with concise `Photoperiod (12/12)`
-  labels; fixed the Phase Progression SVG chart's truncated `"Early"` / `"Frühe"`
-  X-axis label (`Early Flower` / `Frühe Blüte`), added opaque card-surface value
-  halos so the dashed Max RH cap line never strikes through live readings,
-  added contrasting outer marker halos, and wrapped narrow viewports in an
-  auto-centered horizontal scroll container so SVG text never shrinks below
-  readable sizes; fixed `820px` desktop Phase table clipping (`942px` -> fits
-  natively inside `788px` with zero scroll) by stacking active tent badges and
-  day/night temperatures cleanly; added responsive 1-line key-value mobile rows
-  for phases and substrates below `640px` (omitting empty `—` entries on mobile,
-  with inline live chips and zero horizontal table scrolling on smartphones and
-  1-column HA sections); upgraded inline Phase live chips and the
-  supplementary live strip (`renderTargetsExtraLiveBar`) to WCAG-AA
-  `--primary-text-color` chips with semantic MDI icons, clickable HA `more-info`
-  drill-downs, and removed the raw `✓` checkmark from `live_eq_ready`; rebuilt
-  the Substrate VWC corridor chart with crisp `>= 12px` HTML labels, fixed-height
-  SVG range bars, circular live zone markers, and numeric live values in the
-  legend; repositioned the AKF footnote directly beneath the Phase table; and
-  turned the 60/60 Drying & Curing checklist into a context-aware collapsible
-  `<details>` card (auto-open in Drying/Curing, compact 1-line disclosure in
-  Veg/Flower) with numbered 3-step rows.
-- **Redesigned Field Guide Calculators Tab (`field-guide-card` Tab 3):**
-  Overhauled all four interactive grow calculators (PPFD ↔ DLI, Leaf VPD &
-  Dew Point, Night-Spike & Intake, EC / PPM & RO Mix) to align with Home
-  Assistant's native visual language and fix visual/layout bugs: removed the
-  nested `.panel-card` box-in-box container in favor of a flat workspace;
-  replaced the four emoji-prefixed sub-navigation pills with a 1-row desktop /
-  2×2 mobile `.kc-segmented` switcher using 100% MDI `<ha-icon>` glyphs; added
-  a zero-CLS live-sync vs. simulation status bar (`Synced with live sensors` /
-  `Simulation active` + `mdi:restore` Reset action); introduced HA-native
-  range sliders with `tabular-nums`, deduplicated labels, PPFD unit formatting,
-  primary-metric tile hierarchy, and `<kc-tooltip>` guidance for White-LED Lux
-  and Leaf-Temp Offset; moved DLI direction to `.kc-segmented` and anchored
-  photoperiod presets (`12h / 18h / 20h`) directly beneath the photoperiod
-  slider; added a daytime tent basis banner with an inline `Edit` jump-link to
-  VPD inside the Night-Spike calculator; added PPM scale subtitles
-  (`US · Hanna`, `EU · Eutech`, `AU · Truncheon`) and a Tap/RO mix color
-  legend; replaced overflowing `nowrap` badges with wrap-safe, WCAG-AA
-  `.calc-status-pill` chips carrying semantic MDI icons (fixing the `360px`
-  mobile overflow bug); and upgraded the DLI, 2D VPD heatmap, and Night-Spike
-  charts with crisp HTML headers, corrected `Simulation` vs. `Target band` vs.
-  dashed `Live` legends, contrast halos, collision-free `70%` RH reference
-  labeling, and data-rich `aria-label` summaries.
-- **Redesigned Field Guide AI Check Tab (`field-guide-card` Tab 2):**
-  Overhauled the read-only AI Grow Check workspace to match Home Assistant's
-  native UI language and fix desktop/mobile layout defects: removed the outer
-  `.panel-card` border soup and duplicated title/tent headers in favor of a flat
-  context bar with an accessible `Read-Only` pill and `<kc-tooltip>` privacy
-  explanation; replaced the cramped single-line focus input (previously squeezed
-  to `~103px` on `360px` mobile and clipping preset sentences on desktop) with a
-  full-width 2-row `.kc-textarea` supporting `Enter` submit, `Shift+Enter`
-  newlines, and a clear-focus action; fixed Light-Mode WCAG AA contrast on
-  active prompt chips, added toggle-off deselection (`aria-pressed`), and tagged
-  dynamic symptom chips with `mdi:stethoscope`; replaced the clipped floating
-  sources dropdown (which overflowed the card bottom and neighbor cards) with an
-  in-flow collapsible 2-column/1-column disclosure drawer with `Select all`
-  reset and `Escape` dismiss; unified toolbar actions with `.kc-btn-secondary`
-  and `.kc-btn-tonal` (`100%` MDI icons, zero system emojis); added an inline
-  loading skeleton (`aria-busy="true"`), `.kc-error-box` with explicit Retry,
-  calm `.kc-empty-state` setup guidance, ephemeral-photo privacy note, copy &
-  clear result actions, and refined `--kc-font-m` / `tabular-nums` Markdown
-  typography.
-- **Redesigned Field Guide Diagnostics Tab (`field-guide-card` Tab 1):**
-  Overhauled the leaf-symptom & pest triage workspace to match Home Assistant's
-  native UI language: unified Step 1 into a single-row `.kc-segmented` zone bar
-  with compact plant-silhouette framing (expanding full-width on `< 560px`
-  mobile); introduced a desktop (`≥ 680px`) Master-Detail split pairing a flat
-  symptom list with scoped `50×40px` botanical mini-SVG previews directly beside
-  the diagnosis panel, collapsing on `< 680px` mobile into a compact centered
-  horizontal snap strip (`1 / N` counter + `<`/`>` scroll chevrons) that cuts
-  above-the-fold selector height by up to `371px`; replaced the nested
-  4-layer live-chip grid (fixing the real desktop & `360px` Botrytis
-  condensation-risk overflow bug) with flat, wrap-safe, WCAG-AA/AAA live
-  telemetry chips carrying target-band tooltips and direct Home Assistant
-  `hass-more-info` drill-down; added `box-sizing: border-box` to `.kc-segmented`
-  in `tokens.ts`; elevated *Recommended Action* into a single left-accent
-  callout; and replaced all remaining raw emojis/arrows (`⚡`, `✨`, `→`, `↗`)
-  with MDI `<ha-icon>` icons.
-- **Redesigned Field Guide Shell (`field-guide-card`):** Aligned the outer
-  chrome of `custom:kraut-control-field-guide-card` with Home Assistant's native
-  visual language by wiring all shared `tokens.ts` primitives
-  (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`, `KC_SEGMENTED_STYLES`,
-  `KC_SELECT_STYLES`, `KC_INPUT_STYLES`, `KC_ALERT_STYLES`,
-  `KC_DIVIDER_LIST_STYLES`) and `overflow: visible` on `ha-card`; simplified the
-  header to a `20px` `mdi:book-open-variant` icon + title + multi-tent selector
-  (removing the marketing subtitle and redundant manual language switcher so the
-  card always follows Home Assistant's active language); replaced the six
-  high-contrast-failing pill tabs and raw `✨` emoji with an HA-native underline
-  tab bar (`ha-tab-group` style, WCAG AAA text contrast, uniform `17px` MDI
-  icons on all 6 tabs, and single-row horizontal scrolling with subtle left/right
-  scroll chevrons on narrow/mobile `360px` viewports); upgraded loading and
-  locale-error fallbacks to a localized zero-CLS `.kc-skeleton` and
-  `.kc-error-box` with Retry; and polished footer links with wrap-safe
-  `mdi:open-in-new` icons.
-- **Redesigned Grow Journal & Photo Timeline (`journal-card`) Card:** Overhauled
-  `custom:kraut-control-journal-card` to eliminate visual clutter and align with
-  Home Assistant's native visual language (`KC_CARD_CHROME_STYLES`,
-  `KC_BUTTON_STYLES`, `KC_SEGMENTED_STYLES`, `KC_SELECT_STYLES`,
-  `KC_INPUT_STYLES`, `KC_DIVIDER_LIST_STYLES`, `KC_ALERT_STYLES`). Simplified
-  the top bar to a human-readable run switcher alongside a primary tonal
-  **+ New entry** button and compact `40×40px` icon controls for **Snapshot
-  now** (with dark-period guard tooltip), **Edit run**, and a dedicated
-  contextual **Export** drawer (`This run` / `All runs` scope + Markdown, JSON,
-  and ZIP); replaced the bordered KPI pill wall with a calm two-line flat run
-  summary strip (with semantic `mdi:seed-outline`, `mdi:sprout-outline`, and
-  `mdi:pot-outline` icons grouping cultivar + breeder, plant count, substrate,
-  and run days + flower days) fused with a sleek `10px` pill-segmented WCAG-compliant phase progress bar and flat
-  clickable phase legend; moved the collapsible monthly calendar (anchored to
-  the latest active month with a dot legend) alongside the search/category
-  filter and sort controls next to unified segmented tabs
-  (`Timeline | Notes | Photos | Phases`), removing misaligned marker dots, the
-  redundant day-chip strip, and the permanently stacked duplicate photo strip;
-  added a responsive 2/3/4-column **Photos** gallery grid with untruncated
-  climate/VPD captions and Timelapse Lightbox plus progressive **Load more /
-  Show all** pagination (`15` timeline entries / `16` photos per page) for long
-  runs; upgraded timeline rows and the entry composer with real MDI category
-  icons, consistent flush-left timestamps aligned across every row type,
-  full-height photo thumbnails, quiet hover-revealed row actions, progressive
-  backdating behind a compact toggle on active runs, and 100% MDI `<ha-icon>`
-  glyphs (zero emojis or raw Unicode arrows/crosses); and added zero-CLS
-  `.kc-skeleton` loading, `.kc-error-box` with Retry recovery, and an
-  empty-timeline **Add first entry** CTA.
-- **Redesigned Grow Report Download (`report-download-card`) Card:** Aligned
-  standalone `custom:kraut-control-report-download-card` with Home Assistant's
-  native visual language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`,
-  `KC_SELECT_STYLES`, `KC_ALERT_STYLES`) by replacing raw Unicode arrows and
-  dismiss symbols with 100% MDI `<ha-icon>` glyphs, adding optional
-  `show_header` support with a resolved growbox badge for multi-tent
-  dashboards, adding 1-click authenticated **ZIP** bundle downloads
-  (Markdown + JSON + photos & timelapse) alongside primary tonal **Markdown**
-  and secondary **JSON** actions, making narrow (`< 600px` / `412px` / `360px`)
-  button rows align flush with the scope selector while wide cards sit in a
-  single crisp row, replacing layout-shifting busy text with an inline button
-  spinner (`mdi:loading`) + screen-reader status announcement, updating
-  `getGridOptions()` to `{ columns: "full", rows: "auto" }`, and adding
-  zero-CLS `.kc-skeleton` loading, `.kc-empty-state` not-found/waiting, and
-  `.kc-error-box` with immediate Retry recovery.
-- **Redesigned Regulated Devices (`actuators-card`) Card:** Aligned
-  `custom:kraut-control-actuators-card` with Home Assistant's native visual
-  language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`) by
-  replacing all system emojis with 100% MDI `<ha-icon>` glyphs, upgrading row
-  icons to `34px` circular role-tinted badges with aligned role-group tree
-  connectors and `more-info` drill-down affordances, unifying `P0`–`P4`
-  priority badges and `Actual → Target` divergence targets to WCAG 2.1 AA
-  contrast across Light and Dark modes, surfacing active device fault counts
-  (`1 fault` / `2 faults`, `1 Störung` / `2 Störungen`) alongside paused/held
-  chips, a `>= 32px` scope-isolated **Resume all** button, and a compact
-  integrated P0 safety reminder in Tier 1, restructuring `< 680px` Lung-Room
-  and mobile rows into a clean 2-level telemetry/context layout with zero
-  orphaned priority badges, upgrading the inline pause/extend drawer to labeled
-  `32px` touch-friendly pills, localizing German/English remaining-time units
-  including `< 1 min` / `< 1 Min.`, fixing block `ha-card` sizing and
-  `getGridOptions()` (`columns: "full"`), and adding zero-CLS `.kc-skeleton`
-  loading, `.kc-empty-state`, `.kc-error-box` with Retry, and dismissible
-  action-error alerts.
-- **Redesigned Subview Navigation Card & Column 3 Dashboard Heading:** Aligned
-  `custom:kraut-control-nav-card` pixel-for-pixel with Home Assistant's native
-  `56px` `hui-tile-card` geometry (`X = 28px` icon center, `X = 56px` text
-  edge, `22px` icons, `14px / 20px / 500` titles, `12px / 16px` tabular
-  subtitles), added WCAG 2.1 AA pause/fault pill badges with semantic MDI icons
-  and proper EN/DE singular/plural grammar (`1 fault` / `2 faults`, `1 Störung`
-  / `2 Störungen`), simplified the Devices subtitle to calm `active / total`
-  ratios without duplicating the pause badge while preserving paused counts
-  during active faults, kept navigation rows immediately clickable with
-  zero-CLS inline subtitle skeletons and a calm secondary Refresh footer strip
-  when live counters fail to load, and added a native **More views** /
-  **Weitere Ansichten** section heading above the navigation card in Growbox
-  Column 3 so subview links stay clearly separated from Airflow controls.
-- **Redesigned Climate History Card with Integrated Target Bullet-Gauge & Live
-  Push:** Overhauled `custom:kraut-control-climate-chart-card` into a 4-tier
-  Home Assistant–native layout (`KC_CARD_CHROME_STYLES` + `KC_SEGMENTED_STYLES`)
-  with a horizontal target Bullet-Gauge (blue/green/amber zones, RH mold/carbon
-  ceiling marker, and edge-clamped live halo needle across Leaf VPD,
-  Temperature, and Humidity — replacing the separate semicircular Leaf VPD
-  `gauge` card in the Canopy dashboard section), accessible shape+color status
-  icons (`✓`/`↑`/`↓`/`!`), honest `unavailable` live sensor telemetry and
-  top-first exception banners, observed `6h`/`24h`/`7d` window min–max spans,
-  clickable Home Assistant `more-info` drill-downs for sensors and growth phase,
-  zero-CLS card and plot loading skeletons, error recovery with Retry,
-  pixel-aligned X-axis ticks, 100% MDI crosshair tooltip icons, `Home`/`End` and
-  `Shift+Arrow` keyboard scrubbing, `<kc-tooltip>` agronomic hints, and instant
-  WebSocket push updates via `kraut_control/subscribe_climate_targets`.
-- **Redesigned 24h Light Cycle Card & Unavailable Light Telemetry:** Overhauled
-  `custom:kraut-control-light-cycle-card` with top-priority active safety,
-  schedule-mismatch, and purge alert banners, honest `unavailable` grow-light
-  telemetry (`actual_light_unavailable`), a fixed-height 24h photoperiod bar
-  with a high-contrast edge-clamped halo marker, dedicated Pre-Dark Purge and
-  Quiet Hours sub-tracks, pixel-aligned hour ticks, interactive
-  hover/touch/keyboard scrubbing, clickable Home Assistant `more-info` controls,
-  shared `KC_CARD_CHROME_STYLES` skeleton/empty/error + Retry states,
-  `columns: "full"` section sizing, optically aligned `<kc-tooltip>` triggers,
-  and 100% MDI vector icons.
-- **Redesigned Live Phase Tip Card & Live Dashboard Section:** Overhauled
-  `custom:kraut-control-phase-tip-card` with responsive structured target tiles
-  (day/night temperature, target & max RH, leaf VPD, DLI/PPFD), clean inline
-  Markdown rendering (borderless tabular numeric emphasis with `≤`/`≥`
-  operators) across phase and substrate tips, a highlighted "When to advance"
-  milestone strip, structured deviation rows, dedicated substrate VWC guidance,
-  direct clickable phase-title `more-info` drill-down, in-app Field Guide
-  navigation alongside wrap-safe external chapter links, skeleton loading, and
-  Retry recovery. Upgraded the auto-generated dashboard's Phase Tip section from
-  a static Markdown card to the live-updating
-  `custom:kraut-control-phase-tip-card`.
-- **Redesigned Controller Status Card with Integrated Problem Alerts & Timers:**
-  Overhauled `custom:kraut-control-status-card` into a focused 3-tier layout
-  aligned to native Home Assistant `hui-tile-card` `56px` geometry, integrating
-  active P0/P1 problem alerts (`dark_period_light_leak`, `device_fault` with
-  full multi-line `fault_summary`, `sensor_degraded`, `condensation_risk`,
-  `lung_room_mold_risk` with `lung-rooms` navigation, and `irrigation_lockout`
-  across both Cockpit and Multi-Tent Overview) plus live countdown chips for
-  maintenance pause, manual hold, and inspection light timers — replacing the
-  separate conditional HA alert and timer tiles around the status card while
-  keeping zero extra WebSocket traffic. Decoupled controller state icon tones
-  from outer card alert escalation, eliminated nested double `3px` left accent
-  bars, fixed WCAG 2.1 AA contrast on `P0`–`P4` priority badges and shared
-  `.kc-alert.is-error` / `.kc-lazy-error` banners, unified duplicate keyboard
-  focus stops into one primary drill-down button, replaced touch-inaccessible
-  HTML `title` tooltips on paused devices with `<kc-tooltip>`, added
-  skeleton/empty/error + Retry states, and added real-Chromium `360px`
-  zero-overflow browser tests.
+- **Home Assistant–Native Dashboard Redesign (All 9 Cards):** Unified all
+  KrautControl dashboard cards with Home Assistant's native look and feel,
+  clean vector icons (removing raw emojis and symbols), Light/Dark contrast
+  improvements, mobile-friendly layouts, clickable entity detail dialogs, and
+  proper loading, empty, and retryable error states.
+- **Controller Status & Subview Navigation:** Integrated active safety and
+  problem alerts (light leaks, device faults, condensation, Lung-Room mold
+  risk, and irrigation lockouts) plus live pause, hold, and inspection
+  countdowns directly into the **Controller Status** card, replacing the
+  separate conditional alert and timer tiles. Aligned **Subview Navigation**
+  with native Home Assistant tiles, added clearer pause/fault badges, and added
+  a **More views** heading above it on the growbox tab.
+- **Climate History & 24h Light Cycle:** Added a live target gauge (for Leaf
+  VPD, Temperature, and Humidity) and instant push updates to the **Climate
+  History** card (replacing the separate Leaf-VPD gauge), along with
+  keyboard/touch chart scrubbing and clearer offline-sensor banners. Reworked
+  the **24h Light Cycle** card with top-priority safety and schedule-mismatch
+  alerts, honest unavailable lamp reporting, dedicated Pre-Dark Purge and Quiet
+  Hours tracks, and interactive timeline scrubbing.
+- **Grow Journal, Phase Tip, Regulated Devices & Report Download:** Decluttered
+  the **Grow Journal** with a sleek phase progress bar, collapsible monthly
+  calendar, dedicated **Photos** gallery tab, search and category filters,
+  progressive loading for long runs, and a compact **Export** drawer. Upgraded
+  the dashboard's **Phase Tip** section to a live-updating card with structured
+  target tiles and milestone hints, simplified **Regulated Devices** on narrow
+  screens with fault counts and clearer pause controls, and added **ZIP**
+  bundle downloads to the standalone **Grow Report Download** card.
+- **Field Guide Overhaul (All 6 Tabs):** Redesigned the **Field Guide** with a
+  Home Assistant–style tab bar that automatically follows Home Assistant's
+  language (removing the duplicate language switcher):
+  - **Diagnostics & AI Check:** Added a side-by-side desktop symptom/diagnosis
+    view, compact mobile symptom carousel, clickable live sensor chips,
+    multi-line AI prompt box, and inline data-sources selector.
+  - **Calculators & Targets:** Added interactive sliders with a live-sync vs.
+    simulation reset bar, clearer DLI/VPD/Night-Spike charts, unclipped desktop
+    tables, compact mobile rows, and a collapsible `60/60` Drying & Curing
+    checklist.
+  - **My Setup & Handbook:** Moved upgrade recommendations above the capability
+    matrix, scoped multi-tent views to the selected tent, refreshed the
+    11-chapter **Handbook** with thematic chapter icons, and upgraded the
+    80-term **Glossary** with an inline search bar, horizontally scrollable
+    mobile category chips, and one-click filter reset.
 - **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
   phase-tip, and Setup Advisor GitHub links now pin to the installed
   integration's release tag (`v<version>` from `manifest.json`, falling back to

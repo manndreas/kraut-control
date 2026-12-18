@@ -1,6 +1,6 @@
 # KrautControl — Architecture, UX, and Feature Master Plan
 
-> **Status:** Feature-complete release candidate (`v0.10.0`), ready for live hardware burn-in  
+> **Status:** Feature-complete release candidate (`v0.12.0+`), ready for live hardware burn-in  
 > **Repository / package slug:** `kraut-control`  
 > **Home Assistant domain:** `kraut_control`  
 > **Target distribution:** Home Assistant Marketplace
@@ -408,13 +408,14 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
   automated *"Burp Jar (> 64% RH)"* notifications.
 - **Thin-JS / Fat-Python Built-In Lovelace Strategy (`custom:kraut-control`):**
   - Python generates the complete Home Assistant `sections` dashboard structure
-    dynamically via WebSocket (`kraut_control/dashboard_config`), wrapped by a
-    tiny zero-build ES module in `frontend/`, and automatically registers a
-    live sidebar dashboard (`kraut-control`) by default.
+    dynamically via WebSocket (`kraut_control/dashboard_config`), paired with a
+    code-split TypeScript + Lit `esbuild` frontend under `frontend/src/` that
+    registers a live sidebar dashboard (`kraut-control`) by default and
+    lazy-loads nine Home Assistant–native custom cards on demand.
   - Automatically renders a **Multi-Tent Overview** tab (when `>= 2` growboxes
-    are configured) plus **one tailored tab per Growbox** using native HA cards
-    (`tile`, `heading`, `gauge`, decoupled 24h `sensor` sparklines,
-    `thermostat`, and optional `picture-entity` camera), alongside a one-click
+    are configured), **one clean main tab per Growbox** with dedicated **Grow
+    Journal** and **Devices & Control** subviews, a shared **Lung Rooms** tab,
+    and an interactive bilingual **Field Guide** tab, alongside a one-click
     YAML/JSON export action for custom tweaking.
 - **First-Class Home Assistant Ecosystem Integration:**
   Device triggers (`triggers.yaml`), conditions (`conditions.yaml`), service
@@ -432,7 +433,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 | **ADR-3** | **`v1.0` Irrigation vs. Nutrient Dosing Scope** | Scope `v1.0` strictly to water delivery (Interval + Soil-Moisture *Pulse & Soak* + Substrate Presets + 5-layer flood/`ΔVWC` watchdogs) plus **read-only** EC/pH/water-temp monitoring and drift alerts. Defer active peristaltic acid/nutrient dosing pumps (requiring calibration flows and mixing delays) to a post-`v1.0` `"nutrient_reservoir"` subentry. |
 | **ADR-4** | **Entity Identity, `ClimateEntity` & Recorder Hygiene** | Enforce `has_entity_name = True`, English `snake_case` `translation_key`s, full 10-locale translations, and immutable `entry.entry_id` / `subentry.subentry_id`-based `unique_id`s (never tied to display names). Use `SensorDeviceClass.ENUM` + `SensorDeviceClass.TIMESTAMP` for status and countdowns. Primary control uses dedicated `select`/`number`/`button` entities; an optional `ClimateEntity` exposes active phase temperature bounds and treats manual setpoint changes as temporary phase offsets until the next phase change or reset. |
 | **ADR-5** | **Runtime Persistence & Pure Engine Boundary** | Keep `engine/` 100% pure and clock-free (`TickSnapshot -> TickResult`). Persist operational state (run/phase timestamps, daily irrigation budgets, soak state, DLI, AKF wear hours, last-run archive) atomically via a versioned `homeassistant.helpers.storage.Store` alongside `RestoreSensor` for long-term energy statistics. |
-| **ADR-6** | **Thin-JS / Fat-Python Dashboard Strategy** | Build and snapshot-test 100% of the Lovelace `sections` configuration in Python, served via WebSocket to a minimal static ES-module wrapper in `frontend/` and reused identically by the YAML/JSON export service. |
+| **ADR-6** | **Thin-JS / Fat-Python Dashboard Strategy** | Build and snapshot-test 100% of the Lovelace `sections` configuration in Python, served via WebSocket to a code-split TypeScript + Lit frontend (`frontend/src/`) and reused identically by the YAML/JSON export service. |
 
 ---
 
@@ -497,7 +498,10 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] `v0.8.0` bugfix, UX & reliability hardening: `dark_period_light_leak` binary sensor/trigger/condition/blueprint, full-range `ppfd_target` with occlusion guard, direct thermostat-to-offset sync, localized live-refreshing dashboard, persisted manual holds, shared Lung-Room reconfigure sync, TRV setback fallback, dropdown-drying archive protection, and bilingual 10-chapter **Kraut Field Guide** (`docs/guide/{en,de}/`, `frontend/field_guide.py`, `custom:kraut-control-field-guide-card`)
 - [x] `v0.8.1` Field Guide accuracy review (EN/DE guide, dashboard card & phase tips), inspection-light flowering dark-period guard, and root README overhaul
 - [x] `v0.9.0` Q&A refinement waves ([archive/QA_ACTION_PLAN.md](../archive/plans/QA_ACTION_PLAN.md)): Hardware Recipes guide, WebRTC camera card option, switched-dimmer `0 W` dark-period adapter, Chapter 10 physics & formulas, and active tent target override callouts
-- [x] `v0.10.0` Ideas & safety hardening ([archive/IDEAS_ACTION_PLAN.md](../archive/plans/IDEAS_ACTION_PLAN.md)): dedicated Lung Room dashboard tab & live room controls, native HA Activity Log (`logbook.py`), My Setup & Hardware Advisor (`setup_advisor.py`), live Field Guide tent comparisons, 27 illustrated triage symptoms, 4 live calculators, 54-term bilingual glossary, opt-in read-only `kraut_control.analyze_growbox` + AI Grow Check blueprint, centralized EN/DE `i18n.py` + `locale/` catalogs, zero-build ES-module Field Guide card, and irrigation/dark-period safety hardening
+- [x] `v0.10.0` Ideas & safety hardening ([archive/IDEAS_ACTION_PLAN.md](../archive/plans/IDEAS_ACTION_PLAN.md)): dedicated Lung Room dashboard tab & live room controls, native HA Activity Log (`logbook.py`), My Setup & Hardware Advisor (`setup_advisor.py`), live Field Guide tent comparisons, 27 illustrated triage symptoms, 4 live calculators, 54-term bilingual glossary, opt-in read-only `kraut_control.analyze_growbox` + AI Grow Check blueprint, centralized EN/DE `i18n.py` + `locale/` catalogs, interactive Field Guide card, and irrigation/dark-period safety hardening
+- [x] `v0.11.0` Q&A Round 3 & interactive dashboard cards ([archive/QA_ROUND3_ACTION_PLAN.md](../archive/plans/QA_ROUND3_ACTION_PLAN.md)): modular View & Section strategies, standalone self-hydrating cards, 24h Light Cycle card, Regulated Devices exclusion card, Grow Journal & photo timeline, and collapsible subentry forms
+- [x] `v0.12.0` Wishlist UX overhaul & deep review (`R1`–`R16`): TypeScript + Lit code-split frontend with Vitest + real-Chromium browser tests, per-tent **Grow Journal** and **Devices & Control** subviews, Climate History chart with WebSocket push subscriptions, Grow Journal 2.0 + ZIP bundles, HRV/ERV & odor negative pressure, standalone AI Check tab, and 80-term glossary
+- [x] Home Assistant–first UI & UX redesign across all 9 Lovelace cards ([UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md)): unified design tokens, integrated Cockpit alerts/timers and Climate target gauge, decluttered Grow Journal with Photos gallery & Export drawer, live Phase Tip section, and complete 6-tab Field Guide overhaul
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
 - [x] Complete UI, runtime, and entity translations (`en` and `de`, structured for community locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)

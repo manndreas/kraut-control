@@ -5,7 +5,7 @@
 Welcome to the **Kraut Growing Field Guide** — a compact, science-backed handbook covering indoor **kraut** cultivation from your first growbox purchase to jarred, well-cured flowers. Each chapter takes around 5–6 minutes to read, blends practical fundamentals (tent sizing, substrate and fertilizer selection, watering habits, and calm troubleshooting) with real plant physiology, and connects directly to **KrautControl's** physics engine and Home Assistant dashboard.
 
 > [!TIP]
-> **Also available live inside Home Assistant:** Open the **Field Guide** tab in your KrautControl sidebar dashboard for an interactive leaf-symptom triage tool, PPFD/DLI & Leaf-VPD calculators, live target tables, and automatic phase-specific tips on every growbox screen.
+> **Also available live inside Home Assistant:** Open the **Field Guide** tab in your KrautControl sidebar dashboard for an interactive leaf-symptom triage tool, PPFD/DLI & Leaf-VPD calculators, live target tables, and automatic phase-specific tips in every growbox's Grow Journal view.
 
 ## Quick Reading Paths
 

@@ -153,10 +153,10 @@ Home Assistant Recorder's default 10-day purge window.
 You can finish a harvest or start your next run directly from the UI without
 opening Developer Tools:
 
-- **Dashboard Confirmation Buttons:** In the **Run Telemetry & Energy** section
-  of each growbox tab, phase-aware buttons (**Finish run (Drying)**,
-  **Finish drying (Curing)**, and **Start new run**) open a native Home
-  Assistant confirmation dialog before executing.
+- **Dashboard Confirmation Buttons:** In the **Run & Lifecycle** section of each
+  growbox's **Grow Journal** subview, phase-aware buttons (**Finish run
+  (Drying)**, **Finish drying (Curing)**, and **Start new run**) open a native
+  Home Assistant confirmation dialog before executing.
 - **Guided Options Dialog:** Open **Settings → Devices & services →
   KrautControl → Configure → Manage Grow Run** to enter an optional strain/run
   name, starting phase, phase day (e.g., for rooted clones), operating mode,

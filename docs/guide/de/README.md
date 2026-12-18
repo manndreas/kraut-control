@@ -5,7 +5,7 @@
 Willkommen im **Kraut-Praxis-Handbuch** — einem kompakten, wissenschaftlich fundierten Leitfaden für den Indoor-Anbau von **Kraut**, vom ersten Zeltkauf bis zur sauber gereiften Ernte im Glas. Jedes Kapitel liest sich in rund 5–6 Minuten, verbindet konkrete Praxis-Basics (Growbox-Größe, Substrat- und Düngerwahl, Gießrhythmus, ruhige Fehlersuche) mit echter Pflanzenphysiologie und verknüpft alles direkt mit der Physik-Engine und dem Home-Assistant-Dashboard von **KrautControl**.
 
 > [!TIP]
-> **Auch direkt in Home Assistant verfügbar:** Öffne den Tab **Kraut-Guide** in deinem KrautControl-Sidebar-Dashboard für ein interaktives Blatt-Diagnose-Tool, PPFD/DLI- & Blatt-VPD-Rechner, Live-Zielwerttabellen sowie automatische phasenabhängige Tipps in jedem Growbox-Cockpit.
+> **Auch direkt in Home Assistant verfügbar:** Öffne den Tab **Kraut-Guide** in deinem KrautControl-Sidebar-Dashboard für ein interaktives Blatt-Diagnose-Tool, PPFD/DLI- & Blatt-VPD-Rechner, Live-Zielwerttabellen sowie automatische phasenabhängige Tipps in der Journal-Ansicht jeder Growbox.
 
 ## Schnelle Lesepfade
 

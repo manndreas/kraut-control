@@ -26,7 +26,7 @@ BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
 
 VIEWPORT_MAIN = {"width": 1200, "height": 760}
-VIEWPORT_GUIDE = {"width": 1200, "height": 1000}
+VIEWPORT_GUIDE = {"width": 1200, "height": 1040}
 VIEWPORT_DIALOG = {"width": 1000, "height": 720}
 
 
@@ -853,15 +853,13 @@ def _capture_theme(
 
     # 8b) AI Grow Check 2.0 (Dedicated AI Tab + Prompt Chip + Offline Demo AI Markdown Response)
     page.locator("#tab-ai_check").first.click()
-    page.locator(".ai-panel").first.wait_for(timeout=15000)
+    page.locator(".ai-workspace").first.wait_for(timeout=15000)
     page.locator('[data-ai-chip="climate"]').first.click()
     page.wait_for_timeout(200)
     page.locator("#btn-run-ai").first.click()
     page.locator(".ai-result-box .ai-md").first.wait_for(timeout=15000)
     page.wait_for_timeout(400)
-    page.locator(".ai-panel").first.screenshot(
-        path=str(OUTPUT_DIR / f"field-guide-ai-check-{mode}.png")
-    )
+    page.screenshot(path=str(OUTPUT_DIR / f"field-guide-ai-check-{mode}.png"))
 
     # 9) Integration overview page (entries + subentries)
     page.set_viewport_size(VIEWPORT_MAIN)

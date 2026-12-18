@@ -136,7 +136,7 @@ What the workflow does:
    Recorder sparklines.
 4. Captures 15 compact PNG views in **both** light and dark themes
    (`30` `*-light.png` / `*-dark.png` files, `1200×760` dashboard/config,
-   `1200×1000` Field Guide tabs, `1000×720` setup dialog) into
+   `1200×1040` Field Guide tabs, `1000×720` setup dialog) into
    [docs/images/screenshots/](../images/screenshots) via Playwright and
    optimizes them offline (`pngquant` or Pillow `FASTOCTREE` + `oxipng`/`optipng`):
    `dashboard-overview`, `dashboard-tent`, `dashboard-lung-room`,
