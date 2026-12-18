@@ -34,7 +34,12 @@ import {
   shouldShowResumeAction,
 } from "../status/helpers.ts";
 import { STATUS_CARD_STYLES } from "../status/styles.ts";
-import { KC_ALERT_STYLES, KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../types.ts";
 import {
@@ -69,7 +74,13 @@ export interface StatusCardConfig {
 const _TIMER_TICK_MS = 30_000;
 
 export class KrautControlStatusCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_ALERT_STYLES, KC_CARD_CHROME_STYLES, STATUS_CARD_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_ALERT_STYLES,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    STATUS_CARD_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -452,7 +463,7 @@ export class KrautControlStatusCard extends LitElement {
   private _renderMissingState(t: StatusLocaleStrings): TemplateResult {
     if (this._hydrating) {
       return html`
-        <ha-card class="tone-grey" aria-busy="true" aria-label=${t.waiting}>
+        <ha-card class="tone-grey is-chrome-state" aria-busy="true" aria-label=${t.waiting}>
           <div class="st-skel-wrap">
             <div class="kc-skel-box st-skel-circle"></div>
             <div class="st-skel-lines">
@@ -465,7 +476,7 @@ export class KrautControlStatusCard extends LitElement {
     }
     if (this._hydrateError) {
       return html`
-        <ha-card class="tone-grey">
+        <ha-card class="tone-grey is-chrome-state">
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
@@ -485,7 +496,7 @@ export class KrautControlStatusCard extends LitElement {
       `;
     }
     return html`
-      <ha-card class="tone-grey">
+      <ha-card class="tone-grey is-chrome-state">
         <div class="kc-empty-state">
           <ha-icon icon="mdi:power-standby" aria-hidden="true"></ha-icon>
           <span>${this._notFound ? t.empty_growbox : t.waiting}</span>
@@ -527,7 +538,7 @@ export class KrautControlStatusCard extends LitElement {
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
 
     return html`
-      <ha-card class="tone-${effectiveTone}">
+      <ha-card class="tone-${effectiveTone} state-tone-${pres.tone}">
         ${this._renderAlerts(activeAlerts, t)}
 
         <div class="st-main">
@@ -610,7 +621,7 @@ export class KrautControlStatusCard extends LitElement {
                       <div class="st-actions">
                         <button
                           type="button"
-                          class="st-resume-btn"
+                          class="kc-btn-tonal st-resume-btn"
                           data-action="resume-autopilot"
                           ?disabled=${this._busy}
                           @click=${this._onResumeClick}

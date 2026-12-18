@@ -21,6 +21,11 @@ export class KrautControlTooltip extends LitElement {
       vertical-align: middle;
     }
 
+    /* Keep open tooltip bubble above later sibling pills/buttons inside wrapped rows. */
+    :host([data-open]) {
+      z-index: 50;
+    }
+
     .kc-tip-btn {
       position: relative;
       appearance: none;
@@ -150,6 +155,9 @@ export class KrautControlTooltip extends LitElement {
   }
 
   protected override updated(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has("_open")) {
+      this.toggleAttribute("data-open", this._open);
+    }
     if (changed.has("_open") || (this._open && changed.has("text"))) {
       this._syncViewportShift();
     }
@@ -158,13 +166,24 @@ export class KrautControlTooltip extends LitElement {
   private _syncViewportShift(): void {
     const bubble = this.shadowRoot?.getElementById("kc-tip-bubble");
     if (!bubble) return;
-    // Reset shift before measuring so repeated opens/text updates don't compound offsets.
+    // Reset horizontal shift and vertical placement before measuring so repeated opens don't compound.
+    const basePos = this.position === "bottom" ? "bottom" : "top";
+    bubble.classList.toggle("is-top", basePos === "top");
+    bubble.classList.toggle("is-bottom", basePos === "bottom");
     bubble.style.setProperty("--kc-tip-shift", "0px");
     if (!this._open || typeof window === "undefined" || !window.innerWidth) return;
     const rect = bubble.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const margin = 8;
     const vw = window.innerWidth;
+    const vh = window.innerHeight || 0;
+    if (basePos === "top" && rect.top < margin) {
+      bubble.classList.remove("is-top");
+      bubble.classList.add("is-bottom");
+    } else if (basePos === "bottom" && vh > 0 && rect.bottom > vh - margin) {
+      bubble.classList.remove("is-bottom");
+      bubble.classList.add("is-top");
+    }
     let shift = 0;
     if (rect.right > vw - margin) {
       shift = vw - margin - rect.right;

@@ -43,6 +43,29 @@ export const PHASE_TIP_STYLES = css`
     min-width: 0;
   }
 
+  .pt-phase-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 3px 8px 3px 6px;
+    margin: -3px 0 -3px -6px;
+    border: none;
+    border-radius: var(--kc-radius-m, 10px);
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+    transition: background-color 0.15s ease;
+  }
+
+  .pt-phase-btn:hover {
+    background: var(--kc-hover-bg);
+  }
+
   .pt-phase-icon {
     --mdc-icon-size: 19px;
     flex-shrink: 0;
@@ -61,17 +84,30 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-phase-title {
-    font-size: 0.98rem;
+    font-size: var(--kc-font-subhead, 0.9375rem);
     font-weight: 600;
     line-height: var(--kc-lh-tight);
     color: var(--primary-text-color);
+  }
+
+  .pt-phase-drill {
+    --mdc-icon-size: 12px;
+    color: var(--secondary-text-color);
+    opacity: 0.5;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+
+  .pt-phase-btn:hover .pt-phase-drill {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
   }
 
   .pt-recipe-badge {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 8px;
+    padding: 3px 9px;
     border-radius: var(--kc-radius-pill);
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -84,40 +120,6 @@ export const PHASE_TIP_STYLES = css`
   .pt-recipe-badge ha-icon {
     --mdc-icon-size: 13px;
     color: #7c3aed;
-  }
-
-  .pt-phase-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-
-  .pt-phase-btn:hover {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
-    color: var(--primary-text-color);
-  }
-
-  .pt-phase-btn ha-icon {
-    --mdc-icon-size: 12px;
-    opacity: 0.65;
-  }
-
-  .pt-phase-btn:hover ha-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
   }
 
   /* ── Tier 2: Active Deviations Callout ─────────────────────────────────── */
@@ -321,7 +323,7 @@ export const PHASE_TIP_STYLES = css`
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    font-size: var(--kc-font-m);
+    font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--primary-text-color);
   }
@@ -329,7 +331,7 @@ export const PHASE_TIP_STYLES = css`
   .pt-tip-bullet {
     width: 5px;
     height: 5px;
-    margin-top: 8px;
+    margin-top: 7px;
     border-radius: 50%;
     background: var(--primary-color, #03a9f4);
     opacity: 0.72;
@@ -341,17 +343,15 @@ export const PHASE_TIP_STYLES = css`
     flex: 1;
   }
 
+  /* Clean inline tabular emphasis without padded pill boxes so parentheses and hyphens flow seamlessly. */
   .pt-code {
-    display: inline;
-    padding: 0.5px 4.5px;
-    border-radius: 4px;
-    background: var(--kc-surface-subtle);
+    padding: 0;
+    background: none;
     color: var(--primary-text-color);
     font-family: inherit;
-    font-size: 0.94em;
+    font-size: inherit;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
   }
 
   .pt-advance {
@@ -459,31 +459,6 @@ export const PHASE_TIP_STYLES = css`
     font-size: var(--kc-font-xs);
   }
 
-  .pt-guide-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    min-height: 30px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.25;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-
-  .pt-guide-btn:hover {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
-    color: var(--primary-color, #03a9f4);
-  }
-
   .pt-guide-btn ha-icon:first-child {
     --mdc-icon-size: 15px;
     color: var(--primary-color, #03a9f4);
@@ -495,12 +470,10 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-chapter-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    display: inline;
     color: var(--secondary-text-color);
     font-weight: 600;
-    line-height: 1.35;
+    line-height: 1.4;
     text-decoration: none;
     transition: color 0.15s ease;
   }
@@ -510,15 +483,18 @@ export const PHASE_TIP_STYLES = css`
     text-decoration: underline;
   }
 
-  .pt-chapter-link ha-icon {
-    --mdc-icon-size: 13px;
-    flex-shrink: 0;
-    opacity: 0.75;
-    align-self: flex-start;
-    margin-top: 2px;
+  .pt-chapter-tail {
+    white-space: nowrap;
   }
 
-  .pt-chapter-link:hover ha-icon {
+  .pt-chapter-tail ha-icon {
+    --mdc-icon-size: 12px;
+    margin-left: 4px;
+    vertical-align: -2px;
+    opacity: 0.72;
+  }
+
+  .pt-chapter-link:hover .pt-chapter-tail ha-icon {
     opacity: 1;
   }
 
@@ -541,7 +517,7 @@ export const PHASE_TIP_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .pt-phase-btn,
-    .pt-guide-btn,
+    .pt-phase-drill,
     .pt-chapter-link {
       transition: none;
     }

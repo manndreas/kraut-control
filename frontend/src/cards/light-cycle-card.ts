@@ -46,7 +46,7 @@ import {
 } from "../light_cycle/geometry.ts";
 import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_TOKENS } from "../styles/tokens.ts";
+import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
 import {
   dispatchMoreInfo,
@@ -86,7 +86,7 @@ const _SVG_W = 600;
 const _SVG_H = 28;
 
 export class KrautControlLightCycleCard extends LitElement {
-  static override styles = [KC_TOKENS, LIGHT_CYCLE_STYLES];
+  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, LIGHT_CYCLE_STYLES];
 
   static override properties = {
     _config: { state: true },
@@ -214,7 +214,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: 12, rows: "auto" };
+    return { columns: "full", rows: "auto" };
   }
 
   private _resolvedLang(): string {
@@ -250,6 +250,9 @@ export class KrautControlLightCycleCard extends LitElement {
 
   private _syncPushSubscription(force = false): boolean {
     if (!this._hass?.connection?.subscribeMessage) return false;
+    if (!this._data && !this._error) {
+      this._loading = true;
+    }
     const lang = this._resolvedLang();
     const params: Record<string, unknown> = { language: lang };
     if (this._config.growbox) params.growbox = this._config.growbox;
@@ -430,7 +433,7 @@ export class KrautControlLightCycleCard extends LitElement {
         <div class="lc-now-track" aria-hidden="true">
           <span
             class="lc-now-lbl ${inspection ? "is-dimmed" : ""}"
-            style="left:clamp(22px, ${nowPct.toFixed(2)}%, calc(100% - 22px))"
+            style="left:clamp(16px, ${nowPct.toFixed(2)}%, calc(100% - 16px))"
           >
             ${nowText}
           </span>
@@ -565,7 +568,7 @@ export class KrautControlLightCycleCard extends LitElement {
           <!-- Crisp HTML live wall-clock cursor with high-contrast halo -->
           <div
             class="lc-now-cursor"
-            style="left:${nowPct.toFixed(2)}%"
+            style="left:clamp(4px, ${nowPct.toFixed(2)}%, calc(100% - 4px))"
             aria-hidden="true"
           ></div>
 
@@ -605,14 +608,14 @@ export class KrautControlLightCycleCard extends LitElement {
     if (this._error) {
       return html`
         <ha-card>
-          <div class="lc-error-box lc-error" role="alert">
-            <div class="lc-error-msg">
+          <div class="kc-error-box lc-error" role="alert">
+            <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
               <span>${this._error}</span>
-            </div>
+            </span>
             <button
               type="button"
-              class="lc-retry-btn"
+              class="kc-retry-btn lc-retry-btn"
               @click=${this._onRetryClick}
             >
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
@@ -623,20 +626,28 @@ export class KrautControlLightCycleCard extends LitElement {
       `;
     }
     if (!this._data) {
+      if (this._loading) {
+        return html`
+          <ha-card>
+            <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
+              <div class="kc-skel-row">
+                <span class="kc-skel-box" style="width:42%"></span>
+                <span class="kc-skel-box" style="width:30%"></span>
+              </div>
+              <div class="kc-skel-box lc-skel-bar"></div>
+              <div class="kc-skel-row">
+                <span class="kc-skel-box" style="width:34%"></span>
+                <span class="kc-skel-box" style="width:38%"></span>
+              </div>
+            </div>
+          </ha-card>
+        `;
+      }
       return html`
         <ha-card>
-          <div class="lc-skeleton" aria-busy="true">
-            <div class="lc-skel-row">
-              <span class="lc-hint">
-                ${this._loading ? this._lbl("loading") : this._lbl("waiting")}
-              </span>
-              <span class="lc-skel-box" style="width:96px"></span>
-            </div>
-            <div class="lc-skel-bar"></div>
-            <div class="lc-skel-row">
-              <span class="lc-skel-box" style="width:120px"></span>
-              <span class="lc-skel-box" style="width:140px"></span>
-            </div>
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+            <span>${this._lbl("waiting")}</span>
           </div>
         </ha-card>
       `;
@@ -644,8 +655,9 @@ export class KrautControlLightCycleCard extends LitElement {
     if (!this._data.found) {
       return html`
         <ha-card>
-          <div class="lc-hint">
-            ${this._data.empty_message || this._lbl("empty_growbox")}
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+            <span>${this._data.empty_message || this._lbl("empty_growbox")}</span>
           </div>
         </ha-card>
       `;
@@ -763,15 +775,15 @@ export class KrautControlLightCycleCard extends LitElement {
         ${
           showHeader
             ? html`
-              <div class="lc-header">
-                <div class="lc-title">
+              <div class="kc-card-header">
+                <div class="kc-card-title">
                   <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
                   <span>${this._lbl("heading")}</span>
                 </div>
-                <div class="lc-header-badges">
+                <div class="kc-card-header-badges">
                   ${
                     d.phase_label
-                      ? html`<span class="lc-phase-badge">${d.phase_label}</span>`
+                      ? html`<span class="kc-badge lc-phase-badge">${d.phase_label}</span>`
                       : nothing
                   }
                   ${
@@ -791,7 +803,11 @@ export class KrautControlLightCycleCard extends LitElement {
                       `
                       : nothing
                   }
-                  ${d.growbox ? html`<span class="lc-tent-badge">${d.growbox}</span>` : nothing}
+                  ${
+                    d.growbox
+                      ? html`<span class="kc-badge lc-tent-badge">${d.growbox}</span>`
+                      : nothing
+                  }
                 </div>
               </div>
             `

@@ -84,6 +84,15 @@ test("kc-tooltip renders within viewport bounds and dismisses on Escape in real 
   expect(trigger!.getAttribute("aria-expanded")).toBe("false");
   expect(bubble!.classList.contains("is-open")).toBe(false);
 
+  // Top-edge tooltip (< 8px from viewport top) automatically flips downward into viewport bounds
+  host.style.top = "4px";
+  trigger!.click();
+  await nextFrame(tip);
+  expect(bubble!.classList.contains("is-bottom")).toBe(true);
+  expect(bubble!.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+  trigger!.click();
+  await nextFrame(tip);
+
   host.remove();
 });
 
@@ -556,11 +565,15 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
   card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn")?.click();
   expect(moreInfoId).toBe("select.blutezelt_growth_phase");
 
-  // 360px mobile collapses target grid to 2 columns with zero horizontal overflow
+  // 360px mobile collapses target grid to 2 columns with zero horizontal overflow,
+  // and trailing chapter link word + open-in-new icon stay glued on the same line
   wrapper.style.width = "360px";
   await nextFrame(card);
   expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  const chapterTail = card.shadowRoot?.querySelector<HTMLElement>(".pt-chapter-tail");
+  expect(chapterTail).not.toBeNull();
+  expect(getComputedStyle(chapterTail!).whiteSpace).toBe("nowrap");
 
   wrapper.remove();
 });
@@ -620,8 +633,18 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
   };
 
   const haCard = await waitForShadow<HTMLElement>(card, "ha-card.tone-red");
+  // Outer card escalates to tone-red while controller state icon keeps truthful state-tone-amber
+  expect(haCard.classList.contains("state-tone-amber")).toBe(true);
   expect(card.shadowRoot?.querySelectorAll(".st-alert-item").length).toBe(2);
   expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+  // Verify exact 56px HA hui-tile-card left text edge alignment (10px pad + 36px icon + 10px gap = 56px + 1px border)
+  const titleEl = card.shadowRoot?.querySelector<HTMLElement>(".st-state-title");
+  expect(titleEl).not.toBeNull();
+  const textOffsetFromCardInnerLeft =
+    titleEl!.getBoundingClientRect().left -
+    (haCard.getBoundingClientRect().left + haCard.clientLeft);
+  expect(Math.abs(textOffsetFromCardInnerLeft - 56)).toBeLessThanOrEqual(1.5);
 
   // Clicking primary button dispatches composed hass-more-info
   let moreInfoId = "";

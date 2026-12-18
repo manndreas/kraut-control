@@ -498,7 +498,7 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
     assert.equal(el.hass, null);
     assert.equal(el.getCardSize(), 2);
-    assert.deepEqual(el.getGridOptions(), { columns: 12, rows: "auto" });
+    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
     // Null hass and callWS-less hass do not crash
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;

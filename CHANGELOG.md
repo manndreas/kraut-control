@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Home Assistant–First UI & UX Style Guide & Shared Card Chrome:** Added
+- **Home Assistant–First UI & UX Style Guide & Shared Design Primitives:** Added
   `docs/dev/UI_STYLE_GUIDE.md` defining the shared 4-tier card hierarchy,
-  WCAG 2.1 AA Light/Dark contrast rules, MDI-only iconography, `360px` mobile
-  overflow baselines, and reusable `KC_CARD_CHROME_STYLES` primitives (header
-  bar, skeleton loader, empty state, and error-with-retry box) in
-  `frontend/src/styles/tokens.ts`.
+  exact `56px` `hui-tile-card` alignment rules, single left-accent bar
+  hierarchy, WCAG 2.1 AA Light/Dark contrast rules, MDI-only iconography, and
+  `360px` / 1-column section responsive baselines. Expanded
+  `frontend/src/styles/tokens.ts` and `frontend/src/components/tooltip.ts` with
+  reusable `KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES` (tonal, secondary, and
+  `36×36px` icon buttons), `KC_SEGMENTED_STYLES` (tab/filter tracks),
+  `KC_INPUT_STYLES` (`40px` form fields matching `KC_SELECT_STYLES`), card-host
+  hover/focus stacking, and automatic vertical viewport flipping on
+  `<kc-tooltip>`.
 
 ### Changed
 
@@ -22,35 +27,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `custom:kraut-control-light-cycle-card` with top-priority active safety,
   schedule-mismatch, and purge alert banners, honest `unavailable` grow-light
   telemetry (`actual_light_unavailable`), a fixed-height 24h photoperiod bar
-  with a high-contrast halo marker, dedicated Pre-Dark Purge and Quiet Hours
-  sub-tracks, pixel-aligned hour ticks, interactive hover/touch/keyboard
-  scrubbing, clickable Home Assistant `more-info` controls, pulsing skeleton
-  loading, an error Retry button, optically aligned `<kc-tooltip>` triggers,
+  with a high-contrast edge-clamped halo marker, dedicated Pre-Dark Purge and
+  Quiet Hours sub-tracks, pixel-aligned hour ticks, interactive
+  hover/touch/keyboard scrubbing, clickable Home Assistant `more-info` controls,
+  shared `KC_CARD_CHROME_STYLES` skeleton/empty/error + Retry states,
+  `columns: "full"` section sizing, optically aligned `<kc-tooltip>` triggers,
   and 100% MDI vector icons.
 - **Redesigned Live Phase Tip Card & Live Dashboard Section:** Overhauled
   `custom:kraut-control-phase-tip-card` with responsive structured target tiles
-  (day/night temperature, target & max RH, leaf VPD, DLI/PPFD), safe inline
-  Markdown rendering across phase and substrate tips, a highlighted "When to
-  advance" milestone strip, structured deviation rows, dedicated substrate VWC
-  guidance, clickable `more-info` phase switching, in-app Field Guide
-  navigation alongside external chapter links, skeleton loading, and Retry
-  recovery. Upgraded the auto-generated dashboard's Phase Tip section from a
-  static Markdown card to the live-updating
+  (day/night temperature, target & max RH, leaf VPD, DLI/PPFD), clean inline
+  Markdown rendering (borderless tabular numeric emphasis with `≤`/`≥`
+  operators) across phase and substrate tips, a highlighted "When to advance"
+  milestone strip, structured deviation rows, dedicated substrate VWC guidance,
+  direct clickable phase-title `more-info` drill-down, in-app Field Guide
+  navigation alongside wrap-safe external chapter links, skeleton loading, and
+  Retry recovery. Upgraded the auto-generated dashboard's Phase Tip section from
+  a static Markdown card to the live-updating
   `custom:kraut-control-phase-tip-card`.
 - **Redesigned Controller Status Card with Integrated Problem Alerts & Timers:**
   Overhauled `custom:kraut-control-status-card` into a focused 3-tier layout
-  integrating active P0/P1 problem alerts (`dark_period_light_leak`,
-  `device_fault` with full multi-line `fault_summary`, `sensor_degraded`,
-  `condensation_risk`, `lung_room_mold_risk` with `lung-rooms` navigation, and
-  `irrigation_lockout` across both Cockpit and Multi-Tent Overview) plus live
-  countdown chips for maintenance pause, manual hold, and inspection light
-  timers — replacing the separate conditional HA alert and timer tiles around
-  the status card while keeping zero extra WebSocket traffic. Fixed WCAG 2.1 AA
-  contrast on `P0`–`P4` priority badges and shared `.kc-alert.is-error` banners
-  (`frontend/src/styles/tokens.ts`), unified duplicate keyboard focus stops into
-  one primary drill-down button, replaced touch-inaccessible HTML `title`
-  tooltips on paused devices with `<kc-tooltip>`, added skeleton/empty/error +
-  Retry states, and added real-Chromium `360px` zero-overflow browser tests.
+  aligned to native Home Assistant `hui-tile-card` `56px` geometry, integrating
+  active P0/P1 problem alerts (`dark_period_light_leak`, `device_fault` with
+  full multi-line `fault_summary`, `sensor_degraded`, `condensation_risk`,
+  `lung_room_mold_risk` with `lung-rooms` navigation, and `irrigation_lockout`
+  across both Cockpit and Multi-Tent Overview) plus live countdown chips for
+  maintenance pause, manual hold, and inspection light timers — replacing the
+  separate conditional HA alert and timer tiles around the status card while
+  keeping zero extra WebSocket traffic. Decoupled controller state icon tones
+  from outer card alert escalation, eliminated nested double `3px` left accent
+  bars, fixed WCAG 2.1 AA contrast on `P0`–`P4` priority badges and shared
+  `.kc-alert.is-error` / `.kc-lazy-error` banners, unified duplicate keyboard
+  focus stops into one primary drill-down button, replaced touch-inaccessible
+  HTML `title` tooltips on paused devices with `<kc-tooltip>`, added
+  skeleton/empty/error + Retry states, and added real-Chromium `360px`
+  zero-overflow browser tests.
 - **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
   phase-tip, and Setup Advisor GitHub links now pin to the installed
   integration's release tag (`v<version>` from `manifest.json`, falling back to

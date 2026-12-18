@@ -37,7 +37,10 @@ export function parseInlineMarkdown(raw: string): InlineMdToken[] {
       tokens.push({ kind: "text", text: input.slice(cursor, match.index) });
     }
     if (match[1] !== undefined) {
-      tokens.push({ kind: "code", text: match[1] });
+      tokens.push({
+        kind: "code",
+        text: match[1].replaceAll("<=", "≤").replaceAll(">=", "≥"),
+      });
     } else if (match[2] !== undefined) {
       tokens.push({ kind: "strong", text: match[2] });
     } else {
@@ -149,4 +152,19 @@ export function getTargetMetricIcon(key: PhaseTipTarget["key"]): string {
 /** Allow only safe `http://` or `https://` external URLs for handbook links. */
 export function isSafeExternalUrl(url: string | null | undefined): boolean {
   return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+}
+
+/**
+ * Split a label into `{ prefix, tail }` around its last whitespace run so a
+ * trailing icon can stay bound to `tail` via `white-space: nowrap` when
+ * multi-word external links wrap across lines.
+ */
+export function splitTrailingWord(raw: string): { prefix: string; tail: string } {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { prefix: "", tail: "" };
+  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
+  if (!match) {
+    return { prefix: "", tail: trimmed };
+  }
+  return { prefix: match[1], tail: match[2] };
 }

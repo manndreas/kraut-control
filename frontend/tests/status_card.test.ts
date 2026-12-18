@@ -663,6 +663,7 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     el.hass = makeErrHass();
     await settle(el);
     assert.equal(errCalls, 1);
+    assert.ok(el.shadowRoot!.querySelector("ha-card.is-chrome-state"));
     assert.ok(el.shadowRoot!.querySelector(".kc-error-box"));
     assert.ok(el.shadowRoot!.textContent!.includes("ws disconnected"));
     el.hass = makeErrHass();
@@ -920,8 +921,8 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     await settle(el);
 
     const root = el.shadowRoot!;
-    // Active error alerts escalate card accent from green to red
-    assert.ok(root.querySelector("ha-card.tone-red"));
+    // Active error alerts escalate card accent from green to red while keeping state icon green
+    assert.ok(root.querySelector("ha-card.tone-red.state-tone-green"));
     const alertBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".st-alert-item"));
     assert.equal(alertBtns.length, 3);
     // Error alerts sorted before warning alert

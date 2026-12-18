@@ -17,11 +17,12 @@ import {
   isSafeExternalUrl,
   parseInlineMarkdown,
   splitAdvanceTip,
+  splitTrailingWord,
   stripRecipeFromPhaseTitle,
 } from "../phase_tip/helpers.ts";
 import { PHASE_TIP_STYLES } from "../phase_tip/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import { KC_BUTTON_STYLES, KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../types.ts";
 import { dispatchMoreInfo, navigateToLovelacePath, resolveCardLang, tCard } from "./shared.ts";
 
@@ -49,7 +50,7 @@ function renderInlineMd(raw: string): Array<TemplateResult | string> {
 }
 
 export class KrautControlPhaseTipCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, PHASE_TIP_STYLES];
+  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, KC_BUTTON_STYLES, PHASE_TIP_STYLES];
 
   static override properties = {
     _config: { state: true },
@@ -117,7 +118,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: 12, rows: "auto" };
+    return { columns: "full", rows: "auto" };
   }
 
   private _resolvedLang(): string {
@@ -298,7 +299,10 @@ export class KrautControlPhaseTipCard extends LitElement {
     const subTips = Array.isArray(d.substrate_tips) ? d.substrate_tips : [];
     const guidePath = typeof d.field_guide_path === "string" ? d.field_guide_path.trim() : "";
     const hasChapterLink = Boolean(d.chapter_label) && isSafeExternalUrl(d.chapter_url);
+    const chapterParts = hasChapterLink ? splitTrailingWord(d.chapter_label || "") : null;
     const showFooter = Boolean(guidePath) || hasChapterLink;
+    const displayPhaseTitle =
+      phaseTitle || (phaseEid ? tCard(PHASE_TIP_CARD_I18N, lang, "change_phase") : "");
 
     return html`
       <ha-card>
@@ -328,27 +332,9 @@ export class KrautControlPhaseTipCard extends LitElement {
         }
 
         ${
-          phaseTitle || recipeName || phaseEid
+          displayPhaseTitle || recipeName
             ? html`
               <div class="pt-phase-row">
-                <div class="pt-phase-identity">
-                  <ha-icon
-                    class="pt-phase-icon is-${phaseMeta.tone}"
-                    icon=${phaseMeta.icon}
-                    aria-hidden="true"
-                  ></ha-icon>
-                  ${phaseTitle ? html`<span class="pt-phase-title">${phaseTitle}</span>` : nothing}
-                  ${
-                    recipeName
-                      ? html`
-                        <span class="pt-recipe-badge">
-                          <ha-icon icon="mdi:flask-outline" aria-hidden="true"></ha-icon>
-                          <span>${recipeName}</span>
-                        </span>
-                      `
-                      : nothing
-                  }
-                </div>
                 ${
                   phaseEid
                     ? html`
@@ -358,9 +344,39 @@ export class KrautControlPhaseTipCard extends LitElement {
                         title=${tCard(PHASE_TIP_CARD_I18N, lang, "open_phase_details")}
                         @click=${() => dispatchMoreInfo(this, phaseEid)}
                       >
-                        <span>${tCard(PHASE_TIP_CARD_I18N, lang, "change_phase")}</span>
-                        <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+                        <ha-icon
+                          class="pt-phase-icon is-${phaseMeta.tone}"
+                          icon=${phaseMeta.icon}
+                          aria-hidden="true"
+                        ></ha-icon>
+                        <span class="pt-phase-title">${displayPhaseTitle}</span>
+                        <ha-icon
+                          class="pt-phase-drill"
+                          icon="mdi:open-in-new"
+                          aria-hidden="true"
+                        ></ha-icon>
                       </button>
+                    `
+                    : displayPhaseTitle
+                      ? html`
+                        <div class="pt-phase-identity">
+                          <ha-icon
+                            class="pt-phase-icon is-${phaseMeta.tone}"
+                            icon=${phaseMeta.icon}
+                            aria-hidden="true"
+                          ></ha-icon>
+                          <span class="pt-phase-title">${displayPhaseTitle}</span>
+                        </div>
+                      `
+                      : nothing
+                }
+                ${
+                  recipeName
+                    ? html`
+                      <span class="pt-recipe-badge">
+                        <ha-icon icon="mdi:flask-outline" aria-hidden="true"></ha-icon>
+                        <span>${recipeName}</span>
+                      </span>
                     `
                     : nothing
                 }
@@ -462,7 +478,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                     ? html`
                       <button
                         type="button"
-                        class="pt-guide-btn"
+                        class="kc-btn-secondary pt-guide-btn"
                         @click=${() => navigateToLovelacePath(guidePath)}
                       >
                         <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
@@ -477,17 +493,14 @@ export class KrautControlPhaseTipCard extends LitElement {
                     : nothing
                 }
                 ${
-                  hasChapterLink
+                  hasChapterLink && chapterParts
                     ? html`
                       <a
                         class="pt-chapter-link"
                         href=${d.chapter_url!}
                         target="_blank"
                         rel="noopener noreferrer"
-                      >
-                        <span>${d.chapter_label}</span>
-                        <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-                      </a>
+                      >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span></a>
                     `
                     : nothing
                 }

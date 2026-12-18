@@ -17,7 +17,8 @@ export const STATUS_CARD_STYLES = css`
     position: relative;
     /* Keep visible so <kc-tooltip> popovers are never clipped by the card bounds. */
     overflow: visible;
-    padding: 10px 12px;
+    /* Exact HA hui-tile-card baseline: 10px left + 36px icon + 10px gap = 56px text X-edge. */
+    padding: 10px 12px 10px 10px;
     color: var(--primary-text-color);
     background: var(--kc-surface-card);
   }
@@ -33,6 +34,11 @@ export const STATUS_CARD_STYLES = css`
     border-radius: 0 3px 3px 0;
     background: var(--kc-status-accent, var(--kc-divider));
     pointer-events: none;
+  }
+
+  /* Suppress outer accent bar on skeleton/empty/error chrome so .kc-error-box never renders double bars. */
+  ha-card.is-chrome-state::before {
+    display: none;
   }
 
   ha-card.tone-green {
@@ -57,6 +63,30 @@ export const STATUS_CARD_STYLES = css`
     --kc-status-accent: var(--disabled-text-color, #9e9e9e);
   }
 
+  /* Keep the controller status icon circle truthful to the controller's own state tone
+     even when an active Tier-1 problem escalates the outer card strip (--kc-status-accent). */
+  ha-card.state-tone-green {
+    --kc-state-accent: var(--success-color, #4caf50);
+  }
+  ha-card.state-tone-blue {
+    --kc-state-accent: var(--info-color, #039be5);
+  }
+  ha-card.state-tone-amber {
+    --kc-state-accent: var(--warning-color, #f59e0b);
+  }
+  ha-card.state-tone-orange {
+    --kc-state-accent: #fb8c00;
+  }
+  ha-card.state-tone-red {
+    --kc-state-accent: var(--error-color, #e53935);
+  }
+  ha-card.state-tone-cyan {
+    --kc-state-accent: #00acc1;
+  }
+  ha-card.state-tone-grey {
+    --kc-state-accent: var(--disabled-text-color, #9e9e9e);
+  }
+
   /* Tier 1 — Active Problem Stack */
   .st-alerts-stack {
     display: flex;
@@ -65,6 +95,8 @@ export const STATUS_CARD_STYLES = css`
     margin-bottom: 10px;
   }
 
+  /* Outer ha-card::before already renders the 3px status accent bar; keep inner alerts
+     on a clean 1px perimeter border so parallel 3px vertical stripes never stack. */
   .st-alert-item {
     appearance: none;
     width: 100%;
@@ -75,8 +107,7 @@ export const STATUS_CARD_STYLES = css`
     gap: 8px;
     padding: 7px 10px;
     border-radius: var(--kc-radius-s, 6px);
-    border: 1px solid color-mix(in srgb, var(--st-alert-color) 34%, transparent);
-    border-left: 3px solid var(--st-alert-color);
+    border: 1px solid color-mix(in srgb, var(--st-alert-color) 38%, transparent);
     background: color-mix(in srgb, var(--st-alert-color) 11%, transparent);
     color: var(--primary-text-color);
     cursor: pointer;
@@ -183,14 +214,22 @@ export const STATUS_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--kc-status-accent);
-    background: color-mix(in srgb, var(--kc-status-accent) 16%, transparent);
-    --mdc-icon-size: 20px;
+    color: var(--kc-state-accent, var(--kc-status-accent));
+    background: color-mix(
+      in srgb,
+      var(--kc-state-accent, var(--kc-status-accent)) 16%,
+      transparent
+    );
+    --mdc-icon-size: 22px;
   }
 
   .st-text-col {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
 
   .st-title-line {
@@ -204,8 +243,8 @@ export const STATUS_CARD_STYLES = css`
   .st-state-title {
     font-size: var(--kc-font-m, 0.875rem);
     font-weight: var(--ha-font-weight-medium, 500);
-    line-height: 1.38;
-    letter-spacing: 0.01em;
+    line-height: 20px;
+    letter-spacing: 0.1px;
     color: var(--primary-text-color);
     overflow-wrap: anywhere;
   }
@@ -224,10 +263,10 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-reason {
-    margin-top: 1px;
-    font-size: var(--kc-font-xs, 0.78rem);
+    margin-top: 0;
+    font-size: var(--kc-font-xs, 0.75rem);
     font-weight: 400;
-    line-height: 1.4;
+    line-height: 16px;
     color: var(--secondary-text-color);
     white-space: normal;
     overflow-wrap: anywhere;
@@ -235,10 +274,10 @@ export const STATUS_CARD_STYLES = css`
 
   .st-meta-badges {
     flex: 0 0 auto;
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding-top: 1px;
   }
 
   /* WCAG AA Priority Pill: primary-text-color + colored dot & subtle border */
@@ -392,37 +431,13 @@ export const STATUS_CARD_STYLES = css`
     gap: 8px;
   }
 
-  .st-resume-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 6px 14px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 48%, transparent);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    cursor: pointer;
-    --mdc-icon-size: 17px;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-
-  .st-resume-btn ha-icon {
-    color: var(--primary-color, #03a9f4);
-  }
-
-  .st-resume-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent);
-    border-color: var(--primary-color, #03a9f4);
-  }
-
   .st-resume-btn:disabled {
-    opacity: 0.55;
     cursor: wait;
+  }
+
+  /* Avoid double left bar on inline resume errors inside status-card. */
+  .kc-alert.is-error {
+    border-left-width: 1px;
   }
 
   /* Inline resume error banner icon alignment */
@@ -463,7 +478,7 @@ export const STATUS_CARD_STYLES = css`
 
   @container (max-width: 400px) {
     ha-card {
-      padding: 10px 10px 10px 11px;
+      padding: 10px;
     }
     .st-main {
       gap: 6px;

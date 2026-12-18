@@ -14,6 +14,8 @@ import { css } from "lit";
 
 export const LIGHT_CYCLE_STYLES = css`
   ha-card {
+    display: block;
+    container-type: inline-size;
     position: relative;
     /* Keep visible so <kc-tooltip> popovers are never clipped by card bounds. */
     overflow: visible;
@@ -22,46 +24,7 @@ export const LIGHT_CYCLE_STYLES = css`
     background: var(--kc-surface-card);
   }
 
-  /* ── Header ─────────────────────────────────────────────────────────────── */
-  .lc-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--kc-divider);
-  }
-  .lc-title {
-    font-size: var(--kc-card-title-size, 1rem);
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--primary-text-color);
-  }
-  .lc-title ha-icon {
-    --mdc-icon-size: 20px;
-    color: var(--primary-color, #03a9f4);
-  }
-  .lc-header-badges {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .lc-tent-badge,
-  .lc-phase-badge {
-    padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
-    border: 1px solid var(--kc-divider);
-    line-height: 1.3;
-  }
+  /* ── Header Badges (paired with shared KC_CARD_CHROME_STYLES) ─────────── */
   .lc-phase-badge {
     color: var(--primary-text-color);
   }
@@ -150,7 +113,7 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-wrap: wrap;
     gap: 4px 12px;
     margin-bottom: 8px;
-    font-size: 0.95rem;
+    font-size: var(--kc-font-subhead, 0.9375rem);
     line-height: var(--kc-lh-tight);
   }
   .lc-phase-pill {
@@ -170,14 +133,8 @@ export const LIGHT_CYCLE_STYLES = css`
     --mdc-icon-size: 18px;
     flex-shrink: 0;
   }
-  .lc-phase-pill.is-day {
-    color: color-mix(in srgb, #b45309 48%, var(--primary-text-color));
-  }
   .lc-phase-pill.is-day ha-icon {
     color: #f59e0b;
-  }
-  .lc-phase-pill.is-dark {
-    color: color-mix(in srgb, #5c6bc0 45%, var(--primary-text-color));
   }
   .lc-phase-pill.is-dark ha-icon {
     color: #5c6bc0;
@@ -560,97 +517,14 @@ export const LIGHT_CYCLE_STYLES = css`
     background: linear-gradient(90deg, #312e81 0%, #ea580c 50%, #fbbf24 100%);
   }
 
-  /* ── Loading Skeleton, Empty & Error States ─────────────────────────────── */
-  .lc-skeleton {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .lc-skel-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .lc-skel-box {
-    height: 16px;
-    border-radius: 6px;
-    background: var(--kc-surface-subtle);
-    animation: lc-pulse 1.5s ease-in-out infinite;
-  }
+  /* ── Loading Skeleton Bar Height (paired with shared KC_CARD_CHROME_STYLES) ─ */
   .lc-skel-bar {
     height: 28px;
     width: 100%;
     border-radius: 7px;
-    background: var(--kc-surface-subtle);
-    animation: lc-pulse 1.5s ease-in-out infinite;
-  }
-  @keyframes lc-pulse {
-    0%,
-    100% {
-      opacity: 0.55;
-    }
-    50% {
-      opacity: 1;
-    }
-  }
-  .lc-hint {
-    font-size: var(--kc-font-m);
-    color: var(--secondary-text-color);
-  }
-  .lc-error-box {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-s, 6px);
-    background: color-mix(in srgb, var(--error-color, #e53935) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--error-color, #e53935) 40%, transparent);
-    font-size: var(--kc-font-s);
-    color: var(--primary-text-color);
-  }
-  .lc-error-msg {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-  }
-  .lc-error-msg ha-icon {
-    --mdc-icon-size: 18px;
-    color: var(--error-color, #e53935);
-    flex-shrink: 0;
-  }
-  .lc-retry-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    min-height: 30px;
-    border-radius: var(--kc-radius-s, 6px);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-card);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  .lc-retry-btn ha-icon {
-    --mdc-icon-size: 14px;
-  }
-  .lc-retry-btn:hover {
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-color, #03a9f4);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .lc-skel-box,
-    .lc-skel-bar {
-      animation: none;
-    }
     .lc-now-lbl,
     button.lc-chip,
     .lc-legend-btn {

@@ -194,7 +194,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error st
 
   try {
     assert.equal(card.getCardSize(), 4);
-    assert.deepEqual(card.getGridOptions(), { columns: 12, rows: "auto" });
+    assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(card.hass, null);
 
     await settle(card);
@@ -413,6 +413,29 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
     assert.equal(root.querySelector(".pt-phase-row"), null);
     assert.equal(root.querySelector(".pt-targets-grid"), null);
     assert.equal(root.querySelector(".pt-targets-fallback"), null);
+
+    // Fallback phase label when phase_entity_id exists without phase_title, plus recipe-only row
+    payload = {
+      found: true,
+      language: "de",
+      heading: "Praxis-Guide",
+      phase_entity_id: "select.tent_phase",
+    };
+    card.setConfig({ language: "de", show_header: true });
+    await settle(card);
+    assert.equal(root.querySelector(".pt-phase-btn .pt-phase-title")?.textContent?.trim(), "Phase");
+
+    payload = {
+      found: true,
+      language: "de",
+      heading: "Praxis-Guide",
+      custom_recipe_name: "Solo-Rezept",
+    };
+    card.setConfig({ language: "de", show_header: false });
+    await settle(card);
+    assert.equal(root.querySelector(".pt-phase-btn"), null);
+    assert.equal(root.querySelector(".pt-phase-identity"), null);
+    assert.ok(root.querySelector(".pt-recipe-badge")?.textContent?.includes("Solo-Rezept"));
 
     // German waiting / loading skeleton / not-found fallback copy
     const deCard = document.createElement("kraut-control-phase-tip-card") as InstanceType<

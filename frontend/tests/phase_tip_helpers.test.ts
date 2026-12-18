@@ -7,6 +7,7 @@ import {
   isSafeExternalUrl,
   parseInlineMarkdown,
   splitAdvanceTip,
+  splitTrailingWord,
   stripRecipeFromPhaseTitle,
 } from "../src/phase_tip/helpers.ts";
 
@@ -36,6 +37,13 @@ test("parseInlineMarkdown handles empty, plain text, code, bold, italic, and pre
     { kind: "strong", text: "bold" },
   ]);
   assert.equal(stripRecipeFromPhaseTitle("", "Recipe"), "");
+  // Inline code normalizes ASCII <= and >= into typographic ≤ and ≥ operators
+  assert.deepEqual(parseInlineMarkdown("RH `<= 52%`, ΔT `>= 3,5 °C`"), [
+    { kind: "text", text: "RH " },
+    { kind: "code", text: "≤ 52%" },
+    { kind: "text", text: ", ΔT " },
+    { kind: "code", text: "≥ 3,5 °C" },
+  ]);
 });
 
 test("splitAdvanceTip extracts English and German milestone prefixes cleanly", () => {
@@ -109,4 +117,15 @@ test("getTargetMetricIcon and isSafeExternalUrl validate keys and protocols", ()
   assert.equal(isSafeExternalUrl("javascript:alert(1)"), false);
   assert.equal(isSafeExternalUrl("data:text/html,hi"), false);
   assert.equal(isSafeExternalUrl(undefined), false);
+
+  assert.deepEqual(splitTrailingWord(""), { prefix: "", tail: "" });
+  assert.deepEqual(splitTrailingWord("   "), { prefix: "", tail: "" });
+  assert.deepEqual(splitTrailingWord("Kapitel"), { prefix: "", tail: "Kapitel" });
+  assert.deepEqual(
+    splitTrailingWord("Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing"),
+    {
+      prefix: "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & ",
+      tail: "Curing",
+    },
+  );
 });

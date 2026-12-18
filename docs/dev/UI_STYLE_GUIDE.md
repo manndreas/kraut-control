@@ -22,8 +22,10 @@ never like a foreign embedded dashboard.
   `--warning-color`, `--error-color`, `--info-color`, `--success-color`) via
   [tokens.ts](../../frontend/src/styles/tokens.ts).
 - **Respect HA layout contracts:** Wrap every card in `<ha-card>`, expose
-  accurate `getCardSize()` and `getGridOptions()` (`{ columns: 12, rows: "auto" }`),
-  and let HA's Sections view manage outer margins and section headings.
+  accurate `getCardSize()` and `getGridOptions()` (`{ columns: "full", rows: "auto" }`
+  so standalone cards fill 100% of both `column_span: 1` 12-column and
+  `column_span: 2` 24-column HA Sections grids), and let HA's Sections view
+  manage outer margins and section headings.
 - **Native drill-down over custom dialogs:** Prefer Home Assistant's native
   `hass-more-info` dialog (`dispatchMoreInfo()`) over inventing duplicate device
   controls inside informational cards.
@@ -41,13 +43,17 @@ Every Lit card MUST include `KC_TOKENS` as the first entry in
 | Token / Primitive | Source | Purpose |
 | --- | --- | --- |
 | `--kc-font-xs` .. `--kc-font-xl` | `KC_TOKENS` | HA-native type scale with a `>= 12px` readability floor |
+| `--kc-font-subhead` | `KC_TOKENS` | Card-internal primary status/phase subheading (`0.9375rem` / `15px`), subordinate to HA's `16px` section headings |
 | `--kc-card-title-size` | `KC_TOKENS` | Card header title (`var(--ha-font-size-l, 1rem)`) |
 | `--kc-lh-tight` / `--kc-lh-normal` | `KC_TOKENS` | Condensed (`1.28`) for headings/pills, normal (`1.45`) for body copy |
 | `--kc-radius-s` / `-m` / `-l` / `-pill` | `KC_TOKENS` | Consistent radii (`6px`, `10px`, `12px`, `999px`) |
 | `--kc-surface-card` / `--kc-surface-subtle` | `KC_TOKENS` | Card surface & subtle chip/track fill |
 | `--kc-divider` / `--kc-border-strong` | `KC_TOKENS` | Hairline separators & interactive control borders |
 | `--kc-hover-bg` / `--kc-focus-ring` | `KC_TOKENS` | Unified hover tint & accessible `:focus-visible` outline |
+| `KC_BUTTON_STYLES` | `tokens.ts` | 3-tier HA-native buttons: `.kc-btn-tonal` (`>= 36px` primary action), `.kc-btn-secondary` (`>= 32px` neutral action), `.kc-icon-btn` (`36×36px` icon control + `.is-danger`) |
+| `KC_SEGMENTED_STYLES` | `tokens.ts` | Recessed segmented tab/filter track (`.kc-segmented` / `.kc-seg-btn`) for metric, range, and view switchers |
 | `KC_SELECT_STYLES` | `tokens.ts` | Touch-friendly `40px` `<select>` dropdowns (`.kc-select`) |
+| `KC_INPUT_STYLES` | `tokens.ts` | Matching `40px` `.kc-input`, `.kc-textarea`, and `.kc-field-label` form primitives |
 | `KC_DIVIDER_LIST_STYLES` | `tokens.ts` | Flat divider-separated rows (`.kc-divider-list` / `.kc-divider-item`) — no box-in-box border soup |
 | `KC_ALERT_STYLES` | `tokens.ts` | Inline error & warning banners (`.kc-alert`) |
 | `KC_CARD_CHROME_STYLES` | `tokens.ts` | Shared optional header bar (`.kc-card-header`), pulsing skeleton (`.kc-skeleton`), empty state (`.kc-empty-state`), and error-with-retry box (`.kc-error-box`) |
@@ -56,6 +62,8 @@ Every Lit card MUST include `KC_TOKENS` as the first entry in
 
 ```css
 ha-card {
+  display: block;
+  container-type: inline-size;
   position: relative;
   /* Required whenever <kc-tooltip> or floating popovers are inside the card. */
   overflow: visible;
@@ -65,14 +73,22 @@ ha-card {
 }
 ```
 
+`KC_TOKENS` automatically elevates `:host(:hover), :host(:focus-within)` to
+`z-index: 20` so open `<kc-tooltip>` bubbles and dropdown menus never clip
+underneath neighboring cards in Home Assistant's Sections grid.
+
 > [!TIP]
 > **Tile-adjacent compact cards** (e.g., `status-card`, `nav-card`) that sit
-> directly above or beside native Home Assistant `tile` cards should mirror
-> `hui-tile-card` geometry so icon circles, left text edges, and type weights
-> align seamlessly: `padding: 10px 12px`, `36×36px` icon circle (`20px` icon),
-> `10px` icon-to-text gap, primary title at `var(--kc-font-m, 0.875rem)` /
-> `var(--ha-font-weight-medium, 500)`, and secondary copy at
-> `var(--kc-font-xs, 0.78rem)`.
+> directly above or beside native Home Assistant `tile` cards MUST match
+> `hui-tile-card` pixel geometry (`min-height: 56px`):
+> `padding: 10px 12px 10px 10px` (putting the icon center at `X = 28px` and the
+> left text edge at exact `X = 56px`), `36×36px` icon container (`22–24px` icon
+> glyph) + `10px` gap, primary title at `14px` (`--kc-font-m`) / `20px`
+> line-height / weight `500`, and secondary copy at `12px` (`--kc-font-xs`) /
+> `16px` line-height / weight `400` (`10 + 20 + 16 + 10 = 56px`). Note that
+> native HA draws a `36×36px` tinted circle only on interactive-icon tiles
+> (`button`, `switch`, `fan`) and uses a bare `24px` icon in the `36×36px` slot
+> on read-only/`select` tiles.
 
 When a pattern (e.g., card header, top alert banner, clickable entity chip,
 skeleton loader, or error-with-retry box) is shared by two or more cards,
@@ -96,6 +112,20 @@ card, `#ffa600` warning, `#db4437` error) and Dark Mode (`#1c1c1c` card).
   `#e53935` often falls below AA on tinted dark cards. Use
   `var(--primary-text-color)` for alert/chip text, paired with a colored
   `<ha-icon>`, a `3px` colored left border, and a `10–14%` `color-mix()` tint.
+- **Crisp primary text + colored icon:** Keep primary status, phase, and device
+  titles in `var(--primary-text-color)` paired with a semantic colored
+  `<ha-icon>` — do not tint headline text muddy amber/ochre or slate.
+- **Decouple card escalation from state icon color:** When an active Tier-1
+  problem escalates an outer card accent strip (`ha-card::before`), keep the
+  controller/device status icon truthful to its own state tone (`--kc-state-accent`
+  vs. `--kc-status-accent`) so a yellow maintenance pause icon never turns red
+  because of an unrelated device alert.
+- **Single left accent bar hierarchy (no parallel `3px` stripes):** Never nest
+  two `3px` vertical left accent bars within the same card. If a card uses an
+  outer `ha-card::before` `3px` strip (`status-card`), inner alert items must
+  use a clean `1px` perimeter border + colored icon, and skeleton/empty/error
+  states must hide `ha-card::before`. Cards without `ha-card::before` use
+  `border-left: 3px solid` on inner alert/callout banners.
 - **Halo rule for markers over multi-colored visuals:** Any cursor, needle, or
   crosshair crossing both light (amber/day) and dark (indigo/night) segments
   MUST include a contrasting halo (e.g.,
@@ -185,6 +215,17 @@ lowest urgency:
   - Apply `font-variant-numeric: tabular-nums` to all timestamps, countdowns,
     percentages, climate readings, wattages, and cost figures so live updates
     never jitter horizontally.
+  - **Inline numeric ranges in prose:** Do not wrap inline measurements or units
+    inside prose sentences in padded background pills (which create fake
+    whitespace inside `(`...`)` and before German compound hyphens like
+    `30×-Lupe`); style inline `` `code` `` spans in guidance text with
+    `padding: 0; background: none; font-weight: 600; font-variant-numeric: tabular-nums`
+    and typographic `≤` / `≥` symbols.
+  - **Wrap-safe external links (`mdi:open-in-new`):** Render multi-word external
+    links as `display: inline` (never `display: inline-flex` around a wrapping
+    `<span>` + `<ha-icon>`) and bind the trailing word + `<ha-icon>` inside a
+    `white-space: nowrap` span so 2-line wraps never strand the `↗` icon alone
+    at the right edge of line 1.
 
 ---
 
@@ -200,9 +241,35 @@ lowest urgency:
   `"Details öffnen"`), hover highlight (`--kc-hover-bg`), and subtle
   `mdi:open-in-new` icon so interactivity is discoverable without clutter.
 
+### Interactive Controls, Tabs & Form Inputs
+
+Reuse the shared primitives in [tokens.ts](../../frontend/src/styles/tokens.ts)
+across all interactive cards (`actuators`, `climate-chart`, `report-download`,
+`journal`, `field-guide`):
+
+- **Buttons (`KC_BUTTON_STYLES`):**
+  - `.kc-btn-tonal` (`min-height: 36px` pill, `primary-color` tint +
+    `--primary-text-color`) for primary card actions (*Resume Autopilot*,
+    *+ New entry*, *Download*, *Run AI Check*).
+  - `.kc-btn-secondary` (`min-height: 32px` pill, subtle fill + strong border)
+    for secondary/navigation actions (*Open Field Guide*, *Edit*, *Cancel*).
+  - `.kc-icon-btn` (`36×36px` rounded square) for compact row actions
+    (Pause/Extend/Edit/Delete); add `.is-danger` for destructive actions and
+    always guard irreversible deletes/resets with confirmation.
+- **Segmented tabs & filters (`KC_SEGMENTED_STYLES`):** Use `.kc-segmented` +
+  `.kc-seg-btn` (`aria-selected="true"` for `role="tablist"` or
+  `aria-pressed="true"` for filter toggles) so metric switchers, time ranges,
+  and view tabs share one recessed HA-native look.
+- **Form fields (`KC_SELECT_STYLES` + `KC_INPUT_STYLES`):** Pair `.kc-field-label`
+  with `40px` `.kc-select`, `.kc-input`, and `.kc-textarea` controls so mixed
+  forms have uniform heights, `10px` radii, and identical focus rings.
+
 ### Tooltips (`<kc-tooltip>`)
 
 - Keep `overflow: visible` on `ha-card` so popovers are never clipped.
+- `<kc-tooltip>` automatically clamps horizontal viewport overflow (`--kc-tip-shift`),
+  flips vertically (`is-top` <-> `is-bottom`) when within `8px` of the top or
+  bottom viewport edge, and elevates `:host([data-open])` above sibling pills.
 - Maintain a touch/pointer hit area of `>= 24×24px` (WCAG 2.5.8) — `<kc-tooltip>`
   expands its compact visual circle via `::after { inset: -7px }` (`>= 29×29px`).
 - Match tooltip button sizing and optical vertical alignment to its surrounding
@@ -262,10 +329,13 @@ lowest urgency:
   overflow (`haCard.scrollWidth <= haCard.clientWidth + 1`) at `360px` width,
   enforced via real-Chromium Vitest Browser Mode tests in
   [cards.browser.test.ts](../../frontend/tests/browser/cards.browser.test.ts).
-- **Container queries over viewport media queries:** Use `@container` (e.g.,
-  `680px` threshold for desktop tables/2-column forms vs. stacked mobile rows)
-  so cards adapt accurately inside narrow HA dashboard columns regardless of
-  window width.
+- **Container queries & real HA section column widths:** Always use `@container`
+  over `@media` viewport queries. In Home Assistant's 3-column `sections` layout,
+  a standard `column_span: 1` section (including sidebars) is **`360px–430px`
+  wide even on desktop monitors**, whereas `column_span: 2` sections are
+  `~760px–900px` wide. Treat `~380–430px` as the normal 1-column desktop &
+  mobile layout, and reserve wide multi-column tables or 4-across grids for
+  `@container (min-width: 560px)` / `680px`.
 - **Concise bilingual microcopy (`locale/{en,de}.json`):**
   - Keep chip and legend labels concise (especially in German, e.g., `Rampe`,
     `Blüte-Schutz`) so pills do not wrap awkwardly on `360px` screens; put full
