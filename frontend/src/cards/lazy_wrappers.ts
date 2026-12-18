@@ -306,7 +306,7 @@ export function registerAllLazyCards(): void {
       show_header: true,
     }),
     cardSize: 3,
-    gridOptions: { columns: 12, rows: "auto" },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./actuators-card.ts")).KrautControlActuatorsCard,
   });
 

@@ -346,10 +346,10 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
   wrapper.remove();
 });
 
-test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout have zero overflow in Chromium", async () => {
+test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px mobile layout have zero overflow in Chromium", async () => {
   const payload: ActuatorOverviewPayload = {
     found: true,
-    language: "en",
+    language: "de",
     entry_id: "e1",
     growbox: "Browser Tent",
     operating_mode: "autopilot",
@@ -363,11 +363,11 @@ test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout ha
         scope: "tent",
         scope_label: "Growbox",
         role: "exhaust_fan",
-        role_label: "Exhaust fan",
+        role_label: "Abluft",
         icon: "mdi:fan",
         actual_is_on: true,
         actual_level_pct: 40,
-        actual_label: "40%",
+        actual_label: "Stufe 2 (20 %)",
         is_unavailable: false,
         has_command: true,
         is_converged: false,
@@ -377,39 +377,85 @@ test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout ha
         target_label: "60%",
         priority: "P2",
         reason_key: "high_vpd",
-        reason_label: "Canopy humidity control",
+        reason_label: "passive Abluftkühlung",
         control_state: "excluded",
-        control_state_label: "Paused",
+        control_state_label: "Pausiert",
         excluded: true,
         excluded_until: "2026-12-18T14:00:00Z",
         manual_hold_until: null,
         power_w: 24.5,
       },
+      {
+        actuator_id: "humidifier.dehum",
+        name: "Entfeuchter Zelt",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "dehumidifier",
+        role_label: "Luftentfeuchter",
+        icon: "mdi:air-humidifier-off",
+        actual_is_on: false,
+        actual_level_pct: null,
+        actual_label: "Nicht verfügbar",
+        is_unavailable: true,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_level_pct: 52,
+        target_preset_mode: null,
+        target_label: "52 % rF",
+        priority: "P1",
+        reason_key: "actuator_unavailable",
+        reason_label: "verknüpfter Aktor nicht verfügbar",
+        control_state: "unavailable",
+        control_state_label: "Nicht verfügbar",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
     ],
   };
 
   const wrapper = document.createElement("div");
-  wrapper.style.width = "712px"; // 680px inner container width after 16px card padding on each side
+  wrapper.style.width = "820px";
   const card = new KrautControlActuatorsCard();
-  card.setConfig({ growbox: "Browser Tent", show_header: true });
+  card.setConfig({ growbox: "Browser Tent", show_header: true, language: "de" });
   wrapper.appendChild(card);
   document.body.appendChild(wrapper);
   card.hass = {
-    language: "en",
+    language: "de",
     states: {},
     callWS: async <T>() => payload as unknown as T,
   };
   const head = await waitForShadow<HTMLElement>(card, ".ac-table-head");
-  const wrap = card.shadowRoot?.querySelector<HTMLElement>(".ac-wrap");
-  expect(wrap).not.toBeNull();
-  expect(head).not.toBeNull();
-  expect(getComputedStyle(head!).display).toBe("grid");
-  expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(getComputedStyle(haCard!).display).toBe("block");
+  expect(getComputedStyle(haCard!).overflow).toBe("visible");
+  expect(getComputedStyle(head).display).toBe("grid");
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-  wrapper.style.width = "360px";
+  // Tier 1 shows both fault & paused chips + >= 32px Resume all button
+  const faultChip = card.shadowRoot?.querySelector<HTMLElement>(".ac-status-chip.is-fault");
+  const resumeAllBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-resume-all-btn");
+  expect(faultChip?.textContent).toContain("1 Störung");
+  expect(resumeAllBtn).not.toBeNull();
+  expect(resumeAllBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+
+  // Opening duration drawer renders >= 32px touch-friendly buttons with zero overflow
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-extend-btn")?.click();
   await nextFrame(card);
-  expect(getComputedStyle(head!).display).toBe("none");
-  expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
+  const menuBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-menu-btn");
+  expect(menuBtn).not.toBeNull();
+  expect(menuBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+
+  // Lung-Room 412px narrow layout & 360px mobile baseline
+  for (const w of ["412px", "360px"]) {
+    wrapper.style.width = w;
+    await nextFrame(card);
+    expect(getComputedStyle(head).display).toBe("none");
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  }
 
   wrapper.remove();
 });

@@ -45,25 +45,53 @@ export interface ScopeSection {
   items: GroupedDeviceItem[];
 }
 
+/** Return true when a device currently has an active hardware or controller fault. */
+export function isFaultDevice(dev: ActuatorOverviewDevice): boolean {
+  return (
+    dev.is_unavailable ||
+    dev.control_state === "unavailable" ||
+    dev.control_state === "mode_conflict"
+  );
+}
+
 /**
- * Format remaining duration until an ISO UTC timestamp (e.g. `18 min`, `1 h 42 min`, `1 d 2 h`).
+ * Format remaining duration until an ISO UTC timestamp.
+ *
+ * Uses concise English units by default (`18 min`, `1 h 42 min`, `1 d 3 h`)
+ * and localized German units (`18 Min.`, `1 Std. 42 Min.`, `1 T 3 Std.`) when
+ * `lang` starts with `"de"`. When `lessThanMinuteLabel` is provided, positive
+ * durations under 60 seconds render `< 1 min` / `< 1 Min.`.
  */
-export function formatRemainingUntil(isoUntil: string | null, nowMs: number): string | null {
+export function formatRemainingUntil(
+  isoUntil: string | null,
+  nowMs: number,
+  lang?: string,
+  lessThanMinuteLabel?: string,
+): string | null {
   if (!isoUntil) return null;
   const targetMs = Date.parse(isoUntil);
   if (!Number.isFinite(targetMs)) return null;
-  const diffMin = Math.max(1, Math.ceil((targetMs - nowMs) / 60000));
+  const diffMs = targetMs - nowMs;
+  if (lessThanMinuteLabel && diffMs > 0 && diffMs < 60_000) {
+    return lessThanMinuteLabel;
+  }
+  const diffMin = Math.max(1, Math.ceil(diffMs / 60_000));
+  const isDe = typeof lang === "string" && lang.toLowerCase().startsWith("de");
+  const minUnit = isDe ? "Min." : "min";
+  const hrUnit = isDe ? "Std." : "h";
+  const dayUnit = isDe ? "T" : "d";
+
   if (diffMin < 60) {
-    return `${diffMin} min`;
+    return `${diffMin} ${minUnit}`;
   }
   const hours = Math.floor(diffMin / 60);
   const mins = diffMin % 60;
   if (hours < 24) {
-    return mins > 0 ? `${hours} h ${mins} min` : `${hours} h`;
+    return mins > 0 ? `${hours} ${hrUnit} ${mins} ${minUnit}` : `${hours} ${hrUnit}`;
   }
   const days = Math.floor(hours / 24);
   const remH = hours % 24;
-  return remH > 0 ? `${days} d ${remH} h` : `${days} d`;
+  return remH > 0 ? `${days} ${dayUnit} ${remH} ${hrUnit}` : `${days} ${dayUnit}`;
 }
 
 /** Return semantic CSS accent color for an active actuator role. */

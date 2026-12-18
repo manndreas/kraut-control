@@ -23,6 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Regulated Devices (`actuators-card`) Card:** Aligned
+  `custom:kraut-control-actuators-card` with Home Assistant's native visual
+  language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`) by
+  replacing all system emojis with 100% MDI `<ha-icon>` glyphs, upgrading row
+  icons to `34px` circular role-tinted badges with aligned role-group tree
+  connectors and `more-info` drill-down affordances, unifying `P0`–`P4`
+  priority badges and `Actual → Target` divergence targets to WCAG 2.1 AA
+  contrast across Light and Dark modes, surfacing active device fault counts
+  (`1 fault` / `2 faults`, `1 Störung` / `2 Störungen`) alongside paused/held
+  chips, a `>= 32px` scope-isolated **Resume all** button, and a compact
+  integrated P0 safety reminder in Tier 1, restructuring `< 680px` Lung-Room
+  and mobile rows into a clean 2-level telemetry/context layout with zero
+  orphaned priority badges, upgrading the inline pause/extend drawer to labeled
+  `32px` touch-friendly pills, localizing German/English remaining-time units
+  including `< 1 min` / `< 1 Min.`, fixing block `ha-card` sizing and
+  `getGridOptions()` (`columns: "full"`), and adding zero-CLS `.kc-skeleton`
+  loading, `.kc-empty-state`, `.kc-error-box` with Retry, and dismissible
+  action-error alerts.
 - **Redesigned Subview Navigation Card & Column 3 Dashboard Heading:** Aligned
   `custom:kraut-control-nav-card` pixel-for-pixel with Home Assistant's native
   `56px` `hui-tile-card` geometry (`X = 28px` icon center, `X = 56px` text
