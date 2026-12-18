@@ -316,7 +316,7 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-journal-card",
       name: "KrautControl Grow Journal & Photo Timeline",
       description:
-        "Run switcher, editable run metadata, backdatable grow notes with automatic climate context, two-level interactive phase/calendar timeline, authenticated camera snapshot gallery, and MD/JSON/ZIP downloads.",
+        "Run switcher, editable run metadata, backdatable grow notes with MDI categories & automatic climate context, sleek phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
       preview: true,
     },
     stubConfig: () => ({ type: "custom:kraut-control-journal-card" }),

@@ -9,6 +9,7 @@ import {
 } from "../src/journal/actions.ts";
 import {
   CAT_COLORS,
+  categoryIcon,
   formatClimateContext,
   formatJournalTimestamp,
   formatRangeStat,
@@ -196,9 +197,13 @@ async function flushMicrotasks(ticks = 6): Promise<void> {
 }
 
 describe("journal/formatters", () => {
-  it("exports expected category color palette", () => {
+  it("exports expected category color palette and resolves MDI category icons", () => {
     expect(CAT_COLORS.note).toBe("#607d8b");
-    expect(CAT_COLORS.milestone).toBe("#fbc02d");
+    expect(CAT_COLORS.milestone).toBe("#d97706");
+    expect(categoryIcon("watering_feeding")).toBe("mdi:watering-can-outline");
+    expect(categoryIcon("note", "mdi:star")).toBe("mdi:star");
+    expect(categoryIcon("unknown_cat")).toBe("mdi:note-text-outline");
+    expect(categoryIcon(null)).toBe("mdi:note-text-outline");
   });
 
   it("formats journal timestamps across locales and invalid inputs", () => {

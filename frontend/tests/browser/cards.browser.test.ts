@@ -221,11 +221,20 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
 
   const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
   expect(haCard).not.toBeNull();
+  expect(getComputedStyle(haCard!).display).toBe("block");
+  expect(getComputedStyle(haCard!).overflow).toBe("visible");
   const cardRect = card.getBoundingClientRect();
   expect(cardRect.width).toBeGreaterThanOrEqual(700);
   expect(cardRect.height).toBeGreaterThan(100);
   expect(card.shadowRoot?.textContent || "").toContain("Canopy looks healthy in real Chromium.");
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  // Photos tab switches to 4-column grid at 820px and 2-column grid at 360px
+  card.shadowRoot?.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')?.click();
+  await nextFrame(card);
+  const photoGrid = card.shadowRoot?.querySelector<HTMLElement>(".jr-photo-grid");
+  expect(photoGrid).not.toBeNull();
+  expect(getComputedStyle(photoGrid!).gridTemplateColumns.split(" ").length).toBe(4);
 
   const editRunBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
     '[data-toggle-edit-run="true"]',
@@ -237,12 +246,20 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(2);
 
   card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')?.click();
+  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')?.click();
   await nextFrame(card);
   wrapper.style.width = "360px";
   await nextFrame(card);
   expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(365);
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(1);
+  expect(getComputedStyle(photoGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+
+  // Export drawer also fits cleanly at 360px with zero horizontal overflow
+  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')?.click();
+  await nextFrame(card);
+  expect(card.shadowRoot?.querySelector('[data-export-panel="true"]')).not.toBeNull();
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
   const thumbBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-snap-idx="0"]');
   expect(thumbBtn).not.toBeNull();

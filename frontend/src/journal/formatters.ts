@@ -1,5 +1,5 @@
 /**
- * Shared types, category palette, and pure formatting helpers for
+ * Shared types, category palette/icons, and pure formatting helpers for
  * `custom:kraut-control-journal-card`.
  */
 
@@ -47,8 +47,29 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
   defoliation: "#43a047",
   transplant: "#8d6e63",
   ipm: "#fb8c00",
-  milestone: "#fbc02d",
+  milestone: "#d97706",
 };
+
+export const CAT_ICONS: Readonly<Record<string, string>> = {
+  note: "mdi:note-text-outline",
+  watering_feeding: "mdi:watering-can-outline",
+  training: "mdi:content-cut",
+  defoliation: "mdi:leaf-off",
+  transplant: "mdi:pot-outline",
+  ipm: "mdi:shield-bug-outline",
+  milestone: "mdi:flag-variant-outline",
+};
+
+/** Resolve the semantic MDI icon for a journal category. */
+export function categoryIcon(
+  category: string | null | undefined,
+  explicit?: string | null,
+): string {
+  const trimmed = explicit?.trim();
+  if (trimmed) return trimmed;
+  if (!category) return "mdi:note-text-outline";
+  return CAT_ICONS[category] || "mdi:note-text-outline";
+}
 
 /** Format an ISO timestamp concisely in the user's locale (e.g. ``14.12., 18:30``). */
 export function formatJournalTimestamp(iso: string | null | undefined, lang: string): string {

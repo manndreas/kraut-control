@@ -23,6 +23,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Grow Journal & Photo Timeline (`journal-card`) Card:** Overhauled
+  `custom:kraut-control-journal-card` to eliminate visual clutter and align with
+  Home Assistant's native visual language (`KC_CARD_CHROME_STYLES`,
+  `KC_BUTTON_STYLES`, `KC_SEGMENTED_STYLES`, `KC_SELECT_STYLES`,
+  `KC_INPUT_STYLES`, `KC_DIVIDER_LIST_STYLES`, `KC_ALERT_STYLES`). Simplified
+  the top bar to a human-readable run switcher alongside a primary tonal
+  **+ New entry** button and compact `40×40px` icon controls for **Snapshot
+  now** (with dark-period guard tooltip), **Edit run**, and a dedicated
+  contextual **Export** drawer (`This run` / `All runs` scope + Markdown, JSON,
+  and ZIP); replaced the bordered KPI pill wall with a calm two-line flat run
+  summary strip with labeled flower days and stability metrics; streamlined the
+  **Grow Timeline** to a sleek `10px` WCAG-compliant phase progress bar, flat
+  clickable phase legend, and a collapsible monthly calendar anchored to the
+  latest active month with a dot legend (removing misaligned marker dots and the
+  redundant day-chip strip); replaced the permanently stacked duplicate photo
+  strip with unified segmented tabs (`Timeline | Notes | Photos | Phases`)
+  leading into a responsive 2/3/4-column **Photos** gallery grid with untruncated
+  climate/VPD captions and Timelapse Lightbox; upgraded timeline rows and the
+  entry composer with real MDI category icons, quiet phase chapter dividers,
+  aligned full-width action headers, progressive backdating behind a compact
+  toggle on active runs, and a collapsible search & category quick-filter bar;
+  replaced all raw emojis and Unicode arrows/crosses with 100% MDI `<ha-icon>`
+  glyphs; and added zero-CLS `.kc-skeleton` loading, `.kc-error-box` with Retry
+  recovery, and an empty-timeline **Add first entry** CTA.
 - **Redesigned Grow Report Download (`report-download-card`) Card:** Aligned
   standalone `custom:kraut-control-report-download-card` with Home Assistant's
   native visual language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`,

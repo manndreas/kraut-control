@@ -2,17 +2,16 @@
  * Grow Journal & Interactive Timeline Card (`custom:kraut-control-journal-card`).
  *
  * Capabilities:
- * - Container-query responsive wide subview layout (`>= 680 px`) & mobile stack
- * - Run switcher with inline "Edit run" metadata panel (name, cultivar, breeder,
- *   genetics, plant count, substrate, dry yield -> computed g/kWh)
- * - Visible Genetics badge (`Photoperiod` / `Autoflower`)
- * - Collapsed "+ New entry" composer with optional backdating (active & archived runs)
- * - Inline Edit & Delete with confirmation for journal entries
- * - Direct "Snapshot now" button (honoring Invariant #4 flowering dark guard + tooltip)
- *   and Snapshot delete in both Lightbox and timeline rows
- * - Two-level interactive Grow Timeline: color-segmented Macro Phase Bar with activity
- *   markers + clickable Day Strip & collapsible Monthly Calendar + Daily Summary card
- * - Bundled Export bar (`MD` · `JSON` · `ZIP`) with run/all scope & authenticated Blob ZIP
+ * - Clean HA-native top bar with readable Run switcher, primary "+ New entry" CTA,
+ *   1-click "Snapshot now" (honoring Invariant #4 flowering dark guard + tooltip),
+ *   inline "Edit run" metadata drawer, and dedicated contextual Export drawer (MD/JSON/ZIP)
+ * - Calm two-line flat run metadata & key metrics strip (zero pill soup)
+ * - Sleek proportional Macro Phase progress bar, flat clickable phase legend, and
+ *   collapsible Monthly Calendar (anchored to the latest active month) with legend
+ * - Unified Segmented View Tabs (`Timeline | Notes | Photos | Phases`), responsive
+ *   Photo Grid Gallery with full readable climate context & Timelapse Lightbox,
+ *   and collapsible Search + Category filter bar
+ * - Resilient HA-native skeleton loader, error box with Retry, and empty-state CTA
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
@@ -30,6 +29,8 @@ import {
   updateJournalEntryService,
 } from "../journal/actions.ts";
 import {
+  CAT_COLORS,
+  categoryIcon,
   type EntryEditDraft,
   type ExportScope,
   formatClimateContext,
@@ -46,11 +47,16 @@ import {
   MAX_CONCURRENT_MEDIA_FETCHES,
 } from "../journal/media_loader.ts";
 import { renderTimelineItem } from "../journal/render_items.ts";
-import { renderComposer, renderEditRunPanel, renderLightbox } from "../journal/render_panels.ts";
+import {
+  renderComposer,
+  renderEditRunPanel,
+  renderExportPanel,
+  renderLightbox,
+} from "../journal/render_panels.ts";
 import {
   renderDaySummary,
-  renderGallery,
   renderMacroTimeline,
+  renderPhotoGallery,
 } from "../journal/render_timeline.ts";
 import { JOURNAL_CARD_STYLES } from "../journal/styles.ts";
 import {
@@ -62,7 +68,16 @@ import {
 } from "../journal/timeline.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport, downloadGrowZip } from "../report_download.ts";
-import { KC_ALERT_STYLES, KC_SELECT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_DIVIDER_LIST_STYLES,
+  KC_INPUT_STYLES,
+  KC_SEGMENTED_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type {
   HomeAssistant,
@@ -83,13 +98,24 @@ export {
 };
 
 export class KrautControlJournalCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_SELECT_STYLES, KC_ALERT_STYLES, JOURNAL_CARD_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    KC_SEGMENTED_STYLES,
+    KC_SELECT_STYLES,
+    KC_INPUT_STYLES,
+    KC_DIVIDER_LIST_STYLES,
+    KC_ALERT_STYLES,
+    JOURNAL_CARD_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
     _payload: { state: true },
     _selectedRunId: { state: true },
     _composerOpen: { state: true },
+    _backdateOpen: { state: true },
     _category: { state: true },
     _noteText: { state: true },
     _noteTimestamp: { state: true },
@@ -98,9 +124,13 @@ export class KrautControlJournalCard extends LitElement {
     _newestFirst: { state: true },
     _selectedDateKey: { state: true },
     _selectedPhaseFilter: { state: true },
+    _selectedCategoryFilter: { state: true },
+    _searchOpen: { state: true },
+    _searchQuery: { state: true },
     _calendarOpen: { state: true },
     _calendarYear: { state: true },
     _calendarMonth0: { state: true },
+    _exportOpen: { state: true },
     _exportScope: { state: true },
     _editRunOpen: { state: true },
     _runDraft: { state: true },
@@ -112,6 +142,7 @@ export class KrautControlJournalCard extends LitElement {
     _capturingSnapshot: { state: true },
     _submitting: { state: true },
     _downloading: { state: true },
+    _downloadingFormat: { state: true },
     _feedbackText: { state: true },
     _feedbackKind: { state: true },
     _error: { state: true },
@@ -175,6 +206,7 @@ export class KrautControlJournalCard extends LitElement {
   declare private _payload: JournalPayload | null;
   declare private _selectedRunId: string | null;
   declare private _composerOpen: boolean;
+  declare private _backdateOpen: boolean;
   declare private _category: string;
   declare private _noteText: string;
   declare private _noteTimestamp: string;
@@ -183,9 +215,13 @@ export class KrautControlJournalCard extends LitElement {
   declare private _newestFirst: boolean;
   declare private _selectedDateKey: string | null;
   declare private _selectedPhaseFilter: string | null;
+  declare private _selectedCategoryFilter: string | null;
+  declare private _searchOpen: boolean;
+  declare private _searchQuery: string;
   declare private _calendarOpen: boolean;
   declare private _calendarYear: number;
   declare private _calendarMonth0: number;
+  declare private _exportOpen: boolean;
   declare private _exportScope: ExportScope;
   declare private _editRunOpen: boolean;
   declare private _runDraft: RunMetadataDraft | null;
@@ -197,6 +233,7 @@ export class KrautControlJournalCard extends LitElement {
   declare private _capturingSnapshot: boolean;
   declare private _submitting: boolean;
   declare private _downloading: boolean;
+  declare private _downloadingFormat: ReportFormat | "zip" | null;
   declare private _feedbackText: string;
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
   declare private _error: string | null;
@@ -210,6 +247,7 @@ export class KrautControlJournalCard extends LitElement {
     this._payload = null;
     this._selectedRunId = null;
     this._composerOpen = false;
+    this._backdateOpen = false;
     this._category = "note";
     this._noteText = "";
     this._noteTimestamp = "";
@@ -218,9 +256,13 @@ export class KrautControlJournalCard extends LitElement {
     this._newestFirst = true;
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
+    this._selectedCategoryFilter = null;
+    this._searchOpen = false;
+    this._searchQuery = "";
     this._calendarOpen = false;
     this._calendarYear = now.getFullYear();
     this._calendarMonth0 = now.getMonth();
+    this._exportOpen = false;
     this._exportScope = "run";
     this._editRunOpen = false;
     this._runDraft = null;
@@ -232,6 +274,7 @@ export class KrautControlJournalCard extends LitElement {
     this._capturingSnapshot = false;
     this._submitting = false;
     this._downloading = false;
+    this._downloadingFormat = null;
     this._feedbackText = "";
     this._feedbackKind = "";
     this._error = null;
@@ -351,10 +394,34 @@ export class KrautControlJournalCard extends LitElement {
     return `${lang}|${this._selectedRunId || ""}|${st}|${ph}`;
   }
 
-  private _syncCalendarAnchor(run: JournalRunSummary): void {
-    const anchorIso = run.finished_at || run.started_at;
-    const ms = anchorIso ? Date.parse(anchorIso) : Date.now();
-    const d = Number.isFinite(ms) ? new Date(ms) : new Date();
+  // Anchor the monthly calendar to the most recent relevant month (finished date for archived
+  // runs, latest active day or today for active runs) instead of the historical start month.
+  private _syncCalendarAnchor(run: JournalRunSummary, macro: MacroTimelineModel): void {
+    if (run.finished_at) {
+      const finMs = Date.parse(run.finished_at);
+      if (Number.isFinite(finMs)) {
+        const d = new Date(finMs);
+        this._calendarYear = d.getFullYear();
+        this._calendarMonth0 = d.getMonth();
+        return;
+      }
+    }
+    if (macro.days.length > 0) {
+      const latestKey = macro.days[macro.days.length - 1].dateKey;
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(latestKey);
+      if (m) {
+        this._calendarYear = Number(m[1]);
+        this._calendarMonth0 = Number(m[2]) - 1;
+        return;
+      }
+    }
+    const anchorMs =
+      run.status === "active"
+        ? Date.now()
+        : run.started_at
+          ? Date.parse(run.started_at)
+          : Date.now();
+    const d = Number.isFinite(anchorMs) ? new Date(anchorMs) : new Date();
     this._calendarYear = d.getFullYear();
     this._calendarMonth0 = d.getMonth();
   }
@@ -371,13 +438,18 @@ export class KrautControlJournalCard extends LitElement {
 
   private _resetRunScopedState(): void {
     this._composerOpen = false;
+    this._backdateOpen = false;
     this._noteText = "";
     this._noteTimestamp = "";
     this._photoMode = "none";
     this._editRunOpen = false;
+    this._exportOpen = false;
     this._runDraft = null;
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
+    this._selectedCategoryFilter = null;
+    this._searchOpen = false;
+    this._searchQuery = "";
     this._editingEntry = null;
     this._confirmDeleteEntryId = null;
     this._confirmDeleteSnapshotPath = null;
@@ -466,9 +538,10 @@ export class KrautControlJournalCard extends LitElement {
     this._retryAfterMs = 0;
     if (payload.found && payload.selected_run) {
       this._selectedRunId = payload.selected_run.run_id;
+      const macro = this._getMacroTimeline(payload, payload.selected_run);
       // Only re-anchor the calendar on initial load or run switch so user browsing persists.
       if (!prevRunId || prevRunId !== nextRunId) {
-        this._syncCalendarAnchor(payload.selected_run);
+        this._syncCalendarAnchor(payload.selected_run, macro);
       }
       if (!payload.can_capture_snapshot_now && this._photoMode === "capture") {
         this._photoMode = "none";
@@ -553,6 +626,13 @@ export class KrautControlJournalCard extends LitElement {
     }
   }
 
+  private _onRetry(): void {
+    this._error = null;
+    this._retryAfterMs = 0;
+    this._lastSignature = "";
+    void this._loadJournal(undefined, true);
+  }
+
   private _observeOrHydrateMedia(): void {
     this._mediaLoader.observeOrHydrate(this._payload);
   }
@@ -592,6 +672,8 @@ export class KrautControlJournalCard extends LitElement {
     this._composerOpen = !this._composerOpen;
     if (this._composerOpen) {
       this._editRunOpen = false;
+      this._exportOpen = false;
+      this._backdateOpen = false;
       this._noteTimestamp =
         run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
       if (run.status === "completed") {
@@ -604,6 +686,7 @@ export class KrautControlJournalCard extends LitElement {
     this._editRunOpen = !this._editRunOpen;
     if (this._editRunOpen) {
       this._composerOpen = false;
+      this._exportOpen = false;
       this._runDraft = {
         runName: run.run_name || "",
         cultivar: run.cultivar || "",
@@ -613,6 +696,14 @@ export class KrautControlJournalCard extends LitElement {
         substrateNote: run.substrate_note || "",
         dryYieldGrams: run.dry_yield_grams != null ? String(run.dry_yield_grams) : "",
       };
+    }
+  }
+
+  private _toggleExportPanel(): void {
+    this._exportOpen = !this._exportOpen;
+    if (this._exportOpen) {
+      this._composerOpen = false;
+      this._editRunOpen = false;
     }
   }
 
@@ -680,6 +771,7 @@ export class KrautControlJournalCard extends LitElement {
       if (stillActiveRun) {
         this._noteText = "";
         this._noteTimestamp = "";
+        this._backdateOpen = false;
         this._photoMode = "none";
         this._composerOpen = false;
       }
@@ -885,7 +977,8 @@ export class KrautControlJournalCard extends LitElement {
     if (!this._hass || !run || this._downloading) return;
 
     this._downloading = true;
-    this._feedbackText = L.downloading;
+    this._downloadingFormat = format;
+    this._feedbackText = "";
     this._feedbackKind = "";
     try {
       // "all" only applies with multiple runs; backend expects "current" for an active single run.
@@ -918,8 +1011,6 @@ export class KrautControlJournalCard extends LitElement {
         filename = res.filename;
       }
       const doneMsg = L.downloaded.replace("{filename}", filename);
-      this._feedbackText = "";
-      this._feedbackKind = "";
       showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
       const msg = extractHaErrorMessage(err);
@@ -927,6 +1018,7 @@ export class KrautControlJournalCard extends LitElement {
       this._feedbackKind = "is-error";
     } finally {
       this._downloading = false;
+      this._downloadingFormat = null;
     }
   }
 
@@ -1040,7 +1132,7 @@ export class KrautControlJournalCard extends LitElement {
     this._setLightbox({
       path: run.timelapse_url,
       filePath: null,
-      title: `${L.timelapse_title} · ${run.run_id}`,
+      title: `${L.timelapse_title} · ${run.run_name || run.run_id}`,
       subtitle: `${run.snapshot_count} ${L.photos_unit}`,
       snapshotIndex: null,
     });
@@ -1059,8 +1151,8 @@ export class KrautControlJournalCard extends LitElement {
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): string {
     const statusText = run.status === "active" ? L.status_active : L.status_completed;
-    const namePart = run.run_name ? ` — ${run.run_name}` : "";
-    return `${run.run_id}${namePart} (${statusText} · ${run.total_days} ${L.days_unit})`;
+    const primary = run.run_name ? run.run_name : run.run_id;
+    return `${primary} · ${statusText} (${run.total_days} ${L.days_unit})`;
   }
 
   private _geneticsLabel(
@@ -1089,6 +1181,53 @@ export class KrautControlJournalCard extends LitElement {
 
   private _togglePhaseSelection(phase: string): void {
     this._selectedPhaseFilter = this._selectedPhaseFilter === phase ? null : phase;
+  }
+
+  private _clearAllFilters(): void {
+    this._selectedPhaseFilter = null;
+    this._selectedDateKey = null;
+    this._selectedCategoryFilter = null;
+    this._searchQuery = "";
+  }
+
+  private _renderSkeleton(L: Readonly<Record<JournalCardI18nKey, string>>): TemplateResult {
+    return html`
+      <ha-card>
+        <div class="kc-skeleton" aria-busy="true" aria-label=${L.loading}>
+          <div class="jr-skel-toolbar">
+            <div class="kc-skel-box" style="flex:1;height:40px;border-radius:10px;"></div>
+            <div class="kc-skel-box" style="width:124px;height:40px;border-radius:999px;"></div>
+            <div class="kc-skel-box" style="width:40px;height:40px;border-radius:10px;"></div>
+          </div>
+          <div class="kc-skel-box" style="width:68%;height:14px;"></div>
+          <div class="kc-skel-box" style="width:52%;height:12px;"></div>
+          <div class="kc-skel-box" style="width:100%;height:10px;border-radius:999px;margin-top:4px;"></div>
+          <div class="jr-skel-rows">
+            <div class="jr-skel-entry">
+              <div class="kc-skel-box jr-skel-circle"></div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <div class="kc-skel-box" style="width:48%;height:13px;"></div>
+                <div class="kc-skel-box" style="width:86%;height:14px;"></div>
+              </div>
+            </div>
+            <div class="jr-skel-entry">
+              <div class="kc-skel-box jr-skel-circle"></div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <div class="kc-skel-box" style="width:40%;height:13px;"></div>
+                <div class="kc-skel-box" style="width:74%;height:14px;"></div>
+              </div>
+            </div>
+            <div class="jr-skel-entry">
+              <div class="kc-skel-box jr-skel-circle"></div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <div class="kc-skel-box" style="width:44%;height:13px;"></div>
+                <div class="kc-skel-box" style="width:80%;height:14px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </ha-card>
+    `;
   }
 
   private _renderEditRunPanel(
@@ -1127,6 +1266,7 @@ export class KrautControlJournalCard extends LitElement {
       category: this._category,
       noteText: this._noteText,
       noteTimestamp: this._noteTimestamp,
+      backdateOpen: this._backdateOpen,
       photoMode: this._photoMode,
       submitting: this._submitting,
       labels: L,
@@ -1138,6 +1278,9 @@ export class KrautControlJournalCard extends LitElement {
       },
       onNoteTextChange: (text) => {
         this._noteText = text;
+      },
+      onToggleBackdate: () => {
+        this._backdateOpen = !this._backdateOpen;
       },
       onNoteTimestampChange: (ts) => {
         this._noteTimestamp = ts;
@@ -1182,39 +1325,14 @@ export class KrautControlJournalCard extends LitElement {
   ): TemplateResult | typeof nothing {
     return renderDaySummary({
       bucket,
-      allSnapshots: this._payload?.snapshots || [],
-      mediaUrls: this._mediaUrls,
       lang: this._resolvedLang(),
       labels: L,
       onClearDayFilter: () => {
         this._selectedDateKey = null;
       },
-      onOpenSnapshot: (idx) => this._openSnapshotLightbox(idx),
-      onImageError: (path) => this._onImageError(path),
     });
   }
 
-  private _renderGallery(
-    payload: JournalPayload,
-    run: JournalRunSummary,
-    snapshots: JournalSnapshotItem[],
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    return renderGallery({
-      payload,
-      run,
-      snapshots,
-      mediaUrls: this._mediaUrls,
-      capturingSnapshot: this._capturingSnapshot,
-      labels: L,
-      onCaptureSnapshotNow: () => {
-        void this._onCaptureSnapshotNow();
-      },
-      onOpenTimelapse: (r) => this._openTimelapseLightbox(r),
-      onOpenSnapshot: (idx) => this._openSnapshotLightbox(idx),
-      onImageError: (path) => this._onImageError(path),
-    });
-  }
   private _renderTimelineItem(
     item: JournalTimelineItem,
     payload: JournalPayload,
@@ -1296,22 +1414,67 @@ export class KrautControlJournalCard extends LitElement {
       onImageError: (path) => this._onImageError(path),
     });
   }
+
+  private _matchesSearch(item: JournalTimelineItem, queryLower: string): boolean {
+    if (!queryLower) return true;
+    const hay = [
+      item.text,
+      item.category_label,
+      item.category,
+      item.phase_label,
+      item.phase,
+      item.custom_recipe_name,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(queryLower);
+  }
+
+  private _matchesSnapshotSearch(snap: JournalSnapshotItem, queryLower: string): boolean {
+    if (!queryLower) return true;
+    const hay = [snap.phase_label, snap.phase, `${snap.run_day}`, snap.slot_key]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(queryLower);
+  }
+
   protected override render(): TemplateResult {
     const payload = this._payload;
     const L = this._labels();
     const showHeader = this._config.show_header !== false;
 
     if (this._error) {
-      return html`<ha-card><div class="jr-empty" role="alert">${this._error}</div></ha-card>`;
+      return html`
+        <ha-card>
+          <div class="kc-error-box" role="alert">
+            <span class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+              <span>${this._error}</span>
+            </span>
+            <button
+              type="button"
+              class="kc-retry-btn"
+              data-journal-retry="true"
+              @click=${this._onRetry}
+            >
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              <span>${L.retry}</span>
+            </button>
+          </div>
+        </ha-card>
+      `;
     }
     if (!payload) {
-      return html`<ha-card><div class="jr-empty">${L.loading}</div></ha-card>`;
+      return this._renderSkeleton(L);
     }
     if (!payload.found || !payload.selected_run) {
       return html`
         <ha-card>
-          <div class="jr-empty">
-            ${payload.empty_message || L.empty_no_growbox}
+          <div class="kc-empty-state jr-empty-block">
+            <ha-icon icon="mdi:notebook-edit-outline" aria-hidden="true"></ha-icon>
+            <span>${payload.empty_message || L.empty_no_growbox}</span>
           </div>
         </ha-card>
       `;
@@ -1325,261 +1488,318 @@ export class KrautControlJournalCard extends LitElement {
       : undefined;
 
     const allItems = payload.timeline || [];
-    const filtered = allItems.filter((item) => {
+    const allSnapshots = payload.snapshots || [];
+    const queryLower = this._searchQuery.trim().toLowerCase();
+    const notesCount = allItems.filter((item) => item.kind === "journal").length;
+    const phasesCount = allItems.filter((item) => item.kind === "phase").length;
+    const photosCount = allSnapshots.length;
+
+    const filteredItems = allItems.filter((item) => {
       if (this._filter !== "all" && item.kind !== this._filter) return false;
-      if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) {
-        return false;
-      }
+      if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) return false;
       if (this._selectedDateKey && toLocalDateKey(item.timestamp_utc) !== this._selectedDateKey) {
         return false;
       }
+      if (
+        this._selectedCategoryFilter &&
+        (item.kind !== "journal" || item.category !== this._selectedCategoryFilter)
+      ) {
+        return false;
+      }
+      if (queryLower && !this._matchesSearch(item, queryLower)) return false;
       return true;
     });
     // Backend delivers timeline items newest-first.
-    const ordered = this._newestFirst ? filtered : [...filtered].reverse();
+    const orderedItems = this._newestFirst ? filteredItems : [...filteredItems].reverse();
+
+    // Filter snapshots for the dedicated Photos tab while preserving global Lightbox indices.
+    const indexedSnapshots = allSnapshots
+      .map((snap, globalIndex) => ({ snap, globalIndex }))
+      .filter(({ snap }) => {
+        if (this._selectedPhaseFilter && snap.phase !== this._selectedPhaseFilter) return false;
+        if (this._selectedDateKey && toLocalDateKey(snap.captured_at) !== this._selectedDateKey) {
+          return false;
+        }
+        if (queryLower && !this._matchesSnapshotSearch(snap, queryLower)) return false;
+        return true;
+      });
+    // Backend stores snapshots oldest-first; honor newest/oldest sort toggle in Photos gallery.
+    const orderedSnapshots = this._newestFirst ? [...indexedSnapshots].reverse() : indexedSnapshots;
 
     const exportDisabled = this._downloading || !(payload.status_entity_id || this._config.entity);
     const zipAvailable = Boolean(run.export_zip_url || payload.export_zip_url || payload.entry_id);
+    const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
+    const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
+    const guardTip = payload.dark_period_light_leak_guard
+      ? L.dark_guard_flowering
+      : L.dark_guard_night;
+
     const geneticsLabel = this._geneticsLabel(run.genetics_type, L);
     const isAuto =
       String(run.genetics_type || "")
         .trim()
         .toLowerCase() === "autoflower";
 
-    const metaParts: TemplateResult[] = [];
+    const identityItems: TemplateResult[] = [
+      html`<span class="jr-status-inline">
+        <span class="jr-status-dot ${run.status === "active" ? "is-active" : ""}" aria-hidden="true"></span>
+        <span>${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}</span>
+      </span>`,
+    ];
+    if (geneticsLabel) {
+      identityItems.push(html`
+        <span
+          class="jr-meta-inline jr-genetics-inline ${isAuto ? "is-auto" : ""}"
+          data-genetics-badge="true"
+          data-genetics-type=${String(run.genetics_type || "")}
+        >
+          <ha-icon icon=${isAuto ? "mdi:sprout" : "mdi:sun-clock-outline"} aria-hidden="true"></ha-icon>
+          <span>${geneticsLabel}</span>
+        </span>
+      `);
+    }
     if (run.cultivar) {
-      metaParts.push(html`<span class="jr-meta-item"><strong>${run.cultivar}</strong></span>`);
+      identityItems.push(
+        html`<span class="jr-meta-inline"><strong>${run.cultivar}</strong></span>`,
+      );
     }
     if (run.breeder) {
-      metaParts.push(html`<span class="jr-meta-item">${run.breeder}</span>`);
+      identityItems.push(html`<span class="jr-meta-inline">${run.breeder}</span>`);
     }
     if (typeof run.plant_count === "number" && run.plant_count > 0) {
-      metaParts.push(html`<span class="jr-meta-item">${run.plant_count} ${L.plants_unit}</span>`);
+      identityItems.push(
+        html`<span class="jr-meta-inline jr-tabular">${run.plant_count} ${L.plants_unit}</span>`,
+      );
     }
     if (run.substrate_note) {
-      metaParts.push(html`<span class="jr-meta-item">${run.substrate_note}</span>`);
+      identityItems.push(html`<span class="jr-meta-inline">${run.substrate_note}</span>`);
+    }
+
+    const factItems: TemplateResult[] = [
+      html`<span class="jr-fact">
+        <ha-icon icon="mdi:calendar-range" aria-hidden="true"></ha-icon>
+        <span>${L.day_prefix} ${run.total_days}</span>
+      </span>`,
+    ];
+    if (run.flower_days > 0) {
+      factItems.push(html`
+        <span class="jr-fact">
+          <ha-icon icon="mdi:flower-outline" aria-hidden="true"></ha-icon>
+          <span>${L.flower_days_short.replace("{count}", String(run.flower_days))}</span>
+        </span>
+      `);
+    }
+    factItems.push(html`
+      <span class="jr-fact">
+        <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
+        <span>${run.total_energy_kwh} kWh</span>
+      </span>
+    `);
+    if (run.average_stability_score != null) {
+      factItems.push(html`
+        <span class="jr-fact">
+          <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
+          <span>${L.stability_short.replace("{score}", String(run.average_stability_score))}</span>
+        </span>
+      `);
+    }
+    if (typeof run.dry_yield_grams === "number" && run.dry_yield_grams > 0) {
+      factItems.push(html`
+        <span class="jr-fact" data-yield-badge="true">
+          <ha-icon icon="mdi:scale-balance" aria-hidden="true"></ha-icon>
+          <span>${run.dry_yield_grams} ${L.yield_unit}</span>
+        </span>
+      `);
+    }
+    if (typeof run.yield_grams_per_kwh === "number" && Number.isFinite(run.yield_grams_per_kwh)) {
+      factItems.push(html`
+        <span class="jr-fact is-efficiency" data-efficiency-badge="true">
+          <ha-icon icon="mdi:leaf" aria-hidden="true"></ha-icon>
+          <span>${run.yield_grams_per_kwh.toFixed(2)} g/kWh</span>
+        </span>
+      `);
     }
 
     const selectedPhaseLabel = this._selectedPhaseFilter
       ? macro.segments.find((s) => s.phase === this._selectedPhaseFilter)?.phaseLabel ||
         this._selectedPhaseFilter
       : null;
+    const selectedCategoryObj = this._selectedCategoryFilter
+      ? (payload.categories || []).find((c) => c.id === this._selectedCategoryFilter) || null
+      : null;
+    const hasSearchOrCatFilter = Boolean(queryLower || this._selectedCategoryFilter);
+    const activeFilterCount =
+      (selectedPhaseLabel ? 1 : 0) +
+      (this._selectedDateKey ? 1 : 0) +
+      (this._selectedCategoryFilter ? 1 : 0) +
+      (queryLower ? 1 : 0);
+    const showCategoryFilters = this._filter === "all" || this._filter === "journal";
 
     return html`
       <ha-card>
         ${
           showHeader
             ? html`
-              <div class="jr-header">
-                <div class="jr-title">
-                  <ha-icon icon="mdi:notebook-edit-outline"></ha-icon>
-                  ${L.title} · ${payload.growbox}
+              <div class="kc-card-header">
+                <div class="kc-card-title">
+                  <ha-icon icon="mdi:notebook-edit-outline" aria-hidden="true"></ha-icon>
+                  <span>${L.title}</span>
                 </div>
+                ${
+                  payload.growbox
+                    ? html`
+                      <div class="kc-card-header-badges">
+                        <span class="kc-badge">${payload.growbox}</span>
+                      </div>
+                    `
+                    : nothing
+                }
               </div>
             `
             : nothing
         }
 
         <div class="jr-toolbar">
-          <div class="jr-run-controls">
-            <select
-              class="jr-select kc-select"
-              id="jr-run-select"
-              aria-label=${L.run_switcher_label}
-              .value=${run.run_id}
-              @change=${this._onRunSwitch}
-            >
-              ${runs.map(
-                (item) => html`
-                  <option value=${item.run_id} ?selected=${item.run_id === run.run_id}>
-                    ${this._runOptionLabel(item, L)}
-                  </option>
-                `,
-              )}
-            </select>
+          <select
+            class="jr-select kc-select"
+            id="jr-run-select"
+            aria-label=${L.run_switcher_label}
+            .value=${run.run_id}
+            @change=${this._onRunSwitch}
+          >
+            ${runs.map(
+              (item) => html`
+                <option value=${item.run_id} ?selected=${item.run_id === run.run_id}>
+                  ${this._runOptionLabel(item, L)}
+                </option>
+              `,
+            )}
+          </select>
 
+          <div class="jr-toolbar-actions">
             <button
               type="button"
-              class="jr-chip-btn ${this._editRunOpen ? "is-active" : ""}"
-              data-toggle-edit-run="true"
-              aria-expanded=${this._editRunOpen ? "true" : "false"}
-              @click=${() => this._toggleEditRun(run)}
-            >
-              <ha-icon icon="mdi:pencil-outline"></ha-icon>
-              ${L.edit_run_btn}
-            </button>
-          </div>
-
-          <div class="jr-actions-right">
-            <button
-              type="button"
-              class="jr-chip-btn is-primary"
+              class="kc-btn-tonal jr-new-entry-btn"
               data-toggle-composer="true"
               aria-expanded=${this._composerOpen ? "true" : "false"}
               @click=${() => this._toggleComposer(run)}
             >
-              <ha-icon icon=${this._composerOpen ? "mdi:minus" : "mdi:plus"}></ha-icon>
-              ${L.new_entry_btn}
+              <ha-icon icon=${this._composerOpen ? "mdi:minus" : "mdi:plus"} aria-hidden="true"></ha-icon>
+              <span>${L.new_entry_btn}</span>
             </button>
 
-            <div class="jr-dl-group">
-              ${
-                runs.length > 1
-                  ? html`
+            ${
+              showCaptureBtn
+                ? html`
+                  <span class="jr-snap-wrap">
                     <button
                       type="button"
-                      class="jr-chip-btn ${this._exportScope === "all" ? "is-active" : ""}"
-                      data-export-scope="true"
-                      aria-pressed=${this._exportScope === "all" ? "true" : "false"}
-                      @click=${() => {
-                        this._exportScope = this._exportScope === "all" ? "run" : "all";
-                      }}
+                      class="kc-icon-btn"
+                      data-capture-snapshot="true"
+                      aria-label=${this._capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
+                      title=${this._capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
+                      ?disabled=${!canCaptureNow || this._capturingSnapshot}
+                      @click=${this._onCaptureSnapshotNow}
                     >
-                      ${this._exportScope === "all" ? L.export_scope_all : L.export_scope_run}
+                      <ha-icon
+                        class=${this._capturingSnapshot ? "jr-spin" : ""}
+                        icon=${this._capturingSnapshot ? "mdi:loading" : "mdi:camera-outline"}
+                        aria-hidden="true"
+                      ></ha-icon>
                     </button>
-                  `
-                  : nothing
-              }
-              <button
-                type="button"
-                class="jr-chip-btn"
-                data-journal-export="markdown"
-                ?disabled=${exportDisabled}
-                @click=${() => this._onDownloadReport("markdown")}
-              >
-                <ha-icon icon="mdi:download-outline"></ha-icon>
-                MD
-              </button>
-              <button
-                type="button"
-                class="jr-chip-btn"
-                data-journal-export="json"
-                ?disabled=${exportDisabled}
-                @click=${() => this._onDownloadReport("json")}
-              >
-                <ha-icon icon="mdi:download-outline"></ha-icon>
-                JSON
-              </button>
-              ${
-                zipAvailable
-                  ? html`
-                    <button
-                      type="button"
-                      class="jr-chip-btn"
-                      data-journal-export="zip"
-                      ?disabled=${this._downloading}
-                      @click=${() => this._onDownloadReport("zip")}
-                    >
-                      <ha-icon icon="mdi:folder-zip-outline"></ha-icon>
-                      ${L.export_zip_btn}
-                    </button>
-                    <kc-tooltip
-                      label=${L.export_zip_btn}
-                      text=${L.export_zip_tooltip}
-                    ></kc-tooltip>
-                  `
-                  : nothing
-              }
-            </div>
+                    ${
+                      !canCaptureNow
+                        ? html`
+                          <kc-tooltip
+                            label=${L.snapshot_now_btn}
+                            text=${guardTip}
+                          ></kc-tooltip>
+                        `
+                        : nothing
+                    }
+                  </span>
+                `
+                : nothing
+            }
+
+            <button
+              type="button"
+              class="kc-icon-btn ${this._editRunOpen ? "is-active" : ""}"
+              data-toggle-edit-run="true"
+              aria-label=${L.edit_run_btn}
+              title=${L.edit_run_btn}
+              aria-expanded=${this._editRunOpen ? "true" : "false"}
+              @click=${() => this._toggleEditRun(run)}
+            >
+              <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
+            </button>
+
+            <button
+              type="button"
+              class="kc-icon-btn ${this._exportOpen ? "is-active" : ""}"
+              data-toggle-export="true"
+              aria-label=${L.export_btn}
+              title=${L.export_btn}
+              aria-expanded=${this._exportOpen ? "true" : "false"}
+              @click=${this._toggleExportPanel}
+            >
+              <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
+            </button>
           </div>
         </div>
 
-        <div class="jr-kpis">
-          <span class="jr-kpi ${run.status === "active" ? "is-active-run" : ""}">
-            <ha-icon
-              icon=${
-                run.status === "active" ? "mdi:check-circle-outline" : "mdi:archive-check-outline"
-              }
-            ></ha-icon>
-            ${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}
-          </span>
-          ${
-            geneticsLabel
-              ? html`
-                <span
-                  class="jr-kpi is-genetics ${isAuto ? "is-auto" : ""}"
-                  data-genetics-badge="true"
-                  data-genetics-type=${String(run.genetics_type || "")}
-                >
-                  <ha-icon
-                    icon=${isAuto ? "mdi:sprout" : "mdi:sun-clock-outline"}
-                  ></ha-icon>
-                  ${geneticsLabel}
-                </span>
-              `
-              : nothing
-          }
-          <span class="jr-kpi">${L.day_prefix} ${run.total_days}</span>
-          ${
-            run.flower_days > 0
-              ? html`
-                <span class="jr-kpi">
-                  <ha-icon icon="mdi:flower-outline"></ha-icon>
-                  ${run.flower_days} ${L.days_unit}
-                </span>
-              `
-              : nothing
-          }
-          <span class="jr-kpi">
-            <ha-icon icon="mdi:flash-outline"></ha-icon>
-            ${run.total_energy_kwh} kWh
-          </span>
-          ${
-            typeof run.dry_yield_grams === "number" && run.dry_yield_grams > 0
-              ? html`
-                <span class="jr-kpi" data-yield-badge="true">
-                  <ha-icon icon="mdi:scale-balance"></ha-icon>
-                  ${run.dry_yield_grams} ${L.yield_unit}
-                </span>
-              `
-              : nothing
-          }
-          ${
-            typeof run.yield_grams_per_kwh === "number" && Number.isFinite(run.yield_grams_per_kwh)
-              ? html`
-                <span class="jr-kpi is-efficiency" data-efficiency-badge="true">
-                  ${run.yield_grams_per_kwh.toFixed(2)} g/kWh
-                </span>
-              `
-              : nothing
-          }
-          ${
-            run.average_stability_score != null
-              ? html`
-                <span class="jr-kpi">
-                  <ha-icon icon="mdi:shield-check-outline"></ha-icon>
-                  ${run.average_stability_score}%
-                </span>
-              `
-              : nothing
-          }
-          <span class="jr-kpi">
-            <ha-icon icon="mdi:note-text-outline"></ha-icon>
-            ${run.journal_count}
-          </span>
-          <span class="jr-kpi">
-            <ha-icon icon="mdi:camera-outline"></ha-icon>
-            ${run.snapshot_count}
-          </span>
+        <div class="jr-run-summary">
+          <div class="jr-run-identity" data-run-meta-line="true">
+            ${identityItems}
+          </div>
+          <div class="jr-run-facts jr-tabular">
+            ${factItems}
+          </div>
         </div>
-
-        ${
-          metaParts.length
-            ? html`<div class="jr-meta-line" data-run-meta-line="true">${metaParts}</div>`
-            : nothing
-        }
 
         ${this._renderEditRunPanel(run, L)}
         ${this._renderComposer(payload, run, L)}
+        ${renderExportPanel({
+          open: this._exportOpen,
+          runsCount: runs.length,
+          exportScope: this._exportScope,
+          exportDisabled,
+          zipAvailable,
+          downloading: this._downloading,
+          downloadingFormat: this._downloadingFormat,
+          labels: L,
+          onClose: () => {
+            this._exportOpen = false;
+          },
+          onScopeChange: (scope) => {
+            this._exportScope = scope;
+          },
+          onDownload: (fmt) => {
+            void this._onDownloadReport(fmt);
+          },
+        })}
 
         ${
-          this._feedbackText &&
-          (this._feedbackKind === "is-error" || this._feedbackKind === "is-warn")
+          this._feedbackText
             ? html`<div
               class="jr-feedback kc-alert ${this._feedbackKind}"
               role=${this._feedbackKind === "is-error" ? "alert" : "status"}
             >
-              <span>${this._feedbackText}</span>
+              <span class="jr-alert-content">
+                ${
+                  this._feedbackKind === "is-error" || this._feedbackKind === "is-warn"
+                    ? html`<ha-icon
+                      icon=${
+                        this._feedbackKind === "is-error"
+                          ? "mdi:alert-circle-outline"
+                          : "mdi:alert-outline"
+                      }
+                      aria-hidden="true"
+                    ></ha-icon>`
+                    : nothing
+                }
+                <span>${this._feedbackText}</span>
+              </span>
               <button
                 type="button"
                 class="kc-alert-dismiss"
@@ -1589,18 +1809,11 @@ export class KrautControlJournalCard extends LitElement {
                   this._feedbackKind = "";
                 }}
               >
-                ✕
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
               </button>
             </div>`
-            : this._feedbackText
-              ? html`<div class="jr-feedback ${this._feedbackKind}" role="status">
-                ${this._feedbackText}
-              </div>`
-              : nothing
+            : nothing
         }
-
-        ${this._renderMacroTimeline(macro, L)}
-        ${this._renderDaySummary(activeDayBucket, L)}
 
         ${
           run.notes
@@ -1610,70 +1823,271 @@ export class KrautControlJournalCard extends LitElement {
             : nothing
         }
 
-        ${this._renderGallery(payload, run, payload.snapshots || [], L)}
+        ${this._renderMacroTimeline(macro, L)}
 
-        <div class="jr-filters">
-          <div class="jr-filter-pills">
+        <div class="jr-view-bar">
+          <div class="kc-segmented jr-tabs" role="tablist" aria-label=${L.timeline_bar_heading}>
             ${(
               [
-                ["all", L.filter_all],
-                ["journal", L.filter_notes],
-                ["phase", L.filter_phases],
-                ["snapshot", L.filter_photos],
+                ["all", L.tab_timeline, allItems.length],
+                ["journal", L.filter_notes, notesCount],
+                ["snapshot", L.filter_photos, photosCount],
+                ["phase", L.filter_phases, phasesCount],
               ] as const
             ).map(
-              ([key, label]) => html`
+              ([key, label, count]) => html`
                 <button
                   type="button"
-                  class="jr-chip-btn ${this._filter === key ? "is-active" : ""}"
+                  role="tab"
+                  class="kc-seg-btn"
                   data-filter=${key}
-                  aria-pressed=${this._filter === key ? "true" : "false"}
+                  aria-selected=${this._filter === key ? "true" : "false"}
                   @click=${() => {
                     this._filter = key;
                   }}
                 >
-                  ${label}
+                  <span>${label}</span>
+                  ${count > 0 ? html`<span class="jr-tab-count">${count}</span>` : nothing}
                 </button>
               `,
             )}
-            ${
-              selectedPhaseLabel
-                ? html`
-                  <button
-                    type="button"
-                    class="jr-chip-btn is-active"
-                    data-clear-phase-filter="true"
-                    @click=${() => {
-                      this._selectedPhaseFilter = null;
-                    }}
-                  >
-                    ${selectedPhaseLabel} ✕
-                  </button>
-                `
-                : nothing
-            }
           </div>
-          <button
-            type="button"
-            class="jr-chip-btn"
-            data-toggle-sort="true"
-            aria-pressed=${this._newestFirst ? "true" : "false"}
-            @click=${() => {
-              this._newestFirst = !this._newestFirst;
-            }}
-          >
-            ${this._newestFirst ? `↓ ${L.sort_newest}` : `↑ ${L.sort_oldest}`}
-          </button>
+
+          <div class="jr-view-controls">
+            <button
+              type="button"
+              class="kc-icon-btn jr-search-toggle ${this._searchOpen || hasSearchOrCatFilter ? "is-active" : ""}"
+              data-toggle-search="true"
+              aria-label=${L.search_toggle}
+              title=${L.search_toggle}
+              aria-expanded=${this._searchOpen ? "true" : "false"}
+              @click=${() => {
+                this._searchOpen = !this._searchOpen;
+              }}
+            >
+              <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
+              ${
+                !this._searchOpen && hasSearchOrCatFilter
+                  ? html`<span class="jr-active-dot" aria-hidden="true"></span>`
+                  : nothing
+              }
+            </button>
+
+            <button
+              type="button"
+              class="kc-btn-secondary jr-sort-btn"
+              data-toggle-sort="true"
+              aria-pressed=${this._newestFirst ? "true" : "false"}
+              @click=${() => {
+                this._newestFirst = !this._newestFirst;
+              }}
+            >
+              <ha-icon
+                icon=${this._newestFirst ? "mdi:sort-descending" : "mdi:sort-ascending"}
+                aria-hidden="true"
+              ></ha-icon>
+              <span>${this._newestFirst ? L.sort_newest : L.sort_oldest}</span>
+            </button>
+          </div>
         </div>
 
         ${
-          ordered.length
+          this._searchOpen
             ? html`
-              <div class="jr-timeline">
-                ${ordered.map((item) => this._renderTimelineItem(item, payload, L))}
+              <div class="jr-search-bar" data-search-panel="true">
+                <div class="jr-search-input-wrap">
+                  <ha-icon class="jr-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
+                  <input
+                    type="search"
+                    class="kc-input"
+                    data-journal-search="true"
+                    aria-label=${L.search_placeholder}
+                    placeholder=${L.search_placeholder}
+                    .value=${this._searchQuery}
+                    @input=${(ev: Event) => {
+                      this._searchQuery = (ev.target as HTMLInputElement)?.value || "";
+                    }}
+                  />
+                  ${
+                    this._searchQuery
+                      ? html`
+                        <button
+                          type="button"
+                          class="kc-icon-btn jr-search-clear"
+                          data-clear-search="true"
+                          aria-label=${L.search_clear}
+                          @click=${() => {
+                            this._searchQuery = "";
+                          }}
+                        >
+                          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                        </button>
+                      `
+                      : nothing
+                  }
+                </div>
+                ${
+                  showCategoryFilters && (payload.categories || []).length > 0
+                    ? html`
+                      <div class="jr-cat-pills" role="group" aria-label=${L.category_label}>
+                        ${(payload.categories || []).map((cat) => {
+                          const color = CAT_COLORS[cat.id] || "#607d8b";
+                          const icon = categoryIcon(cat.id, cat.icon);
+                          const selected = this._selectedCategoryFilter === cat.id;
+                          return html`
+                            <button
+                              type="button"
+                              class="jr-cat-pill ${selected ? "is-selected" : ""}"
+                              style="--cat-color: ${color}"
+                              data-filter-cat=${cat.id}
+                              aria-pressed=${selected ? "true" : "false"}
+                              @click=${() => {
+                                this._selectedCategoryFilter = selected ? null : cat.id;
+                              }}
+                            >
+                              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                              <span>${cat.label}</span>
+                            </button>
+                          `;
+                        })}
+                      </div>
+                    `
+                    : nothing
+                }
               </div>
             `
-            : html`<div class="jr-empty">${L.empty_timeline}</div>`
+            : nothing
+        }
+
+        ${this._renderDaySummary(activeDayBucket, L)}
+
+        ${
+          selectedPhaseLabel || selectedCategoryObj || queryLower
+            ? html`
+              <div class="jr-active-filters" data-active-filters="true">
+                ${
+                  selectedPhaseLabel
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-btn-secondary jr-filter-chip"
+                        data-clear-phase-filter="true"
+                        @click=${() => {
+                          this._selectedPhaseFilter = null;
+                        }}
+                      >
+                        <span>${selectedPhaseLabel}</span>
+                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                      </button>
+                    `
+                    : nothing
+                }
+                ${
+                  selectedCategoryObj
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-btn-secondary jr-filter-chip"
+                        data-clear-category-filter="true"
+                        @click=${() => {
+                          this._selectedCategoryFilter = null;
+                        }}
+                      >
+                        <ha-icon
+                          icon=${categoryIcon(selectedCategoryObj.id, selectedCategoryObj.icon)}
+                          aria-hidden="true"
+                        ></ha-icon>
+                        <span>${selectedCategoryObj.label}</span>
+                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                      </button>
+                    `
+                    : nothing
+                }
+                ${
+                  queryLower
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-btn-secondary jr-filter-chip"
+                        data-clear-query-chip="true"
+                        @click=${() => {
+                          this._searchQuery = "";
+                        }}
+                      >
+                        <span>“${this._searchQuery.trim()}”</span>
+                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                      </button>
+                    `
+                    : nothing
+                }
+                ${
+                  activeFilterCount > 1
+                    ? html`
+                      <button
+                        type="button"
+                        class="jr-link-btn"
+                        data-clear-all-filters="true"
+                        @click=${this._clearAllFilters}
+                      >
+                        ${L.clear_filters}
+                      </button>
+                    `
+                    : nothing
+                }
+              </div>
+            `
+            : nothing
+        }
+
+        ${
+          this._filter === "snapshot"
+            ? renderPhotoGallery({
+                run,
+                snapshots: orderedSnapshots,
+                totalSnapshotCount: allSnapshots.length,
+                hasActiveFilters: activeFilterCount > 0,
+                mediaUrls: this._mediaUrls,
+                labels: L,
+                onOpenTimelapse: (r) => this._openTimelapseLightbox(r),
+                onOpenSnapshot: (idx) => this._openSnapshotLightbox(idx),
+                onClearFilters: () => this._clearAllFilters(),
+                onImageError: (path) => this._onImageError(path),
+              })
+            : orderedItems.length
+              ? html`
+                <div class="kc-divider-list jr-timeline">
+                  ${orderedItems.map((item) => this._renderTimelineItem(item, payload, L))}
+                </div>
+              `
+              : html`
+                <div class="kc-empty-state jr-empty-block">
+                  <ha-icon icon="mdi:notebook-outline" aria-hidden="true"></ha-icon>
+                  <span>${activeFilterCount > 0 ? L.empty_filtered : L.empty_timeline}</span>
+                  ${
+                    activeFilterCount > 0
+                      ? html`
+                        <button
+                          type="button"
+                          class="kc-btn-secondary"
+                          @click=${this._clearAllFilters}
+                        >
+                          ${L.clear_filters}
+                        </button>
+                      `
+                      : html`
+                        <button
+                          type="button"
+                          class="kc-btn-tonal"
+                          data-empty-new-entry="true"
+                          @click=${() => this._toggleComposer(run)}
+                        >
+                          <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
+                          <span>${L.first_entry_btn}</span>
+                        </button>
+                      `
+                  }
+                </div>
+              `
         }
       </ha-card>
       ${this._renderLightbox(L)}
@@ -1687,6 +2101,6 @@ registerCustomCard({
   type: "kraut-control-journal-card",
   name: "KrautControl Grow Journal & Photo Timeline",
   description:
-    "Run switcher, editable run metadata, backdatable grow notes with automatic climate context, two-level interactive phase/calendar timeline, authenticated camera snapshot gallery, and MD/JSON/ZIP downloads.",
+    "Run switcher, editable run metadata, backdatable grow notes with MDI categories & automatic climate context, sleek phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
   preview: true,
 });

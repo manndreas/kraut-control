@@ -1,16 +1,24 @@
 /**
- * Pure Lit template renderers for Grow Journal modal/collapsible panels:
+ * Pure Lit template renderers for Grow Journal collapsible & modal panels:
  * - Edit Run Metadata panel (`renderEditRunPanel`)
  * - New Journal Entry composer (`renderComposer`)
+ * - Contextual Report Export drawer (`renderExportPanel`)
  * - Full-screen Media Lightbox (`renderLightbox`)
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../generated/card_i18n.ts";
-import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../types.ts";
+import type {
+  JournalPayload,
+  JournalRunSummary,
+  JournalSnapshotItem,
+  ReportFormat,
+} from "../types.ts";
 import {
   CAT_COLORS,
+  categoryIcon,
+  type ExportScope,
   type LightboxMedia,
   type PhotoAttachMode,
   type RunMetadataDraft,
@@ -39,23 +47,27 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
       @submit=${props.onSubmit}
     >
       <div class="jr-panel-head">
-        <span>${L.edit_run_btn} · ${props.run.run_id}</span>
+        <span class="jr-panel-title">
+          <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
+          <span>${L.edit_run_btn}</span>
+          <span class="jr-panel-sub">${props.run.run_id}</span>
+        </span>
         <button
           type="button"
-          class="jr-icon-btn"
+          class="kc-icon-btn jr-panel-close"
           aria-label=${L.close}
           @click=${props.onClose}
         >
-          <ha-icon icon="mdi:close"></ha-icon>
+          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
         </button>
       </div>
 
       <div class="jr-form-grid">
         <div class="jr-field">
-          <label for="jr-meta-name">${L.run_name_label}</label>
+          <label class="kc-field-label" for="jr-meta-name">${L.run_name_label}</label>
           <input
             id="jr-meta-name"
-            class="jr-input"
+            class="kc-input"
             type="text"
             maxlength="120"
             .value=${d.runName}
@@ -64,10 +76,10 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-cultivar">${L.cultivar_label}</label>
+          <label class="kc-field-label" for="jr-meta-cultivar">${L.cultivar_label}</label>
           <input
             id="jr-meta-cultivar"
-            class="jr-input"
+            class="kc-input"
             type="text"
             maxlength="120"
             .value=${d.cultivar}
@@ -76,10 +88,10 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-breeder">${L.breeder_label}</label>
+          <label class="kc-field-label" for="jr-meta-breeder">${L.breeder_label}</label>
           <input
             id="jr-meta-breeder"
-            class="jr-input"
+            class="kc-input"
             type="text"
             maxlength="120"
             .value=${d.breeder}
@@ -88,10 +100,10 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-genetics">${L.genetics_label}</label>
+          <label class="kc-field-label" for="jr-meta-genetics">${L.genetics_label}</label>
           <select
             id="jr-meta-genetics"
-            class="kc-select"
+            class="kc-select jr-full-select"
             .value=${d.geneticsType}
             @change=${(ev: Event) =>
               props.onUpdateField("geneticsType", (ev.target as HTMLSelectElement).value)}
@@ -105,10 +117,10 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           </select>
         </div>
         <div class="jr-field">
-          <label for="jr-meta-plants">${L.plant_count_label}</label>
+          <label class="kc-field-label" for="jr-meta-plants">${L.plant_count_label}</label>
           <input
             id="jr-meta-plants"
-            class="jr-input"
+            class="kc-input"
             type="number"
             min="0"
             max="500"
@@ -119,10 +131,10 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-substrate">${L.substrate_note_label}</label>
+          <label class="kc-field-label" for="jr-meta-substrate">${L.substrate_note_label}</label>
           <input
             id="jr-meta-substrate"
-            class="jr-input"
+            class="kc-input"
             type="text"
             maxlength="160"
             .value=${d.substrateNote}
@@ -131,10 +143,10 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
           />
         </div>
         <div class="jr-field">
-          <label for="jr-meta-yield">${L.dry_yield_label}</label>
+          <label class="kc-field-label" for="jr-meta-yield">${L.dry_yield_label}</label>
           <input
             id="jr-meta-yield"
-            class="jr-input"
+            class="kc-input"
             type="number"
             min="0"
             max="10000"
@@ -150,17 +162,22 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
         <div class="jr-form-btns">
           <button
             type="button"
-            class="jr-chip-btn"
+            class="kc-btn-secondary"
             @click=${props.onClose}
           >
             ${L.cancel_btn}
           </button>
           <button
             type="submit"
-            class="jr-submit-btn"
+            class="kc-btn-tonal"
             data-save-run-meta="true"
             ?disabled=${props.saving}
           >
+            <ha-icon
+              class=${props.saving ? "jr-spin" : ""}
+              icon=${props.saving ? "mdi:loading" : "mdi:check"}
+              aria-hidden="true"
+            ></ha-icon>
             ${props.saving ? L.saving : L.save_changes_btn}
           </button>
         </div>
@@ -177,12 +194,14 @@ export interface ComposerProps {
   category: string;
   noteText: string;
   noteTimestamp: string;
+  backdateOpen: boolean;
   photoMode: PhotoAttachMode;
   submitting: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onCategoryChange: (catId: string) => void;
   onNoteTextChange: (text: string) => void;
+  onToggleBackdate: () => void;
   onNoteTimestampChange: (ts: string) => void;
   onPhotoModeToggle: (mode: "capture" | "latest") => void;
   onSubmit: (ev: Event) => void;
@@ -196,6 +215,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   // Archived runs and backdated notes cannot attach live/latest photos (which reflect "now",
   // not the historical timestamp), so suppress camera capture and dark-guard UI for them.
   const isArchived = run.status === "completed";
+  const showBackdateInput = isArchived || props.backdateOpen || Boolean(props.noteTimestamp.trim());
   const isBackdated = isArchived || Boolean(props.noteTimestamp.trim());
   const canCapture = !isBackdated && Boolean(payload.can_capture_snapshot_now);
   const hasCamera = !isBackdated && Boolean(payload.has_camera);
@@ -205,20 +225,24 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   return html`
     <form class="jr-panel jr-composer" @submit=${props.onSubmit}>
       <div class="jr-panel-head">
-        <span>${L.new_entry_btn}</span>
+        <span class="jr-panel-title">
+          <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
+          <span>${L.new_entry_btn}</span>
+        </span>
         <button
           type="button"
-          class="jr-icon-btn"
+          class="kc-icon-btn jr-panel-close"
           aria-label=${L.close}
           @click=${props.onClose}
         >
-          <ha-icon icon="mdi:close"></ha-icon>
+          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
         </button>
       </div>
 
       <div class="jr-cat-pills" role="group" aria-label=${L.category_label}>
         ${categories.map((cat) => {
           const color = CAT_COLORS[cat.id] || "#607d8b";
+          const icon = categoryIcon(cat.id, cat.icon);
           const selected = props.category === cat.id;
           return html`
             <button
@@ -229,15 +253,15 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
               aria-pressed=${selected ? "true" : "false"}
               @click=${() => props.onCategoryChange(cat.id)}
             >
-              <span class="jr-dot"></span>
-              ${cat.label}
+              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+              <span>${cat.label}</span>
             </button>
           `;
         })}
       </div>
 
       <textarea
-        class="jr-textarea"
+        class="kc-textarea"
         id="jr-note-input"
         aria-label=${L.note_placeholder}
         maxlength="1000"
@@ -247,49 +271,92 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
           props.onNoteTextChange((ev.target as HTMLTextAreaElement)?.value || "")}
       ></textarea>
 
-      <div class="jr-field">
-        <label for="jr-composer-ts">
-          ${L.date_time_label}
-        </label>
-        <input
-          id="jr-composer-ts"
-          class="jr-input"
-          type="datetime-local"
-          data-composer-timestamp="true"
-          .value=${props.noteTimestamp}
-          @input=${(ev: Event) =>
-            props.onNoteTimestampChange((ev.target as HTMLInputElement)?.value || "")}
-        />
-        <span class="jr-field-hint">
-          ${isArchived ? L.backdate_archived_hint : L.date_time_now_hint}
-        </span>
-      </div>
+      ${
+        showBackdateInput
+          ? html`
+            <div class="jr-field jr-backdate-box">
+              <div class="jr-backdate-head">
+                <label class="kc-field-label" for="jr-composer-ts">
+                  ${L.date_time_label}
+                </label>
+                ${
+                  !isArchived
+                    ? html`
+                      <button
+                        type="button"
+                        class="jr-link-btn"
+                        data-reset-backdate="true"
+                        @click=${() => {
+                          props.onNoteTimestampChange("");
+                          props.onToggleBackdate();
+                        }}
+                      >
+                        <ha-icon icon="mdi:clock-check-outline" aria-hidden="true"></ha-icon>
+                        ${L.backdate_reset}
+                      </button>
+                    `
+                    : nothing
+                }
+              </div>
+              <input
+                id="jr-composer-ts"
+                class="kc-input"
+                type="datetime-local"
+                data-composer-timestamp="true"
+                .value=${props.noteTimestamp}
+                @input=${(ev: Event) =>
+                  props.onNoteTimestampChange((ev.target as HTMLInputElement)?.value || "")}
+              />
+              <span class="jr-field-hint">
+                ${isArchived ? L.backdate_archived_hint : L.date_time_now_hint}
+              </span>
+            </div>
+          `
+          : nothing
+      }
 
       <div class="jr-composer-foot">
         <div class="jr-photo-opts">
+          ${
+            !isArchived && !showBackdateInput
+              ? html`
+                <button
+                  type="button"
+                  class="kc-btn-secondary"
+                  data-toggle-backdate="true"
+                  @click=${props.onToggleBackdate}
+                >
+                  <ha-icon icon="mdi:clock-edit-outline" aria-hidden="true"></ha-icon>
+                  ${L.backdate_toggle}
+                </button>
+              `
+              : nothing
+          }
           ${
             canCapture
               ? html`
                 <button
                   type="button"
-                  class="jr-chip-btn ${props.photoMode === "capture" ? "is-active" : ""}"
+                  class="kc-btn-secondary ${props.photoMode === "capture" ? "is-active" : ""}"
                   data-photo-mode="capture"
                   aria-pressed=${props.photoMode === "capture" ? "true" : "false"}
                   @click=${() => props.onPhotoModeToggle("capture")}
                 >
-                  <ha-icon icon="mdi:camera-outline"></ha-icon>
+                  <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
                   ${L.attach_live_photo}
                 </button>
               `
               : hasCamera
                 ? html`
                   <span class="jr-guard-note" data-dark-guard="true">
-                    <ha-icon icon="mdi:weather-night"></ha-icon>
-                    ${
-                      payload.dark_period_light_leak_guard
-                        ? L.dark_guard_flowering
-                        : L.dark_guard_night
-                    }
+                    <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
+                    <span>
+                      ${
+                        payload.dark_period_light_leak_guard
+                          ? L.dark_guard_flowering
+                          : L.dark_guard_night
+                      }
+                    </span>
                   </span>
                 `
                 : nothing
@@ -299,12 +366,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
               ? html`
                 <button
                   type="button"
-                  class="jr-chip-btn ${props.photoMode === "latest" ? "is-active" : ""}"
+                  class="kc-btn-secondary ${props.photoMode === "latest" ? "is-active" : ""}"
                   data-photo-mode="latest"
                   aria-pressed=${props.photoMode === "latest" ? "true" : "false"}
                   @click=${() => props.onPhotoModeToggle("latest")}
                 >
-                  <ha-icon icon="mdi:image-outline"></ha-icon>
+                  <ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>
                   ${L.link_latest_photo}
                 </button>
               `
@@ -315,17 +382,157 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         <div class="jr-form-btns">
           <button
             type="button"
-            class="jr-chip-btn"
+            class="kc-btn-secondary"
             @click=${props.onClose}
           >
             ${L.cancel_btn}
           </button>
-          <button type="submit" class="jr-submit-btn" ?disabled=${submitDisabled}>
+          <button type="submit" class="kc-btn-tonal" ?disabled=${submitDisabled}>
+            <ha-icon
+              class=${props.submitting ? "jr-spin" : ""}
+              icon=${props.submitting ? "mdi:loading" : "mdi:check"}
+              aria-hidden="true"
+            ></ha-icon>
             ${props.submitting ? L.saving : L.add_btn}
           </button>
         </div>
       </div>
     </form>
+  `;
+}
+
+export interface ExportPanelProps {
+  open: boolean;
+  runsCount: number;
+  exportScope: ExportScope;
+  exportDisabled: boolean;
+  zipAvailable: boolean;
+  downloading: boolean;
+  downloadingFormat: ReportFormat | "zip" | null;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  onClose: () => void;
+  onScopeChange: (scope: ExportScope) => void;
+  onDownload: (format: ReportFormat | "zip") => void;
+}
+
+export function renderExportPanel(props: ExportPanelProps): TemplateResult | typeof nothing {
+  if (!props.open) return nothing;
+  const L = props.labels;
+
+  return html`
+    <div class="jr-panel jr-export-panel" data-export-panel="true">
+      <div class="jr-panel-head">
+        <span class="jr-panel-title">
+          <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
+          <span>${L.export_heading}</span>
+        </span>
+        <button
+          type="button"
+          class="kc-icon-btn jr-panel-close"
+          aria-label=${L.close}
+          @click=${props.onClose}
+        >
+          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+        </button>
+      </div>
+
+      <div class="jr-export-row">
+        ${
+          props.runsCount > 1
+            ? html`
+              <div class="jr-export-scope">
+                <span class="jr-export-scope-label">${L.export_scope_label}</span>
+                <div class="kc-segmented" role="group" aria-label=${L.export_scope_label}>
+                  <button
+                    type="button"
+                    class="kc-seg-btn"
+                    data-export-scope="run"
+                    aria-pressed=${props.exportScope === "run" ? "true" : "false"}
+                    ?disabled=${props.downloading}
+                    @click=${() => props.onScopeChange("run")}
+                  >
+                    ${L.export_scope_run}
+                  </button>
+                  <button
+                    type="button"
+                    class="kc-seg-btn"
+                    data-export-scope="all"
+                    aria-pressed=${props.exportScope === "all" ? "true" : "false"}
+                    ?disabled=${props.downloading}
+                    @click=${() => props.onScopeChange("all")}
+                  >
+                    ${L.export_scope_all}
+                  </button>
+                </div>
+              </div>
+            `
+            : nothing
+        }
+
+        <div class="jr-export-actions">
+          <button
+            type="button"
+            class="kc-btn-tonal"
+            data-journal-export="markdown"
+            ?disabled=${props.exportDisabled}
+            @click=${() => props.onDownload("markdown")}
+          >
+            <ha-icon
+              class=${props.downloadingFormat === "markdown" ? "jr-spin" : ""}
+              icon=${
+                props.downloadingFormat === "markdown"
+                  ? "mdi:loading"
+                  : "mdi:language-markdown-outline"
+              }
+              aria-hidden="true"
+            ></ha-icon>
+            ${L.export_md_btn}
+          </button>
+          <button
+            type="button"
+            class="kc-btn-secondary"
+            data-journal-export="json"
+            ?disabled=${props.exportDisabled}
+            @click=${() => props.onDownload("json")}
+          >
+            <ha-icon
+              class=${props.downloadingFormat === "json" ? "jr-spin" : ""}
+              icon=${props.downloadingFormat === "json" ? "mdi:loading" : "mdi:code-json"}
+              aria-hidden="true"
+            ></ha-icon>
+            ${L.export_json_btn}
+          </button>
+          ${
+            props.zipAvailable
+              ? html`
+                <button
+                  type="button"
+                  class="kc-btn-secondary"
+                  data-journal-export="zip"
+                  ?disabled=${props.downloading}
+                  @click=${() => props.onDownload("zip")}
+                >
+                  <ha-icon
+                    class=${props.downloadingFormat === "zip" ? "jr-spin" : ""}
+                    icon=${
+                      props.downloadingFormat === "zip" ? "mdi:loading" : "mdi:folder-zip-outline"
+                    }
+                    aria-hidden="true"
+                  ></ha-icon>
+                  ${L.export_zip_btn}
+                </button>
+              `
+              : nothing
+          }
+        </div>
+      </div>
+
+      ${
+        props.zipAvailable
+          ? html`<div class="jr-field-hint">${L.export_zip_tooltip}</div>`
+          : nothing
+      }
+    </div>
   `;
 }
 
@@ -373,12 +580,12 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                 ? html`
                   <button
                     type="button"
-                    class="jr-chip-btn is-danger"
+                    class="kc-btn-secondary is-danger"
                     data-lightbox-delete="true"
                     aria-label=${L.delete_snapshot_btn}
                     @click=${props.onToggleConfirmDelete}
                   >
-                    <ha-icon icon="mdi:trash-can-outline"></ha-icon>
+                    <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
                     ${L.delete_snapshot_btn}
                   </button>
                 `
@@ -386,11 +593,12 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
             }
             <button
               type="button"
-              class="jr-chip-btn"
+              class="kc-btn-secondary"
               data-close-lightbox="true"
               @click=${props.onClose}
             >
-              ✕ ${L.close}
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+              ${L.close}
             </button>
           </div>
         </div>
@@ -404,14 +612,14 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                   <span class="jr-confirm-actions">
                     <button
                       type="button"
-                      class="jr-chip-btn"
+                      class="kc-btn-secondary"
                       @click=${props.onCancelDelete}
                     >
                       ${L.cancel_btn}
                     </button>
                     <button
                       type="button"
-                      class="jr-chip-btn is-danger"
+                      class="kc-btn-secondary is-danger"
                       data-confirm-lightbox-yes="true"
                       ?disabled=${props.submitting}
                       @click=${() => {
@@ -436,7 +644,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                 @error=${() => props.onImageError(lb.path)}
               />`
               : html`<div class="jr-thumb-placeholder">
-                <ha-icon icon="mdi:camera-outline"></ha-icon>
+                <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
               </div>`
           }
         </div>
@@ -446,20 +654,22 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
               <div class="jr-lightbox-nav">
                 <button
                   type="button"
-                  class="jr-chip-btn"
+                  class="kc-btn-secondary"
                   @click=${() => props.onStep(-1)}
                 >
-                  ← ${L.prev}
+                  <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+                  ${L.prev}
                 </button>
-                <span class="jr-lightbox-sub">
+                <span class="jr-lightbox-sub jr-tabular">
                   ${(lb.snapshotIndex ?? 0) + 1} / ${props.snapshots.length}
                 </span>
                 <button
                   type="button"
-                  class="jr-chip-btn"
+                  class="kc-btn-secondary"
                   @click=${() => props.onStep(1)}
                 >
-                  ${L.next} →
+                  ${L.next}
+                  <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
                 </button>
               </div>
             `

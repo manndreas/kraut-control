@@ -224,11 +224,12 @@ automatically via WebSocket:
 
 - **KrautControl Grow Journal & Photo Timeline
   (`custom:kraut-control-journal-card`):** Run switcher across active and
-  archived runs, quick-add grow notes with automatic climate context and
-  lights-on camera snapshot (strictly honoring the flowering dark-period guard),
-  authenticated photo strip & lightbox, timelapse GIF viewer, chronological
-  milestone/note/photo timeline, and 1-click report download for the selected
-  run:
+  archived runs, editable run metadata, quick-add backdatable grow notes with
+  MDI categories, automatic climate context, and lights-on camera snapshots
+  (strictly honoring the flowering dark-period guard), sleek phase progress bar
+  and calendar, unified `Timeline | Notes | Photos | Phases` tabs with a
+  responsive photo gallery grid, lightbox & timelapse GIF viewer, collapsible
+  search/category filter, and a dedicated Markdown/JSON/ZIP export drawer:
 
   ```yaml
   type: custom:kraut-control-journal-card
