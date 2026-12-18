@@ -753,12 +753,23 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
   expect(bullet!.getBoundingClientRect().width).toBeGreaterThan(200);
   expect(card.shadowRoot?.querySelector(".cc-bullet-ceil-tick")).not.toBeNull();
 
+  // Toolbar range switcher and sensor drill-down button share identical 36px height
+  const rangesEl = card.shadowRoot?.querySelector<HTMLElement>(".cc-ranges");
+  const moreInfoBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".cc-more-info-btn");
+  expect(rangesEl).not.toBeNull();
+  expect(moreInfoBtn).not.toBeNull();
+  expect(
+    Math.abs(
+      rangesEl!.getBoundingClientRect().height - moreInfoBtn!.getBoundingClientRect().height,
+    ),
+  ).toBeLessThanOrEqual(1);
+
   // Toolbar sensor drill-down dispatches composed hass-more-info
   let moreInfoId = "";
   card.addEventListener("hass-more-info", (ev) => {
     moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
   });
-  card.shadowRoot?.querySelector<HTMLButtonElement>(".cc-more-info-btn")?.click();
+  moreInfoBtn?.click();
   expect(moreInfoId).toBe("sensor.browser_rh");
 
   // 412px 1-column HA section width & 360px mobile maintain zero horizontal overflow

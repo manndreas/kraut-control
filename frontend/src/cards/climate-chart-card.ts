@@ -944,6 +944,8 @@ export class KrautControlClimateChartCard extends LitElement {
     }
 
     const yDecimals = resolveYTickDecimals(this._metric, domain.ticks);
+    const yTickLabels = domain.ticks.map((tick) => formatNum(tick, lang, yDecimals));
+    const widestYTick = yTickLabels.reduce((a, b) => (b.length > a.length ? b : a), "");
     const gradId = `cc-area-${this._metric}`;
 
     const showDayNightLegend =
@@ -968,6 +970,7 @@ export class KrautControlClimateChartCard extends LitElement {
     return html`
       <div class="cc-chart-shell" style="--cc-accent:${accent}">
         <div class="cc-y-axis" aria-hidden="true">
+          <span class="cc-y-sizer">${widestYTick}</span>
           ${domain.ticks.map((tick, idx) => {
             const topPct = ((domain.max - tick) / ySpan) * 100;
             const edgeCls =
@@ -978,7 +981,7 @@ export class KrautControlClimateChartCard extends LitElement {
                   : "";
             return html`
               <span class="cc-y-tick ${edgeCls}" style="top:${topPct.toFixed(1)}%">
-                ${formatNum(tick, lang, yDecimals)}
+                ${yTickLabels[idx]}
               </span>
             `;
           })}

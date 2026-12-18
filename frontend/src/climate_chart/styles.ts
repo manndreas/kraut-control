@@ -21,12 +21,16 @@ export const CLIMATE_CHART_STYLES = css`
     position: relative;
     /* Keep visible so <kc-tooltip> popovers are never clipped by card bounds. */
     overflow: visible;
-    padding: 14px 16px 13px;
+    padding: 14px 16px;
     color: var(--primary-text-color);
     background: var(--kc-surface-card);
   }
 
   /* ── Tier 0: Header Phase Badge (paired with KC_CARD_CHROME_STYLES) ─────── */
+  .kc-card-header {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+  }
   .cc-phase-badge {
     color: var(--primary-text-color);
   }
@@ -56,7 +60,7 @@ export const CLIMATE_CHART_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   .cc-alert-banner {
     display: flex;
@@ -97,17 +101,17 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-tabs {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-    gap: 6px;
-    margin-bottom: 10px;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   .cc-tab {
     appearance: none;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 3px;
+    gap: 4px;
     min-width: 0;
-    padding: 7px 9px;
+    padding: 8px 10px;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
     background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
@@ -143,7 +147,7 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-tab-label {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
     font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
@@ -213,19 +217,19 @@ export const CLIMATE_CHART_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 10px;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .cc-meta-col {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
   .cc-target-summary {
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 5px;
     font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
     color: var(--primary-text-color);
@@ -251,14 +255,19 @@ export const CLIMATE_CHART_STYLES = css`
     flex-shrink: 0;
     margin-left: auto;
   }
+  /* Match 36px outer height across .cc-ranges (28 + 6 pad + 2 border) and .cc-more-info-btn. */
+  .cc-ranges .kc-seg-btn {
+    min-height: 28px;
+    padding: 3px 9px;
+  }
   .cc-more-info-btn {
     appearance: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-divider);
@@ -282,7 +291,7 @@ export const CLIMATE_CHART_STYLES = css`
     height: 14px;
     display: flex;
     align-items: center;
-    margin-bottom: 9px;
+    margin-bottom: 14px;
     user-select: none;
   }
   .cc-bullet-track {
@@ -353,16 +362,26 @@ export const CLIMATE_CHART_STYLES = css`
   /* ── Tier 3: SVG Trend Chart, Pixel-Aligned Axes & Crosshair Tooltip ────── */
   .cc-chart-shell {
     display: grid;
-    grid-template-columns: 38px 1fr;
+    grid-template-columns: max-content 1fr;
     grid-template-rows: 168px auto;
-    column-gap: 6px;
-    row-gap: 3px;
+    column-gap: 8px;
+    row-gap: 4px;
     align-items: stretch;
   }
   .cc-y-axis {
     position: relative;
     height: 168px;
+    min-width: 18px;
     user-select: none;
+  }
+  .cc-y-sizer {
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-size: var(--kc-font-xs, 0.78rem);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .cc-y-tick {
     position: absolute;
@@ -435,7 +454,7 @@ export const CLIMATE_CHART_STYLES = css`
     position: relative;
     width: 100%;
     height: 16px;
-    margin-top: 2px;
+    margin-top: 3px;
     font-size: var(--kc-font-xs, 0.78rem);
     line-height: 1.25;
     color: var(--secondary-text-color);
@@ -476,10 +495,13 @@ export const CLIMATE_CHART_STYLES = css`
     position: absolute;
     top: 6px;
     z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     pointer-events: none;
-    min-width: 136px;
+    min-width: 138px;
     max-width: 204px;
-    padding: 7px 9px;
+    padding: 8px 10px;
     border-radius: var(--kc-radius-s, 6px);
     background: var(--ha-card-background, var(--card-background-color, #1c1c1c));
     border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.4));
@@ -492,10 +514,9 @@ export const CLIMATE_CHART_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
     color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums;
-    margin-bottom: 2px;
   }
   .cc-tt-period {
     display: inline-flex;
@@ -528,9 +549,9 @@ export const CLIMATE_CHART_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 14px;
-    margin-top: 10px;
-    padding-top: 8px;
+    gap: 7px 14px;
+    margin-top: 12px;
+    padding-top: 10px;
     border-top: 1px solid var(--kc-divider);
     font-size: var(--kc-font-xs, 0.78rem);
     color: var(--secondary-text-color);
@@ -607,14 +628,14 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-skel-tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
+    gap: 8px;
   }
   .cc-skel-tab {
-    height: 48px;
+    height: 54px;
     border-radius: var(--kc-radius-m, 10px);
   }
   .cc-skel-bullet {
-    height: 8px;
+    height: 10px;
     width: 100%;
     border-radius: var(--kc-radius-pill);
   }
@@ -624,13 +645,26 @@ export const CLIMATE_CHART_STYLES = css`
     border-radius: var(--kc-radius-s, 6px);
   }
   .cc-series-error {
-    margin-top: 8px;
+    margin-top: 10px;
   }
 
-  /* Compact 360px mobile container adjustments (content-box ~296px): keep "Blatt-VPD" untruncated and toolbar single-row */
+  /* 1-column HA section container (~348px content-box): keep "Blatt-VPD" + icons untruncated */
+  @container (max-width: 380px) {
+    .cc-tabs {
+      gap: 6px;
+    }
+    .cc-tab {
+      padding: 8px 8px;
+    }
+    .cc-tab-label {
+      gap: 4px;
+    }
+  }
+
+  /* Compact 360px mobile container (~296px content-box): hide decorative tab icon and tighten controls */
   @container (max-width: 325px) {
     .cc-tab {
-      padding: 6px 8px;
+      padding: 7px 8px;
     }
     .cc-tab-icon {
       display: none;
@@ -639,7 +673,7 @@ export const CLIMATE_CHART_STYLES = css`
       gap: 6px;
     }
     .cc-ranges .kc-seg-btn {
-      padding: 4px 7px;
+      padding: 3px 7px;
     }
   }
 
