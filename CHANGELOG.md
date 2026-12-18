@@ -9,843 +9,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Real-Time WebSocket Push Subscriptions for Reactive Cards (`kraut_control/subscribe_*`):**
-  Added coalesced Home Assistant WebSocket push subscription endpoints for
-  Regulated Devices (`subscribe_actuator_overview`), Subview Navigation
-  (`subscribe_nav_summary`), Grow Journal (`subscribe_journal`), and 24h Light
-  Cycle (`subscribe_light_cycle`) powered by a reusable Lit
-  `WsSubscriptionController` with automatic `callWS` fallback, delivering
-  instant multi-client UI updates without periodic polling.
-- **Code-Split Lazy Frontend Bundle, Typed Python↔TS WS Contracts & Modern Dev Toolchain:**
-  Migrated `esbuild` to ESM code-splitting (`bundle/kraut-control-strategy.js`
-  shrunk from **425 KB** to a **7.5 KB** eager entry shell plus immutable,
-  browser-cached `bundle/chunks/` with `cache_headers=True` and Lit CSS/HTML
-  template minification), introduced strict `TypedDict` WebSocket payload
-  schemas (`frontend/schemas.py`) with automated TypeScript generation
-  (`tools/generate_ws_types.py`) and backend contract tests, upgraded frontend
-  quality tooling to **Biome** + **Vitest** (V8 coverage gate + real-Chromium
-  Vitest Browser Mode via Playwright), consolidated Python tooling onto
-  `pyproject.toml` `[dependency-groups]` + `uv.lock` with unified `mypy --strict`
-  across code, tests, and tools, added `tools/sync_translations.py` for
-  deterministic `translations/en.json` sync & locale parity checks, and
-  modularized `KrautControlCoordinator` (`activity`, `dispatch`, `irrigation`)
-  and large Lit card actions (`journal/actions.ts`, `field_guide/ai_client.ts`).
-- **Home Assistant Activity Attribution on Controlled Devices (`Via KrautControl`):**
-  Linked outgoing actuator service calls across tent, irrigation, shared Lung-Room
-  (including transient snapshot restores and standby baseline releases), composite
-  `SwitchedDimmerAdapter`, and AC Infinity UIS repair flows to a shared Home Assistant
-  `Context` fired ahead of `services.async_call`. Full debounced activity entries reuse
-  `kraut_control_activity`, while sub-10% continuous fine adjustments and ramp steps
-  emit a lightweight `kraut_control_command` context event (omitting growbox
-  `entity_id`/`device_id` to keep Growbox Activity cards noise-free), so native
-  device Activity cards show **`Via KrautControl · <Name>`** (or **`(Manual)`** /
-  **`(Manuell)`** for user-triggered KrautControl actions such as Water Now, Inspection
-  Light, Maintenance Pause, and AC Infinity mode takeover) whenever the underlying
-  device integration propagates service call contexts.
-- **Lung-Room Heat/Enthalpy Recovery Physics (WRG / ERV) & Opt-In Odor Negative Pressure (`W-56`):**
-  Added `ventilation_recovery_type` (`none` / `heat_recovery` WRG ~88% heat / `enthalpy`
-  ERV ~82% heat & ~58% moisture) to the Lung Room subentry (synced across 1-click room
-  sharing and multi-tent `_RoomConfigSignature` conflict detection). The pure psychrometric
-  engine computes post-exchanger supply air (`T_eff`, `AH_eff`), allowing dry winter air to
-  dehumidify rooms safely without false cold-air lockouts (gating only on deep frost
-  `<= -5 °C` or unheated chill) while preventing futile summer cooling boosts without a
-  summer bypass. Added opt-in **Odor Negative Pressure** (`+5%` to `+20%` extract surplus
-  over supply, default `+10%`, validated to require a separate extract fan, with an explicit
-  fireplace/combustion-appliance safety warning) that activates automatically **only in
-  Early Flower, Late Flower, and Drying**, dispatches asymmetric supply/extract targets
-  through `RoomVentilationAdapter`, and displays `In {supply}% · Out {extract}%` in the
-  Regulated Devices composite KWL row.
-- **Expanded Screenshot Suite & Offline TinyPNG-Level Compression (`W-58`, `W-59`):**
-  Extended `tools/capture_screenshots.py` to capture the new `<tent>-journal` and
-  `<tent>-devices` subviews plus the standalone Field Guide `AI Check` tab (`#tab-ai_check`),
-  added 100% local offline palette-quantization + lossless PNG optimization (`pngquant` or
-  Pillow FASTOCTREE + `oxipng`/`optipng`, shrinking 30 light/dark PNGs by **68%**, from
-  3.7 MB down to 1.2 MB), slimmed `README.md` to 5 hero screenshots, and organized extended
-  dashboard/setup galleries into `docs/DASHBOARD.md` and `docs/SETUP.md`.
-- **Grow Journal UI 2.0 & Two-Level Interactive Grow/Calendar Timeline (`custom:kraut-control-journal-card`):**
-  Upgraded the Grow Journal card for wide subviews (`@container >= 680 px`) with
-  a collapsed **+ New entry** composer supporting optional backdating on both
-  active and archived runs, inline **Edit** and confirmation-protected **Delete**
-  for journal entries, a direct **Snapshot now** button (respecting the flowering
-  dark-period guard with an explanatory `<kc-tooltip>`), snapshot **Delete**
-  controls in both the photo lightbox and timeline rows, an inline **Edit run**
-  metadata panel (run name, cultivar, breeder, genetics, plant count, substrate
-  note, and dry yield with computed `g/kWh` KPI badge), a two-level interactive
-  **Grow Timeline** (color-segmented macro phase bar with photo/note/milestone
-  markers, clickable day strip, collapsible monthly calendar, and daily summary
-  card with day min/avg/max climate context), a bundled **`MD` · `JSON` · `ZIP`**
-  export bar with `This run` / `All runs` scope toggle downloading ZIP archives
-  over authenticated `hass.fetchWithAuth`, and visible **Genetics** badges
-  (`Photoperiod` / `Autoflower`) in both the Grow Journal and 24h Light Cycle
-  cards (`custom:kraut-control-light-cycle-card`).
-- **Run Metadata, Genetics Selection, Dry Yield (`g/kWh`) & Journal CRUD Backend (`STORAGE_MINOR_VERSION = 8`):**
-  Added structured `RunMetadata` (`run_name`, `cultivar`, `breeder`,
-  `genetics_type`, `plant_count`, `substrate_note`, `dry_yield_grams` with
-  automatic `g/kWh` yield efficiency in run summaries, `kraut_control/journal`
-  WS payloads, and Markdown/JSON exports), a new
-  `kraut_control.update_run_metadata` service (editable on both active and
-  archived runs while syncing `run_history` and `last_run_summary` and only
-  updating `entry.data[genetics_type]` in-place via `suppress_next_reload()`
-  for the active run), per-run genetics selection on `start_new_run` /
-  OptionsFlow, optional `dry_yield_grams` on `finish_run` / OptionsFlow,
-  backdated `add_journal_entry` (with HA Recorder history lookup and Long-Term
-  Statistics fallback for > 10 days), `update_journal_entry`,
-  `delete_journal_entry`, and `delete_snapshot` (synchronously revoking HTTP
-  access, unlinking journal references, deleting the JPEG on disk, and
-  refreshing or deleting `timelapse.gif`).
-- **Authenticated Streaming ZIP Run Export (`/api/kraut_control/export_zip/<entry_id>/<run_selection>`):**
-  Added an authenticated streaming HTTP endpoint that builds a complete run
-  archive (`report.md` with relative photo/timelapse links, `report.json`,
-  verified `photos/*.jpg`, and existing `timelapse.gif` on disk without
-  blocking PIL rendering) in a disk temporary file and streams it in 64 KB
-  chunks with deterministic cleanup.
-- **4×/Day Camera Snapshots:** Expanded `camera_snapshots_per_day` options to
-  `0`, `1`, `2`, and `4` photos per day across both photoperiod-relative
-  schedules (DST- and overnight-safe) and `24/0` continuous light schedules.
-- **Interactive Climate History Card with Target Bands & Dark-Period Shading (`custom:kraut-control-climate-chart-card`):**
-  Added a zero-dependency Lit SVG trend chart card (registered in the Lovelace
-  Card Picker and placed in *Canopy & Leaf VPD* directly below the Leaf-VPD
-  gauge, replacing the 3 unnamed standard `sensor` sparklines) with metric tabs
-  showing live values and target-status dots (`Leaf VPD` | `Temp` | `RH`),
-  `6h` / `24h` / `7d` timeframe toggles, green ideal target bands (split into
-  day & night bands for Temperature), DST-safe dark-period background shading
-  via the new `kraut_control/climate_targets` WebSocket endpoint, a dashed red
-  mold / AKF humidity ceiling line, peak-preserving min/max downsampling for
-  compressed and uncompressed `history/history_during_period` payloads,
-  long-term `recorder/statistics_during_period` (`7d`) with min–max envelope,
-  an interactive pointer/touch/keyboard crosshair tooltip, and graceful empty
-  or recorder-unavailable states.
-- **Kraut-Guide Standalone AI Check Tab & 80-Term Bilingual Glossary:**
-  Promoted `✨ AI Check` / `✨ KI-Check` out of the bottom of Diagnostics into
-  its own top-level Field Guide tab (with a direct **Ask AI about this
-  symptom →** handoff button from Diagnostics that switches tabs and prefills
-  the prompt, plus a friendly setup hint when a tent has no AI Task entity),
-  and expanded the bilingual growing glossary from 54 to **80 terms** (1:1
-  synchronized across `locale/field_guide/{en,de}.json` and
-  `docs/guide/{en/glossary.md,de/glossar.md}`) with alphabetical
-  `localeCompare` sorting, category filter pills, and hyphen/space/umlaut-tolerant
-  search (`Pre-Dark-Purge` matches `Pre-Dark Purge`).
-- **Extendable Actuator Pauses & Scope-Isolated Bulk Resume (`set_actuator_exclusion`):**
-  Added an optional `extend: true` parameter to `kraut_control.set_actuator_exclusion`
-  so users can extend an active timed pause or manual hold (`+30 min`, `+2 h`, `+24 h`,
-  or `Until resumed`) relative to `max(now, existing_until)` across both tent and
-  shared Lung-Room actuators, alongside a strictly scope-isolated **Resume all**
-  action in the Regulated Devices card that resumes only paused/held actuators in
-  the active scope without touching maintenance pauses or sibling scopes.
-- **Per-Tent Subview Architecture & Reactive Navigation Card (`custom:kraut-control-nav-card`):**
-  Split each growbox into a clean 1-screen main tab (`Cockpit`, `Canopy & Leaf VPD`,
-  and a balanced `Lighting` / `Airflow` / `Navigation` column) plus two dedicated
-  Home Assistant subviews (`<tent>-journal` for wide Grow Journal, Phase Tip,
-  Run Lifecycle, Energy & Cost, and Activity; `<tent>-devices` for wide tent-scoped
-  Regulated Devices and Fine Offsets) with collision-free path reservation,
-  explicit `back_path` navigation, `view: "journal" | "devices"` view-strategy
-  support, `section: "energy" | "offsets"` section-strategy support, and a new
-  `kraut_control/nav_summary` WebSocket endpoint powering live photo, note,
-  active, paused, and fault counters without page reloads.
-- **Projected Run Electricity Cost Sensor (`projected_run_electricity_cost`):**
-  Added a capability-gated `MONETARY` diagnostic sensor (`state_class = None`)
-  estimating total electricity cost for the active run from observed daily
-  consumption and genetics-aware remaining phase days (`CURING` = `0` remaining
-  days, gated on `>= 24 h` elapsed runtime and positive energy consumption).
-- **Multi-Line Controller Status Card (`custom:kraut-control-status-card`):**
-  Replaced the single-line truncated status tile in the Cockpit and Overview
-  with a sleek custom status card featuring wrapping multi-line status reasons,
-  a colored status accent bar, `P0`–`P4` priority tooltips, paused-device
-  badges, and an inline **Resume Autopilot** button during pauses or holds.
-- **Shared Frontend Design System, Tooltips & Native HA Snackbars:** Added
-  shared HA-aligned typography/select/divider-list CSS tokens (`tokens.ts`), a
-  Shadow-DOM-local accessible `<kc-tooltip>` component (hover, focus, and mobile
-  tap with Escape/outside dismiss), and a native `hass-notification` snackbar
-  helper (with auto-dismissing non-HA fallback) for report download, journal
-  save, and resume confirmations.
+- **Per-Tent Subviews & Live Navigation:** Split each growbox into a focused
+  main overview tab plus dedicated **Grow Journal** and **Devices & Control**
+  subviews with live photo, note, active, paused, and fault counters.
+- **Interactive Climate History Card:** Added a trend chart card below the
+  Leaf-VPD gauge with `Leaf VPD`, `Temp`, and `RH` tabs, `6h` / `24h` / `7d`
+  ranges, day/night target bands, dark-period shading, and a humidity/mold
+  ceiling line.
+- **Grow Journal 2.0, Run Metadata & ZIP Export:** Edit and delete journal
+  entries, backdate notes on active or archived runs, capture or delete
+  snapshots directly from the card, record cultivar, breeder, genetics, plant
+  count, substrate note, and dry yield (`g/kWh`), browse runs on a two-level
+  grow and calendar timeline, and download complete run bundles as **ZIP**
+  alongside Markdown and JSON.
+- **Lung-Room Heat/Enthalpy Recovery (WRG / ERV) & Odor Negative Pressure:**
+  Added ventilation heat-recovery (`WRG`) and enthalpy (`ERV`) modeling for
+  accurate post-exchanger supply air, plus opt-in odor negative pressure
+  (`+5%` to `+20%` extract surplus, active only in flowering and drying) for
+  split supply/extract ventilation setups.
+- **Multi-Line Controller Status Card:** Replaced the truncated single-line
+  status tile with a wrapping status card showing `P0`–`P4` priority tooltips,
+  paused-device badges, and a 1-click **Resume autopilot** button.
+- **Home Assistant Activity Attribution (`Via KrautControl`):** Controlled
+  devices now display `Via KrautControl` (or `(Manual)` / `(Manuell)` for
+  user-triggered actions) directly in their native Home Assistant Activity
+  history.
+- **Standalone AI Check Tab & 80-Term Bilingual Glossary:** Promoted **AI
+  Check** to its own top-level Field Guide tab with direct handoff from symptom
+  diagnostics, and expanded the searchable EN/DE glossary from 54 to 80 terms.
+- **Extendable Device Pauses & Scope-Isolated Resume All:** Extend timed
+  actuator pauses or manual holds (`+30 min`, `+2 h`, `+24 h`, or indefinitely)
+  and resume all paused devices within a tent or Lung Room without affecting
+  other scopes or maintenance pauses.
+- **Projected Run Electricity Cost, 4×/Day Snapshots & Drying Equilibrium
+  Condition:** Added an estimated total electricity cost sensor for active runs
+  (available after 24 hours of run energy data), expanded scheduled camera
+  snapshots up to `4×/day`, and added the `drying_equilibrium_ready` automation
+  condition.
+- **Instant Push Updates & Lazy-Loaded Dashboard:** Reactive cards now update
+  immediately via Home Assistant WebSocket push subscriptions instead of
+  polling, and the frontend loads lazily in small browser-cached chunks.
 
 ### Changed
 
-- **Kraut-Guide UX Overhaul (`custom:kraut-control-field-guide-card`):**
-  Replaced the 2×2 calculator wall with a switchable sub-pill navigator
-  (`PPFD ↔ DLI`, `Leaf VPD & Dew Point`, `Night-Spike & Intake`, `EC / PPM & RO Mix`)
-  rendering one active calculator at a time in a spacious 2-column layout (controls
-  left, crisp chart / visual RO mix bar right, persisted in `sessionStorage`);
-  removed the redundant `Live in …` box from the *Targets* tab in favor of subtle
-  inline live badges on the active phase row plus a compact 1-line strip for
-  supplementary telemetry (dew-point spread, root probes, curing jars); added
-  global `tbody tr:hover` row highlighting and raised all remaining tiny Field
-  Guide fonts to the HA-native typography scale; upgraded *My Setup* with a clear
-  5-color `T0`–`T4` badge palette, uniform `14 × 14 px` inline SVG importance
-  icons (replacing uneven `★●◐○—` Unicode prefixes in `locale/{en,de}.json`),
-  and removed the duplicate grow-report download bar; and converted Handbook
-  chapters and Glossary into calm single-column divider lists.
-- **Regulated Devices Card 2.0 (`custom:kraut-control-actuators-card`):**
-  Redesigned with a container-query (`@container`) responsive layout (compact
-  6-column table at `>= 680 px`, sleek 2-line divider list on mobile with no
-  box-in-box borders), role-colored active icons with subtle animated status dots
-  (respecting `prefers-reduced-motion`), capability-honest `Actual / Target`
-  display (no fake `100% → 30%` on binary smart plugs; arrow highlighted only on
-  real divergence; `<kc-tooltip>` on the status column header), visual grouping
-  for `>= 2` same-role devices (e.g. `Circulation (2)`), compact `36 × 36 px`
-  icon-only Pause/Resume/Extend (`+`) buttons, and a single composite
-  `Room ventilation (Supply/Extract)` row (`In 20% · Out 20%`) with separate
-  supply/extract WebSocket payload fields ready for upcoming negative-pressure
-  ventilation control.
-- **Decluttered Main Tabs, Lung Room & Safer Autopilot Controls:** Removed
-  redundant growbox-name prefixes from the main Cockpit heading (kept on
-  standalone `section: cockpit`), removed duplicate Temp/RH/VPD tiles from the
-  main Cockpit, centralized report downloads inside the Grow Journal (removing
-  the duplicate download card from Telemetry), replaced the raw dew-point
-  heading badge with a context-sensitive leaf dew-point spread (`ΔT`) badge
-  dynamically thresholded against `effective_targets.min_dew_point_spread_c`
-  (automatically shown in flowering/drying or below threshold, with
-  `dew_point_spread` now enabled by default), moved direct hardware toggles and
-  `climate.growbox_climate` (framed as `Temporary phase offset`) out of the
-  Autopilot main tab into the `Devices & Control` subview, added a read-only
-  live grow-light status/wattage chip (`On · 75 W`) to the 24h Light Cycle card,
-  cleanly grouped exhaust and circulation tuning controls, and upgraded the Lung
-  Room tab to 3 balanced columns with `scope: "lung_room"` Regulated Room
-  Devices and no duplicate single-room heading prefix.
-- **24-Hour Light Cycle Readability & Ramps:** Replaced shrunken SVG axis and
-  clock labels with crisp HTML labels, raised chip and countdown font sizes to
-  the shared HA-native scale, enforced a minimum visual width with clearer
-  sunrise/sunset gradients and window tooltips, and unified `Pre-Dark Purge`
-  spelling across English and German locales.
-- **Unified `<select>` Controls, Divider Lists & Concise Status Reasons:**
-  Styled all dropdowns across the Grow Journal, Report Download, and Field Guide
-  cards with consistent `40 px` touch-friendly `.kc-select` controls, replaced
-  nested box-in-box timeline/device borders with subtle divider lists, and
-  tightened verbose `status_reason` strings in English and German.
+- **Redesigned Field Guide & Regulated Devices Cards:** Switched Field Guide
+  calculators to a spacious 1-at-a-time tab view with live charts, streamlined
+  Targets, My Setup, and Handbook lists, and upgraded Regulated Devices to a
+  responsive desktop table / mobile list with role-colored icons, composite
+  Supply/Extract ventilation rows, and capability-accurate `Actual / Target`
+  readouts.
+- **Decluttered Main Tabs & Clearer 24h Light Cycle:** Moved direct hardware
+  overrides and thermostat offset controls into *Devices & Control*, replaced
+  the raw dew-point badge with a context-aware leaf dew-point spread (`ΔT`)
+  badge, centralized report downloads inside the Grow Journal, and improved
+  readability and live light/wattage badges on the 24-hour Light Cycle card.
+- **Lower Recorder Database Usage & Cleaner Energy Statistics:** Excluded
+  volatile diagnostic attributes from the Home Assistant Recorder database,
+  switched DLI and daily irrigation runtime to `TOTAL_INCREASING`, and added
+  `last_reset` to run energy and cost sensors to avoid Long-Term Statistics
+  spikes.
 
 ### Fixed
 
-- **Test Stability, CI/CD Parity, Supply-Chain & Quality Scale Re-Audit (`R16` Review):**
-  - Eliminated a parallel-xdist race condition in `test_ws_contracts.py` by
-    awaiting `hass.async_block_till_done(wait_background_tasks=True)` after
-    `@websocket_api.async_response` handlers, replaced tight fixed
-    `asyncio.sleep(0.08)` waits in `test_ws_subscriptions.py` with
-    condition-based polling, and replaced fixed `setTimeout` delays in
-    real-Chromium Playwright tests (`frontend/tests/browser/cards.browser.test.ts`)
-    with `waitForShadow(...)`.
-  - Added an end-to-end integration test in `test_coordinator.py` verifying
-    multi-tent shared Lung-Room arbitration with active tent and room manual
-    overrides surviving a live `ConfigEntry` reload cleanly.
-  - Added `--check` mode to `tools/generate_ws_types.py`, aligned `Makefile`
-    `check` / `js-check` / `i18n-check` with CI (non-mutating sync checks plus
-    `tools.simulate_climate`), moved generated-file sync checks ahead of
-    lint/typecheck/build in `.github/workflows/ci.yml`, sourced CI's `ruff`
-    version directly from `pyproject.toml`, switched JS syntax checks to
-    NUL-delimited `git ls-files -z`, added real-Chromium Playwright browser
-    tests (`frontend-browser`) and a 24h `simulate_climate` smoke check to CI
-    and `ci-gate`, added `npm` updates to `.github/dependabot.yml`, and
-    hardened `.github/workflows/release.yml` archive exclusions.
-  - Tightened `mypy` overrides on `tests.*` in `pyproject.toml` (re-enabling
-    `disallow_untyped_defs` and `warn_unused_ignores`) and removed 12 obsolete
-    `# type: ignore` comments across 5 test modules.
-  - Re-audited and updated `docs/dev/INTEGRATION_QUALITY_SCALE.md` (13 service
-    actions, 6 conditions, 120 Syrupy snapshots, unified `mypy --strict` + TS
-    `strict` + WS push subscriptions + Chromium browser tests),
-    `docs/dev/DEVELOPER.md` (15 screenshot views / 30 PNGs), and `AGENTS.md`.
-- **i18n Parity, Centralized Frontend Card i18n (`XB-04`), Hassfest Compliance & Docs Sync (`R15` Review):**
-  - Removed Hassfest-forbidden quotes around `{hvac_mode}` in
-    `exceptions.invalid_hvac_mode.message` (`strings.json` and
-    `translations/{en,de}.json`).
-  - Corrected outdated `P0`–`P4` priority tooltip descriptions on
-    `<kraut-control-status-card>` to match the actual engine safety hierarchy
-    (`P0` life/flood/over-temp safety, `P1` flowering dark guard & mold/thermal
-    dimming, `P2` equipment/filter/AKF protection, `P3` agronomic optimization,
-    `P4` comfort & energy).
-  - Centralized frontend card localization (`XB-04`): extended
-    `tools/sync_translations.py` to generate tree-shakeable, typed per-card
-    catalogs (`frontend/src/generated/card_i18n.ts`) from `locale/*.json` and
-    migrated all Lit cards (`status-card`, `report_download`, `phase-tip-card`,
-    `nav-card`, `actuators-card`, `climate-chart-card`, `light-cycle-card`,
-    `journal-card`, and `field_guide/live.ts`) onto `tCard()` /
-    `resolveCardLabels()`, eliminating duplicated bilingual tables, inline
-    `isDe ? ... : ...` ternaries, and stale English fallback strings while
-    keeping the eager entry shell at `8.4 KB`.
-  - Extended `tools/sync_translations.py` to validate list lengths and
-    format-specifier placeholders, `locale/field_guide/*.json` parity,
-    Hassfest quoted-placeholder rules, Kraut terminology, and `card_i18n.ts`
-    freshness, and made `i18n.t_section()` return a defensive deep copy so
-    callers cannot mutate global locale caches.
-  - Cleaned up 15 unused locale keys across `locale/{en,de}.json` and
-    `locale/field_guide/{en,de}.json`, and unified German terminology
-    (`Advisor`, `Lung Room`, `Tageslichtintegral (DLI)`).
-  - Synced user documentation (`docs/{CONTROLS,DASHBOARD,AUTOMATION_EXAMPLES,DIAGNOSTICS,SETUP}.md`)
-    with current entities (`projected_run_electricity_cost`), service parameters,
-    all 6 automation conditions (`drying_equilibrium_ready`), all 9 standalone
-    cards, code-split WS push architecture, and diagnostics redaction; aligned
-    Field Guide Chapter 10 (EN & DE) worked psychrometric examples with the
-    exact Alduchov & Eskridge (1996) engine outputs and updated the glossary
-    count in `docs/guide/{en,de}/README.md` from `54` to `80`.
-- **Field Guide Card, Markdown XSS, Image Resize, AI Client, Physics & SVG Parity (`R14` Review):**
-  - Closed a NUL-sentinel injection and two-pass token expansion XSS bypass in
-    `renderSafeMarkdownHtml()` (`frontend/src/field_guide/markdown.ts`) by
-    stripping NUL bytes before tokenization, blocking ASCII control characters
-    in `SAFE_URL_RE` (preventing inline code spans inside URLs), and restoring
-    link and code tokens in separate single passes without nesting.
-  - Hardened client-side AI photo preparation (`frontend/src/field_guide/image_resize.ts`):
-    decoded via `URL.createObjectURL` with guaranteed `URL.revokeObjectURL` and
-    canvas backing-store release (`canvas.width = canvas.height = 0`) when 2D
-    canvas is available, enforced the 2 MB upload cap on re-encoded JPEG output
-    with automatic lower-quality retry (`0.68`), blocked `image/svg+xml`
-    immediately, and restricted fallback payloads to backend-accepted JPEG, PNG,
-    and WebP MIME types.
-  - Hardened `<kraut-control-field-guide-card>` and `runGrowboxAiAnalysis()`
-    lifecycle and concurrency: added `connectedCallback()` /
-    `disconnectedCallback()` cleanup and reconnect hydration recovery, guarded
-    `_ensureLocale()` callbacks and `_addAiPhotos()` against disconnects,
-    language switches, and concurrent `ai.busy` runs, and added a bounded WS
-    timeout (`120 s` default) with `clearTimeout` cleanup to prevent stuck
-    AI analysis spinners.
-  - Aligned Field Guide psychrometric & target edge cases with the Python
-    engine: matched `clampRhPct` (`[1, 100]%`, `NaN -> 1`) across
-    `absHumidityGm3`/`calcMetrics`, guarded `hours <= 0` and negative mix
-    volumes in `physics.ts`, clamped restored `sessionStorage` slider values and
-    validated persisted AI results, prioritized live day/night `leafOffset`
-    when `is_lights_on` transitions relative to the initial snapshot in
-    `live.ts`, and computed offline Autoflower PPFD targets dynamically from
-    `autoflower_hours_on` in `targets.ts`.
-  - Synchronized `tools/generate_guide_svgs.mjs` with `physics.ts`
-    (Alduchov-Eskridge Magnus `svpKpa`) and `FALLBACK_PHASES` /
-    `FALLBACK_SUBSTRATES` (Ch. 01 phase bands, Ch. 03 VPD map, Ch. 04 substrate
-    VWC corridors, Ch. 05 Coco pH `5.6–6.2`) and regenerated the 12 handbook
-    SVG diagrams under `docs/images/guide/`.
-  - Upgraded Field Guide CSS, responsiveness, and A11y: added `display: block;
-    box-sizing: border-box; container-type: inline-size` on `ha-card`, switched
-    `.calc-split` and `.live-grid` breakpoints to `@container` queries, fixed
-    the unstyled locale-error retry button (`.pill-btn` -> `.mini-btn`), removed
-    unused style imports/rules (`KC_DIVIDER_LIST_STYLES`, `KC_ALERT_STYLES`,
-    `.ai-pre`), added `prefers-reduced-motion` support, `aria-label` on
-    `role="tablist"`, `aria-pressed` on AI prompt chips, `Escape`-to-close on
-    the AI sources `<details>` dropdown, `24 × 24 px` photo-remove buttons,
-    unique DLI SVG `clipPath` IDs, `symptomId` sanitization, and a new
-    real-Chromium browser test for `<kraut-control-field-guide-card>`.
-- **Grow Journal Card, Media Loader, Timeline & Tooltip Overflow Hardening (`R13` Review):**
-  - Reconciled `<kraut-control-journal-card>` UI state against live push updates
-    and run switches: automatically cleared orphaned day/phase filters (fixing
-    empty-timeline lockouts when a selected day's last entry is deleted),
-    re-indexed or closed the photo lightbox when `snapshots` change remotely,
-    cleared stale inline-edit/delete-confirmation states, and reset composer
-    drafts and open lightboxes on both user- and server-initiated run switches.
-  - Hardened push/mutation lifecycles in `<kraut-control-journal-card>`: awaited
-    `_wsSub.refresh()` after CRUD mutations without firing duplicate `callWS`
-    requests on run switches (normalizing the active run subscription key so
-    editing on the active run refreshes in place without resubscribing), guarded
-    in-flight mutations against run switches or disconnects so stale completions
-    never reload an old run, and tore down push subscriptions, fetches, and
-    cached media on `hass = null` and `disconnectedCallback()`.
-  - Hardened `JournalMediaLoader` (`frontend/src/journal/media_loader.ts`):
-    guarded `_inFlightPaths.delete(path)` by media generation to prevent
-    duplicate concurrent downloads across teardowns, added per-generation
-    `AbortController` cancellation for `fetchWithAuth`, cleaned up and LRU-capped
-    `auth/sign_path` fallback URLs alongside Blob URLs on teardown, and pruned
-    removed DOM paths from `_visiblePaths` on re-observation.
-  - Hardened numeric run-metadata parsing (`saveRunMetadataService`: decimal
-    comma normalization, `Number.isFinite` fallback, `[0, 500]` / `[0, 10000]`
-    clamping), strict local/rollover-safe date parsing (`datetimeLocalToIso`),
-    memoized `buildMacroTimeline()` on payload identity with `NaN`-safe phase
-    sorting and explicit backend `run_day` preference, extracted
-    `frontend/src/journal/render_items.ts` (~336 LOC) from `journal-card.ts`,
-    and added full keyboard focus trapping (`Tab`/`Shift+Tab`), two-stage
-    `Escape` (dismiss delete confirm first), modifier-key guards (`Alt`/`Ctrl`/
-    `Meta` + arrows), and detached-trigger focus fallback in the lightbox.
-  - Fixed HTML5/A11y/CSS issues discovered in review and real-Chromium testing:
-    added `display: block; box-sizing: border-box` on `ha-card` (enabling
-    `@container (min-width: 680px)` before custom-element upgrade) and
-    `display: none` on closed `<kc-tooltip>` bubbles (eliminating `+115 px`
-    invisible horizontal card overflow on right-aligned tooltips), replaced
-    `<div>` inside `<button class="jr-thumb-card">` with `<span>`, completed
-    inline-edit ARIA/label wiring and localized alert-dismiss labels, removed
-    unused `KC_DIVIDER_LIST_STYLES`, added `prefers-reduced-motion` and 24 px
-    touch hit targets on timeline markers, and expanded real-Chromium layout
-    and lightbox focus-trap verification in `cards.browser.test.ts`.
-- **Interactive Cockpit Widgets Hardening — Actuators, Climate Chart & 24h Light Cycle (`R12` Review):**
-  - Fixed `<kraut-control-climate-chart-card>` periodic 5-minute refresh to skip
-    hidden tabs (`document.hidden`), refresh `climate_targets` metadata together
-    with series history so dark-period shading and night temperature bands stay
-    accurate during long-running dashboard sessions (plus seamless tail extension
-    in `resolveDarkIntervals`), align pointer scrubbing with the effective plot
-    window end, and cancel in-flight meta/series requests on disconnect.
-  - Eliminated the cross-metric data flash in `<kraut-control-climate-chart-card>`
-    by clearing the stale series on metric/range switches before awaiting the new
-    response, computed Y-axis tick decimals dynamically (`resolveYTickDecimals`)
-    so `0.25` VPD and `2.5` °C steps display exact labels instead of rounded
-    integers, cleared keyboard tooltips on `blur`, switched axis/tooltip clocks
-    to `hourCycle: "h23"` (no `"24:00"` midnight), deduplicated statistic
-    timestamps, guarded `splitLightAndDarkSegments` against overlapping dark
-    intervals, and suppressed the misleading empty-history box on series errors.
-  - Hardened `<kraut-control-actuators-card>` push/action lifecycles: awaited
-    `_wsSub.refresh()` on Pause/Resume/Extend so `_busyIds` remains locked until
-    fresh state arrives, eliminated duplicate fallback `callWS` calls from the
-    30 s timer and skipped idle `_nowMs` re-renders when no timers are active,
-    mutually locked single-device actions and scope-isolated **Resume all**,
-    closed open duration menus on `Escape` and reconciled them on remote state
-    changes, and fixed the `@container (min-width: 680px)` desktop grid track
-    minimums (`620px <= 680px`, zero horizontal overflow verified in real
-    Chromium) and `.ac-ctrl-pill` `>= 12px` typography floor.
-  - Fixed `<kraut-control-light-cycle-card>` transition-boundary refresh in push
-    mode (now invokes `_wsSub.refresh()` with a 60 s cooldown and `document.hidden`
-    guard), added `hass = null` push teardown and `disconnectedCallback()` fetch
-    cancellation across Actuators and Light Cycle cards, expanded fallback watch
-    keys (`brightness`, `humidity`, `current_position`, `preset_mode`), aligned
-    the HTML live clock label to `nowX / 600`, sanitized SVG `clipPath` IDs,
-    localized pre-load placeholders (EN/DE), and fixed ARIA/HTML semantics
-    (removed invalid `role="row"`, replaced `<div>` inside `<button>`, added
-    `role="alert"`, `role="status"`, and `aria-label`s) with new Playwright
-    Chromium layout tests for Actuators and 24h Light Cycle cards.
-- **Frontend Core, Code-Splitting, `WsSubscriptionController`, Nav, Status & Report Download Hardening (`R11` Review):**
-  - Hardened `WsSubscriptionController` (`frontend/src/controllers/ws_subscription.ts`)
-    to track the active `hass.connection` reference (re-subscribing automatically
-    after Home Assistant WebSocket reconnects), guard in-flight subscriptions
-    against cancellation by rapid `hass` updates (preventing livelock), and apply
-    a 15 s retry cooldown after fallback `callWS` responses to prevent WS storms.
-  - Hardened lazy card wrappers (`frontend/src/cards/lazy_wrappers.ts`) with a
-    `disconnectedCallback()` generation guard so unmounting before a chunk
-    resolves never mounts a zombie card or leaks WS subscriptions, plus a 15 s
-    error backoff, `role="alert"`, and a clickable **Retry** button on chunk load
-    failures.
-  - Replaced the flat Lit template scanner in `frontend/build.mjs`
-    (`minifyLitTemplates`) with a recursive comment/string/regex-aware lexer that
-    safely minifies nested ``html`...` `` / ``css`...` `` templates while
-    preserving CSS quoted strings, `url(...)` payloads, `calc()` spacing, and
-    `<pre>` / `<textarea>` whitespace, backed by dedicated unit tests.
-  - Fixed `<kraut-control-status-card>` and `<kc-tooltip>` accessibility and
-    layout: moved `.st-meta-badges` / `<kc-tooltip>` outside the interactive
-    `role="button"` wrapper so keyboard `Enter`/`Space` never triggers
-    `hass-more-info`, added `excluded_actuator_names` to `_syncStateSignature()`,
-    localized error dismiss `aria-label`s (EN/DE), clamped `<kc-tooltip>`
-    horizontally within the viewport via `left: calc(50% + var(--kc-tip-shift))`
-    (verified in real Chromium), and cleaned up global tooltip listeners when
-    `text` is cleared while open.
-  - Fixed `<kraut-control-nav-card>` hover styling (`var(--kc-hover-bg)` instead
-    of undefined `--kc-surface-hover`), tore down active push subscriptions on
-    `hass = null`, invalidated pending fetches on disconnect, and collapsed
-    protocol-relative `//...` paths in `resolveNavigationPath` to avoid
-    `history.pushState` `SecurityError`s.
-  - Hardened `frontend/src/report_download.ts`: sanitized `Content-Disposition`
-    filenames (basename, control-char, and leading-dot stripping), moved
-    temporary `<a>` cleanup into `finally`, extended ZIP `URL.revokeObjectURL`
-    delay to 30 s for Safari/iOS WebView handoff, returned UTF-8 byte counts from
-    `downloadGrowReport`, localized dismiss `aria-label`s, and cancelled pending
-    hydration on disconnect.
-  - Added disconnect / `hass = null` guards, German fallback copy, and empty-list
-    suppression to `<kraut-control-phase-tip-card>`, unified `resolveCardLangKey`
-    with `isGermanLang` in `cards/shared.ts`, and guarded `showToast` against
-    non-finite `durationMs` values.
-- **Python Dashboard Generator, Cockpit Widgets, WS Schemas & Push Subscriptions Hardening (`R10` Review — Milestone 3):**
-  - Fixed `kraut_control/subscribe_journal` (`frontend/subscriptions.py`) to check
-    `active_timelapse_exists` on disk via executor just like the one-shot
-    `kraut_control/journal` handler, with an async coalesced subscription helper
-    (`_AsyncWidgetSubscription`) that safely cancels in-flight tasks on
-    disconnect and re-runs coalesced pushes when signals arrive mid-build.
-  - Hardened WebSocket push-subscription lifecycle and protocol compliance:
-    notified frontend subscribers on config entry setup, unload, and removal
-    (`__init__.py`), reset stale `target_entry_id` pins when an entry unloads or
-    is recreated with a new ID, switched initial subscription framing to the
-    canonical Home Assistant Core order (`subscriptions[msg_id]` → `send_result`
-    → initial `event_message`), caught transient build/send errors inside flush
-    callbacks, and normalized optional string parameters consistently across all
-    `subscribe_*` handlers.
-  - Fixed `frontend/widgets/light_cycle.py` to recognize composite
-    `SwitchedDimmerAdapter` grow lights as dimmable (preserving sunrise/sunset
-    ramps), reflect latched `thermal_shutoff_latched`, and suppress
-    `inspection_light_active` during guarded dark periods.
-  - Aligned `frontend/schemas.py`, regenerated `frontend/src/generated/ws_types.ts`,
-    and wired `AiUploadPhotoPayload` into `frontend/src/field_guide/ai_client.ts`
-    (`media_content_type` + `bytes`, `TentContext.substrates`,
-    `SetupAdvisorReport.active_phase`, `SetupRecommendationItem.observed_pct`),
-    backed by recursive nested `TypedDict` contract tests in
-    `test_ws_contracts.py`.
-  - Closed cross-cutting item `XB-03` in `frontend/widgets/{actuators,nav}.py`
-    and `adapters/composite.py`: detected AC Infinity UIS `mode_conflict` and
-    formatted UIS step readouts (`Level X (Y%)`) on `SwitchedDimmerAdapter`
-    grow lights wrapping an inner UIS dimmer, and exposed all
-    `watched_entity_ids` in `nav_summary`.
-  - Fixed shared Lung-Room operating-mode truthfulness (`widgets/actuators.py`
-    & `dashboard/lung_rooms_view.py`): derived `scope="lung_room"` device
-    control states from `room_arbitration.all_standby` and anchored multi-tent
-    Lung-Room views on an active `AUTOPILOT` member so Standby siblings do not
-    mask active room regulation.
-  - Updated `_build_field_guide_tip_section` (`dashboard/sections_run.py`) to
-    read live `coord.effective_targets()` and replaced raw `float(...)` option
-    casts and unguarded attribute reads with `safe_float` / `math.isfinite` /
-    non-`bool` checks across `sections_run.py`, `widgets/journal.py`, and
-    `widgets/actuators.py`.
-  - Fixed `_build_lung_room_section` to return `strategy_growbox_not_found` for
-    explicit unknown `growbox` names, packed single Lung-Room sparklines,
-    partial Multi-Tent overview climate tiles, and curing jar tiles cleanly to
-    the 12-column grid, enabled `_scoped_entity_registry_cache()` in
-    `build_view_config` and `build_section_config`, and excluded disabled entries
-    consistently in `dashboard/common.py`.
-- **AI Grow Check, Setup Advisor & Field Guide Backend Hardening (`R9` Review):**
-  - Closed section opt-out privacy leaks in `kraut_control.analyze_growbox`
-    statistics reports (`_async_build_ai_statistics_markdown`), stripping
-    `yield_grams_per_kwh` and `run_energy` when `energy` is unchecked,
-    `lung_room_temperature`/`lung_room_humidity` when `lung_room` is unchecked,
-    and `soil_moisture_*` when `irrigation` is unchecked.
-  - Hardened AI Grow Check prompts (`ai_advisor.py`) against delimiter breakout
-    by neutralizing `<user_question>`/`<journal_notes>` tags inside untrusted
-    focus/journal blocks (while preserving normal `<`/`>` climate comparisons)
-    and normalizing multiline/backtick user labels, added `max_completion_tokens`
-    detection, fixed non-numeric/negative standalone power sensors reporting
-    `0.0 W` instead of `n/a`, preserved archived current-run journal entries
-    during `DRYING`/`CURING`, and extended `_resolve_ai_attachments` to block
-    tent camera attachments immediately in `OperatingMode.STANDBY` or active
-    `thermal_shutoff_latched`.
-  - Fixed `setup_advisor.py` crashes on `supported_features: None` / malformed
-    numeric entity attributes, added cold-boot `EntityRegistry` capability
-    fallbacks (`hvac_modes`, `supported_features`, `supported_color_modes`),
-    stopped recommending `upgrade_dimmable_light` during dark `DRYING`/`CURING`
-    phases, prevented contradictory `"Not needed for your room ✓"` (`room_ok`)
-    badges on `cooling`/`lung_room` during active thermal or climate bottlenecks,
-    clamped unmet-demand percentages to finite `0–100%` with `observed > 0`
-    warmup gating, and detected split-KWL `CONF_ROOM_EXTRACT_FAN`, shading
-    covers, Grow-Light UIS controller guards, and irrigation pump power sensors.
-  - Fixed `build_phase_tip_response` in `frontend/dashboard/guide_context.py`
-    to evaluate live `coordinator.effective_targets()` even before the first
-    tick or immediately after offset/recipe changes, hardened all numeric option
-    and subentry coercions with `safe_float` (including `coordinator/config.py`,
-    `telemetry.py`, and `run_lifecycle.py`), reported VPD deviations when only
-    one side is `None`, deduplicated `DOCS_GUIDE_BASE_URL` from `const.py`, and
-    normalized multiline names in Setup Advisor and Phase Tip Markdown.
-- **Run Lifecycle, Grow Journal, Camera Snapshots & Export Security Hardening (`R8` Review):**
-  - Validated `snapshot_path` in `kraut_control.update_journal_entry` strictly
-    against the target run's persisted snapshots (blocking cross-growbox HTTP
-    whitelist injection, path traversal, and Markdown link injection while
-    keeping unlinking via `""`/`None` intact).
-  - Fixed post-harvest (`DRYING`/`CURING`) Grow Journal & Snapshot CRUD when
-    targeting the already-archived `run_id`: `locate_journal_entry`,
-    `_delete_snapshot_from_state`, and backdated `add_journal_entry` now fall
-    through to the matching archived run instead of failing against the reset
-    post-harvest counters/lists, and `coordinator.async_update_run_metadata`
-    computes `yield_grams_per_kwh` against the archived run's
-    `total_energy_kwh` rather than the reset drying energy counter.
-  - Preserved post-harvest `current_run_snapshots` and chronologically sorted
-    merged `journal` entries across `enrich_latest_run_with_drying`,
-    `apply_finish_run`, and `apply_start_new_run`, and deduplicated
-    `run_selection="all"` exports during `DRYING`/`CURING` (folding unmerged
-    post-harvest media into the archived run export copy).
-  - Blocked scheduled camera snapshots during `OperatingMode.STANDBY`, active
-    `thermal_shutoff_latched`, and `P0` emergency cutoffs, serialized manual
-    `async_capture_snapshot` writes under `coordinator.tick_lock` with
-    immediate listener notifications, eliminated the lost-update race in
-    `async_update_journal_entry` by merging updates onto fresh state under the
-    lock, and cleaned up orphaned snapshot JPEGs when a run advances mid-capture.
-  - Hardened snapshot/timelapse disk I/O and HTTP endpoints: enforced a 20 MiB
-    camera payload cap, deterministic Pillow image cleanup, `snapshots_root`
-    containment, symlink rejection, atomic exclusive JPEG writes (`open("xb")`),
-    atomic timelapse GIF writes (tempfile + `os.replace`), stale timelapse
-    cleanup after growbox rename, zero-read HTTP `304 Not Modified` responses
-    with RFC 9110 weak/multi-ETag matching in `KrautControlSnapshotView`, and
-    `asyncio.shield`-backed cancellation cleanup, `asyncio.Semaphore(2)` build
-    throttling, and vanished-file tolerance in `KrautControlExportZipView`.
-  - Added `math.isfinite` and non-`bool` guards across run metadata cleaners,
-    Recorder backfill pickers, and Long-Term Statistics queries, wrapped
-    export timelapse generation in a non-fatal warning handler, enforced
-    `export_dir` containment in `_write_unique_text_file`, escaped Setup Advisor
-    Markdown cells and multiline headings, and disambiguated duplicate
-    irrigation zone names in export metrics.
-
-- **Services, Repairs, Blueprints, Logbook, Diagnostics & System Health Hardening (`R7` Review — Milestone 2):**
-  - Hardened `IrrigationLockoutRepairFlow` to catch `ServiceValidationError`
-    from `async_clear_zone_lockout` and render a localized form error
-    (`lockout_condition_active`) instead of crashing when a leak or
-    empty-reservoir sensor is still active, and aligned the unloaded fallback
-    to enforce the same live leak/reservoir guard and reset
-    `daily_runtime_seconds` when clearing `LOCKED_DAILY_CAP`.
-  - Fixed `blueprints/automation/kraut_control/ai_grow_check.yaml` Jinja2
-    default filters (`default('', true)`) so cleared (`null`/`None`)
-    `ai_task_entity` or `custom_focus` blueprint inputs no longer serialize as
-    literal `"None"` (causing `analyze_growbox` validation failures or
-    polluted AI prompts), and trimmed template whitespace in
-    `critical_safety_alerts.yaml`.
-  - Extended `sync_coordinator_repairs` (`XB-03`) to detect AC Infinity UIS
-    autonomous mode conflicts on grow lights wrapped in
-    `SwitchedDimmerAdapter`, hardened `AcInfinityConflictRepairFlow` so missing
-    `mode_entity_id`, unavailable `select.select_option`, `TimeoutError`, or
-    `ServiceNotFound` surface `mode_switch_failed` instead of silently closing
-    the repair, and hardened `RebindMissingEntityRepairFlow` (fixed latent
-    `KeyError` in `_resolve_allowed_domains`, added server-side
-    domain/entity/self-replacement validation `invalid_replacement_entity`,
-    protected sibling required Lung-Room sensors on unbind, and cleared
-    sibling `missing_entity_*` issues during shared-room sync).
-  - Redacted `payload["runtime"]` in `diagnostics.py` (adding `export_path`,
-    `notes`, and journal `text` to `TO_REDACT` so absolute server paths and
-    private grower notes never leak in shared diagnostics bundles) and made
-    `_json_safe` resilient to sets/frozensets and non-finite floats.
-  - Hardened `services.py` schemas and handlers: rejected boolean values in
-    integer/float fields (`phase_day`, `plant_count`, `dry_yield_grams`,
-    `duration_minutes`), enforced `ai_task.*` domain validation both in the
-    schema and on stored options (`invalid_ai_task_entity`), used
-    `dark_period_snapshot_blocked` for non-flowering dark-period camera
-    attachments in `analyze_growbox`, and returned the lock-consistent
-    `resolved_run_id` directly from `async_add_journal_entry`.
-  - Prevented Logbook Activity-card spam during continuous `P1` slewing
-    (such as `thermal_light_dimming` ±2 %/tick) by keeping `P0`, on/off edges,
-    and every `reason_key` entry immediate while applying the 10 % delta
-    threshold to repeated same-reason `P1` adjustments.
-  - Included growbox `P0` emergencies (`emergency_leak_lockout`,
-    `emergency_thermal_cutoff`) in `system_health.py` `active_safety_lockouts`
-    and added `drying_equilibrium_ready` (`DryingEquilibriumCondition`) to
-    `condition.py` / `conditions.yaml` for trigger/condition parity.
-- **Home Assistant Entity Platforms, Safety Guards & Recorder Hygiene (`R6` Review):**
-  - Enforced strict user-action safety guards across coordinator buttons:
-    refused `Water Now` in read-only `Advisor` mode, unknown zones, latched
-    lockouts, or active leak/empty-reservoir signals with translated
-    `ServiceValidationError`s (`advisor_mode_irrigation_blocked`,
-    `irrigation_zone_not_found`, `irrigation_zone_locked_blocked`), refused
-    `reset_irrigation_lockout` while the underlying leak or empty-reservoir
-    sensor is still active (`irrigation_lockout_condition_active`), refused
-    `inspection_light` and `maintenance_pause` during active `P0` emergencies
-    (`emergency_lockout_action_blocked`, plus pure-engine Standby leak guard),
-    and refused `maintenance_pause` outside `Autopilot`
-    (`maintenance_pause_requires_autopilot`).
-  - Added `_unrecorded_attributes = frozenset({MATCH_ALL})` to
-    `KrautControlSensor`, `KrautControlRunCostSensor`,
-    `KrautControlProjectedRunCostSensor`, and `KrautControlBinarySensor` to
-    prevent Recorder database bloat from volatile live attributes (e.g.
-    `stability_score` penalties, `controller_status` diagnostics, and
-    `projected_run_electricity_cost` estimates) while preserving live UI/WS
-    attributes.
-  - Fixed Home Assistant Long-Term Statistics reset spikes by switching
-    `daily_light_integral` and `irrigation_daily_runtime` to
-    `SensorStateClass.TOTAL_INCREASING` and exposing `last_reset`
-    (`run_started_at`) on `run_energy` and `run_electricity_cost`.
-  - Gated `min_exhaust_speed`/`max_exhaust_speed` on variable-speed exhaust
-    fans (`has_variable_exhaust_fan`), hardened `fan_variable_speed_status`
-    against `supported_features: None` with cold-boot `entity_registry`
-    fallback, expanded orphan cleanup to `cleanup_orphaned_capability_entities`
-    across growbox, Lung-Room, and irrigation capabilities, and passed
-    `subentry_model="Coupled Lung Room"` in `KrautControlLungRoomNumber` and
-    `KrautControlLungRoomSwitch` so the Device Registry model is preserved.
-  - Made `maintenance_pause_ends_at`, `inspection_light_active`, DST-aware
-    `_next_light_transition_attributes`, and problem binary sensors honest
-    (clearing expired timers immediately and reporting `unknown` instead of
-    `off` when source sensors are offline), hardened `ClimateEntity`
-    (`==` HVAC-mode check, finite/ordered temperature validation, `P0` and
-    `pre_dark_purge` `HVACAction` mappings), and protected
-    `KrautControlLifetimeEnergySensor`, cost sensors, and number entities
-    against `None`/`NaN`/`inf`/corrupt stored values.
-- **Config/Options/Subentry Flows, Persistent Store & Migration Hardening (`R5` Review):**
-  - Routed live `ConfigFlow` reconfigure state mutations through a new
-    `_tick_lock`-serialized `KrautControlCoordinator.async_sync_reconfigured_state`
-    method, cleared active `inspection_light_until` on reconfigure phase
-    changes, added defensive enum/int parsing for corrupt `entry.data`, and set
-    explicit `last_step=False`/`True` flags across the 3-step setup and
-    reconfigure flow.
-  - Prevented silent cross-tent Lung-Room name collisions on new-room creation
-    and reconfigure renames (`name_already_exists` while still allowing
-    shared-room sibling renames), stripped stale `standby_baseline_preset` /
-    `standby_baseline_fan_pct` keys when switching to `release_only` or
-    removing the ventilation entity, and neutralized non-baseline standby
-    fields in `_RoomConfigSignature` to eliminate false
-    `lung_room_config_mismatch` warnings.
-  - Fixed Lung-Room negative-pressure validation errors (`extract_fan_required`)
-    to surface on `"base"` (visible in Home Assistant collapsible-section
-    forms), rejected identical supply/extract entities for negative pressure,
-    split ventilation min/max errors into a dedicated
-    `invalid_ventilation_range` error key (EN/DE), rejected blank custom
-    standby presets (`invalid_preset`) and empty required irrigation/curing
-    entities, and preserved cleared optional entities when re-rendering
-    reconfigure forms after validation errors.
-  - Aligned unloaded `OptionsFlow` `start_new_run` / `finish_run` flows with
-    loaded coordinator behavior (passing `default_phase`/`default_mode` to
-    `KrautControlStore.async_load`, preserving `Advisor` mode as the unloaded
-    `start_new_run` default, forwarding pre-finish `active_phase` and
-    `unmet_demand` into `async_maybe_auto_export` in both `OptionsFlow` and
-    `coordinator.async_finish_run`, and adding `math.isfinite` guards).
-  - Hardened all Config/Options/Subentry schemas against `None` or corrupt
-    stored numeric values and `supported_features: None` via shared safe
-    coercion helpers, restricted `Store` irrigation `locked_status`
-    deserialization to actual `LOCKED_*` statuses, sanitized non-finite floats
-    (`NaN`/`Inf`) during `to_dict()` JSON serialization, normalized parsed
-    timestamps to UTC, and upgraded `migration.py` to repair `None`/invalid
-    legacy entry fields, strip legacy WebRTC camera keys, and log migrations
-    and rejected downgrades.
-- **Lifecycle, Coordinator Concurrency, Shared Lung-Room & Irrigation Lockout Hardening (`R4` Review):**
-  - Added per-room `asyncio.Lock` serialization to `LungRoomDomainCoordinator`
-    (`async_update_demand` / `async_unregister_growbox`) and serialized all
-    `KrautControlCoordinator` / `async_set_actuator_exclusion` state mutations
-    under `_tick_lock` (releasing before refreshes and using deadlock-free
-    per-sibling locking) so overlapping ticks or concurrent user actions
-    (`Water Now`, `Clear Lockout`, `Start New Run`) never race or clobber state.
-  - Cleared `stored_state.inspection_light_until` immediately when
-    `dark_period_light_leak_guard` cancels an inspection light upon entering a
-    protected flowering dark period (`XB-01`), preventing stale UI state or
-    accidental re-illumination after a phase switch.
-  - Hardened daily irrigation budget & lockout handling (`XB-02`): made
-    `rollover_daily_budget_if_needed` strictly monotonic (`>=`) so backward NTP
-    clock jumps across midnight never reset `daily_runtime_seconds`, kept
-    `LOCKED_DAILY_CAP` intentionally latched across midnight for flood safety,
-    and updated `async_clear_zone_lockout` to reset `daily_runtime_seconds`
-    specifically when clearing `LOCKED_DAILY_CAP` (preserving daily totals for
-    leak/reservoir/watchdog lockouts) so clearing a daily-cap lockout no longer
-    re-locks on the very next tick.
-  - Prevented `LungRoomDomainCoordinator` registration and tracker leaks when
-    `async_setup_entry` fails during first refresh or platform setup; filtered
-    persisted `manual_holds` to active adapters on boot.
-  - Decoupled `_RoomConfigSignature` from boot-time `climate.*` capability
-    availability so identically configured multi-tent Lung Rooms never emit a
-    false `lung_room_config_mismatch` during cold boot, and reconciled room
-    adapters automatically when unloading a conflicting tent leaves surviving
-    members in agreement.
-  - Re-synced and persisted `stored_state.manual_holds` immediately after
-    `P0`/`P1` emergency dispatches clear holds, retried transient Lung-Room KWL
-    standby dispatch failures instead of latching `was_standby=True`, dispatched
-    shared Lung-Room commands in priority order (`P0`/`P1` first), filtered
-    wakeup timers against the 30s tick interval with a 500ms floor against
-    past-timestamp spin loops, detected UIS mode conflicts behind
-    `SwitchedDimmerAdapter` in `coordinator/telemetry.py` (`XB-03`), cleared
-    `_pending_hold_release_log` after irrigation dispatches, wired instant
-    member refresh callbacks on Lung-Room manual holds, and sanitized non-finite
-    durations, inverted recipe bands, boundary Lung-Room temperature clamps, and
-    sensor canopy placement.
-- **Hardware Adapter, Composite Device, KWL & Manual-Override Hardening (`R3` Review):**
-  - Made `AcInfinityUisAdapter` shutoffs resilient (`P0` thermal light cutoff and
-    regular OFF): even when `select.select_option("Off")` fails or times out,
-    `number.set_value(min_level)` still executes so the port is zeroed instead of
-    staying lit/running; also aligned `_read_hardware_state` scaling with non-zero
-    `min` bounds.
-  - Prevented uncaught `OverflowError` in `HardwareAdapter` exponential dispatch
-    backoff during prolonged outages (`> 1024` consecutive failures) by capping
-    the shift exponent, recognized effective OFF (`turn_on=True, level_pct <= 0`)
-    as a direction flip bypassing both rate-limiting and failure backoff, and
-    reused one dispatch `Context` consistently inside `async_apply` even when no
-    `before_dispatch` hook is provided.
-  - Prevented `NumberActuatorAdapter` and `RoomVentilationAdapter` (`number.*`)
-    from quantizing positive `turn_on=True` levels (such as `10%` on a `0..4`
-    KWL or `4%` on a `0..10` EC fan) down to `min_v` (`0` = OFF); respected
-    `climate.*` `target_temp_step` (`max(0.25, step / 2.0)`) to eliminate 30-second
-    write spam and false manual holds on `0.5 °C`/`1.0 °C` TRVs and °F thermostats;
-    and sanitized non-finite (`NaN`/`inf`) `level_pct` values across all adapters.
-  - Hardened `RoomVentilationAdapter` for asymmetric supply/extract KWL pairs:
-    restoring transient snapshots now preserves `secondary_level_pct` and active
-    `turn_on` (preventing false manual holds on `0% / 10%` or `20% / 30%` states),
-    validates numeric snapshots before firing `before_dispatch`, clamps restored
-    sub-1% fan speeds to `1%`, passes the resolved standby baseline percentage to
-    paired `SET_SPEED` extract fans, reflects extract-only operation in
-    `_read_hardware_state`, and clears failure-backoff counters on successful
-    restore or standby release.
-  - Scoped `SwitchedDimmerAdapter` echo suppression (`expected_state=STATE_ON/OFF`)
-    to its mains power switch so `number.*`/`select.*` dimmers no longer trigger
-    false manual holds; preserved AC Infinity UIS mode-conflict protection for
-    UIS grow lights behind a power switch; added case-insensitive `preset_mode`
-    matching on `SelectActuatorAdapter`; deduplicated `circulation_fans` without
-    overwriting `exhaust_fan`/`grow_light` keys in `build_tent_adapters`; and
-    fixed `StartupGraceTracker` listener re-start cleanup plus `NaN` attribute
-    equality and non-finite duration guards in `ManualOverrideTracker`.
-- **Multi-Tent Lung-Room Arbiter, WRG/ERV Physics, Irrigation Safety & Simulator Hardening (`R2` Review):**
-  - Enforced strict `P0 → P1 → P2` safety-interlock ordering in
-    `engine/irrigation.py` so `P0` max-pulse watchdog cutoffs and latched
-    `P0`/`P1` lockouts are never preempted or downgraded by `P2`
-    empty-reservoir/dry-run triggers (preserving `P0` override power through
-    exclusions and manual holds); added fail-safe valve closure on backward NTP
-    clock jumps mid-pulse, soak-window capping on backward jumps, zero-duration
-    pulse guards, non-finite (`NaN`/`inf`) telemetry/config sanitization,
-    consistent `P2` priority for running manual pulses, and non-latching
-    `ADVISOR` handling when the daily runtime budget is already exhausted.
-  - Fixed WRG/ERV deep-frost shutoff (`<= -5 °C`) in `engine/lung_demand.py` so
-    heat-exchanger icing protection applies regardless of whether the Lung Room
-    is above `lung_room_min_temp_c` (while preserving `P1` `room_mold_breach`
-    wall-condensation protection); escalated acute tent over-temperature
-    overrides (`high_temp_override` / `thermal_shutoff_active`) to `P1` in
-    `LungRoomDemand` (bypassing quiet hours and humidification ventilation
-    throttling); hardened `evaluate_ventilation_feasibility` against non-finite
-    inputs; narrowed `out_of_range_lung_room_mold_guard` to dry-tent reasons;
-    and counted active Lung-Room `ROOM_VENTILATION` boosts as assist during
-    status and `unmet_demand` reconciliation.
-  - Fixed priority inversion in `engine/arbiter.py`: `_deduplicate_commands` no
-    longer lets lower-priority `turn_on=True` commands override `P0`/`P1`
-    safety cutoffs on shared entities, idle moisture commands no longer inherit
-    unrelated `P1` leader priority, opposing thermal/moisture actuators receive
-    symmetric `P1` `mutual_exclusion_guard` shutoffs during `P1` interventions,
-    multi-tent ventilation boosts clamp each demand against its own quiet-hours
-    ceiling, and room temperature/dehumidifier targets clamp cleanly within
-    configured bounds.
-  - Hardened `tools/simulate_climate.py` to support `--phase curing` without
-    `KeyError`, preserve `0.0%` light levels, validate positive `hours` and
-    `step_seconds`, bound Euler mixing for large timesteps, pass `local_dt`,
-    and return exit code `1` on mutual-exclusion conflicts.
-- **Pure Climate & Photoperiod Engine Hardening (`R1` Review):**
-  - Enforced the flowering dark-period light-leak guard across Standby
-    inspection-light transitions by scheduling exact wakeup at `lights_off` and
-    immediately emitting a `P1` `turn_on=False` (`dark_period_light_leak_guard`)
-    command once a protected dark period begins.
-  - Extended `P1` high-temperature protection (`> thermal_dim_start_c`) to work
-    independently of grow-light state (nighttime & Drying), preventing `P4`
-    Quiet Hours and cycle guards from throttling emergency exhaust or delaying
-    heater shutoff / cooler engagement; elevated Drying `mold_risk` circulation
-    to `P1` and blocked `P3` opposing-appliance fights against manually held or
-    excluded actuators.
-  - Corrected headline status priority and honesty: `P1` `mold_risk` now
-    outranks `P2` manual holds and empty-tank faults, reports `OUT_OF_RANGE`
-    (`P1`) when no dehumidifying hardware or dry exhaust is available, avoids
-    reporting `OPTIMAL` during total sensor outages (`sensor_degraded`), avoids
-    reporting `passive_exhaust_dehumidifying` while exhaust is throttled to
-    retain heat, and respects excluded or absent exhaust fans so tent
-    dehumidifiers and coolers engage without waiting on nonexistent exhaust.
-  - Fixed daytime `P0` thermal-shutoff door openings falsely triggering
-    `flowering_dark_period_door_open`, preserved `0.0%` reported dimmer levels
-    instead of coercing them to `100%` in PPFD-loop/Standby/Advisor DLI
-    tracking, prevented phantom DLI at lights-off when lights were already off,
-    kept Standby nighttime inspection light stability aligned to the night
-    temperature band, prevented active tent dehumidifiers/coolers from accruing
-    `unmet_demand` hours, suppressed false empty-tank alarms in `STANDBY`,
-    added `rh_excess`, split-authority, and `dt_seconds` scaling to the exhaust
-    PI integrator, aligned DST 23 h spring-forward windows with
-    `compute_next_light_transition_utc`, and hardened non-finite (`NaN`/`inf`)
-    bounds across psychrometrics, profiles, DLI, and energy counters.
-- **Grow Journal Photos & Auth Hygiene:** Switched authenticated snapshot
-  loading in the Grow Journal card from short-lived `auth/sign_path` URLs to
-  `fetchWithAuth` Blob ObjectURLs with viewport lazy loading
-  (`IntersectionObserver`), bounded concurrency (max. 4 parallel requests), and
-  LRU Blob cleanup (max. 64 cached ObjectURLs) — eliminating `401` console
-  errors and Home Assistant `Login attempt failed` notifications.
-- **Overnight Photoperiod Snapshots:** Anchored scheduled camera snapshot slot
-  keys (`morning`, `afternoon`, `solar_noon`) to the DST-safe local start date
-  of the active light cycle instead of the calendar date, fixing an extra
-  midnight snapshot on overnight schedules (e.g. `10:00–04:00`).
-- **Live Regulated Devices Auto-Refresh:** Observed linked smart-plug power
-  sensors (with 0.5 W quantization and 2.5 s throttling) plus controller tick
-  updates in the Regulated Devices card so live wattages and targets stay
-  current without reloading the page.
-- **Readable Frontend Errors & AI Grow Check Token Limit:** Added a shared
-  Home Assistant error extractor across all custom cards (eliminating
-  `[object Object]` error messages), tightened AI Grow Check prompt conciseness
-  (`~250–450` words), and translated provider `max output tokens` failures into
-  an actionable hint.
-- **Hardware Dispatch Timeout Logging:** Logged `TimeoutError (15s)` (and the
-  exception class name for message-less errors) instead of a blank string when
-  an actuator service call times out.
-- **Lung-Room Assist Status & Unmet Demand:** Evaluated shared Lung-Room
-  arbitration before finalizing growbox status and `unmet_demand` counters,
-  reporting active Lung-Room assistance (`heating` / `cooling_active` /
-  `humidifying` / `dehumidifying` via Lung Room) instead of false
-  `out_of_range` warnings and adding differentiated Lung-Room block reasons
-  (paused, unavailable, mold guard, quiet hours, temperature/humidity limit).
-- **Cold-Boot Room-Thermostat Typing & Safe Setback:** Resolved `room_climate`
-  heat/cool capabilities cold-boot-safely from live states with
-  `entity_registry` fallback and runtime refresh so heat-only TRVs appear as
-  heaters (`mdi:radiator`), report accurate active state, and never receive a
-  30 °C cooling setback.
-- **Cold-Boot Non-Dimmable Light Cleanup:** Updated `has_dimmable_grow_light()`
-  to consult `entity_registry` `supported_color_modes` during cold boot and
-  automatically remove orphaned dimmable-light helper entities when the linked
-  grow light is demonstrably on/off-only.
-- **AC Infinity UIS German Discovery & Cloud Backoff:** Extended
-  `discover_uis_mode_select()` with German suffixes (`_einschaltstufe`,
-  `_leistungsstufe`, `_stufe`, `_modus`, `_betriebsmodus`) plus `unique_id` and
-  port-token matching, and added safe exponential dispatch backoff
-  (`30 s → 60 s → 120 s`, immediately bypassed on `turn_on` flips or `P0`–`P2`
-  escalations) while keeping fault state stable.
+- **Flowering Dark-Period & High-Temperature Safety:** Entering a protected
+  flowering dark period while the Inspection Light is on in Standby now turns
+  the light off immediately and clears the timer; high-temperature protection
+  (`P1`) also protects tents at night and during Drying (bypassing Quiet Hours
+  and cycle delays); daytime thermal-shutoff door openings no longer trigger
+  false dark-period light-leak alerts; and unsafe manual actions (`Water Now`,
+  `Inspection Light`, `Maintenance Pause`, `Reset Irrigation Lockout`) are
+  blocked during `Advisor` mode, `P0` emergencies, or active leak/empty-tank
+  faults.
+- **Irrigation & Multi-Tent Lung-Room Reliability:** Enforced strict `P0`/`P1`
+  priority ordering across irrigation lockouts and shared Lung-Room arbitration
+  so lower-priority commands cannot weaken safety shutoffs, closed active
+  irrigation valves safely on backward clock jumps, reset daily runtime when
+  clearing a daily-cap lockout so it does not re-lock on the next tick,
+  evaluated shared Lung-Room assistance before reporting `Out of target` or
+  `unmet_demand`, fixed cold-boot `lung_room_config_mismatch` warnings and
+  heat-only thermostat setbacks, and serialized concurrent ticks and actions to
+  prevent state races.
+- **Hardware Adapters, AC Infinity UIS & Manual Overrides:** Made AC Infinity
+  UIS shutoffs resilient even if mode switching fails, extended German UIS
+  mode-select auto-discovery, detected UIS mode conflicts behind switched power
+  plugs, added exponential dispatch backoff with clear timeout logging,
+  prevented stepped `number.*` fans/KWL units from rounding low speeds down to
+  `0` (off), respected thermostat `target_temp_step` to eliminate 30-second
+  write spam and false manual holds on TRVs, and cleaned up orphaned
+  dimmable-light helpers on on/off-only grow lights after cold boot.
+- **Honest Status, DLI & Sensor Handling:** Prevented `Optimal` status during
+  total sensor outages, prioritized `P1` mold risk over manual holds and
+  empty-tank faults, preserved `0%` dimmer levels instead of counting them as
+  `100%` in DLI tracking, suppressed false empty-tank alarms in Standby, and
+  made problem sensors report `unknown` instead of `off` when source sensors
+  are offline.
+- **Grow Journal Photos, Overnight Snapshots & Repairs:** Switched Grow Journal
+  photo loading to authenticated lazy requests (eliminating `401` browser errors
+  and Home Assistant `Login attempt failed` notifications), fixed an extra
+  midnight snapshot on overnight photoperiod schedules, blocked scheduled
+  snapshots during Standby or active `P0`/thermal shutoffs, hardened Repair
+  flows (active-leak lockout clearing, missing-entity rebinding, AC Infinity
+  mode takeovers), redacted grower notes and server paths from Diagnostics
+  exports, and fixed cleared inputs in the AI Grow Check blueprint.
+- **AI Grow Check, Setup Advisor & Field Guide:** Fixed section opt-outs in AI
+  Grow Check statistics so unchecked sections are omitted completely, translated
+  provider token-limit errors into actionable hints, closed a Markdown link
+  rendering XSS edge case in AI responses, fixed Setup Advisor false "not
+  needed" badges during active bottlenecks, aligned Field Guide calculator
+  formulas and handbook SVG diagrams with the engine, and replaced `[object
+  Object]` card errors with readable messages.
 
 ### Removed
 
 - **CSV Export Format (Breaking Change for `kraut_control.export_run_data`):**
-  Removed the legacy `csv` export format across `export.py`,
-  `kraut_control.export_run_data`, `strings.json` / translations, frontend
-  download buttons, tests, and documentation in favor of `Markdown`, `JSON`,
-  and the new streaming `ZIP` bundle. Bumped `CONFIG_ENTRY_MINOR_VERSION` to
-  `5` so existing installations with `auto_export_format: "csv"` automatically
-  migrate to `"markdown"`.
+  Removed legacy CSV exports in favor of Markdown, JSON, and the new ZIP run
+  archive. Existing installations with `auto_export_format: "csv"`
+  automatically migrate to `"markdown"`.
 
 ## [0.11.0] - 2026-12-15
 

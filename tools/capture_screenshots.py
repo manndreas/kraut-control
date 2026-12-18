@@ -406,6 +406,14 @@ def _create_demo_ai_task(token: str) -> str:
     return "ai_task.demo_advisor"
 
 
+def _demo_lights_on_time() -> str:
+    """Keep Flower Tent 1 inside its 12h daytime window regardless of capture hour."""
+    hour = time.localtime().tm_hour
+    if 7 <= hour < 17:
+        return "06:00:00"
+    return f"{(hour - 4) % 24:02d}:00:00"
+
+
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
     """Create 2 Growbox entries + Lung Room + Irrigation subentries via REST flow API."""
     # Tent 1: Flower Tent 1 (late_flower, day 35, full actuators + sensors)
@@ -433,7 +441,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
             "grow_light": "light.grow_light",
-            "lights_on_time": "06:00:00",
+            "lights_on_time": _demo_lights_on_time(),
             "exhaust_fan": "fan.exhaust_fan",
             "carbon_filter_installed": True,
             "circulation_fans": ["fan.circulation_fan"],
