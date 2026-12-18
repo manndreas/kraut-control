@@ -1,0 +1,203 @@
+# Dashboard UX & Card Architecture v2 — Action Plan
+
+> **Parent specifications:** [MASTER_PLAN.md](./MASTER_PLAN.md) ·
+> [UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md) · [AGENTS.md](../../../AGENTS.md)
+> **Working branch:** `feat/dashboard-ux-v2` (local commits per step; each step
+> requires explicit user approval before implementation)
+> **Scope:** Follow-up to the Home Assistant–native redesign (`14f0a90` / PR #27)
+> — fixing cross-view UX inconsistencies, consolidating redundant cards, adding
+> guardrails for destructive controls, and introducing 4 high-value domain cards
+> backed by existing KrautControl telemetry.
+
+---
+
+## 1. Progress Tracker
+
+| Step | Work Package | Status | Target Branch / Commit |
+| --- | --- | --- | --- |
+| **Step 1** | Quick-Win & Cross-View Consistency Pass | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 2** | Cockpit Mode & Phase Guardrails (`Betriebsmodus` & `Wachstumsphase`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 3** | Remove `report-download-card` & Lazy-Split `field-guide-card` Tabs | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 8** | Final Screenshots, Docs Sync, Changelog & PR to `main` | `[ ] Pending` | `feat/dashboard-ux-v2` |
+
+---
+
+## 2. Standard Step-by-Step Workflow & Guardrails
+
+Every step follows the established review-first cadence:
+
+1. **Detail Review & Spec:** Inspect all affected backend, frontend, i18n, and
+   dashboard builder files; present a concise spec + open design choices and
+   wait for explicit user approval.
+2. **Before Captures:** Capture Light/Dark desktop (`820px`/`1200px`) and mobile
+   (`360px`) BEFORE screenshots for every visual change.
+3. **Implementation:** Build strictly against [UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md)
+   (`KC_TOKENS`, `56px` HA tile alignment, WCAG 2.1 AA contrast, MDI-only icons,
+   `360px` zero-overflow, resilient loading/empty/error states) and
+   [AGENTS.md](../../../AGENTS.md) (`1..N` growboxes, pure `engine/`, `"kraut"`
+   terminology, EN/DE i18n parity, Hassfest rules, `>= 98%` Python coverage).
+4. **Verification & Visual QA:** Run `make check` and `make test-browser`,
+   inspect AFTER screenshots (Light/Dark, desktop & mobile), and update
+   `CHANGELOG.md` under `## [Unreleased]`.
+5. **Local Commit & Tracker Update:** Commit cleanly on `feat/dashboard-ux-v2`,
+   mark the step `[x] Done` in this file, and wait for approval to start the
+   next step.
+
+---
+
+## 3. Detailed Work Packages
+
+### Step 1 — Quick-Win & Cross-View Consistency Pass
+
+Eliminate cross-view UX friction discovered during the holistic review of
+`14f0a90`:
+
+- **Eliminate tautological status/reason copy:** Replace repetitive pairings
+  such as `Kühlung (Passive Abluft)` + `passive Abluftkühlung` (and English
+  equivalents in `locale/{de,en}.json`) with meaningful cause/context copy.
+- **Deduplicate competing red banners on the Tent view:** When `status-card`
+  already surfaces an active mold/condensation alert in Column 1, avoid
+  repeating a second full-width red banner for the exact same fault inside
+  `climate-chart-card` (keep concise detail on the primary alert and clean
+  visual highlight on the affected `RH` KPI tile).
+- **Reconcile `Journal & History` metrics:**
+  - Clearly distinguish **Run Avg Stability** (`average_stability_score` in
+    `journal-card`) from **Current Stability** (`stability_score_ema` sensor).
+  - Fix the 1-day off-by-one between the journal header (`Day 35`) and the phase
+    progress legend (`34 d`).
+- **Soften `actuators-card` priority badges on idle devices:** Do not render an
+  alarming red `P1` badge on an inactive device (`Off · target band reached`)
+  just because the global tick arbiter is at `P1` for another actuator.
+- **Elevate `nav-card` into the Cockpit:** Move `kraut-control-nav-card` out of
+  the bottom of Column 3 (below Airflow sliders) into the Cockpit so **Grow
+  Journal & History** and **Devices & Control** are visible above the fold.
+- **Clarify heading badges & minor visual rough edges:**
+  - Make unlabeled heading metrics self-explanatory (`Day 35`, dew-point spread
+    context).
+  - Fix Field Guide `Calculators` DLI target-band marker alignment at the left
+    edge and simulation vertical marker overflow.
+  - Balance the `Fine Offsets (Phase Tuning)` layout in `Devices & Control`.
+- **Unify the Lung Room view:** Replace the raw `lung_room_status` HA tile and
+  standalone `Participating growboxes` Markdown box in `lung_rooms_view.py` with
+  `kraut-control-status-card` (including integrated `lung_room_mold_risk` alert)
+  and evaluate reusing `climate-chart-card` for room climate history.
+
+### Step 2 — Cockpit Mode & Phase Guardrails
+
+Protect high-impact state transitions without sacrificing daily usability:
+
+- **Read-only on `All Growboxes`:** Remove unguarded interactive `select` tiles
+  for `operating_mode` and `growth_phase` from the multi-tent overview so
+  monitoring views cannot trigger accidental mode/phase changes while scrolling.
+- **Confirmation-protected switching in Tent Cockpit:** Guard `operating_mode`
+  and `growth_phase` changes in the Tent Cockpit behind an explicit confirmation
+  flow (preventing accidental Autopilot disable or mid-flower phase jumps on
+  touch devices), while keeping `Pause (30m)` and `Inspect (10m)` immediate and
+  aligned with `UI_STYLE_GUIDE.md`.
+
+### Step 3 — Remove `report-download-card` & Lazy-Split Field Guide
+
+Trim dead redundancy and cut frontend payload weight:
+
+- **Remove `custom:kraut-control-report-download-card`:** The full Markdown,
+  JSON, and photo-ZIP export already lives inside `journal-card`'s Export
+  drawer. Extract/keep only the lean shared download client (`export_client.ts`)
+  used by `journal-card`; remove the standalone card custom element, card-picker
+  registration, dedicated i18n keys, card tests, and dashboard docs references.
+- **Dynamic tab splitting in `field-guide-card`:** Split the `264 KB`
+  `field-guide-card` bundle into per-tab lazy chunks (starting with `ai_check`,
+  `calculators`, `targets`, `setup`, and `chapters`) so opening the Field Guide
+  loads only the shell + active tab.
+
+### Step 4 — New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`)
+
+Replace the multi-tile per-zone stack in `sections_run.py` with a single
+HA-native card for all configured irrigation zones:
+
+- **Multi-zone rows:** Compact per-zone rows scaling cleanly from 1 to N zones.
+- **Substrate-aware VWC target-band gauge:** Visual target-band bullet bar
+  (matching `climate-chart-card`'s VPD gauge language) with live VWC %,
+  dryback/soak/pulse state, and daily runtime.
+- **Reservoir & safety chips:** Compact EC, pH, and reservoir water-temperature
+  chips with drift highlighting; integrated red `irrigation_lockout` banner with
+  confirmed reset button; confirmation-guarded `Water now` action.
+- **Full integration:** Thin-JS / Fat-Python widget payload + WebSocket updates,
+  standalone self-hydration via `growbox`, EN/DE i18n, unit & Chromium browser
+  tests.
+
+### Step 5 — New Card: Drying & Curing (`kraut-control-curing-card`)
+
+Purpose-built harvest-phase card shown automatically when the active phase is
+`drying` / `curing` or curing containers are configured:
+
+- **Drying 60/60 equilibrium block:** Drying-day counter, `drying_equilibrium_ready`
+  status indicator, and concise target-band readiness feedback (filling the
+  visual gap in drying tents where the Lighting section is hidden).
+- **Curing jar list:** Per-container rows with **58–62 % RH** target-band bar,
+  live humidity readout, prominent WCAG AA **`Burp needed`** alert badge, and
+  optional 1-tap journal note ("Jars burped").
+- **Full integration:** Widget payload + reactive entity reads, standalone
+  self-hydration, EN/DE i18n, unit & browser tests.
+
+### Step 6 — New Card: Run, Energy & Maintenance (`kraut-control-run-card`)
+
+Consolidate scattered run telemetry, energy/cost metrics, and filter maintenance
+into one coherent card:
+
+- **Run & phase summary:** Active run name/day, phase day, clearly labeled
+  `Run Avg` vs. `24h` climate stability, and quick navigation link to `Phase Tip`
+  / `Grow Journal`.
+- **Energy & cost block:** `Run energy`, `Total energy`, `Run cost`, and
+  `Projected cost` (when power/tariff sensors are configured) with live power
+  context.
+- **Carbon filter (AKF) wear bar:** Visual wear-hours progress bar with warning
+  threshold so filter replacement is never hidden in raw entity attributes.
+- **Guarded lifecycle actions:** Clean confirmation-protected controls for
+  `Finish drying`, `Finish curing`, and `Start new run` (replacing standalone
+  raw button cards).
+
+### Step 7 — New Card: Growbox Overview (`kraut-control-overview-card`)
+
+Upgrade the `All Growboxes` view from 6–7 stacked cards per tent into a compact,
+scannable Mission-Control card per growbox:
+
+- **Header & read-only context:** Tent name, active phase + day badge, read-only
+  operating mode pill, and 1-tap navigation straight into the tent view.
+- **Integrated status & alerts:** Compact status strip showing controller state,
+  priority tier, and active P0/P1 problem count/headline.
+- **Target-band colored KPIs:** Temperature, Humidity, and Leaf VPD chips with
+  live in-band / warning / out-of-target indicators (immediately surfacing
+  *which* metric is out of target without opening the tent).
+- **Optional camera preview:** Clean compact camera thumbnail when a tent camera
+  is configured.
+
+### Step 8 — Final Polish, Screenshots, Docs Sync & PR to `main`
+
+- Regenerate all repository Light/Dark screenshots (`make screenshots`),
+  including dedicated captures for the 4 new cards and refreshed overview/tent/
+  lung-room views.
+- Sync user and developer documentation (`README.md`, `docs/DASHBOARD.md`,
+  `docs/IRRIGATION.md`, `docs/DRYING_AND_CURING.md`, `docs/CONTROLS.md`,
+  `docs/dev/UI_STYLE_GUIDE.md`, `docs/dev/plans/MASTER_PLAN.md`).
+- Consolidate user-facing `CHANGELOG.md` entries under `## [Unreleased]`.
+- Run full quality gates (`make check`, `make test-browser`), push
+  `feat/dashboard-ux-v2`, open PR, verify all CI checks green, and merge to
+  `main`.
+
+---
+
+## 4. Explicit Non-Goals (Anti-Bloat Guardrails)
+
+Keep native Home Assistant cards where they are already optimal and zero-maintenance:
+
+- **Airflow bounds (`Min/Max exhaust`, `Min/Max circulation`):** Keep native HA
+  `tile` cards with `numeric-input`.
+- **Fine Offsets (`Temporary phase offset`, Temp/VPD/Leaf offsets):** Keep
+  native HA `climate` and `tile` cards.
+- **Activity Log:** Keep native HA `logbook`.
+- **Full-size live camera feed:** Keep native HA `picture-entity` (preserves
+  WebRTC/HLS streaming).
