@@ -592,6 +592,11 @@
                 'badges': list([
                   dict({
                     'entity': 'sensor.snapshot_growbox_phase_day',
+                    'name': 'Day',
+                    'state_content': list([
+                      'name',
+                      'state',
+                    ]),
                     'type': 'entity',
                   }),
                 ]),
@@ -614,11 +619,13 @@
                     'severity': 'warning',
                   }),
                   dict({
+                    'detail_attribute': 'detail',
                     'entity': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
                     'kind': 'condensation_risk',
                     'severity': 'error',
                   }),
                   dict({
+                    'detail_attribute': 'detail',
                     'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
                     'kind': 'lung_room_mold_risk',
                     'navigation_path': 'lung-rooms',
@@ -711,6 +718,17 @@
                 }),
                 'type': 'tile',
               }),
+              dict({
+                'devices_path': 'snapshot_growbox-devices',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'journal_path': 'snapshot_growbox-journal',
+                'language': 'en',
+                'type': 'custom:kraut-control-nav-card',
+              }),
             ]),
             'type': 'grid',
           }),
@@ -720,6 +738,11 @@
                 'badges': list([
                   dict({
                     'entity': 'sensor.snapshot_growbox_leaf_dew_point_spread',
+                    'name': 'Dew spread',
+                    'state_content': list([
+                      'name',
+                      'state',
+                    ]),
                     'type': 'entity',
                     'visibility': list([
                       dict({
@@ -768,6 +791,7 @@
                 'growbox': 'Snapshot Growbox',
                 'language': 'en',
                 'show_header': False,
+                'suppress_mold_alert_banner': True,
                 'type': 'custom:kraut-control-climate-chart-card',
               }),
             ]),
@@ -864,23 +888,6 @@
                 }),
                 'name': 'Quiet hours',
                 'type': 'tile',
-              }),
-              dict({
-                'heading': 'More views',
-                'heading_style': 'title',
-                'icon': 'mdi:view-grid-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'devices_path': 'snapshot_growbox-devices',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'growbox': 'Snapshot Growbox',
-                'journal_path': 'snapshot_growbox-journal',
-                'language': 'en',
-                'type': 'custom:kraut-control-nav-card',
               }),
             ]),
             'type': 'grid',
@@ -1142,7 +1149,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Stability',
+                'name': 'Current stability',
                 'type': 'tile',
               }),
               dict({
@@ -1355,7 +1362,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 'full',
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Temporary phase offset',
@@ -1370,7 +1377,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Day temperature offset',
@@ -1385,7 +1392,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Night temperature offset',
@@ -1400,13 +1407,14 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 'full',
+                  'columns': 12,
                   'rows': 'auto',
                 }),
                 'name': 'Leaf VPD target offset',
                 'type': 'tile',
               }),
             ]),
+            'column_span': 2,
             'type': 'grid',
           }),
         ]),
@@ -1428,35 +1436,21 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'blue',
+                'alerts': list([
+                  dict({
+                    'detail_attribute': 'detail',
+                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
+                    'kind': 'lung_room_mold_risk',
+                    'severity': 'error',
+                  }),
+                ]),
+                'context_subtitle': 'Tents: Snapshot Growbox',
                 'entity': 'sensor.basement_room_room_status',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Room status',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Room mold / condensation risk',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                    'state': 'on',
-                  }),
-                ]),
-              }),
-              dict({
-                'content': '**Participating growboxes:** Snapshot Growbox',
-                'type': 'markdown',
+                'type': 'custom:kraut-control-status-card',
               }),
               dict({
                 'heading': 'Activity',
@@ -2505,8 +2499,11 @@
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_room_mold_condensation_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'detail': '',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room mold / condensation risk',
+      'max_rh_pct': 62.0,
+      'relative_humidity_pct': 48.0,
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.basement_room_room_mold_condensation_risk',
@@ -2658,8 +2655,12 @@
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_condensation_mold_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'detail': '',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
+      'dew_point_spread_c': 11.1,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Condensation / mold risk',
+      'max_rh_pct': 58.0,
+      'relative_humidity_pct': 50.0,
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
@@ -5148,7 +5149,7 @@
       'reason_key': 'passive_exhaust_cooling',
       'safety_events': list([
       ]),
-      'status_reason': 'passive exhaust cooling',
+      'status_reason': 'exhausting heat with cooler intake air',
     }),
     'context': <ANY>,
     'entity_id': 'sensor.snapshot_growbox_controller_status',

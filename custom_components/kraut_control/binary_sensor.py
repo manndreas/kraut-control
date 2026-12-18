@@ -30,6 +30,58 @@ from .models import KrautControlConfigEntry
 PARALLEL_UPDATES = 0
 
 
+def _format_mold_alert_detail(
+    *,
+    lang: str,
+    rh_pct: float,
+    max_rh_pct: float,
+    condensation_risk: bool,
+    dew_point_spread_c: float,
+    min_dew_point_spread_c: float,
+) -> str:
+    parts: list[str] = []
+    if rh_pct > max_rh_pct:
+        parts.append(
+            t_or(
+                lang,
+                "status_card.alert_detail_rh_ceiling",
+                "{rh}% RH > max {max}%",
+            ).format(rh=f"{rh_pct:.1f}", max=f"{max_rh_pct:.0f}")
+        )
+    if condensation_risk:
+        parts.append(
+            t_or(
+                lang,
+                "status_card.alert_detail_dew_spread",
+                "Dew-point spread {spread} °C < {min} °C",
+            ).format(spread=f"{dew_point_spread_c:.1f}", min=f"{min_dew_point_spread_c:.1f}")
+        )
+    return " · ".join(parts)
+
+
+def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    data = coord.data
+    m = data.result.growbox_metrics
+    if m is None:
+        return {}
+    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
+    max_rh = data.snapshot.targets.effective_max_rh_pct
+    min_spread = data.snapshot.targets.min_dew_point_spread_c
+    return {
+        "detail": _format_mold_alert_detail(
+            lang=lang,
+            rh_pct=m.relative_humidity_pct,
+            max_rh_pct=max_rh,
+            condensation_risk=m.condensation_risk,
+            dew_point_spread_c=m.leaf_dew_point_spread_c,
+            min_dew_point_spread_c=min_spread,
+        ),
+        "relative_humidity_pct": round(m.relative_humidity_pct, 1),
+        "max_rh_pct": round(max_rh, 1),
+        "dew_point_spread_c": round(m.leaf_dew_point_spread_c, 1),
+    }
+
+
 def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
     data = coord.data
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
@@ -68,6 +120,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
                 > d.snapshot.targets.effective_max_rh_pct
             )
         ),
+        extra_attrs_fn=_condensation_risk_attributes,
     ),
     KrautControlBinarySensorDescription(
         key="dark_period_light_leak",
@@ -276,3 +329,29 @@ class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorE
             else d.snapshot.config.lung_room_max_rh_pct
         )
         return m.condensation_risk or (m.relative_humidity_pct > max_rh)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        """Expose concise RH / dew-point margin detail for status-card alerts."""
+        d = self.coordinator.data
+        m = d.result.lung_room_metrics
+        if m is None:
+            return {}
+        lang = normalize_language(getattr(self.coordinator.hass.config, "language", "en"))
+        max_rh = (
+            d.room_arbitration.effective_max_room_rh_pct
+            if d.room_arbitration is not None
+            else d.snapshot.config.lung_room_max_rh_pct
+        )
+        return {
+            "detail": _format_mold_alert_detail(
+                lang=lang,
+                rh_pct=m.relative_humidity_pct,
+                max_rh_pct=max_rh,
+                condensation_risk=m.condensation_risk,
+                dew_point_spread_c=m.leaf_dew_point_spread_c,
+                min_dew_point_spread_c=d.snapshot.targets.min_dew_point_spread_c,
+            ),
+            "relative_humidity_pct": round(m.relative_humidity_pct, 1),
+            "max_rh_pct": round(max_rh, 1),
+        }

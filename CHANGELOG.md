@@ -14,16 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clean vector icons (removing raw emojis and symbols), Light/Dark contrast
   improvements, mobile-friendly layouts, clickable entity detail dialogs, and
   proper loading, empty, and retryable error states.
-- **Controller Status & Subview Navigation:** Integrated active safety and
-  problem alerts (light leaks, device faults, condensation, Lung-Room mold
-  risk, and irrigation lockouts) plus live pause, hold, and inspection
-  countdowns directly into the **Controller Status** card, replacing the
-  separate conditional alert and timer tiles. Aligned **Subview Navigation**
-  with native Home Assistant tiles, added clearer pause/fault badges, and added
-  a **More views** heading above it on the growbox tab.
+- **Controller Status, Lung Room & Subview Navigation:** Integrated active
+  safety and problem alerts (with live RH/dew-point detail for condensation and
+  Lung-Room mold risk) plus live pause, hold, and inspection countdowns directly
+  into the **Controller Status** card across both Growbox and **Lung Room**
+  views, replacing separate alert tiles and the standalone participating-tents
+  Markdown box. Clarified controller status reason copy to avoid repeating state
+  headlines, aligned **Subview Navigation** with native Home Assistant tiles,
+  and moved it into the **Cockpit** so **Grow Journal** and **Devices & Control**
+  are visible above the fold.
 - **Climate History & 24h Light Cycle:** Added a live target gauge (for Leaf
   VPD, Temperature, and Humidity) and instant push updates to the **Climate
-  History** card (replacing the separate Leaf-VPD gauge), along with
+  History** card (replacing the separate Leaf-VPD gauge and deduplicating the
+  mold ceiling banner alongside the Cockpit status card), along with
   keyboard/touch chart scrubbing and clearer offline-sensor banners. Reworked
   the **24h Light Cycle** card with top-priority safety and schedule-mismatch
   alerts, honest unavailable lamp reporting, dedicated Pre-Dark Purge and Quiet

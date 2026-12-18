@@ -54,37 +54,38 @@ def _build_lung_room_status_section(
             "heading_style": "title",
             "icon": "mdi:home-thermometer-outline",
         },
-        *_tile_if_present(
-            entity_reg,
-            primary_entry.entry_id,
-            "lung_room_status",
-            subentry_id=psid,
-            color="blue",
-            columns="full",
-        ),
     ]
-    if (
-        mold_eid := _lookup_entity_id(
-            entity_reg, primary_entry.entry_id, "lung_room_mold_risk", subentry_id=psid
-        )
-    ) is not None:
-        status_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                primary_entry.entry_id,
-                "lung_room_mold_risk",
-                subentry_id=psid,
-                color="red",
-                columns="full",
-                visibility=[{"condition": "state", "entity": mold_eid, "state": "on"}],
-            )
-        )
-    status_cards.append(
-        {
-            "type": "markdown",
-            "content": labels["lung_room_tents"].format(tents=tent_names),
-        }
+    room_status_eid = _lookup_entity_id(
+        entity_reg, primary_entry.entry_id, "lung_room_status", subentry_id=psid
     )
+    if room_status_eid is not None:
+        room_status_card: dict[str, Any] = {
+            "type": "custom:kraut-control-status-card",
+            "entity": room_status_eid,
+            "context_subtitle": labels["lung_room_tents_plain"].format(tents=tent_names),
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+        if (
+            mold_eid := _lookup_entity_id(
+                entity_reg, primary_entry.entry_id, "lung_room_mold_risk", subentry_id=psid
+            )
+        ) is not None:
+            room_status_card["alerts"] = [
+                {
+                    "entity": mold_eid,
+                    "kind": "lung_room_mold_risk",
+                    "severity": "error",
+                    "detail_attribute": "detail",
+                }
+            ]
+        status_cards.append(room_status_card)
+    else:
+        status_cards.append(
+            {
+                "type": "markdown",
+                "content": labels["lung_room_tents"].format(tents=tent_names),
+            }
+        )
     window_cards: list[dict[str, Any]] = []
     raw_windows = primary_sub.data.get(CONF_WINDOW_SENSORS)
     if isinstance(raw_windows, (list, tuple)):

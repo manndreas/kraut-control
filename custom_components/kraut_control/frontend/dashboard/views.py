@@ -143,6 +143,7 @@ def _build_multi_tent_overview_view(
             entity_reg,
             entry.entry_id,
             ("leaf_vpd", "phase_day"),
+            names={"phase_day": labels["badge_day"]},
         )
         if badges:
             heading_card["badges"] = badges
@@ -206,8 +207,8 @@ def _build_growbox_view(
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     journal_path, devices_path = _subview_paths_for(view_path)
 
-    # Column 3 combines Lighting + compact Airflow + reactive Subview Navigation
-    # so standard growboxes fill 3 balanced desktop columns on a single screen.
+    # Column 3 combines Lighting + compact Airflow so standard growboxes fill
+    # 3 balanced desktop columns, while Subview Navigation sits prominently in Cockpit.
     col3_cards: list[dict[str, Any]] = []
     if (
         lighting_sec := _build_lighting_section(
@@ -217,31 +218,29 @@ def _build_growbox_view(
         col3_cards.extend(lighting_sec["cards"])
     if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
         col3_cards.extend(airflow_sec["cards"])
-    col3_cards.extend(
-        [
-            {
-                "type": "heading",
-                "heading": labels["more_views"],
-                "heading_style": "title",
-                "icon": "mdi:view-grid-outline",
-            },
-            {
-                "type": "custom:kraut-control-nav-card",
-                "growbox": name,
-                "language": language,
-                "journal_path": journal_path,
-                "devices_path": devices_path,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
-        ]
-    )
+
+    nav_card: dict[str, Any] = {
+        "type": "custom:kraut-control-nav-card",
+        "growbox": name,
+        "language": language,
+        "journal_path": journal_path,
+        "devices_path": devices_path,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
 
     candidate_sections: list[dict[str, Any] | None] = [
-        _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=False),
+        _build_cockpit_section(
+            entity_reg,
+            entry,
+            name=name,
+            labels=labels,
+            show_name=False,
+            nav_card=nav_card,
+        ),
         _build_canopy_physics_section(
             entity_reg, entry, name=name, labels=labels, language=language
         ),
-        {"type": "grid", "cards": col3_cards},
+        {"type": "grid", "cards": col3_cards} if col3_cards else None,
         _build_irrigation_section(entity_reg, entry, labels=labels),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),
     ]
@@ -323,7 +322,7 @@ def _build_growbox_devices_subview(
             scope="tent",
             column_span=2,
         ),
-        _build_fine_offsets_section(entity_reg, entry, labels=labels),
+        _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2),
     )
     sections = [sec for sec in candidate_sections if sec is not None]
     return {

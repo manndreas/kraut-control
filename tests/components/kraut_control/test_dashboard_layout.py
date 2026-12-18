@@ -901,7 +901,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
             if feat.get("type") == "numeric-input":
                 assert feat.get("style") == "buttons"
 
-    # 3) Column 3 combines Lighting + Airflow + Nav Card; Dry Box omits Lighting
+    # 3) Cockpit hosts Nav Card above the fold; Column 3 combines Lighting + Airflow; Dry Box omits Lighting
     t1_all_headings = [
         c.get("heading")
         for sec in t1_view["sections"]
@@ -911,14 +911,13 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert "Cockpit" in t1_all_headings
     assert "Beleuchtung" in t1_all_headings
     assert "Luftstrom" in t1_all_headings
-    assert "Weitere Ansichten" in t1_all_headings
+    assert "Weitere Ansichten" not in t1_all_headings
     assert "Abluft" in t1_all_headings
     assert "Umluft" in t1_all_headings
     assert all("Lung Room" not in str(h) for h in t1_all_headings)
     t1_nav = next(
         c
-        for sec in t1_view["sections"]
-        for c in sec["cards"]
+        for c in t1_view["sections"][0]["cards"]
         if c.get("type") == "custom:kraut-control-nav-card"
     )
     assert t1_nav["journal_path"] == "flower_box-journal"

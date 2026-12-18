@@ -7,6 +7,7 @@ import {
   collectActiveTimers,
   formatPriorityBadge,
   formatRemainingCountdown,
+  isRedundantSubtitle,
   resolveAlertMeta,
   resolveEffectiveCardTone,
   resolveStatusPresentation,
@@ -19,12 +20,17 @@ const DE = STATUS_CARD_I18N.de;
 test("resolveStatusPresentation, formatPriorityBadge, and shouldShowResumeAction cover all statuses and edge cases", () => {
   const expectedTones: Record<string, string> = {
     optimal: "green",
+    idle: "green",
     cooling_passive: "blue",
+    ventilation_boost: "blue",
     cooling_active: "blue",
+    cooling: "blue",
     heating: "blue",
     humidifying: "blue",
     dehumidifying: "blue",
     pre_dark_purge: "blue",
+    ventilation_throttled: "amber",
+    mold_guard: "orange",
     out_of_range: "amber",
     paused_door_open: "amber",
     paused_window_open: "amber",
@@ -304,4 +310,14 @@ test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exac
     EN,
   );
   assert.deepEqual(inactiveInsp, []);
+});
+
+test("isRedundantSubtitle detects identical normalized title/subtitle pairs", () => {
+  assert.equal(isRedundantSubtitle("Standby", "standby"), true);
+  assert.equal(isRedundantSubtitle("Heizen", "Heizen!"), true);
+  assert.equal(
+    isRedundantSubtitle("Kühlung (Passive Abluft)", "Abluft nutzt kühlere Zuluft"),
+    false,
+  );
+  assert.equal(isRedundantSubtitle("", ""), false);
 });

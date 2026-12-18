@@ -29,6 +29,7 @@ import {
   roleAccentColor,
   type ScopeSection,
   type SingleDeviceItem,
+  shouldShowPriorityBadge,
 } from "../actuators/helpers.ts";
 import { ACTUATORS_CARD_STYLES } from "../actuators/styles.ts";
 import "../components/tooltip.ts";
@@ -682,7 +683,8 @@ export class KrautControlActuatorsCard extends LitElement {
     const hasPower = typeof dev.power_w === "number";
     // Group headers hoist shared reason/priority, but paused/faulted subrows still show theirs.
     const showReason = !opts?.hideSharedReason || isPausedOrHold || isFault;
-    const showPrio = Boolean(dev.priority && (!opts?.hideSharedPrio || isFault));
+    const showPrio = shouldShowPriorityBadge(dev) && (!opts?.hideSharedPrio || isFault);
+    const hidePrioPlaceholder = Boolean(opts?.hideSharedPrio && !isFault);
 
     const pauseLabel = this._lbl("pause_btn");
     const resumeLabel = this._lbl("resume_btn");
@@ -751,8 +753,14 @@ export class KrautControlActuatorsCard extends LitElement {
                 ${hasPower ? `${dev.power_w} W` : "—"}
               </div>
 
-              <div class="ac-prio-cell">
-                ${showPrio && dev.priority ? this._renderPriorityBadge(dev.priority) : nothing}
+              <div class="ac-prio-cell ${showPrio ? "" : "is-empty"}">
+                ${
+                  showPrio && dev.priority
+                    ? this._renderPriorityBadge(dev.priority)
+                    : hidePrioPlaceholder
+                      ? nothing
+                      : "—"
+                }
               </div>
             </div>
           </div>

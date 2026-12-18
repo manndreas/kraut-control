@@ -15,7 +15,7 @@
 
 | Step | Work Package | Status | Target Branch / Commit |
 | --- | --- | --- | --- |
-| **Step 1** | Quick-Win & Cross-View Consistency Pass | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 1** | Quick-Win & Cross-View Consistency Pass | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 2** | Cockpit Mode & Phase Guardrails (`Betriebsmodus` & `Wachstumsphase`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 3** | Remove `report-download-card` & Lazy-Split `field-guide-card` Tabs | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |

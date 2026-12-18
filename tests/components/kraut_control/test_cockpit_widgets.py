@@ -1903,3 +1903,175 @@ async def test_widget_unavailable_and_optional_status_tile_branches(
     assert "maintenance_pause_ends_entity" not in tiles[0]
     assert "manual_hold_ends_entity" not in tiles[0]
     assert "alerts" not in tiles[0]
+
+
+async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssistant) -> None:
+    """Cover mold alert detail attributes, lung-room status fallback, and fine-offset spans."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.binary_sensor import (
+        KrautControlLungRoomMoldRiskBinarySensor,
+        _condensation_risk_attributes,
+        _format_mold_alert_detail,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_INITIAL_PHASE,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_TEMP_SENSORS,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
+        _build_lung_room_status_section,
+    )
+    from custom_components.kraut_control.frontend.dashboard.sections_climate import (
+        _build_fine_offsets_section,
+    )
+    from custom_components.kraut_control.i18n import t_section
+
+    # Combined RH + dew-point spread detail formatting (EN & DE)
+    both_en = _format_mold_alert_detail(
+        lang="en",
+        rh_pct=56.2,
+        max_rh_pct=52.0,
+        condensation_risk=True,
+        dew_point_spread_c=1.8,
+        min_dew_point_spread_c=2.5,
+    )
+    assert "56.2% RH > max 52%" in both_en
+    assert "Dew-point spread 1.8 °C < 2.5 °C" in both_en
+    assert (
+        _format_mold_alert_detail(
+            lang="de",
+            rh_pct=45.0,
+            max_rh_pct=52.0,
+            condensation_risk=False,
+            dew_point_spread_c=6.0,
+            min_dew_point_spread_c=2.5,
+        )
+        == ""
+    )
+
+    hass.states.async_set("sensor.s1_temp", "25.0")
+    hass.states.async_set("sensor.s1_rh", "58.0")
+    hass.states.async_set("sensor.s1_room_temp", "21.0")
+    hass.states.async_set("sensor.s1_room_rh", "68.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Step1 Tent",
+        data={
+            CONF_NAME: "Step1 Tent",
+            CONF_TEMP_SENSORS: ["sensor.s1_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.s1_rh"],
+            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Step1 Room",
+                "unique_id": "step1_room",
+                "data": {
+                    CONF_ROOM_NAME: "Step1 Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.s1_room_temp"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.s1_room_rh"],
+                },
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    entity_reg = er.async_get(hass)
+    lung_sub = coord.lung_room_subentry
+    assert lung_sub is not None
+
+    # Condensation & lung-room mold sensor attributes when metrics present vs None
+    cond_attrs = _condensation_risk_attributes(coord)
+    assert "detail" in cond_attrs and cond_attrs["relative_humidity_pct"] == 58.0
+
+    lung_mold_sensor = KrautControlLungRoomMoldRiskBinarySensor(coord, lung_sub)
+    assert "detail" in lung_mold_sensor.extra_state_attributes
+
+    orig_data = coord.data
+    coord.data = replace(
+        orig_data,
+        result=replace(orig_data.result, growbox_metrics=None, lung_room_metrics=None),
+    )
+    try:
+        assert _condensation_risk_attributes(coord) == {}
+        assert lung_mold_sensor.extra_state_attributes == {}
+    finally:
+        coord.data = orig_data
+
+    # Lung room status section falls back cleanly to markdown when lung_room_status is disabled,
+    # and omits alerts when lung_room_mold_risk is disabled.
+    labels = t_section("en", "dashboard")
+    mold_eid = entity_reg.async_get_entity_id(
+        "binary_sensor",
+        DOMAIN,
+        entity_unique_id(entry.entry_id, "lung_room_mold_risk", subentry_id=lung_sub.subentry_id),
+    )
+    assert mold_eid is not None
+    entity_reg.async_update_entity(mold_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    sec_no_mold = _build_lung_room_status_section(
+        entity_reg,
+        entry,
+        lung_sub,
+        room_key="step1_room",
+        room_title="Step1 Room",
+        tent_names="Step1 Tent",
+        multi_room=False,
+        labels=labels,
+        include_activity=False,
+        shared_room_status_eids={},
+    )
+    status_card = next(
+        c for c in sec_no_mold["cards"] if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "alerts" not in status_card
+
+    room_status_eid = entity_reg.async_get_entity_id(
+        "sensor",
+        DOMAIN,
+        entity_unique_id(entry.entry_id, "lung_room_status", subentry_id=lung_sub.subentry_id),
+    )
+    assert room_status_eid is not None
+    entity_reg.async_update_entity(room_status_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    sec_fallback = _build_lung_room_status_section(
+        entity_reg,
+        entry,
+        lung_sub,
+        room_key="step1_room",
+        room_title="Step1 Room",
+        tent_names="Step1 Tent",
+        multi_room=False,
+        labels=labels,
+        include_activity=False,
+        shared_room_status_eids={},
+    )
+    assert any(c.get("type") == "markdown" for c in sec_fallback["cards"])
+
+    # Fine Offsets section: column_span=2 without climate (3 x 8-col row), column_span=1, and <3 tiles
+    climate_eid = entity_reg.async_get_entity_id(
+        "climate", DOMAIN, entity_unique_id(entry.entry_id, "growbox_climate")
+    )
+    if climate_eid is not None:
+        entity_reg.async_update_entity(climate_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    sec_no_climate = _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2)
+    assert sec_no_climate is not None and sec_no_climate["column_span"] == 2
+    assert all(
+        c["grid_options"]["columns"] == 8
+        for c in sec_no_climate["cards"]
+        if c.get("type") == "tile"
+    )
+
+    vpd_off_eid = entity_reg.async_get_entity_id(
+        "number", DOMAIN, entity_unique_id(entry.entry_id, "vpd_offset")
+    )
+    assert vpd_off_eid is not None
+    entity_reg.async_update_entity(vpd_off_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    sec_span1 = _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=1)
+    assert sec_span1 is not None and "column_span" not in sec_span1
+    sec_span2 = _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2)
+    assert sec_span2 is not None and sec_span2["column_span"] == 2

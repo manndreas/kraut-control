@@ -24,6 +24,7 @@ export interface ClimateChartCardConfig {
   default_metric?: ClimateChartMetric;
   default_range?: ClimateChartRange;
   show_header?: boolean;
+  suppress_mold_alert_banner?: boolean;
   language?: string;
 }
 

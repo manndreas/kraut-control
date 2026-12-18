@@ -296,10 +296,13 @@ export function buildMacroTimeline(
       Number.isFinite(sMs) && Number.isFinite(eMs)
         ? Math.max(DAY_MS * 0.5, eMs - sMs)
         : Math.max(1, ph.duration_days ?? 1) * DAY_MS;
+    // Ongoing phases (ended_at == null) use 1-based day numbering (floor + 1) to match
+    // backend `phase_day` / `run_day` sensors and `run_lifecycle._close_open_phase`.
+    const elapsedDays = ph.ended_at
+      ? Math.max(1, Math.round(segMs / DAY_MS))
+      : Math.max(1, Math.floor(Math.max(0, eMs - sMs) / DAY_MS) + 1);
     const durDays =
-      typeof ph.duration_days === "number" && ph.duration_days > 0
-        ? ph.duration_days
-        : Math.max(1, Math.round(segMs / DAY_MS));
+      typeof ph.duration_days === "number" && ph.duration_days > 0 ? ph.duration_days : elapsedDays;
     return { ph, weight: segMs, durDays };
   });
 

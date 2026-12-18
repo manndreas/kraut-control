@@ -360,12 +360,17 @@ def _heading_badges(
     keys: tuple[str, ...],
     *,
     subentry_id: str | None = None,
+    names: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     badges: list[dict[str, Any]] = []
     for key in keys:
         eid = _lookup_entity_id(entity_reg, entry_id, key, subentry_id=subentry_id)
         if eid is not None:
-            badges.append({"type": "entity", "entity": eid})
+            badge: dict[str, Any] = {"type": "entity", "entity": eid}
+            if names and (label := names.get(key)):
+                badge["name"] = label
+                badge["state_content"] = ["name", "state"]
+            badges.append(badge)
     return badges
 
 
@@ -411,7 +416,7 @@ def _build_status_alert_configs(
         ("dark_period_light_leak", "error", None),
         ("device_fault", "error", "fault_summary"),
         ("sensor_degraded", "warning", None),
-        ("condensation_risk", "error", None),
+        ("condensation_risk", "error", "detail"),
     ):
         if (eid := _lookup_entity_id(entity_reg, entry.entry_id, key)) is not None:
             alert: dict[str, Any] = {
@@ -435,6 +440,7 @@ def _build_status_alert_configs(
                 "entity": room_mold_eid,
                 "kind": "lung_room_mold_risk",
                 "severity": "error",
+                "detail_attribute": "detail",
                 "navigation_path": LUNG_ROOMS_VIEW_PATH,
             }
         )

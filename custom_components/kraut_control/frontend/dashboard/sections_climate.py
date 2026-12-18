@@ -18,6 +18,7 @@ from .common import (
     _lookup_entity_id,
     _pack_tile_pair,
     _pack_variable_tiles,
+    _set_tile_columns,
     _tile_if_present,
 )
 from .guide_context import _entry_effective_targets
@@ -30,15 +31,21 @@ def _build_cockpit_section(
     name: str,
     labels: dict[str, str],
     show_name: bool = False,
+    nav_card: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Camera)."""
+    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav, Camera)."""
     cockpit_heading: dict[str, Any] = {
         "type": "heading",
         "heading": labels["cockpit"].format(name=name) if show_name else labels["cockpit_short"],
         "heading_style": "title",
         "icon": "mdi:sprout",
     }
-    if day_badges := _heading_badges(entity_reg, entry.entry_id, ("phase_day",)):
+    if day_badges := _heading_badges(
+        entity_reg,
+        entry.entry_id,
+        ("phase_day",),
+        names={"phase_day": labels["badge_day"]},
+    ):
         cockpit_heading["badges"] = day_badges
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
@@ -71,6 +78,8 @@ def _build_cockpit_section(
             ]
         )
     )
+    if nav_card is not None:
+        control_cards.append(nav_card)
     if (cam_card := _build_camera_card(entry, is_overview=False)) is not None:
         control_cards.append(cam_card)
     return {"type": "grid", "cards": control_cards}
@@ -113,6 +122,8 @@ def _build_canopy_physics_section(
             {
                 "type": "entity",
                 "entity": dp_spread_eid,
+                "name": labels["badge_dew_spread"],
+                "state_content": ["name", "state"],
                 "visibility": [{"condition": "or", "conditions": dp_conditions}],
             }
         ]
@@ -129,6 +140,7 @@ def _build_canopy_physics_section(
                 "growbox": name,
                 "language": language,
                 "show_header": False,
+                "suppress_mold_alert_banner": True,
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
         )
@@ -349,6 +361,7 @@ def _build_fine_offsets_section(
     entry: KrautControlConfigEntry,
     *,
     labels: dict[str, str],
+    column_span: int = 1,
 ) -> dict[str, Any] | None:
     """Build Fine Offsets section for the Devices & Control subview."""
     cards: list[dict[str, Any]] = []
@@ -358,7 +371,7 @@ def _build_fine_offsets_section(
             entry.entry_id,
             "growbox_climate",
             color="teal",
-            columns="full",
+            columns=12 if column_span > 1 else "full",
             features=[{"type": "target-temperature"}],
             label_override=labels["tile_temp_offset_climate"],
         )
@@ -373,10 +386,24 @@ def _build_fine_offsets_section(
                 features=_NUMERIC_INPUT_FEATURE,
             )
         )
-    cards.extend(_pack_variable_tiles(offset_tiles))
+    if column_span > 1:
+        # In a 2-column-span (24-unit) section: 4 cards (climate + 3 offsets) form a flush 2x2 grid
+        # at 12 cols each; 3 cards without climate span a single row at 8 cols each.
+        if cards and len(offset_tiles) == 3:
+            for tile in offset_tiles:
+                _set_tile_columns(tile, 12)
+            cards.extend(offset_tiles)
+        elif not cards and len(offset_tiles) == 3:
+            for tile in offset_tiles:
+                _set_tile_columns(tile, 8)
+            cards.extend(offset_tiles)
+        else:
+            cards.extend(_pack_variable_tiles(offset_tiles))
+    else:
+        cards.extend(_pack_variable_tiles(offset_tiles))
     if not cards:
         return None
-    return {
+    section: dict[str, Any] = {
         "type": "grid",
         "cards": [
             {
@@ -388,3 +415,6 @@ def _build_fine_offsets_section(
             *cards,
         ],
     }
+    if column_span > 1:
+        section["column_span"] = column_span
+    return section

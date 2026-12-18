@@ -614,7 +614,8 @@ export function renderDliChartSvg({
   let liveMark = "";
   const hasLiveDli = typeof liveDli === "number" && Number.isFinite(liveDli);
   if (hasLiveDli) {
-    const lx = xAt(liveDli).toFixed(1);
+    // Keep the dashed live ring comfortably inside the rounded bar ends even near 0 or maxDli.
+    const lx = _clamp(xAt(liveDli), padL + 7, padL + plotW - 7).toFixed(1);
     const ly = (barY + barH / 2).toFixed(1);
     liveMark = `
       <g>
@@ -625,7 +626,7 @@ export function renderDliChartSvg({
     `;
   }
 
-  const mx = xAt(dli);
+  const mx = _clamp(xAt(dli), padL + 6, padL + plotW - 6);
   const valStr = `${fmtNum(dli, sep, 1)} mol/m²/d`;
 
   let dliLegend = "";
@@ -682,9 +683,9 @@ export function renderDliChartSvg({
           .join("")}
         ${tentHighlight}
         ${liveMark}
-        <line x1="${mx.toFixed(1)}" y1="${barY - 6}" x2="${mx.toFixed(1)}" y2="${barY + barH + 4}" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="4" stroke-linecap="round" />
-        <line x1="${mx.toFixed(1)}" y1="${barY - 5}" x2="${mx.toFixed(1)}" y2="${barY + barH + 3}" stroke="var(--primary-text-color, #222)" stroke-width="2" stroke-linecap="round" />
-        <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="2" />
+        <line x1="${mx.toFixed(1)}" y1="${barY - 3}" x2="${mx.toFixed(1)}" y2="${barY + barH + 3}" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="4" stroke-linecap="round" />
+        <line x1="${mx.toFixed(1)}" y1="${barY - 2}" x2="${mx.toFixed(1)}" y2="${barY + barH + 2}" stroke="var(--primary-text-color, #222)" stroke-width="2" stroke-linecap="round" />
+        <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="2" />
       </svg>
       ${dliLegend}
     </div>

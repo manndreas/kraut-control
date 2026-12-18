@@ -1168,6 +1168,23 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     assert.ok(root.querySelector(".cc-phase-badge"));
     assert.ok(root.querySelector(".cc-alert-banner.is-danger")?.textContent?.includes("60 %"));
 
+    // suppress_mold_alert_banner hides the redundant red ceiling banner while keeping RH KPI status
+    el.setConfig({
+      growbox: "Tent 1",
+      default_metric: "vpd",
+      default_range: "24h",
+      suppress_mold_alert_banner: true,
+    });
+    pushCb!({
+      ...basePayload,
+      entities: { ...basePayload.entities, phase: null },
+      targets: { ...basePayload.targets!, akf_cap_active: false },
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(root.querySelector(".cc-alert-banner.is-danger"), null);
+    assert.ok(root.querySelector('.cc-tab[data-metric="rh"] .cc-status-ind.is-above_ceiling'));
+
     // Series failure renders inline Retry button and recovers on click
     shouldFailSeries = true;
     root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
