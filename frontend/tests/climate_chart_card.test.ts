@@ -46,7 +46,6 @@ test("climate chart parsers handle compressed/uncompressed history, statistics, 
   assert.equal(parsedHist[1].v, 1.18);
   assert.equal(parsedHist[2].v, 1.28);
 
-  // Statistics payload with mean, fallback state, and min/max envelope
   const statsPayload = {
     "sensor.tent_canopy_humidity": [
       {
@@ -75,7 +74,7 @@ test("climate chart parsers handle compressed/uncompressed history, statistics, 
   assert.equal(parsedStats[1].v, 58.0);
   assert.equal(parsedStats[1].min, undefined);
 
-  // Downsample 2880 points (24h @ 30s) while strictly preserving an RH spike peak
+  // 2880 points (24h @ 30s): downsampling must preserve spike peak (78.5) and valley (41.2)
   const baseT = Date.parse("2026-06-01T00:00:00Z");
   const dense: ClimateChartPoint[] = [];
   for (let i = 0; i < 2880; i++) {
@@ -129,7 +128,6 @@ test("climate chart geometry handles dark intervals, day/night split, Y domains,
   assert.equal(isTimestampDark(Date.parse("2026-06-01T03:00:00Z"), darks), true);
   assert.equal(isTimestampDark(Date.parse("2026-06-01T12:00:00Z"), darks), false);
 
-  // Pure photoperiod fallback (no dark_intervals array)
   const fallbackDarks = resolveDarkIntervals(startMs, endMs, {
     found: true,
     language: "en",
@@ -348,7 +346,6 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   await settle(el);
 
   const root = el.shadowRoot!;
-  // Metric tabs show live values formatted in German locale
   const tabs = root.querySelectorAll("button.cc-tab");
   assert.equal(tabs.length, 3);
   assert.ok(root.textContent!.includes("Blatt-VPD"));
@@ -361,7 +358,6 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   assert.ok(root.querySelector("path.cc-line"));
   assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Aktuelles Zielband"));
 
-  // Unrelated entity update does NOT trigger extra WS fetches
   const callsBeforeChurn = wsCalls.length;
   el.hass = {
     ...hass,
@@ -385,7 +381,6 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   assert.ok(root.textContent!.includes("1,32 kPa"));
   assert.equal(wsCalls.length, callsBeforeChurn);
 
-  // Switch to Temp tab -> split day/night green target bands!
   (root.querySelector('button.cc-tab[data-metric="temp"]') as HTMLButtonElement).click();
   await settle(el);
   assert.ok(root.querySelector("rect.cc-target-band.is-day"));
@@ -394,7 +389,6 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
     root.querySelector(".cc-legend")?.textContent?.includes("Aktuelles Zielband (Tag / Nacht)"),
   );
 
-  // Keyboard crosshair navigation reveals tooltip with day/night tag & target
   const plotWrap = root.querySelector(".cc-plot-wrap") as HTMLElement;
   plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   await settle(el);
@@ -405,20 +399,17 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   await settle(el);
   assert.equal(root.querySelector(".cc-tooltip"), null);
 
-  // Switch to RH tab -> dashed red mold / AKF ceiling line!
   (root.querySelector('button.cc-tab[data-metric="rh"]') as HTMLButtonElement).click();
   await settle(el);
   assert.ok(root.querySelector("line.cc-hard-max-line"));
   assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Schimmel- / AKF-Grenze"));
 
-  // Switch to 7d range -> calls recorder/statistics_during_period and renders min–max envelope
   (root.querySelector('button.cc-range-btn[data-range="7d"]') as HTMLButtonElement).click();
   await settle(el);
   assert.ok(wsCalls.some((c) => c.type === "recorder/statistics_during_period"));
   assert.ok(root.querySelector("path.cc-minmax-area"));
   assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Min–Max-Spanne"));
 
-  // Switch to 6h range -> calls history/history_during_period
   const histCallsBefore = wsCalls.filter((c) => c.type === "history/history_during_period").length;
   (root.querySelector('button.cc-range-btn[data-range="6h"]') as HTMLButtonElement).click();
   await settle(el);
@@ -490,11 +481,9 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   // Drying has no VPD band -> automatically selects Temp tab
   const tempTab = root.querySelector('button.cc-tab[data-metric="temp"]');
   assert.equal(tempTab?.getAttribute("aria-selected"), "true");
-  // Graceful recorder-unavailable message instead of error
   assert.ok(root.querySelector('[data-state="recorder-unavailable"]'));
   assert.ok(root.textContent!.includes("Recorder disabled"));
 
-  // Switch to empty history response
   mode = "empty";
   (root.querySelector('button.cc-tab[data-metric="rh"]') as HTMLButtonElement).click();
   await settle(el);
@@ -580,11 +569,9 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     assert.equal(el.getCardSize(), 4);
     assert.deepEqual(el.getGridOptions(), { columns: 12, rows: "auto" });
 
-    // Hass without callWS and null hass are handled cleanly
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
     el.hass = null;
 
-    // Configure default_metric, default_range, and entity
     el.setConfig({
       entity: "sensor.scrub_status",
       default_metric: "rh",
@@ -601,17 +588,14 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     const root = el.shadowRoot!;
     // Unavailable live VPD sensor falls back to meta.live.vpd_kpa (1.15)
     assert.ok(root.textContent!.includes("1.15 kPa"));
-    // akf_cap_active === false shows "Mold ceiling" legend
     assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Mold ceiling"));
 
-    // Re-clicking already active tab & range are no-ops
     const wsCountBeforeNoop = wsMsgs.length;
     root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!.click();
     root.querySelector<HTMLButtonElement>('button.cc-range-btn[data-range="7d"]')!.click();
     await settle(el);
     assert.equal(wsMsgs.length, wsCountBeforeNoop);
 
-    // Pointer scrubbing on plotWrap (left side, right side, pointerdown, pointerleave, pointercancel, zero-width)
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     let rectWidth = 400;
     plotWrap.getBoundingClientRect = () =>
@@ -627,13 +611,12 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
         toJSON: () => ({}),
       }) as DOMRect;
 
-    // Zero width -> no-op
     rectWidth = 0;
     plotWrap.dispatchEvent(new MouseEvent("pointermove", { clientX: 50, bubbles: true }));
     await settle(el);
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // Valid width -> hover near left side (dark interval) shows Night & Range in 7d tooltip
+    // Hovering on the right half (clientX=300/400) flips tooltip to the left edge (left: 8px)
     rectWidth = 400;
     plotWrap.dispatchEvent(new MouseEvent("pointermove", { clientX: 300, bubbles: true }));
     await settle(el);
@@ -642,17 +625,14 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     assert.ok(tt1.getAttribute("style")?.includes("left: 8px"));
     assert.ok(tt1.textContent!.includes("Range:"));
 
-    // Hover near right edge & pointerdown
     plotWrap.dispatchEvent(new MouseEvent("pointerdown", { clientX: 50, bubbles: true }));
     await settle(el);
     assert.ok(root.querySelector(".cc-tooltip"));
 
-    // pointerleave clears tooltip
     plotWrap.dispatchEvent(new Event("pointerleave", { bubbles: true }));
     await settle(el);
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // pointerdown then pointercancel clears tooltip
     plotWrap.dispatchEvent(new MouseEvent("pointerdown", { clientX: 380, bubbles: true }));
     await settle(el);
     assert.ok(root.querySelector(".cc-tooltip"));
@@ -660,7 +640,7 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     await settle(el);
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // Keyboard ArrowLeft from null selects last point, ArrowLeft moves back, ArrowRight advances, other key ignored
+    // ArrowLeft starts scrubbing from the last point; unrelated keys (Tab) keep tooltip open
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     await settle(el);
     assert.ok(root.querySelector(".cc-tooltip"));
@@ -672,7 +652,6 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     await settle(el);
     assert.ok(root.querySelector(".cc-tooltip"));
 
-    // Updating config while hass is already set triggers meta refresh
     el.setConfig({ default_metric: "temp", default_range: "6h", show_header: false });
     await settle(el);
     assert.equal(
@@ -754,12 +733,10 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
       },
     });
 
-    // Meta loading state before hass
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("Loading climate history"));
 
-    // Meta error -> renders .cc-error and respects backoff on unrelated hass churn
     el.setConfig(undefined as unknown as Record<string, never>);
     el.hass = makeHass();
     await vi.advanceTimersByTimeAsync(20);
@@ -768,14 +745,12 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
       el.shadowRoot!.querySelector(".cc-error")?.textContent?.includes("Targets unavailable"),
     );
 
-    // Not-found custom message
     mode = "not_found_custom";
     el.setConfig({});
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("No tent configured."));
 
-    // Not-found default message
     mode = "not_found_default";
     el.setConfig({});
     await vi.advanceTimersByTimeAsync(20);
@@ -787,7 +762,6 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     await vi.advanceTimersByTimeAsync(300_000);
     assert.equal(seriesCalls, callsBeforeInactiveTimer);
 
-    // No sensors configured
     mode = "no_sensors";
     el.setConfig({});
     await vi.advanceTimersByTimeAsync(20);
@@ -806,7 +780,6 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
       "true",
     );
     assert.equal(el.shadowRoot!.querySelector(".cc-target-summary")?.textContent, "");
-    // Keyboard hover with null targets renders tooltip without target line
     const plotWrap = el.shadowRoot!.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await vi.advanceTimersByTimeAsync(10);
@@ -819,14 +792,13 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     await vi.advanceTimersByTimeAsync(300_000);
     assert.equal(seriesCalls, callsBeforeTimer + 1);
 
-    // Language change refreshes meta while reusing already-loaded series for the same entity & range
+    // Language change refreshes meta only, reusing cached series for the same entity & range
     const callsBeforeMetaOnly = seriesCalls;
     el.hass = { ...makeHass(), language: "de" };
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.equal(seriesCalls, callsBeforeMetaOnly);
 
-    // Non-recorder series error renders .cc-error alongside empty state; VPD with null target band
     mode = "series_error";
     el.setConfig({ default_metric: "vpd" });
     await vi.advanceTimersByTimeAsync(20);
@@ -902,7 +874,7 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     rejectMeta2(new Error("STALE META"));
     await vi.advanceTimersByTimeAsync(20);
     await el2.updateComplete;
-    // Now series #1 is pending (loading state visible); switch to 7d then temp so #1 and #2 become stale
+    // Series #1 is pending; switching 7d -> temp supersedes #1 and #2 so both settle stale
     assert.ok(el2.shadowRoot!.querySelector('[data-state="loading"]'));
     el2
       .shadowRoot!.querySelector<HTMLButtonElement>('button.cc-range-btn[data-range="7d"]')!
@@ -934,7 +906,6 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     >;
     document.body.appendChild(el);
 
-    // German pre-load fallback before meta arrives
     el.setConfig({ language: "de" });
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
@@ -994,7 +965,6 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     assert.ok(root.querySelector('[role="tablist"]')?.getAttribute("aria-label"));
     assert.ok(root.querySelector('[role="group"]')?.getAttribute("aria-label"));
 
-    // Keyboard tooltip opens with role="status" and clears on blur
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await el.updateComplete;
@@ -1003,7 +973,7 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     await el.updateComplete;
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // Switching metric from VPD -> Temp immediately clears old VPD series (shows loading, not VPD plotted as °C!)
+    // Switching VPD -> Temp clears old series immediately so VPD values never flash as °C
     root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
     await el.updateComplete;
     assert.ok(root.querySelector('[data-state="loading"]'));

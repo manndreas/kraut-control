@@ -116,8 +116,8 @@ describe("climate_chart/series history & statistics parsers", () => {
       {
         "sensor.rh": [
           null,
-          { start: null, end: null, mean: 50 }, // invalid ts
-          { start: 1_700_000_100, mean: "unknown", state: "unavailable" }, // invalid val
+          { start: null, end: null, mean: 50 },
+          { start: 1_700_000_100, mean: "unknown", state: "unavailable" },
           { start: 1_700_000_200, mean: 60, min: 62, max: 58 }, // clamped to include val
           { end: 1_700_000_000, state: 55, min: 52 }, // fallback end & state, incomplete min/max
         ],
@@ -130,7 +130,6 @@ describe("climate_chart/series history & statistics parsers", () => {
       { t: 1_700_000_200_000, v: 60, min: 60, max: 60 },
     ]);
 
-    // Deduplicates identical statistic timestamps (keeps latest)
     const dedupStats = parseStatisticsSeries(
       {
         "sensor.rh": [
@@ -168,7 +167,6 @@ describe("climate_chart/series history & statistics parsers", () => {
     const out = downsampleSeries(pts, 4);
     expect(out[0]).toEqual({ t: 0, v: 20 });
     expect(out[out.length - 1]).toEqual({ t: 29, v: 21 });
-    // Verify valley-then-peak and peak-then-valley order preserved
     expect(out.some((p) => p.t === 12 && p.v === 10)).toBe(true);
     expect(out.some((p) => p.t === 16 && p.v === 35)).toBe(true);
     expect(out.some((p) => p.t === 21 && p.v === 40)).toBe(true);
@@ -177,7 +175,6 @@ describe("climate_chart/series history & statistics parsers", () => {
       expect(out[i].t).toBeGreaterThan(out[i - 1].t);
     }
 
-    // Default maxBuckets parameter path
     const large: ClimateChartPoint[] = Array.from({ length: 300 }, (_, i) => ({
       t: i * 1000,
       v: Math.sin(i / 5) * 10 + 20,
@@ -203,7 +200,7 @@ describe("climate_chart/series dark intervals & light/dark segmentation", () => 
         ["2026-06-13T20:00:00.000Z", "2026-06-14T02:00:00.000Z"], // clipped at startMs
         ["2026-06-12T00:00:00.000Z", "2026-06-12T06:00:00.000Z"], // outside window
         ["2026-06-14T10:00:00.000Z", "2026-06-14T09:00:00.000Z"], // inverted e <= s
-        ["bad", "2026-06-14T12:00:00.000Z"], // invalid
+        ["bad", "2026-06-14T12:00:00.000Z"],
         ["only-one"] as unknown as readonly [string, string],
       ],
     };
@@ -214,7 +211,7 @@ describe("climate_chart/series dark intervals & light/dark segmentation", () => 
       { startMs: Date.parse("2026-06-14T18:00:00.000Z"), endMs },
     ]);
 
-    // Extends dark_intervals tail seamlessly when window advances past server_now_utc during dark period
+    // Extends dark_intervals tail when chart window extends past server_now_utc while dark
     const serverNowIso = "2026-06-14T20:00:00.000Z";
     const extended = resolveDarkIntervals(startMs, endMs, {
       found: true,
@@ -299,9 +296,9 @@ describe("climate_chart/series dark intervals & light/dark segmentation", () => 
     ]);
 
     const dark = [
-      { startMs: -50, endMs: -10 }, // outside range, skipped
+      { startMs: -50, endMs: -10 },
       { startMs: 20, endMs: 40 },
-      { startMs: 80, endMs: 120 }, // clipped to 100
+      { startMs: 80, endMs: 120 },
     ];
     expect(splitLightAndDarkSegments(0, 100, dark)).toEqual([
       { startMs: 0, endMs: 20, isDark: false },
@@ -310,7 +307,6 @@ describe("climate_chart/series dark intervals & light/dark segmentation", () => 
       { startMs: 80, endMs: 100, isDark: true },
     ]);
 
-    // Dark starting at startMs (no leading light) and ending before endMs (trailing light)
     expect(splitLightAndDarkSegments(0, 100, [{ startMs: 0, endMs: 30 }])).toEqual([
       { startMs: 0, endMs: 30, isDark: true },
       { startMs: 30, endMs: 100, isDark: false },
@@ -347,7 +343,6 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     });
     expect(computeYDomain("rh", [])).toEqual({ min: 40, max: 80, ticks: [40, 50, 60, 70, 80] });
 
-    // VPD with targets and min/max envelopes, clamped >= 0
     const vpdDomain = computeYDomain("vpd", [{ t: 1, v: 0.1, min: 0.05, max: 0.2 }], {
       ...TARGETS,
       vpd_kpa: [0.4, 0.8],
@@ -355,16 +350,14 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     expect(vpdDomain.min).toBeGreaterThanOrEqual(0);
     expect(vpdDomain.max).toBeGreaterThanOrEqual(0.8);
 
-    // VPD when targets.vpd_kpa is null
     const vpdNoBand = computeYDomain("vpd", [{ t: 1, v: 1.1 }], { ...TARGETS, vpd_kpa: null });
     expect(vpdNoBand.ticks.length).toBeGreaterThanOrEqual(3);
 
-    // RH clamps to [0, 100] and incorporates hard_max_rh_pct
     const rhDomain = computeYDomain("rh", [{ t: 1, v: 98 }], TARGETS);
     expect(rhDomain.min).toBeGreaterThanOrEqual(0);
     expect(rhDomain.max).toBeLessThanOrEqual(100);
 
-    // Temperature allows negative values and hits multiple niceStep frac branches (<=1, <=2, <=2.5, <=5, >5)
+    // Temp allows negatives; spans [3, 6, 8, 14, 26] exercise all niceStep frac branches
     const tempNeg = computeYDomain(
       "temp",
       [
@@ -402,7 +395,6 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     expect(rhExactTen.max).toBe(40);
     expect(rhExactTen.ticks).toEqual([0, 10, 20, 30, 40]);
 
-    // Temp with targets includes day & night temp bands
     const tempWithTargets = computeYDomain("temp", [{ t: 1, v: 22 }], TARGETS);
     expect(tempWithTargets.min).toBeLessThanOrEqual(18);
     expect(tempWithTargets.max).toBeGreaterThanOrEqual(26);

@@ -73,6 +73,7 @@ _SIDE_EFFECT_PROFILES: Final[Mapping[ActuatorRole, ActuatorSideEffectProfile]] =
             role=ActuatorRole.DEHUMIDIFIER,
             thermal_effect=ThermalEffect.HEATS,
             moisture_effect=MoistureEffect.DEHUMIDIFIES,
+            # >1.0: compressor electrical waste plus latent heat of condensation warms the air.
             sensible_heat_factor=1.35,
             causes_heat_trap_in_closed_zone=True,
         ),
@@ -115,6 +116,7 @@ _SIDE_EFFECT_PROFILES: Final[Mapping[ActuatorRole, ActuatorSideEffectProfile]] =
 
 def clamp_rh_pct(rh_pct: float) -> float:
     """Clamp relative humidity into the valid psychrometric domain ``[1.0, 100.0]%``."""
+    # Guard NaN explicitly and enforce RH > 0 so math.log(rh/100) in dew_point_c never fails.
     if math.isnan(rh_pct):
         return MIN_VALID_RH_PCT
     return min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, rh_pct))
@@ -193,6 +195,7 @@ def effective_leaf_temperature_c(
     VPD from being falsely underestimated.
     """
     if ir_leaf_temp_c is not None and math.isfinite(ir_leaf_temp_c):
+        # Clamp IR readings around air temp so mis-aimed probes (LEDs/walls) cannot skew VPD.
         bound = abs(ir_clamp_delta_c)
         return min(air_temp_c + bound, max(air_temp_c - bound, ir_leaf_temp_c))
 
@@ -243,6 +246,7 @@ def compute_psychrometrics(
         air_dew_point_spread_c=round(air_spread, 3),
         leaf_dew_point_spread_c=round(leaf_spread, 3),
         absolute_humidity_g_m3=round(ah, 3),
+        # Check leaf spread rather than air spread: cooler transpiring leaves condense first.
         condensation_risk=leaf_spread < min_dew_point_spread_c,
     )
 
@@ -279,6 +283,7 @@ def evaluate_ventilation_feasibility(
     effective supply air (``T_eff``, ``AH_eff``) is used and passive summer cooling is
     disabled because the heat exchanger pre-warms cool outdoor air with exhaust air.
     """
+    # Fail closed on non-finite inputs and mark authority exhausted to freeze PI windup.
     if not all(
         math.isfinite(v) for v in (source_temp_c, source_rh_pct, target_temp_c, target_rh_pct)
     ):

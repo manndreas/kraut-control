@@ -39,6 +39,7 @@ def _resolve_cycle_slot_date(
     """Return the DST-safe local start date of the active lights-on cycle."""
     if photoperiod.cycle_start_date is not None:
         return photoperiod.cycle_start_date
+    # Subtract in UTC so overnight cycles crossing DST keep a single cycle start date.
     if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
         cycle_start_utc = local_dt.astimezone(UTC) - timedelta(
             minutes=photoperiod.minutes_into_period
@@ -56,6 +57,7 @@ def _select_24h_snapshot_slot(
     local_date: str,
     captured: set[str],
 ) -> str | None:
+    # 24h lighting has no sunrise/sunset anchor; use fixed local clock windows (noon/9h/6h).
     cur_m = time_to_minutes(local_time)
     if snapshots_per_day == 1:
         key = f"{local_date}:solar_noon"
@@ -90,6 +92,7 @@ def _select_four_slot_photoperiod_key(
     sunrise_ramp_minutes: float,
     captured: set[str],
 ) -> str | None:
+    # Delay the first slot past sunrise ramp-up so frames capture full lighting intensity.
     first_start = max(
         min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.2),
         total_on_m * 0.12,
@@ -126,6 +129,7 @@ def select_due_snapshot_slot(
     local_dt: datetime | None = None,
 ) -> str | None:
     """Return a due ``YYYY-MM-DD:<slot>`` key during lights-on, or ``None`` if none is due."""
+    # Skip curing (closed dark jars/bags) and dark periods.
     if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING or not photoperiod.is_lights_on:
         return None
 
@@ -142,6 +146,7 @@ def select_due_snapshot_slot(
     if total_on_m <= 0.0:
         return None
     elapsed_m = photoperiod.minutes_into_period
+    # Stop scheduling near lights-off so slow camera fetches cannot straddle the dark period.
     margin_end_m = min(15.0, total_on_m * 0.15)
     if photoperiod.minutes_until_transition < margin_end_m:
         return None
@@ -177,6 +182,7 @@ def select_due_snapshot_slot(
     return None
 
 
+# Cap raw camera payload size before PIL decode to prevent memory spikes.
 MAX_CAMERA_SNAPSHOT_BYTES: Final = 20 * 1024 * 1024
 
 
@@ -194,6 +200,7 @@ def encode_snapshot_jpeg(raw_bytes: bytes, *, quality: int = SNAPSHOT_JPEG_QUALI
             rgb.save(out, format="JPEG", quality=quality, optimize=True)
             return out.getvalue()
         finally:
+            # Close only distinct derived images; exif_transpose/_to_rgb_image may return self.
             if rgb is not None and rgb is not oriented and rgb is not opened:
                 rgb.close()
             if oriented is not opened:
@@ -230,6 +237,7 @@ def _encode_and_write_unique_jpeg(
         )
         raw_target = base_dir / rel_path
         target_path = raw_target.resolve()
+        # Block symlink/traversal escapes and use exclusive create ("xb") to avoid races.
         if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
             msg = f"Refusing snapshot write outside snapshots root: {rel_path}"
             raise ValueError(msg)
@@ -272,6 +280,7 @@ def _load_timelapse_frame(
             )
             return fitted.convert("P", palette=Image.Palette.ADAPTIVE), resolved_size
         finally:
+            # Guard against closing aliases when transpose/RGB/fit returns the input image.
             if fitted is not None and fitted is not rgb and fitted is not oriented:
                 fitted.close()
             if rgb is not None and rgb is not oriented and rgb is not opened:
@@ -287,6 +296,7 @@ def _save_gif_atomically(
     frame_duration_ms: int,
 ) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
+    # Stage in target_path.parent so os.replace is an atomic same-filesystem rename.
     with tempfile.NamedTemporaryFile(
         dir=target_path.parent,
         prefix=".timelapse_",
@@ -329,6 +339,7 @@ def build_timelapse_gif(
         return None
 
     selected_paths: Sequence[str] = snapshot_rel_paths
+    # Uniformly downsample long runs while keeping both first and last chronological frames.
     if max_frames >= 2 and len(snapshot_rel_paths) > max_frames:
         step = (len(snapshot_rel_paths) - 1) / float(max_frames - 1)
         selected_paths = [snapshot_rel_paths[round(i * step)] for i in range(max_frames)]
@@ -468,6 +479,7 @@ def timelapse_rel_path_for_run(growbox_name: str, run_id: str) -> str:
 
 
 def _resolve_verified_snapshot_target(export_dir: Path, rel_path: str) -> Path | None:
+    # Defense-in-depth containment: restrict deletions/checks to non-symlink media in root.
     if not rel_path or "\x00" in rel_path or "\\" in rel_path:
         return None
     stripped = rel_path.strip()

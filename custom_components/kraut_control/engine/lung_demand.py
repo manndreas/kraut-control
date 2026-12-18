@@ -86,6 +86,7 @@ def _is_cold_outdoor_blocked(
         return True
     if not room_at_or_below_min_temp:
         return False
+    # With WRG/ERV recovery, allow cold outdoor air unless unheated and chilled past margin.
     return (
         not cfg.lung_room_has_heater
         and lung_metrics is not None
@@ -110,6 +111,7 @@ def _select_desired_room_vent_pct(
     if room_mold_breach and (outdoor_feas is None or outdoor_feas.can_dehumidify_target):
         # P1 mold guard overrides comfort KWL ceiling up to 100%
         return 100.0
+    # P3 cooling yields to humidification throttling; P1 high_temp_override clears throttle_vent.
     if throttle_vent:
         return min_vent
     if (
@@ -181,6 +183,7 @@ def build_lung_room_demand(
             and (
                 signals.drying_saturated
                 or (
+                    # Delegate heat-blocked tent drying only if room air is not already drier.
                     signals.dehum_heat_blocked
                     and (
                         lung_metrics is None
@@ -236,6 +239,7 @@ def build_lung_room_demand(
         min_vent=min_vent,
         max_vent=max_vent,
     )
+    # >= 24C outdoor gate avoids closing blinds for cooling on cool/overcast days.
     close_shading = (
         req_cool
         and snapshot.outdoor is not None
@@ -258,11 +262,13 @@ def build_lung_room_demand(
     room_min_t = cfg.lung_room_min_temp_c
     room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
     target_room_temp_c: float | None = None
+    # Cool the intake room 1.5C below tent low target to offset internal lamp/equipment heat.
     if req_cool:
         target_room_temp_c = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
     elif req_heat:
         target_room_temp_c = round(min(room_max_t, max(room_min_t, temp_band.midpoint)), 1)
 
+    # Keep humidification target 3% below room mold ceiling to prevent self-triggering mold guard.
     target_room_rh_pct = (
         round(min(cfg.lung_room_max_rh_pct - 3.0, targets.target_rh_pct.midpoint), 1)
         if req_hum
@@ -343,6 +349,8 @@ def reconcile_lung_room_assist(
         for cmd in arb.commands:
             if cmd.turn_on and cmd.actuator_id not in blocked_ids:
                 active_roles.add(cmd.role)
+                # Only boost/capped ventilation assists climate; throttle/odor runs do not
+                # (coupled with arbiter.py reason_key values).
                 if cmd.role is ActuatorRole.ROOM_VENTILATION and cmd.reason_key in (
                     "arbiter_room_ventilation_boost",
                     "arbiter_quiet_hours_cap",

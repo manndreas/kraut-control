@@ -193,6 +193,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   const { payload, run } = props;
   const L = props.labels;
   const categories = payload.categories || [];
+  // Archived runs and backdated notes cannot attach live/latest photos (which reflect "now",
+  // not the historical timestamp), so suppress camera capture and dark-guard UI for them.
   const isArchived = run.status === "completed";
   const isBackdated = isArchived || Boolean(props.noteTimestamp.trim());
   const canCapture = !isBackdated && Boolean(payload.can_capture_snapshot_now);

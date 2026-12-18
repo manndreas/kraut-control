@@ -109,6 +109,7 @@ export class KrautControlSectionStrategy extends HTMLElement {
   }
 }
 
+// HA discovers custom strategies via `ll-strategy-<kind>-<name>` custom element tags.
 defineElementOnce("ll-strategy-dashboard-kraut-control", KrautControlDashboardStrategy);
 defineElementOnce("ll-strategy-view-kraut-control", KrautControlViewStrategy);
 defineElementOnce("ll-strategy-section-kraut-control", KrautControlSectionStrategy);

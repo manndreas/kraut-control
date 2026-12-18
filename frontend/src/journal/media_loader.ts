@@ -10,6 +10,7 @@ export const MAX_CONCURRENT_MEDIA_FETCHES = 4;
 export const MAX_CACHED_OBJECT_URLS = 64;
 
 const _SIGNED_URL_TTL_SECONDS = 300;
+// Refresh signed URLs 20 s early so <img> loads do not race against HA's 300 s token expiry.
 const _SIGNED_URL_REFRESH_BUFFER_MS = 20_000;
 
 export interface JournalMediaHost {
@@ -30,6 +31,7 @@ export class JournalMediaLoader {
   private _fetchQueue: string[] = [];
   private _queuedPaths = new Set<string>();
   private _inFlightPaths = new Set<string>();
+  // Bumped on teardown() so in-flight fetches from a prior run or disconnect are discarded.
   private _mediaGeneration = 0;
   private _abortController: AbortController | null = null;
   private _visiblePaths = new Set<string>();
@@ -41,6 +43,7 @@ export class JournalMediaLoader {
   }
 
   teardown(): void {
+    // Bump generation and abort before revoking URLs so settling fetches cannot leak new Blobs.
     this._mediaGeneration += 1;
     if (this._abortController) {
       this._abortController.abort();
@@ -73,6 +76,8 @@ export class JournalMediaLoader {
       const path = el.getAttribute("data-media-path");
       if (!path) continue;
       presentPaths.add(path);
+      // Lit recycles DOM nodes across re-renders; re-observe if the bound path changed so
+      // IntersectionObserver fires again for the new media path.
       const prevPath = this._observedElementPaths.get(el);
       if (prevPath !== path) {
         if (prevPath !== undefined) {
@@ -82,6 +87,7 @@ export class JournalMediaLoader {
         observer.observe(el);
       }
     }
+    // Drop paths for unmounted nodes so they become eligible for LRU eviction again.
     for (const visiblePath of this._visiblePaths) {
       if (!presentPaths.has(visiblePath)) {
         this._visiblePaths.delete(visiblePath);
@@ -111,6 +117,7 @@ export class JournalMediaLoader {
       return;
     }
     if (this._inFlightPaths.has(path)) return;
+    // Promote already-queued items (e.g. Lightbox opens or retries) ahead of off-screen thumbs.
     if (this._queuedPaths.has(path)) {
       if (priority) {
         const idx = this._fetchQueue.indexOf(path);
@@ -131,6 +138,7 @@ export class JournalMediaLoader {
   }
 
   onImageError(path: string | null | undefined): void {
+    // Cap auto-retries to once per path to avoid infinite onerror loops on missing media.
     if (!path || this._retriedPaths.has(path)) return;
     this._retriedPaths.add(path);
     this.enqueue(path, { priority: true, forceRefresh: true });
@@ -176,6 +184,7 @@ export class JournalMediaLoader {
   }
 
   private _touchObjectUrl(path: string): void {
+    // Exploit JS Map insertion order as an LRU queue (delete + re-insert marks MRU).
     const existing = this._objectUrls.get(path);
     if (existing !== undefined) {
       this._objectUrls.delete(path);
@@ -189,6 +198,7 @@ export class JournalMediaLoader {
   }
 
   private _pickEvictKey(map: Map<string, string>, skipPath: string): string | null {
+    // Two-pass LRU: evict off-screen entries first, keeping the open Lightbox path pinned.
     const protectedPath = this._host.getProtectedPath();
     for (const candidate of map.keys()) {
       if (
@@ -306,6 +316,7 @@ export class JournalMediaLoader {
       this._queuedPaths.delete(path);
       if (this._inFlightPaths.has(path)) continue;
       this._inFlightPaths.add(path);
+      // Only touch queue state if this fetch still belongs to the active generation.
       const gen = this._mediaGeneration;
       void this._fetchMediaPath(path, gen).finally(() => {
         if (gen === this._mediaGeneration) {
@@ -324,6 +335,7 @@ export class JournalMediaLoader {
       return null;
     }
     try {
+      // Prefer authenticated Blob URLs (no TTL expiry, abortable); fall back to signed URLs.
       if (typeof hass.fetchWithAuth === "function") {
         const signal = this._ensureAbortSignal();
         const resp = signal
@@ -340,6 +352,7 @@ export class JournalMediaLoader {
           return null;
         }
         const objUrl = URL.createObjectURL(blob);
+        // Revoke immediately if torn down during createObjectURL to prevent Blob memory leaks.
         if (gen !== this._mediaGeneration || !this._host.isConnected()) {
           if (typeof URL.revokeObjectURL === "function") {
             URL.revokeObjectURL(objUrl);

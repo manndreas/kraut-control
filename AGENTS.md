@@ -109,6 +109,21 @@ When you change… update all of these together:
 | Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
 | Visible dashboard or config-flow UI | Snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
 
+## Code Comments
+
+Comments in this AI-maintained codebase act as local guardrails (*Chesterton's
+Fence*), not narration:
+
+- **Do not write "what" comments.** Strict types, clear names, and concise
+  one-line docstrings already state what the code does.
+- **Do write brief (1–2 line) "why" comments** directly above non-obvious code:
+  safety/priority invariants, load-bearing ordering, magic numbers or caps,
+  Home Assistant / DST / hardware / browser quirks, security boundaries,
+  implicit cross-file couplings, and subtle regression guards that a future
+  refactor might otherwise "clean up".
+- **Keep comments fresh.** Whenever you change code, update or delete adjacent
+  comments so they never drift from behavior.
+
 ## Validation & Quality Gates
 
 - **Coverage gate:** `>= 98%` statement + branch coverage (`pyproject.toml`).

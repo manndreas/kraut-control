@@ -39,13 +39,11 @@ const view = html\`
 `;
 
   const out = minifyLitTemplates(src);
-  // Outer and inner templates both minified without corrupting the TS expression
   assert.ok(out.includes('<div class="outer">'));
   // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting literal TS template syntax in minified source
   assert.ok(out.includes('<span class="inner-${`foo-${bar}`}">'));
   assert.ok(out.includes('val.replace(/[}\'"`]/g, "")'));
   assert.ok(out.includes("</span>"));
-  // Inner template indentation newlines collapsed
   assert.equal(out.includes("            <span"), false);
 });
 

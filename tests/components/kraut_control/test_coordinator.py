@@ -1,4 +1,4 @@
-"""Integration tests for KrautControlCoordinator orchestration, failure isolation, shared rooms, UIS conflicts, and power faults."""
+"""Integration tests for KrautControlCoordinator orchestration, isolation, rooms, and faults."""
 
 from __future__ import annotations
 
@@ -119,7 +119,6 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     entry = done.get("result")
     assert entry is not None
 
-    # Add two Irrigation Zones sharing switch.ext_pump + a Lung Room with ventilation
     for zname in ("Zone A", "Zone B"):
         iz = await hass.config_entries.subentries.async_init(
             (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
@@ -167,7 +166,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     )
     await hass.async_block_till_done()
 
-    # 1) In Advisor mode, KrautControl must NOT turn off switch.ext_pump or force standby HRV!
+    # Advisor mode must not shut off externally running pumps or overwrite HRV state.
     pump_off_calls = [
         c
         for c in calls
@@ -184,7 +183,6 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     ]
     assert hrv_calls == []
 
-    # 2) Switch to Autopilot: trigger room ventilation throttle, then user manually changes HRV!
     coord = entry.runtime_data.coordinator
     hass.states.async_set("sensor.adv_h", "35.0")
     await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
@@ -193,7 +191,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     assert room_rt.ventilation_adapter.has_transient_snapshot is True
 
     # Human manually overrides select.adv_hrv -> hold activates; when humidify demand clears,
-    # stale snapshot must be discarded rather than overwriting the user's manual choice!
+    # stale snapshot must be discarded rather than overwriting the user's manual choice.
     hass.states.async_set(
         "select.adv_hrv",
         "high",
@@ -211,7 +209,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
         for c in calls[calls_before:]
     )
 
-    # 3) Shared pump: when Zone A is pulsing and Zone B is idle, pump stays ON (not turned off!)
+    # Shared pump dedup: Zone A pulsing + Zone B idle must only turn_on, never turn_off.
     z_a, z_b = coord.irrigation_zone_subentries
     hass.states.async_set("switch.ext_pump", "off")
     await hass.async_block_till_done()
@@ -312,7 +310,6 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # All three power sensors are tracked for missing-entity repairs & device_fault
     refs = collect_referenced_sensor_entities(entry)
     assert "sensor.pwr_hum_w" in refs
     assert "sensor.pwr_dehum_missing_w" in refs
@@ -490,8 +487,8 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     coord_a.startup_grace._started_monotonic = -1000.0
     sub_id = next(iter(coord_a.irrigation_zone_subentries)).subentry_id
 
-    # 1) P0 watchdog valve close executes BEFORE failing P3 light command, tick stays healthy,
-    #    and actuator_command_failed surfaces in device_fault_reasons (tent + room)!
+    # P0 watchdog valve close must run before a failing P3 light command; the tick stays healthy
+    # and both tent and room command failures surface in device_fault_reasons.
     hass.states.async_set("light.iso_led", "off")
     hass.states.async_set("valve.iso_bed", "open", {"supported_features": 0})
     coord_a.override_tracker.clear_hold()
@@ -518,7 +515,7 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     assert "switch.room_bad_dehum" in coord_a.data.device_fault_entities
     fail_light["on"] = False
 
-    # 2) Routine idle tick uses async_delay_save (no immediate SD-card write on every 30s tick)
+    # Routine idle ticks use async_delay_save to avoid immediate SD-card writes every 30s.
     hass.states.async_set("light.iso_led", "on")
     hass.states.async_set("valve.iso_bed", "closed", {"supported_features": 0})
     await coord_a.async_refresh()
@@ -534,8 +531,8 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
         assert spy_save.await_count == 0
         assert spy_delay.call_count >= 1
 
-    # 3) Second tent registering conflicting hardware under the same room name preserves
-    #    canonical targets and surfaces lung_room_config_mismatch
+    # Conflicting hardware under the same room name preserves canonical targets and surfaces
+    # lung_room_config_mismatch.
     s2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     fid2 = str(s2["flow_id"])
     await hass.config_entries.flow.async_configure(
@@ -625,7 +622,7 @@ async def _setup_uis_and_quiet_room_tents(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> tuple[Any, Any, Any, Any]:
-    """Set up two sibling growboxes sharing a Bedroom Lung Room with UIS + smart-plug power sensors."""
+    """Set up sibling growboxes sharing a Lung Room with UIS and smart-plug power sensors."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
     from pytest_homeassistant.common import MockConfigEntry
@@ -645,7 +642,6 @@ async def _setup_uis_and_quiet_room_tents(
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-07-15T23:00:00+00:00")
 
-    # Register mock external devices for UIS circulation fan & smart-plug power sensors
     ext_entry = MockConfigEntry(domain="ac_infinity", title="External HW")
     ext_entry.add_to_hass(hass)
     dev_reg = dr.async_get(hass)
@@ -755,7 +751,6 @@ async def _setup_uis_and_quiet_room_tents(
         original_device_class=SensorDeviceClass.POWER,
     )
 
-    # Register dummy service handlers so actuator dispatches succeed cleanly
     hass.services.async_register("fan", "set_percentage", lambda _c: None)
     hass.services.async_register("fan", "turn_on", lambda _c: None)
     hass.services.async_register("fan", "turn_off", lambda _c: None)
@@ -882,7 +877,6 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
 
     entry_a, _entry_b, coord_a, _coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
 
-    # UIS circulation fan mode conflict + exhaust/circ/heater/room power faults + Repairs
     fault_st = require_state(hass, "binary_sensor.fault_tent_a_device_or_sensor_fault")
     assert fault_st.state == "on"
     reasons = set(fault_st.attributes["fault_reasons"])
@@ -919,7 +913,7 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
         assert pf_issue is not None
         assert pf_issue.translation_key == "actuator_no_power"
 
-    # 2) Restoring wattage + UIS mode auto-clears power-fault & conflict issues; test cooler fault too
+    # Restoring wattage and UIS mode clears prior faults while an unpowered cooler trips a new one.
     hass.states.async_set("select.fault_circ_mode", "On", {"options": ["Off", "On", "Auto", "VPD"]})
     hass.states.async_set("sensor.fault_exh_power", "22.0", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.fault_circ2_power", "1.2", {"unit_of_measurement": "W"})
@@ -962,7 +956,6 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
 
     _entry_a, _entry_b, _coord_a, coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
 
-    # Live Lung-Room quiet hours switch & max-vent slider sync across sharing sibling growboxes
     sw_eid = "switch.bedroom_quiet_room_quiet_hours"
     num_eid = "number.bedroom_quiet_maximum_room_ventilation_quiet_hours"
     assert require_state(hass, sw_eid).state == "off"
@@ -984,7 +977,7 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
 
     assert require_state(hass, sw_eid).state == "on"
     assert float(require_state(hass, num_eid).state) == 20.0
-    # Sibling Tent B subentry stays automatically in sync!
+    # Sibling Tent B subentry stays in sync automatically.
     sub_b = coord_b.lung_room_subentry
     assert sub_b is not None
     assert sub_b.data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is True
@@ -1002,7 +995,6 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
     assert len(quiet_tiles) == 2
     assert all(c["grid_options"]["columns"] == 6 for c in quiet_tiles)
 
-    # Turning off syncs back cleanly
     await hass.services.async_call(
         "switch",
         "turn_off",
@@ -1157,7 +1149,7 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
     coord_a.startup_grace._started_monotonic = -9999.0
     coord_b.startup_grace._started_monotonic = -9999.0
 
-    # 1) Dual-role cooler power fault strips "cooler:" prefix in faults & Repairs
+    # Dual-role cooler power fault strips the internal "cooler:" prefix in faults and Repairs.
     freezer.tick(timedelta(seconds=120))
     await coord_a.async_refresh()
     await hass.async_block_till_done()
@@ -1173,7 +1165,7 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
         is not None
     )
 
-    # 2) Excluding dual-role entity excludes BOTH heater & cooler adapters and deduplicates attrs
+    # Excluding a dual-role entity excludes both heater and cooler adapters and deduplicates attrs.
     await coord_a.async_set_actuator_exclusion("climate.dual_split", excluded=True)
     assert coord_a.override_tracker.is_excluded("climate.dual_split") is True
     assert coord_a.override_tracker.is_excluded("cooler:climate.dual_split") is True
@@ -1183,10 +1175,9 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
     await coord_a.async_set_actuator_exclusion("climate.dual_split", excluded=False)
     assert coord_a.override_tracker.is_excluded("cooler:climate.dual_split") is False
 
-    # 3) Excluding Lung-Room ventilation prevents transient snapshot capture on P1 & blocks standby write
+    # Excluded Lung-Room vent skips P1 transient snapshot capture and blocks standby writes.
     await coord_a.async_set_actuator_exclusion("select.r1_kwl", excluded=True)
     select_calls.clear()
-    # P1 room mold breach while excluded -> no transient snapshot captured!
     hass.states.async_set("sensor.r1_room_h", "78.0")
     await coord_a.async_refresh()
     await hass.async_block_till_done()
@@ -1194,13 +1185,13 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
     assert room_rt.ventilation_adapter is not None
     assert room_rt.ventilation_adapter.has_transient_snapshot is False
 
-    # Switching Tent A to Standby while select.r1_kwl is excluded must NOT invoke async_apply_standby
+    # Switching Tent A to Standby while select.r1_kwl is excluded must not write standby.
     coord_a.stored_state.operating_mode = OperatingMode.STANDBY
     await coord_a.async_refresh()
     await hass.async_block_till_done()
     assert not select_calls
 
-    # 4) Unload Tent B while excluded, clear exclusion on Tent A, reload Tent B -> must NOT resurrect!
+    # Clearing an exclusion while Tent B is unloaded must not resurrect it when Tent B reloads.
     assert await hass.config_entries.async_unload(entry_b.entry_id)
     await coord_a.async_set_actuator_exclusion("select.r1_kwl", excluded=False)
     assert not coord_a.active_room_exclusions()
@@ -1268,7 +1259,6 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert grow_light_dimmable_status(hass, "light.cold_boot_dim_growlight") is True
     assert grow_light_dimmable_status(hass, "light.cold_boot_unknown_cold") is None
 
-    # Pre-seed orphaned dimmable entities for our entry as left behind by a prior cold boot
     entry_id = "01KRAUTCOLDBOOT000000001"
     hass.states.async_set("sensor.cold_boot_tent_t", "18.5")
     hass.states.async_set("sensor.cold_boot_tent_h", "52.0")
@@ -1323,6 +1313,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
         ],
     )
     entry.add_to_hass(hass)
+    # Pre-seed orphaned dimmable entities as left behind by a prior cold boot.
     for dom_name, key in (
         ("switch", "inspection_dim_enabled"),
         ("number", "max_light_intensity"),
@@ -1339,7 +1330,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # All 4 orphaned dimmable entities were cleaned up and NOT re-created on cold boot!
+    # All 4 orphaned dimmable entities were cleaned up and not re-created on cold boot.
     for dom_name, key in (
         ("switch", "inspection_dim_enabled"),
         ("number", "max_light_intensity"),
@@ -1350,14 +1341,14 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
             ent_reg.async_get_entity_id(dom_name, DOMAIN, entity_unique_id(entry_id, key)) is None
         )
 
-    # Cold tent assisted by heat-only Lung-Room TRV reports HEATING (not OUT_OF_RANGE!)
+    # Cold tent assisted by heat-only Lung-Room TRV reports HEATING (not OUT_OF_RANGE).
     coord = entry.runtime_data.coordinator
     status_st = require_state(hass, "sensor.cold_boot_tent_controller_status")
     assert status_st.state == "heating"
     assert status_st.attributes["reason_key"] == "lung_room_heating_assist"
     assert coord.stored_state.counters.unmet_demand.unmet_heating_hours == 0.0
 
-    # Heat-only room TRV shows heater role & mdi:radiator (NOT cooler/snowflake!)
+    # Heat-only room TRV shows heater role & mdi:radiator (not cooler/snowflake).
     ov = build_actuator_overview_response(hass, growbox="Cold Boot Tent", language="de")
     trv_row = next(d for d in ov["devices"] if d["actuator_id"] == "climate.cold_boot_room_trv")
     assert trv_row["role"] == "heater"
@@ -1425,7 +1416,6 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T22:05:00+00:00")  # Dark period when lights_on=06:00 (12/12)
 
-    # Register services (including controllable failure flags)
     room_call_order: list[str] = []
     fail_standby = {"flag": False}
 
@@ -1577,7 +1567,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     coord_a.startup_grace._started_monotonic = -1000.0
     domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
 
-    # R4-05: Now climate.r4_trv boots as heat-only BEFORE Tent B registers with IDENTICAL config!
+    # R4-05: Now climate.r4_trv boots as heat-only BEFORE Tent B registers with identical config.
     hass.states.async_set(
         "climate.r4_trv",
         "off",
@@ -1634,18 +1624,18 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     hass.services.async_register("fan", "turn_off", _srv_fan)
     hass.services.async_register("fan", "set_percentage", _srv_fan)
 
-    # R4-08 (XB-03): SwitchedDimmerAdapter wrapping UIS light reports controller_mode_conflict!
+    # R4-08 (XB-03): SwitchedDimmerAdapter wrapping UIS light reports controller_mode_conflict.
     await coord_a.async_refresh()
     assert "controller_mode_conflict" in coord_a.data.device_fault_reasons
     assert "select.r4_light_active_mode" in coord_a.data.device_fault_entities
 
-    # R4-02 (XB-01): inspection_light_until is cleared immediately during guarded dark period!
+    # R4-02 (XB-01): inspection_light_until is cleared immediately during guarded dark period.
     coord_a.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(minutes=8)
     await coord_a.async_refresh()
     assert coord_a.stored_state.inspection_light_until is None
 
-    # R4-03 (XB-02): Backward NTP midnight jump does NOT reset daily_runtime_seconds,
-    # while Clear Lockout DOES reset daily_runtime_seconds specifically for LOCKED_DAILY_CAP!
+    # R4-03 (XB-02): Backward NTP midnight jump does not reset daily_runtime_seconds,
+    # while Clear Lockout does reset daily_runtime_seconds specifically for LOCKED_DAILY_CAP.
     zone_sub = coord_a.irrigation_zone_subentries[0]
     coord_a.stored_state.daily_budget_date = "2026-06-16"
     coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
@@ -1664,7 +1654,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         is IrrigationZoneStatus.LOCKED_DAILY_CAP
     )
     # Same-day LOCKED_DAILY_CAP (182s > 180s): async_clear_zone_lockout resets daily_runtime_seconds
-    # so the next tick does NOT immediately re-lock!
+    # so the next tick does not immediately re-lock.
     coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
         daily_runtime_seconds=182.0,
         locked_status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
@@ -1684,11 +1674,11 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await coord_a.async_clear_zone_lockout(zone_sub.subentry_id)
     assert coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].daily_runtime_seconds == 60.0
 
-    # R4-06a: P1 emergency dispatch clears manual hold and immediately syncs stored_state.manual_holds
+    # R4-06a: P1 emergency clears manual hold and immediately syncs stored_state.manual_holds.
     future_hold = dt_util.utcnow() + timedelta(minutes=25)
     coord_a.override_tracker._holds_until_utc["fan.r4_exh"] = future_hold
     coord_a.stored_state.manual_holds["fan.r4_exh"] = future_hold
-    hass.states.async_set("sensor.r4_t", "34.0")  # P1 high_temp_override on exhaust!
+    hass.states.async_set("sensor.r4_t", "34.0")  # P1 high_temp_override on exhaust
     await coord_a.async_refresh()
     assert "fan.r4_exh" not in coord_a.override_tracker.active_holds()
     assert "fan.r4_exh" not in coord_a.stored_state.manual_holds
@@ -1696,14 +1686,14 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     # R4-06c: Lung-Room commands dispatch P1 mold breach BEFORE P3 climate
     hass.states.async_set("sensor.r4_t", "17.0")  # Cold tent -> P3 room heat demand
     hass.states.async_set("sensor.r4_rt", "16.0")  # Cold room -> P3 room heat demand
-    hass.states.async_set("sensor.r4_rh", "75.0")  # P1 room_mold_breach dehumidify + KWL!
+    hass.states.async_set("sensor.r4_rh", "75.0")  # P1 room_mold_breach dehumidify + KWL
     room_call_order.clear()
     await coord_a.async_refresh()
     dehum_idx = next(i for i, c in enumerate(room_call_order) if "switch.r4_dehum" in c)
     clim_idx = next(i for i, c in enumerate(room_call_order) if "climate.r4_trv" in c)
     assert dehum_idx < clim_idx
 
-    # R4-06b: Transient KWL standby failure leaves was_standby=False so next tick retries!
+    # R4-06b: Transient KWL standby failure leaves was_standby=False so next tick retries.
     fail_standby["flag"] = True
     await coord_a.async_set_operating_mode(OperatingMode.STANDBY)
     room_rt = domain_arbiter._rooms[coord_a.room_key]
@@ -1762,7 +1752,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         await in_tick.wait()
         water_task = asyncio.create_task(coord_a.async_water_zone_now(zone_sub.subentry_id))
         await asyncio.sleep(0)
-        # While tick holds _tick_lock, water_task must NOT have mutated stored_state yet!
+        # While tick holds _tick_lock, water_task must not have mutated stored_state yet.
         assert (
             coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].manual_pulse_requested
             is False
@@ -1959,25 +1949,20 @@ async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
 
     coord_a_reloaded = entry_a.runtime_data.coordinator
     assert coord_a_reloaded is not coord_a
-    # 1) Tent A manual override persisted and restored across reload
     assert coord_a_reloaded.override_tracker.is_on_hold("fan.rl_exh_a") is True
-    # 2) Shared Lung Room stays registered with exact member set & intact room override
     room_rt_after = domain_arbiter._rooms[room_key]
     assert room_rt_after.registered_entries == {entry_a.entry_id, entry_b.entry_id}
     assert set(room_rt_after.member_refresh_callbacks) == {entry_a.entry_id, entry_b.entry_id}
     assert room_rt_after.override_tracker.is_on_hold("switch.rl_room_dehum") is True
-    # 3) Sibling Tent B continues arbitrating cleanly after Tent A reload & sees room hold
     await coord_b.async_refresh()
     assert coord_b.data is not None
     assert coord_b.data.room_arbitration is not None
     assert "switch.rl_room_dehum" in coord_b.data.room_manual_holds
-    # 4) Dashboard still lists both growboxes & the shared Lung Room view
     dash = build_dashboard_config(hass)
     view_titles = {v.get("title") for v in dash["views"]}
     assert "Tent Reload A" in view_titles
     assert "Tent Reload B" in view_titles
 
-    # 5) Cleanly unloading both entries tears down the shared Lung Room runtime
     assert await hass.config_entries.async_unload(entry_a.entry_id) is True
     assert room_key in domain_arbiter._rooms
     assert domain_arbiter._rooms[room_key].registered_entries == {entry_b.entry_id}

@@ -20,6 +20,7 @@ from .store import RunJournalEntry
 _LOGGER = logging.getLogger(__name__)
 
 _CLIMATE_ENTITY_KEYS = ("canopy_temperature", "canopy_humidity", "leaf_vpd")
+# Allows clock skew and minute-precision UI pickers near run start/end boundaries.
 _BOUND_GRACE_SECONDS = 60.0
 
 
@@ -28,6 +29,7 @@ def parse_journal_timestamp(raw: datetime | str | None) -> datetime | None:
     if raw is None:
         return None
     if isinstance(raw, datetime):
+        # Treat naive user-supplied timestamps as HA local time before normalizing to UTC.
         if raw.tzinfo is None:
             return dt_util.as_utc(raw.replace(tzinfo=dt_util.get_default_time_zone()))
         return dt_util.as_utc(raw)
@@ -85,6 +87,7 @@ def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> floa
     """Select the numeric state closest to ``target_utc`` (preferring samples at or before target)."""
     best_before: tuple[float, float] | None = None
     best_after: tuple[float, float] | None = None
+    # Recorder returns State objects or dicts with datetime/epoch/ISO timestamps by HA version.
     for st in states:
         raw_val = getattr(st, "state", None) if not isinstance(st, dict) else st.get("state")
         num = _parse_numeric_state(raw_val)
@@ -137,6 +140,7 @@ def _pick_closest_stat_mean(
         num = _parse_numeric_state(row.get("mean"))
         if num is None:
             continue
+        # LTS "start" is a float epoch on newer HA versions and a datetime on older ones.
         raw_start = row.get("start")
         if (
             isinstance(raw_start, (int, float))
@@ -227,6 +231,7 @@ async def async_backfill_climate_context(
     try:
         from homeassistant.components.recorder.history import get_significant_states
 
+        # include_start_time_state=True catches sensors unchanged inside the +-1h window.
         raw_hist = await recorder.async_add_executor_job(
             get_significant_states,
             hass,
@@ -246,7 +251,7 @@ async def async_backfill_climate_context(
     except Exception as err:  # noqa: BLE001
         _LOGGER.debug("Recorder history backfill unavailable: %s", err)
 
-    # 2) Long-Term Statistics fallback for any remaining metrics (> 10 days)
+    # 2) Long-Term Statistics fallback for metrics outside raw history retention
     missing = {k: eid for k, eid in metric_eids.items() if k not in found}
     if missing:
         await _async_backfill_from_statistics(hass, recorder, missing, target_utc, found)

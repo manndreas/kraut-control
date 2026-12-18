@@ -34,7 +34,6 @@ test("showToast dispatches native HA hass-notification event and uses non-HA fal
     assert.equal(fallback.textContent, "Downloaded report.md");
     assert.ok(fallback.classList.contains("is-success"));
 
-    // Auto-dismisses after durationMs
     await new Promise((r) => setTimeout(r, 45));
     assert.equal(document.getElementById("kc-fallback-toast"), null);
 
@@ -46,7 +45,6 @@ test("showToast dispatches native HA hass-notification event and uses non-HA fal
     assert.equal(events[1].message, "Saved in HA");
     assert.equal(document.getElementById("kc-fallback-toast"), null);
 
-    // Blank messages are ignored
     showToast("   ", { host });
     assert.equal(events.length, 2);
 
@@ -93,7 +91,6 @@ test("showToast supports all kinds, default options, window fallback dispatch, r
     assert.ok(fallback?.classList.contains("is-error"));
     assert.ok(fallback?.style.cssText.includes("var(--error-color"));
 
-    // Manual dismiss clears active fallback and timer
     dismissFallbackToast();
     assert.equal(document.getElementById("kc-fallback-toast"), null);
 
@@ -114,7 +111,6 @@ test("showToast supports all kinds, default options, window fallback dispatch, r
     // disableFallback prevents fallback DOM element even without <home-assistant>
     assert.equal(document.getElementById("kc-fallback-toast"), null);
 
-    // Nullish message coerces safely to empty and no-ops
     const beforeCount = winEvents.length;
     showToast(null as unknown as string);
     assert.equal(winEvents.length, beforeCount);

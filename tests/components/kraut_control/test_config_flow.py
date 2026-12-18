@@ -1,4 +1,4 @@
-"""Tests for the 3-step ConfigFlow, input validation, optional selector clearing, and full reconfigure."""
+"""Tests for the 3-step ConfigFlow, validation, selector clearing, and full reconfigure."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     entry = await create_growbox_entry(hass, "Tent Alpha")
     await create_growbox_entry(hass, "Tent Beta")
 
-    # Start reconfigure on Tent Alpha; verify collision check against Tent Beta + error recovery
+    # Reconfigure Tent Alpha with another entry present; verify validation error recovery.
     reconf = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
@@ -115,12 +115,12 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     await hass.async_block_till_done()
     assert entry.title == "Tent Alpha Renamed"
     assert CONF_GROW_LIGHT not in entry.data
-    # Persisted runtime state reflects reconfigured mode, phase, and phase_day!
+    # Persisted runtime state reflects reconfigured mode, phase, and flowering start.
     assert entry.runtime_data.state.operating_mode.value == "advisor"  # type: ignore[attr-defined]
     assert entry.runtime_data.state.active_phase.value == "late_flower"  # type: ignore[attr-defined]
     assert entry.runtime_data.state.flower_started_at is not None  # type: ignore[attr-defined]
 
-    # Reconfiguring back out of flowering preserves completed_flower_days (>= 1h) & phase history!
+    # Reconfiguring out of flowering preserves completed_flower_days and appends phase history.
     entry.runtime_data.state.completed_flower_days = 14  # type: ignore[attr-defined]
     reconf2 = await hass.config_entries.flow.async_init(
         DOMAIN,
@@ -157,7 +157,7 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     assert entry.runtime_data.state.completed_flower_days >= 14  # type: ignore[attr-defined]
     assert entry.runtime_data.state.current_run_phase_history[-1].phase == "early_veg"  # type: ignore[attr-defined]
 
-    # Pure phase_day reconfigure (same phase) adjusts phase_day without resetting counters
+    # Reconfiguring only phase_day (same phase) updates the phase_day sensor.
     reconf3 = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
@@ -230,7 +230,6 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
     """Verify clearing multi-entity selectors uses suggested_value (no stale placeholder default)."""
     tent = await create_growbox_entry(hass, "Shutter Tent")
 
-    # 1) Create a Lung Room with shading_covers and window_sensors populated
     lung_init = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
@@ -260,7 +259,7 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
     await hass.async_block_till_done()
     sub = next(iter(tent.subentries.values()))
 
-    # 2) Reconfigure: section markers must use suggested_value, NOT default (and auto-expand)
+    # HA quirk: optional selectors must use suggested_value (not default) so clearing persists.
     reconf = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={
@@ -290,7 +289,6 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
         assert marker.default is vol.UNDEFINED
         assert marker.description == {"suggested_value": expected}
 
-    # 3) Submitting reconfigure with shutters & windows omitted clears them from subentry.data
     reconf_done = await hass.config_entries.subentries.async_configure(
         str(reconf["flow_id"]),
         {
@@ -308,7 +306,7 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
     assert CONF_SHADING_COVERS not in sub.data
     assert CONF_WINDOW_SENSORS not in sub.data
 
-    # 4) Main ConfigFlow reconfigure: clearing circulation_fans removes stale fans too
+    # Main ConfigFlow reconfigure uses suggested_value so cleared circulation_fans are removed.
     step1 = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": tent.entry_id},
@@ -349,7 +347,7 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
 
 
 async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssistant) -> None:
-    """Verify multi-step last_step flags, tick-lock sync, inspection light clear, and corrupt fallback."""
+    """Verify multi-step last_step flags, flowering inspection-light clear, and corrupt fallback."""
     from datetime import UTC, datetime, timedelta
 
     from pytest_homeassistant.common import MockConfigEntry
@@ -359,7 +357,6 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssi
         CONFIG_ENTRY_VERSION,
     )
 
-    # 1) 3-step user flow marks steps 1 & 2 as last_step=False and step 3 as last_step=True
     s1 = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -379,7 +376,7 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssi
     s3 = await hass.config_entries.flow.async_configure(str(s2["flow_id"]), {})
     assert s3.get("last_step") is True
 
-    # 2) Reconfiguring into flowering clears active inspection_light_until via coordinator lock
+    # Reconfiguring into flowering clears any active inspection_light_until.
     entry = await create_growbox_entry(hass, "Lock Safe Tent")
     coord = entry.runtime_data.coordinator  # type: ignore[attr-defined]
     coord.stored_state.inspection_light_until = datetime.now(UTC) + timedelta(minutes=15)
@@ -408,7 +405,7 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssi
     await hass.async_block_till_done()
     assert entry.runtime_data.state.inspection_light_until is None  # type: ignore[attr-defined]
 
-    # 3) Unloaded entry with corrupt entry.data enum/phase_day does not crash reconfigure
+    # Unloaded entry with obsolete enum values and phase_day=None does not crash reconfigure.
     corrupt = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,

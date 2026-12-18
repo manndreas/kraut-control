@@ -38,6 +38,8 @@ function renderInline(raw: string): string {
   let out = withCodePlaceholders.replace(
     /\[([^\]]+)\]\(([^)\s]+)\)/g,
     (_m: string, label: string, rawUrl: string) => {
+      // Input was pre-escaped; decode entities before URL validation so encoded quotes cannot
+      // bypass SAFE_URL_RE, then re-escape for safe href attribute interpolation.
       const unescapedUrl = rawUrl
         .replace(/&amp;/g, "&")
         .replace(/&quot;/g, '"')
@@ -63,7 +65,8 @@ function renderInline(raw: string): string {
   out = out.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 
-  // 4) Restore links in one pass, then inline code in one pass (never nested/recursive).
+  // 4) Restore links before code so inline code inside link labels expands, while preventing
+  //    recursive placeholder expansion (code was extracted first and never contains LNK tokens).
   // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional NUL sentinel for protected link placeholders
   out = out.replace(/\u0000LNK(\d+)\u0000/g, (_m: string, idxStr: string) => {
     const idx = Number(idxStr);
@@ -128,7 +131,7 @@ export function renderSafeMarkdownHtml(raw: string): string {
       continue;
     }
 
-    // ATX headings (# .. ####) -> mapped to h3/h4 inside the card hierarchy
+    // ATX headings (# .. ######) -> clamped to h3/h4 to preserve card heading hierarchy
     const headingMatch = /^(#{1,6})\s+(.+?)\s*#*$/.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;

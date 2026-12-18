@@ -166,7 +166,6 @@ test("report download helpers and Lit card build filenames, serialize formats, a
 });
 
 test("reportI18n, filename slugify, serializeExportResponse, and parseContentDispositionFilename cover edge inputs", () => {
-  // reportI18n locale normalization and fallbacks
   assert.equal(reportI18n("de").title, "Grow-Bericht herunterladen");
   assert.equal(reportI18n("de-DE").title, "Grow-Bericht herunterladen");
   assert.equal(reportI18n("de_AT").title, "Grow-Bericht herunterladen");
@@ -185,7 +184,7 @@ test("reportI18n, filename slugify, serializeExportResponse, and parseContentDis
     "kraut-control-growbox-growbox-2026-12-14.md",
   );
 
-  // serializeExportResponse variants: markdown fallback key, unwrapped payload, nullish, default format
+  // serializeExportResponse: legacy markdown key, unwrapped, nullish, default format
   assert.equal(
     serializeExportResponse({ response: { markdown: "# Legacy MD" } }).content,
     "# Legacy MD",
@@ -197,7 +196,6 @@ test("reportI18n, filename slugify, serializeExportResponse, and parseContentDis
   assert.equal(serializeExportResponse(null, "markdown").content, "");
   assert.equal(serializeExportResponse(undefined, "json").content, "{}\n");
 
-  // parseContentDispositionFilename variants
   assert.equal(parseContentDispositionFilename(null), null);
   assert.equal(parseContentDispositionFilename(undefined), null);
   assert.equal(parseContentDispositionFilename(""), null);
@@ -289,7 +287,6 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
       vi.unstubAllGlobals();
     }
 
-    // triggerBrowserDownload throws when browser download API unavailable
     URL.createObjectURL = undefined as unknown as typeof URL.createObjectURL;
     assert.throws(
       () =>
@@ -302,7 +299,6 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
     );
     URL.createObjectURL = () => "blob:test-zip";
 
-    // downloadGrowZip error validation paths
     await assert.rejects(
       () => downloadGrowZip(null, { url: "/api/zip" }),
       /Authenticated HTTP fetch unavailable/,
@@ -337,7 +333,7 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
     );
     URL.createObjectURL = () => "blob:test-zip";
 
-    // downloadGrowZip non-OK HTTP responses: short text body, long body, and unreadable body
+    // Non-OK HTTP: short body surfaces verbatim; oversized/unreadable falls back to status
     await assert.rejects(
       () =>
         downloadGrowZip(
@@ -389,7 +385,6 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
       /HTTP 502/,
     );
 
-    // downloadGrowZip success with Content-Disposition header & timer revoke
     vi.useFakeTimers();
     revoked.length = 0;
     try {
@@ -566,7 +561,7 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     assert.equal(card.hass, bareHass);
     await settle(card);
 
-    // Setting config after hass is assigned triggers hydration (without growbox property)
+    // Stale hydration sequence guard across overlapping hass/setConfig calls
     let hydrateCalls = 0;
     let resolveHydrate!: (val: unknown) => void;
     const slowHydrateHass: HomeAssistant = {
@@ -585,7 +580,7 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     card.setConfig(null as unknown as Record<string, never>);
     assert.equal(hydrateCalls, 2);
     const secondResolve = resolveHydrate;
-    // Start a third hydration with a rejecting promise, then supersede it with explicit entity config
+    // Supersede a rejecting hydration with explicit entity config
     let rejectStale!: (err: Error) => void;
     card.hass = {
       callWS: () =>
@@ -635,10 +630,8 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     jsonBtn.click();
     await settle(card);
 
-    // Busy status is rendered while download is in-flight
     assert.ok(card.shadowRoot?.querySelector('.dl-status[role="status"]'));
 
-    // Resolve download
     releaseDownload({ response: { runs: [] } });
     await settle(card);
     assert.equal(downloadedServiceCalls.length, 1);
@@ -652,7 +645,6 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     );
     dismissFallbackToast();
 
-    // Error alert renders on failure and can be dismissed via the dismiss button
     failNext = true;
     sel.value = "all";
     sel.dispatchEvent(new Event("change"));
@@ -669,7 +661,7 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     await settle(card);
     assert.equal(card.shadowRoot?.querySelector(".kc-alert"), null);
 
-    // Hydration catch sets backoff and retries after backoff expires (also populates _resolvedName when omitted)
+    // Hydration error sets 15s backoff and recovers with resolved entity/name
     let retryCalls = 0;
     let fakeNow = 1_000_000;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
@@ -711,7 +703,6 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
       nowSpy.mockRestore();
     }
 
-    // German error alert dismiss button uses localized aria-label
     card.setConfig({ entity: "sensor.de_box", language: "de" });
     card.hass = {
       language: "de",

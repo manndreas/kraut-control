@@ -82,6 +82,7 @@ def resolve_climate_capabilities(hass: HomeAssistant, entity_id: str) -> tuple[b
     state = hass.states.get(entity_id)
     if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
         raw_modes = state.attributes.get("hvac_modes")
+    # Fall back to entity registry capabilities while the entity is unavailable on cold boot.
     if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
         reg_entry = er.async_get(hass).async_get(entity_id)
         if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
@@ -92,6 +93,7 @@ def resolve_climate_capabilities(hass: HomeAssistant, entity_id: str) -> tuple[b
         can_cool = "cool" in norm
         if can_heat or can_cool:
             return can_heat, can_cool
+    # Default to dual-mode when modes are unknown or auto-only; refined once live state arrives.
     return True, True
 
 
@@ -215,7 +217,7 @@ class LungRoomDomainCoordinator:
         dehum_id = _opt_str(data.get(CONF_ROOM_DEHUMIDIFIER))
         hum_id = _opt_str(data.get(CONF_ROOM_HUMIDIFIER))
         raw_clim_id = _opt_str(data.get(CONF_ROOM_CLIMATE))
-        # Only multi-mode climate.* entities can safely handle both cooling and heating
+        # Require climate.* entities; switches lack hvac_modes and risk firing on opposite demand.
         clim_id = raw_clim_id if (raw_clim_id and raw_clim_id.startswith("climate.")) else None
         if raw_clim_id is not None and clim_id is None:
             _LOGGER.warning(
@@ -260,6 +262,8 @@ class LungRoomDomainCoordinator:
             else DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT
         )
 
+        # Zero unused baseline fields so _RoomConfigSignature comparisons ignore stale values;
+        # omit the default preset when an explicit fan % is set so it is not overridden.
         uses_baseline = policy is StandbyReleasePolicy.APPLY_BASELINE_PRESET and vent_id is not None
         raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
         standby_fan_pct = (
@@ -323,6 +327,8 @@ class LungRoomDomainCoordinator:
         for owner_eid, pid in room_power_map.items():
             if pid is not None:
                 room_power_owners.setdefault(pid, set()).add(owner_eid)
+        # Flag power sensors shared by 2+ actuators (e.g., multi-outlet strip) to suppress false
+        # single-actuator power-fault attributions.
         shared_room_powers = {pid for pid, owners in room_power_owners.items() if len(owners) >= 2}
 
         vent_adapter: RoomVentilationAdapter | None = None
@@ -354,6 +360,7 @@ class LungRoomDomainCoordinator:
                     power_sensor_entity_id=vent_power,
                     power_sensor_shared=vent_power_shared,
                 )
+                # Carry over pre-override snapshot so rebuilds still restore on release.
                 if prev_vent is not None and prev_vent._transient_snapshot is not None:
                     vent_adapter._transient_snapshot = prev_vent._transient_snapshot
             adapters[vent_id] = vent_adapter
@@ -486,6 +493,8 @@ class LungRoomDomainCoordinator:
                 startup_grace=self._startup_grace,
                 on_hold_changed=lambda: self._notify_room_members_on_hold(room_key),
             )
+        # Stop and clear watched-entity registrations before rebuilding adapters, then restart
+        # listeners on the new entity set without discarding active holds or exclusions.
         room_tracker.async_stop()
         room_tracker.reset_registrations()
         room_tracker.set_hold_minutes(override_tracker.hold_minutes)
@@ -592,6 +601,7 @@ class LungRoomDomainCoordinator:
         room.activity_debouncer.forget(actuator_id)
         room.logged_manual_holds.discard(actuator_id)
         room.pending_hold_release_log.discard(actuator_id)
+        # Drop any saved pre-override snapshot so exiting standby won't overwrite manual control.
         if room.ventilation_adapter is not None and room.targets.ventilation_id == actuator_id:
             room.ventilation_adapter.clear_transient_snapshot()
         return True
@@ -628,6 +638,7 @@ class LungRoomDomainCoordinator:
         """Return True when ``entry_id`` owns shared Lung-Room repair issues."""
         if room_key is None or (room := self._rooms.get(room_key)) is None:
             return True
+        # Prefer the first AUTOPILOT member so standby tents don't own active-room repairs.
         for eid in room.member_subentries:
             demand = room.demands.get(eid)
             if demand is not None and demand.operating_mode is OperatingMode.AUTOPILOT:
@@ -794,6 +805,7 @@ class LungRoomDomainCoordinator:
                     context=ctx,
                 ),
             )
+            # Re-arm standby edge trigger so the next tick retries if release dispatch failed.
             if not applied and room.ventilation_adapter.last_dispatch_failed:
                 room.was_standby = False
 
@@ -810,6 +822,8 @@ class LungRoomDomainCoordinator:
         vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
         vent_excluded = room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
         vent_held = vent_excluded or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
+        # Capture pre-override state once before commanding ventilation; P0/P1 emergencies
+        # preempt soft holds (still capturing first), whereas hard exclusions are never touched.
         if vent_cmd is not None:
             is_vent_emergency = vent_cmd.priority.outranks_or_equals(
                 PriorityTier.P1_CROP_AND_MOLD_GUARD
@@ -822,6 +836,7 @@ class LungRoomDomainCoordinator:
                 room.ventilation_adapter.capture_transient_snapshot()
         elif room.ventilation_adapter.has_transient_snapshot:
             if vent_held:
+                # User took manual control while boosted; discard snapshot instead of overwriting.
                 room.ventilation_adapter.clear_transient_snapshot()
             else:
                 room_name = self._room_display_name(room)
@@ -911,6 +926,8 @@ class LungRoomDomainCoordinator:
                 now_utc=now_utc,
                 before_dispatch=before_dispatch,
             )
+            # Clear pending hold-release flag on coalesced commands too so a later command isn't
+            # misattributed as resuming from manual hold.
             if apply_res.dispatched or apply_res.coalesced:
                 room.pending_hold_release_log.discard(cmd.actuator_id)
             if apply_res.dispatched and log_full:
@@ -1004,8 +1021,10 @@ class LungRoomDomainCoordinator:
             return result
 
         room.was_standby = False
+        # Capture pre-override ventilation state before dispatch mutates the entity.
         await self._async_sync_ventilation_transient_snapshot(room, result, now_utc=now_utc)
 
+        # Detect expired holds before dispatch so resumed commands log from_manual_hold=True.
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
         for expired_id in room.logged_manual_holds - set(active_holds):
             room.activity_debouncer.forget(expired_id)
@@ -1044,6 +1063,7 @@ class LungRoomDomainCoordinator:
         if room is None:
             return None
         async with room.lock:
+            # Re-verify runtime identity: register/unregister may have replaced or removed it.
             if self._rooms.get(room_key) is not room:
                 return None
             return await self._async_update_demand_locked(room, entry_id, demand, now_utc=now_utc)
@@ -1059,12 +1079,14 @@ class LungRoomDomainCoordinator:
         if room_key is None or (room := self._rooms.get(room_key)) is None:
             return
         async with room.lock:
+            # Re-verify runtime identity after acquiring lock in case of concurrent swap/removal.
             if self._rooms.get(room_key) is not room:
                 return
             room.registered_entries.discard(entry_id)
             room.member_subentries.pop(entry_id, None)
             room.member_configs.pop(entry_id, None)
             room.member_refresh_callbacks.pop(entry_id, None)
+            # Reconcile config before re-arbitrating, and run standby release before tearing down.
             self._reconcile_surviving_room_config(room)
             await self._async_update_demand_locked(room, entry_id, None, now_utc=now_utc)
             if not room.demands and not room.registered_entries:

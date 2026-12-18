@@ -51,6 +51,8 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
     extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, Any]] | None = None
 
 
+# Entity keys are matched by unique_id suffix in trigger.py/condition.py, and capability gates
+# are mirrored in number.cleanup_orphaned_capability_entities.
 GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
     KrautControlBinarySensorDescription(
         key="condensation_risk",
@@ -144,6 +146,7 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
     """Growbox diagnostic binary sensor."""
 
     entity_description: KrautControlBinarySensorDescription
+    # Keep volatile diagnostic attributes (e.g. fault lists) out of HA Recorder DB writes.
     _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
@@ -240,6 +243,7 @@ class KrautControlIrrigationNutrientDriftBinarySensor(KrautControlEntity, Binary
         if rt is None:
             return None
         tel = rt.telemetry
+        # Report unknown rather than False when all configured reservoir sensors are offline.
         if tel.ec_ms_cm is None and tel.ph is None and tel.water_temp_c is None:
             return None
         return rt.result.nutrient_drift_detected

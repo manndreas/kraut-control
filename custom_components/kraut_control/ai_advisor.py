@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from .models import KrautControlConfigEntry
     from .store import RunJournalEntry
 
+# Keep in sync with XML wrapper tags emitted for untrusted user text below (injection guard).
 _PROMPT_WRAPPER_TAG_RE = re.compile(
     r"</?\s*(?:user_question|journal_notes)\b[^>]*>",
     re.IGNORECASE,
@@ -82,7 +83,7 @@ def _sanitize_prompt_label(value: Any) -> str:
 
 
 def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJournalEntry]:
-    """Return journal entries for the active run, including archived cultivation notes in post-harvest."""
+    """Return active run journal entries, merged with archived notes during post-harvest."""
     state = coord.stored_state
     current_entries = list(state.current_run_journal)
     if state.active_phase not in (GrowthPhase.DRYING, GrowthPhase.CURING):
@@ -90,6 +91,8 @@ def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJourn
     latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
     if latest is None or latest.run_id != state.current_run_id or not latest.journal:
         return current_entries
+    # Finishing a run archives cultivation notes to last_run_summary; overlay current_entries
+    # on entry_id collisions so post-harvest edits take precedence over archived copies.
     merged: dict[str, RunJournalEntry] = {item.entry_id: item for item in latest.journal}
     for item in current_entries:
         merged[item.entry_id] = item
@@ -543,6 +546,8 @@ def _render_energy_section(
 
     total_w = 0.0
     has_live_w = False
+    # Deduplicate by power sensor ID so shared multi-port strips or a standalone sensor
+    # already bound to an actuator adapter are not double-counted in live total_w.
     seen_power_sensors: set[str] = set()
     standalone_eid = _opt_str(coord.entry.options.get(CONF_POWER_SENSOR))
     owned_by_adapter = standalone_eid is not None and any(
@@ -589,6 +594,7 @@ def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
     entries = _active_run_journal_entries(coord)
     if not entries:
         return []
+    # Cap at 12 recent notes to keep prompt size within AI Task context/token budgets.
     recent = entries[-12:]
     lines = [
         f"### Recent Grow Journal Notes ({len(recent)} of {len(entries)})",
@@ -638,6 +644,7 @@ def build_live_context_markdown(
     return "\n\n".join(blocks).strip()
 
 
+# HA ai_task providers surface token-cap failures as generic HomeAssistantError messages.
 _AI_MAX_TOKENS_MARKERS: tuple[str, ...] = (
     "max output tokens",
     "max_output_tokens",

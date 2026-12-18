@@ -281,6 +281,8 @@ def _number_control_tier(hass: HomeAssistant, entity_id: str) -> str:
             n_step = float(state.attributes.get("step", 1.0))
         except TypeError, ValueError:
             return TIER_VARIABLE
+        # Treat discrete low-step controls (e.g. UIS 0-10 fan levels, <= 12 steps) as
+        # stepped rather than continuous variable control.
         if (
             math.isfinite(n_min)
             and math.isfinite(n_max)
@@ -297,6 +299,7 @@ def _light_control_tier(hass: HomeAssistant, entity_id: str) -> str:
     state = hass.states.get(entity_id)
     if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
         raw_modes = state.attributes.get("supported_color_modes")
+    # Fall back to entity-registry capabilities on cold boot before the state loads.
     if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
         raw_modes = _registry_capability(hass, entity_id, "supported_color_modes")
     if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
@@ -310,6 +313,7 @@ def _fan_control_tier(hass: HomeAssistant, entity_id: str) -> str:
     state = hass.states.get(entity_id)
     if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
         raw_feats = state.attributes.get("supported_features")
+    # Fall back to entity-registry features on cold boot before the state loads.
     if raw_feats is None:
         reg_entry = er.async_get(hass).async_get(entity_id)
         if reg_entry is not None:
@@ -434,6 +438,7 @@ def _resolve_setup_stage(
         return STAGE_MONITORING
     if not has_precision_core:
         return STAGE_STARTER
+    # Active P0 safety gaps (e.g. irrigation without a leak sensor) cap stage at precision.
     if not has_p0_rec and lung != TIER_NONE and (active_climate_count >= 1 or has_irrigation):
         return STAGE_FULL
     return STAGE_PRECISION
@@ -619,6 +624,7 @@ def build_capability_matrix(
         has_room_shades = isinstance(raw_shades, (list, tuple)) and any(
             isinstance(c, str) and c.strip() for c in raw_shades
         )
+        # Any linked lung room provides passive sensors (delta-AH checks) as a T1 floor.
         lr_tier = _best_tier(
             [
                 TIER_PASSIVE,
@@ -777,7 +783,10 @@ def _collect_climate_recommendations(
                 observed_hours=observed,
             )
         )
+    # Heat stress uses a tighter 8% threshold and prefers cheaper fixes (dimmable light,
+    # then EC exhaust) before recommending dedicated AC/shading hardware.
     if cool_pct >= 8.0:
+        # Suppress "room_ok" on cooling/lung_room even when the bottleneck routes to light.
         suppressed_room_ok.add("cooling")
         suppressed_room_ok.add("lung_room")
         if not is_post_harvest and cap_by_key["light"].tier == TIER_ON_OFF:
@@ -864,6 +873,7 @@ def evaluate_setup_advisor(
             rec_code = linked_rec.code
         elif cap.importance == IMPORTANCE_NOT_NEEDED and cap.tier == TIER_NONE:
             row_status = ADVISOR_STATUS_NOT_NEEDED
+        # Post-warmup with no unmet demand: mark unconfigured optional climate gear room_ok.
         elif (
             warmup_complete
             and cap.tier == TIER_NONE

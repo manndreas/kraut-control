@@ -98,7 +98,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-  // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok inline in active phase row (no live-box!)
+  // Lights off: 19.0 C matches night_temp_c [18, 20], rendered inline (no .live-box)
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await card.updateComplete;
   assert.equal(root.querySelector(".live-box"), null);
@@ -125,7 +125,6 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await card.updateComplete;
   assert.equal(renderCount, 0);
 
-  // Actual tent temperature change triggers one update and reflects 19.5 °C
   card.hass = {
     ...baseHass,
     states: {
@@ -138,7 +137,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(root.innerHTML.includes("19.5 °C"));
   card.requestUpdate = origRequestUpdate;
 
-  // Per-tent AI state isolation in standalone AI Check tab, Lit XSS auto-escaping, & genetics sync on tent switch
+  // Per-tent AI state isolation and Lit XSS escaping in standalone AI Check tab
   mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
   await card.updateComplete;
   assert.equal(root.querySelector(".ai-panel"), null);
@@ -167,7 +166,6 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     "true",
   );
 
-  // Live search filters glossary incrementally while keeping input alive
   mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
   await card.updateComplete;
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
@@ -185,7 +183,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes("/ 80"),
   );
 
-  // Browser locale auto-detection switches to DE, then manual click switches back to EN
+  // hass.locale auto-detection switches to DE until overridden by manual language click
   card.hass = {
     ...card.hass!,
     locale: { language: "de-DE" },
@@ -204,7 +202,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(root.innerHTML.includes('role="tabpanel"'));
   assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
 
-  // Calculators auto-load & auto-sync live tent values; sub-pills switch active calculator; manual input reveals Reset button
+  // Calculators auto-sync live tent values; manual edits mark dirty and show Reset
   const tentSel2 = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
   tentSel2.value = "0";
   tentSel2.dispatchEvent(new Event("change"));
@@ -215,7 +213,6 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(root.querySelector('[data-calc-panel="dli"]'));
   assert.equal(root.querySelector('[data-calc-panel="vpd"]'), null);
 
-  // Switch to Leaf VPD calculator via sub-pill
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "calc vpd pill").click();
   await card.updateComplete;
   assert.ok(root.querySelector('[data-calc-panel="vpd"]'));
@@ -260,7 +257,6 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     "27.5",
   );
 
-  // Clicking Reset restores live values and hides Reset button again
   mustEl<HTMLButtonElement>(root.getElementById("btn-reset-live"), "#btn-reset-live").click();
   await card.updateComplete;
   assert.equal(
@@ -291,7 +287,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   );
   recreated.remove();
 
-  // Setup Advisor tab: hidden when absent, rendered with 2-axis tiers, stage, & download
+  // Setup Advisor tab: hidden when absent, rendered with 2-axis tiers and stage
   assert.equal(root.getElementById("tab-setup"), null);
   card.setConfig({
     ...baseConfig,
@@ -428,7 +424,6 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.equal(root.querySelector(".setup-download-bar"), null);
   assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
 
-  // Targets tab metric switcher
   mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await settle(card);
@@ -584,7 +579,6 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   assert.ok(panelHead.textContent?.includes("Nur Lesen"));
   assert.ok(!panelHead.textContent?.includes("Optionaler"));
 
-  // Prompt chips include overall, climate, leaf_photo (camera present), phase, energy, and dynamic symptom
   assert.ok(root.querySelector('[data-ai-chip="overall"]'));
   assert.ok(root.querySelector('[data-ai-chip="climate"]'));
   assert.ok(root.querySelector('[data-ai-chip="leaf_photo"]'));
@@ -593,14 +587,13 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   const symChip = root.querySelector('[data-ai-chip^="symptom_"]') as HTMLButtonElement | null;
   assert.ok(symChip);
 
-  // Clicking a prompt chip prefills #in-ai-focus without calling the backend!
+  // Prompt chips only prefill #in-ai-focus and must not trigger a backend WS call
   mustEl<HTMLButtonElement>(root.querySelector('[data-ai-chip="climate"]'), "climate chip").click();
   await card.updateComplete;
   const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
   assert.ok(focusInput.value.includes("Blatt-VPD"));
   assert.equal(wsCalls.length, 0);
 
-  // Data sources dropdown defaults to All (6/6); unchecking camera updates summary to 5/6
   const summaryEl = mustEl<HTMLElement>(
     root.querySelector("#ai-sources-dropdown summary"),
     "sources summary",
@@ -614,7 +607,6 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   await card.updateComplete;
   assert.ok(summaryEl.textContent?.includes("5/6"));
 
-  // Attach 2 user photos via file input helper, remove 1, then run AI Grow Check
   const jpegBlob = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "leaf1.jpg", {
     type: "image/jpeg",
   });
@@ -632,7 +624,6 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 1);
 
-  // Submit AI Grow Check -> uploads photo via WS, passes include_sections + attachments, renders Markdown
   await card._runAiCheck();
   await card.updateComplete;
   assert.equal(wsCalls.length, 2);
@@ -653,7 +644,6 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
     },
   ]);
 
-  // Formatted Markdown rendered, XSS stripped, +1 photo badge shown, and photo draft cleared
   const aiMd = mustEl<HTMLElement>(root.querySelector(".ai-md"), ".ai-md");
   assert.ok(aiMd.querySelector("h4")?.textContent?.includes("Klima-Check"));
   assert.ok(aiMd.querySelector("strong")?.textContent?.includes("VPD:"));
@@ -763,7 +753,6 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   assert.ok(root.textContent?.includes("Box Ohne KI"));
   assert.equal(root.getElementById("form-ai-check"), null);
 
-  // Switchable Calculators: night & ec panels render individually with 2-col split
   mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
   await card.updateComplete;
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill").click();
@@ -775,7 +764,6 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   assert.ok(root.querySelector('[data-calc-panel="ec"]'));
   assert.ok(root.querySelector(".mix-ratio-bar"));
 
-  // Handbook: single-column divider list for chapters and glossary
   mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 11);
@@ -785,7 +773,6 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   const termEls = Array.from(root.querySelectorAll<HTMLElement>("[data-glossary-term]"));
   assert.equal(termEls.length, 80);
 
-  // Verify alphabetical sorting via localeCompare (de-DE)
   const terms = termEls.map((el) => el.getAttribute("data-glossary-term") || "");
   const sortedCopy = [...terms].sort((a, b) =>
     a.localeCompare(b, "de-DE", { sensitivity: "base" }),
@@ -805,7 +792,6 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   await card.updateComplete;
   assert.ok(root.querySelector('[data-glossary-term="Nährstoffbrand (Blattspitzen)"]'));
 
-  // Clear search & test category filter pills
   searchInput.value = "";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
@@ -998,7 +984,6 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   assert.equal(footerLinks.length, 1);
   assert.ok(footerLinks[0].href.includes("00-"));
 
-  // Clicking "See recommendation" scrolls target recommendation into view
   const recTarget = mustEl<HTMLElement>(
     root.getElementById("rec-0-upgrade_fan"),
     "#rec-0-upgrade_fan",
@@ -1193,24 +1178,21 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // Deviations box rendered
   const devBox = mustEl<HTMLElement>(root.querySelector(".deviations-box"), ".deviations-box");
   assert.ok(devBox.textContent?.includes("Main Tent"));
   assert.ok(devBox.textContent?.includes("Max RH"));
   assert.ok(devBox.textContent?.includes("68%"));
 
-  // Multi-tent active badges on phases and substrates
   assert.ok(root.textContent?.includes("Main Tent"));
   assert.ok(root.textContent?.includes("Veg Tent"));
   assert.ok(root.textContent?.includes("Coco Bed"));
   assert.ok(root.textContent?.includes("Jar A"));
 
-  // Live RH 64 > max_rh_pct 60 => badge-danger; VPD & PPFD chips rendered
+  // Live RH 64 exceeds max_rh_pct 60 -> badge-danger
   assert.ok(root.querySelector("tr.row-active .live-inline.badge-danger"));
   assert.ok(root.textContent?.includes("1.22 kPa"));
   assert.ok(root.textContent?.includes("820"));
 
-  // Switch through all chart metrics (temp, rh, dli, vpd)
   for (const metric of ["temp", "rh", "dli", "vpd"] as const) {
     const btn = mustEl<HTMLButtonElement>(
       root.querySelector(`[data-chart-metric="${metric}"]`),
@@ -1221,7 +1203,6 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
     assert.equal(btn.getAttribute("aria-pressed"), "true");
   }
 
-  // Click autoflower and photoperiod genetics toggles
   const autoBtn = mustEl<HTMLButtonElement>(
     root.querySelector('[data-genetics="autoflower"]'),
     "autoflower btn",
@@ -1247,7 +1228,7 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   assert.ok(root.textContent?.includes("0.95 kPa"));
   assert.ok(root.textContent?.includes("450"));
 
-  // Update zone sensor value to confirm live signature tracks zone & jar sensors
+  // Confirm live-signature diff tracks zone sensors
   card.hass = {
     ...card.hass,
     states: {
@@ -1258,7 +1239,6 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   await card.updateComplete;
   assert.ok(root.textContent?.includes("59.5%"));
 
-  // Single-tent config with active_phase/active_substrate and no active_entries
   card.setConfig({
     language: "en",
     locale_base_url: "/kraut_control_static/field_guide_locale",
@@ -1352,7 +1332,6 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   assert.ok(root.querySelector('[data-ai-chip="drying"]'));
   assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
 
-  // Toggle a data source OFF then back ON -> restores "All (3/3)"
   const hwBox = mustEl<HTMLInputElement>(
     root.querySelector('input[data-ai-section="hardware"]'),
     "hardware checkbox",
@@ -1364,14 +1343,12 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   await card.updateComplete;
   assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
 
-  // Typing into focus input updates state
   const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
   focusInput.value = "Check cure humidity";
   focusInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(focusInput.value, "Check cure humidity");
 
-  // Clicking #btn-ai-photo forwards click to hidden file input
   const fileInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-photos"), "#in-ai-photos");
   let fileInputClicked = false;
   fileInput.click = () => {
@@ -1380,7 +1357,6 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   mustEl<HTMLButtonElement>(root.getElementById("btn-ai-photo"), "#btn-ai-photo").click();
   assert.equal(fileInputClicked, true);
 
-  // Attaching an unsupported non-image file shows photo error alert
   const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
   Object.defineProperty(fileInput, "files", { value: [badFile], configurable: true });
   fileInput.dispatchEvent(new Event("change"));
@@ -1409,7 +1385,6 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 3);
 
-  // Submit form -> dark_period_guard badge
   mode = "dark";
   const form = mustEl<HTMLFormElement>(root.getElementById("form-ai-check"), "#form-ai-check");
   form.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -1418,25 +1393,22 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("Dark period"));
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 0);
 
-  // Submit -> disabled camera badge
   mode = "disabled";
   form.dispatchEvent(new Event("submit", { cancelable: true }));
   await settle(card);
   assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("Camera disabled"));
 
-  // Submit -> empty analysis
   mode = "empty";
   form.dispatchEvent(new Event("submit", { cancelable: true }));
   await settle(card);
   assert.ok(root.querySelector(".ai-result-box"));
 
-  // Submit -> WS error renders role="alert"
   mode = "error";
   form.dispatchEvent(new Event("submit", { cancelable: true }));
   await settle(card);
   assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("AI backend timeout"));
 
-  // Busy guard: attach 1 photo, start deferred run, verify busy button, second run ignored, remove ignored
+  // Busy guard: while a run is in flight, duplicate runs and photo removal are ignored
   Object.defineProperty(fileInput, "files", { value: [makeJpg("busy.jpg")], configurable: true });
   fileInput.dispatchEvent(new Event("change"));
   await new Promise((r) => setTimeout(r, 30));
@@ -1451,9 +1423,7 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
     mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").disabled,
     true,
   );
-  // Second concurrent call is ignored
   await card._runAiCheck();
-  // Remove photo while busy is ignored (button disabled + handler guard)
   const removeBtn = mustEl<HTMLButtonElement>(
     root.querySelector(".ai-photo-remove"),
     "remove photo btn",
@@ -1547,19 +1517,17 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
     await card.updateComplete;
   };
 
-  // DLI tab: live values synced (ppfd=710, hours=18)
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd").value, "710");
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "18");
 
-  // Hours presets 12 / 18 / 20
   mustEl<HTMLButtonElement>(root.querySelector('[data-hours="20"]'), "preset 20h").click();
   await card.updateComplete;
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "20");
   assert.ok(root.getElementById("btn-reset-live"));
 
-  // Direct hours slider + non-finite input guard
   await setSlider("in-hours", "16");
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "16");
+  // Force a non-numeric value past HTMLInputElement coercion to hit the non-finite guard
   const hoursInput = mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours");
   Object.defineProperty(hoursInput, "value", {
     value: "not-a-num",
@@ -1570,7 +1538,6 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   delete (hoursInput as unknown as Record<string, unknown>).value;
   await card.updateComplete;
 
-  // Switch DLI mode to reverse (dli_to_ppfd), adjust #in-target-dli, then switch back to ppfd_to_dli
   mustEl<HTMLButtonElement>(
     root.querySelector('[data-dlimode="dli_to_ppfd"]'),
     "dli_to_ppfd btn",
@@ -1588,7 +1555,7 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   await card.updateComplete;
   assert.ok(root.getElementById("in-ppfd"));
 
-  // VPD tab: adjust rh & positive leafOffset (+0.5) and verify no vpdTentBadge when target omitted
+  // VPD tab: no tent target badge when vpd_kpa target is omitted
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "vpd pill").click();
   await card.updateComplete;
   assert.equal(root.getElementById("out-vpd-tent-badge"), null);
@@ -1669,7 +1636,6 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
   // Without ai_task_entity, "Ask AI about this symptom" button is hidden
   assert.equal(root.querySelector("[data-ask-ai-symptom]"), null);
 
-  // Switch zone to "flowers" and click a second symptom pill
   mustEl<HTMLButtonElement>(root.querySelector('[data-zone="flowers"]'), "flowers zone").click();
   await card.updateComplete;
   assert.equal(
@@ -1685,7 +1651,6 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
   await card.updateComplete;
   assert.equal(symBtns[1].getAttribute("aria-pressed"), "true");
 
-  // Switch to "pests" zone
   mustEl<HTMLButtonElement>(root.querySelector('[data-zone="pests"]'), "pests zone").click();
   await card.updateComplete;
   assert.ok(root.querySelector('[data-live-slot="diag-live"]')?.textContent?.includes("23.5"));
@@ -1828,7 +1793,7 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
     const r1 = mustEl<ShadowRoot>(c1.shadowRoot, "c1 shadowRoot");
     assert.equal(r1.querySelector(".result-box"), null);
 
-    // Visit AI check with minimal ui fallbacks (toggle section, attach photo, run check, switch to unnamed non-AI tent)
+    // Exercise AI check fallback strings with stripped ui locale and unnamed non-AI tent
     mustEl<HTMLButtonElement>(r1.getElementById("tab-ai_check"), "c1 ai tab").click();
     await c1.updateComplete;
     assert.equal(r1.querySelector(".ai-chips-row"), null);
@@ -1958,7 +1923,7 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
       mustEl<HTMLInputElement>(r4.getElementById("in-ai-focus"), "#in-ai-focus").value,
       "Plain Cause (Plain Leaf)",
     );
-    // Also exercise chapters/glossary minimal-locale fallbacks (missing keywords/points, number_locale, glossary_cat_all)
+    // Exercise chapters/glossary fallbacks when optional locale fields are omitted
     mustEl<HTMLButtonElement>(r4.getElementById("tab-chapters"), "c4 chapters tab").click();
     await c4.updateComplete;
     assert.equal(r4.querySelectorAll(".chapter-row").length, 1);
@@ -1991,20 +1956,17 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
 
-  // Search chapters with no match -> renders no_matches hint
   searchInput.value = "zzznonexistentchapter999";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 0);
   assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 11"));
 
-  // Switch to glossary mode with same empty query -> renders no_glossary_matches hint
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary btn").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
   assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 80"));
 
-  // Clear search, select a category pill, then click "All" category pill to reset
   searchInput.value = "";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
@@ -2019,7 +1981,6 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   await card.updateComplete;
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
 
-  // Switch back to chapters mode via button click
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="chapters"]'), "chapters btn").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 11);
@@ -2042,7 +2003,7 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
   >;
   assert.equal(nullCard.getCardSize(), 7);
 
-  // 2. Session restore with geneticsManual, dliMode, phaseChartMetric, glossaryCategoryIdx, stale tent/zone/symptom, partial calcDirty numbers, and aiStateByTent errors
+  // 2. Session restore with stale indices, partial calc fields, and per-tent AI errors
   window.sessionStorage?.setItem(
     "kraut_control_field_guide_state_v1",
     JSON.stringify({
@@ -2101,7 +2062,7 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // Restored tab "setup" is unavailable (no setup_advisor), so activeTab falls back to "diagnostics"
+  // Restored "setup" tab is unavailable without setup_advisor -> falls back to "diagnostics"
   assert.equal(
     mustEl<HTMLButtonElement>(
       root.getElementById("tab-diagnostics"),
@@ -2350,7 +2311,7 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   await settle(card);
   assert.equal(wsAttempt, 1);
 
-  // Additional hass ticks do not spam retries while disconnected hasn't cycled
+  // Additional hass ticks do not spam retries until reconnect
   card.hass = { ...card.hass!, states: { "sensor.other": { state: "1" } } };
   await settle(card);
   assert.equal(wsAttempt, 1);
@@ -2376,11 +2337,10 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   assert.ok(!root.textContent?.includes("Infinity"));
   assert.equal(root.getElementById("out-hours")?.textContent?.trim(), "6 h");
 
-  // role="tablist" has accessible name
   const tablist = mustEl<HTMLElement>(root.querySelector('[role="tablist"]'), "tablist");
   assert.ok((tablist.getAttribute("aria-label") || "").length > 0);
 
-  // Offline FALLBACK_PHASES with autoflower_hours_on=20 computes 20h PPFD (40..50 DLI @ 20h = 556..694)
+  // Offline FALLBACK_PHASES at autoflower_hours_on=20: 40..50 DLI @ 20h -> 556..694 PPFD
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await card.updateComplete;
   assert.ok(root.textContent?.includes("20/4"));
@@ -2398,7 +2358,6 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
   assert.equal(details.open, false);
 
-  // Quick-prompt chips carry aria-pressed
   const firstChip = root.querySelector<HTMLButtonElement>(".ai-chip");
   assert.ok(firstChip);
   assert.equal(firstChip.getAttribute("aria-pressed"), "false");

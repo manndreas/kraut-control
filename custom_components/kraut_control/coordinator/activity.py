@@ -69,6 +69,7 @@ def emit_command_activity(
         subentry_id=subentry_id,
     )
     from_st, to_st = command_state_transition(cmd, prev_snap)
+    # Peek only; dispatch.py clears the flag once async_apply dispatches or coalesces.
     resumed_from_hold = cmd.actuator_id in coordinator._pending_hold_release_log
     async_fire_activity_event(
         coordinator.hass,
@@ -100,6 +101,7 @@ def build_command_before_dispatch(
     detail: str | None = None,
 ) -> tuple[bool, Callable[[Context], None]]:
     """Create a pre-dispatch Logbook attribution hook sharing the service call ``Context``."""
+    # Peek only; caller records in the debouncer after async_apply confirms dispatch.
     log_full = coordinator._activity_debouncer.will_log_command(cmd)
     maint_until = coordinator.stored_state.maintenance_pause_until
     manual = is_manual_command_reason(
@@ -107,6 +109,8 @@ def build_command_before_dispatch(
         maintenance_pause_active=maint_until is not None and maint_until > now_utc,
     )
 
+    # Fire using the service call's Context so HA Logbook attributes the entity state change;
+    # debounced ticks still emit the lightweight command event without spamming activity cards.
     def _before_dispatch(ctx: Context) -> None:
         if log_full:
             emit_command_activity(

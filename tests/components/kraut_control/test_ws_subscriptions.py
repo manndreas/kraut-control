@@ -172,7 +172,7 @@ async def test_ws_subscription_not_found_and_global_broadcast(
 async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
     hass: HomeAssistant,
 ) -> None:
-    """R10-01/R10-02: subscribe_journal resolves active timelapse on disk and follows HA WS order."""
+    """R10-01/R10-02: subscribe_journal detects disk timelapse and follows HA WS order."""
     from pathlib import Path
 
     from homeassistant.util import slugify
@@ -229,7 +229,6 @@ async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
     assert conn.messages[0]["event"]["runs"][0]["has_timelapse"] is False
     assert conn.messages[0]["event"]["runs"][0]["timelapse_url"] is None
 
-    # Unsubscribe cancels cleanly
     conn.subscriptions[21]()
     conn.messages.clear()
     async_notify_frontend_update(hass, entry_id=entry.entry_id)
@@ -240,7 +239,7 @@ async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
 async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_errors(
     hass: HomeAssistant,
 ) -> None:
-    """R10-02: Unload/remove notifies clients, clears dead entry_id pin, and catches flush errors."""
+    """R10-02: Unload notifies clients, clears dead entry_id pin, and catches flush errors."""
     hass.states.async_set("sensor.re_t", "24.0")
     hass.states.async_set("sensor.re_h", "55.0")
     entry1 = MockConfigEntry(
@@ -278,14 +277,14 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
     assert conn.messages[0]["event"]["entry_id"] == entry1.entry_id
     conn.messages.clear()
 
-    # Unload + remove entry1 -> subscriber receives found=False automatically & clears old pin
+    # Unloading entry1 notifies subscribers with found=False and clears the old entry_id pin
     assert await hass.config_entries.async_unload(entry1.entry_id)
     await _wait_until(lambda: len(conn.messages) == 1)
     assert len(conn.messages) == 1
     assert conn.messages[0]["event"]["found"] is False
     conn.messages.clear()
 
-    # Recreate tent with same name (different entry_id) -> subscriber must resolve the new entry!
+    # Recreate tent with same name (different entry_id) -> subscriber must resolve the new entry
     entry2 = MockConfigEntry(
         domain=DOMAIN,
         title="Transient Tent",

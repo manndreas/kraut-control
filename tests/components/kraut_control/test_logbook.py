@@ -156,7 +156,7 @@ def test_activity_debouncer_continuous_ramps_and_binary() -> None:
     # On -> Off edge logs immediately
     assert deb.should_log_command(_cmd(turn_on=False, level_pct=0.0)) is True
 
-    # Sunrise ramp logs start once, suppresses intermediate 2% steps, logs completion
+    # Sunrise ramp logs start once, suppresses intermediate steps even >=10%, logs completion
     assert (
         deb.should_log_command(
             _cmd(
@@ -229,8 +229,7 @@ def test_activity_debouncer_continuous_ramps_and_binary() -> None:
 
 
 def test_command_state_transition_and_locale_formatting() -> None:
-    """Verify state transition formatting and EN/DE (+ fallback) rendering across all event kinds."""
-    # Shading cover transitions
+    """Verify state transitions and EN/DE (+ fallback) rendering across all event kinds."""
     assert command_state_transition(
         _cmd(role=ActuatorRole.SHADING_COVER, turn_on=True, level_pct=None), None
     ) == (None, "closed")
@@ -239,7 +238,6 @@ def test_command_state_transition_and_locale_formatting() -> None:
         ActuatorStateSnapshot("cover.s", ActuatorRole.SHADING_COVER, True),
     ) == ("closed", "opened")
 
-    # Continuous transitions
     assert command_state_transition(_cmd(level_pct=50.0), None) == (None, 50)
     assert command_state_transition(
         _cmd(level_pct=50.0),
@@ -258,13 +256,11 @@ def test_command_state_transition_and_locale_formatting() -> None:
         ActuatorStateSnapshot("fan.e", ActuatorRole.EXHAUST_FAN, True, 40.0),
     ) == (40, 0)
 
-    # Binary transition
     assert command_state_transition(
         _cmd(role=ActuatorRole.HUMIDIFIER, turn_on=True, level_pct=None),
         ActuatorStateSnapshot("hum.t", ActuatorRole.HUMIDIFIER, False),
     ) == ("off", "on")
 
-    # Localized messages across event kinds & locales
     assert (
         format_activity_message(
             {
@@ -359,7 +355,7 @@ def test_command_state_transition_and_locale_formatting() -> None:
 async def test_logbook_platform_and_end_to_end_activity_events(
     hass: HomeAssistant,
 ) -> None:
-    """Verify real coordinator + Lung-Room events describe cleanly and dashboard has logbook card."""
+    """Verify coordinator + Lung-Room events describe cleanly and dashboard has logbook card."""
 
     async def _noop(_call: ServiceCall) -> None:
         return None
@@ -434,7 +430,6 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         await hass.async_block_till_done()
 
         coord = entry.runtime_data.coordinator
-        # Lifecycle events: phase change, maintenance pause, resume autopilot
         await coord.async_select_phase_option(GrowthPhase.LATE_FLOWER.value)
         await coord.async_start_maintenance_pause(minutes=20)
         await coord.async_resume_autopilot()
@@ -468,7 +463,6 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         kinds = {e.data.get("kind") for e in captured}
         assert {"actuator", "phase_change", "maintenance", "resume_autopilot", "safety"} <= kinds
 
-        # Register logbook describer and format every captured event
         registered: dict[str, Callable[[LazyEventPartialState], dict[str, Any]]] = {}
 
         def _register(
@@ -492,7 +486,6 @@ async def test_logbook_platform_and_end_to_end_activity_events(
             if "entity_id" in ev.data:
                 assert row[LOGBOOK_ENTRY_ENTITY_ID] == ev.data["entity_id"]
 
-        # Dashboard Journal & History subview contains native Lovelace type: logbook card (24 h)
         dash = build_dashboard_config(hass)
         journal_subview = next(
             v for v in dash["views"] if v.get("subview") and str(v["path"]).endswith("-journal")
@@ -692,7 +685,6 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
         ]
         assert len(irr_safety_after) == 1
 
-        # 6) Standby clears room debouncer cleanly
         await coord.async_set_operating_mode(OperatingMode.STANDBY)
         await hass.async_block_till_done()
     finally:
@@ -755,7 +747,6 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
     assert snap_off.level_pct == 0.0
     assert command_state_transition(cmd_vent, snap_off) == (0, 20)
 
-    # 2) Logbook formatting for resumed commands after expired manual hold (DE & EN)
     msg_de_unknown = format_activity_message(
         {
             "kind": "actuator",
@@ -967,7 +958,7 @@ def test_attribution_name_manual_detection_and_command_formatting() -> None:
 async def test_device_activity_context_attribution_hybrid_and_manual(
     hass: HomeAssistant,
 ) -> None:
-    """Verify HA ContextAugmenter attributes both full and debounced service calls to KrautControl."""
+    """Verify HA ContextAugmenter attributes full and debounced service calls to KrautControl."""
     from homeassistant.components.logbook.const import CONTEXT_DOMAIN, CONTEXT_NAME
     from homeassistant.components.logbook.models import async_event_to_row
     from homeassistant.components.logbook.processor import (
@@ -1055,7 +1046,6 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
 
         coord = entry.runtime_data.coordinator
 
-        # Register both logbook event describers with HA's ContextAugmenter
         external_events: dict[
             Any, tuple[str, Callable[[LazyEventPartialState], dict[str, Any]]]
         ] = {}
@@ -1191,7 +1181,7 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
 async def test_composite_ventilation_and_repair_context_attribution(
     hass: HomeAssistant,
 ) -> None:
-    """Verify SwitchedDimmer, RoomVentilation restore/standby, and AC Infinity repair attribution."""
+    """Verify SwitchedDimmer, RoomVentilation restore/standby, and UIS repair attribution."""
     from custom_components.kraut_control.adapters.composite import (
         RoomVentilationAdapter,
         SwitchedDimmerAdapter,

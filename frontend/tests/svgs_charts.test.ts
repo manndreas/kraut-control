@@ -196,7 +196,7 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
     "",
   );
 
-  // Default arguments, activeEntries highlighting, long phase label truncation, missing names, unknown metric
+  // Defaults, activeEntries, label truncation, missing names, and unknown metric
   const customPhases: PhaseReference[] = [
     {
       ...FALLBACK_PHASES[0],
@@ -231,7 +231,6 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
   assert.ok(defaultPhaseSvg.includes("Live"));
   assert.ok(defaultPhaseSvg.includes("Target band"));
 
-  // No activePhase / no live / empty phase name
   const bareSvg = renderPhaseProfileChartSvg({
     phases: [{ ...FALLBACK_PHASES[0], phase: "", names: { en: "" } }],
   });
@@ -252,7 +251,7 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
     }
   }
 
-  // VPD heatmap: default args (no live point), right-edge pill flip, and live point with default label
+  // VPD heatmap: right-edge pill flip, default label, and partial live point
   const heatmapEdge = renderVpdHeatmapSvg({ airTemp: 33.5, rh: 40, leafOffset: -1.5 });
   assert.ok(heatmapEdge.includes("Leaf VPD map"));
   assert.ok(!heatmapEdge.includes('stroke-dasharray="2 1.5"'));
@@ -308,7 +307,7 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
   });
   assert.ok(nightOk.includes("rgba(76, 175, 80, 0.72)"));
 
-  // Substrate VWC chart: empty input, activeEntries, missing names/arrays, single zone with label/fallback
+  // Substrate VWC chart: empty inputs, missing bands/names, and label fallbacks
   assert.equal(renderSubstrateVwcChartSvg({ substrates: [] }), "");
   assert.equal(
     renderSubstrateVwcChartSvg({ substrates: null as unknown as readonly SubstrateReference[] }),
@@ -391,7 +390,7 @@ test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPat
   const ch05 = fs.readFileSync(path.join(guideDir, "ch05-ph-nutrient-availability.svg"), "utf8");
   assert.ok(ch05.includes("Coco / Hydro (5.6–6.2)"), "ch05 Coco pH must match FALLBACK_SUBSTRATES");
 
-  // Unique clipPath IDs across multiple renderDliChartSvg calls
+  // R14-07: clipPath IDs must be unique across multiple DLI charts in one DOM
   const dli1 = renderDliChartSvg({ dli: 30 });
   const dli2 = renderDliChartSvg({ dli: 40 });
   const id1 = dli1.match(/id="(dli-bar-clip-\d+)"/)?.[1];

@@ -1,4 +1,4 @@
-"""Tests for OptionsFlow tuning, auxiliary sensor clearing, run management, and unloaded lifecycle."""
+"""Tests for OptionsFlow tuning, auxiliary sensors, run management, and unloaded lifecycle."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ from ._helpers import create_growbox_entry
 
 
 async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssistant) -> None:
-    """Verify OptionsFlow 2-branch menu and setting/clearing optional tent sensors."""
+    """Verify OptionsFlow menu and setting/clearing optional tent sensors and camera."""
     entry = await create_growbox_entry(hass, "Options Tent")
 
     menu = await hass.config_entries.options.async_init(entry.entry_id)
@@ -167,7 +167,6 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     assert CONF_LEAK_SENSOR not in entry.options
     assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
 
-    # Clearing camera step removes camera entity cleanly
     menu_cam_clear = await hass.config_entries.options.async_init(entry.entry_id)
     cam_form2 = await hass.config_entries.options.async_configure(
         str(menu_cam_clear["flow_id"]),
@@ -180,7 +179,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.async_block_till_done()
     assert CONF_TENT_CAMERA not in entry.options
 
-    # Step 2 collapsed advanced_exhaust section flattens into entry.data cleanly
+    # Collapsed advanced light/exhaust sections flatten into entry.data
     init_adv = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -238,7 +237,6 @@ async def test_options_flow_manage_run_and_auto_export_options(
     entry = await create_growbox_entry(hass, "Lifecycle Tent")
     await hass.async_block_till_done()
 
-    # Enable auto_export_on_finish via tuning
     menu = await hass.config_entries.options.async_init(entry.entry_id)
     tuning = await hass.config_entries.options.async_configure(
         str(menu["flow_id"]),
@@ -257,7 +255,6 @@ async def test_options_flow_manage_run_and_auto_export_options(
     assert entry.options[CONF_AUTO_EXPORT_ON_FINISH] is True
     assert entry.options[CONF_AUTO_EXPORT_FORMAT] == EXPORT_FORMAT_MARKDOWN
 
-    # Finish active run via manage_run -> finish_run (creates Markdown backup file!)
     menu_fin = await hass.config_entries.options.async_init(entry.entry_id)
     manage_fin = await hass.config_entries.options.async_configure(
         str(menu_fin["flow_id"]),
@@ -286,7 +283,7 @@ async def test_options_flow_manage_run_and_auto_export_options(
     assert coord.stored_state.last_run_summary.notes == "Harvested at milky trichomes"
     assert coord.stored_state.last_run_summary.export_path is not None
 
-    # Start new run via manage_run -> start_new_run (preserves drying metrics & names new run)
+    # Starting a new run from drying records drying_days on last_run_summary
     menu_new = await hass.config_entries.options.async_init(entry.entry_id)
     manage_new = await hass.config_entries.options.async_configure(
         str(menu_new["flow_id"]),
@@ -314,7 +311,7 @@ async def test_options_flow_manage_run_and_auto_export_options(
     assert coord.stored_state.run_counter == 2
     assert coord.stored_state.last_run_summary.drying_days == 1
 
-    # When in Advisor mode, start_new_run form defaults to Advisor
+    # Starting a new run from Advisor mode preserves Advisor mode
     await coord.async_set_operating_mode(coord.stored_state.operating_mode.__class__("advisor"))
     menu_adv = await hass.config_entries.options.async_init(entry.entry_id)
     manage_adv = await hass.config_entries.options.async_configure(
@@ -384,7 +381,6 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     tent_a = await create_growbox_entry(hass, "Lifecycle Tent A")
     tent_b = await create_growbox_entry(hass, "Lifecycle Tent B")
 
-    # Configure shared Lung Room on A and share with B
     lung_init = await hass.config_entries.subentries.async_init(
         (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
@@ -432,7 +428,6 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     sub_b = next(iter(tent_b.subentries.values()))
     assert sub_b.data[CONF_ROOM_TEMP_SENSORS] == ["sensor.room_t_new"]
 
-    # Unload Tent A, record lifetime_energy_kwh, and run OptionsFlow start_new_run
     assert await hass.config_entries.async_unload(tent_a.entry_id)
     from custom_components.kraut_control.store import KrautControlStore
 
@@ -474,7 +469,7 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
     hass: HomeAssistant,
     tmp_path: object,
 ) -> None:
-    """Verify unloaded start_new_run preserves Advisor default, finish_run keeps phase context, and schemas survive None."""
+    """Verify unloaded run defaults, export phase context, and corrupt-option schema resilience."""
     from unittest.mock import AsyncMock, patch
 
     from custom_components.kraut_control.const import (
@@ -551,6 +546,5 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
     assert build_options_auxiliary_sensors_schema(corrupt_opts) is not None
     assert build_options_camera_schema(corrupt_opts) is not None
 
-    # Verify stored state still intact after unloaded finish_run
     st = await KrautControlStore(hass, entry.entry_id).async_load()
     assert st.active_phase is GrowthPhase.DRYING

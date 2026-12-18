@@ -27,10 +27,13 @@ export interface LazyCardSpec {
   load: () => Promise<CustomElementConstructor>;
 }
 
+// Backoff after a failed chunk import so frequent `hass` ticks do not spam requests;
+// explicit actions (`setConfig`, reconnect, Retry) reset the cooldown and force a load.
 const _LAZY_RETRY_COOLDOWN_MS = 15_000;
 
 export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructor {
   let pendingLoad: Promise<string> | null = null;
+  // Mount the real card under a `-impl` tag because `spec.tagName` is bound to this shell.
   const implTag = `${spec.tagName}-impl`;
 
   const ensureImplRegistered = (): Promise<string> => {
@@ -42,12 +45,14 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         .load()
         .then((LoadedCtor) => {
           if (!customElements.get(implTag)) {
+            // Subclass because Custom Elements forbids registering one constructor under two tags.
             class LazyCardImpl extends LoadedCtor {}
             defineElementOnce(implTag, LazyCardImpl);
           }
           return implTag;
         })
         .catch((err: unknown) => {
+          // Clear cached rejection so subsequent retries can re-attempt the dynamic import.
           pendingLoad = null;
           throw err;
         });
@@ -101,6 +106,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     }
 
     connectedCallback(): void {
+      // Custom elements default to `inline`, which collapses Lovelace grid/masonry sizing.
       this.style.display = "block";
       this._retryAfterMs = 0;
       if (!this._inner) {
@@ -109,6 +115,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     }
 
     disconnectedCallback(): void {
+      // Bump generation so any in-flight chunk load discards its result on completion.
       this._mountGen += 1;
       this._loading = false;
     }
@@ -122,6 +129,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         const resolvedTag = await ensureImplRegistered();
         if (this._inner || gen !== this._mountGen || !this.isConnected) return;
         const inner = document.createElement(resolvedTag) as LovelaceCardElement;
+        // Preserve Lovelace contract: apply config before `hass` and before DOM attachment.
         if (this._hasConfig && this._config !== undefined) {
           inner.setConfig(this._config);
         }
@@ -168,6 +176,8 @@ export function registerLazyCard(spec: LazyCardSpec): void {
   registerCustomCard(spec.card);
 }
 
+// Keep `card`, `stubConfig`, `cardSize`, and `gridOptions` in sync with each card module's
+// static definitions so Lovelace's Card Picker and Sections grid work before chunks load.
 export function registerAllLazyCards(): void {
   registerLazyCard({
     tagName: "kraut-control-status-card",

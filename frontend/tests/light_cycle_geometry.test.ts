@@ -112,7 +112,7 @@ describe("light_cycle/geometry cycle layout & timers", () => {
     expect(defaults.sunsetSegments).toEqual([]);
     expect(defaults.purgeSegments).toEqual([]);
 
-    // Dimmable normal mode with overnight wrap and clamped ramp durations
+    // Dimmable normal mode wrapping past midnight with ramps and pre-dark purge
     const overnight = computeLightCycleGeometry(
       makePayload({
         lights_on_minutes: 20 * 60,
@@ -144,7 +144,6 @@ describe("light_cycle/geometry cycle layout & timers", () => {
     expect(nonDimmable.sunsetSegments).toEqual([]);
     expect(nonDimmable.purgeSegments).toEqual([{ startMin: 1425, endMin: 1440 }]);
 
-    // Zero hours_on produces empty segments
     const zeroHours = computeLightCycleGeometry(makePayload({ hours_on: 0 }));
     expect(zeroHours.litSegments).toEqual([]);
     expect(zeroHours.sunriseSegments).toEqual([]);
@@ -199,7 +198,6 @@ describe("light_cycle/geometry cycle layout & timers", () => {
       ),
     ).toBe(0);
 
-    // computeMinutesUntilTransition
     expect(
       computeMinutesUntilTransition(makePayload({ mode: "continuous_dark" }), anchor),
     ).toBeNull();
@@ -276,7 +274,6 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(formatGeneticsLabel("Photoperiod", { genetics_photoperiod: "Photo" })).toBe("Photo");
     expect(formatGeneticsLabel("Fast Version")).toBe("Fast Version");
 
-    // No grow light -> null
     expect(formatLightLiveReadout(makePayload({ has_grow_light: false }))).toBeNull();
 
     // On with dimmable percentage & high power (>= 10 W rounded integer)

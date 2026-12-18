@@ -37,6 +37,7 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
   if (!model.segments.length && !model.days.length) return nothing;
   const dayPrefix = L.day_prefix;
   const daysUnit = L.days_unit;
+  // Must stay Monday-first to match buildCalendarMonthGrid() column alignment.
   const weekdays = L.weekdays_short
     .split(",")
     .map((s) => s.trim())
@@ -76,6 +77,7 @@ export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult |
           ${model.segments.map((seg) => {
             const isSelected = props.selectedPhaseFilter === seg.phase;
             const isDimmed = props.selectedPhaseFilter !== null && !isSelected;
+            // Hide inline text below 14% width to avoid clipping; title/legend still show it.
             return html`
               <button
                 type="button"
@@ -319,9 +321,11 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
           ? html`
             <div class="jr-strip">
               ${bucket.snapshots.map((snap) => {
+                // Resolve index in allSnapshots so lightbox nav steps across the full run.
                 const globalIdx = props.allSnapshots.findIndex(
                   (s) => s.file_path === snap.file_path,
                 );
+                // data-media-path lets JournalMediaLoader lazy-hydrate mediaUrls.
                 const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
                 return html`
                   <button
@@ -437,6 +441,7 @@ export function renderGallery(props: GalleryProps): TemplateResult | typeof noth
           ? html`
             <div class="jr-strip">
               ${snapshots.map((snap, idx) => {
+                // data-media-path lets JournalMediaLoader lazy-hydrate mediaUrls.
                 const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
                 const climate = formatClimateContext(snap);
                 return html`

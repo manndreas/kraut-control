@@ -45,7 +45,6 @@ test("kc-tooltip links aria-describedby locally and supports hover, tap toggle, 
   await settle(tip);
   assert.equal(btn.getAttribute("aria-expanded"), "true");
 
-  // Escape dismisses tooltip
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await settle(tip);
   assert.equal(btn.getAttribute("aria-expanded"), "false");
@@ -65,14 +64,12 @@ test("kc-tooltip links aria-describedby locally and supports hover, tap toggle, 
 });
 
 test("kc-tooltip supports keyboard focus/blur, second-click unpin, bottom position, empty text, inside pointerdown, and disconnect cleanup", async () => {
-  // Empty text renders nothing
   const emptyTip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
   document.body.appendChild(emptyTip);
   await settle(emptyTip);
   assert.equal(emptyTip.shadowRoot?.querySelector("button.kc-tip-btn"), null);
   emptyTip.remove();
 
-  // Default label ("Info") and bottom positioning
   const tip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
   tip.text = "Bottom tooltip copy";
   tip.position = "bottom";
@@ -116,7 +113,6 @@ test("kc-tooltip supports keyboard focus/blur, second-click unpin, bottom positi
   await settle(tip);
   assert.equal(btn.getAttribute("aria-expanded"), "true");
 
-  // Second click unpins and closes
   btn.click();
   await settle(tip);
   assert.equal(btn.getAttribute("aria-expanded"), "false");
@@ -151,7 +147,6 @@ test("kc-tooltip supports keyboard focus/blur, second-click unpin, bottom positi
   await settle(tip);
   assert.equal(btn.getAttribute("aria-expanded"), "true");
   tip.remove();
-  // Dispatching global events after removal should not throw
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 });
@@ -176,7 +171,7 @@ test("kc-tooltip cleans up listeners when text is cleared while open, stops Ente
   btn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true }));
   assert.equal(parentKeydowns, 0);
 
-  // Viewport clamping shifts bubble left when overflowing right edge (and right when overflowing left edge)
+  // Viewport clamping shifts bubble inward when overflowing right or left edge
   const origInnerWidth = window.innerWidth;
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 360 });
   const origGetRect = bubble.getBoundingClientRect.bind(bubble);
@@ -197,7 +192,6 @@ test("kc-tooltip cleans up listeners when text is cleared while open, stops Ente
     await settle(tip);
     assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "-88px");
 
-    // Left edge overflow shifts bubble right
     btn.click();
     await settle(tip);
     bubble.getBoundingClientRect = () =>

@@ -333,7 +333,8 @@ describe("journal/timeline", () => {
         leaf_vpd_kpa: 1.3,
       }),
       makeSnapshot({
-        captured_at: "2026-06-03T08:00:00.000Z", // earlier timestamp on same day -> updates firstTsMs + fills empty phase
+        // Earlier timestamp on same day updates firstTsMs and backfills empty phase
+        captured_at: "2026-06-03T08:00:00.000Z",
         file_path: "snap-b.jpg",
         run_day: 3,
         phase: "early_veg",
@@ -491,7 +492,7 @@ describe("journal/timeline", () => {
     expect(activeFallback.segments).toHaveLength(1);
     expect(activeFallback.segments[0].phaseLabel).toBe("stretch");
 
-    // Completed run deriving start/end solely from phase timestamps, with >8 phases & invalid phase date
+    // Completed run: bounds from phase timestamps, >8 phases, and invalid phase dates
     const ninePhases: JournalPhaseSegment[] = Array.from({ length: 9 }, (_, i) => ({
       phase: i === 8 ? "curing" : "early_veg",
       phase_label: `Phase ${i + 1}`,
@@ -841,7 +842,6 @@ describe("journal/media_loader", () => {
     const io = FakeIntersectionObserver.instances[0];
     expect(io.observedCalls).toHaveLength(0);
 
-    // Create shadow root with media nodes (including empty data-media-path)
     const hostEl = document.createElement("div");
     const shadow = hostEl.attachShadow({ mode: "open" });
     const img1 = document.createElement("img");
@@ -864,7 +864,7 @@ describe("journal/media_loader", () => {
     expect(io.unobservedCalls).toEqual([img1]);
     expect(io.observedCalls).toEqual([img1, img1]);
 
-    // Trigger observer with empty path (skipped), intersecting (enqueues), and non-intersecting
+    // Empty path is skipped; valid intersecting node enqueues authenticated fetch
     io.trigger([
       { target: imgEmpty, isIntersecting: true },
       { target: img1, isIntersecting: true },
@@ -905,13 +905,12 @@ describe("journal/media_loader", () => {
     const state = createMediaHost(hass);
     const loader = new JournalMediaLoader(state.host);
 
-    // Enqueue guards
     loader.enqueue("");
     state.hass = null;
     loader.enqueue("/media/skip.jpg");
     state.hass = hass;
 
-    // Enqueue 6 items (4 in-flight, 2 queued)
+    // Fill all concurrency slots plus 2 queued items
     for (let i = 1; i <= MAX_CONCURRENT_MEDIA_FETCHES + 2; i += 1) {
       loader.enqueue(`/media/p${i}.jpg`);
     }
@@ -938,7 +937,6 @@ describe("journal/media_loader", () => {
     await flushMicrotasks();
     expect(started[5]).toBe("/media/p6.jpg");
 
-    // Complete remaining
     for (const key of ["/media/p3.jpg", "/media/p4.jpg", "/media/urgent.jpg", "/media/p6.jpg"]) {
       pending.get(key)!();
     }
@@ -1042,7 +1040,6 @@ describe("journal/media_loader", () => {
     const state = createMediaHost(hassSigned);
     const loader = new JournalMediaLoader(state.host);
 
-    // Happy signed URL path
     callWS.mockResolvedValueOnce({ path: "/api/media/s1.jpg?authSig=abc" });
     loader.enqueue("/api/media/s1.jpg");
     await flushMicrotasks();
@@ -1078,7 +1075,6 @@ describe("journal/media_loader", () => {
     await flushMicrotasks();
     expect(state.mediaUrls["/api/media/none.jpg"]).toBeUndefined();
 
-    // fetchWithAuth non-OK response
     const fetchWithAuth = vi.fn();
     state.hass = { callWS, fetchWithAuth };
     fetchWithAuth.mockResolvedValueOnce({ ok: false, blob: async () => new Blob() });
@@ -1208,7 +1204,7 @@ describe("journal/media_loader", () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(signals[0]?.aborted).toBe(false);
 
-    // Teardown aborts gen 0 AbortSignal and starts gen 1 fetch for the same path
+    // Teardown aborts gen 0 AbortSignal; re-enqueue starts gen 1 for the same path
     loader.teardown();
     expect(signals[0]?.aborted).toBe(true);
 
@@ -1222,7 +1218,6 @@ describe("journal/media_loader", () => {
     loader.enqueue("/media/same.jpg");
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
 
-    // Finish gen 1 cleanly
     resolvers[1]();
     await flushMicrotasks();
     expect(state.mediaUrls["/media/same.jpg"]).toBe("blob:race-1");

@@ -17,7 +17,7 @@ export function resolveCardLang(
   return configLanguage || hass?.locale?.language || hass?.language || "en";
 }
 
-/** Normalize an arbitrary HA language tag to `"de"` or `"en"`. */
+/** Resolve and normalize the card's effective UI language to `"de"` or `"en"`. */
 export function resolveCardLangKey(
   hass: HomeAssistant | null | undefined,
   configLanguage?: string,
@@ -108,6 +108,7 @@ export function dispatchMoreInfo(host: EventTarget, entityId: string): void {
     new CustomEvent("hass-more-info", {
       detail: { entityId },
       bubbles: true,
+      // Must be composed so the event crosses Shadow DOM up to HA's root listener.
       composed: true,
     }),
   );

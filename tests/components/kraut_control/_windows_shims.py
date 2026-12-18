@@ -39,4 +39,5 @@ def install_windows_posix_shims(*, platform: str = sys.platform) -> None:
         sys.modules["resource"] = _ResourceModule("resource")
 
 
+# Loaded via pyproject.toml -p before Home Assistant imports POSIX-only fcntl/resource.
 install_windows_posix_shims()

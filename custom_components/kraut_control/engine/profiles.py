@@ -232,6 +232,7 @@ def resolve_effective_targets(
     """Resolve effective targets after applying genetics, AKF moisture caps, and user offsets."""
     profile = phase if isinstance(phase, PhaseProfile) else PHASE_PROFILES[phase]
 
+    # Precedence: lock_light_off (drying/curing) always wins; autoflowers skip dark leak guard.
     if profile.lock_light_off:
         hours_on = 0.0
         leak_guard = False
@@ -252,6 +253,7 @@ def resolve_effective_targets(
     rh_high = profile.target_rh_pct.high
     akf_cap_active = False
 
+    # Cap tent RH to protect activated carbon unless a propagation dome isolates high humidity.
     if carbon_filter_installed and not propagation_dome_used and effective_max_rh > akf_max_rh_pct:
         effective_max_rh = akf_max_rh_pct
         akf_cap_active = True
@@ -274,6 +276,7 @@ def resolve_effective_targets(
         else None
     )
 
+    # Derive PPFD from DLI using effective hours_on so 18h autoflowers target lower PPFD.
     target_ppfd: RangeBand | None = None
     if profile.target_dli_mol_m2_d is not None and hours_on > 0.0:
         target_ppfd = RangeBand(
@@ -382,6 +385,7 @@ def project_run_electricity_cost(
     elapsed_days = safe_elapsed_hours / 24.0
 
     if remaining_days == 0:
+        # Require >= 1h runtime before dividing to avoid exploding daily averages on fresh runs.
         avg_daily_kwh = safe_kwh / elapsed_days if elapsed_days >= (1.0 / 24.0) else 0.0
         avg_daily_cost = avg_daily_kwh * safe_price
         return ProjectedRunCost(

@@ -18,6 +18,7 @@ export interface WsSubscriptionOptions<T> {
   onError?: (err: unknown) => void;
 }
 
+// Rate-limit fallback `callWS` refreshes since cards invoke `sync()` on every `hass` tick.
 const _FALLBACK_RETRY_COOLDOWN_MS = 15_000;
 
 type SubscriptionState = "idle" | "subscribing" | "subscribed" | "fallback";
@@ -34,6 +35,8 @@ export class WsSubscriptionController<T> implements ReactiveController {
   private _state: SubscriptionState = "idle";
   private _fallbackInFlight = false;
   private _retryAfterMs = 0;
+  // Default true so `sync()` works before `connectedCallback` or in non-DOM test hosts;
+  // `hostDisconnected()` flips it false to block late callbacks until re-attached.
   private _connected = true;
 
   constructor(host: ReactiveControllerHost, options: WsSubscriptionOptions<T>) {

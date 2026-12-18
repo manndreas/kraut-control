@@ -114,6 +114,7 @@ def sanitize_duration_minutes(
     maximum: float = 525_600.0,
 ) -> float:
     """Return a finite clamped minute duration safe for ``timedelta(minutes=...)``."""
+    # Reject bool (subclass of int) and non-finite inputs; 525_600 min (~1 yr) caps timedelta.
     if isinstance(value, bool) or not math.isfinite(value):
         return minimum
     return min(maximum, max(minimum, float(value)))
@@ -158,7 +159,9 @@ def profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
             d.get(CONF_NIGHT_TEMP_LOW_C), d.get(CONF_NIGHT_TEMP_HIGH_C), base.night_temp_c
         ),
         target_rh_pct=rh_band,
+        # Keep >=4 %RH headroom above custom target so P1 mold guard does not fight the recipe.
         hard_max_rh_pct=max(rh_band.high + 4.0, base.hard_max_rh_pct),
+        # Default band is explicit because base.target_leaf_vpd_kpa is None for CURING.
         target_leaf_vpd_kpa=_ordered_band(
             d.get(CONF_TARGET_VPD_LOW_KPA),
             d.get(CONF_TARGET_VPD_HIGH_KPA),
@@ -211,6 +214,7 @@ def build_controller_config(
         sunrise_ramp_minutes=float(
             opts.get(OPT_SUNRISE_RAMP_MINUTES, DEFAULT_SUNRISE_RAMP_MINUTES)
         ),
+        # Single ramp duration option intentionally drives both sunrise and sunset ramps.
         sunset_ramp_minutes=float(opts.get(OPT_SUNRISE_RAMP_MINUTES, DEFAULT_SUNRISE_RAMP_MINUTES)),
         min_dim_percent=float(opts.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT)),
         max_light_intensity_pct=float(
@@ -310,6 +314,7 @@ def build_effective_targets(
     recipe_id = stored_state.custom_recipe_subentry_id
     if recipe_id is not None and (sub := custom_recipe_subentries.get(recipe_id)):
         phase_or_profile = profile_from_recipe_subentry(sub)
+        # Pass recipe hours as explicit override so it wins over autoflower_hours_on.
         if CONF_PHOTOPERIOD_HOURS_ON in sub.data:
             hours_override = float(sub.data[CONF_PHOTOPERIOD_HOURS_ON])
 
@@ -337,6 +342,8 @@ def compute_clamped_option_update(
 ) -> dict[str, Any]:
     """Return updated options dict keeping paired min/max fan sliders ordered."""
     new_opts = {**options, key: value}
+    # (partner_key, partner_default, is_min, partner_min_floor): floors match
+    # max_exhaust_speed (20%) and max_circulation_speed (10%) slider minimums in number.py.
     pair_rules: dict[str, tuple[str, float, bool, float]] = {
         OPT_MIN_EXHAUST_PCT: (OPT_MAX_EXHAUST_PCT, DEFAULT_MAX_EXHAUST_PCT, True, 20.0),
         OPT_MAX_EXHAUST_PCT: (OPT_MIN_EXHAUST_PCT, DEFAULT_MIN_ODOR_EXHAUST_PCT, False, 0.0),
@@ -382,6 +389,7 @@ def compute_clamped_lung_room_update(
     new_data: dict[str, Any] = {**lung_data, key: val_f}
     changed_keys: dict[str, float | bool] = {key: val_f}
 
+    # Keep room temp within 12.0..32.0 C with >=0.5 C separation so min/max never collide.
     if key == CONF_MIN_ROOM_TEMP_C:
         val_f = round(min(31.5, max(12.0, val_f)), 1)
         new_data[key] = changed_keys[key] = val_f
@@ -403,6 +411,7 @@ def compute_clamped_lung_room_update(
             new_data.get(CONF_MAX_ROOM_VENTILATION_PCT, DEFAULT_MAX_ROOM_VENTILATION_PCT)
         )
         if val_f > cur_max_v:
+            # 10% floor matches lung_room_max_ventilation slider minimum in number.py.
             clamped_v = max(10.0, val_f)
             new_data[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_v
             changed_keys[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_v
@@ -441,6 +450,7 @@ def _sync_lung_room_setting_to_siblings(
             )
             if other_key != room_key:
                 continue
+            # Suppress sibling reload on in-place sync; roll back if HA treats update as no-op.
             if other_coord is not None:
                 other_coord.suppress_next_reload()
             sib_updated = coordinator.hass.config_entries.async_update_subentry(
@@ -465,6 +475,8 @@ async def async_update_lung_room_setting(
     if lung_sub is None:
         return
     new_data, changed_keys = compute_clamped_lung_room_update(lung_sub.data, key, value)
+    # Arm reload suppression before async_update_subentry; roll it back on no-op so
+    # the counter does not swallow a later genuine config-entry reload.
     coordinator.suppress_next_reload()
     updated = coordinator.hass.config_entries.async_update_subentry(
         coordinator.entry,
@@ -504,6 +516,7 @@ def _resolve_exclusion_until(
     if not extend:
         return now_utc + add_delta
 
+    # Extend from the latest active exclusion or manual hold so "+N min" stacks naturally.
     existing_until: datetime | None = None
     if is_tent_act:
         for act_id in matching_tent_ids:
@@ -602,6 +615,8 @@ async def async_set_actuator_exclusion(
 ) -> None:
     """Temporarily or indefinitely exclude one managed actuator (P0 cutoffs remain active)."""
     target_id = actuator_entity_id.strip()
+    # Match both exact adapter keys and stripped raw entity IDs so multi-role entities
+    # (e.g. climate.* registered as both heater and cooler) are excluded together.
     matching_tent_ids = [
         aid
         for aid in coordinator.adapters
@@ -657,6 +672,8 @@ async def async_set_actuator_exclusion(
                 coordinator.stored_state.excluded_actuators.pop(target_id, None)
         await coordinator.store.async_save(coordinator.stored_state)
 
+    # Sync siblings outside coordinator.tick_lock to avoid AB-BA deadlocks when two
+    # growboxes sharing a lung room mutate exclusions concurrently.
     if not is_tent_act:
         siblings_to_refresh = await async_sync_room_exclusions_to_siblings(
             coordinator,

@@ -180,11 +180,9 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
       "P2 tooltip must reflect equipment & filter protection",
     );
 
-    // Clicking body opens native HA hass-more-info dialog
     (root.querySelector(".st-body") as HTMLElement).click();
     assert.deepEqual(moreInfoEntities, ["sensor.growbox_andi_controller_status"]);
 
-    // Clicking direct Resume Autopilot button calls button.press & emits snackbar toast
     const resumeBtn = root.querySelector(
       '[data-action="resume-autopilot"]',
     ) as HTMLButtonElement | null;
@@ -213,7 +211,6 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
     await settle(el);
     assert.equal(updates, 0);
 
-    // Manual override displays human-readable device names and orange accent
     el.hass = {
       ...baseHass,
       states: {
@@ -230,7 +227,7 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
     assert.ok(root.querySelector("ha-card.tone-orange"));
     assert.ok(root.textContent!.includes("Manuelle Haltezeit: Steckdose Growlight"));
 
-    // Failed resume surfaces readable HA error via extractHaErrorMessage & dismisses cleanly
+    // Failed resume extracts message from plain HA error objects (no "[object Object]")
     el.hass = {
       ...baseHass,
       states: {
@@ -278,13 +275,11 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
     assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(el.hass, null);
 
-    // Waiting state in English (no entity / no stateObj)
     el.setConfig(undefined as unknown as StatusCardConfig);
     await settle(el);
     assert.ok(el.shadowRoot!.querySelector("ha-card.tone-grey"));
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl status…"));
 
-    // Waiting state in German when entity is missing from hass.states
     const waitHass: HomeAssistant = {
       locale: { language: "de" },
       states: {},
@@ -296,7 +291,6 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl-Status…"));
 
-    // English locale with custom name, icon click, and keyboard navigation (Enter, Space, other)
     el.setConfig({
       entity: "sensor.tent_status",
       name: "Flower Tent Controller",
@@ -348,7 +342,6 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
       "Controller status",
     );
 
-    // Setting hass back to null returns waiting card
     el.hass = null;
     assert.equal(el.hass, null);
     await settle(el);
@@ -377,7 +370,7 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
       formatEntityState,
     });
 
-    // advisor_observing with advisor_recommendation
+    // advisor_recommendation takes precedence over status_reason
     el.hass = makeHass({
       state: "advisor_observing",
       attributes: {
@@ -402,7 +395,6 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
     await settle(el);
     assert.ok(root.textContent!.includes("Monitoring room baseline"));
 
-    // manual_override in English with override names
     el.hass = makeHass({
       state: "manual_override",
       attributes: { manual_override_names: ["Exhaust Fan", "Humidifier"] },
@@ -428,7 +420,7 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
     await settle(el);
     assert.ok(root.textContent!.includes("Status unavailable"));
 
-    // optimal with no attributes / no reason renders no subtitle, no priority badge, no resume button
+    // optimal without attributes omits subtitle, priority badge, chip, and resume button
     el.hass = makeHass({ state: "optimal" });
     await settle(el);
     assert.ok(root.querySelector("ha-card.tone-green"));
@@ -614,7 +606,7 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     assert.ok(el.shadowRoot!.querySelector("ha-card.tone-green"));
     assert.ok(el.shadowRoot!.textContent!.includes("All climate targets met"));
 
-    // 3. Not-found response sets 15s cooldown; same key skips retry until cooldown expires or lang changes
+    // 3. Not-found sets 15s cooldown; same key skips retry until expiry or language change
     let notFoundCalls = 0;
     const makeNotFoundHass = (lang: string): HomeAssistant => ({
       locale: { language: lang },
@@ -813,7 +805,6 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
     await settle(el);
     assert.equal(root.querySelector(".st-paused-chip")?.getAttribute("title"), "Abluft 2");
 
-    // German error alert dismiss button uses localized aria-label
     (root.querySelector('[data-action="resume-autopilot"]') as HTMLButtonElement).click();
     await settle(el);
     assert.equal(root.querySelector(".kc-alert-dismiss")?.getAttribute("aria-label"), "Schließen");

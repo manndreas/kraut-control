@@ -74,6 +74,7 @@ DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT: Final = 20.0
 DEFAULT_QUIET_MAX_CIRCULATION_PCT: Final = 35.0
 DEFAULT_MAX_LIGHT_INTENSITY_PCT: Final = 100.0
 DEFAULT_LIGHT_SLEW_PCT_PER_TICK: Final = 2.0
+# ~3500K-4000K full-spectrum white LED approximation (umol/m2/s per lux)
 DEFAULT_LUX_TO_PPFD_FACTOR: Final = 0.0185
 DEFAULT_MIN_CYCLE_ON_SECONDS: Final = 180.0
 DEFAULT_MIN_CYCLE_OFF_SECONDS: Final = 180.0
@@ -257,7 +258,7 @@ DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = 10.0
 MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = 5.0
 MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: Final = 20.0
 
-# Heat/enthalpy recovery efficiencies for Lung-Room KWL/HRV/ERV units
+# Heat/enthalpy recovery efficiencies for Lung-Room HRV (WRG) and ERV units
 WRG_THERMAL_RECOVERY_EFFICIENCY: Final = 0.88
 WRG_MOISTURE_RECOVERY_EFFICIENCY: Final = 0.0
 ERV_THERMAL_RECOVERY_EFFICIENCY: Final = 0.82
@@ -370,7 +371,7 @@ SERVICE_ADD_JOURNAL_ENTRY: Final = "add_journal_entry"
 SERVICE_UPDATE_JOURNAL_ENTRY: Final = "update_journal_entry"
 SERVICE_DELETE_JOURNAL_ENTRY: Final = "delete_journal_entry"
 
-# Frontend & WebSocket constants
+# Frontend & WebSocket constants (keep in sync with frontend_src/)
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
 WS_TYPE_FIELD_GUIDE_CONFIG: Final = "kraut_control/field_guide_config"
 WS_TYPE_PHASE_TIP: Final = "kraut_control/phase_tip"

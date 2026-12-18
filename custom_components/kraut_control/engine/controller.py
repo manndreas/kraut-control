@@ -76,6 +76,8 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     now = snapshot.now_utc
 
     raw_dt_seconds = compute_raw_dt_seconds(now, snapshot.counters.last_tick_utc)
+    # Cap integration dt at 10 min so long restarts do not spike counters; keep raw_dt for
+    # detecting photoperiod boundary crossings across outages.
     dt_seconds = min(600.0, raw_dt_seconds)
     next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
 
@@ -96,6 +98,8 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         local_dt=snapshot.local_dt,
     )
 
+    # Prefer DST-aware minutes_into_period when a split day/night schedule has local_dt;
+    # fall back to wall-clock modulo for 0h/24h/locked schedules.
     if (
         not targets.lock_light_off
         and 0.0 < targets.hours_on < 24.0
@@ -162,6 +166,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     manual_maint_active = (
         snapshot.maintenance_pause_until is not None and snapshot.maintenance_pause_until > now
     )
+    # Restrict auto-tending to lights-on; dark openings still require explicit maintenance pause.
     auto_tending_active = (
         cfg.auto_tending_enabled
         and photo_win.is_lights_on
@@ -196,6 +201,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             and snapshot.inspection_light_until < next_wakeup
         ):
             next_wakeup = snapshot.inspection_light_until
+        # Wake at the lights-off boundary so inspection light is cut before dark starts.
         if (
             targets.dark_period_light_leak_guard
             and next_light_transition_utc is not None
@@ -234,6 +240,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         target_ppfd_band=targets.target_ppfd_umol,
         current_light_pct=current_light_pct,
         ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
+        # Freeze closed-loop PPFD on raw door contact; shadows/room light skew readings at once.
         freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
         sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
         sunset_ramp_minutes=cfg.sunset_ramp_minutes,
@@ -411,6 +418,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
             active_moisture_intervention=False,
+            # Suppress run-stability and unmet-demand accumulation while actuators are released.
             tending_active=True,
             last_door_open=ctx.last_door_open,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
@@ -476,6 +484,7 @@ def _resolve_observed_operating_state(
     ctx: TickContext,
     plan: ClimatePlanResult,
 ) -> tuple[bool, float, bool]:
+    """Return actual actuator state in Advisor mode (no dispatch) or planned state in Autopilot."""
     snapshot = ctx.snapshot
     if snapshot.operating_mode is OperatingMode.ADVISOR:
         observed_light_on = (
@@ -513,6 +522,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         return _evaluate_standby_tick(ctx)
 
     plan = compute_climate_and_fan_plan(ctx)
+    # Skip power-fault checks in Advisor mode since planned commands are not dispatched.
     if snapshot.operating_mode is not OperatingMode.ADVISOR:
         ctx.safety_events.extend(
             evaluate_actuator_power_faults(
@@ -543,6 +553,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             active_moisture_intervention=plan.active_moisture_intervention,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
+            # Keep closed-loop PPFD dim target frozen in Advisor mode (dim commands are not sent).
             ppfd_target_dim_pct=(
                 snapshot.counters.ppfd_target_dim_pct
                 if snapshot.operating_mode is OperatingMode.ADVISOR
@@ -559,6 +570,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
 
     if snapshot.operating_mode is OperatingMode.ADVISOR:
         recommendation = format_advisor_summary(plan.status, plan.headline_reason, plan.commands)
+        # Safety invariant: Advisor still dispatches P0 shutoffs (cutoffs only, never turn-on).
         p0_cutoffs = tuple(
             c
             for c in plan.commands

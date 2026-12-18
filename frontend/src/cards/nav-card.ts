@@ -27,6 +27,8 @@ export interface NavCardConfig {
   show_devices?: boolean;
 }
 
+// Fallback poll interval for photo/note counts (not HA entity states) when WS push is absent;
+// becomes a no-op whenever `_wsSub` holds an active subscription.
 const _BG_REFRESH_MS = 60_000;
 
 /**
@@ -42,6 +44,7 @@ export function resolveNavigationPath(currentPathname: string, targetPath: strin
   }
   const trimmed = (currentPathname || "").replace(/\/+$/, "");
   const segments = trimmed.split("/").filter(Boolean);
+  // Lovelace view URLs are `/<dashboard>/<view>` (replace view) or `/<dashboard>` (append view).
   if (segments.length >= 2) {
     return `/${segments.slice(0, -1).join("/")}/${cleanTarget}`;
   }
@@ -366,6 +369,7 @@ export class KrautControlNavCard extends LitElement {
     return resolveCardLang(this._hass, this._config.language);
   }
 
+  // Gates fallback `callWS` polling against unrelated HA state ticks when WS push is absent.
   private _computeWatchKey(): string {
     const lang = this._resolvedLang();
     const growbox = this._config.growbox || "";
@@ -426,6 +430,8 @@ export class KrautControlNavCard extends LitElement {
       if (seq !== this._fetchSeq) return;
       this._data = payload;
       this._retryAfterMs = 0;
+      // Recompute after populating `_data` so newly discovered entity IDs do not trigger an
+      // immediate duplicate fetch on the next `hass` tick.
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
@@ -442,6 +448,7 @@ export class KrautControlNavCard extends LitElement {
     return tCard(NAV_CARD_I18N, this._resolvedLang(), key, this._data?.labels, params);
   }
 
+  // Trigger Home Assistant's client-side SPA router without a full page reload.
   private _navigate(targetPath: string | undefined): void {
     if (!targetPath) return;
     if (typeof window === "undefined") return;

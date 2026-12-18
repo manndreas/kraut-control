@@ -93,6 +93,7 @@ from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
 
+# Must stay aligned with has_dimmable_grow_light entities in switch.py, number.py, and select.py.
 _DIMMABLE_LIGHT_ENTITY_SPECS: tuple[tuple[str, str], ...] = (
     ("switch", "inspection_dim_enabled"),
     ("number", "max_light_intensity"),
@@ -165,6 +166,8 @@ def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool 
             cap_modes = reg_entry.capabilities.get("supported_color_modes")
             if isinstance(cap_modes, (list, tuple, set, frozenset)) and cap_modes:
                 return any(str(mode).lower() not in ("onoff", "unknown") for mode in cap_modes)
+        # Return None while offline so orphan cleanup will not delete entities on cold boot;
+        # online lights lacking color-mode metadata default to dimmable.
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return None
         return True
@@ -200,6 +203,7 @@ def cleanup_orphaned_dimmable_light_entities(
     entry: KrautControlConfigEntry,
 ) -> int:
     """Remove stale dimmable-light entities when the configured light is demonstrably non-dimmable."""
+    # Preserve existing entities when capability is unknown (None), e.g. during cold boot.
     if grow_light_dimmable_status(hass, entry.data.get(CONF_GROW_LIGHT)) is not False:
         return 0
     ent_reg = er.async_get(hass)
@@ -221,6 +225,7 @@ def fan_variable_speed_status(hass: HomeAssistant, raw_entity_id: Any) -> bool |
     if entity_id.startswith("fan."):
         state = hass.states.get(entity_id)
         if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            # Treat minimal/legacy fan entities omitting supported_features as variable-speed.
             if "supported_features" not in state.attributes:
                 return True
             features = _safe_int(state.attributes.get("supported_features"))
@@ -249,6 +254,7 @@ def circulation_fans_variable_status(hass: HomeAssistant, raw_fans: Any) -> bool
     return None if saw_unknown else False
 
 
+# Treat unknown (None) on cold boot as variable so fan speed sliders survive restarts.
 def has_variable_exhaust_fan(coordinator: KrautControlCoordinator) -> bool:
     """Return True when a variable-speed or stepped exhaust fan is configured."""
     return (
@@ -370,6 +376,8 @@ def cleanup_orphaned_capability_entities(
         has_light and _has_calibrated_nominal_ppfd(entry)
     )
 
+    # Keep these gates (and _cleanup_subentry_orphans) in sync with platform capability_fn
+    # checks across sensor.py, binary_sensor.py, button.py, switch.py, number.py, and select.py.
     growbox_gates: tuple[tuple[bool, tuple[tuple[str, str], ...]], ...] = (
         (has_light, (("sensor", "next_light_transition"), ("button", "inspection_light"))),
         (has_dli, (("sensor", "daily_light_integral"),)),

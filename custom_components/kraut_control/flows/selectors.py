@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 
 def _safe_float(value: Any, default: float) -> float:
     """Return finite float parsed from ``value``, falling back to ``default``."""
+    # Reject bools explicitly since bool subclasses int in Python.
     if value is None or isinstance(value, bool):
         return default
     try:
@@ -26,6 +27,7 @@ def _safe_int(value: Any, default: int) -> int:
     if value is None or isinstance(value, bool):
         return default
     try:
+        # Parse via float() so stringified floats like "24.0" do not fail.
         parsed = float(value)
     except TypeError, ValueError:
         return default
@@ -46,6 +48,7 @@ def _opt_entity(
     device_class: str | list[str] | None = None,
 ) -> tuple[Any, selector.EntitySelector]:
     current = defaults.get(key)
+    # Use suggested_value instead of default so HA lets users clear the selector.
     marker = (
         vol.Optional(key, description={"suggested_value": current})
         if current
@@ -94,6 +97,7 @@ def _req_entities(
     current = (
         [e for e in raw if isinstance(e, str) and e] if isinstance(raw, (list, tuple, set)) else []
     )
+    # Use suggested_value so clearing all sensors still triggers required validation.
     marker = (
         vol.Required(key, description={"suggested_value": current})
         if current

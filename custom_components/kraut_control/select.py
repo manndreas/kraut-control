@@ -105,6 +105,7 @@ class KrautControlLightIntensityModeSelect(KrautControlEntity, SelectEntity):
                 LightIntensityMode.MANUAL_PERCENT.value,
             )
         )
+        # Fall back if a stored mode (e.g. ppfd_target) lost its backing sensor.
         if raw in self.options:
             return raw
         return LightIntensityMode.MANUAL_PERCENT.value

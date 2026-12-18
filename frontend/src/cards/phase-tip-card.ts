@@ -198,6 +198,8 @@ export class KrautControlPhaseTipCard extends LitElement {
     return resolveCardLang(this._hass, this._config.language);
   }
 
+  // Watch both `phase_entity_id` and `status_entity_id.attributes.phase` so phase changes refresh
+  // even if only one entity exists or updates first, while ignoring unrelated `hass` ticks.
   private _computeWatchKey(): string {
     const lang = this._resolvedLang();
     const growbox = this._config.growbox || "";
@@ -240,10 +242,13 @@ export class KrautControlPhaseTipCard extends LitElement {
       if (seq !== this._fetchSeq) return;
       this._data = payload;
       this._retryAfterMs = 0;
+      // Recompute after populating `_data` so newly discovered entity IDs do not trigger an
+      // immediate duplicate fetch on the next `hass` tick.
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
       this._error = extractHaErrorMessage(err);
+      // 15 s backoff prevents hammering WebSocket on every `hass` tick after an error.
       this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {

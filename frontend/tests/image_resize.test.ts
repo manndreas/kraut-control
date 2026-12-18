@@ -237,7 +237,6 @@ describe("image_resize edge cases and browser fallbacks", () => {
     const errFallback = await resizeImageFileToJpegBase64(smallBlob);
     assert.equal(errFallback.mimeType, "image/png");
 
-    // Missing Image global skips canvas block cleanly
     // @ts-expect-error testing missing Image global
     globalThis.Image = undefined;
     const noImageFallback = await resizeImageFileToJpegBase64(smallBlob);

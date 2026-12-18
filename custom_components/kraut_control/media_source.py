@@ -116,7 +116,7 @@ def store_ephemeral_ai_photo(
             oldest_user_tok = user_tokens.pop(0)
             _pop_and_cancel(store, oldest_user_tok)
 
-    # Enforce global entry-count and total-RAM caps (LRU eviction)
+    # Enforce global entry-count and RAM caps (oldest-first FIFO via dict insertion order)
     total_bytes = sum(len(item.data) for item in store.values())
     while store and (
         len(store) >= AI_UPLOAD_MAX_TOTAL_PHOTOS
@@ -147,6 +147,7 @@ def store_ephemeral_ai_photo(
 
 
 def _extract_upload_token(identifier: str) -> str | None:
+    # Accept full media-source:// URIs (callers) and relative identifiers (HA MediaSourceItem).
     raw = identifier
     if raw.startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX):
         raw = raw[len(AI_UPLOAD_MEDIA_SOURCE_PREFIX) :]

@@ -84,6 +84,8 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             return HVACAction.DRYING
         if status is ControllerStatus.PRE_DARK_PURGE:
             return HVACAction.FAN
+        # Inspection light overrides the headline status while climate control keeps running;
+        # infer active HVAC demand in priority order, including short-cycle-guarded compressors.
         if status is ControllerStatus.INSPECTION_LIGHT:
             if any(
                 c.role is ActuatorRole.DEHUMIDIFIER
@@ -192,6 +194,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         opt_key = OPT_DAY_TEMP_OFFSET_C if is_day else OPT_NIGHT_TEMP_OFFSET_C
         current_offset = _safe_float(self.coordinator.entry.options.get(opt_key, 0.0), 0.0)
         band = d.snapshot.targets.day_temp_c if is_day else d.snapshot.targets.night_temp_c
+        # Recover unshifted phase midpoint; single-bound edits shift the fixed-width corridor.
         base_mid = band.midpoint - current_offset
 
         if ATTR_TARGET_TEMP_LOW in kwargs and ATTR_TARGET_TEMP_HIGH in kwargs:
@@ -215,6 +218,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         else:
             return
 
+        # Clamp/snap to match day_temp_offset and night_temp_offset bounds/step in number.py.
         clamped_delta = min(5.0, max(-5.0, desired_mid - base_mid))
         snapped_offset = round(round(clamped_delta * 2.0) / 2.0, 2)
         await self.coordinator.async_update_option_value(opt_key, snapped_offset)

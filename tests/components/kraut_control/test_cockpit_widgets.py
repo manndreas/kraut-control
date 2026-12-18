@@ -90,10 +90,9 @@ from custom_components.kraut_control.store import StoredGrowboxState
 
 
 def test_compute_next_light_transition_utc_dst_wrap_and_continuous_modes() -> None:
-    """Verify DST-safe transitions, overnight wrap, 0/24, 24/0, and naive fallback."""
+    """Verify DST-safe transitions, overnight wrap, 0/24, 24/0, and local_dt=None fallback."""
     berlin = ZoneInfo("Europe/Berlin")
 
-    # Normal daytime window 10:00-22:00 (12/12)
     local_day = datetime(2026, 5, 10, 14, 30, tzinfo=berlin)
     next_off = compute_next_light_transition_utc(
         now_utc=local_day.astimezone(UTC),
@@ -301,7 +300,6 @@ async def test_override_tracker_and_adapter_exclusion_p0_invariant(hass: HomeAss
     )
     now = dt_util.utcnow()
 
-    # Timed exclusion blocks P1..P4
     tracker.set_exclusion("switch.heater", now + timedelta(minutes=60))
     assert tracker.is_excluded("switch.heater", now_utc=now) is True
     assert tracker.active_exclusions(now_utc=now) == {"switch.heater": now + timedelta(minutes=60)}
@@ -323,7 +321,7 @@ async def test_override_tracker_and_adapter_exclusion_p0_invariant(hass: HomeAss
     assert p1_res.reason == "actuator_excluded"
     assert calls == []
 
-    # P0 emergency shutoff MUST bypass exclusion!
+    # P0 emergency shutoff must bypass exclusion.
     p0_cmd = ActuatorCommand(
         actuator_id="switch.heater",
         role=ActuatorRole.HEATER,
@@ -343,7 +341,6 @@ async def test_override_tracker_and_adapter_exclusion_p0_invariant(hass: HomeAss
     assert tracker.is_on_hold("switch.heater", now_utc=now) is False
     tracker.async_stop()
 
-    # Timed exclusion expires automatically after deadline
     after_expiry = now + timedelta(minutes=61)
     assert tracker.is_excluded("switch.heater", now_utc=after_expiry) is False
     assert tracker.active_exclusions(now_utc=after_expiry) == {}
@@ -559,7 +556,6 @@ async def _setup_widget_tent(
 
 async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant) -> None:
     """Verify next_light_transition sensor, WS kraut_control/light_cycle, and dashboard sections."""
-    # Empty state returns clean not-found payload
     empty_lc = build_light_cycle_response(hass, language="de")
     assert empty_lc["found"] is False
 
@@ -575,7 +571,6 @@ async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant)
     assert trans_state.attributes["dark_period_light_leak_guard"] is True
     assert trans_state.attributes["next_state"] in ("on", "off")
 
-    # Invoke real registered WS command for light_cycle
     ws_handler = hass.data["websocket_api"][WS_TYPE_LIGHT_CYCLE][0]
     conn = MagicMock()
     ws_handler(
@@ -597,12 +592,10 @@ async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant)
     assert lc_payload["next_transition_local"] in ("10:00", "22:00")
     assert lc_payload["labels"]["heading"] == "24h-Lichtzyklus"
 
-    # Unknown growbox returns clean not-found message
     missing = build_light_cycle_response(hass, growbox="Nonexistent Tent", language="en")
     assert missing["found"] is False
     assert "Nonexistent Tent" in missing["empty_message"]
 
-    # Dashboard sections: lighting embeds light-cycle-card; standalone light_cycle & actuators work
     lighting_sec = build_section_config(hass, section="lighting", growbox="Bloom Tent")
     assert any(
         c.get("type") == "custom:kraut-control-light-cycle-card" for c in lighting_sec["cards"]
@@ -612,7 +605,6 @@ async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant)
     act_sec = build_section_config(hass, section="actuators", growbox="Bloom Tent")
     assert any(c.get("type") == "custom:kraut-control-actuators-card" for c in act_sec["cards"])
 
-    # Drying (0/24) -> continuous_dark and next_light_transition is None
     coord = entry.runtime_data.coordinator
     await coord.async_select_phase_option(GrowthPhase.DRYING.value)
     dry_lc = build_light_cycle_response(hass, growbox="Bloom Tent")
@@ -622,7 +614,7 @@ async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant)
     assert dry_trans is not None
     assert dry_trans.attributes["next_state"] == "continuous_dark"
 
-    # Second tent: Autoflower 24/0 without grow light omits next_light_transition sensor
+    # Tent without a grow light omits next_light_transition and falls back to markdown.
     auto_entry = await _setup_widget_tent(
         hass,
         name="Auto Tent",
@@ -643,7 +635,6 @@ async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant)
     assert auto_lc["mode"] == "continuous_light"
     assert auto_lc["has_grow_light"] is False
     assert auto_lc["next_transition_utc"] is None
-    # light_cycle section for tent without grow light falls back cleanly
     empty_lc_sec = build_section_config(hass, section="light_cycle", growbox="Auto Tent")
     assert empty_lc_sec["cards"][0]["type"] == "markdown"
 
@@ -669,7 +660,6 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     )
     assert status_eid is not None
 
-    # Exclude tent circulation fan for 120 minutes via service action
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_ACTUATOR_EXCLUSION,
@@ -681,7 +671,7 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
         },
         blocking=True,
     )
-    # Exclude shared Lung-Room KWL indefinitely -> syncs to sibling growbox store!
+    # Excluding a shared Lung-Room actuator must sync to sibling growbox stores.
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_ACTUATOR_EXCLUSION,
@@ -694,7 +684,6 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     )
     await hass.async_block_till_done()
 
-    # Status attributes & AI live context expose excluded actuators
     status_state = hass.states.get(status_eid)
     assert status_state is not None
     assert status_state.attributes["excluded_actuators_count"] == 2
@@ -708,7 +697,6 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     assert "excluded_actuators" in ai_md
     assert "fan.wt_kwl" in sibling.runtime_data.coordinator.stored_state.excluded_actuators
 
-    # WS handler kraut_control/actuator_overview returns tent, irrigation, and lung room devices
     ws_handler = hass.data["websocket_api"][WS_TYPE_ACTUATOR_OVERVIEW][0]
     conn = MagicMock()
     ws_handler(
@@ -745,16 +733,15 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     assert "power_sensor_entity_id" in by_id["light.wt_lamp"]
     assert by_id["light.wt_lamp"]["power_sensor_entity_id"] is None
 
-    # Scope filtering & invalid scope fallback
     tent_only = build_actuator_overview_response(hass, growbox="Main Tent", scope="tent")
     assert all(d["scope"] != "lung_room" for d in tent_only["devices"])
     room_only = build_actuator_overview_response(hass, growbox="Main Tent", scope="lung_room")
     assert all(d["scope"] == "lung_room" for d in room_only["devices"])
+    # Invalid scope falls back to returning all devices.
     assert len(
         build_actuator_overview_response(hass, growbox="Main Tent", scope="bogus")["devices"]
     ) == len(ov["devices"])
 
-    # Unmanaged actuator raises ServiceValidationError
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -767,7 +754,6 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
             blocking=True,
         )
 
-    # Mode conflict, unavailable, Advisor mode, and Standby mode rendering
     hass.states.async_set("select.wt_exhaust_mode", "Auto")
     hass.states.async_set("light.wt_lamp", STATE_UNAVAILABLE)
     coord = entry.runtime_data.coordinator
@@ -785,7 +771,7 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
         "control_state"
     ] == "standby"
 
-    # Reload entry -> exclusions survive restart from persisted Store!
+    # Reload entry -> exclusions survive restart from persisted Store.
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     reloaded_coord = entry.runtime_data.coordinator
@@ -806,7 +792,6 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     assert "fan.wt_kwl" not in reloaded_coord.stored_state.excluded_actuators
     assert "fan.wt_kwl" not in sibling.runtime_data.coordinator.stored_state.excluded_actuators
 
-    # Resume single tent actuator clears exclusion immediately
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_ACTUATOR_EXCLUSION,
@@ -868,7 +853,6 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     entry = await _setup_widget_tent(hass, name="Edge Tent")
     coord = entry.runtime_data.coordinator
     now = dt_util.utcnow()
-    # Active manual hold shows control_state == manual_hold in actuator_overview
     coord.override_tracker.restore_holds(
         {"switch.wt_circ": now + timedelta(minutes=20)}, now_utc=now
     )
@@ -882,7 +866,6 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert ov["manual_hold_count"] == 1
     assert by_id["cover.wt_shade"]["actual_label"].startswith("Closed")
 
-    # Direct formatting edge cases (cover without level_pct, on without level_pct)
     from custom_components.kraut_control.frontend.widgets import _format_actual_state
 
     cover_adapter = coord.room_adapters["cover.wt_shade"]
@@ -910,13 +893,11 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
         == "On"
     )
 
-    # Room exclusion edge cases on real room
     assert arbiter.set_room_exclusion(coord.room_key, "fan.unknown_room_act", None) is False
     assert arbiter.clear_room_exclusion(coord.room_key, "fan.unknown_room_act") is False
     assert arbiter.set_room_exclusion(coord.room_key, "fan.wt_kwl", None) is True
     assert arbiter.clear_room_exclusion(coord.room_key, None) is True
 
-    # Unknown growbox on actuator_overview returns clean not-found payload
     not_found = build_actuator_overview_response(hass, growbox="No Such Tent", language="de")
     assert not_found["found"] is False
     assert "No Such Tent" in not_found["empty_message"]
@@ -979,7 +960,6 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert row_cool["role"] == "cooler"
     assert row_cool["icon"] == "mdi:snowflake"
 
-    # nav_summary WS endpoint + live grow-light power in light_cycle payload
     from custom_components.kraut_control.const import WS_TYPE_NAV_SUMMARY
     from custom_components.kraut_control.frontend import build_nav_summary_response
 
@@ -1006,7 +986,6 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert nav_res["run_day"] >= 1
     assert "journal_title" in nav_res["labels"]
 
-    # Grow-light power readout in light_cycle payload
     hass.states.async_set("sensor.wt_light_w", "75.4")
     coord.adapters["light.wt_lamp"]._power_sensor_entity_id = "sensor.wt_light_w"
     lc_power = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
@@ -1019,7 +998,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
 async def test_capability_honest_actuator_formatting(
     hass: HomeAssistant,
 ) -> None:
-    """Verify capability-honest actuator formatting across binary, humidity, climate, valve, cover, and light adapters."""
+    """Verify capability-honest actuator formatting across all actuator adapter types."""
     from homeassistant.components.cover import CoverEntityFeature
     from homeassistant.components.fan import FanEntityFeature
     from homeassistant.components.valve import ValveEntityFeature
@@ -1046,7 +1025,7 @@ async def test_capability_honest_actuator_formatting(
     labels_en = t_section("en", "actuators_card")
     now = dt_util.utcnow()
 
-    # 1. Binary fan smart plug (no FanEntityFeature.SET_SPEED) -> no fake "100% -> 30%"!
+    # Binary fan (no SET_SPEED) must not display fake percentage targets.
     hass.states.async_set("fan.plug_circ", "on", {"supported_features": 0})
     plug_fan = FanActuatorAdapter(
         hass,
@@ -1073,7 +1052,6 @@ async def test_capability_honest_actuator_formatting(
     assert row_plug["target_level_pct"] is None
     assert row_plug["is_converged"] is True
 
-    # Missing state fan defaults to binary; fan with SET_SPEED is variable
     missing_fan = FanActuatorAdapter(
         hass,
         actuator_id="fan.missing_circ",
@@ -1105,7 +1083,7 @@ async def test_capability_honest_actuator_formatting(
     assert row_var["target_label"] == "60%"
     assert row_var["is_converged"] is False
 
-    # 2. Binary humidifier smart plug shows honest On + target RH hint "(Ziel 57 % rF)"
+    # Binary humidifier plug shows On with target RH hint instead of a fake percentage.
     hass.states.async_set("switch.room_hum_plug", "on")
     hum_plug = SwitchActuatorAdapter(
         hass,
@@ -1129,7 +1107,6 @@ async def test_capability_honest_actuator_formatting(
     assert row_hum_plug["target_hint"] == "(Ziel 57 % rF)"
     assert row_hum_plug["is_converged"] is True
 
-    # 3. Native Humidifier, Climate, Valve, Cover, and Light capability formatting
     hass.states.async_set("humidifier.tent_hum", "on", {"humidity": 55})
     hum_native = HumidifierActuatorAdapter(
         hass,
@@ -1295,7 +1272,6 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     labels_en = t_section("en", "actuators_card")
     now = dt_util.utcnow()
 
-    # Composite Meltem KWL ventilation row
     hass.states.async_set(
         "fan.kwl_supply",
         "on",
@@ -1335,7 +1311,6 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     assert row_kwl["target_extract_pct"] == 20.0
     assert row_kwl["is_converged"] is True
 
-    # Composite KWL off state & turn-off command
     hass.states.async_set(
         "fan.kwl_supply",
         "off",
@@ -1362,7 +1337,6 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     assert row_kwl_off["target_supply_pct"] == 0.0
     assert row_kwl_off["target_extract_pct"] == 0.0
 
-    # Ventilation channel helper edge cases (select, number, binary fan, invalid/missing)
     kwl_select = RoomVentilationAdapter(
         hass,
         actuator_id="select.kwl",
@@ -1394,7 +1368,6 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
     hass: HomeAssistant,
 ) -> None:
     """Verify extending existing pauses and manual holds on tent and shared Lung-Room actuators."""
-    # Extend existing pause & manual hold on tent and shared Lung-Room actuators
     entry = await _setup_widget_tent(hass, name="Extend Tent")
     sibling = await _setup_widget_tent(
         hass,
@@ -1411,7 +1384,6 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
     assert status_eid is not None
     coord = entry.runtime_data.coordinator
 
-    # Initial 30-min pause on tent actuator, then extend by +60 min -> ~90 min total
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_ACTUATOR_EXCLUSION,
@@ -1442,7 +1414,7 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
     assert extended_until is not None
     assert extended_until >= first_until + timedelta(minutes=59)
 
-    # Extend active manual hold on another tent actuator -> converts into timed exclusion beyond hold
+    # Extending an active manual hold converts it into a timed exclusion beyond the hold deadline.
     hold_deadline = dt_util.utcnow() + timedelta(minutes=25)
     coord.override_tracker.restore_holds({"light.wt_lamp": hold_deadline})
     await coord.async_set_actuator_exclusion(
@@ -1452,7 +1424,7 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
     assert lamp_until is not None
     assert lamp_until >= hold_deadline + timedelta(minutes=29)
 
-    # Extend shared Lung-Room actuator pause & sync to sibling store
+    # Extending a shared Lung-Room pause syncs the new deadline to sibling stores.
     await coord.async_set_actuator_exclusion("fan.wt_kwl", excluded=True, duration_minutes=45)
     room_first = coord.stored_state.excluded_actuators["fan.wt_kwl"]
     assert room_first is not None
@@ -1476,7 +1448,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     from custom_components.kraut_control.frontend import build_climate_targets_response
     from custom_components.kraut_control.frontend.widgets import _compute_dark_intervals_utc
 
-    # 1. Pure DST-safe dark-interval builder: normal, overnight wrap, continuous_dark, continuous_light
     berlin = ZoneInfo("Europe/Berlin")
     # Spring-forward DST transition week (2026-03-29 in Europe/Berlin)
     now_local = datetime(2026, 3, 30, 12, 0, tzinfo=berlin)
@@ -1505,7 +1476,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     )
     assert len(overnight_iv) >= 2
 
-    # Continuous dark (drying / 0/24)
     dark_iv = _compute_dark_intervals_utc(
         now_utc=now_utc,
         local_dt=now_local,
@@ -1516,7 +1486,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     )
     assert len(dark_iv) == 1
 
-    # Continuous light (24/0)
     light_iv = _compute_dark_intervals_utc(
         now_utc=now_utc,
         local_dt=now_local,
@@ -1527,7 +1496,8 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     )
     assert light_iv == []
 
-    # Edge: DST spring-forward short 23h day with 23.5h lights_on -> next_on_utc <= off_utc skipped cleanly
+    # DST spring-forward 23h day with 23.5h lights_on makes next_on_utc <= off_utc;
+    # ensure that inverted interval is skipped cleanly.
     short_dst_iv = _compute_dark_intervals_utc(
         now_utc=now_utc,
         local_dt=now_local,
@@ -1538,7 +1508,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     )
     assert isinstance(short_dst_iv, list)
 
-    # 2. Missing entry returns clean not-found payload (both with and without growbox name)
     empty_res = build_climate_targets_response(hass, language="de")
     assert empty_res["found"] is False
     assert "heading" in empty_res["labels"]
@@ -1547,7 +1516,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert missing_res["found"] is False
     assert "Ghost Tent" in missing_res["empty_message"]
 
-    # 3. Live growbox + WS handler registration
     entry = await _setup_widget_tent(hass, name="Chart Tent")
     coord = entry.runtime_data.coordinator
     ws_handlers = hass.data["websocket_api"]
@@ -1575,7 +1543,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert isinstance(res["dark_intervals"], list)
     assert res["labels"]["tab_vpd"] == "Blatt-VPD"
 
-    # 4. Curing phase -> continuous_dark mode & vpd_kpa is None
     await coord.async_select_phase_option("curing")
     await hass.async_block_till_done()
     curing_res = build_climate_targets_response(hass, growbox="Chart Tent", language="en")
@@ -1584,7 +1551,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert curing_res["targets"]["vpd_kpa"] is None
     assert len(curing_res["dark_intervals"]) == 1
 
-    # 5. Continuous light (24/0) via autoflower 24h override -> continuous_light mode
     from custom_components.kraut_control.const import (
         CONF_AUTOFLOWER_HOURS_ON,
         CONF_GENETICS_TYPE,
@@ -1632,7 +1598,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     hass.states.async_set("sensor.sd_t", "24.0")
     hass.states.async_set("sensor.sd_h", "55.0")
     hass.states.async_set("switch.sd_relay", "on", {"friendly_name": "LED Relay"})
-    # Register UIS dimmer + mode select on the same external device so factory auto-discovers UIS mode
+    # Share one device for UIS dimmer + mode select so the factory auto-discovers UIS mode.
     uis_entry = MockConfigEntry(domain="ac_infinity", title="UIS Controller")
     uis_entry.add_to_hass(hass)
     dev_reg = dr.async_get(hass)
@@ -1686,7 +1652,6 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # Also verify case where CONF_GROW_LIGHT is switch.* paired with SwitchedDimmerAdapter
     coord = entry.runtime_data.coordinator
     light_adapter = next(a for a in coord.adapters.values() if a.role is ActuatorRole.GROW_LIGHT)
 
@@ -1702,8 +1667,8 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert num_reg.entity_id in nav["actuator_entity_ids"]
     assert mode_reg.entity_id in nav["actuator_entity_ids"]
 
-    # R10-03: light_cycle detects dimmability even if CONF_GROW_LIGHT starts with switch.,
-    # suppresses inspection_light_active during guarded dark period, and honors thermal_shutoff_latched
+    # R10-03: light_cycle suppresses inspection_light_active during guarded dark period
+    # and honors thermal_shutoff_latched.
     coord.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(minutes=10)
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
@@ -1724,7 +1689,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert lc["inspection_light_active"] is False
     assert lc["thermal_shutoff_active"] is True
 
-    # Simulate switch.* primary key mapped to SwitchedDimmerAdapter
+    # R10-03: switch.* primary key backed by SwitchedDimmerAdapter still reports dimmable.
     orig_data = dict(entry.data)
     hass.config_entries.async_update_entry(
         entry,

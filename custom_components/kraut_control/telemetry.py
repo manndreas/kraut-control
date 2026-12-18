@@ -141,6 +141,7 @@ def read_ppfd_or_lux(
     if state is not None:
         dev_class = str(state.attributes.get("device_class", "")).strip().lower()
         unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+        # Match unit too; many Zigbee/ESPHome lux sensors omit device_class="illuminance".
         if dev_class == "illuminance" or unit in ("lx", "lux"):
             raw_factor = float(options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
             factor = raw_factor if math.isfinite(raw_factor) else DEFAULT_LUX_TO_PPFD_FACTOR
@@ -191,6 +192,7 @@ def read_sensor_list(
         entity_id = raw_entity_id.strip()
         if not entity_id:
             continue
+        # First valid probe is treated as canopy-level; subsequent probes are lower-canopy.
         placement = SensorPlacement.CANOPY if not samples else SensorPlacement.LOWER
         val = (
             read_temperature_c(hass, entity_id) if is_temperature else read_numeric(hass, entity_id)
@@ -213,6 +215,7 @@ def read_standalone_power_watts(
 ) -> float:
     """Read ``CONF_POWER_SENSOR`` in Watts when no configured adapter owns it."""
     power_eid = opt_str(options.get(CONF_POWER_SENSOR))
+    # Skip if an adapter already owns this sensor to avoid double-counting tent power.
     if power_eid is None or any(
         adapter.power_sensor_entity_id == power_eid for adapter in adapters.values()
     ):
@@ -295,6 +298,7 @@ def read_lung_room_zone(
             win_open = True
             if since is not None:
                 open_sinces.append(since)
+    # Use earliest open timestamp so open-window delay tracks longest continuously open one.
     win_since = min(open_sinces) if open_sinces else None
     env, _, _ = fuse_zone_environment(
         ZoneKind.LUNG_ROOM,
@@ -320,6 +324,7 @@ def read_outdoor_zone(
     if entity_id.startswith("weather."):
         raw_t = state.attributes.get("temperature")
         raw_h = state.attributes.get("humidity")
+        # weather.* uses temperature_unit (or HA global unit), not unit_of_measurement.
         t_val = (
             convert_to_celsius(
                 float(raw_t),

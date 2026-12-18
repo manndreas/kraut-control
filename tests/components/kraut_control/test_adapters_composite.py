@@ -1,4 +1,4 @@
-"""Tests for composite adapters (Meltem/room ventilation, SwitchedDimmer, Select safety, override settle)."""
+"""Tests for composite adapters (room ventilation, SwitchedDimmer, Select safety, override)."""
 
 from __future__ import annotations
 
@@ -672,7 +672,7 @@ async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -
         is False
     )
 
-    # Switch OFF -> reports off/0%, converged on OFF, NOT converged on ON
+    # Switch OFF -> reports off/0% and coalesces repeated OFF commands
     hass.states.async_set("switch.led_plug", "off")
     hass.states.async_set("number.led_0_10v", "0", {"min": 0, "max": 100, "step": 1})
     snap_off = ad.read_snapshot(now_utc=now)
@@ -1002,7 +1002,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
             now_utc=now,
         )
         assert res_sw_off.dispatched is True
-        # Delayed uncontextualized numeric echo from dimmer ("5" -> "0") inside echo window
+        # Delayed uncontextualized numeric echo from dimmer inside echo window must not trigger hold
         clock[0] += 1.0
         hass.states.async_set("number.r3_dimmer", "1", {"min": 0, "max": 100, "step": 1})
         await hass.async_block_till_done()

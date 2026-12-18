@@ -1,4 +1,4 @@
-"""Integration tests for all 7 KrautControl entity platforms, live controls, recipes, curing jars, and sensor units."""
+"""Integration tests for all 7 entity platforms, live controls, recipes, curing jars, and units."""
 
 from __future__ import annotations
 
@@ -108,7 +108,6 @@ async def test_all_seven_entity_platforms_and_live_controls(
     hass.states.async_set("fan.tent_ac", "off")
     entry = await setup_equipped_growbox(hass, "Connoisseur Tent")
 
-    # 1) Primary ENUM Status Sensor + Leaf VPD + Phase Day
     status_state = hass.states.get("sensor.connoisseur_tent_controller_status")
     assert status_state is not None
     assert status_state.attributes.get("reason_key") is not None
@@ -137,7 +136,6 @@ async def test_all_seven_entity_platforms_and_live_controls(
         "sensor_unavailable",
     }
 
-    # 2) Select entities: switch Operating Mode -> advisor, switch Growth Phase -> late_flower
     await hass.services.async_call(
         "select",
         "select_option",
@@ -163,7 +161,6 @@ async def test_all_seven_entity_platforms_and_live_controls(
     )
     assert require_state(hass, "select.connoisseur_tent_growth_phase").state == "late_flower"
 
-    # 3) Buttons: Maintenance Pause sets TIMESTAMP sensor; Resume Autopilot clears it; Inspection Light
     await hass.services.async_call(
         "select",
         "select_option",
@@ -214,7 +211,7 @@ async def test_all_seven_entity_platforms_and_live_controls(
     )
     assert entry.runtime_data.coordinator.stored_state.inspection_light_until is not None
 
-    # 4) CONFIG Number & Switch entities update in-place without tearing down runtime_data
+    # Advanced calibration numbers start disabled by default; active controls update in-place
     ent_reg = er.async_get(hass)
     for disabled_key in (
         "day_leaf_temp_offset",
@@ -267,7 +264,6 @@ async def test_all_seven_entity_platforms_and_live_controls(
     )
     assert require_state(hass, "switch.connoisseur_tent_quiet_hours").state == "off"
 
-    # 5) ClimateEntity: range setpoint offset + turn_off (Standby) + turn_on (Autopilot)
     clim_id = "climate.connoisseur_tent_climate"
     clim_state = require_state(hass, clim_id)
     assert clim_state.state == HVACMode.AUTO
@@ -283,7 +279,7 @@ async def test_all_seven_entity_platforms_and_live_controls(
         },
         blocking=True,
     )
-    # Direct single-temperature and empty-kwargs paths on ClimateEntity
+    # Bypass service schema to hit direct single-temp and empty-kwargs ClimateEntity paths
     clim_entity = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
     assert clim_entity is not None
     await clim_entity.async_set_temperature(temperature=24.5)
@@ -305,7 +301,6 @@ async def test_all_seven_entity_platforms_and_live_controls(
     )
     assert require_state(hass, clim_id).state == HVACMode.AUTO
 
-    # Exercise HEATING, COOLING, and DRYING HVACAction mappings via canopy state shifts
     coord = entry.runtime_data.coordinator
     hass.states.async_set("sensor.tent_t", "17.0")
     hass.states.async_set("sensor.tent_h", "44.0")
@@ -330,7 +325,7 @@ async def test_all_seven_entity_platforms_and_live_controls(
     )
     assert require_state(hass, clim_id).state == HVACMode.OFF
 
-    # 6) Critical binary sensor event (water leak!) triggers immediate refresh
+    # Critical binary sensor event (water leak) triggers immediate coordinator refresh
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_TURN_ON,
@@ -366,7 +361,6 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     tent_a = await setup_equipped_growbox(hass, "Tent A")
     tent_b = await setup_equipped_growbox(hass, "Tent B")
 
-    # Add Lung Room to Tent A
     lr_init = await hass.config_entries.subentries.async_init(
         (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
@@ -399,7 +393,6 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     )
     await hass.async_block_till_done()
 
-    # Share Lung Room in 1 click on Tent B
     sub_a = next(iter(tent_a.subentries.values()))
     lr_b = await hass.config_entries.subentries.async_init(
         (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
@@ -411,7 +404,7 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     )
     await hass.async_block_till_done()
 
-    # Room RH 65% > 60% mold ceiling -> shared room dehumidifier was turned on!
+    # Room RH 65% exceeds the 60% ceiling, activating the shared dehumidifier
     assert any(
         c.get("domain") == "humidifier"
         and c.get("service") == "turn_on"
@@ -419,7 +412,6 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
         for c in calls
     )
 
-    # Add Custom Phase Recipe & Curing Container subentries on Tent A
     rec_init = await hass.config_entries.subentries.async_init(
         (tent_a.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
         context={"source": config_entries.SOURCE_USER},
@@ -471,7 +463,7 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     with pytest.raises(ValueError, match="Unknown custom phase recipe"):
         await coord_a.async_select_phase_option("recipe:non_existent")
 
-    # Curing Jar RH 67.2% >= 64.0% -> Burp binary sensor is ON!
+    # Jar RH 67.2% >= 64.0% threshold raises the burp alert
     burp_state = hass.states.get("binary_sensor.jar_1_haze_burp_jar_needed")
     assert burp_state is not None
     assert burp_state.state == "on"
@@ -479,7 +471,7 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     assert jar_rh_state is not None
     assert float(jar_rh_state.state) == pytest.approx(67.2)
 
-    # Put both Tent A and Tent B into Standby -> triggers ref-counted room standby baseline!
+    # Both tents in Standby trigger the ref-counted room standby baseline
     await tent_a.runtime_data.coordinator.async_set_operating_mode(
         tent_a.runtime_data.state.operating_mode.__class__("standby")
     )
@@ -502,7 +494,6 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     hass.states.async_set("sensor.tent_h", "62.0")
     await tent_a.runtime_data.coordinator.async_refresh()
 
-    # Unloading both tents unregisters and cleans up the shared room runtime
     assert await hass.config_entries.async_unload(tent_a.entry_id)
     assert await hass.config_entries.async_unload(tent_b.entry_id)
 
@@ -558,7 +549,6 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
     entry = done.get("result")
     assert entry is not None
 
-    # Link outdoor temperature sensor.* via OptionsFlow
     opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
     opt_aux = await hass.config_entries.options.async_configure(
         str(opt_menu["flow_id"]),
@@ -570,7 +560,7 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
     )
     await hass.async_block_till_done()
 
-    # Cold 17.5°C tent with shared heater==cooler sets HVACMode.HEAT without turning itself OFF!
+    # Shared heater==cooler must command HEAT without the cooler branch turning it OFF
     split_hvac_calls = [
         c["service_data"]["hvac_mode"]
         for c in calls
@@ -592,7 +582,7 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
     await coord.async_refresh()
     assert coord.data.snapshot.outdoor is None
 
-    # Custom recipe with photoperiod_hours_on=20.0 overrides default autoflower_hours_on (18.0)!
+    # Custom recipe photoperiod_hours_on=20.0 overrides default autoflower 18.0h
     rec = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
         context={"source": config_entries.SOURCE_USER},
@@ -623,11 +613,10 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
     await coord.async_select_phase_option(f"recipe:{rec_id}")
     assert coord.data.snapshot.targets.hours_on == 20.0
 
-    # Adjust phase_day while in flower with completed_flower_days == 0 and > 0
+    # Exercise set_phase_day across completed_flower_days == 0 and > 0 transitions
     await coord.async_set_phase_day(25)
     assert coord.stored_state.flower_started_at is not None
 
-    # Transition Stretch/Flower -> Drying -> early_flower -> set_phase_day -> Drying -> finish_run!
     await coord.async_select_phase_option("drying")
     assert coord.stored_state.completed_flower_days >= 25
     await coord.async_select_phase_option("early_flower")
@@ -651,7 +640,7 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     from custom_components.kraut_control.engine import GrowthPhase
 
     track_service_calls(hass)
-    # Tent sensors reporting in °F (77 °F = 25 °C) and Kelvin (293.15 K = 20 °C), plus kW power!
+    # Sensors in °F (77 °F = 25 °C), Kelvin (293.15 K = 20 °C), and kW power
     hass.states.async_set(
         "sensor.f_tent_t",
         "77.0",
@@ -686,7 +675,7 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
             CONF_PHASE_DAY: 14,
         },
     )
-    # Intentionally omit CONF_GROW_LIGHT to test standalone CONF_POWER_SENSOR accumulation!
+    # Intentionally omit CONF_GROW_LIGHT to test standalone CONF_POWER_SENSOR accumulation
     await hass.config_entries.flow.async_configure(
         fid,
         {
@@ -718,7 +707,6 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     )
     await hass.async_block_till_done()
 
-    # Add Lung Room (with a legacy non-climate switch injected to verify defensive ignore)
     lr_init = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
@@ -741,23 +729,22 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     await hass.async_block_till_done()
 
     coord = entry.runtime_data.coordinator
-    # 77 °F -> 25.0 °C, 293.15 K -> 20.0 °C, 86 °F -> 30.0 °C!
+    # 77 °F -> 25.0 °C, 293.15 K -> 20.0 °C, 86 °F -> 30.0 °C
     assert coord.data.snapshot.growbox.temperature_c == pytest.approx(25.0)
     assert coord.data.snapshot.lung_room is not None
     assert coord.data.snapshot.lung_room.temperature_c == pytest.approx(20.0)
     assert coord.data.snapshot.outdoor is not None
     assert coord.data.snapshot.outdoor.temperature_c == pytest.approx(30.0)
 
-    # Standalone kW power sensor accumulates energy even without CONF_GROW_LIGHT!
+    # Standalone kW power sensor accumulates energy even without CONF_GROW_LIGHT
     freezer.tick(timedelta(minutes=6))
     await coord.async_refresh()
     # 0.3 kW * 0.1 h = 0.03 kWh
     assert coord.data.result.counters.energy_kwh_current_run == pytest.approx(0.03, abs=1e-3)
-    # Also test mW scaling branch
     hass.states.async_set("sensor.tent_total_kw", "500", {"unit_of_measurement": "mW"})
     assert coord._read_standalone_power_watts() == pytest.approx(0.5)
 
-    # Resume Autopilot clears shared Lung-Room override tracker holds too!
+    # Resume Autopilot clears shared Lung-Room override tracker holds too
     room_rt = coord._domain_arbiter._rooms[coord._room_key]
     room_rt.override_tracker._holds_until_utc["humidifier.room_dehum_f"] = (
         dt_util.utcnow() + timedelta(minutes=25)
@@ -766,10 +753,10 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     await coord.async_resume_autopilot()
     assert room_rt.override_tracker.is_on_hold("humidifier.room_dehum_f") is False
 
-    # Stretch (14 days) -> Early Flower -> set_phase_day(5) preserves Stretch days (18 >= 15)!
+    # Stretch (14 days) -> Early Flower -> set_phase_day(5) preserves Stretch days (18 >= 15)
     await coord.async_select_phase_option("early_flower")
     await coord.async_set_phase_day(5)
-    # Zero energy before start_new_run -> STILL archives last_run_summary without power sensor!
+    # Zero energy must still archive last_run_summary when starting a new run
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=coord.stored_state.counters.run_started_at,
         phase_started_at=coord.stored_state.counters.phase_started_at,
@@ -855,12 +842,11 @@ async def test_climate_advisor_off_single_temp_bounds_and_advisor_inspection_gua
     coord = entry.runtime_data.coordinator
     clim_id = "climate.advisor_climate_tent_climate"
 
-    # 1) Advisor mode shows OFF / OFF on ClimateEntity (never falsely claims AUTO)
+    # Advisor mode shows OFF / OFF on ClimateEntity (never falsely claims AUTO)
     st_adv = require_state(hass, clim_id)
     assert st_adv.state == HVACMode.OFF
     assert st_adv.attributes.get("hvac_action") == HVACAction.OFF
 
-    # 2) Inspection light button refuses with translated error in Advisor mode
     with pytest.raises(ServiceValidationError) as adv_err:
         await hass.services.async_call(
             "button",
@@ -871,7 +857,7 @@ async def test_climate_advisor_off_single_temp_bounds_and_advisor_inspection_gua
     assert adv_err.value.translation_key == "advisor_mode_inspection_blocked"
     assert coord.stored_state.inspection_light_until is None
 
-    # 3) Single-bound target_temp_low and target_temp_high adjust offsets instead of being ignored
+    # Single-bound target_temp_low and target_temp_high adjust offsets instead of being ignored
     await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
     assert require_state(hass, clim_id).state == HVACMode.AUTO
     clim_entity = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
@@ -892,7 +878,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify DLI & dimmer gating, calibrated nominal PPFD, friendly override names, and fault summary."""
+    """Verify DLI/dimmer gating, nominal PPFD, friendly override names, and fault summary."""
     from datetime import UTC, datetime
 
     from homeassistant.data_entry_flow import FlowResultType
@@ -936,11 +922,11 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # 1) On/Off light without PPFD sensor or calibrated nominal PPFD: NO DLI, NO inspection_dim
+    # On/Off light without PPFD sensor or calibrated nominal PPFD: NO DLI, NO inspection_dim
     assert hass.states.get("sensor.dli_tent_daily_light_integral_dli") is None
     assert hass.states.get("switch.dli_tent_tending_inspection_dim") is None
 
-    # 2) Seedling at 46% RH without humidifier reports out_of_range with translated status_reason
+    # Seedling at 46% RH without humidifier reports out_of_range with translated status_reason
     orig_lang = hass.config.language
     try:
         hass.config.language = "de"
@@ -951,7 +937,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         assert st.state == "out_of_range"
         assert st.attributes["status_reason"] == "Zu trocken · kein Befeuchter aktiv"
 
-        # 3) Manual override reports human-readable friendly_name alongside raw entity_id
+        # Manual override reports human-readable friendly_name alongside raw entity_id
         from custom_components.kraut_control.identifiers import friendly_entity_name
 
         coord.override_tracker._holds_until_utc["light.dli_onoff"] = datetime(
@@ -975,8 +961,9 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
             "Controller status"
         )
 
-        # 4) Device fault exposes localized fault_summary alongside raw fault_reasons
+        # Device fault exposes localized fault_summary alongside raw fault_reasons
         hass.states.async_set("light.dli_onoff", "unavailable")
+        # Bypass startup grace so actuator_unavailable raises a fault immediately
         coord.startup_grace._started_monotonic = -1000.0
         await coord.async_refresh()
         await hass.async_block_till_done()
@@ -987,7 +974,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     finally:
         hass.config.language = orig_lang
 
-    # 5) Configure calibrated nominal_ppfd_umol via OptionsFlow -> estimated DLI sensor appears
+    # Configure calibrated nominal_ppfd_umol via OptionsFlow -> estimated DLI sensor appears
     opt_init = await hass.config_entries.options.async_init(entry.entry_id)
     opt_aux = await hass.config_entries.options.async_configure(
         opt_init["flow_id"],
@@ -1008,7 +995,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     assert dli_est.attributes["source"] == "estimated"
     assert dli_est.attributes["nominal_ppfd_umol"] == 600.0
 
-    # 6) Linking a real PPFD sensor switches DLI source to "measured"
+    # Linking a real PPFD sensor switches DLI source to "measured" and clears nominal_ppfd_umol
     hass.states.async_set("sensor.dli_ppfd", "420.0")
     opt_init2 = await hass.config_entries.options.async_init(entry.entry_id)
     opt_aux2 = await hass.config_entries.options.async_configure(
@@ -1035,7 +1022,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify R6-01, R6-02, R6-03, R6-04, and R6-06 (timer/status honesty & offline binary_sensors)."""
+    """Verify R6-01..04/06/07: button guards, recorder hygiene, LTS, and offline states."""
     from datetime import UTC, datetime
 
     from homeassistant.components.sensor import SensorStateClass
@@ -1245,7 +1232,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
         await coord.async_water_zone_now("no_such_zone")
     assert err_unknown_zone.value.translation_key == "irrigation_zone_not_found"
 
-    # R6-01b/c & R6-02a: Live leak blocks Water Now, inspection light (even in Standby!), and reset
+    # R6-01b/c & R6-02a: Live leak blocks Water Now, inspection light (even in Standby), and reset
     hass.states.async_set("binary_sensor.r6_leak", "on")
     await hass.async_block_till_done()
     with pytest.raises(ServiceValidationError) as err_leak_insp:
@@ -1272,7 +1259,6 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
         await coord.async_clear_zone_lockout("sub_r6_irr")
     assert err_leak_reset.value.translation_key == "irrigation_lockout_condition_active"
 
-    # Clear leak -> lockout reset now succeeds
     hass.states.async_set("binary_sensor.r6_leak", "off")
     await coord.async_clear_zone_lockout("sub_r6_irr")
     assert coord.stored_state.irrigation_zones["sub_r6_irr"].locked_status is None
@@ -1288,7 +1274,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
         await coord.async_clear_zone_lockout("sub_r6_irr")
     assert err_empty_reset.value.translation_key == "irrigation_lockout_condition_active"
 
-    # Also test live leak / empty reservoir before next tick has latched locked_status
+    # Live empty reservoir blocks Water Now even before the next tick latches locked_status
     hass.states.async_set("binary_sensor.r6_res_empty", "off")
     await coord.async_clear_zone_lockout("sub_r6_irr")
     coord.stored_state.irrigation_zones["sub_r6_irr"] = IrrigationZonePersistentState()
@@ -1546,7 +1532,6 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
             is None
         )
 
-    # Re-running cleanup when nothing is orphaned returns 0
     coord = entry.runtime_data.coordinator
     assert cleanup_orphaned_capability_entities(hass, entry, coord) == 0
 
@@ -1608,11 +1593,11 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     proj_sensor.hass = hass
     assert proj_sensor.native_value is None
 
-    # R6-08: ClimateEntity string "off" == HVACMode.OFF, invalid mode, NaN & inverted range, HVACAction
+    # R6-08: ClimateEntity mode strings, invalid mode, NaN/inverted range, and HVACAction
     clim_id = "climate.r6_binary_tent_climate"
     clim_ent = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
     assert clim_ent is not None
-    # Passing plain string "off" (NOT HVACMode.OFF enum identity) must switch to STANDBY!
+    # Passing plain string "off" (NOT HVACMode.OFF enum identity) must switch to STANDBY
     await clim_ent.async_set_hvac_mode("off")
     assert coord.stored_state.operating_mode.value == OperatingMode.STANDBY.value
     await clim_ent.async_set_hvac_mode("auto")
@@ -1621,7 +1606,6 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
         await clim_ent.async_set_hvac_mode("heat")
     assert bad_mode_err.value.translation_key == "invalid_hvac_mode"
 
-    # Inverted range and NaN/bool temperatures rejected with ServiceValidationError
     with pytest.raises(ServiceValidationError) as inv_err:
         await clim_ent.async_set_temperature(target_temp_low=28.0, target_temp_high=22.0)
     assert inv_err.value.translation_key == "invalid_temperature_range"

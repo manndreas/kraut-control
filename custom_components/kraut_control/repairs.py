@@ -133,7 +133,7 @@ _KEY_ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
 
 
 def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
-    """Collect all configured sensor/binary_sensor entity IDs referenced by ``entry``."""
+    """Collect all non-actuator source entity IDs referenced by ``entry`` and subentries."""
     refs: set[str] = set()
     for list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
         for item in entry.data.get(list_key, ()):
@@ -273,6 +273,7 @@ def _collect_power_fault_entities(
             and resolved_target not in power_fault_eids
         ):
             power_fault_eids.append(resolved_target)
+    # Scope shared lung-room faults to the primary entry to avoid duplicate Repair alerts.
     if coordinator.is_primary_room_entry:
         for room_eid in data.room_power_fault_entities:
             resolved_room_eid = strip_actuator_role_prefix(room_eid)
@@ -328,6 +329,7 @@ def sync_coordinator_repairs(
     data: GrowboxCoordinatorData,
 ) -> None:
     """Create or auto-resolve Home Assistant Repair issues after a coordinator tick."""
+    # Skip during HA boot while external integrations are still restoring entity states.
     if data.in_startup_grace:
         return
 
@@ -478,6 +480,8 @@ def _resolve_allowed_domains(entry: ConfigEntry[Any], old_entity_id: str) -> lis
 
     matched_keys = [k for k in keys if k in _KEY_ALLOWED_DOMAINS]
     domain_sets = [set(_KEY_ALLOWED_DOMAINS[k]) for k in matched_keys]
+    # Intersect domains across all fields referencing old_entity_id so one replacement fits
+    # every binding; fall back to the old entity's own domain if fields have disjoint rules.
     if domain_sets:
         common = set.intersection(*domain_sets)
         if common:
@@ -552,6 +556,8 @@ def _can_unbind_entity(
             if sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR) == old_entity_id:
                 return False
 
+    # Lung-room unbinds mirror to sibling growboxes sharing the room, so block unbinding
+    # if any sibling relies on old_entity_id as its sole remaining temp/humidity sensor.
     if hass is not None and shared_room_keys:
         return not _sibling_lung_room_requires_entity(
             hass, entry.entry_id, shared_room_keys, old_entity_id
@@ -765,6 +771,8 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
                 errors["base"] = "mode_switch_failed"
             else:
                 on_option = _resolve_select_on_option(self.hass, mode_entity_id)
+                # Share one override-tracker Context across logbook and select_option so the
+                # coordinator does not mistake this takeover for a manual user override.
                 ctx = (
                     runtime_data.override_tracker.create_command_context(
                         (mode_entity_id,),
@@ -846,6 +854,8 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
                 except ServiceValidationError:
                     errors["base"] = "lockout_condition_active"
             else:
+                # Entry is unloaded: still check live safety sensors before clearing persisted
+                # state, and only zero daily_runtime_seconds when clearing LOCKED_DAILY_CAP.
                 store = KrautControlStore(self.hass, entry.entry_id)
                 state = await store.async_load()
                 prev = state.irrigation_zones.get(zone_id, IrrigationZonePersistentState())
@@ -877,6 +887,7 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
 
 
 def _resolve_select_on_option(hass: HomeAssistant, entity_id: str) -> str:
+    """Match the select entity's 'On' option case-insensitively across integrations."""
     state = hass.states.get(entity_id)
     if state is not None:
         raw_opts = state.attributes.get("options")

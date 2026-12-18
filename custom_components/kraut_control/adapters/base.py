@@ -94,6 +94,7 @@ class HardwareAdapter(ABC):
         self._in_dispatch: bool = False
         self._pending_before_dispatch: Callable[[Context], None] | None = None
 
+        # Subclasses must assign entity IDs before super().__init__() so watched_entity_ids works.
         if self._override_tracker is not None:
             self._override_tracker.register_actuator(
                 self._actuator_id,
@@ -175,6 +176,8 @@ class HardwareAdapter(ABC):
     ) -> AdapterWriteResult:
         """Apply ``command`` while enforcing exclusions, manual holds, safety overrides, and coalescing."""
         effective_on = _command_is_effective_on(command)
+        # Only P0 safety cutoffs (OFF) may bypass actuator exclusions; P1+ emergencies still
+        # bypass manual holds below and clear the hold once dispatched.
         is_p0_cutoff = (
             command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not effective_on
         )
@@ -212,6 +215,8 @@ class HardwareAdapter(ABC):
             )
 
         now_mono = self._monotonic()
+        # Exponential backoff throttles repeated failing writes without blocking state reversals
+        # or P2+ protective commands; cap shift at 16 to avoid unbounded exponent growth.
         if (
             self._consecutive_dispatch_failures > 0
             and self._last_failed_monotonic is not None
@@ -234,6 +239,8 @@ class HardwareAdapter(ABC):
                     reason="dispatch_backoff",
                 )
 
+        # Rate-limit only routine same-direction level tweaks; on/off flips, preset changes,
+        # and P2+ priority escalations bypass the interval to avoid delaying protection.
         is_mode_or_priority_shift = self._last_applied_command is not None and (
             self._last_applied_command.preset_mode != command.preset_mode
             or (
@@ -262,6 +269,8 @@ class HardwareAdapter(ABC):
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
                 result = await self._async_dispatch_command(command)
         except ServiceNotFound:
+            # Integration services may still be registering during boot; skip failure backoff so
+            # the next tick retries promptly once the service appears.
             self._last_dispatch_failed = True
             return AdapterWriteResult(
                 dispatched=False,
@@ -303,6 +312,8 @@ class HardwareAdapter(ABC):
         return result
 
     def _effective_failure_backoff_base_s(self) -> float:
+        # Actuators with min_command_interval_s=0 (e.g. irrigation pulses) also disable default
+        # failure backoff unless explicitly configured, so short retries are never delayed.
         if self._write_guard.failure_backoff_base_s is not None:
             return max(0.0, self._write_guard.failure_backoff_base_s)
         return (
@@ -325,6 +336,8 @@ class HardwareAdapter(ABC):
     ) -> Context:
         """Create (or reuse within one dispatch) a tracked Home Assistant service call context."""
         targets = self.watched_entity_ids if entity_ids is None else entity_ids
+        # Multi-step dispatches reuse one Context ID so hooks see a single dispatch while still
+        # registering per-step echo windows for each touched entity.
         if self._active_dispatch_context is not None:
             if self._override_tracker is not None:
                 self._override_tracker.register_echo_window(

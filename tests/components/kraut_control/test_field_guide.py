@@ -190,7 +190,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         _REPO_ROOT / "docs" / "images" / "guide" / "diagnostics-patterns-overview.svg"
     ).is_file()
 
-    # Verify EN/DE reference count, clickable DOI link parity, and inline citations across all 11 chapters
+    # Verify EN/DE reference counts, DOI link parity, and inline citations across chapters
     doi_re = re.compile(r"https://doi\.org/10\.\d{4,9}/[^\s)]+")
     inline_year_re = re.compile(r"\b(?:19|20)\d\d[a-b]?\b")
     for chapter in CHAPTERS:
@@ -311,7 +311,7 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     assert living_sub["i18n"]["en"]["ec_veg"] == "Water / Organic"
     assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / Organisch"
 
-    # Regression for .5 banker's rounding, localized DE commas, AKF capping, 60/60 note & advance cues
+    # Regression: .5 rounding, DE commas, AKF capping, 60/60 note, and advance cues
     veg_en = build_phase_tip_markdown(
         GrowthPhase.EARLY_VEG,
         genetics=GeneticsType.PHOTOPERIOD,
@@ -499,7 +499,6 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert "65–68% rF" in tip_md
     assert "(Clone Boost)" in tip_md
 
-    # Add a second autoflower growbox to verify multi-tent active_entries & autoflower hours
     entry2 = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
@@ -543,7 +542,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert guide_card["live_telemetry"]["ppfd"] == 650
     assert guide_card["live_telemetry"]["leaf_offset_c"] == -1.5
 
-    # Setup Advisor is embedded directly into the Field Guide card config for bilingual tab rendering
+    # Setup Advisor is embedded directly in Field Guide card config for bilingual rendering
     assert len(dash_multi["views"][-1]["sections"]) == 1
     assert len(guide_card["setup_advisor"]) == 2
     assert set(guide_card["setup_advisor"][0]["i18n"]) == {"en", "de"}
@@ -598,7 +597,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
         for c in sec["cards"]
     )
 
-    # Also verify non-string/unknown substrate & None coordinator data fallback safely
+    # Verify unknown substrate & None coordinator data fall back safely
     sub = entry.runtime_data.coordinator.irrigation_zone_subentries[0]
     hass.config_entries.async_update_subentry(
         entry,
@@ -745,7 +744,7 @@ def test_tent_guide_deviations_and_cockpit_comparison() -> None:
 
 
 async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssistant) -> None:
-    """Verify WebRTC/live camera dashboard cards and single/multi-tent guide deviations."""
+    """Verify native live camera cards, ignored legacy WebRTC options, and guide deviations."""
     hass.states.async_set("sensor.cam_t", "24.5")
     hass.states.async_set("sensor.cam_h", "52.0")
     hass.states.async_set("sensor.jar_rh", "60.0")
@@ -839,7 +838,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await entry.runtime_data.coordinator.async_select_phase_option("recipe:custom_flw")
     await hass.async_block_till_done()
 
-    # 1) Native picture-entity sits at bottom of Cockpit (keeping vitals above the fold) + deviations
+    # Native picture-entity sits at bottom of Cockpit (keeping vitals above the fold)
     dash = build_dashboard_config(hass)
     cam_card = dash["views"][0]["sections"][0]["cards"][-1]
     assert cam_card["type"] == "picture-entity"
@@ -881,7 +880,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert all(c.get("type") != "custom:kraut-control-report-download-card" for c in all_dash_cards)
     assert any(c.get("type") == "custom:kraut-control-journal-card" for c in all_dash_cards)
 
-    # 2) Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
+    # Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -897,7 +896,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert cam_legacy["entity"] == "camera.tent_live"
     assert cam_legacy["camera_view"] == CAMERA_VIEW_LIVE
 
-    # 3) Without tent_camera entity, camera card is omitted cleanly even if legacy keys remain
+    # Without tent_camera entity, camera card is omitted cleanly even if legacy keys remain
     opts_none = dict(entry.options)
     opts_none.pop(CONF_TENT_CAMERA, None)
     hass.config_entries.async_update_entry(entry, options=opts_none)
@@ -1025,7 +1024,6 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
         hass, section="phase_tip", growbox="Minimal Tent", language="de"
     )
     assert forced_tip_sec["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
-    # Unconfigured irrigation section returns helpful localized fallback
     empty_irr = build_section_config(
         hass, section="irrigation", growbox="Minimal Tent", language="en"
     )
@@ -1098,7 +1096,7 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     assert await hass.config_entries.async_setup(entry2.entry_id)
     await hass.async_block_till_done()
 
-    # 3) Exercise View Strategy via WS (`growbox`, `overview`, `lung_rooms`, `field_guide`, unknown, missing)
+    # 3) View strategy via WS and direct builder (all views plus unknown/missing fallbacks)
     conn = MagicMock()
     dash_ws(
         hass,
@@ -1164,7 +1162,7 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
 
     lr_by_room = build_section_config(hass, section="lung_room", room="Grow Room")
     assert lr_by_room["cards"][0]["heading"] == "Grow Room"
-    # Merged lung_room section includes Climate & Controls cards (not just Status), excluding logbook
+    # Merged lung_room section includes Climate & Controls cards (not just Status) without logbook
     assert not any(c.get("type") == "logbook" for c in lr_by_room["cards"])
     assert len(lr_by_room["cards"]) > 3
     lr_by_gb = build_section_config(hass, section="lung_room", growbox="Full Tent")
@@ -1203,7 +1201,6 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     assert tip_by_slug["phase_entity_id"].endswith("_growth_phase")
     assert tip_by_slug["substrate_tips"]
 
-    # Resolve phase_tip by entity_id and verify missing growbox returns found=False
     tip_ws(
         hass,
         conn,
@@ -1226,7 +1223,7 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
 async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_mismatch(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R9-04 & R9-08: live effective_targets when data=None, safe_float resilience, VPD diff."""
+    """Verify R9-04/R9-08: effective_targets with data=None, safe floats, and VPD diff."""
     from dataclasses import replace as _dc_replace
 
     from custom_components.kraut_control.const import DOCS_GUIDE_BASE_URL as CONST_GUIDE_URL
@@ -1263,7 +1260,7 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     assert "Jar 1" in md_safe
 
     # R9-04: build_phase_tip_response uses coord.effective_targets() even when coord.data is None
-    #        and tolerates None numeric options without crashing!
+    #        and tolerates None numeric options without crashing
     hass.states.async_set("sensor.r9_t", "24.0")
     hass.states.async_set("sensor.r9_h", "52.0")
     entry = MockConfigEntry(
@@ -1310,7 +1307,7 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # Clear coord.data (simulates pre-first-tick / reload) -> must STILL reflect +2.0°C offset!
+    # Clear coord.data (simulates pre-first-tick / reload) -> must STILL reflect +2.0°C offset
     entry.runtime_data.coordinator.data = None
     tip_resp = build_phase_tip_response(hass, growbox="R9 Tip Tent", language="en")
     assert tip_resp["found"] is True

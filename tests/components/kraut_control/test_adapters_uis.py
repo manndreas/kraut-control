@@ -1,4 +1,4 @@
-"""Tests for AC Infinity UIS auto-discovery, power sensors, P0 cutoff, German suffixes, and cloud backoff."""
+"""Tests for UIS auto-discovery, power sensors, P0 cutoff, German suffixes, and backoff."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from ._helpers import register_recording_services
 async def test_uis_mode_select_auto_discovery_single_and_multi_port_hub(
     hass: HomeAssistant,
 ) -> None:
-    """Verify EntityRegistry auto-discovery for single UIS devices, unloaded fallbacks, and multi-port hubs."""
+    """Verify UIS EntityRegistry auto-discovery for single devices, fallbacks, and hubs."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -163,7 +163,7 @@ async def test_uis_mode_select_auto_discovery_single_and_multi_port_hub(
     assert discover_uis_mode_select(hass, "number.hub_p1_on_power_level") == "select.hub_p1_mode"
     assert discover_uis_mode_select(hass, "number.hub_other") is None
 
-    # 5) Exhaust UIS device without matching select returns None when only non-UIS select exists
+    # 5) Non-UIS device (ESPHome PWM number with no mode select) returns None
     dev_plain = dev_reg.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={("esphome", "plain_pwm")},
@@ -190,7 +190,7 @@ async def test_uis_mode_select_auto_discovery_single_and_multi_port_hub(
 async def test_power_sensor_auto_discovery_and_tent_adapter_uis_wiring(
     hass: HomeAssistant,
 ) -> None:
-    """Verify smart-plug power sensor auto-discovery, shared-strip flagging, and build_tent_adapters UIS wiring."""
+    """Verify power-sensor auto-discovery, shared-strip flagging, and UIS tent wiring."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -365,7 +365,7 @@ async def test_power_sensor_auto_discovery_and_tent_adapter_uis_wiring(
         original_device_class=SensorDeviceClass.POWER,
     )
 
-    # 7) build_tent_adapters wires UIS circulation fans, explicit override priority, & power sensors
+    # build_tent_adapters wires UIS circulation fans, explicit mode priority, and power sensors
 
     irr_sub = ConfigSubentry(
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -428,7 +428,7 @@ async def test_power_sensor_auto_discovery_and_tent_adapter_uis_wiring(
 
 
 async def test_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssistant) -> None:
-    """Verify UIS P0 cutoff bypasses mode_conflict, UIS lights respect min_dim, and discovery guards."""
+    """Verify UIS P0 cutoff bypasses mode conflict, respects min_dim, and discovery guards."""
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
     from pytest_homeassistant.common import MockConfigEntry
@@ -812,7 +812,7 @@ async def test_uis_german_suffixes_port_matching_and_exponential_backoff(
 async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R3-01, R3-02, R3-06, and R3-09 (UIS cutoff, backoff overflow, effective OFF, factory)."""
+    """Verify R3-01/02/06/09: UIS cutoff, backoff overflow, effective OFF, and factory."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -922,7 +922,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert res_overflow.reason == "dispatch_backoff"
     assert res_overflow.failed is True
 
-    # R3-06a: (turn_on=True, level_pct=50) -> (turn_on=True, level_pct=0) bypasses rate-limit & backoff
+    # R3-06a: (True, 50%) -> (True, 0%) effective-OFF bypasses rate-limit and backoff
     num_calls: list[ServiceCall] = []
     fail_num = {"flag": False}
 
@@ -955,7 +955,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert r_eff_off.dispatched is True
     assert num_calls[-1].data["value"] == 0.0
 
-    # Also bypasses backoff when transitioning from failed (True, 50) to (True, 0)
+    # Also bypasses backoff when transitioning from failed (True, 80%) to (True, 0%)
     hass.states.async_set("number.ec_rate", "50", {"min": 0, "max": 100, "step": 1})
     clock[0] += 40.0
     fail_num["flag"] = True

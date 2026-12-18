@@ -47,6 +47,7 @@ from .store import (
 from .telemetry import safe_float
 
 _LOGGER = logging.getLogger(__name__)
+# Sentinel distinguishing omitted metadata args from explicit None (which clears the field).
 UNSET: Any = object()
 
 FLOWER_PHASES = frozenset(
@@ -379,6 +380,7 @@ async def async_maybe_auto_export(
             _LOGGER.warning("Timelapse GIF generation failed for %s: %s", summary.run_id, err)
 
     try:
+        # include_timelapse=False avoids regenerating the GIF already persisted above.
         payload = await async_build_growbox_export(
             hass,
             entry,
@@ -479,6 +481,7 @@ def apply_start_new_run(
             state.update_latest_archived_run(latest)
         archived_summary = latest
         should_increment_counter = True
+    # Only archive unarchived runs that actually ticked/drew energy (skip brand-new empty state).
     elif (
         was_post_harvest
         and not already_archived
@@ -495,6 +498,7 @@ def apply_start_new_run(
         archived_summary = archive_active_cultivation_run(hass, entry, state, now=now)
         should_increment_counter = True
 
+    # Guard against run_id collisions if imported history exceeds run_counter.
     if should_increment_counter:
         highest_archived = max((r.run_number for r in state.run_history), default=0)
         state.run_counter = max(
@@ -531,6 +535,7 @@ def apply_start_new_run(
     if operating_mode is not None:
         state.operating_mode = operating_mode
     elif state.operating_mode is OperatingMode.STANDBY:
+        # Wake Standby into Autopilot by default, leaving explicit Monitor-Only untouched.
         state.operating_mode = OperatingMode.AUTOPILOT
 
     state.counters = PersistentCounters(
@@ -568,6 +573,8 @@ def apply_phase_change(
 
     if was_flowering and not now_flowering:
         anchor = state.flower_started_at or state.counters.phase_started_at
+        # Ignore <1h misclicks; count the final partial day only when harvesting to post-harvest
+        # so toggling back to veg/seedling doesn't double-count the current day.
         if anchor is not None and (now - anchor).total_seconds() >= 3600.0:
             whole_days = int((now - anchor).total_seconds() // 86400)
             elapsed_days = (
@@ -601,6 +608,7 @@ def apply_phase_change(
         if prev.run_started_at is not None
         else new_phase_start
     )
+    # Reset phase-specific control accumulators so PI/PPFD loops re-converge to new targets.
     state.counters = replace(
         prev,
         run_started_at=run_start,
@@ -630,11 +638,14 @@ def apply_set_phase_day(
         ):
             state.flower_started_at = new_phase_start
         else:
+            # Preserve prior flower sub-phase duration by shifting flower_started_at by delta,
+            # clamped so flowering never starts after the current phase.
             delta = new_phase_start - prev.phase_started_at
             state.flower_started_at = min(
                 new_phase_start,
                 state.flower_started_at + delta,
             )
+    # Keep run_started_at <= phase_started_at and flower_started_at when backdating mid-grow.
     candidates = [new_phase_start]
     if prev.run_started_at is not None:
         candidates.append(prev.run_started_at)
@@ -652,6 +663,7 @@ def apply_set_phase_day(
         state.current_run_phase_history = [
             PhaseRecord(phase=state.active_phase.value, started_at=new_phase_start)
         ]
+    # Reset phase-specific control accumulators so PI/PPFD loops re-converge to new targets.
     state.counters = replace(
         prev,
         run_started_at=run_start,
@@ -681,6 +693,7 @@ def apply_reconfigured_state(
         if state.counters.phase_started_at is not None
         else max(1, min(365, fallback_day))
     )
+    # Compare against the form's opening baseline so unrelated edits don't mutate live state.
     base_mode, base_phase, base_day = baseline or (
         state.operating_mode.value,
         state.active_phase.value,
@@ -770,6 +783,8 @@ def apply_finish_run(
             dry_yield_grams=dry_yield_grams,
         )
 
+    # Intentionally keep state.run_counter unchanged so current_run_id still matches the
+    # archived run during Drying/Curing, letting later finish/edit/start calls enrich it.
     state.active_phase = next_phase
     state.custom_recipe_subentry_id = None
     state.flower_started_at = None
@@ -778,6 +793,7 @@ def apply_finish_run(
     state.current_run_snapshots = []
     state.current_run_journal = []
     if next_phase is GrowthPhase.CURING:
+        # Curing happens in jars outside active tent climate control; park tent in Standby.
         state.operating_mode = OperatingMode.STANDBY
     state.counters = PersistentCounters(
         run_started_at=now,
@@ -863,6 +879,7 @@ def apply_update_run_metadata(
         updated_meta = _merge_meta(base_meta)
         state.current_run_name = updated_meta.run_name
         state.current_run_metadata = updated_meta
+        # During Drying/Curing the active run_id is already archived; mirror edits there too.
         if _current_run_already_archived(state):
             latest = state.last_run_summary or state.run_history[-1]
             state.update_latest_archived_run(
@@ -928,6 +945,7 @@ def resolve_run_context_for_timestamp(
         if run_started_at is not None
         else 1
     )
+    # Do not break on first match: at exact phase boundaries, the newly entered phase wins.
     matched: PhaseRecord | None = None
     for rec in phase_history:
         if rec.started_at <= timestamp_utc and (

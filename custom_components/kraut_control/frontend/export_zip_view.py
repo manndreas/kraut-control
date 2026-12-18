@@ -35,6 +35,7 @@ from .snapshots_view import (
 
 _LOGGER = logging.getLogger(__name__)
 _STREAM_CHUNK_BYTES: Final = 64 * 1024
+# Cap concurrent ZIP builds to bound executor thread and temporary-disk usage.
 _MAX_CONCURRENT_ZIP_BUILDS: Final = 2
 _ZIP_SEMAPHORE_KEY: Final = f"{DOMAIN}_export_zip_semaphore"
 
@@ -98,6 +99,7 @@ def _build_media_archive_plan(
                 pref = f"photos/{run_slug}/{base}" if multi_run else f"photos/{base}"
                 _register(rel, pref)
 
+        # Fall back to the deterministic run path when active-run export omits timelapse_path.
         tl_rel = str(run.get("timelapse_path") or timelapse_rel_path_for_run(growbox_name, run_id))
         tl_arc = f"{run_slug}/timelapse.gif" if multi_run else "timelapse.gif"
         _register(tl_rel, tl_arc)
@@ -128,12 +130,14 @@ def _write_export_zip_to_tempfile(
         with zipfile.ZipFile(tmp_path, mode="w", allowZip64=True) as zf:
             for clean_rel, arcname in file_entries:
                 raw_target = base_dir / clean_rel
+                # Reject symlinks and resolved paths escaping snapshots_root before reading.
                 if raw_target.is_symlink():
                     continue
                 target = raw_target.resolve()
                 if not target.is_relative_to(snapshots_root) or not target.is_file():
                     continue
                 try:
+                    # JPEGs/GIFs are already compressed; ZIP_STORED avoids wasted CPU.
                     zf.write(target, arcname=arcname, compress_type=zipfile.ZIP_STORED)
                 except OSError as err:
                     _LOGGER.debug("Skipping vanished/unreadable export file %s: %s", target, err)
@@ -210,6 +214,7 @@ class KrautControlExportZipView(HomeAssistantView):
                 coord.stored_state,
                 run_selection=clean_sel,
                 include_statistics=True,
+                # Avoid regenerating GIFs on download; pack any existing timelapse from disk.
                 include_timelapse=False,
             )
         except KeyError:
@@ -236,6 +241,8 @@ class KrautControlExportZipView(HomeAssistantView):
                     file_entries=file_entries,
                 )
             )
+            # Shield the executor job so a client disconnect cannot leave an orphaned temp ZIP;
+            # on cancellation/error, clean up the file once the worker thread finishes.
             try:
                 tmp_path, total_size = await asyncio.shield(build_future)
             except BaseException:

@@ -79,6 +79,7 @@ _AUX_POWER_ENTITY_KEYS = (
     CONF_DEHUMIDIFIER_POWER_SENSOR,
 )
 
+# Removed pre-native-camera keys pruned on save to keep entry.options clean.
 _LEGACY_CAMERA_OPTION_KEYS = (
     "camera_card_type",
     "camera_stream_url",
@@ -135,6 +136,7 @@ class KrautControlOptionsFlow(OptionsFlow):
         if user_input is not None:
             cleaned = dict(self.config_entry.options)
             flat = _flatten_sections(user_input, (SECTION_POWER_AND_LUX,))
+            # Cleared optional selectors are omitted by HA; prune absent keys.
             for key in (*_AUX_TOP_ENTITY_KEYS, *_AUX_POWER_ENTITY_KEYS):
                 if key in flat and flat[key]:
                     cleaned[key] = flat[key]
@@ -146,6 +148,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                 )
             if CONF_LUX_TO_PPFD_FACTOR in flat:
                 cleaned[CONF_LUX_TO_PPFD_FACTOR] = float(flat[CONF_LUX_TO_PPFD_FACTOR])
+            # Drop empty, zero, or non-finite values so unset nominal PPFD falls back.
             raw_nominal = flat.get(CONF_NOMINAL_PPFD_UMOL)
             if (
                 isinstance(raw_nominal, (int, float))
@@ -253,6 +256,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                     default_mode=entry_default_mode,
                 )
                 now = dt_util.utcnow()
+                # Capture pre-reset metrics/phase before apply_start_new_run clears state.
                 prev_unmet_demand = state.counters.unmet_demand
                 prev_phase = state.active_phase
                 archived_summary = apply_start_new_run(
@@ -288,6 +292,7 @@ class KrautControlOptionsFlow(OptionsFlow):
 
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
+        # Starting a new run wakes Standby into Autopilot, but preserves Advisor.
         default_mode = OperatingMode.AUTOPILOT.value
         if runtime is not None:
             if runtime.coordinator.stored_state.operating_mode is OperatingMode.ADVISOR:
@@ -355,6 +360,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                     ),
                 )
                 now = dt_util.utcnow()
+                # Capture pre-reset metrics/phase before apply_finish_run clears state.
                 prev_unmet_demand = state.counters.unmet_demand
                 prev_phase = state.active_phase
                 summary = apply_finish_run(

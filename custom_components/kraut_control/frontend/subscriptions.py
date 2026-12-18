@@ -30,6 +30,7 @@ from .widgets import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+# Coalesce rapid multi-entity dispatcher bursts into one WS payload build/push.
 _COALESCE_DELAY_SECONDS = 0.05
 
 
@@ -93,6 +94,7 @@ def _subscribe_widget_payload(
     @callback
     def _on_signal(updated_entry_id: str | None) -> None:
         nonlocal pending_handle
+        # None on either side acts as a wildcard (global broadcast or unresolved growbox).
         if (
             target_entry_id is not None
             and updated_entry_id is not None
@@ -113,6 +115,7 @@ def _subscribe_widget_payload(
             pending_handle = None
         unsub_dispatcher()
 
+    # HA WS protocol requires registering unsubscribe and sending result before any event.
     connection.subscriptions[msg_id] = _unsubscribe
     connection.send_result(msg_id)
     connection.send_message(websocket_api.event_message(msg_id, initial))
@@ -143,6 +146,7 @@ class _AsyncWidgetSubscription:
 
     def start(self) -> None:
         """Register unsubscribe hook, confirm subscription, and push initial payload."""
+        # Register unsubscribe and ack result before scheduling the initial event push.
         self._connection.subscriptions[self._msg_id] = self.unsubscribe
         self._connection.send_result(self._msg_id)
         self._inflight_task = self._hass.async_create_task(self._run_push())
@@ -186,6 +190,7 @@ class _AsyncWidgetSubscription:
         if not self._active:
             return
         if self._inflight_task is not None and not self._inflight_task.done():
+            # Serialize async builds to avoid out-of-order pushes; rerun once current finishes.
             self._rerun_requested = True
             return
         self._inflight_task = self._hass.async_create_task(self._run_push())
@@ -199,6 +204,7 @@ class _AsyncWidgetSubscription:
 
     @callback
     def _on_signal(self, updated_entry_id: str | None) -> None:
+        # None on either side acts as a wildcard (global broadcast or unresolved growbox).
         if (
             self._target_entry_id is not None
             and updated_entry_id is not None
@@ -308,6 +314,7 @@ def _ws_subscribe_journal(
             active_timelapse_exists=active_tl_exists,
         )
 
+    # Use the async subscription wrapper so timelapse file probing stays off the event loop.
     _subscribe_async_widget_payload(
         hass,
         connection,

@@ -118,6 +118,8 @@ def build_light_cycle_response(
         else None
     )
     light_adapter = coord.adapters.get(grow_light_eid) if grow_light_eid is not None else None
+    # SwitchedDimmerAdapter keys on the relay switch.* entity, which _is_grow_light_dimmable
+    # classifies as non-dimmable on its own.
     is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or _is_grow_light_dimmable(
         hass, grow_light_eid
     )
@@ -136,6 +138,7 @@ def build_light_cycle_response(
     quiet_end_min = round(time_to_minutes(cfg.quiet_hours_end), 2)
 
     insp_until = coord.stored_state.inspection_light_until
+    # Mirror the engine's dark-period light-leak guard so UI status never contradicts suppression.
     inspection_active = bool(
         insp_until is not None
         and insp_until > now_utc

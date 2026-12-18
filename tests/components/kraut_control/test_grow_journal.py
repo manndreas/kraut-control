@@ -216,7 +216,6 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     )
     status_eid = _status_entity(hass, entry.entry_id)
 
-    # Empty note raises translated ServiceValidationError
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -260,7 +259,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert created["canopy_rh_pct"] == pytest.approx(62.0, abs=0.5)
     assert created["leaf_vpd_kpa"] is not None
 
-    # 2) Flowering DARK PERIOD (23:00): Invariant #4 strictly blocks live camera capture, saves note!
+    # 2) Flowering dark period (23:00): Invariant #4 blocks camera capture while saving the note
     night_now = datetime(2026, 6, 15, 23, 0, tzinfo=UTC)
     with (
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=night_now),
@@ -291,7 +290,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert dark_entry["snapshot_status"] == "dark_period_flowering_guard"
     assert dark_entry["snapshot_path"] is None
 
-    # 3) use_latest_snapshot=True reuses the already captured daytime snapshot
+    # 3) use_latest_snapshot=True reuses the last daytime photo
     reuse_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_ADD_JOURNAL_ENTRY,
@@ -362,7 +361,6 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert fail_entry["snapshot_status"] == "capture_failed"
     assert fail_entry["snapshot_path"] is None
 
-    # Logbook formatting in EN & DE
     msg_en = format_activity_message(
         {"kind": "journal_entry", "reason_key": "training", "detail": "LST tie-down"},
         language="en",
@@ -437,13 +435,11 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         # Also capture one standalone snapshot (not attached to a journal entry)
         await coord.async_capture_snapshot(slot_key="manual")
 
-    # AI Grow Check now exposes & renders the journal section
     assert AI_SECTION_JOURNAL in available_ai_sections(entry)
     ai_md = build_live_context_markdown(hass, coord, selected_sections=[AI_SECTION_JOURNAL])
     assert "Recent Grow Journal Notes" in ai_md
     assert "First defoliation pass" in ai_md
 
-    # Export (JSON, Markdown) includes journal entries and photo reference
     payload = await async_build_growbox_export(
         hass,
         entry,
@@ -458,8 +454,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     assert "First defoliation pass" in md
     assert "[photo](./snapshots/" in md
 
-    # WS kraut_control/journal returns active run, deduped timeline, and photo strip
-    # Also create an active timelapse.gif on disk to verify active_timelapse_exists is exposed!
+    # Write active timelapse.gif so WS exposes has_timelapse alongside the deduped timeline
     active_tl_path = Path(
         hass.config.path(
             EXPORT_DIR_NAME,
@@ -497,7 +492,6 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     # Only the standalone snapshot appears as kind=='snapshot' (linked photo is on journal item)
     assert kinds.count("snapshot") == 1
 
-    # Finish run -> Drying, add a drying note, finish drying -> Curing, start new run!
     await hass.services.async_call(
         DOMAIN,
         SERVICE_FINISH_RUN,
@@ -520,10 +514,10 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         {"entity_id": status_eid, "next_phase": "curing"},
         blocking=True,
     )
-    # Drying journal note was merged into run-001's archived journal!
+    # Drying-phase note merges into run-001's archived journal
     assert len(coord.stored_state.run_history[0].journal) == 2
 
-    # Add a Curing-phase note -> starting a new run MUST preserve it in run-001's archive!
+    # Curing-phase note must also merge into run-001 when starting a new run
     await hass.services.async_call(
         DOMAIN,
         SERVICE_ADD_JOURNAL_ENTRY,
@@ -541,7 +535,6 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     assert len(coord.stored_state.run_history[0].journal) == 3
     assert any("Day 7 cure burp" in j.text for j in coord.stored_state.run_history[0].journal)
 
-    # Switching WS to archived run-001 returns archived notes, closing notes & snapshots
     archived_resp = build_journal_response(
         hass, language="en", growbox="Timeline Tent", run_id="run-001"
     )
@@ -552,11 +545,9 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     assert archived_resp["runs"][0]["run_id"] == "run-002"
     assert archived_resp["runs"][1]["run_id"] == "run-001"
 
-    # Unknown growbox returns clean found=False
     missing_resp = build_journal_response(hass, language="en", growbox="Does Not Exist")
     assert missing_resp["found"] is False
 
-    # Dashboard section strategy supports section='journal'
     sec = build_section_config(hass, section="journal", growbox="Timeline Tent", language="de")
     assert sec["cards"][1]["type"] == "custom:kraut-control-journal-card"
 
@@ -575,7 +566,6 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     assert view.url is not None
     assert view.url.startswith(API_SNAPSHOTS_BASE_URL)
 
-    # Capture a real JPEG on Tent A
     day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     with (
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
@@ -588,7 +578,6 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
         rec_a = await entry_a.runtime_data.coordinator.async_capture_snapshot()
     assert rec_a is not None
 
-    # Create a real timelapse GIF for Tent A
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/vault_tent_a/run_001/timelapse.gif"
     tl_file = export_dir / tl_rel
@@ -672,7 +661,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     resp_miss = await view.get(fake_req, entry_a.entry_id, missing_rel)
     assert resp_miss.status == 404
 
-    # 8) Archived run snapshot & timelapse remain accessible via Tent A's entry_id
+    # 8) Archived run snapshot remains accessible after active run lists are cleared
     entry_a.runtime_data.coordinator.stored_state.append_archived_run(
         LastRunSummary(
             finished_at=day_now,
@@ -719,7 +708,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     assert flower_resp["selected_run"]["has_timelapse"] is True
     assert len(flower_resp["runs"]) == 2
 
-    # Cover last_run_summary-only allowlist branch + OSError on unreadable snapshot + minimal journal export
+    # Cover last_run_summary-only allowlist fallback and OSError on unreadable snapshot
     coord_a.stored_state.last_run_summary = LastRunSummary(
         finished_at=day_now,
         total_days=10,

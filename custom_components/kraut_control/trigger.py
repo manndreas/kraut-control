@@ -13,6 +13,8 @@ from .automation import (
 )
 
 
+# All triggers set _primary_entities_only = False because HA's default (True) excludes
+# EntityCategory.DIAGNOSTIC binary sensors used by KrautControl.
 class CondensationRiskTrigger(EntityTargetStateTriggerBase):
     """Trigger when a growbox or lung room reports condensation or mold risk."""
 
@@ -91,6 +93,7 @@ class CuringBurpNeededTrigger(EntityTargetStateTriggerBase):
 class DryingEquilibriumTrigger(EntityTargetStateTriggerBase):
     """Trigger when a drying tent reaches 24h steady-state jar readiness."""
 
+    # Readiness indicator without device_class=PROBLEM, so match any binary_sensor.
     _domain_specs = ANY_BINARY_SENSOR_SPECS
     _to_states = {STATE_ON}
     _primary_entities_only = False

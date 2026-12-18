@@ -17,8 +17,10 @@ import type {
 export const MAGNUS_A = 0.61094;
 export const MAGNUS_B = 17.625;
 export const MAGNUS_C = 243.04;
+// 1000 / R_v (g·K/(m³·kPa)) from the ideal gas law for water vapor (R_v = 0.46152 kJ/(kg·K)).
 export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;
 export const KELVIN_OFFSET = 273.15;
+// Typical µmol/m²/s per lux conversion for full-spectrum 3500K–4000K white grow LEDs.
 export const DEFAULT_LUX_FACTOR = 0.0185;
 
 export interface RoMixResult {
@@ -80,6 +82,7 @@ export function fmtNum(val: unknown, decimalSep = ".", decimals: number | null =
   return decimalSep && decimalSep !== "." ? text.replace(".", decimalSep) : text;
 }
 
+// Floor at 1% (not 0%) so Math.log(rh / 100) in calcMetrics never yields -Infinity / NaN.
 export function clampRhPct(rhPct: number): number {
   if (!Number.isFinite(rhPct)) return 1.0;
   return Math.min(100.0, Math.max(1.0, rhPct));
@@ -91,6 +94,7 @@ export function absHumidityGm3(tempC: number, rhPct: number): number {
   return (eaKpa * WATER_VAPOR_DENSITY_FACTOR) / (tempC + KELVIN_OFFSET);
 }
 
+// Assumes constant absolute humidity (sealed tent cooldown) to project lights-off RH spikes.
 export function estimateRhAtTemp(curTempC: number, curRhPct: number, targetTempC: number): number {
   const ah = absHumidityGm3(curTempC, curRhPct);
   const eaTarget = (ah * (targetTempC + KELVIN_OFFSET)) / WATER_VAPOR_DENSITY_FACTOR;
@@ -170,6 +174,7 @@ export function tentBandCompare(
   };
 }
 
+// Zone thresholds below mirror the SVG band/heatmap colors in charts.ts.
 export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
   if (dli < 12) return { cls: "badge-info", text: t.dli_bands.low };
   if (dli <= 18) return { cls: "badge-info", text: t.dli_bands.seedling };
@@ -274,6 +279,7 @@ export function computeCalculatorState(
     deltaAh,
     nightState: nightSpikeStatus(nightRh, t),
     intakeState: intakeStatus(deltaAh, t),
+    // Standard EC-to-PPM scales: 500 (US/Hanna NaCl), 640 (EU/Eutech), 700 (AU/Truncheon KCl).
     ppm500: Math.round(inputs.ecVal * 500),
     ppm640: Math.round(inputs.ecVal * 640),
     ppm700: Math.round(inputs.ecVal * 700),

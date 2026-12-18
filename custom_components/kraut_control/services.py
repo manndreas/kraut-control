@@ -345,7 +345,7 @@ def _resolve_target_coordinators(
     hass: HomeAssistant,
     call: ServiceCall,
 ) -> list[KrautControlCoordinator]:
-    """Resolve targeted growbox coordinators from ``device_id`` or ``entity_id``."""
+    """Resolve targeted growbox coordinators from HA service target fields."""
     loaded = _loaded_coordinators(hass)
     matched_entry_ids: set[str] = set()
     area_reg = ar.async_get(hass)
@@ -443,6 +443,7 @@ async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
 async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
+    # Distinguish omitted keys (UNSET = keep existing) from explicit None (= clear field).
     run_name = call.data[ATTR_RUN_NAME] if ATTR_RUN_NAME in call.data else UNSET
     cultivar = call.data[ATTR_CULTIVAR] if ATTR_CULTIVAR in call.data else UNSET
     breeder = call.data[ATTR_BREEDER] if ATTR_BREEDER in call.data else UNSET
@@ -516,6 +517,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
                 coord.stored_state,
                 run_selection=run_selection,
                 include_statistics=include_stats,
+                # Avoid generating timelapse GIFs on disk for inline-only service responses.
                 include_timelapse=include_timelapse and save_to_file,
             )
         except KeyError as err:
@@ -653,7 +655,8 @@ def _resolve_ai_attachments(
     want_camera: bool,
     user_attachments: list[dict[str, str]],
 ) -> tuple[list[dict[str, str]], bool, str | None]:
-    # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
+    # Fail-closed dark-period camera guard: require BOTH live photoperiod clock and last tick
+    # lights-on (plus non-standby/non-shutoff) so a dark transition never triggers camera IR.
     cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
     cam_entity = (
         cam_raw.strip()
@@ -666,6 +669,7 @@ def _resolve_ai_attachments(
         and coord.is_currently_lights_on()
         and bool(coord.data is not None and coord.data.result.is_lights_on)
     )
+    # Block caller-supplied camera media-source URIs during dark periods to prevent bypass.
     if not is_lights_on and any(
         att["media_content_id"].lower().startswith("media-source://camera/")
         for att in user_attachments
@@ -725,6 +729,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
         if item["media_content_id"].startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX)
     ]
 
+    # Wrap even early validation so ephemeral uploaded photos are always deleted on exit.
     try:
         if not hass.services.has_service("ai_task", "generate_data"):
             raise ServiceValidationError(
@@ -769,6 +774,8 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 selected_sections=selected,
             )
             statistics_md = await _async_build_ai_statistics_markdown(hass, coord, selected)
+            # Check raw_sections (not selected) so _resolve_ai_attachments can distinguish
+            # "no_camera" from "disabled" when the user requested camera but none is configured.
             want_camera = (
                 (AI_SECTION_CAMERA in raw_sections) if raw_sections is not None else include_camera
             )
@@ -816,6 +823,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
             analysis_text = (
                 str(raw_data).strip() if raw_data is not None else "No AI response returned."
             )
+            # Drop camera from reported sections if dark-period guard or missing cam skipped it.
             effective_sections = [
                 sec for sec in selected if sec != AI_SECTION_CAMERA or camera_attached
             ]
@@ -907,6 +915,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
+    # UNSET preserves existing fields; explicit None on snapshot_path clears the attachment.
     text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
     category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
     timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET

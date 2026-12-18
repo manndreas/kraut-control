@@ -34,13 +34,15 @@ export interface LightLiveReadout {
 }
 
 export const MINUTES_PER_DAY = 1440;
+// SVG 600px viewBox geometry (4px side inset prevents clipping the `now` cursor at 00:00/24:00);
+// MIN_RAMP_VISUAL_W keeps short sunrise/sunset ramps visible on a 24h scale.
 export const BAR_X = 4;
 export const BAR_W = 592;
 export const BAR_Y = 7;
 export const BAR_H = 26;
 export const MIN_RAMP_VISUAL_W = 18;
 
-/** Split a cyclic interval ``[startMin, startMin + durationMin)`` over 24h into 1 or 2 segments. */
+/** Split a cyclic interval `[startMin, startMin + durationMin)` over 24h into 1–2 segments. */
 export function splitIntervalSegments(startMin: number, durationMin: number): TimelineSegment[] {
   if (!Number.isFinite(durationMin) || durationMin <= 0) return [];
   const normStart = ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
@@ -57,7 +59,7 @@ export function splitIntervalSegments(startMin: number, durationMin: number): Ti
   ];
 }
 
-/** Split a ``[startMin, endMin)`` window (supporting overnight wrap) into 1 or 2 segments. */
+/** Split a `[startMin, endMin)` window (supporting overnight wrap) into 1 or 2 segments. */
 export function splitWindowSegments(startMin: number, endMin: number): TimelineSegment[] {
   const s = ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const e = ((endMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
@@ -99,6 +101,7 @@ export function computeLightCycleGeometry(data: LightCyclePayload): LightCycleGe
   const onDuration = hoursOn * 60;
   const litSegments = splitIntervalSegments(startMin, onDuration);
 
+  // Cap each ramp to half the lit window so sunrise and sunset overlays never overlap.
   const sunriseDur = Math.min(onDuration / 2, Math.max(0, data.sunrise_ramp_minutes ?? 0));
   const sunsetDur = Math.min(onDuration / 2, Math.max(0, data.sunset_ramp_minutes ?? 0));
   const purgeDur = Math.min(onDuration, Math.max(0, data.pre_dark_purge_minutes ?? 0));
@@ -121,7 +124,7 @@ export function computeLightCycleGeometry(data: LightCyclePayload): LightCycleGe
   };
 }
 
-/** Format a minute countdown cleanly (e.g. ``10 h 35 min`` or ``18 min``). */
+/** Format a minute countdown cleanly (e.g. `10 h 35 min` or `18 min`). */
 export function formatCountdownMinutes(totalMinutes: number): string {
   const clamped = Math.max(0, Math.round(totalMinutes));
   const hours = Math.floor(clamped / 60);
@@ -142,6 +145,7 @@ export function computeLiveLocalMinutes(
   fetchedAtMs?: number | null,
 ): number {
   const baseMin = data.server_local_minutes ?? 0;
+  // Prefer client `fetchedAtMs` over `server_now_utc` so browser/HA clock skew cancels out.
   const anchorMs =
     typeof fetchedAtMs === "number" && Number.isFinite(fetchedAtMs)
       ? fetchedAtMs
@@ -188,10 +192,11 @@ export function formatRatio(hoursOn: number, hoursOff: number): string {
   return `${fmt(hoursOn)}/${fmt(hoursOff)}`;
 }
 
-/** Format ramp start/end windows (e.g. ``06:00–06:20 · 17:40–18:00``) for tooltips. */
+/** Format ramp start/end windows (e.g. `06:00–06:20 · 17:40–18:00`) for tooltips. */
 export function formatRampWindows(geom: LightCycleGeometry): string {
   const fmtSeg = (segs: TimelineSegment[]): string => {
     if (segs.length === 0) return "";
+    // Across midnight, `splitIntervalSegments` orders [pre-midnight, post-midnight].
     const first = segs[0];
     const last = segs[segs.length - 1];
     return `${formatHHMM(first.startMin)}–${formatHHMM(last.endMin)}`;
@@ -240,6 +245,7 @@ export function formatLightLiveReadout(
   ) {
     parts.push(`${Math.round(data.current_light_pct)}%`);
   }
+  // Suppress sub-0.5 W standby noise when off, but still surface unexpected load while off.
   if (
     typeof data.current_light_power_w === "number" &&
     Number.isFinite(data.current_light_power_w) &&

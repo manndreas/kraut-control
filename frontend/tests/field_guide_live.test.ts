@@ -143,7 +143,7 @@ describe("readLiveTent", () => {
     assert.equal(reading.roomTemp, 21.0);
     assert.equal(reading.roomRh, 45);
     assert.equal(reading.isLightsOn, true);
-    // Live status transitioned from ctx.is_lights_on=false to true -> uses live day_leaf_offset_c (-2.0)
+    // Live lights flipped off->on vs snapshot: use live day_leaf_offset_c (-2.0)
     assert.equal(reading.leafOffset, -2.0);
     assert.equal(reading.hoursOn, 12);
 
@@ -152,7 +152,7 @@ describe("readLiveTent", () => {
     const matchingReading = readLiveTent(matchingCtx, hass);
     assert.equal(matchingReading?.leafOffset, -1.2);
 
-    // Transition from lights on (snapshot) to lights off (live) switches to night_leaf_offset_c (-0.5)
+    // Live lights flipped on->off vs snapshot: switch to night_leaf_offset_c (-0.5)
     const nightHass = makeHass({
       "sensor.flower_status": { state: "ok", attributes: { is_lights_on: false } },
       "sensor.flower_temp": { state: "20.0" },

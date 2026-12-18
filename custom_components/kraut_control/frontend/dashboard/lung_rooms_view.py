@@ -291,6 +291,8 @@ def _build_lung_rooms_view(
     single_room_title: str | None = None
     multi_room = len(groups) > 1 or show_single_room_heading
     for room_key, members in groups.items():
+        # Prefer an AUTOPILOT tent as room representative so displayed status/actuators reflect
+        # the active room controller rather than a standby or advisor tent.
         primary_entry, primary_sub = next(
             (
                 (entry, sub)
@@ -399,6 +401,7 @@ def _build_lung_room_section(
             return _fallback_grid_section(
                 labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
             )
+        # Expand to all tents sharing this growbox's room so shared-room aggregation stays intact.
         gb_room_key = gb_entry.runtime_data.coordinator.room_key
         target_entries = [
             e
@@ -413,6 +416,8 @@ def _build_lung_room_section(
             if first_room_key is None or e.runtime_data.coordinator.room_key == first_room_key
         ]
 
+    # Reuse the view builder and flatten into one grid section: show the room name (no tab title)
+    # and omit the tall logbook to keep standalone custom-dashboard sections compact.
     with _scoped_entity_registry_cache():
         lung_view = _build_lung_rooms_view(
             entity_reg,

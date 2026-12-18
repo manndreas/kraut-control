@@ -154,7 +154,6 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   assert.ok(normText.includes("P0 emergency cutoffs"));
   assert.ok(root.querySelector("kc-tooltip"));
 
-  // Clicking device identity dispatches hass-more-info with entityId
   let moreInfoId = "";
   el.addEventListener("hass-more-info", (ev: Event) => {
     moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
@@ -163,7 +162,6 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   identBtn.click();
   assert.equal(moreInfoId, "number.exhaust");
 
-  // Clicking icon-only Pause button on active device opens duration menu -> click "2 h" calls service
   const pauseBtn = root.querySelector<HTMLButtonElement>(
     '[data-actuator-id="number.exhaust"] .ac-pause-btn',
   )!;
@@ -186,7 +184,6 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
     entity_id: "sensor.main_tent_controller_status",
   });
 
-  // Clicking icon-only Resume on excluded device calls set_actuator_exclusion with excluded: false
   const resumeBtn = root.querySelector<HTMLButtonElement>(
     '[data-actuator-id="switch.clip_fan"] .ac-resume-btn',
   )!;
@@ -261,7 +258,6 @@ test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and
     await settle(el);
     assert.equal(wsCalls, 1);
 
-    // Unrelated hass update does not trigger re-render
     let updates = 0;
     const origUpdate = el.requestUpdate.bind(el);
     el.requestUpdate = (...args: Parameters<typeof origUpdate>) => {
@@ -272,7 +268,6 @@ test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and
     await settle(el);
     assert.equal(updates, 0);
 
-    // Pause icon button reflects aria-expanded and prevents concurrent double-submit
     const root = el.shadowRoot!;
     const pauseBtn = root.querySelector<HTMLButtonElement>(".ac-pause-btn")!;
     assert.equal(pauseBtn.getAttribute("aria-expanded"), "false");
@@ -376,7 +371,7 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
     assert.equal(wsCalls, 1);
     assert.ok(el.shadowRoot!.textContent!.includes("0 W"));
 
-    // Power jumps from 0.0 -> 75.0 W -> triggers immediate live refresh (leading edge)
+    // Leading-edge refresh on >= 0.5 W power jump
     livePower = 75.0;
     el.hass = makeHass({
       ...baseStates,
@@ -394,7 +389,7 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
     await settle(el);
     assert.equal(wsCalls, 2);
 
-    // Status last_updated change (new controller tick) triggers immediate refresh & formats plain HA error object
+    // Controller tick (last_updated change, same state) refreshes and formats HA error obj
     failNextWs = true;
     el.hass = makeHass({
       ...baseStates,
@@ -456,7 +451,6 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
     power_w: 8.2,
   };
 
-  // Converged binary fan shows single value without arrow
   assert.deepEqual(formatDeviceStatusDisplay(baseDev), {
     primary: "On",
     target: null,
@@ -464,7 +458,6 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
     diverging: false,
   });
 
-  // Converged binary humidifier plug keeps target RH hint
   assert.deepEqual(
     formatDeviceStatusDisplay({
       ...baseDev,
@@ -479,7 +472,6 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
     },
   );
 
-  // Diverging variable exhaust highlights arrow
   assert.deepEqual(
     formatDeviceStatusDisplay({
       ...baseDev,
@@ -694,13 +686,12 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     await settle(el);
 
     const root = el.shadowRoot!;
-    // Multi-scope headings & role group rendered
     assert.equal(root.querySelectorAll(".ac-scope-heading").length, 2);
     assert.ok(root.querySelector('[data-role-group="circulation_fan"]'));
     assert.equal(root.querySelectorAll(".ac-row.is-subrow").length, 2);
     assert.ok((root.textContent || "").includes("In 20% · Out 20%"));
 
-    // Extract entity change triggers live refresh
+    // Composite KWL watches extract_entity_id alongside the primary supply actuator_id
     assert.equal(wsCalls, 1);
     el.hass = makeHass({
       ...baseStates,
@@ -709,7 +700,6 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     await settle(el);
     assert.equal(wsCalls, 2);
 
-    // Clicking Extend (+) on paused device opens extend menu & passes extend: true
     const extendBtn = root.querySelector<HTMLButtonElement>(
       '[data-actuator-id="fan.upper"] .ac-extend-btn',
     )!;
@@ -728,7 +718,7 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
       extend: true,
     });
 
-    // Clicking Resume all resumes ONLY paused/held actuators via set_actuator_exclusion
+    // Resume all skips active devices and resumes only paused/held actuators
     const resumeAllBtn = root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!;
     resumeAllBtn.click();
     await settle(el);
@@ -836,7 +826,6 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
   >;
   document.body.appendChild(el);
   try {
-    // Waiting state before hass is assigned
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
     assert.equal(el.hass, null);
@@ -860,7 +849,6 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     assert.equal(subscribedParams[0].scope, "tent");
     assert.ok(el.shadowRoot!.textContent!.includes("Push Exhaust"));
 
-    // Live push update renders new state immediately
     pushCb!({
       ...initialPayload,
       devices: [
@@ -886,7 +874,6 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     assert.equal(serviceCalls[0].duration_minutes, 1440);
     assert.ok(fallbackWsMsgs.some((m) => m.type === "kraut_control/actuator_overview"));
 
-    // Subscribe error + fallback callWS error invokes onError and renders .ac-error
     el.setConfig({});
     el.hass = {
       language: "en",
@@ -1075,20 +1062,18 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     await settle(el);
 
     const root = el.shadowRoot!;
-    // Header hidden, fault row rendered, target hint rendered, manual hold fallback label rendered
     assert.equal(root.querySelector(".ac-header"), null);
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"].is-fault'));
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-icon.is-fault'));
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-dot.is-fault'));
     assert.ok(root.querySelector('[data-actuator-id="switch.heater"] .ac-val-hint'));
     assert.ok(root.textContent!.includes("Manual hold"));
-    // Role group with all devices off and differing reasons/priorities
+    // Differing reasons/priorities in a role group suppress shared header labels
     const group = root.querySelector('[data-role-group="circulation_fan"]')!;
     assert.ok(group.querySelector(".ac-icon.is-paused"));
     assert.equal(group.querySelector(".ac-group-reason"), null);
     assert.equal(group.querySelector(".ac-group-prio"), null);
 
-    // Lung room status entity change triggers refresh
     const wsBeforeLung = wsCalls.length;
     el.hass = {
       ...hassNoCallService,
@@ -1104,7 +1089,6 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     await settle(el);
     assert.equal(wsCalls.length, wsBeforeLung + 1);
 
-    // Open pause menu -> toggle same button closes it
     const pauseBtn = root.querySelector<HTMLButtonElement>(
       '[data-actuator-id="switch.heater"] .ac-pause-btn',
     )!;
@@ -1115,14 +1099,12 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     await settle(el);
     assert.equal(root.querySelector(".ac-menu"), null);
 
-    // Open pause menu -> click Cancel closes it
     pauseBtn.click();
     await settle(el);
     root.querySelector<HTMLButtonElement>(".ac-menu-btn.is-cancel")!.click();
     await settle(el);
     assert.equal(root.querySelector(".ac-menu"), null);
 
-    // Open pause menu -> click "Until resumed" calls callWS call_service fallback without duration
     pauseBtn.click();
     await settle(el);
     const indefBtn = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn")).find(
@@ -1138,7 +1120,6 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     });
     assert.deepEqual(callSvcMsg.target, { entity_id: "sensor.cfg_status" });
 
-    // Single exclusion error shows actionError alert
     failSingleService = true;
     pauseBtn.click();
     await settle(el);
@@ -1203,25 +1184,21 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
       },
     });
 
-    // Hass without callWS is ignored gracefully
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
     el.hass = null;
 
-    // Not-found with custom empty_message
     el.setConfig(undefined as unknown as Record<string, never>);
     el.hass = makeHass("10");
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("Custom empty growbox."));
 
-    // Not-found with default message
     responsePayload = { found: false, language: "en", devices: [] };
     el.setConfig({ show_header: true });
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
 
-    // Found with empty devices list and no growbox
     responsePayload = {
       found: true,
       language: "en",
@@ -1234,7 +1211,6 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
     assert.ok(el.shadowRoot!.textContent!.includes("No actuators configured"));
     assert.equal(el.shadowRoot!.querySelector(".ac-header .ac-badge"), null);
 
-    // Found with fault group, all-off group, and manual-hold-only summary bar + power sensor
     responsePayload = {
       found: true,
       language: "en",
@@ -1359,7 +1335,6 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
 
     assert.ok(el.shadowRoot!.querySelector('[data-role-group="exhaust_fan"] .ac-icon.is-fault'));
     assert.ok(el.shadowRoot!.querySelector('[data-role-group="grow_light"] .ac-icon.is-off'));
-    // Resume-all button shown when manual_hold_count > 0, no paused badge
     assert.ok(el.shadowRoot!.textContent!.includes("1 manual hold"));
     // Clicking Resume all when no devices are actually paused/held returns early cleanly
     el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
@@ -1384,7 +1359,7 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
     await vi.advanceTimersByTimeAsync(30000);
     assert.equal(wsCalls, beforePeriodic + 1);
 
-    // Core change while a power debounce timer is pending cancels the debounce timer and refreshes immediately
+    // Core state change cancels a pending power debounce timer and refreshes immediately
     const beforeCoreCancel = wsCalls;
     el.hass = makeHass("105");
     await vi.advanceTimersByTimeAsync(10);
@@ -1496,7 +1471,6 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
   >;
   document.body.appendChild(el);
   try {
-    // German pre-load fallback before hass arrives
     el.setConfig({ language: "de" });
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl"));
@@ -1528,7 +1502,6 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     assert.equal(root.querySelector(".ac-table-head")?.getAttribute("role"), null);
     assert.equal(root.querySelector(".ac-ident div"), null);
 
-    // Open Extend menu -> pressing Escape closes it
     root.querySelector<HTMLButtonElement>(".ac-extend-btn")!.click();
     await settle(el);
     assert.ok(root.querySelector('.ac-menu[data-menu-mode="extend"]'));
@@ -1546,7 +1519,7 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     await settle(el);
     assert.equal(root.querySelector(".ac-menu"), null);
 
-    // Pause again -> open Resume -> _busyIds stays locked AND resume-all button stays disabled until refresh resolves
+    // Busy lock & disabled Resume-all persist until the post-action push refresh resolves
     pushCb!(pausedPayload);
     await settle(el);
     root.querySelector<HTMLButtonElement>(".ac-resume-btn")!.click();
@@ -1559,7 +1532,6 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     await settle(el);
     assert.ok(root.querySelector(".ac-pause-btn"));
 
-    // Setting hass = null tears down the push subscription cleanly
     assert.equal(unsubCalls, 0);
     el.hass = null;
     assert.equal(unsubCalls, 1);

@@ -73,6 +73,7 @@ def rollover_daily_budget_if_needed(
     active across midnight until explicitly cleared after grower inspection.
     """
     prev_date = coordinator.stored_state.daily_budget_date
+    # Monotonic YYYY-MM-DD guard prevents clock rollback from resetting the daily cap early.
     if prev_date and prev_date >= today_iso:
         return False
     coordinator.stored_state.daily_budget_date = today_iso

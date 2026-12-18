@@ -55,7 +55,6 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
     language: "de-DE",
   });
 
-  // Subview views ("journal" and "devices") pass through cleanly
   await KrautControlViewStrategy.generate({ view: "journal", growbox: "Flower Tent" }, mockHass);
   assert.deepEqual(calls[3], {
     type: "kraut_control/dashboard_config",
@@ -83,7 +82,7 @@ test("Strategies handle missing config, language fallbacks, path/room overrides,
     },
   });
 
-  // Dashboard: undefined config and no language on hass -> omits language and returns dashboard verbatim
+  // Dashboard: missing config and hass language omits language key
   const dashNoConfig = await KrautControlDashboardStrategy.generate(undefined, makeHass());
   assert.equal(dashNoConfig.title, "Default Title");
   assert.deepEqual(calls[0], { type: "kraut_control/dashboard_config" });
@@ -98,7 +97,7 @@ test("Strategies handle missing config, language fallbacks, path/room overrides,
     language: "en-GB",
   });
 
-  // Dashboard: falls back to hass.language when locale is absent; whitespace-only language is ignored
+  // Dashboard: falls back to hass.language without locale; ignores blank language
   await KrautControlDashboardStrategy.generate(undefined, makeHass({ language: "en" }));
   assert.deepEqual(calls[2], {
     type: "kraut_control/dashboard_config",
@@ -118,7 +117,6 @@ test("Strategies handle missing config, language fallbacks, path/room overrides,
     view: "growbox",
   });
 
-  // View: path override is applied
   const viewWithPath = await KrautControlViewStrategy.generate(
     { view: "overview", path: "kraut-overview", language: "de" },
     makeHass(),
@@ -130,7 +128,7 @@ test("Strategies handle missing config, language fallbacks, path/room overrides,
     language: "de",
   });
 
-  // Section: undefined config defaults section to "cockpit", omits growbox/room/language, returns section verbatim
+  // Section: missing config defaults section to "cockpit" without extra keys
   const secDefault = await KrautControlSectionStrategy.generate(undefined, makeHass());
   assert.equal(secDefault.column_span, undefined);
   assert.deepEqual(calls[6], {

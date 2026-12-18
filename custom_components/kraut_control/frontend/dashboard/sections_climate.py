@@ -48,7 +48,7 @@ def _build_cockpit_section(
     control_cards.extend(_build_tent_alert_tiles(entity_reg, entry))
     control_cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
 
-    # Conditional alert timers (hidden during clean normal operation)
+    # Countdown timers are "unknown" when idle, so hide them during normal operation.
     if (
         maint_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "maintenance_pause_ends_at")
     ) is not None:
@@ -136,7 +136,7 @@ def _build_canopy_physics_section(
         "heading_style": "title",
         "icon": "mdi:leaf-circle-outline",
     }
-    # Context-sensitive leaf dew-point spread badge (ΔT), hidden when relaxed in veg/seedling
+    # Show leaf dew-point spread (ΔT) in mold-risk phases or within 1.0 °C of the min threshold.
     if (
         dp_spread_eid := _lookup_entity_id(entity_reg, entry.entry_id, "dew_point_spread")
     ) is not None:
@@ -165,6 +165,8 @@ def _build_canopy_physics_section(
     vpd_item = _lookup_entity_entry(entity_reg, entry.entry_id, "leaf_vpd")
     vpd_band = eff_targets.target_leaf_vpd_kpa
     if vpd_item is not None and vpd_band is not None:
+        # Keep HA gauge segment boundaries strictly ascending with visible low/target/high arcs
+        # even for tight or extreme custom recipe VPD bands (min=0.2 kPa).
         low_seg = max(0.25, round(vpd_band.low, 2))
         high_seg = max(low_seg + 0.05, round(vpd_band.high, 2))
         gauge_max = max(2.2, round(high_seg + 0.4, 2))

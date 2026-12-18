@@ -82,7 +82,6 @@ test("createLazyCardClass forwards config, hass, sizing, and delegates after laz
   assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent A" });
   assert.equal(inner.receivedHass, fakeHass);
 
-  // Subsequent updates forward directly to the mounted inner card
   const nextHass: HomeAssistant = { language: "en", callWS: async () => ({}) as never };
   el.setConfig({ type: `custom:${tag}`, growbox: "Tent B" });
   el.hass = nextHass;
@@ -317,7 +316,6 @@ test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve an
   document.body.appendChild(zEl);
   zEl.setConfig({ type: `custom:${zombieTag}` });
   zEl.hass = { language: "en", callWS: async () => ({}) as never };
-  // Unmount BEFORE chunk resolves
   zEl.remove();
   releaseZombie(TrackedInnerCard);
   await settle();

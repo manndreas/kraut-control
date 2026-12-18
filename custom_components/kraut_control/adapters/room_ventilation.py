@@ -48,7 +48,7 @@ class RoomVentilationSnapshot:
 
 
 class RoomVentilationAdapter(HardwareAdapter):
-    """Composite Lung-Room ventilation adapter (Meltem preset ``select`` or HRV ``fan`` pair).
+    """Composite Lung-Room ventilation adapter (Meltem ``select``, ``number``, or ``fan`` pair).
 
     Implements ADR-2 two-tier state handling:
     - ``capture_transient_snapshot()`` / ``async_restore_transient_snapshot()`` for short
@@ -148,6 +148,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         if snap is None:
             return False
 
+        # Validate numeric snapshot before registering context/hooks so corrupt state never
+        # opens a bogus echo window.
         restored_num_val: float | None = None
         if snap.primary_entity_id.startswith("number."):
             try:
@@ -157,12 +159,15 @@ class RoomVentilationAdapter(HardwareAdapter):
             if not math.isfinite(restored_num_val):
                 return False
 
+        # Notify caller before dispatch so the override tracker sees ctx before HA state events.
         ctx = self._new_context()
         if before_dispatch is not None:
             before_dispatch(ctx)
 
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
+                # Sync _last_applied_command with restored state so ManualOverrideTracker
+                # convergence checks do not treat restored echoes as a manual takeover.
                 if snap.primary_entity_id.startswith("select."):
                     await self._hass.services.async_call(
                         "select",
@@ -239,6 +244,8 @@ class RoomVentilationAdapter(HardwareAdapter):
                         preset_mode=snap.primary_preset if primary_on else None,
                         reason_key="restore_transient_snapshot",
                     )
+        # Leave _transient_snapshot intact on failure for retry; ServiceNotFound during startup
+        # is non-fatal and does not trip the dispatch-failure flag.
         except ServiceNotFound:
             return False
         except (HomeAssistantError, TimeoutError) as err:
@@ -268,6 +275,8 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return await self.async_restore_transient_snapshot(before_dispatch=before_dispatch)
             return False
 
+        # Baseline standby supersedes any mid-run snapshot; pre-validate select options before
+        # allocating ctx/hooks so a missing baseline preset never opens an echo window.
         self._transient_snapshot = None
         if self._primary_entity_id.startswith("select."):
             primary_check = self._hass.states.get(self._primary_entity_id)
@@ -472,6 +481,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         if self._primary_entity_id.startswith("select."):
             off_opt, active = self._resolve_select_options(primary)
             if primary.state in (off_opt, STATE_OFF):
+                # On Meltem KWL selects, "inactive" means Individual mode (not 0 m³/h);
+                # report level_pct=None so UI/logbook does not falsely display 0%.
                 if primary.state == off_opt and off_opt.strip().lower() == "inactive":
                     return False, None, primary.last_changed
                 return False, 0.0, primary.last_changed
@@ -491,6 +502,7 @@ class RoomVentilationAdapter(HardwareAdapter):
             pct = min(100.0, max(0.0, round(((raw_val - min_v) / (max_v - min_v)) * 100.0, 1)))
             if pct > 0.0:
                 return True, pct, primary.last_changed
+            # Asymmetric HRV operation: still active while the paired extract fan is running.
             ext_on, ext_pct, ext_changed = self._read_extract_fan_state()
             if ext_on:
                 return True, ext_pct, ext_changed or primary.last_changed
@@ -510,6 +522,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         off_opt, active = self._resolve_select_options(primary)
         level = _finite_num(command.level_pct)
         if not command.turn_on or (level is not None and level <= 0.0):
+            # Meltem "inactive" reverts to Individual mode instead of throttling airflow; keep
+            # humidification throttle (from engine.arbiter) at the lowest active step instead.
             if (
                 command.reason_key == "arbiter_throttle_for_humidification"
                 and off_opt.strip().lower() == "inactive"
@@ -545,6 +559,7 @@ class RoomVentilationAdapter(HardwareAdapter):
             target_pct = round(min(100.0, max(1.0, eff_level)))
             step = _finite_num(fan_state.attributes.get("percentage_step"))
             deadband = self._write_guard.level_deadband_pct
+            # Widen deadband to half a fan step so quantized speed reports converge cleanly.
             if step is not None and step > 0.0:
                 deadband = max(deadband, step / 2.0)
             return raw_pct is not None and abs(raw_pct - target_pct) <= deadband
@@ -631,6 +646,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         primary_off = not command.turn_on or (level is not None and level <= 0.0)
         extract_level = sec_level if sec_level is not None else level
         extract_off = not command.turn_on or (extract_level is not None and extract_level <= 0.0)
+        # _new_context applies one expected_state across all watched entities; omit it when
+        # supply and extract target opposite on/off states to avoid false manual-override holds.
         expected_state: str | None
         if self._extract_entity_id is not None and primary_off != extract_off:
             expected_state = None
@@ -717,6 +734,8 @@ class RoomVentilationAdapter(HardwareAdapter):
 
         state = self._hass.states.get(fan_id)
         features = int(state.attributes.get("supported_features", 0)) if state else 0
+        # If supported_features is absent (e.g. briefly unavailable), optimistically attempt
+        # to restore the captured preset/speed instead of degrading to bare turn_on.
         has_attrs = state is not None and "supported_features" in state.attributes
         can_preset = not has_attrs or bool(features & FanEntityFeature.PRESET_MODE)
         can_speed = not has_attrs or bool(features & FanEntityFeature.SET_SPEED)
@@ -792,6 +811,7 @@ def _compute_number_value(state: State | None, pct: float) -> float:
         return min_v
     raw_target = min_v + (clamped_pct / 100.0) * (max_v - min_v)
     steps = round((raw_target - min_v) / step)
+    # Positive pct must not snap down to min_v (off) when at least one step fits.
     if steps < 1 and min_v + step <= max_v:
         steps = 1
     return min(max_v, max(min_v, round(min_v + steps * step, 4)))

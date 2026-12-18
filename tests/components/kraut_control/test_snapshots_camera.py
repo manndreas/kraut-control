@@ -381,8 +381,8 @@ def test_select_due_snapshot_slot_overnight_midnight_and_dst() -> None:
         == "2026-12-15:morning"
     )
 
-    # 2) Overnight 12/12 (20:00–08:00) crossing Spring-Forward DST night (2026-03-28 -> 2026-03-29)
-    # 20:00 CET + 12 real hours = 09:00 CEST. At 06:30 CEST (9.5h elapsed), slot is 2026-03-28:afternoon.
+    # 2) Overnight 12/12 (20:00-08:00) across Spring-Forward DST (2026-03-28 -> 2026-03-29):
+    # 20:00 CET + 12 real hours = 09:00 CEST; 06:30 CEST (9.5h elapsed) -> 2026-03-28:afternoon.
     dt_spring = datetime(2026, 3, 29, 6, 30, tzinfo=berlin)
     win_spring = evaluate_photoperiod_window(
         dt_spring.time(), lights_on_time=time(20, 0), hours_on=12.0, local_dt=dt_spring
@@ -425,7 +425,7 @@ def test_select_due_snapshot_slot_overnight_midnight_and_dst() -> None:
         == "2026-10-24:solar_noon"
     )
 
-    # 4) Direct PhotoperiodWindow without cycle_start_date still resolves via local_dt & naive fallback
+    # 4) PhotoperiodWindow without cycle_start_date falls back to local_dt and naive date math
     win_no_cycle_date = PhotoperiodWindow(
         is_lights_on=True,
         minutes_into_period=840.0,
@@ -527,7 +527,7 @@ def test_encode_snapshot_jpeg_and_timelapse_gif_generation(tmp_path: Path) -> No
     with Image.open(tmp_path / out_small) as gif_small:
         assert gif_small.size == (200, 150)
 
-    # Path traversal outside export_dir is rejected for both source & output, & max_frames subsamples
+    # Reject source/output path traversal outside export_dir; max_frames subsamples
     outside = tmp_path.parent / "escaped_snap.jpg"
     outside.write_bytes(encode_snapshot_jpeg(rgb_webp))
     try:
@@ -593,7 +593,7 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
 
     assert await async_fetch_camera_bytes(hass, "sensor.not_a_camera") is None
 
-    # Corrupt bytes fail encoding cleanly; duplicate-second captures auto-suffix _2.jpg
+    # Duplicate-second captures auto-suffix _2.jpg; corrupt bytes fail cleanly
     with patch(
         "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=png_bytes),

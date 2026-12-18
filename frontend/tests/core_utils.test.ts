@@ -52,7 +52,6 @@ describe("registry helpers", () => {
       expect(readCards()).toHaveLength(1);
       expect(readCards()?.[0].type).toBe("kc-test-card-a");
 
-      // Duplicate type is ignored
       registerCustomCard({
         type: "kc-test-card-a",
         name: "Test Card A Duplicate",
@@ -61,7 +60,6 @@ describe("registry helpers", () => {
       expect(readCards()).toHaveLength(1);
       expect(readCards()?.[0].name).toBe("Test Card A");
 
-      // Distinct type is appended
       registerCustomCard({
         type: "kc-test-card-b",
         name: "Test Card B",

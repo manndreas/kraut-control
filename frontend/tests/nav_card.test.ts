@@ -197,7 +197,6 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
     assert.match(txt1, /3 aktiv · 0 pausiert/);
     assert.equal(el.shadowRoot!.querySelector(".nav-badge"), null);
 
-    // Click Journal navigation row -> dispatches HA location-changed event
     const journalBtn = el.shadowRoot!.querySelector(
       'button[data-nav="journal"]',
     ) as HTMLButtonElement | null;
@@ -260,7 +259,7 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Loading…"));
 
-    // 2. setConfig after hass passes entity_id and renders fault badge (takes precedence over paused)
+    // 2. setConfig after hass sends entity_id; fault badge takes precedence over paused
     const wsMsgs: Array<Record<string, unknown>> = [];
     let currentPayload: NavSummaryPayload = {
       found: true,
@@ -310,7 +309,6 @@ test("KrautControlNavCard handles sizing, devices navigation, fault badges, empt
     assert.ok(root.textContent!.includes("Journal & History"));
     assert.ok(root.textContent!.includes("Devices & Control"));
 
-    // Clicking Devices row navigates to devices_path
     const devicesBtn = root.querySelector('button[data-nav="devices"]') as HTMLButtonElement;
     assert.ok(devicesBtn);
     devicesBtn.click();
@@ -500,7 +498,6 @@ test("KrautControlNavCard subscribes via push updates and surfaces subscription 
     });
     assert.ok(sub.pushCb);
 
-    // Push live payload
     sub.pushCb({
       found: true,
       language: "en",
@@ -517,7 +514,6 @@ test("KrautControlNavCard subscribes via push updates and surfaces subscription 
     assert.ok(el.shadowRoot!.textContent!.includes("Day 7 · 2 photos · 4 notes"));
     assert.ok(el.shadowRoot!.textContent!.includes("3 active · 0 paused"));
 
-    // Push updated payload with paused badge
     sub.pushCb({
       found: true,
       language: "en",

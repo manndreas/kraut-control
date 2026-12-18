@@ -1,4 +1,4 @@
-"""Tests for generated Lovelace dashboard layout, sidebar registration, tabs, sections, and capability gating."""
+"""Tests for generated Lovelace dashboard layout, sidebar registration, and capability gating."""
 
 from __future__ import annotations
 
@@ -167,7 +167,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     coord1 = t1.runtime_data.coordinator
     assert coord1.data.snapshot.growbox.ppfd_umol == pytest.approx(600.0)
 
-    # Multi-tent dashboard includes picture-entity at bottom of overview AND Cockpit (vitals above fold)
+    # Camera picture-entity sits at bottom of Overview & Cockpit so vitals stay above the fold
     dash_cfg = build_dashboard_config(hass)
     assert any(
         c.get("type") == "picture-entity"
@@ -203,7 +203,6 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert lm_entity_reloaded is not None
     assert lm_entity_reloaded.current_option == "manual_percent"
 
-    # Verify has_dimmable_grow_light branches (switch=False, number=True, onoff light=False)
     hass.config_entries.async_update_entry(t1, data={**t1.data, CONF_GROW_LIGHT: "switch.plug"})
     await hass.async_block_till_done()
     assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
@@ -248,7 +247,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     await hass.async_block_till_done()
     assert t1.runtime_data.coordinator._unsub_pulse_timer is not None
 
-    # Dashboard resilience when user disables/removes entities in EntityRegistry
+    # Dashboard builds cleanly even if all entities for a tent are removed from EntityRegistry
     from homeassistant.helpers import entity_registry as er
 
     ent_reg = er.async_get(hass)
@@ -259,7 +258,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
     assert lung_view["title"] == "Cam Room"
 
-    # Disabling register_sidebar_dashboard on both tents removes the sidebar dashboard cleanly
+    # Sidebar dashboard unregisters only once every tent disables register_sidebar_dashboard
     for entry in (t1, t2):
         hass.config_entries.async_update_entry(
             entry,
@@ -386,17 +385,15 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     assert await hass.config_entries.async_setup(t1.entry_id)
     await hass.async_block_till_done()
 
-    # Foreign panel was preserved
     assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
     await async_sync_sidebar_dashboard(hass)
     assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
 
-    # Capability gating: quiet_hours exists for circulation-only tent; speed sliders omitted for switch.*
+    # Quiet hours exists for circ-only tent; speed sliders are omitted for binary switch.* fans
     assert hass.states.get("switch.binary_circ_tent_quiet_hours") is not None
     assert hass.states.get("number.binary_circ_tent_minimum_circulation_speed") is None
     assert hass.states.get("number.binary_circ_tent_maximum_circulation_speed") is None
 
-    # Exercise has_variable_circulation_fan across number.*, binary fan.*, and SET_SPEED fan.*
     hass.states.async_set("fan.standby_onoff_only", "on", {"supported_features": 0})
     fake_coord = SimpleNamespace(
         hass=hass,
@@ -410,7 +407,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: [""]}
     assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
 
-    # Switching to Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv (NOT preset "low"!)
+    # Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv instead of preset "low"
     arbiter = LungRoomDomainCoordinator.async_get(hass)
     room_rt = arbiter._rooms["shared_standby_room"]
     room_rt.was_standby = False
@@ -477,7 +474,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     await hass.async_block_till_done()
     assert arbiter._rooms["shared_standby_room"].ventilation_adapter is orig_vent_adapter
 
-    # Unloading tent 1 keeps room's own StartupGraceTracker alive for tent 2
+    # Shared room stays registered until the last participating tent unloads
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert "shared_standby_room" in arbiter._rooms
     assert await hass.config_entries.async_unload(t2.entry_id)
@@ -514,7 +511,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
 
     dash = build_dashboard_config(hass)
-    # Overview + 2*(main + journal + devices) + Field Guide = 8 views (4 top-level tabs + 4 subviews)
+    # Overview + 2*(main + journal + devices) + Field Guide = 8 views (4 tabs + 4 subviews)
     assert len(dash["views"]) == 8
     for view in dash["views"]:
         assert view.get("icon")
@@ -566,12 +563,12 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert climate_card["name"] == "Temporary phase offset"
     assert climate_card["features"] == [{"type": "target-temperature"}]
 
-    # Per-user language override produces German headings & labels regardless of hass.config.language
+    # Explicit language override yields German labels regardless of hass.config.language
     dash_de_override = build_dashboard_config(hass, language="de")
     assert dash_de_override["views"][0]["title"] == "Alle Growboxen"
     assert dash_de_override["views"][-1]["title"] == "Kraut-Guide"
 
-    # Multi-tent overview surfaces conditional safety alerts (condensation_risk, device_fault, sensor_degraded)
+    # Multi-tent overview must surface all three conditional safety alerts
     overview_entities = {
         c.get("entity")
         for sec in dash["views"][0]["sections"]
@@ -606,7 +603,6 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert st_card["resume_entity"] == "button.growbox_andi_resume_autopilot"
     assert st_card["grid_options"] == {"columns": "full", "rows": "auto"}
 
-    # Overview view also uses the multi-line status card per tent
     overview_status_cards = [
         c
         for sec in dash["views"][0]["sections"]
@@ -622,7 +618,6 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     )
     assert fault_tile["state_content"] == ["state", "fault_summary"]
 
-    # No entity card on the tent view should be prefixed with the growbox name
     for (ctype, _eid), card in by_entity.items():
         if ctype in ("tile", "gauge", "sensor", "thermostat"):
             assert not str(card.get("name", "")).startswith("Growbox Andi")
@@ -772,8 +767,8 @@ async def _build_two_tent_layout_dashboard(
     hass.states.async_set("sensor.grid_ph", "6.1")
     hass.states.async_set("sensor.grid_wtemp", "20.0")
 
-    # Tent 1: Full setup with odd counts of external actuators (4 airflow/climate -> even; 3 windows -> odd)
-    # Plus Tent 2: Drying tent with NO grow light (tests omitted Lighting section & full-width Pause button)
+    # Tent 1: full setup (3 windows exercises odd-count packing); Tent 2: drying tent without
+    # a grow light (exercises omitted Lighting section and full-width Pause button).
     t1 = MockConfigEntry(
         domain=DOMAIN,
         title="Flower Box",
@@ -853,7 +848,7 @@ async def _build_two_tent_layout_dashboard(
 async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     hass: HomeAssistant,
 ) -> None:
-    """Verify external friendly names, split lighting/airflow sections, dew-point badge, and dedup."""
+    """Verify external names, split lighting/airflow sections, dew-point badge, and dedup."""
     dash, _t1, _t2 = await _build_two_tent_layout_dashboard(hass)
     views_by_title = {v["title"]: v for v in dash["views"]}
     t1_view = views_by_title["Flower Box"]
@@ -861,9 +856,8 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     t2_view = views_by_title["Dry Box"]
     room_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
 
-    # 1) External window contact tiles MUST NOT override `name` (HA displays full friendly_name),
-    # while direct hardware actuator toggles are omitted from Autopilot main tabs and
-    # represented via Regulated Devices cards in Devices subview (scope=tent) & Lung Room (scope=lung_room).
+    # 1) External window tiles must omit `name` so HA renders full friendly_name; raw hardware
+    # actuator toggles stay off Autopilot main tabs and live in scoped actuators cards instead.
     all_dash_cards = [card for v in dash["views"] for sec in v["sections"] for card in sec["cards"]]
     for win_eid in (
         "binary_sensor.win_left",
@@ -878,7 +872,6 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     for hw_eid in ("light.grid_led", "number.exhaust_lvl", "fan.grid_circ_1", "switch.grid_hum"):
         assert not any(c.get("entity") == hw_eid for c in all_dash_cards)
 
-    # Devices subview uses wide scope="tent" actuators card; Lung Room uses scope="lung_room"
     t1_act_card = next(
         c
         for sec in t1_devices["sections"]
@@ -901,7 +894,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
             if feat.get("type") == "numeric-input":
                 assert feat.get("style") == "buttons"
 
-    # 3) Column 3 combines Lighting + Airflow + reactive Nav Card on Flower Box; Lighting omitted on Dry Box
+    # 3) Column 3 combines Lighting + Airflow + Nav Card; Dry Box omits Lighting
     t1_all_headings = [
         c.get("heading")
         for sec in t1_view["sections"]
@@ -1028,7 +1021,7 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "sensor.bed_a_reservoir_ph",
     )
 
-    # Journal subview: wide column_span=2 journal + right sidebar with separated Run Lifecycle & Energy
+    # Journal subview: wide column_span=2 log + sidebar splitting Run Lifecycle & Energy
     assert t1_journal["sections"][0]["column_span"] == 2
     journal_sidebar_cards = t1_journal["sections"][1]["cards"]
     sidebar_headings = [
@@ -1052,7 +1045,7 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "sensor.flower_box_projected_run_electricity_cost",
     )
 
-    # Lung Room: single room omits redundant tab-name prefix, 3 balanced columns, window & tuning pairs align
+    # Single Lung Room: 3 balanced columns, 3rd window expands full-width, tuning pairs align
     assert len(room_view["sections"]) == 3
     room_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in room_view["sections"]}
     room_status_pos = _simulate_section_rows(room_by_heading["Raum-Status"])
@@ -1075,7 +1068,7 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
 async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     hass: HomeAssistant,
 ) -> None:
-    """R10-07/R10-08/R10-09: lung_room not-found, sparkline/overview/jar packing, live tips & cache."""
+    """R10-07/08/09: lung_room missing guard, tile packing, live phase tips, and cache."""
     from homeassistant.helpers import entity_registry as er
 
     from custom_components.kraut_control.const import (
@@ -1101,7 +1094,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert missing_lr["cards"][0]["type"] == "markdown"
     assert "No Such Tent" in missing_lr["cards"][0]["content"]
 
-    # R10-08 (2): disabling lung_room_humidity makes remaining temperature sparkline full-width (rows=2)
+    # R10-08 (2): disabling lung_room_humidity expands remaining temp sparkline to full width
     from custom_components.kraut_control.identifiers import entity_unique_id
 
     ent_reg = er.async_get(hass)
@@ -1169,8 +1162,8 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert len(jar_tiles) >= 2
     assert all(c["grid_options"]["columns"] == "full" for c in jar_tiles)
 
-    # R10-07: _build_field_guide_tip_section uses live effective_targets() even when coord.data is None
-    # and survives None numeric options cleanly
+    # R10-07: phase_tip uses live effective_targets() when coord.data is None and tolerates
+    # None numeric options without crashing.
     hass.config_entries.async_update_entry(
         t1,
         options={

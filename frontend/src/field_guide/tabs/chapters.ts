@@ -52,6 +52,8 @@ export function matchesSearchQuery(haystack: string, rawQuery: string): boolean 
   if (!q) return true;
   const normHay = normalizeSearchText(haystack);
   if (normHay.includes(q)) return true;
+  // Match both German digraph folding ("ü" -> "ue") and plain ASCII stripping ("ü" -> "u")
+  // so users typing either "blueten" or "bluten" find "Blüten".
   const qFolded = foldUmlautsAndDiacritics(q);
   if (foldUmlautsAndDiacritics(normHay).includes(qFolded)) return true;
   const qStripped = stripDiacriticsOnly(q);

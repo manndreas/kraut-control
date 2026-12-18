@@ -80,6 +80,7 @@ def _prepare_demo_dir() -> None:
     ):
         target = DEMO_CONFIG_DIR / name
         if target.exists():
+            # rmtree skips plain files (e.g. .HA_VERSION, .ha_run.lock), so fall back to unlink.
             shutil.rmtree(target, ignore_errors=True)
             if target.exists():
                 target.unlink()
@@ -281,6 +282,8 @@ def _seed_recorder_history() -> None:
     steps = 48
     step_s = 1800  # 30 minutes -> 24h window
 
+    # Final samples (i == steps - 1) are pinned to live values in demo_config/configuration.yaml
+    # so sparklines join the current card reading without a step jump.
     def _temp_curve(i: int) -> float:
         # Realistic day/night cycle ending at 25.4 °C
         frac = i / steps
@@ -353,6 +356,7 @@ def _seed_recorder_history() -> None:
             if row is None:
                 continue
             metadata_id = row[0]
+            # Reuse the live row's attributes_id so HA history retains unit and state_class.
             attr_row = conn.execute(
                 "SELECT attributes_id FROM states WHERE metadata_id = ? "
                 "ORDER BY state_id DESC LIMIT 1",
@@ -362,6 +366,7 @@ def _seed_recorder_history() -> None:
 
             rows_to_insert = []
             for i in range(steps):
+                # Offset by 60s so synthetic history strictly predates the live Recorder state.
                 ts = now_ts - (steps - i) * step_s - 60.0
                 rows_to_insert.append((str(fn(i)), ts, ts, ts, attributes_id, 0, metadata_id))
             conn.executemany(
@@ -409,6 +414,7 @@ def _create_demo_ai_task(token: str) -> str:
 def _demo_lights_on_time() -> str:
     """Keep Flower Tent 1 inside its 12h daytime window regardless of capture hour."""
     hour = time.localtime().tm_hour
+    # Stay >=1h clear of 06:00/18:00 transitions to avoid pre-dark purge or dark-hour lockouts.
     if 7 <= hour < 17:
         return "06:00:00"
     return f"{(hour - 4) % 24:02d}:00:00"
@@ -864,7 +870,7 @@ def _capture_theme(
     _settle_ui(page, 1500)
     page.screenshot(path=str(OUTPUT_DIR / f"integration-overview-{mode}.png"))
 
-    # Resolve device IDs & assign Area once (on first pass)
+    # Area/Device registries are WebSocket-only, so resolve & assign them once on the first pass.
     if not device_map:
         device_map = page.evaluate(
             """async () => {
@@ -908,11 +914,12 @@ def _capture_theme(
             _settle_ui(page, 1500)
             page.screenshot(path=str(OUTPUT_DIR / f"{prefix}-{mode}.png"))
 
-    # 12) Setup Wizard Step 1 (cropped cleanly to dialog)
+    # 12) Setup Wizard Step 1 (framed tightly via VIEWPORT_DIALOG)
     page.set_viewport_size(VIEWPORT_DIALOG)
     page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
     page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
     _settle_ui(page, 1000)
+    # HA varies the "Add ..." button label by integration_type and Core version.
     add_btn = (
         page.get_by_role("button", name="Add service")
         .or_(page.get_by_role("button", name="Add device"))
@@ -1125,8 +1132,8 @@ def main() -> int:
             except RuntimeError:
                 if "inspection_light" not in btn:
                     raise
-        # Run one short bounded irrigation pulse and simulate substrate moisture rise
-        # so the Irrigation Zone device shows realistic Activity & daily runtime.
+        # Run one short bounded irrigation pulse and bump simulated VWC mid-pulse (41.5 -> 46.5%)
+        # to satisfy the ΔVWC watchdog and show realistic Activity & daily runtime.
         _http_json(
             "POST",
             "/api/services/button/press",
@@ -1186,6 +1193,7 @@ def main() -> int:
                 },
                 token=token,
             )
+        # Let Recorder flush live entity rows to SQLite before seeding 24h history against them.
         time.sleep(2.0)
         print("Seeding 24h Recorder history for sparkline graphs...")
         _seed_recorder_history()

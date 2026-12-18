@@ -62,6 +62,7 @@ export function serializeExportResponse(
   format: ReportFormat | string = "markdown",
 ): SerializedExport {
   const wrapped = rawResp as Record<string, unknown> | null | undefined;
+  // HA `call_service` with `return_response: true` wraps payloads under `.response`.
   const data = (wrapped?.response ?? wrapped ?? {}) as Record<string, unknown>;
   const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
   const meta = _FORMAT_META[safeFmt];
@@ -74,6 +75,8 @@ export function serializeExportResponse(
   return { content, mimeType: meta.mimeType, ext: meta.ext };
 }
 
+// Delay revoking object URLs so Safari/Firefox finish reading the blob after `link.click()`;
+// multi-MB ZIP archives need a wider window than small Markdown/JSON reports.
 const _TEXT_REVOKE_DELAY_MS = 1_000;
 const _ZIP_REVOKE_DELAY_MS = 30_000;
 
@@ -130,7 +133,7 @@ export function triggerBrowserDownload({
   return blob.size;
 }
 
-/** Extract and sanitize a filename from a ``Content-Disposition`` header, if present. */
+/** Extract and sanitize a filename from a `Content-Disposition` header, if present. */
 export function parseContentDispositionFilename(header: string | null | undefined): string | null {
   if (!header) return null;
   const star = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
@@ -152,7 +155,7 @@ export function parseContentDispositionFilename(header: string | null | undefine
 
 /**
  * Download an authenticated streaming ZIP archive (Markdown + JSON + photos + timelapse)
- * via ``hass.fetchWithAuth`` (no expiring ``?authSig=`` URLs).
+ * via `hass.fetchWithAuth` (no expiring `?authSig=` URLs).
  */
 export async function downloadGrowZip(
   hass: HomeAssistant | null | undefined,
@@ -344,6 +347,7 @@ export class KrautControlReportDownloadCard extends LitElement {
 
   private _hass: HomeAssistant | null = null;
   private _hydrating = false;
+  // Monotonic token to discard stale `_hydrateEntity` responses after unmount or `setConfig`.
   private _hydrateSeq = 0;
   private _hydrateAttemptedKey = "";
   private _hydrateRetryAfterMs = 0;
@@ -396,6 +400,7 @@ export class KrautControlReportDownloadCard extends LitElement {
     if (nextLang !== prevLang) {
       this._langKey = nextLang;
     }
+    // `hass` updates on every HA state tick; gate retries by key and 15s backoff.
     if (!this._resolvedEntity && hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
       if (attemptKey !== this._hydrateAttemptedKey || Date.now() >= this._hydrateRetryAfterMs) {
@@ -420,6 +425,7 @@ export class KrautControlReportDownloadCard extends LitElement {
     return this._config.language || this._hass?.locale?.language || this._hass?.language || "en";
   }
 
+  // Reuse `phase_tip` to auto-discover `status_entity_id` when no explicit `entity` is configured.
   private async _hydrateEntity(): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrating) {
       return;
