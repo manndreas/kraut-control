@@ -1,0 +1,241 @@
+/**
+ * Authenticated 1-click Grow Report browser downloads via Home Assistant's
+ * existing WebSocket session (`kraut_control.export_run_data` with
+ * `return_response: true`) and authenticated streaming ZIP endpoint.
+ */
+
+import type { HomeAssistant, ReportFormat, ReportRunSelection } from "./types.ts";
+
+const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: string }>> = {
+  markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
+  json: { ext: "json", mimeType: "application/json;charset=utf-8" },
+};
+
+function _slugify(value: string): string {
+  return (
+    String(value || "growbox")
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "growbox"
+  );
+}
+
+export function buildReportFilename(
+  growboxName: string,
+  runSelection: ReportRunSelection | string = "current",
+  format: ReportFormat | string = "markdown",
+  now: Date = new Date(),
+): string {
+  const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
+  const meta = _FORMAT_META[safeFmt];
+  const dateStr = now.toISOString().slice(0, 10);
+  const boxSlug = _slugify(growboxName);
+  const selSlug = _slugify(runSelection);
+  return `kraut-control-${boxSlug}-${selSlug}-${dateStr}.${meta.ext}`;
+}
+
+export interface SerializedExport {
+  content: string;
+  mimeType: string;
+  ext: string;
+}
+
+export function serializeExportResponse(
+  rawResp: unknown,
+  format: ReportFormat | string = "markdown",
+): SerializedExport {
+  const wrapped = rawResp as Record<string, unknown> | null | undefined;
+  // HA `call_service` with `return_response: true` wraps payloads under `.response`.
+  const data = (wrapped?.response ?? wrapped ?? {}) as Record<string, unknown>;
+  const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
+  const meta = _FORMAT_META[safeFmt];
+  let content = "";
+  if (safeFmt === "markdown") {
+    content = String(data.content ?? data.markdown ?? "");
+  } else {
+    content = `${JSON.stringify(data, null, 2)}\n`;
+  }
+  return { content, mimeType: meta.mimeType, ext: meta.ext };
+}
+
+// Delay revoking object URLs so Safari/Firefox finish reading the blob after `link.click()`;
+// multi-MB ZIP archives need a wider window than small Markdown/JSON reports.
+const _TEXT_REVOKE_DELAY_MS = 1_000;
+const _ZIP_REVOKE_DELAY_MS = 30_000;
+
+function _sanitizeDownloadFilename(raw: string): string | null {
+  // Strip control chars, path separators (take basename), and leading dots
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional stripping of ASCII control bytes
+  const withoutControl = raw.replace(/[\x00-\x1f\x7f]/g, "");
+  const parts = withoutControl.split(/[\\/]+/);
+  const base = (parts[parts.length - 1] ?? "").trim().replace(/^\.+/, "");
+  return base || null;
+}
+
+function _triggerBlobDownload(blob: Blob, filename: string, revokeDelayMs: number): void {
+  const objectUrl = URL.createObjectURL(blob);
+  let link: HTMLAnchorElement | null = null;
+  try {
+    link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body?.appendChild?.(link);
+    link.click();
+  } finally {
+    link?.remove?.();
+    if (typeof setTimeout === "function") {
+      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), revokeDelayMs);
+      (tid as unknown as { unref?: () => void })?.unref?.();
+    } else {
+      URL.revokeObjectURL?.(objectUrl);
+    }
+  }
+}
+
+export function triggerBrowserDownload({
+  content,
+  mimeType,
+  filename,
+}: {
+  content: string;
+  mimeType: string;
+  filename: string;
+}): number {
+  if (
+    typeof Blob === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof document === "undefined"
+  ) {
+    throw new Error("Browser download API unavailable");
+  }
+  const blob = new Blob([content], { type: mimeType });
+  _triggerBlobDownload(blob, filename, _TEXT_REVOKE_DELAY_MS);
+  return blob.size;
+}
+
+/** Extract and sanitize a filename from a `Content-Disposition` header, if present. */
+export function parseContentDispositionFilename(header: string | null | undefined): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
+  if (star?.[1]) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(star[1].trim());
+    } catch {
+      decoded = star[1].trim();
+    }
+    return _sanitizeDownloadFilename(decoded);
+  }
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) return _sanitizeDownloadFilename(quoted[1]);
+  const bare = /filename=([^;\r\n]+)/i.exec(header);
+  if (bare?.[1]) return _sanitizeDownloadFilename(bare[1]);
+  return null;
+}
+
+/**
+ * Download an authenticated streaming ZIP archive (Markdown + JSON + photos + timelapse)
+ * via `hass.fetchWithAuth` (no expiring `?authSig=` URLs).
+ */
+export async function downloadGrowZip(
+  hass: HomeAssistant | null | undefined,
+  {
+    url,
+    growboxName = "Growbox",
+    runSelection = "current",
+    now = new Date(),
+  }: {
+    url: string;
+    growboxName?: string;
+    runSelection?: string;
+    now?: Date;
+  },
+): Promise<{ filename: string; bytes: number }> {
+  if (!hass || typeof hass.fetchWithAuth !== "function") {
+    throw new Error("Authenticated HTTP fetch unavailable");
+  }
+  if (!url) {
+    throw new Error("Missing ZIP export URL");
+  }
+  if (
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof document === "undefined"
+  ) {
+    throw new Error("Browser download API unavailable");
+  }
+  const resp = await hass.fetchWithAuth(url);
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const body = (await resp.text()).trim();
+      if (body && body.length <= 240) detail = body;
+    } catch {
+      // ignore body read error
+    }
+    throw new Error(detail);
+  }
+  const blob = await resp.blob();
+  const dateStr = now.toISOString().slice(0, 10);
+  const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(runSelection)}-${dateStr}.zip`;
+  const cdHeader =
+    typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
+  const filename = parseContentDispositionFilename(cdHeader) || fallback;
+
+  _triggerBlobDownload(blob, filename, _ZIP_REVOKE_DELAY_MS);
+  return { filename, bytes: blob.size };
+}
+
+export async function downloadGrowReport(
+  hass: HomeAssistant | null | undefined,
+  {
+    entityId,
+    growboxName = "Growbox",
+    runSelection = "current",
+    format = "markdown",
+  }: {
+    entityId: string;
+    growboxName?: string;
+    runSelection?: ReportRunSelection | string;
+    format?: ReportFormat | string;
+  },
+): Promise<{ filename: string; bytes: number }> {
+  if (!hass || typeof hass.callWS !== "function") {
+    throw new Error("Home Assistant WebSocket connection unavailable");
+  }
+  if (!entityId) {
+    throw new Error("Missing growbox status entity");
+  }
+  const safeFormat: ReportFormat = format === "json" ? "json" : "markdown";
+  const rawSel = String(runSelection || "current").trim();
+  const safeSelection: string =
+    rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel) ? rawSel : "current";
+
+  const resp = await hass.callWS({
+    type: "call_service",
+    domain: "kraut_control",
+    service: "export_run_data",
+    target: { entity_id: entityId },
+    service_data: {
+      run_selection: safeSelection,
+      format: safeFormat,
+      include_statistics: true,
+      include_timelapse: false,
+      save_to_file: false,
+    },
+    return_response: true,
+  });
+  const serialized = serializeExportResponse(resp, safeFormat);
+  const filename = buildReportFilename(growboxName, safeSelection, safeFormat);
+  const bytes = triggerBrowserDownload({
+    content: serialized.content,
+    mimeType: serialized.mimeType,
+    filename,
+  });
+  return { filename, bytes };
+}

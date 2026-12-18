@@ -19,6 +19,19 @@ function mustEl<T extends Node>(el: Node | null | undefined, desc: string): T {
   return el as T;
 }
 
+async function waitForTabReady(
+  card: InstanceType<typeof KrautControlFieldGuideCard>,
+): Promise<void> {
+  await settle(card);
+  for (let i = 0; i < 60; i += 1) {
+    const root = card.shadowRoot;
+    if (root && !root.querySelector(".fg-skeleton") && !root.querySelector(".fg-tab-skeleton")) {
+      return;
+    }
+    await settle(card);
+  }
+}
+
 test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculators, and escapes XSS", async () => {
   window.sessionStorage?.clear?.();
   assert.ok(customElements.get("kraut-control-field-guide-card"));
@@ -100,7 +113,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
 
   // Lights off: 19.0 C matches night_temp_c [18, 20], rendered inline (no .live-box)
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   assert.equal(root.querySelector(".live-box"), null);
   assert.ok(root.querySelector("tr.row-active .live-inline.badge-ok"));
   assert.ok(root.innerHTML.includes("18.0–20.0 °C"));
@@ -142,7 +155,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await card.updateComplete;
   assert.equal(root.querySelector(".ai-panel"), null);
   mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   await card._runAiCheck();
   await card.updateComplete;
   const aiMd = mustEl<HTMLElement>(root.querySelector(".ai-md"), ".ai-md");
@@ -167,7 +180,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   );
 
   mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
   await card.updateComplete;
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
@@ -214,7 +227,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   tentSel2.value = "0";
   tentSel2.dispatchEvent(new Event("change"));
   mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   assert.equal(root.getElementById("btn-load-live"), null);
   assert.equal(root.getElementById("btn-reset-live"), null);
   assert.ok(root.querySelector('[data-calc-panel="dli"]'));
@@ -413,7 +426,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   });
   await settle(card);
   mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   const setupHtml = root.innerHTML;
   assert.ok(setupHtml.includes("Flower Tent"));
   assert.ok(setupHtml.includes('class="tier-legend"'));
@@ -483,7 +496,7 @@ test("Field Guide card supports zero-config WebSocket hydration with initial_tab
       } as T;
     },
   };
-  await settle(card);
+  await waitForTabReady(card);
 
   assert.equal(wsCalls.length, 1);
   assert.equal(wsCalls[0].type, "kraut_control/field_guide_config");
@@ -565,7 +578,7 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
       } as T;
     },
   };
-  await settle(card);
+  await waitForTabReady(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   // AI Check is its own top-level tab, and Diagnosis offers a direct handoff button
@@ -575,7 +588,7 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
     "ask AI about symptom button",
   );
   askAiBtn.click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   assert.equal(
     mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").getAttribute(
       "aria-selected",
@@ -859,7 +872,7 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   assert.ok(root.querySelector(".mix-ratio-bar"));
 
   mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
-  await card.updateComplete;
+  await waitForTabReady(card);
   assert.equal(root.querySelectorAll(".chapter-row").length, 11);
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
@@ -1057,7 +1070,7 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
       },
     ],
   });
-  await settle(card);
+  await waitForTabReady(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   assert.equal(root.querySelectorAll(".setup-report").length, 3);
@@ -1628,7 +1641,9 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
   Object.defineProperty(fileInput, "files", { value: [badFile], configurable: true });
   fileInput.dispatchEvent(new Event("change"));
-  await settle(card);
+  for (let i = 0; i < 40 && !root.querySelector('[role="alert"]'); i += 1) {
+    await settle(card);
+  }
   assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("Unsupported file type"));
 
   // Attach 4 photos at once -> capped at AI_MAX_PHOTOS (3), photo button becomes disabled
@@ -3011,5 +3026,159 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
   } finally {
     globalThis.fetch = origFetch;
     globalThis.ResizeObserver = origRO;
+  }
+});
+
+test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors with Retry, and waits for AI Check before focusing", async () => {
+  window.sessionStorage?.clear?.();
+  const origLoaders = KrautControlFieldGuideCard._tabLoaders;
+  KrautControlFieldGuideCard._resetTabModuleCache();
+
+  const makeDeferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+  const calcDeferred = makeDeferred<typeof import("../src/field_guide/tabs/calculators.ts")>();
+  const aiDeferred = makeDeferred<typeof import("../src/field_guide/tabs/ai_check.ts")>();
+  let calcCalls = 0;
+  let chaptersCalls = 0;
+  let chaptersShouldFail = true;
+
+  const realCalcMod = await import("../src/field_guide/tabs/calculators.ts");
+  const realChaptersMod = await import("../src/field_guide/tabs/chapters.ts");
+  const realAiMod = await import("../src/field_guide/tabs/ai_check.ts");
+
+  KrautControlFieldGuideCard._tabLoaders = {
+    ...origLoaders,
+    calculators: () => {
+      calcCalls += 1;
+      return calcDeferred.promise;
+    },
+    chapters: async () => {
+      chaptersCalls += 1;
+      if (chaptersShouldFail) {
+        throw new Error("chunk 503 offline");
+      }
+      return realChaptersMod;
+    },
+    ai_check: () => aiDeferred.promise,
+  };
+
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  try {
+    card.setConfig({
+      type: "custom:kraut-control-field-guide-card",
+      language: "en",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "lazy-1",
+          name: "Lazy Tent",
+          phase: "early_flower",
+          genetics: "photoperiod",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.lazy_status" },
+        },
+      ],
+    });
+    card.hass = {
+      locale: { language: "en" },
+      states: { "sensor.lazy_status": { state: "optimal", attributes: { is_lights_on: true } } },
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await waitForTabReady(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // 1. Clicking Calculators shows height-matched skeleton while chunk is pending
+    mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
+    await card.updateComplete;
+    assert.equal(calcCalls, 1);
+    const skel = root.querySelector('.fg-tab-skeleton[role="status"][aria-busy="true"]');
+    assert.ok(skel, "Expected loading skeleton while calculators chunk is pending");
+
+    // Resolving the chunk renders Calculators; revisiting reuses module cache (no second load)
+    calcDeferred.resolve(realCalcMod);
+    await waitForTabReady(card);
+    assert.ok(root.querySelector('[data-chart-slot="dli"]'));
+
+    mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
+    await card.updateComplete;
+    assert.equal(calcCalls, 1);
+    assert.ok(root.querySelector('[data-chart-slot="dli"]'));
+
+    // 2. Failing Chapters chunk renders error + Retry without breaking other tabs
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
+    for (let i = 0; i < 30 && !root.querySelector(".fg-tab-error"); i += 1) {
+      await settle(card);
+    }
+    assert.equal(chaptersCalls, 1);
+    assert.ok(root.querySelector(".fg-tab-error")?.textContent?.includes("chunk 503 offline"));
+
+    // Switching away and back does not auto-spam retries until user clicks Retry
+    mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-chart-slot="dli"]'));
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
+    await card.updateComplete;
+    assert.equal(chaptersCalls, 1);
+
+    // Clicking Retry recovers cleanly into Chapters
+    chaptersShouldFail = false;
+    mustEl<HTMLButtonElement>(
+      root.querySelector(".fg-tab-error .kc-retry-btn"),
+      "tab retry button",
+    ).click();
+    await waitForTabReady(card);
+    assert.equal(chaptersCalls, 2);
+    assert.equal(Boolean(root.querySelector(".fg-tab-error")), false);
+    assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+
+    // 3. Symptom -> AI Check handoff loads deferred ai_check chunk and focuses #in-ai-focus
+    mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ask-ai-symptom]"),
+      "ask AI about symptom button",
+    ).click();
+    await card.updateComplete;
+    assert.ok(root.querySelector(".fg-tab-skeleton"));
+
+    let focused = false;
+    aiDeferred.resolve(realAiMod);
+    await waitForTabReady(card);
+    const aiInput = mustEl<HTMLTextAreaElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+    assert.ok(aiInput.value.length > 0);
+    aiInput.focus = () => {
+      focused = true;
+    };
+    // Triggering handoff again from Diagnostics while ai_check is cached focuses immediately
+    mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ask-ai-symptom]"),
+      "ask AI about symptom button",
+    ).click();
+    await settle(card);
+    const aiInputCached = mustEl<HTMLTextAreaElement>(
+      root.getElementById("in-ai-focus"),
+      "#in-ai-focus",
+    );
+    assert.ok(aiInputCached.value.length > 0 || focused);
+  } finally {
+    card.remove();
+    KrautControlFieldGuideCard._tabLoaders = origLoaders;
+    KrautControlFieldGuideCard._resetTabModuleCache();
   }
 });

@@ -105,9 +105,8 @@ your first growbox is set up — no YAML copy-pasting required.
   sidebar) includes confirmation-protected **Finish run (Drying)**, **Finish
   drying (Curing)**, and **Start new run** buttons with phase-aware visibility,
   while authenticated 1-click `Markdown`, `JSON`, and `ZIP` report downloads
-  live directly inside the **Grow Journal** export drawer (and are also
-  available as the standalone `custom:kraut-control-report-download-card`
-  without exposing public files under `www/`).
+  live directly inside the **Grow Journal** export drawer without exposing
+  public files under `www/`.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to
@@ -252,11 +251,6 @@ automatically via WebSocket:
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
   ```
-
-- **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**
-  Authenticated 1-click browser downloads (`Markdown`, `JSON`, and `ZIP` bundle
-  with photos & timelapse) for any growbox (`growbox`, `entity`, and
-  `show_header` optional when only 1 growbox exists).
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)
 

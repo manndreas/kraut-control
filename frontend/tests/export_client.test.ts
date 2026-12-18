@@ -1,0 +1,446 @@
+import assert from "node:assert/strict";
+import { test, vi } from "vitest";
+
+import type { HomeAssistant } from "../src/types.ts";
+import { setupDom } from "./dom_helper.ts";
+
+setupDom();
+
+const {
+  buildReportFilename,
+  downloadGrowReport,
+  downloadGrowZip,
+  parseContentDispositionFilename,
+  serializeExportResponse,
+  triggerBrowserDownload,
+} = await import("../src/export_client.ts");
+
+test("export client builds filenames, serializes formats, and triggers download", async () => {
+  const fixedDate = new Date("2026-12-14T12:00:00Z");
+  assert.equal(
+    buildReportFilename("Blütezelt #1", "current", "markdown", fixedDate),
+    "kraut-control-blutezelt-1-current-2026-12-14.md",
+  );
+  assert.equal(
+    buildReportFilename("Veg Tent", "all", "json", fixedDate),
+    "kraut-control-veg-tent-all-2026-12-14.json",
+  );
+  assert.equal(
+    buildReportFilename("Veg Tent", "latest", "unknown", fixedDate),
+    "kraut-control-veg-tent-latest-2026-12-14.md",
+  );
+
+  const mdSer = serializeExportResponse({ response: { content: "# Report" } }, "markdown");
+  assert.equal(mdSer.content, "# Report");
+  assert.equal(mdSer.ext, "md");
+  const jsonSer = serializeExportResponse({ response: { format: "json", runs: [] } }, "json");
+  assert.ok(jsonSer.content.includes('"format": "json"'));
+
+  const wsCalls: Array<Record<string, unknown>> = [];
+  const clicked: Array<{ href: string; download: string }> = [];
+  const origCreateObj = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origCreateEl = document.createElement.bind(document);
+  URL.createObjectURL = () => "blob:mock-report";
+  URL.revokeObjectURL = () => {};
+  document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+    const el = origCreateEl(tag, opts);
+    if (String(tag).toLowerCase() === "a") {
+      const anchor = el as HTMLAnchorElement;
+      anchor.click = () => {
+        clicked.push({ href: anchor.href, download: anchor.download });
+      };
+    }
+    return el;
+  }) as typeof document.createElement;
+
+  try {
+    const mockHass: HomeAssistant = {
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        wsCalls.push(msg);
+        return { response: { content: "# Interim Report" } } as T;
+      },
+    };
+    const res = await downloadGrowReport(mockHass, {
+      entityId: "sensor.flower_controller_status",
+      growboxName: "Flower Tent",
+      runSelection: "current",
+      format: "markdown",
+    });
+    assert.equal(wsCalls.length, 1);
+    assert.equal(wsCalls[0].service, "export_run_data");
+    assert.deepEqual(wsCalls[0].target, {
+      entity_id: "sensor.flower_controller_status",
+    });
+    const svcData = wsCalls[0].service_data as Record<string, unknown>;
+    assert.equal(svcData.run_selection, "current");
+    assert.equal(svcData.save_to_file, false);
+    assert.equal(wsCalls[0].return_response, true);
+    assert.equal(clicked.length, 1);
+    assert.equal(clicked[0].href, "blob:mock-report");
+    assert.ok(res.filename.endsWith(".md"));
+    assert.equal(res.bytes, "# Interim Report".length);
+  } finally {
+    URL.createObjectURL = origCreateObj;
+    URL.revokeObjectURL = origRevoke;
+    document.createElement = origCreateEl;
+  }
+});
+
+test("filename slugify, serializeExportResponse, and parseContentDispositionFilename cover edge inputs", () => {
+  // buildReportFilename default args and slugify fallback when symbols/empty
+  const defaultName = buildReportFilename("Tent A");
+  assert.match(defaultName, /^kraut-control-tent-a-current-\d{4}-\d{2}-\d{2}\.md$/);
+  const fixedDate = new Date("2026-12-14T12:00:00Z");
+  assert.equal(
+    buildReportFilename("!!!", "", "markdown", fixedDate),
+    "kraut-control-growbox-growbox-2026-12-14.md",
+  );
+
+  // serializeExportResponse: legacy markdown key, unwrapped, nullish, default format
+  assert.equal(
+    serializeExportResponse({ response: { markdown: "# Legacy MD" } }).content,
+    "# Legacy MD",
+  );
+  assert.equal(
+    serializeExportResponse({ content: "# Unwrapped" }, "markdown").content,
+    "# Unwrapped",
+  );
+  assert.equal(serializeExportResponse(null, "markdown").content, "");
+  assert.equal(serializeExportResponse(undefined, "json").content, "{}\n");
+
+  assert.equal(parseContentDispositionFilename(null), null);
+  assert.equal(parseContentDispositionFilename(undefined), null);
+  assert.equal(parseContentDispositionFilename(""), null);
+  assert.equal(parseContentDispositionFilename("inline"), null);
+  assert.equal(
+    parseContentDispositionFilename("attachment; filename*=UTF-8''bl%C3%BCte%20report.zip"),
+    "blüte report.zip",
+  );
+  // Malformed percent encoding falls back to raw trimmed value
+  assert.equal(
+    parseContentDispositionFilename("attachment; filename*=UTF-8''bad%E0%A4%A.zip"),
+    "bad%E0%A4%A.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="quoted-report.zip"'),
+    "quoted-report.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename("attachment; filename=bare-report.zip; size=42"),
+    "bare-report.zip",
+  );
+  // Path traversal, control chars, leading dots, and blank values are sanitized
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="../../etc/evil.zip"'),
+    "evil.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="C:\\temp\\grow\x00.zip"'),
+    "grow.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="...hidden.zip"'),
+    "hidden.zip",
+  );
+  assert.equal(parseContentDispositionFilename('attachment; filename="   "'), null);
+  assert.equal(parseContentDispositionFilename('attachment; filename=".."'), null);
+});
+
+test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate errors, cleanup timers, and headers", async () => {
+  const origCreateObj = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origCreateEl = document.createElement.bind(document);
+  const clicked: Array<{ href: string; download: string }> = [];
+  const revoked: string[] = [];
+
+  URL.createObjectURL = () => "blob:test-zip";
+  URL.revokeObjectURL = (url: string) => {
+    revoked.push(url);
+  };
+  document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+    const el = origCreateEl(tag, opts);
+    if (String(tag).toLowerCase() === "a") {
+      const anchor = el as HTMLAnchorElement;
+      anchor.click = () => {
+        clicked.push({ href: anchor.href, download: anchor.download });
+      };
+    }
+    return el;
+  }) as typeof document.createElement;
+
+  try {
+    // triggerBrowserDownload schedules revokeObjectURL via setTimeout
+    vi.useFakeTimers();
+    try {
+      triggerBrowserDownload({
+        content: "# Hi",
+        mimeType: "text/markdown;charset=utf-8",
+        filename: "hi.md",
+      });
+      assert.equal(clicked.length, 1);
+      assert.equal(revoked.length, 0);
+      vi.advanceTimersByTime(1000);
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // triggerBrowserDownload synchronous revoke fallback when setTimeout is unavailable
+    revoked.length = 0;
+    vi.stubGlobal("setTimeout", undefined);
+    try {
+      triggerBrowserDownload({
+        content: "{}",
+        mimeType: "application/json",
+        filename: "sync.json",
+      });
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    URL.createObjectURL = undefined as unknown as typeof URL.createObjectURL;
+    assert.throws(
+      () =>
+        triggerBrowserDownload({
+          content: "x",
+          mimeType: "text/plain",
+          filename: "x.txt",
+        }),
+      /Browser download API unavailable/,
+    );
+    URL.createObjectURL = () => "blob:test-zip";
+
+    await assert.rejects(
+      () => downloadGrowZip(null, { url: "/api/zip" }),
+      /Authenticated HTTP fetch unavailable/,
+    );
+    await assert.rejects(
+      () => downloadGrowZip({ callWS: async () => ({}) as never }, { url: "/api/zip" }),
+      /Authenticated HTTP fetch unavailable/,
+    );
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () => ({ ok: true }) as unknown as Response,
+          },
+          { url: "" },
+        ),
+      /Missing ZIP export URL/,
+    );
+
+    URL.createObjectURL = undefined as unknown as typeof URL.createObjectURL;
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () => ({ ok: true }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /Browser download API unavailable/,
+    );
+    URL.createObjectURL = () => "blob:test-zip";
+
+    // Non-OK HTTP: short body surfaces verbatim; oversized/unreadable falls back to status
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () =>
+              ({
+                ok: false,
+                status: 403,
+                text: async () => "  Access denied  ",
+              }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /Access denied/,
+    );
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () =>
+              ({
+                ok: false,
+                status: 500,
+                text: async () => "x".repeat(300),
+              }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /HTTP 500/,
+    );
+    await assert.rejects(
+      () =>
+        downloadGrowZip(
+          {
+            callWS: async () => ({}) as never,
+            fetchWithAuth: async () =>
+              ({
+                ok: false,
+                status: 502,
+                text: async () => {
+                  throw new Error("stream read error");
+                },
+              }) as unknown as Response,
+          },
+          { url: "/api/zip" },
+        ),
+      /HTTP 502/,
+    );
+
+    vi.useFakeTimers();
+    revoked.length = 0;
+    try {
+      const zipRes = await downloadGrowZip(
+        {
+          callWS: async () => ({}) as never,
+          fetchWithAuth: async () =>
+            ({
+              ok: true,
+              status: 200,
+              headers: {
+                get: (name: string) =>
+                  name.toLowerCase() === "content-disposition"
+                    ? 'attachment; filename="tent-archive.zip"'
+                    : null,
+              },
+              blob: async () => new Blob(["ZIPDATA"], { type: "application/zip" }),
+            }) as unknown as Response,
+        },
+        { url: "/api/zip" },
+      );
+      assert.equal(zipRes.filename, "tent-archive.zip");
+      assert.equal(zipRes.bytes, 7);
+      // ZIP downloads keep ObjectURL alive beyond 1s for Safari/iOS WebView handoff
+      vi.advanceTimersByTime(1000);
+      assert.deepEqual(revoked, []);
+      vi.advanceTimersByTime(29_000);
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // downloadGrowZip success without Content-Disposition header and without setTimeout
+    revoked.length = 0;
+    vi.stubGlobal("setTimeout", undefined);
+    try {
+      const zipFallback = await downloadGrowZip(
+        {
+          callWS: async () => ({}) as never,
+          fetchWithAuth: async () =>
+            ({
+              ok: true,
+              status: 200,
+              blob: async () => new Blob(["1234"], { type: "application/zip" }),
+            }) as unknown as Response,
+        },
+        {
+          url: "/api/zip",
+          growboxName: "Flower Tent",
+          runSelection: "latest",
+          now: new Date("2026-12-14T00:00:00Z"),
+        },
+      );
+      assert.equal(zipFallback.filename, "kraut-control-flower-tent-latest-2026-12-14.zip");
+      assert.equal(zipFallback.bytes, 4);
+      assert.deepEqual(revoked, ["blob:test-zip"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // downloadGrowReport error & runSelection/format sanitization paths
+    await assert.rejects(
+      () => downloadGrowReport(null, { entityId: "sensor.x" }),
+      /Home Assistant WebSocket connection unavailable/,
+    );
+    await assert.rejects(
+      () => downloadGrowReport({ callWS: async () => ({}) as never }, { entityId: "" }),
+      /Missing growbox status entity/,
+    );
+
+    const wsMsgs: Array<Record<string, unknown>> = [];
+    const reportHass: HomeAssistant = {
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        wsMsgs.push(msg);
+        return { response: { format: "json", ok: true } } as T;
+      },
+    };
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "run-12",
+      format: "json",
+    });
+    assert.equal((wsMsgs[0].service_data as Record<string, unknown>).run_selection, "run-12");
+    assert.equal((wsMsgs[0].service_data as Record<string, unknown>).format, "json");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "bogus-value",
+    });
+    assert.equal((wsMsgs[1].service_data as Record<string, unknown>).run_selection, "current");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "all",
+    });
+    assert.equal((wsMsgs[2].service_data as Record<string, unknown>).run_selection, "all");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "latest",
+    });
+    assert.equal((wsMsgs[3].service_data as Record<string, unknown>).run_selection, "latest");
+
+    await downloadGrowReport(reportHass, {
+      entityId: "sensor.box",
+      runSelection: "",
+    });
+    assert.equal((wsMsgs[4].service_data as Record<string, unknown>).run_selection, "current");
+
+    // downloadGrowReport reports UTF-8 byte length (not UTF-16 code units)
+    const utf8Res = await downloadGrowReport(
+      {
+        callWS: async <T = unknown>(): Promise<T> => ({ response: { content: "# Blüte 🌱" } }) as T,
+      },
+      { entityId: "sensor.box", format: "markdown" },
+    );
+    assert.equal(utf8Res.bytes, new Blob(["# Blüte 🌱"]).size);
+    assert.ok(utf8Res.bytes > "# Blüte 🌱".length);
+
+    // triggerBrowserDownload removes temporary <a> even if link.click() throws
+    const beforeAnchors = document.body.querySelectorAll("a").length;
+    document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+      const el = origCreateEl(tag, opts);
+      if (String(tag).toLowerCase() === "a") {
+        (el as HTMLAnchorElement).click = () => {
+          throw new Error("blocked popup");
+        };
+      }
+      return el;
+    }) as typeof document.createElement;
+    assert.throws(
+      () =>
+        triggerBrowserDownload({
+          content: "x",
+          mimeType: "text/plain",
+          filename: "x.txt",
+        }),
+      /blocked popup/,
+    );
+    assert.equal(document.body.querySelectorAll("a").length, beforeAnchors);
+  } finally {
+    URL.createObjectURL = origCreateObj;
+    URL.revokeObjectURL = origRevoke;
+    document.createElement = origCreateEl;
+  }
+});

@@ -1877,6 +1877,7 @@ async def test_widget_unavailable_and_optional_status_tile_branches(
     hass.config_entries.async_update_subentry(
         entry, irr_sub, title="   ", data={**irr_sub.data, CONF_ZONE_NAME: "   "}
     )
+    await hass.async_block_till_done()
     alerts_blank = _build_status_alert_configs(entity_reg, entry)
     lock_alert = next(a for a in alerts_blank if a["kind"] == "irrigation_lockout")
     assert "context" not in lock_alert

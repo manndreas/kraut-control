@@ -934,26 +934,6 @@
     "prio_p3": "P3 Agronomische Optimierung: Blatt-VPD, Tag-/Nacht-Temperatur, DLI und Substrat-Dryback.",
     "prio_p4": "P4 Komfort & Energie: Nachtruhe, Raum-Komfortgrenzen und passiver Luftaustausch vor aktiven Geräten."
   },
-  "report_download": {
-    "title": "Grow-Bericht herunterladen",
-    "scope_label": "Zeitraum",
-    "scope_current": "Aktueller Durchgang (Zwischenbericht)",
-    "scope_latest": "Letzter abgeschlossener Durchgang",
-    "scope_all": "Alle Durchgänge (Archiv + aktuell)",
-    "btn_markdown": "Markdown",
-    "btn_json": "JSON",
-    "btn_zip": "ZIP",
-    "zip_tooltip": "ZIP-Paket inkl. Markdown, JSON, Fotos & Timelapse",
-    "busy": "Bericht wird erstellt…",
-    "done": "Heruntergeladen: {filename}",
-    "error": "Download fehlgeschlagen:",
-    "dismiss": "Schließen",
-    "loading": "Growbox-Export wird geladen…",
-    "waiting": "Warte auf KrautControl…",
-    "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
-    "hydrate_error": "Growbox konnte nicht geladen werden:",
-    "retry": "Erneut versuchen"
-  },
   "phase_tip_card": {
     "loading": "KrautControl-Phasentipp wird geladen…",
     "waiting": "Warte auf KrautControl…",

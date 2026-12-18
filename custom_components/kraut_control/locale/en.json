@@ -934,26 +934,6 @@
     "prio_p3": "P3 Agronomic Optimization: Leaf VPD, day/night temperature, DLI, and substrate dryback.",
     "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances."
   },
-  "report_download": {
-    "title": "Download Grow Report",
-    "scope_label": "Run scope",
-    "scope_current": "Current run (interim)",
-    "scope_latest": "Latest finished run",
-    "scope_all": "All runs (archive + current)",
-    "btn_markdown": "Markdown",
-    "btn_json": "JSON",
-    "btn_zip": "ZIP",
-    "zip_tooltip": "ZIP bundle with Markdown, JSON, photos & timelapse",
-    "busy": "Preparing report…",
-    "done": "Downloaded {filename}",
-    "error": "Download failed:",
-    "dismiss": "Dismiss",
-    "loading": "Loading growbox export…",
-    "waiting": "Waiting for KrautControl…",
-    "empty_growbox": "No active KrautControl growbox found.",
-    "hydrate_error": "Could not load growbox:",
-    "retry": "Retry"
-  },
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",
     "waiting": "Waiting for KrautControl…",

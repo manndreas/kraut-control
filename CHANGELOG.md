@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Home Assistant–Native Dashboard Redesign (All 9 Cards):** Unified all
-  KrautControl dashboard cards with Home Assistant's native look and feel,
-  clean vector icons (removing raw emojis and symbols), Light/Dark contrast
-  improvements, mobile-friendly layouts, clickable entity detail dialogs, and
-  proper loading, empty, and retryable error states.
+- **Home Assistant–Native Dashboard Redesign:** Unified all KrautControl
+  dashboard cards with Home Assistant's native look and feel, clean vector
+  icons (removing raw emojis and symbols), Light/Dark contrast improvements,
+  mobile-friendly layouts, clickable entity detail dialogs, and proper loading,
+  empty, and retryable error states.
 - **Controller Status, Cockpit Guardrails, Lung Room & Subview Navigation:**
   Integrated active safety and problem alerts (with live RH/dew-point detail for
   condensation and Lung-Room mold risk) plus live pause, hold, and inspection
@@ -34,17 +34,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the **24h Light Cycle** card with top-priority safety and schedule-mismatch
   alerts, honest unavailable lamp reporting, dedicated Pre-Dark Purge and Quiet
   Hours tracks, and interactive timeline scrubbing.
-- **Grow Journal, Phase Tip, Regulated Devices & Report Download:** Decluttered
-  the **Grow Journal** with a sleek phase progress bar, collapsible monthly
-  calendar, dedicated **Photos** gallery tab, search and category filters,
-  progressive loading for long runs, and a compact **Export** drawer. Upgraded
-  the dashboard's **Phase Tip** section to a live-updating card with structured
-  target tiles and milestone hints, simplified **Regulated Devices** on narrow
-  screens with fault counts and clearer pause controls, and added **ZIP**
-  bundle downloads to the standalone **Grow Report Download** card.
-- **Field Guide Overhaul (All 6 Tabs):** Redesigned the **Field Guide** with a
-  Home Assistant–style tab bar that automatically follows Home Assistant's
-  language (removing the duplicate language switcher):
+- **Grow Journal, Phase Tip & Regulated Devices:** Decluttered the **Grow
+  Journal** with a sleek phase progress bar, collapsible monthly calendar,
+  dedicated **Photos** gallery tab, search and category filters, progressive
+  loading for long runs, and a compact **Export** drawer (`Markdown`, `JSON`,
+  and `ZIP` bundles). Upgraded the dashboard's **Phase Tip** section to a
+  live-updating card with structured target tiles and milestone hints, and
+  simplified **Regulated Devices** on narrow screens with fault counts and
+  clearer pause controls.
+- **Field Guide Overhaul & On-Demand Tab Loading (All 6 Tabs):** Redesigned the
+  **Field Guide** with a Home Assistant–style tab bar that automatically
+  follows Home Assistant's language (removing the duplicate language switcher)
+  and split all 6 tabs plus chart and AI helpers into on-demand lazy chunks
+  with loading skeletons and retryable error recovery:
   - **Diagnostics & AI Check:** Added a side-by-side desktop symptom/diagnosis
     view, compact mobile symptom carousel, clickable live sensor chips,
     multi-line AI prompt box, and inline data-sources selector.
@@ -77,6 +79,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   margins, typography, alignment, and footer spacing across all 12 handbook
   chapter diagrams (`Ch. 00`–`Ch. 10`) and updated the light/dark README
   architecture diagrams with aligned cards and the new botanical leaf emblem.
+
+### Removed
+
+- **Standalone Grow Report Download Card
+  (`custom:kraut-control-report-download-card`):** Removed the redundant
+  standalone report download card from the frontend bundle and Lovelace Card
+  Picker. Authenticated 1-click `Markdown`, `JSON`, and `ZIP` report exports
+  remain available directly inside the **Grow Journal** card
+  (`custom:kraut-control-journal-card`) **Export** drawer.
 
 ## [0.12.0] - 2026-12-18
 

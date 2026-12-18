@@ -772,50 +772,6 @@ export const STATUS_CARD_I18N = {
 } as const;
 export type StatusCardI18nKey = keyof typeof STATUS_CARD_I18N.en;
 
-export const REPORT_DOWNLOAD_I18N = {
-  "en": {
-    "title": "Download Grow Report",
-    "scope_label": "Run scope",
-    "scope_current": "Current run (interim)",
-    "scope_latest": "Latest finished run",
-    "scope_all": "All runs (archive + current)",
-    "btn_markdown": "Markdown",
-    "btn_json": "JSON",
-    "btn_zip": "ZIP",
-    "zip_tooltip": "ZIP bundle with Markdown, JSON, photos & timelapse",
-    "busy": "Preparing report…",
-    "done": "Downloaded {filename}",
-    "error": "Download failed:",
-    "dismiss": "Dismiss",
-    "loading": "Loading growbox export…",
-    "waiting": "Waiting for KrautControl…",
-    "empty_growbox": "No active KrautControl growbox found.",
-    "hydrate_error": "Could not load growbox:",
-    "retry": "Retry"
-  },
-  "de": {
-    "title": "Grow-Bericht herunterladen",
-    "scope_label": "Zeitraum",
-    "scope_current": "Aktueller Durchgang (Zwischenbericht)",
-    "scope_latest": "Letzter abgeschlossener Durchgang",
-    "scope_all": "Alle Durchgänge (Archiv + aktuell)",
-    "btn_markdown": "Markdown",
-    "btn_json": "JSON",
-    "btn_zip": "ZIP",
-    "zip_tooltip": "ZIP-Paket inkl. Markdown, JSON, Fotos & Timelapse",
-    "busy": "Bericht wird erstellt…",
-    "done": "Heruntergeladen: {filename}",
-    "error": "Download fehlgeschlagen:",
-    "dismiss": "Schließen",
-    "loading": "Growbox-Export wird geladen…",
-    "waiting": "Warte auf KrautControl…",
-    "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
-    "hydrate_error": "Growbox konnte nicht geladen werden:",
-    "retry": "Erneut versuchen"
-  }
-} as const;
-export type ReportDownloadI18nKey = keyof typeof REPORT_DOWNLOAD_I18N.en;
-
 export const PHASE_TIP_CARD_I18N = {
   "en": {
     "loading": "Loading KrautControl phase tip…",

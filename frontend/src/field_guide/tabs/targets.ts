@@ -17,7 +17,7 @@ import type {
   SubstrateReference,
   TentContext,
 } from "../../types.ts";
-import { renderPhaseProfileChartSvg, renderSubstrateVwcChartSvg } from "../charts.ts";
+import { renderPhaseProfileChartSvg, renderSubstrateVwcChartSvg } from "../charts_targets.ts";
 import { dliLiveBadgeClass, renderTargetsExtraLiveBar } from "../live.ts";
 import { bandClass, fmtNum } from "../physics.ts";
 

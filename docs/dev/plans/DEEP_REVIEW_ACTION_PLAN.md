@@ -259,11 +259,11 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 
 - **Dateien:**
   - [build.mjs](../../../frontend/build.mjs), [tsconfig.json](../../../tsconfig.json)
-  - `frontend/src/`: [index.ts](../../../frontend/src/index.ts), [registry.ts](../../../frontend/src/registry.ts), [strategy.ts](../../../frontend/src/strategy.ts), [types.ts](../../../frontend/src/types.ts), [errors.ts](../../../frontend/src/errors.ts), [toast.ts](../../../frontend/src/toast.ts), [report_download.ts](../../../frontend/src/report_download.ts)
+  - `frontend/src/`: [index.ts](../../../frontend/src/index.ts), [registry.ts](../../../frontend/src/registry.ts), [strategy.ts](../../../frontend/src/strategy.ts), [types.ts](../../../frontend/src/types.ts), [errors.ts](../../../frontend/src/errors.ts), [toast.ts](../../../frontend/src/toast.ts), [export_client.ts](../../../frontend/src/export_client.ts)
   - [ws_subscription.ts](../../../frontend/src/controllers/ws_subscription.ts), [lazy_wrappers.ts](../../../frontend/src/cards/lazy_wrappers.ts), [ws_types.ts](../../../frontend/src/generated/ws_types.ts)
   - [tooltip.ts](../../../frontend/src/components/tooltip.ts), [tokens.ts](../../../frontend/src/styles/tokens.ts)
   - `frontend/src/cards/`: [shared.ts](../../../frontend/src/cards/shared.ts), [nav-card.ts](../../../frontend/src/cards/nav-card.ts), [status-card.ts](../../../frontend/src/cards/status-card.ts), [phase-tip-card.ts](../../../frontend/src/cards/phase-tip-card.ts)
-- **Zugehörige Tests:** `frontend/tests/{strategy,errors,toast,tooltip,report_download,nav_card,status_card,phase_tip_card,ws_subscription,lazy_wrappers,core_utils}.test.ts`
+- **Zugehörige Tests:** `frontend/tests/{strategy,errors,toast,tooltip,export_client,nav_card,status_card,phase_tip_card,ws_subscription,lazy_wrappers,core_utils}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Code-Splitting & `lazy_wrappers.ts`:** Verhalten bei Chunk-Ladefehler (Netzwerkabbruch / Update-Wechsel), sauberes Forwarding von `hass`, `setConfig`, `getCardSize`, `getGridOptions`, Race Conditions bei schnellem Mount → Unmount vor Chunk-Resolve; Lit CSS/HTML-Minifier in `build.mjs` (keine zerstörten Styles/Whitespace).
   - **`WsSubscriptionController`:** Garantiertes Unsubscribe in `hostDisconnected`, Fallback auf `callWS`, Verhalten bei Reconnect / Key-Wechsel / gleichzeitigen In-Flight-Subscriptions.

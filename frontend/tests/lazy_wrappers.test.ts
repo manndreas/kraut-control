@@ -224,7 +224,7 @@ test("createLazyCardClass handles concurrent loads, non-Error throws, minimal in
   elErr.remove();
 });
 
-test("registerAllLazyCards registers all 9 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
+test("registerAllLazyCards registers all 8 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
   registerAllLazyCards();
   const countAfterFirst = (window.customCards || []).length;
   // Double-registration guard must not throw or duplicate entries
@@ -240,8 +240,14 @@ test("registerAllLazyCards registers all 9 KrautControl cards, guards double reg
     { tag: "kraut-control-light-cycle-card", size: 2 },
     { tag: "kraut-control-actuators-card", size: 3 },
     { tag: "kraut-control-journal-card", size: 6 },
-    { tag: "kraut-control-report-download-card", size: 2 },
   ];
+
+  // Removed redundant report-download-card must no longer be registered
+  assert.equal(customElements.get("kraut-control-report-download-card"), undefined);
+  assert.equal(
+    (window.customCards || []).some((c) => c.type === "kraut-control-report-download-card"),
+    false,
+  );
 
   const mockHass: HomeAssistant = {
     language: "en",
