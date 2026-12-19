@@ -1,7 +1,7 @@
 # Dashboard UX & Card Architecture v2 — Action Plan
 
-> **Parent specifications:** [MASTER_PLAN.md](./MASTER_PLAN.md) ·
-> [UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md) · [AGENTS.md](../../../AGENTS.md)
+> **Parent specifications:** [MASTER_PLAN.md](../../plans/MASTER_PLAN.md) ·
+> [UI_STYLE_GUIDE.md](../../UI_STYLE_GUIDE.md) · [AGENTS.md](../../../../AGENTS.md)
 > **Working branch:** `feat/dashboard-ux-v2` (local commits per step; each step
 > requires explicit user approval before implementation)
 > **Scope:** Follow-up to the Home Assistant–native redesign (`14f0a90` / PR #27)
@@ -35,10 +35,10 @@ Every step follows the established review-first cadence:
    wait for explicit user approval.
 2. **Before Captures:** Capture Light/Dark desktop (`820px`/`1200px`) and mobile
    (`360px`) BEFORE screenshots for every visual change.
-3. **Implementation:** Build strictly against [UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md)
+3. **Implementation:** Build strictly against [UI_STYLE_GUIDE.md](../../UI_STYLE_GUIDE.md)
    (`KC_TOKENS`, `56px` HA tile alignment, WCAG 2.1 AA contrast, MDI-only icons,
    `360px` zero-overflow, resilient loading/empty/error states) and
-   [AGENTS.md](../../../AGENTS.md) (`1..N` growboxes, pure `engine/`, `"kraut"`
+   [AGENTS.md](../../../../AGENTS.md) (`1..N` growboxes, pure `engine/`, `"kraut"`
    terminology, EN/DE i18n parity, Hassfest rules, `>= 98%` Python coverage).
 4. **Verification & Visual QA:** Run `make check` and `make test-browser`,
    inspect AFTER screenshots (Light/Dark, desktop & mobile), and update

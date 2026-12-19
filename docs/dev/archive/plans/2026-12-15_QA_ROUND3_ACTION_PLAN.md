@@ -1,9 +1,9 @@
 # KrautControl — Umsetzungsplan aus Q&A-Runde 3
 
-> **Status:** Abgeschlossen (`v0.11.0`) · Abgeleitet aus [QA_ROUND3.md](../QA_ROUND3.md) (Fragen `#1–#38`, Stand `v0.10.1`)  
+> **Status:** Abgeschlossen (`v0.11.0`) · Abgeleitet aus [2026-12-14_QA_ROUND3.md](../qa/2026-12-14_QA_ROUND3.md) (Fragen `#1–#38`, Stand `v0.10.1`)  
 > **Arbeitsweise:** Schrittweise Umsetzung nach Arbeitspaketen; konkrete Implementierungsdetails werden jeweils beim Start eines Pakets ausgearbeitet.
 
-Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen aus [QA_ROUND3.md](../QA_ROUND3.md) in **11 priorisierte Arbeitspakete** — geordnet nach Alltagsnutzen, Fehlerbehebung, technischen Abhängigkeiten und Risiko. Bewusst abgelehnte Vorschläge sind am Ende dokumentiert, damit alle 38 Punkte nachvollziehbar abgedeckt sind.
+Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen aus [2026-12-14_QA_ROUND3.md](../qa/2026-12-14_QA_ROUND3.md) in **11 priorisierte Arbeitspakete** — geordnet nach Alltagsnutzen, Fehlerbehebung, technischen Abhängigkeiten und Risiko. Bewusst abgelehnte Vorschläge sind am Ende dokumentiert, damit alle 38 Punkte nachvollziehbar abgedeckt sind.
 
 ## Legende
 

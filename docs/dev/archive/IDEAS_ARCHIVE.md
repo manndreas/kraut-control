@@ -2,8 +2,8 @@
 
 Archive of completed **KrautControl** feature ideas moved out of
 [IDEAS.md](../IDEAS.md) to keep the active backlog focused and readable.
-Original idea numbers are preserved so references from [QA.md](./QA.md),
-[IDEAS_ACTION_PLAN.md](./plans/IDEAS_ACTION_PLAN.md), and git history stay
+Original idea numbers are preserved so references from [QA_ROUNDS_1_2.md](./qa/2026-12-10_QA_ROUNDS_1_2.md),
+[2026-12-12_QA_ROUND2_ACTION_PLAN.md](./plans/2026-12-12_QA_ROUND2_ACTION_PLAN.md), and git history stay
 traceable.
 
 ## Summary
@@ -62,7 +62,7 @@ traceable.
 
 ### 6. Native Read-Only AI Grow Check Service (`kraut_control.analyze_growbox`)
 
-- **Status:** `Implemented` (`v0.10.0`, migrated from [QA_ACTION_PLAN.md](./plans/QA_ACTION_PLAN.md) #9 Stage 2)
+- **Status:** `Implemented` (`v0.10.0`, migrated from [2026-12-11_QA_ROUND1_ACTION_PLAN.md](./plans/2026-12-11_QA_ROUND1_ACTION_PLAN.md) #9 Stage 2)
 - **Effort:** `M`
 - **Summary:** Exposed a strictly opt-in, read-only `kraut_control.analyze_growbox`
   service action (`SupportsResponse.OPTIONAL`, `ai_task` in `after_dependencies`)
