@@ -128,6 +128,7 @@
       "daily_runtime_cap_cutoff": "Tages-Bewässerungslimit erreicht",
       "no_moisture_response_lockout": "keine Bodenfeuchte-Reaktion (Sperre)",
       "flowering_dark_period_door_open": "Zelttür in Blüte-Dunkelphase geöffnet",
+      "flowering_dark_period_light_on": "Grow-Lampe in Blüte-Dunkelphase eingeschaltet",
       "critical_over_temperature": "kritische Übertemperatur am Blätterdach",
       "grow_light_stuck_on": "Grow-Lampe zieht Leistung in Dunkelphase",
       "grow_light_no_power": "Grow-Lampe zieht keine Leistung trotz Lichtphase",

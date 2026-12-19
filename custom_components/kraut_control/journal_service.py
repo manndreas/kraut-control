@@ -30,7 +30,6 @@ from .engine import (
     PhotoperiodWindow,
     TickResult,
     ZoneEnvironment,
-    evaluate_photoperiod_window,
 )
 from .journal import (
     async_backfill_climate_context,
@@ -183,24 +182,9 @@ async def async_capture_snapshot(
         return None
 
     now_utc = dt_util.utcnow()
-    local_dt = dt_util.as_local(now_utc)
-    targets = coordinator.build_effective_targets()
-    cfg = coordinator.build_controller_config()
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=local_dt,
-    )
     # Flowering dark-period guard is unconditional so camera IR/LEDs cannot disrupt dark hours.
-    if not photo_win.is_lights_on:
-        if targets.dark_period_light_leak_guard:
-            msg = "dark_period_flowering_snapshot_blocked"
-            raise PermissionError(msg)
-        if not allow_dark:
-            msg = "dark_period_snapshot_blocked"
-            raise PermissionError(msg)
+    if (block_key := coordinator.camera_capture_block_key(allow_dark=allow_dark)) is not None:
+        raise PermissionError(block_key)
 
     expected_run_id = coordinator.stored_state.current_run_id
     run_day, phase_day = _current_run_and_phase_days(coordinator.stored_state, now_utc)
@@ -461,20 +445,10 @@ async def _async_capture_attached_journal_snapshot(
     if camera_id is None:
         return None, None, "no_camera"
 
-    local_dt = dt_util.as_local(now_utc)
-    targets = coordinator.build_effective_targets()
-    cfg = coordinator.build_controller_config()
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=local_dt,
-    )
-    if not photo_win.is_lights_on:
+    if (block_key := coordinator.camera_capture_block_key()) is not None:
         status = (
             "dark_period_flowering_guard"
-            if targets.dark_period_light_leak_guard
+            if block_key == "dark_period_flowering_snapshot_blocked"
             else "dark_period_guard"
         )
         return None, None, status

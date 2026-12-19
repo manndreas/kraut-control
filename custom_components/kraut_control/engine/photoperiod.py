@@ -21,10 +21,49 @@ from ..const import (
     DEFAULT_THERMAL_DIM_START_TEMP_C,
     DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
 )
-from .models import LightIntensityMode, PriorityTier, RangeBand, SafetyEvent
+from .models import (
+    ControllerStatus,
+    LightIntensityMode,
+    OperatingMode,
+    PriorityTier,
+    RangeBand,
+    SafetyEvent,
+)
 
 _MINUTES_PER_DAY: Final = 1440.0
 _UMOL_PER_MOL: Final = 1_000_000.0
+# Safety event codes meaning light reached the plants during a guarded flowering dark period.
+LIGHT_LEAK_EVENT_CODES: Final = frozenset(
+    {"flowering_dark_period_door_open", "flowering_dark_period_light_on"}
+)
+
+
+def is_manual_inspection_light_active(
+    *,
+    inspection_until: datetime | None,
+    now_utc: datetime,
+    operating_mode: OperatingMode,
+    dark_period_guard: bool,
+    photo_is_lights_on: bool,
+    status: ControllerStatus | None,
+) -> bool:
+    """Return True while a manual inspection-light timer is effectively running.
+
+    Single source for entities and UI. Mirrors the controller: Advisor is read-only, a guarded
+    flowering dark period cancels the timer, and P0 emergencies override it. Standby stays
+    allowed because curing tents are parked there but still need a look at the buds.
+    """
+    return (
+        inspection_until is not None
+        and inspection_until > now_utc
+        and operating_mode is not OperatingMode.ADVISOR
+        and not (dark_period_guard and not photo_is_lights_on)
+        and status
+        not in (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)

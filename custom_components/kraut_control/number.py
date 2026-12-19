@@ -393,7 +393,12 @@ def cleanup_orphaned_capability_entities(
         ),
         (
             bool(entry.options.get(CONF_TENT_DOOR_SENSOR)),
-            (("binary_sensor", "dark_period_light_leak"), ("switch", "auto_tending_enabled")),
+            (("switch", "auto_tending_enabled"),),
+        ),
+        # Light-leak alert also covers a lamp stuck on in the dark, so a grow light is enough.
+        (
+            has_light or bool(entry.options.get(CONF_TENT_DOOR_SENSOR)),
+            (("binary_sensor", "dark_period_light_leak"),),
         ),
         (has_exhaust or has_circ, (("switch", "quiet_hours_enabled"),)),
         (

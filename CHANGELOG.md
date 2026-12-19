@@ -93,6 +93,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Picker; authenticated 1-click `Markdown`, `JSON`, and `ZIP` exports remain
   available inside the **Grow Journal** card's **Export** drawer.
 
+### Fixed
+
+- **Light leaks are detected consistently:** A grow lamp that stays on during a
+  guarded flowering dark period now raises the same alert everywhere. The engine
+  reports it (after a 2-minute grace at lights-off), so
+  `binary_sensor.<tent>_dark_period_light_leak`, its automation triggers and
+  conditions, the Cockpit status card, and the **All Growboxes** card agree. The
+  sensor is now also created for tents with a grow light but no door sensor.
+- **Inspection-light timers agree across entities and cards:** The status sensor,
+  the 24h Light Cycle card, and the Overview card share one rule. Advisor mode, a
+  guarded flowering dark period, and P0 emergencies cancel the timer, while
+  Standby (curing tents) stays allowed.
+- **Camera captures follow one dark-period guard:** Manual snapshots and journal
+  photo attachments now also refuse to fire in Standby, with a latched thermal
+  shutoff, or during P0 emergencies, exactly like scheduled snapshots and the AI
+  Grow Check. The Journal card's snapshot hint uses the same rule.
+- **Run switcher during Drying/Curing:** The active run and its archived
+  cultivation run share a run ID, which made the archived run unselectable and
+  the dropdown ambiguous. Runs now carry an unambiguous `selector` (`current`
+  for the active run).
+- **AI Grow Check privacy:** Statistics sent to the AI task are built from an
+  explicit allowlist instead of removing fields from the export, so newly added
+  export fields cannot leak past section opt-outs. The Setup Advisor is no longer
+  computed and discarded for AI statistics.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added

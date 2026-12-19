@@ -123,6 +123,7 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
     runs: [
       {
         run_id: "run-001",
+        selector: "current",
         run_number: 1,
         run_name: "Chromium Ultra Long Run Name For Mobile Select Overflow Check",
         status: "active",
@@ -146,6 +147,7 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
     ],
     selected_run: {
       run_id: "run-001",
+      selector: "current",
       run_number: 1,
       run_name: "Chromium Ultra Long Run Name For Mobile Select Overflow Check",
       status: "active",

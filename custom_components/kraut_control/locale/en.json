@@ -128,6 +128,7 @@
       "daily_runtime_cap_cutoff": "daily irrigation cap reached",
       "no_moisture_response_lockout": "no soil-moisture response lockout",
       "flowering_dark_period_door_open": "tent door opened during flowering dark period",
+      "flowering_dark_period_light_on": "grow light on during flowering dark period",
       "critical_over_temperature": "critical canopy over-temperature",
       "grow_light_stuck_on": "grow light still drawing power in dark period",
       "grow_light_no_power": "grow light drawing no power while scheduled on",

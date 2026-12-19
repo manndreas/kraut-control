@@ -499,6 +499,7 @@ class JournalRunSummary(TypedDict):
     """Run metadata and KPI summary in ``JournalPayload``."""
 
     run_id: str
+    selector: str
     run_number: int
     run_name: str | None
     status: JournalRunStatus

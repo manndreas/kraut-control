@@ -81,6 +81,7 @@ from .export import (
     RUN_SELECTION_LATEST,
     async_build_growbox_export,
     async_save_export_file,
+    build_ai_export_view,
     format_export_markdown,
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
@@ -625,32 +626,17 @@ async def _async_build_ai_statistics_markdown(
         run_selection=RUN_SELECTION_CURRENT,
         include_statistics=True,
         include_timelapse=False,
+        include_setup_advisor=False,
     )
-    # Keep section opt-outs airtight: hardware, journal, snapshots, notes, energy,
-    # lung room, and irrigation are only sent when explicitly enabled via their sections.
-    gb_payload.pop("setup_advisor", None)
-    for run_item in gb_payload.get("runs") or ():
-        if isinstance(run_item, dict):
-            run_item.pop("journal", None)
-            run_item.pop("snapshots", None)
-            run_item.pop("timelapse_path", None)
-            run_item.pop("notes", None)
-            stats = run_item.get("statistics")
-            if AI_SECTION_ENERGY not in selected:
-                run_item.pop("total_energy_kwh", None)
-                run_item.pop("estimated_cost", None)
-                run_item.pop("drying_energy_kwh", None)
-                run_item.pop("yield_grams_per_kwh", None)
-                if isinstance(stats, dict):
-                    stats.pop("run_energy", None)
-            if isinstance(stats, dict):
-                if AI_SECTION_LUNG_ROOM not in selected:
-                    stats.pop("lung_room_temperature", None)
-                    stats.pop("lung_room_humidity", None)
-                if AI_SECTION_IRRIGATION not in selected:
-                    for key in [k for k in stats if k.startswith("soil_moisture_")]:
-                        stats.pop(key, None)
-    return format_export_markdown([gb_payload])
+    # Allowlist view keeps section opt-outs airtight: hardware, journal, snapshots, notes,
+    # energy, lung room, and irrigation are only sent when explicitly enabled via their sections.
+    ai_view = build_ai_export_view(
+        gb_payload,
+        include_energy=AI_SECTION_ENERGY in selected,
+        include_lung_room=AI_SECTION_LUNG_ROOM in selected,
+        include_irrigation=AI_SECTION_IRRIGATION in selected,
+    )
+    return format_export_markdown([ai_view])
 
 
 def _resolve_ai_attachments(
@@ -668,11 +654,9 @@ def _resolve_ai_attachments(
         if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
         else None
     )
-    is_lights_on = (
-        coord.stored_state.operating_mode is not OperatingMode.STANDBY
-        and not coord.stored_state.counters.thermal_shutoff_latched
-        and coord.is_currently_lights_on()
-        and bool(coord.data is not None and coord.data.result.is_lights_on)
+    # The tick-level lights-on flag stays an extra fail-closed check on top of the shared guard.
+    is_lights_on = coord.camera_capture_block_key() is None and bool(
+        coord.data is not None and coord.data.result.is_lights_on
     )
     # Block caller-supplied camera media-source URIs during dark periods to prevent bypass.
     if not is_lights_on and any(

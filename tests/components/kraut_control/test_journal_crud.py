@@ -1564,7 +1564,6 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     """Verify R8-01, R8-02, R8-04, R8-05, R8-08, and R8-09 journal/HTTP hardening."""
     import asyncio
     from dataclasses import replace as dc_replace
-    from types import SimpleNamespace
 
     from custom_components.kraut_control.frontend.export_zip_view import (
         KrautControlExportZipView,
@@ -1692,10 +1691,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
 
     with (
         patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
-        patch(
-            "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
-            return_value=SimpleNamespace(is_lights_on=True),
-        ),
+        patch.object(coord, "camera_capture_block_key", return_value=None),
         patch(
             "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
             side_effect=_capture_and_advance_run,

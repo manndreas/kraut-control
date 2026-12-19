@@ -29,11 +29,12 @@ from ...const import (
     LUNG_ROOMS_VIEW_PATH,
 )
 from ...engine import (
+    LIGHT_LEAK_EVENT_CODES,
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
-    OperatingMode,
     evaluate_photoperiod_window,
+    is_manual_inspection_light_active,
 )
 from ...i18n import (
     format_mold_alert_detail,
@@ -418,17 +419,14 @@ def _build_active_alerts(
 ) -> list[dict[str, Any]]:
     """Collect active P0/P1 growbox alerts sorted by severity."""
     alerts: list[dict[str, Any]] = []
-    lamp_on_in_guarded_dark = bool(
-        light_payload is not None
-        and not light_payload["unavailable"]
-        and light_payload["is_on"]
-        and not light_payload["scheduled_is_on"]
-        and targets.dark_period_light_leak_guard
+    # Same engine events that drive binary_sensor.dark_period_light_leak, so UI never diverges.
+    leak_codes = (
+        {ev.code for ev in data.result.safety_events} & LIGHT_LEAK_EVENT_CODES
+        if data is not None
+        else set()
     )
-    door_light_leak = data is not None and any(
-        ev.code == "flowering_dark_period_door_open" for ev in data.result.safety_events
-    )
-    if door_light_leak or lamp_on_in_guarded_dark:
+    lamp_on_in_guarded_dark = "flowering_dark_period_light_on" in leak_codes
+    if leak_codes:
         light_leak_detail = (
             t_or(
                 resolved_lang,
@@ -654,18 +652,13 @@ def _build_status_payload(
         )
 
     insp_until = stored.inspection_light_until
-    # Mirror engine & light-cycle suppression: no inspection light in Advisor/Standby,
-    # P0 emergencies, or guarded flowering dark periods.
-    insp_active = (
-        insp_until is not None
-        and insp_until > now_utc
-        and data.snapshot.operating_mode not in (OperatingMode.ADVISOR, OperatingMode.STANDBY)
-        and not (targets.dark_period_light_leak_guard and not photo_is_lights_on)
-        and data.result.status
-        not in (
-            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
-            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
-        )
+    insp_active = is_manual_inspection_light_active(
+        inspection_until=insp_until,
+        now_utc=now_utc,
+        operating_mode=data.snapshot.operating_mode,
+        dark_period_guard=targets.dark_period_light_leak_guard,
+        photo_is_lights_on=photo_is_lights_on,
+        status=data.result.status,
     )
     if insp_active and insp_until is not None:
         timers.append(

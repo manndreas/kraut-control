@@ -508,6 +508,24 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         {"entity_id": status_eid, "text": "Day 4 dry check — stems still bend"},
         blocking=True,
     )
+
+    # B2: during Drying/Curing the active run and the archived cultivation run share run_id
+    # "run-001"; the active one is addressed via the unambiguous "current" selector.
+    post_harvest = build_journal_response(hass, language="en", growbox="Timeline Tent")
+    assert [r["run_id"] for r in post_harvest["runs"]] == ["run-001", "run-001"]
+    assert [r["selector"] for r in post_harvest["runs"]] == ["current", "run-001"]
+    assert post_harvest["selected_run"]["status"] == "active"
+    by_current = build_journal_response(
+        hass, language="en", growbox="Timeline Tent", run_id="current"
+    )
+    assert by_current["selected_run"]["status"] == "active"
+    assert by_current["selected_run"]["selector"] == "current"
+    by_archive = build_journal_response(
+        hass, language="en", growbox="Timeline Tent", run_id="run-001"
+    )
+    assert by_archive["selected_run"]["status"] == "completed"
+    assert by_archive["selected_run"]["selector"] == "run-001"
+    assert by_archive["selected_run"]["notes"] == "Clean harvest"
     await hass.services.async_call(
         DOMAIN,
         SERVICE_FINISH_RUN,
@@ -868,10 +886,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
             "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
             side_effect=_snap_while_run_switches,
         ),
-        patch(
-            "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
-            return_value=MagicMock(is_lights_on=True),
-        ),
+        patch.object(coord, "camera_capture_block_key", return_value=None),
     ):
         j_entry, _, resolved_run_id = await coord.async_add_journal_entry(
             text="Added during run rollover",

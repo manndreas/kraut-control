@@ -413,6 +413,7 @@ export interface JournalPhaseSegment {
 
 export interface JournalRunSummary {
   run_id: string;
+  selector: string;
   run_number: number;
   run_name: string | null;
   status: JournalRunStatus;

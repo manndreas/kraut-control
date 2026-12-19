@@ -41,6 +41,7 @@ from .common import (
     _resolve_entry_for_widget,
 )
 
+ACTIVE_RUN_SELECTOR: Final = "current"
 _FLOWER_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
     {GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER}
 )
@@ -225,6 +226,7 @@ def _build_active_run_summary(
 
     return {
         "run_id": state.current_run_id,
+        "selector": ACTIVE_RUN_SELECTOR,
         "run_number": max(1, state.run_counter),
         "run_name": state.current_run_name or cur_meta.run_name,
         "status": "active",
@@ -276,6 +278,7 @@ def _build_archived_run_summary(
     has_tl = bool(tl_rel)
     return {
         "run_id": run.run_id,
+        "selector": run.run_id,
         "run_number": run.run_number,
         "run_name": run.run_name,
         "status": "completed",
@@ -365,7 +368,14 @@ def build_journal_response(
     runs = [active_summary, *archived_summaries]
 
     requested_id = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
-    if requested_id is not None and requested_id in archived_by_id:
+    # During Drying/Curing the active run shares its run_id with the archived cultivation run,
+    # so the active run is addressed by the unambiguous "current" token; plain IDs keep meaning
+    # the archive for backward compatibility.
+    if (
+        requested_id is not None
+        and requested_id != ACTIVE_RUN_SELECTOR
+        and (requested_id in archived_by_id)
+    ):
         chosen_archived = archived_by_id[requested_id]
         selected_summary = next(
             item for item in archived_summaries if item["run_id"].lower() == requested_id
@@ -427,7 +437,7 @@ def build_journal_response(
         "has_camera": has_camera,
         "is_lights_on": photo_win.is_lights_on,
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
-        "can_capture_snapshot_now": has_camera and photo_win.is_lights_on,
+        "can_capture_snapshot_now": has_camera and coord.camera_capture_block_key() is None,
         "has_latest_snapshot": bool(state.current_run_snapshots),
         "runs": runs,
         "selected_run": selected_summary,

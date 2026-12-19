@@ -1521,3 +1521,80 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     assert atts == []
     assert cam_attached is False
     assert skip_reason == "dark_period_guard"
+
+
+def test_ai_export_view_is_allowlist_based_and_section_gated() -> None:
+    """Fields not explicitly allowlisted (new, tariff, local paths) never reach the AI prompt."""
+    from custom_components.kraut_control.export import build_ai_export_view
+
+    payload = {
+        "exported_at": "2026-01-01T00:00:00+00:00",
+        "growbox": {
+            "entry_id": "secret-entry-id",
+            "name": "Tent",
+            "genetics_type": "photoperiod",
+            "active_phase": "early_veg",
+            "operating_mode": "autopilot",
+        },
+        "setup_advisor": {"capabilities": []},
+        "runs": [
+            {
+                "run_id": "run-001",
+                "status": "active",
+                "total_days": 3,
+                "total_energy_kwh": 4.2,
+                "estimated_cost": 1.1,
+                "currency": "EUR",
+                "electricity_price_per_kwh": 0.31,
+                "export_path": "/config/kraut_control_exports/x.json",
+                "notes": "private note",
+                "journal": [{"text": "private"}],
+                "snapshots": [{"file_path": "snapshots/a.jpg"}],
+                "timelapse_path": "snapshots/t.gif",
+                "future_sensitive_field": "must not leak",
+                "phase_history": [],
+                "statistics": {
+                    "canopy_temperature": {"mean": 24.0},
+                    "run_energy": {"sum": 4.2},
+                    "lung_room_humidity": {"mean": 50.0},
+                    "soil_moisture_bed": {"mean": 40.0},
+                    "unknown_metric": {"mean": 1.0},
+                },
+            }
+        ],
+    }
+
+    minimal = build_ai_export_view(
+        payload, include_energy=False, include_lung_room=False, include_irrigation=False
+    )
+    assert set(minimal) == {"exported_at", "growbox", "runs"}
+    assert minimal["growbox"] == {
+        "name": "Tent",
+        "genetics_type": "photoperiod",
+        "active_phase": "early_veg",
+    }
+    run = minimal["runs"][0]
+    assert set(run) == {"run_id", "status", "total_days", "phase_history", "statistics"}
+    assert set(run["statistics"]) == {"canopy_temperature"}
+
+    full = build_ai_export_view(
+        payload, include_energy=True, include_lung_room=True, include_irrigation=True
+    )
+    full_run = full["runs"][0]
+    assert {"total_energy_kwh", "estimated_cost", "currency"} <= set(full_run)
+    for forbidden in (
+        "electricity_price_per_kwh",
+        "export_path",
+        "notes",
+        "journal",
+        "snapshots",
+        "timelapse_path",
+        "future_sensitive_field",
+    ):
+        assert forbidden not in full_run
+    assert set(full_run["statistics"]) == {
+        "canopy_temperature",
+        "run_energy",
+        "lung_room_humidity",
+        "soil_moisture_bed",
+    }

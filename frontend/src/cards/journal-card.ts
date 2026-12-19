@@ -538,8 +538,9 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _applyJournalPayload(payload: JournalPayload): void {
-    const prevRunId = this._payload?.selected_run?.run_id || null;
-    const nextRunId = payload.selected_run?.run_id || null;
+    // Compare selectors, not run_ids: post-harvest the active and archived run share a run_id.
+    const prevRunId = this._payload?.selected_run?.selector || null;
+    const nextRunId = payload.selected_run?.selector || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
       this._teardownMediaLoader();
       this._resetRunScopedState();
@@ -550,7 +551,7 @@ export class KrautControlJournalCard extends LitElement {
     this._error = null;
     this._retryAfterMs = 0;
     if (payload.found && payload.selected_run) {
-      this._selectedRunId = payload.selected_run.run_id;
+      this._selectedRunId = payload.selected_run.selector;
       const macro = this._getMacroTimeline(payload, payload.selected_run);
       // Only re-anchor the calendar on initial load or run switch so user browsing persists.
       if (!prevRunId || prevRunId !== nextRunId) {
@@ -579,8 +580,10 @@ export class KrautControlJournalCard extends LitElement {
     const lang = this._resolvedLang();
     const rawRunId = runIdOverride !== undefined ? runIdOverride : this._selectedRunId;
     const activeRunId =
-      this._payload?.runs?.find((item) => item.status === "active")?.run_id ||
-      (this._payload?.selected_run?.status === "active" ? this._payload.selected_run.run_id : null);
+      this._payload?.runs?.find((item) => item.status === "active")?.selector ||
+      (this._payload?.selected_run?.status === "active"
+        ? this._payload.selected_run.selector
+        : null);
     // Omit run_id when viewing the active run so the push stream follows future run rollovers.
     const targetRunId = rawRunId && activeRunId && rawRunId === activeRunId ? null : rawRunId;
     const params: Record<string, unknown> = { language: lang };
@@ -739,12 +742,12 @@ export class KrautControlJournalCard extends LitElement {
         host: this,
         kind: "success",
       });
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       this._editRunOpen = false;
       this._runDraft = null;
-      await this._loadJournal(run.run_id, true);
+      await this._loadJournal(run.selector, true);
     } catch (err) {
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error} ${msg}`;
       this._feedbackKind = "is-error";
@@ -780,7 +783,7 @@ export class KrautControlJournalCard extends LitElement {
       );
 
       if (!this.isConnected) return;
-      const stillActiveRun = this._isActiveMutationTarget(run.run_id);
+      const stillActiveRun = this._isActiveMutationTarget(run.selector);
       if (stillActiveRun) {
         this._noteText = "";
         this._noteTimestamp = "";
@@ -821,10 +824,10 @@ export class KrautControlJournalCard extends LitElement {
       }
 
       if (stillActiveRun) {
-        await this._loadJournal(run.run_id, true);
+        await this._loadJournal(run.selector, true);
       }
     } catch (err) {
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error} ${msg}`;
       this._feedbackKind = "is-error";
@@ -865,11 +868,11 @@ export class KrautControlJournalCard extends LitElement {
         host: this,
         kind: "success",
       });
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       this._editingEntry = null;
-      await this._loadJournal(run.run_id, true);
+      await this._loadJournal(run.selector, true);
     } catch (err) {
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error} ${msg}`;
       this._feedbackKind = "is-error";
@@ -895,14 +898,14 @@ export class KrautControlJournalCard extends LitElement {
         host: this,
         kind: "success",
       });
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       this._confirmDeleteEntryId = null;
       if (this._editingEntry?.entryId === entryId) {
         this._editingEntry = null;
       }
-      await this._loadJournal(run.run_id, true);
+      await this._loadJournal(run.selector, true);
     } catch (err) {
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.delete_error} ${msg}`;
       this._feedbackKind = "is-error";
@@ -936,10 +939,10 @@ export class KrautControlJournalCard extends LitElement {
         host: this,
         kind: "success",
       });
-      if (!this._isActiveMutationTarget(run.run_id)) return;
-      await this._loadJournal(run.run_id, true);
+      if (!this._isActiveMutationTarget(run.selector)) return;
+      await this._loadJournal(run.selector, true);
     } catch (err) {
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.snapshot_capture_error} ${msg}`;
       this._feedbackKind = "is-error";
@@ -965,15 +968,15 @@ export class KrautControlJournalCard extends LitElement {
         host: this,
         kind: "success",
       });
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       this._confirmDeleteSnapshotPath = null;
       this._confirmLightboxDelete = false;
       if (this._lightbox?.filePath === filePath) {
         this._closeLightbox();
       }
-      await this._loadJournal(run.run_id, true);
+      await this._loadJournal(run.selector, true);
     } catch (err) {
-      if (!this._isActiveMutationTarget(run.run_id)) return;
+      if (!this._isActiveMutationTarget(run.selector)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.delete_error} ${msg}`;
       this._feedbackKind = "is-error";
@@ -1705,12 +1708,12 @@ export class KrautControlJournalCard extends LitElement {
             class="jr-select kc-select"
             id="jr-run-select"
             aria-label=${L.run_switcher_label}
-            .value=${run.run_id}
+            .value=${run.selector}
             @change=${this._onRunSwitch}
           >
             ${runs.map(
               (item) => html`
-                <option value=${item.run_id} ?selected=${item.run_id === run.run_id}>
+                <option value=${item.selector} ?selected=${item.selector === run.selector}>
                   ${this._runOptionLabel(item, L)}
                 </option>
               `,

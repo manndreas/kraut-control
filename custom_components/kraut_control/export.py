@@ -68,6 +68,41 @@ _LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
     "lung_room_humidity",
 )
 
+# AI allowlists (see build_ai_export_view): journal, snapshots, notes, tariffs, and local
+# file paths are deliberately absent and only travel with a dedicated opt-in section.
+_AI_GROWBOX_KEYS: Final[tuple[str, ...]] = ("name", "genetics_type", "active_phase")
+_AI_RUN_BASE_KEYS: Final[tuple[str, ...]] = (
+    "run_id",
+    "run_number",
+    "run_name",
+    "status",
+    "active_phase",
+    "genetics_type",
+    "cultivar",
+    "breeder",
+    "plant_count",
+    "substrate_note",
+    "dry_yield_grams",
+    "started_at",
+    "finished_at",
+    "total_days",
+    "flower_days",
+    "drying_days",
+    "average_stability_score",
+    "phase_history",
+)
+_AI_RUN_ENERGY_KEYS: Final[tuple[str, ...]] = (
+    "total_energy_kwh",
+    "drying_energy_kwh",
+    "estimated_cost",
+    "currency",
+    "yield_grams_per_kwh",
+)
+_AI_STAT_BASE_KEYS: Final[tuple[str, ...]] = tuple(
+    key for key in _TENT_STAT_KEYS if key != "run_energy"
+)
+_AI_SOIL_STAT_PREFIX: Final = "soil_moisture_"
+
 _FORMAT_EXTENSIONS: Final[dict[str, str]] = {
     EXPORT_FORMAT_JSON: "json",
     EXPORT_FORMAT_MARKDOWN: "md",
@@ -157,6 +192,7 @@ async def async_build_growbox_export(
     now_utc: datetime | None = None,
     unmet_demand_override: UnmetDemandCounters | None = None,
     advisor_phase_override: GrowthPhase | None = None,
+    include_setup_advisor: bool = True,
 ) -> dict[str, Any]:
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
@@ -223,20 +259,22 @@ async def async_build_growbox_export(
             selected_runs=selected_runs,
         )
 
-    advisor_report = evaluate_setup_advisor(
-        hass,
-        entry,
-        unmet_demand=(
-            unmet_demand_override
-            if unmet_demand_override is not None
-            else state.counters.unmet_demand
-        ),
-        active_phase=(
-            advisor_phase_override if advisor_phase_override is not None else state.active_phase
-        ),
-    )
+    advisor_dict: dict[str, Any] | None = None
+    if include_setup_advisor:
+        advisor_dict = evaluate_setup_advisor(
+            hass,
+            entry,
+            unmet_demand=(
+                unmet_demand_override
+                if unmet_demand_override is not None
+                else state.counters.unmet_demand
+            ),
+            active_phase=(
+                advisor_phase_override if advisor_phase_override is not None else state.active_phase
+            ),
+        ).to_dict(lang="en")
 
-    return {
+    payload: dict[str, Any] = {
         "schema_version": EXPORT_SCHEMA_VERSION,
         "exported_at": now.isoformat(),
         "growbox": {
@@ -249,9 +287,50 @@ async def async_build_growbox_export(
         },
         "run_selection": selection,
         "statistics_available": statistics_available,
+    }
+    if advisor_dict is not None:
         # Standardize export reports on English for portable, deterministic output.
-        "setup_advisor": advisor_report.to_dict(lang="en"),
-        "runs": selected_runs,
+        payload["setup_advisor"] = advisor_dict
+    payload["runs"] = selected_runs
+    return payload
+
+
+def build_ai_export_view(
+    payload: dict[str, Any],
+    *,
+    include_energy: bool,
+    include_lung_room: bool,
+    include_irrigation: bool,
+) -> dict[str, Any]:
+    """Return a privacy-minimal copy of an export payload for an external AI task.
+
+    Allowlist on purpose: a field newly added to the export stays out of AI prompts until it
+    is explicitly listed here, instead of leaking through a forgotten denylist entry.
+    """
+    stat_keys = set(_AI_STAT_BASE_KEYS)
+    if include_energy:
+        stat_keys.add("run_energy")
+    if include_lung_room:
+        stat_keys.update(_LUNG_STAT_KEYS)
+    run_keys = set(_AI_RUN_BASE_KEYS)
+    if include_energy:
+        run_keys.update(_AI_RUN_ENERGY_KEYS)
+
+    runs: list[dict[str, Any]] = []
+    for run in payload.get("runs") or ():
+        view = {key: run[key] for key in run_keys if key in run}
+        stats = run.get("statistics") or {}
+        view["statistics"] = {
+            key: value
+            for key, value in stats.items()
+            if key in stat_keys or (include_irrigation and key.startswith(_AI_SOIL_STAT_PREFIX))
+        }
+        runs.append(view)
+    gb = payload["growbox"]
+    return {
+        "exported_at": payload["exported_at"],
+        "growbox": {key: gb[key] for key in _AI_GROWBOX_KEYS if key in gb},
+        "runs": runs,
     }
 
 

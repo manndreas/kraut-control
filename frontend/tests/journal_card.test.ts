@@ -31,6 +31,7 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
     runs: [
       {
         run_id: "run-002",
+        selector: "current",
         run_number: 2,
         run_name: "Summer Haze",
         status: "active",
@@ -53,6 +54,7 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
       },
       {
         run_id: "run-001",
+        selector: "run-001",
         run_number: 1,
         run_name: "Winter Kush",
         status: "completed",
@@ -77,6 +79,7 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
     ],
     selected_run: {
       run_id: "run-002",
+      selector: "current",
       run_number: 2,
       run_name: "Summer Haze",
       status: "active",
@@ -1023,6 +1026,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
 
   const sparseEmptyRun = {
     run_id: "run-empty",
+    selector: "run-empty",
     run_number: 1,
     run_name: "",
     status: "completed" as const,
@@ -1126,6 +1130,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
         {
           ...sparseEmptyRun,
           run_id: "run-sparse-2",
+          selector: "current",
           status: "active",
           active_phase: "early_veg",
           active_phase_label: "Early Veg",
@@ -1139,6 +1144,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
       selected_run: {
         ...sparseEmptyRun,
         run_id: "run-sparse-2",
+        selector: "current",
         status: "active",
         active_phase: "early_veg",
         active_phase_label: "Early Veg",
@@ -2996,6 +3002,63 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   (root.querySelector('[data-show-all="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 22);
+
+  card.remove();
+});
+
+test("Lit Journal run switcher separates the active and archived run sharing a run_id post-harvest", async () => {
+  // During Drying/Curing the active run and the archived cultivation run both carry run-001;
+  // only the selector keeps them addressable (active = "current").
+  const base = makeJournalPayload();
+  const archived = { ...base.runs[1], run_id: "run-001", selector: "run-001" };
+  const active = { ...base.runs[0], run_id: "run-001", selector: "current" };
+  const requested: unknown[] = [];
+  const hass: HomeAssistant = {
+    language: "en",
+    states: {},
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        requested.push(msg.run_id);
+        const selected = msg.run_id === "run-001" ? archived : active;
+        return makeJournalPayload({ runs: [active, archived], selected_run: selected }) as T;
+      }
+      return {} as T;
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+
+  const root = card.shadowRoot!;
+  const select = root.querySelector("#jr-run-select") as HTMLSelectElement;
+  const options = Array.from(select.options);
+  assert.deepEqual(
+    options.map((o) => o.value),
+    ["current", "run-001"],
+  );
+  assert.deepEqual(
+    options.map((o) => o.selected),
+    [true, false],
+  );
+
+  select.value = "run-001";
+  select.dispatchEvent(new Event("change"));
+  await settle(card);
+  assert.equal(requested.at(-1), "run-001");
+  assert.deepEqual(
+    Array.from((root.querySelector("#jr-run-select") as HTMLSelectElement).options).map(
+      (o) => o.selected,
+    ),
+    [false, true],
+  );
+
+  (root.querySelector("#jr-run-select") as HTMLSelectElement).value = "current";
+  root.querySelector("#jr-run-select")!.dispatchEvent(new Event("change"));
+  await settle(card);
+  assert.equal(requested.at(-1), "current");
 
   card.remove();
 });

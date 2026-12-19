@@ -621,6 +621,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             local_dt=local_now,
         ).is_lights_on
 
+    def camera_capture_block_key(self, *, allow_dark: bool = False) -> str | None:
+        """Return the translation key blocking camera capture now, or ``None`` when allowed.
+
+        Single source of truth for every camera trigger (manual, scheduled-style, journal
+        attachment, AI check, UI hint). Standby, a latched thermal shutoff, and P0 emergencies
+        count as dark because the grow light is parked, so cameras (IR LEDs) must stay off.
+        """
+        status = self.data.result.status if self.data is not None else None
+        effectively_lit = (
+            self.stored_state.operating_mode is not OperatingMode.STANDBY
+            and not self.stored_state.counters.thermal_shutoff_latched
+            and status
+            not in (
+                ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+                ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+            )
+            and self.is_currently_lights_on()
+        )
+        if effectively_lit:
+            return None
+        # Flowering dark-period guard is unconditional (Invariant 4), even with allow_dark.
+        if self._build_effective_targets().dark_period_light_leak_guard:
+            return "dark_period_flowering_snapshot_blocked"
+        return None if allow_dark else "dark_period_snapshot_blocked"
+
     async def async_trigger_inspection_light(self, *, minutes: float = 10.0) -> None:
         """Temporarily turn on gentle inspection lighting (e.g. for checking drying buds).
 

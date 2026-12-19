@@ -59,12 +59,12 @@ from .engine import (
     GeneticsType,
     IrrigationZoneStatus,
     LungRoomStatus,
-    OperatingMode,
     ProjectedRunCost,
     ZoneKind,
     estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
+    is_manual_inspection_light_active,
     project_run_electricity_cost,
 )
 from .entity import KrautControlEntity
@@ -190,16 +190,13 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     maint_until = coord.stored_state.maintenance_pause_until
     maint_active = maint_until is not None and maint_until > now
     insp_until = coord.stored_state.inspection_light_until
-    # Report inspection light inactive in read-only Advisor mode or under Tier-1 emergencies.
-    insp_active = (
-        insp_until is not None
-        and insp_until > now
-        and data.snapshot.operating_mode is not OperatingMode.ADVISOR
-        and data.result.status
-        not in (
-            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
-            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
-        )
+    insp_active = is_manual_inspection_light_active(
+        inspection_until=insp_until,
+        now_utc=now,
+        operating_mode=data.snapshot.operating_mode,
+        dark_period_guard=data.snapshot.targets.dark_period_light_leak_guard,
+        photo_is_lights_on=coord.is_currently_lights_on(),
+        status=data.result.status,
     )
     held_actuators: list[str] = []
     for a in data.snapshot.actuators:

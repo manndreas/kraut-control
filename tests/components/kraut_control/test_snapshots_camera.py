@@ -1118,7 +1118,41 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
             is False
         )
 
+    # B3: manual capture shares the scheduled guard (Standby / latched shutoff count as dark)
+    from dataclasses import replace as dc_replace
+
+    orig_counters = coord.stored_state.counters
+    with patch.object(coord, "is_currently_lights_on", return_value=True):
+        assert coord.camera_capture_block_key() is None
+        coord.stored_state.operating_mode = OperatingMode.STANDBY
+        assert coord.camera_capture_block_key() == "dark_period_snapshot_blocked"
+        with pytest.raises(PermissionError, match="dark_period_snapshot_blocked"):
+            await async_capture_snapshot(coord)
+        # Non-flowering darkness may be explicitly allowed, e.g. for drying tents.
+        assert coord.camera_capture_block_key(allow_dark=True) is None
+        coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+        coord.stored_state.counters = dc_replace(orig_counters, thermal_shutoff_latched=True)
+        assert coord.camera_capture_block_key() == "dark_period_snapshot_blocked"
+        coord.stored_state.counters = orig_counters
+        assert coord.camera_capture_block_key() is None
+    with patch.object(coord, "is_currently_lights_on", return_value=False):
+        assert coord.camera_capture_block_key() == "dark_period_snapshot_blocked"
+        assert coord.camera_capture_block_key(allow_dark=True) is None
+        # Flowering guard ignores allow_dark (Invariant 4).
+        with patch.object(
+            coord,
+            "_build_effective_targets",
+            return_value=dc_replace(
+                coord.build_effective_targets(), dark_period_light_leak_guard=True
+            ),
+        ):
+            assert (
+                coord.camera_capture_block_key(allow_dark=True)
+                == "dark_period_flowering_snapshot_blocked"
+            )
+
     # R8-03 (b): Manual capture notifies listeners and cleans up if run changed mid-capture
+
     notified = 0
 
     def _on_update() -> None:
@@ -1128,10 +1162,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     unsub = coord.async_add_listener(_on_update)
     try:
         with (
-            patch(
-                "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
-                return_value=photo_on,
-            ),
+            patch.object(coord, "camera_capture_block_key", return_value=None),
             patch(
                 "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
                 new=AsyncMock(return_value=valid_png),
@@ -1160,10 +1191,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
             return r
 
         with (
-            patch(
-                "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
-                return_value=photo_on,
-            ),
+            patch.object(coord, "camera_capture_block_key", return_value=None),
             patch(
                 "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
                 new=AsyncMock(return_value=valid_png),

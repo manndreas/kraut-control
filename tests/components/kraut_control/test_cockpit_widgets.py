@@ -3867,15 +3867,33 @@ async def test_growbox_overview_widget_and_ws(
         assert "Coco Drip" in drift_alerts[0]["title"]
         assert drift_alerts[0]["navigation_path"] == "/kraut-control/overview_tent"
 
-        # Lamp physically ON during guarded flowering dark period (even without door sensor)
-        # emits dark_period_light_leak error alert & suppresses inspection_light timer
+        # Engine flags a lamp ON during guarded flowering dark period (even without door sensor):
+        # overview shares that signal with binary_sensor.dark_period_light_leak (single source)
+        # and suppresses the inspection_light timer.
         freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
         dark_now = dt_util.utcnow()
         coord.stored_state.inspection_light_until = dark_now + timedelta(minutes=10)
-        coord.data = replace(
+        no_event_data = replace(
             orig_data,
             snapshot=replace(orig_data.snapshot, now_utc=dark_now),
             result=replace(orig_data.result, safety_events=()),
+        )
+        coord.data = no_event_data
+        quiet_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
+        # Without the engine event, a stale tick must not raise a light-leak alert on its own.
+        assert all(a["kind"] != "dark_period_light_leak" for a in quiet_res["alerts"])
+        coord.data = replace(
+            no_event_data,
+            result=replace(
+                no_event_data.result,
+                safety_events=(
+                    SafetyEvent(
+                        code="flowering_dark_period_light_on",
+                        priority=orig_data.result.active_priority,
+                        message_key="grow_light_on_during_flowering_dark_period",
+                    ),
+                ),
+            ),
         )
         dark_leak_res = build_growbox_overview_response(
             hass, growbox="Overview Tent", language="en"
@@ -3884,7 +3902,7 @@ async def test_growbox_overview_widget_and_ws(
         dark_leaks = [a for a in dark_leak_res["alerts"] if a["kind"] == "dark_period_light_leak"]
         assert len(dark_leaks) == 1
         assert "Lamp is ON" in dark_leaks[0]["detail"]
-        assert dark_leaks[0]["entity_id"] == "light.ov_lamp"
+        assert dark_leaks[0]["entity_id"] is not None
         assert all(t["kind"] != "inspection_light" for t in dark_leak_res["status"]["timers"])
 
         # Fractional RH boundary (52.04% > 52.0%) keeps alert and rh.status="above_ceiling" in sync

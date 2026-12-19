@@ -18,11 +18,13 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
     CONF_EC_SENSOR,
+    CONF_GROW_LIGHT,
     CONF_PH_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+from .engine import LIGHT_LEAK_EVENT_CODES
 from .entity import KrautControlEntity
 from .i18n import format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
@@ -99,10 +101,10 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="dark_period_light_leak",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        capability_fn=lambda c: bool(c.entry.options.get(CONF_TENT_DOOR_SENSOR)),
-        is_on_fn=lambda d: any(
-            ev.code == "flowering_dark_period_door_open" for ev in d.result.safety_events
+        capability_fn=lambda c: bool(
+            c.entry.options.get(CONF_TENT_DOOR_SENSOR) or c.entry.data.get(CONF_GROW_LIGHT)
         ),
+        is_on_fn=lambda d: any(ev.code in LIGHT_LEAK_EVENT_CODES for ev in d.result.safety_events),
     ),
     KrautControlBinarySensorDescription(
         key="sensor_degraded",

@@ -64,6 +64,7 @@ from .models import (
     ZoneKind,
 )
 from .photoperiod import (
+    LIGHT_LEAK_EVENT_CODES,
     LightScheduleDecision,
     PhotoperiodWindow,
     compute_light_schedule_decision,
@@ -71,6 +72,7 @@ from .photoperiod import (
     evaluate_light_and_dark_guards,
     evaluate_photoperiod_window,
     integrate_dli_step,
+    is_manual_inspection_light_active,
     is_time_in_window,
     time_to_minutes,
 )
@@ -182,6 +184,8 @@ __all__ = [
     "get_phase_profile",
     "get_substrate_profile",
     "integrate_dli_step",
+    "LIGHT_LEAK_EVENT_CODES",
+    "is_manual_inspection_light_active",
     "is_time_in_window",
     "leaf_vpd_kpa",
     "ppfd_from_dli",

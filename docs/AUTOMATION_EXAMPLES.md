@@ -28,8 +28,8 @@ What it monitors out of the box (with configurable confirmation delays):
 - **Irrigation safety lockout (`kraut_control.irrigation_lockout`):**
   Immediately alerts on water leaks, empty reservoirs, or watchdog lockouts.
 - **Flowering dark-period light leak (`kraut_control.dark_period_light_leak`):**
-  Immediately alerts if a linked tent door opens during a photoperiod flowering
-  dark period without **Maintenance pause** active.
+  Alerts if a linked tent door opens, or the grow light is observed on, during a
+  photoperiod flowering dark period without **Maintenance pause** active.
 
 You can target `notify.*` entities (`notify.send_message`), Home Assistant
 sidebar notifications (`persistent_notification.create`), and/or custom actions
@@ -64,8 +64,9 @@ Key guardrails built into the blueprint:
 
 - `kraut_control.condensation_risk` — Canopy dew-point spread or RH mold
   ceiling (or a targeted coupled lung room) enters the mold danger zone.
-- `kraut_control.dark_period_light_leak` — A linked tent door opens during a
-  photoperiod flowering dark period without Maintenance Pause active.
+- `kraut_control.dark_period_light_leak` — A linked tent door opens, or the grow
+  light is observed on, during a photoperiod flowering dark period without
+  Maintenance Pause active.
 - `kraut_control.device_fault` — A configured sensor, bound actuator, or
   appliance reports an outage, controller mode conflict, occluded PPFD sensor,
   empty tank, or grow-light power fault (after the `90 s` startup grace period).
@@ -81,7 +82,7 @@ Key guardrails built into the blueprint:
 - `kraut_control.condensation_risk` — True while a growbox or coupled lung room
   reports condensation/mold risk.
 - `kraut_control.dark_period_light_leak` — True while a growbox has an open tent
-  door during a photoperiod flowering dark period.
+  door or a grow light that is on during a photoperiod flowering dark period.
 - `kraut_control.device_fault` — True while a growbox has an active sensor,
   actuator, mode-conflict, occluded-PPFD, empty-tank, or grow-light power fault.
 - `kraut_control.irrigation_lockout` — True while an irrigation zone is latched
