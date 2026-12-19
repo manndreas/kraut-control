@@ -86,11 +86,14 @@ promoted into Column 3 above **Airflow** on dedicated drying tents without a
 grow light):
 
 - **Drying `60/60` equilibrium tracker:** Shows drying day (`Day X · 10–14 d`),
-  the 24-hour passive equilibrium progress bar with live engine status, and
-  clickable `60/60` Temperature/Humidity target-band check chips.
-- **Curing container gauges:** Displays each jar or Grove Bag on a focused
-  `58–62% RH` sweet-spot gauge with its burp-threshold marker, optional
-  clickable temperature probe, high-contrast **Burp needed** alert pills, and a
-  1-tap **Log burp** button writing straight into the Grow Journal.
+  the 24-hour passive equilibrium progress bar with honest reset/waiting status
+  and explanatory tooltip, clickable `60/60` Temperature/Humidity target-band
+  check chips, and a quick link to **Run & Maintenance** once equilibrium is
+  reached.
+- **Curing container gauges:** Shows curing day/week context when active,
+  top-first **Burp needed** alerts, shared-scale `58–62% RH` sweet-spot gauges
+  with `< 55%` stall and burp-threshold markers, clickable humidity and
+  temperature probes (including offline state), last-burped timestamps, and an
+  inline **Log burp** container picker writing straight into the Grow Journal.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture>

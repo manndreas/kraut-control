@@ -18,45 +18,19 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
     CONF_EC_SENSOR,
+    CONF_GROW_LIGHT,
     CONF_PH_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+from .engine import LIGHT_LEAK_EVENT_CODES
 from .entity import KrautControlEntity
-from .i18n import normalize_language, t_or
+from .i18n import format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
-
-
-def _format_mold_alert_detail(
-    *,
-    lang: str,
-    rh_pct: float,
-    max_rh_pct: float,
-    condensation_risk: bool,
-    dew_point_spread_c: float,
-    min_dew_point_spread_c: float,
-) -> str:
-    parts: list[str] = []
-    if rh_pct > max_rh_pct:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_rh_ceiling",
-                "{rh}% RH > max {max}%",
-            ).format(rh=f"{rh_pct:.1f}", max=f"{max_rh_pct:.0f}")
-        )
-    if condensation_risk:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_dew_spread",
-                "Dew-point spread {spread} °C < {min} °C",
-            ).format(spread=f"{dew_point_spread_c:.1f}", min=f"{min_dew_point_spread_c:.1f}")
-        )
-    return " · ".join(parts)
+_format_mold_alert_detail = format_mold_alert_detail
 
 
 def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
@@ -127,10 +101,10 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="dark_period_light_leak",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        capability_fn=lambda c: bool(c.entry.options.get(CONF_TENT_DOOR_SENSOR)),
-        is_on_fn=lambda d: any(
-            ev.code == "flowering_dark_period_door_open" for ev in d.result.safety_events
+        capability_fn=lambda c: bool(
+            c.entry.options.get(CONF_TENT_DOOR_SENSOR) or c.entry.data.get(CONF_GROW_LIGHT)
         ),
+        is_on_fn=lambda d: any(ev.code in LIGHT_LEAK_EVENT_CODES for ev in d.result.safety_events),
     ),
     KrautControlBinarySensorDescription(
         key="sensor_degraded",

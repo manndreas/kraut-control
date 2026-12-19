@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -29,7 +30,6 @@ from .engine import (
     PhotoperiodWindow,
     TickResult,
     ZoneEnvironment,
-    evaluate_photoperiod_window,
 )
 from .journal import (
     async_backfill_climate_context,
@@ -109,6 +109,52 @@ def _archived_run_candidates(
     return candidates
 
 
+def _normalize_container_ids(container_ids: Sequence[str] | None) -> tuple[str, ...]:
+    """Return deduplicated, stripped non-empty curing container IDs."""
+    if not container_ids:
+        return ()
+    return tuple(
+        dict.fromkeys(cid.strip() for cid in container_ids if isinstance(cid, str) and cid.strip())
+    )
+
+
+def _record_curing_burp_timestamps(
+    stored_state: StoredGrowboxState,
+    container_ids: Iterable[str],
+    timestamp_utc: datetime,
+) -> None:
+    """Advance persisted per-container last-burped timestamps monotonically."""
+    for cid in container_ids:
+        prev = stored_state.curing_last_burped.get(cid)
+        if prev is None or timestamp_utc >= prev:
+            stored_state.curing_last_burped[cid] = timestamp_utc
+
+
+def _recompute_curing_last_burped(
+    stored_state: StoredGrowboxState,
+    affected_ids: Iterable[str],
+) -> None:
+    """Recompute persisted last-burped timestamps after editing or deleting a burp note."""
+    target_ids = set(affected_ids)
+    if not target_ids:
+        return
+    latest: dict[str, datetime] = {}
+    all_entries: list[RunJournalEntry] = list(stored_state.current_run_journal)
+    for run in stored_state.run_history:
+        all_entries.extend(run.journal)
+    for entry in all_entries:
+        for cid in entry.burped_container_ids:
+            if cid in target_ids:
+                prev = latest.get(cid)
+                if prev is None or entry.timestamp_utc > prev:
+                    latest[cid] = entry.timestamp_utc
+    for cid in target_ids:
+        if cid in latest:
+            stored_state.curing_last_burped[cid] = latest[cid]
+        else:
+            stored_state.curing_last_burped.pop(cid, None)
+
+
 def _unlink_snapshot_from_journal(
     entries: list[RunJournalEntry] | tuple[RunJournalEntry, ...],
     clean_path: str,
@@ -136,24 +182,9 @@ async def async_capture_snapshot(
         return None
 
     now_utc = dt_util.utcnow()
-    local_dt = dt_util.as_local(now_utc)
-    targets = coordinator.build_effective_targets()
-    cfg = coordinator.build_controller_config()
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=local_dt,
-    )
     # Flowering dark-period guard is unconditional so camera IR/LEDs cannot disrupt dark hours.
-    if not photo_win.is_lights_on:
-        if targets.dark_period_light_leak_guard:
-            msg = "dark_period_flowering_snapshot_blocked"
-            raise PermissionError(msg)
-        if not allow_dark:
-            msg = "dark_period_snapshot_blocked"
-            raise PermissionError(msg)
+    if (block_key := coordinator.camera_capture_block_key(allow_dark=allow_dark)) is not None:
+        raise PermissionError(block_key)
 
     expected_run_id = coordinator.stored_state.current_run_id
     run_day, phase_day = _current_run_and_phase_days(coordinator.stored_state, now_utc)
@@ -313,6 +344,7 @@ async def _async_add_archived_journal_entry(
     parsed_ts: datetime | None,
     attach_snapshot: bool,
     use_latest_snapshot: bool,
+    burped_container_ids: tuple[str, ...] = (),
 ) -> tuple[RunJournalEntry, str | None, str]:
     archived_target = coordinator.find_archived_run(req_run_id)
     if archived_target is None:
@@ -375,11 +407,13 @@ async def _async_add_archived_journal_entry(
             canopy_rh_pct=rh_pct,
             leaf_vpd_kpa=vpd_kpa,
             snapshot_path=snapshot_path,
+            burped_container_ids=burped_container_ids,
         )
         updated_journal = tuple(sort_and_bound_journal([*fresh_archived.journal, entry]))
         coordinator.stored_state.update_archived_run(
             replace(fresh_archived, journal=updated_journal)
         )
+        _record_curing_burp_timestamps(coordinator.stored_state, burped_container_ids, entry_ts)
         resolved_run_id = fresh_archived.run_id
         await coordinator.store.async_save(coordinator.stored_state)
 
@@ -411,20 +445,10 @@ async def _async_capture_attached_journal_snapshot(
     if camera_id is None:
         return None, None, "no_camera"
 
-    local_dt = dt_util.as_local(now_utc)
-    targets = coordinator.build_effective_targets()
-    cfg = coordinator.build_controller_config()
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=local_dt,
-    )
-    if not photo_win.is_lights_on:
+    if (block_key := coordinator.camera_capture_block_key()) is not None:
         status = (
             "dark_period_flowering_guard"
-            if targets.dark_period_light_leak_guard
+            if block_key == "dark_period_flowering_snapshot_blocked"
             else "dark_period_guard"
         )
         return None, None, status
@@ -457,6 +481,7 @@ async def async_add_journal_entry(
     use_latest_snapshot: bool = False,
     timestamp: datetime | str | None = None,
     run_id: str | None = None,
+    curing_container_ids: Sequence[str] | None = None,
 ) -> tuple[RunJournalEntry, str | None, str]:
     """Record a dated grow-journal note with climate context (live or Recorder backfill)."""
     clean_text = text.strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
@@ -470,6 +495,7 @@ async def async_add_journal_entry(
         if isinstance(category, str) and category.strip().lower() in JOURNAL_CATEGORIES
         else JOURNAL_CATEGORY_NOTE
     )
+    burped_ids = _normalize_container_ids(curing_container_ids)
 
     now_utc = dt_util.utcnow()
     parsed_ts = parse_journal_timestamp(timestamp)
@@ -501,6 +527,7 @@ async def async_add_journal_entry(
             parsed_ts=parsed_ts,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
+            burped_container_ids=burped_ids,
         )
 
     # 120s grace absorbs UI submit lag so "now" entries use live telemetry and fresh photos.
@@ -590,10 +617,12 @@ async def async_add_journal_entry(
             canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
             leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
             snapshot_path=snapshot_path,
+            burped_container_ids=burped_ids,
         )
         coordinator.stored_state.current_run_journal = sort_and_bound_journal(
             [*coordinator.stored_state.current_run_journal, entry]
         )
+        _record_curing_burp_timestamps(coordinator.stored_state, burped_ids, entry_ts)
         resolved_run_id = coordinator.stored_state.current_run_id
         await coordinator.store.async_save(coordinator.stored_state)
 
@@ -773,6 +802,8 @@ async def async_update_journal_entry(
                 replace(cur_arch, journal=tuple(sort_and_bound_journal(items)))
             )
             resolved_run_id = cur_arch.run_id
+        if ts_update is not None and updated.burped_container_ids:
+            _recompute_curing_last_burped(coordinator.stored_state, updated.burped_container_ids)
         await coordinator.store.async_save(coordinator.stored_state)
 
     coordinator.async_update_listeners()
@@ -787,7 +818,9 @@ async def async_delete_journal_entry(
 ) -> str:
     """Delete a grow journal entry from an active or archived run."""
     async with coordinator.tick_lock:
-        is_active, arch_run, idx, _ = locate_journal_entry(coordinator, entry_id, run_id=run_id)
+        is_active, arch_run, idx, deleted = locate_journal_entry(
+            coordinator, entry_id, run_id=run_id
+        )
         if is_active:
             del coordinator.stored_state.current_run_journal[idx]
             resolved_run_id = coordinator.stored_state.current_run_id
@@ -797,6 +830,8 @@ async def async_delete_journal_entry(
             del items[idx]
             coordinator.stored_state.update_archived_run(replace(arch_run, journal=tuple(items)))
             resolved_run_id = arch_run.run_id
+        if deleted.burped_container_ids:
+            _recompute_curing_last_burped(coordinator.stored_state, deleted.burped_container_ids)
         await coordinator.store.async_save(coordinator.stored_state)
 
     coordinator.async_update_listeners()

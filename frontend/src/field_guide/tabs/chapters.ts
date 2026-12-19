@@ -134,7 +134,7 @@ const CHAPTER_ICONS: Record<string, string> = {
   "05": "mdi:flask-outline",
   "06": "mdi:content-cut",
   "07": "mdi:shield-bug-outline",
-  "08": "mdi:jar-outline",
+  "08": "mdi:bottle-tonic-outline",
   "09": "mdi:microscope",
   "10": "mdi:function-variant",
 };

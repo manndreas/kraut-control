@@ -38,6 +38,7 @@ from .psychrometrics import (
 from .tick_status import HeadlineSignals, TickContext, by_role, resolve_headline_status
 
 # Exhaust PI gains: % fan per °C or kPa error; integral cap yields at most +40% steady-state boost.
+_DARK_LAMP_ON_GRACE_MINUTES: Final = 2.0
 _KP_TEMP: Final = 16.0
 _KP_VPD_LOW: Final = 90.0
 _KI_EXHAUST: Final = 2.0
@@ -153,6 +154,22 @@ def append_light_power_and_dark_guards(
             power_sensor_shared=light_power_shared,
         )
     )
+    # Observed lamp state (not wattage) so relays without a power sensor are covered too. The 2 min
+    # grace avoids a false alarm on the tick that still sees the lamp on at lights-off.
+    if (
+        snapshot.targets.dark_period_light_leak_guard
+        and not photo_win.is_lights_on
+        and photo_win.minutes_into_period >= _DARK_LAMP_ON_GRACE_MINUTES
+        and not manual_maint_active
+        and any(light.is_on for light in light_actuators)
+    ):
+        safety_events.append(
+            SafetyEvent(
+                code="flowering_dark_period_light_on",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="grow_light_on_during_flowering_dark_period",
+            )
+        )
 
 
 def _guarded_binary_command(

@@ -238,6 +238,28 @@ def test_projected_run_electricity_cost_model() -> None:
     assert estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.AUTOFLOWER) == 72
     assert estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.PHOTOPERIOD) == 0
     assert estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.AUTOFLOWER) == 0
+    # Elapsed phase days reduce remaining estimate down to the next phase's floor (or 1d in Drying)
+    assert (
+        estimate_remaining_run_days(GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, phase_day=1)
+        == 14
+    )
+    assert (
+        estimate_remaining_run_days(GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, phase_day=5)
+        == 10
+    )
+    assert (
+        estimate_remaining_run_days(GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, phase_day=14)
+        == 7
+    )
+    assert (
+        estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=4) == 4
+    )
+    assert (
+        estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=14) == 1
+    )
+    assert (
+        estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.PHOTOPERIOD, phase_day=10) == 0
+    )
 
     # Under 24 h warmup in active cultivation -> None (avoids noisy early extrapolation)
     assert (

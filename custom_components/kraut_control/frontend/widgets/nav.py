@@ -19,6 +19,7 @@ from .common import (
     _not_found_payload,
     _resolve_entry_for_widget,
 )
+from .run_overview import compute_carbon_filter_wear
 
 
 def build_nav_summary_response(
@@ -85,6 +86,7 @@ def build_nav_summary_response(
 
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
+    akf_wear = compute_carbon_filter_wear(entry, counters)
     return {
         "found": True,
         "entry_id": entry.entry_id,
@@ -103,6 +105,15 @@ def build_nav_summary_response(
         "snapshot_count": len(state.current_run_snapshots),
         "journal_count": len(state.current_run_journal),
         "has_camera": has_camera,
+        "carbon_filter_status": akf_wear[3] if akf_wear is not None else None,
+        "carbon_filter_wear_pct": akf_wear[2] if akf_wear is not None else None,
+        "carbon_filter_entity_id": (
+            _lookup_entity_id(
+                entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
+            )
+            if akf_wear is not None
+            else None
+        ),
         "devices_total": devices_total,
         "devices_active": devices_active,
         "devices_paused": devices_paused,

@@ -12,7 +12,7 @@
 Ein einzelnes Gesamt-Review würde bei dieser Codebasis zwangsläufig oberflächlich bleiben. Durch die Aufteilung in **16 fachlich abgeschlossene Slices (`R1`–`R16`)** mit jeweils ~2.300–6.500 LOC Produktivcode bleibt jeder Durchgang tief genug, um:
 
 - echte Logik-, Physik-, Race-Condition- und Edge-Case-Bugs zu finden,
-- die verbindlichen Invarianten aus [AGENTS.md](../../../AGENTS.md) zeilengenau zu prüfen,
+- die verbindlichen Invarianten aus [AGENTS.md](../../../../AGENTS.md) zeilengenau zu prüfen,
 - Home-Assistant-Best-Practices (Async, Lifecycle, WS-Subscriptions, Recorder, Security, Hassfest, Quality Scale) konsequent abzugleichen,
 - und Findings sofort sauber isoliert mit gezielten Regressionstests umzusetzen.
 
@@ -69,7 +69,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 
 - Alle Änderungen laufen direkt auf dem aktuellen Branch (`feat/wishlist-ux-overhaul`).
 - Für jeden funktionalen Fix zuerst einen **Regressionstest** ergänzen, der ohne den Fix fehlschlägt.
-- **Change-Checklist aus [AGENTS.md](../../../AGENTS.md) prüfen:**
+- **Change-Checklist aus [AGENTS.md](../../../../AGENTS.md) prüfen:**
   - `strings.json` + `make i18n-sync` (`translations/{en,de}.json`, `locale/{en,de}.json`), `icons.json`
   - `STORAGE_MINOR_VERSION` / `CONFIG_ENTRY_MINOR_VERSION` + `migration.py`
   - `make ws-types` (`frontend/schemas.py` → `frontend/src/generated/ws_types.ts`)
@@ -126,8 +126,8 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R1 — Pure Engine Teil 1: Psychrometrie, Fusion, Profile, Photoperiode & Klima-Regelkreis
 
 - **Dateien:**
-  - [const.py](../../../custom_components/kraut_control/const.py)
-  - `engine/`: [\_\_init\_\_.py](../../../custom_components/kraut_control/engine/__init__.py), [models.py](../../../custom_components/kraut_control/engine/models.py), [psychrometrics.py](../../../custom_components/kraut_control/engine/psychrometrics.py), [fusion.py](../../../custom_components/kraut_control/engine/fusion.py), [profiles.py](../../../custom_components/kraut_control/engine/profiles.py), [photoperiod.py](../../../custom_components/kraut_control/engine/photoperiod.py), [climate_plan.py](../../../custom_components/kraut_control/engine/climate_plan.py), [controller.py](../../../custom_components/kraut_control/engine/controller.py), [tick_status.py](../../../custom_components/kraut_control/engine/tick_status.py)
+  - [const.py](../../../../custom_components/kraut_control/const.py)
+  - `engine/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/engine/__init__.py), [models.py](../../../../custom_components/kraut_control/engine/models.py), [psychrometrics.py](../../../../custom_components/kraut_control/engine/psychrometrics.py), [fusion.py](../../../../custom_components/kraut_control/engine/fusion.py), [profiles.py](../../../../custom_components/kraut_control/engine/profiles.py), [photoperiod.py](../../../../custom_components/kraut_control/engine/photoperiod.py), [climate_plan.py](../../../../custom_components/kraut_control/engine/climate_plan.py), [controller.py](../../../../custom_components/kraut_control/engine/controller.py), [tick_status.py](../../../../custom_components/kraut_control/engine/tick_status.py)
 - **Zugehörige Tests:** `test_engine_{psychrometrics,fusion,profiles,lighting,climate_safety}.py`
 - **Spezifische Prüfpunkte:**
   - **Pure-Engine-Invariante:** Strikte Abwesenheit von `homeassistant`, `asyncio`, `datetime.now()`, `time.monotonic()`, globalem mutablem Zustand.
@@ -139,8 +139,8 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R2 — Pure Engine Teil 2: Multi-Tent Lung-Room-Arbiter, WRG/ERV-Physik & Bewässerung
 
 - **Dateien:**
-  - [arbiter.py](../../../custom_components/kraut_control/engine/arbiter.py), [lung_demand.py](../../../custom_components/kraut_control/engine/lung_demand.py), [irrigation.py](../../../custom_components/kraut_control/engine/irrigation.py)
-  - [simulate_climate.py](../../../tools/simulate_climate.py)
+  - [arbiter.py](../../../../custom_components/kraut_control/engine/arbiter.py), [lung_demand.py](../../../../custom_components/kraut_control/engine/lung_demand.py), [irrigation.py](../../../../custom_components/kraut_control/engine/irrigation.py)
+  - [simulate_climate.py](../../../../tools/simulate_climate.py)
 - **Zugehörige Tests:** `test_engine_lung_room.py`, `test_kwl_ventilation_physics.py`, `test_irrigation.py`
 - **Spezifische Prüfpunkte:**
   - **Multi-Tent-Arbitrierung:** Konfliktauflösung (z. B. Zelt A in Trocknung 60/60 vs. Zelt B in früher Veg), Priorität von `P1`-Schimmelschutz über `P4`-Lung-Room-Nachtruhe, Hysterese gegen Takten (Ping-Pong).
@@ -150,7 +150,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R3 — Hardware-Adapter, Composite-Geräte, Manual Override & KWL-Dispatch
 
 - **Dateien:**
-  - `adapters/`: [\_\_init\_\_.py](../../../custom_components/kraut_control/adapters/__init__.py), [base.py](../../../custom_components/kraut_control/adapters/base.py), [composite.py](../../../custom_components/kraut_control/adapters/composite.py), [entities.py](../../../custom_components/kraut_control/adapters/entities.py), [factory.py](../../../custom_components/kraut_control/adapters/factory.py), [override.py](../../../custom_components/kraut_control/adapters/override.py), [room_ventilation.py](../../../custom_components/kraut_control/adapters/room_ventilation.py)
+  - `adapters/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/adapters/__init__.py), [base.py](../../../../custom_components/kraut_control/adapters/base.py), [composite.py](../../../../custom_components/kraut_control/adapters/composite.py), [entities.py](../../../../custom_components/kraut_control/adapters/entities.py), [factory.py](../../../../custom_components/kraut_control/adapters/factory.py), [override.py](../../../../custom_components/kraut_control/adapters/override.py), [room_ventilation.py](../../../../custom_components/kraut_control/adapters/room_ventilation.py)
 - **Zugehörige Tests:** `test_adapters_{climate_and_convergence,composite,domains,uis}.py`
 - **Spezifische Prüfpunkte:**
   - **Service-Call-Attribution & `event.context`:** Saubere Trennung eigener Writes (inkl. `Via KrautControl`-Kontext) vs. echter Nutzer-Eingriffe; keine Selbst-Triggerung von Manual-Override-Holds.
@@ -165,9 +165,9 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R4 — Integration Lifecycle, Coordinator (6 Module), Telemetrie & Shared Lung-Room Runtime
 
 - **Dateien:**
-  - [\_\_init\_\_.py](../../../custom_components/kraut_control/__init__.py), [models.py](../../../custom_components/kraut_control/models.py), [identifiers.py](../../../custom_components/kraut_control/identifiers.py)
-  - `coordinator/`: [\_\_init\_\_.py](../../../custom_components/kraut_control/coordinator/__init__.py), [activity.py](../../../custom_components/kraut_control/coordinator/activity.py), [config.py](../../../custom_components/kraut_control/coordinator/config.py), [dispatch.py](../../../custom_components/kraut_control/coordinator/dispatch.py), [irrigation.py](../../../custom_components/kraut_control/coordinator/irrigation.py), [telemetry.py](../../../custom_components/kraut_control/coordinator/telemetry.py)
-  - [telemetry.py](../../../custom_components/kraut_control/telemetry.py), [lung_room.py](../../../custom_components/kraut_control/lung_room.py)
+  - [\_\_init\_\_.py](../../../../custom_components/kraut_control/__init__.py), [models.py](../../../../custom_components/kraut_control/models.py), [identifiers.py](../../../../custom_components/kraut_control/identifiers.py)
+  - `coordinator/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/coordinator/__init__.py), [activity.py](../../../../custom_components/kraut_control/coordinator/activity.py), [config.py](../../../../custom_components/kraut_control/coordinator/config.py), [dispatch.py](../../../../custom_components/kraut_control/coordinator/dispatch.py), [irrigation.py](../../../../custom_components/kraut_control/coordinator/irrigation.py), [telemetry.py](../../../../custom_components/kraut_control/coordinator/telemetry.py)
+  - [telemetry.py](../../../../custom_components/kraut_control/telemetry.py), [lung_room.py](../../../../custom_components/kraut_control/lung_room.py)
 - **Zugehörige Tests:** `test_init.py`, `test_coordinator.py`, `test_telemetry.py`
 - **Spezifische Prüfpunkte:**
   - **Setup / Reload / Unload:** Vollständiges Abmelden aller Listener, Timer, Subentry-Hooks und Shared-Lung-Room-Registrierungen (kein Leak bei wiederholtem Reload oder Löschen eines Zelts aus einem Multi-Tent-Verbund).
@@ -178,9 +178,9 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R5 — Config-, Options-, Subentry-Flows, Persistenz (`Store`) & Migrationen
 
 - **Dateien:**
-  - [config_flow.py](../../../custom_components/kraut_control/config_flow.py)
-  - `flows/`: [\_\_init\_\_.py](../../../custom_components/kraut_control/flows/__init__.py), [helpers.py](../../../custom_components/kraut_control/flows/helpers.py), [options.py](../../../custom_components/kraut_control/flows/options.py), [options_schemas.py](../../../custom_components/kraut_control/flows/options_schemas.py), [selectors.py](../../../custom_components/kraut_control/flows/selectors.py), [subentry.py](../../../custom_components/kraut_control/flows/subentry.py), [subentry_schemas.py](../../../custom_components/kraut_control/flows/subentry_schemas.py)
-  - [store.py](../../../custom_components/kraut_control/store.py), [migration.py](../../../custom_components/kraut_control/migration.py)
+  - [config_flow.py](../../../../custom_components/kraut_control/config_flow.py)
+  - `flows/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/flows/__init__.py), [helpers.py](../../../../custom_components/kraut_control/flows/helpers.py), [options.py](../../../../custom_components/kraut_control/flows/options.py), [options_schemas.py](../../../../custom_components/kraut_control/flows/options_schemas.py), [selectors.py](../../../../custom_components/kraut_control/flows/selectors.py), [subentry.py](../../../../custom_components/kraut_control/flows/subentry.py), [subentry_schemas.py](../../../../custom_components/kraut_control/flows/subentry_schemas.py)
+  - [store.py](../../../../custom_components/kraut_control/store.py), [migration.py](../../../../custom_components/kraut_control/migration.py)
 - **Zugehörige Tests:** `test_config_flow.py`, `test_options_flow.py`, `test_subentry_flow.py`, `test_store_and_migration.py`
 - **Spezifische Prüfpunkte:**
   - **Progressive Disclosure:** Initialer Setup-Flow `<= 3` Schritte, mid-run-safe, saubere Validierungen (z. B. Min <= Max, Unterdruck nur mit separatem Abluftlüfter, Reconfigure-Pfade).
@@ -190,7 +190,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R6 — Home-Assistant Entity-Plattformen & Recorder-Hygiene
 
 - **Dateien:**
-  - [entity.py](../../../custom_components/kraut_control/entity.py), [sensor.py](../../../custom_components/kraut_control/sensor.py), [binary_sensor.py](../../../custom_components/kraut_control/binary_sensor.py), [number.py](../../../custom_components/kraut_control/number.py), [switch.py](../../../custom_components/kraut_control/switch.py), [select.py](../../../custom_components/kraut_control/select.py), [button.py](../../../custom_components/kraut_control/button.py), [climate.py](../../../custom_components/kraut_control/climate.py)
+  - [entity.py](../../../../custom_components/kraut_control/entity.py), [sensor.py](../../../../custom_components/kraut_control/sensor.py), [binary_sensor.py](../../../../custom_components/kraut_control/binary_sensor.py), [number.py](../../../../custom_components/kraut_control/number.py), [switch.py](../../../../custom_components/kraut_control/switch.py), [select.py](../../../../custom_components/kraut_control/select.py), [button.py](../../../../custom_components/kraut_control/button.py), [climate.py](../../../../custom_components/kraut_control/climate.py)
 - **Zugehörige Tests:** `test_entities.py`, `test_snapshots.py`
 - **Spezifische Prüfpunkte:**
   - **Capability-Gating:** Keine überflüssigen Entities für unkonfigurierte Hardware (z. B. DLI ohne Lichtsensor/Kalibrierung, Dimm-Schalter ohne Dimmer).
@@ -200,10 +200,10 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R7 — Services, Automationen, Blueprints, Repairs, Logbook & Diagnostics
 
 - **Dateien:**
-  - [services.py](../../../custom_components/kraut_control/services.py), [services.yaml](../../../custom_components/kraut_control/services.yaml)
-  - [automation.py](../../../custom_components/kraut_control/automation.py), [trigger.py](../../../custom_components/kraut_control/trigger.py), [triggers.yaml](../../../custom_components/kraut_control/triggers.yaml), [condition.py](../../../custom_components/kraut_control/condition.py), [conditions.yaml](../../../custom_components/kraut_control/conditions.yaml)
-  - [critical_safety_alerts.yaml](../../../blueprints/automation/kraut_control/critical_safety_alerts.yaml), [ai_grow_check.yaml](../../../blueprints/automation/kraut_control/ai_grow_check.yaml)
-  - [repairs.py](../../../custom_components/kraut_control/repairs.py), [logbook.py](../../../custom_components/kraut_control/logbook.py), [diagnostics.py](../../../custom_components/kraut_control/diagnostics.py), [system_health.py](../../../custom_components/kraut_control/system_health.py)
+  - [services.py](../../../../custom_components/kraut_control/services.py), [services.yaml](../../../../custom_components/kraut_control/services.yaml)
+  - [automation.py](../../../../custom_components/kraut_control/automation.py), [trigger.py](../../../../custom_components/kraut_control/trigger.py), [triggers.yaml](../../../../custom_components/kraut_control/triggers.yaml), [condition.py](../../../../custom_components/kraut_control/condition.py), [conditions.yaml](../../../../custom_components/kraut_control/conditions.yaml)
+  - [critical_safety_alerts.yaml](../../../../blueprints/automation/kraut_control/critical_safety_alerts.yaml), [ai_grow_check.yaml](../../../../blueprints/automation/kraut_control/ai_grow_check.yaml)
+  - [repairs.py](../../../../custom_components/kraut_control/repairs.py), [logbook.py](../../../../custom_components/kraut_control/logbook.py), [diagnostics.py](../../../../custom_components/kraut_control/diagnostics.py), [system_health.py](../../../../custom_components/kraut_control/system_health.py)
 - **Zugehörige Tests:** `test_logbook.py`, `test_repairs_and_diagnostics.py`, `test_run_lifecycle_and_alerts.py`
 - **Spezifische Prüfpunkte:**
   - **Service-Validierung & Hassfest:** Übersetzte `ServiceValidationError`s, korrekte `supports_response`-Verträge, keine `device`-Filter in `services.yaml`-Target-Blöcken.
@@ -218,9 +218,9 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R8 — Run-Lifecycle, Grow-Journal, Kamera/Snapshots/Media & Export (inkl. Security)
 
 - **Dateien:**
-  - [run_lifecycle.py](../../../custom_components/kraut_control/run_lifecycle.py), [journal.py](../../../custom_components/kraut_control/journal.py), [journal_service.py](../../../custom_components/kraut_control/journal_service.py)
-  - [snapshots.py](../../../custom_components/kraut_control/snapshots.py), [media_source.py](../../../custom_components/kraut_control/media_source.py), [export.py](../../../custom_components/kraut_control/export.py)
-  - [export_zip_view.py](../../../custom_components/kraut_control/frontend/export_zip_view.py), [snapshots_view.py](../../../custom_components/kraut_control/frontend/snapshots_view.py)
+  - [run_lifecycle.py](../../../../custom_components/kraut_control/run_lifecycle.py), [journal.py](../../../../custom_components/kraut_control/journal.py), [journal_service.py](../../../../custom_components/kraut_control/journal_service.py)
+  - [snapshots.py](../../../../custom_components/kraut_control/snapshots.py), [media_source.py](../../../../custom_components/kraut_control/media_source.py), [export.py](../../../../custom_components/kraut_control/export.py)
+  - [export_zip_view.py](../../../../custom_components/kraut_control/frontend/export_zip_view.py), [snapshots_view.py](../../../../custom_components/kraut_control/frontend/snapshots_view.py)
 - **Zugehörige Tests:** `test_grow_journal.py`, `test_journal_crud.py`, `test_snapshots_camera.py`, `test_run_lifecycle_and_alerts.py`
 - **Spezifische Prüfpunkte:**
   - **HTTP-Security & Pfad-Sicherheit:** Authentifizierung (`requires_auth`), Admin-/Zugriffsrechte, Schutz gegen Path-Traversal (`..`, Symlinks) in `snapshots_view.py`, `export_zip_view.py`, `media_source.py` und beim Löschen/Upload von Fotos; Schutz gegen übergroße Uploads/ZIP-Bomben und Non-blocking-I/O (`async_add_executor_job` für Dateisystem/ZIP).
@@ -230,7 +230,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R9 — AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend
 
 - **Dateien:**
-  - [ai_advisor.py](../../../custom_components/kraut_control/ai_advisor.py), [setup_advisor.py](../../../custom_components/kraut_control/setup_advisor.py), [field_guide.py](../../../custom_components/kraut_control/frontend/field_guide.py)
+  - [ai_advisor.py](../../../../custom_components/kraut_control/ai_advisor.py), [setup_advisor.py](../../../../custom_components/kraut_control/setup_advisor.py), [field_guide.py](../../../../custom_components/kraut_control/frontend/field_guide.py)
 - **Zugehörige Tests:** `test_ai_analyze.py`, `test_setup_advisor.py`, `test_field_guide.py`
 - **Spezifische Prüfpunkte:**
   - **AI-Sicherheit (Read-Only):** Prompt-Aufbau, keine unkontrollierte Daten-Exfiltration, robuster Umgang mit Timeouts/Fehlern von `ai_task`, Validierung hochgeladener/angehängter Bilder (Größe, MIME-Type, Temp-File-Cleanup), Prompt-Injection-Härtung durch Nutzer-Freitexte.
@@ -240,10 +240,10 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R10 — Python-Dashboard-Generator, Cockpit-Widgets, WebSocket-API, Schemas & Push-Subscriptions
 
 - **Dateien:**
-  - [frontend/\_\_init\_\_.py](../../../custom_components/kraut_control/frontend/__init__.py), [schemas.py](../../../custom_components/kraut_control/frontend/schemas.py), [subscriptions.py](../../../custom_components/kraut_control/frontend/subscriptions.py)
-  - [generate_ws_types.py](../../../tools/generate_ws_types.py)
-  - `frontend/dashboard/`: [\_\_init\_\_.py](../../../custom_components/kraut_control/frontend/dashboard/__init__.py), [common.py](../../../custom_components/kraut_control/frontend/dashboard/common.py), [guide_context.py](../../../custom_components/kraut_control/frontend/dashboard/guide_context.py), [lung_rooms_view.py](../../../custom_components/kraut_control/frontend/dashboard/lung_rooms_view.py), [sections_climate.py](../../../custom_components/kraut_control/frontend/dashboard/sections_climate.py), [sections_run.py](../../../custom_components/kraut_control/frontend/dashboard/sections_run.py), [views.py](../../../custom_components/kraut_control/frontend/dashboard/views.py)
-  - `frontend/widgets/`: [\_\_init\_\_.py](../../../custom_components/kraut_control/frontend/widgets/__init__.py), [actuators.py](../../../custom_components/kraut_control/frontend/widgets/actuators.py), [climate.py](../../../custom_components/kraut_control/frontend/widgets/climate.py), [common.py](../../../custom_components/kraut_control/frontend/widgets/common.py), [journal.py](../../../custom_components/kraut_control/frontend/widgets/journal.py), [light_cycle.py](../../../custom_components/kraut_control/frontend/widgets/light_cycle.py), [nav.py](../../../custom_components/kraut_control/frontend/widgets/nav.py)
+  - [frontend/\_\_init\_\_.py](../../../../custom_components/kraut_control/frontend/__init__.py), [schemas.py](../../../../custom_components/kraut_control/frontend/schemas.py), [subscriptions.py](../../../../custom_components/kraut_control/frontend/subscriptions.py)
+  - [generate_ws_types.py](../../../../tools/generate_ws_types.py)
+  - `frontend/dashboard/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py), [common.py](../../../../custom_components/kraut_control/frontend/dashboard/common.py), [guide_context.py](../../../../custom_components/kraut_control/frontend/dashboard/guide_context.py), [lung_rooms_view.py](../../../../custom_components/kraut_control/frontend/dashboard/lung_rooms_view.py), [sections_climate.py](../../../../custom_components/kraut_control/frontend/dashboard/sections_climate.py), [sections_run.py](../../../../custom_components/kraut_control/frontend/dashboard/sections_run.py), [views.py](../../../../custom_components/kraut_control/frontend/dashboard/views.py)
+  - `frontend/widgets/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/frontend/widgets/__init__.py), [actuators.py](../../../../custom_components/kraut_control/frontend/widgets/actuators.py), [climate.py](../../../../custom_components/kraut_control/frontend/widgets/climate.py), [common.py](../../../../custom_components/kraut_control/frontend/widgets/common.py), [journal.py](../../../../custom_components/kraut_control/frontend/widgets/journal.py), [light_cycle.py](../../../../custom_components/kraut_control/frontend/widgets/light_cycle.py), [nav.py](../../../../custom_components/kraut_control/frontend/widgets/nav.py)
 - **Zugehörige Tests:** `test_dashboard_layout.py`, `test_cockpit_widgets.py`, `test_ws_contracts.py`, `test_ws_subscriptions.py`
 - **Spezifische Prüfpunkte:**
   - **WS-Push-Subscriptions (`subscriptions.py`):** Sauberes Unsubscribe bei Client-Disconnect & Entry-Unload (keine Memory-/Listener-Leaks), Coalescing-/Debounce-Timing, Schutz gegen Exceptions im Push-Callback, Fehlerverhalten bei gelöschtem/ungültigem `entry_id`, Berechtigungen (Read-Only vs. Schreib-Commands).
@@ -258,11 +258,11 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R11 — Frontend-Core, Code-Splitting, `WsSubscriptionController`, Nav, Status & Report-Download
 
 - **Dateien:**
-  - [build.mjs](../../../frontend/build.mjs), [tsconfig.json](../../../tsconfig.json)
-  - `frontend/src/`: [index.ts](../../../frontend/src/index.ts), [registry.ts](../../../frontend/src/registry.ts), [strategy.ts](../../../frontend/src/strategy.ts), [types.ts](../../../frontend/src/types.ts), [errors.ts](../../../frontend/src/errors.ts), [toast.ts](../../../frontend/src/toast.ts), [export_client.ts](../../../frontend/src/export_client.ts)
-  - [ws_subscription.ts](../../../frontend/src/controllers/ws_subscription.ts), [lazy_wrappers.ts](../../../frontend/src/cards/lazy_wrappers.ts), [ws_types.ts](../../../frontend/src/generated/ws_types.ts)
-  - [tooltip.ts](../../../frontend/src/components/tooltip.ts), [tokens.ts](../../../frontend/src/styles/tokens.ts)
-  - `frontend/src/cards/`: [shared.ts](../../../frontend/src/cards/shared.ts), [nav-card.ts](../../../frontend/src/cards/nav-card.ts), [status-card.ts](../../../frontend/src/cards/status-card.ts), [phase-tip-card.ts](../../../frontend/src/cards/phase-tip-card.ts)
+  - [build.mjs](../../../../frontend/build.mjs), [tsconfig.json](../../../../tsconfig.json)
+  - `frontend/src/`: [index.ts](../../../../frontend/src/index.ts), [registry.ts](../../../../frontend/src/registry.ts), [strategy.ts](../../../../frontend/src/strategy.ts), [types.ts](../../../../frontend/src/types.ts), [errors.ts](../../../../frontend/src/errors.ts), [toast.ts](../../../../frontend/src/toast.ts), [export_client.ts](../../../../frontend/src/export_client.ts)
+  - [ws_subscription.ts](../../../../frontend/src/controllers/ws_subscription.ts), [lazy_wrappers.ts](../../../../frontend/src/cards/lazy_wrappers.ts), [ws_types.ts](../../../../frontend/src/generated/ws_types.ts)
+  - [tooltip.ts](../../../../frontend/src/components/tooltip.ts), [tokens.ts](../../../../frontend/src/styles/tokens.ts)
+  - `frontend/src/cards/`: [shared.ts](../../../../frontend/src/cards/shared.ts), [nav-card.ts](../../../../frontend/src/cards/nav-card.ts), [status-card.ts](../../../../frontend/src/cards/status-card.ts), [phase-tip-card.ts](../../../../frontend/src/cards/phase-tip-card.ts)
 - **Zugehörige Tests:** `frontend/tests/{strategy,errors,toast,tooltip,export_client,nav_card,status_card,phase_tip_card,ws_subscription,lazy_wrappers,core_utils}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Code-Splitting & `lazy_wrappers.ts`:** Verhalten bei Chunk-Ladefehler (Netzwerkabbruch / Update-Wechsel), sauberes Forwarding von `hass`, `setConfig`, `getCardSize`, `getGridOptions`, Race Conditions bei schnellem Mount → Unmount vor Chunk-Resolve; Lit CSS/HTML-Minifier in `build.mjs` (keine zerstörten Styles/Whitespace).
@@ -273,9 +273,9 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R12 — Interaktive Cockpit-Widgets: Actuators, Climate-Chart & 24h-Light-Cycle
 
 - **Dateien:**
-  - [actuators-card.ts](../../../frontend/src/cards/actuators-card.ts), `frontend/src/actuators/` ([helpers.ts](../../../frontend/src/actuators/helpers.ts), [styles.ts](../../../frontend/src/actuators/styles.ts))
-  - [climate-chart-card.ts](../../../frontend/src/cards/climate-chart-card.ts), `frontend/src/climate_chart/` ([series.ts](../../../frontend/src/climate_chart/series.ts), [styles.ts](../../../frontend/src/climate_chart/styles.ts))
-  - [light-cycle-card.ts](../../../frontend/src/cards/light-cycle-card.ts), `frontend/src/light_cycle/` ([geometry.ts](../../../frontend/src/light_cycle/geometry.ts), [styles.ts](../../../frontend/src/light_cycle/styles.ts))
+  - [actuators-card.ts](../../../../frontend/src/cards/actuators-card.ts), `frontend/src/actuators/` ([helpers.ts](../../../../frontend/src/actuators/helpers.ts), [styles.ts](../../../../frontend/src/actuators/styles.ts))
+  - [climate-chart-card.ts](../../../../frontend/src/cards/climate-chart-card.ts), `frontend/src/climate_chart/` ([series.ts](../../../../frontend/src/climate_chart/series.ts), [styles.ts](../../../../frontend/src/climate_chart/styles.ts))
+  - [light-cycle-card.ts](../../../../frontend/src/cards/light-cycle-card.ts), `frontend/src/light_cycle/` ([geometry.ts](../../../../frontend/src/light_cycle/geometry.ts), [styles.ts](../../../../frontend/src/light_cycle/styles.ts))
 - **Zugehörige Tests:** `frontend/tests/{actuators_card,actuators_helpers,climate_chart_card,climate_series,light_cycle_card,light_cycle_geometry}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Geometrie & Zeit-Logik:** 24h-Lichtzyklus über Mitternacht, 24/0 (Autoflower) und 0/24 (Drying), Sunrise/Sunset-Bögen, Zeitzonen-/DST-Korrektheit.
@@ -285,25 +285,25 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R13 — Grow-Journal-Card, Actions, Zwei-Ebenen-Timeline & Media-Loader
 
 - **Dateien:**
-  - [journal-card.ts](../../../frontend/src/cards/journal-card.ts)
-  - `frontend/src/journal/`: [actions.ts](../../../frontend/src/journal/actions.ts), [formatters.ts](../../../frontend/src/journal/formatters.ts), [media_loader.ts](../../../frontend/src/journal/media_loader.ts), [render_panels.ts](../../../frontend/src/journal/render_panels.ts), [render_timeline.ts](../../../frontend/src/journal/render_timeline.ts), [styles.ts](../../../frontend/src/journal/styles.ts), [timeline.ts](../../../frontend/src/journal/timeline.ts)
+  - [journal-card.ts](../../../../frontend/src/cards/journal-card.ts)
+  - `frontend/src/journal/`: [actions.ts](../../../../frontend/src/journal/actions.ts), [formatters.ts](../../../../frontend/src/journal/formatters.ts), [media_loader.ts](../../../../frontend/src/journal/media_loader.ts), [render_panels.ts](../../../../frontend/src/journal/render_panels.ts), [render_timeline.ts](../../../../frontend/src/journal/render_timeline.ts), [styles.ts](../../../../frontend/src/journal/styles.ts), [timeline.ts](../../../../frontend/src/journal/timeline.ts)
 - **Zugehörige Tests:** `frontend/tests/{journal_card,journal_helpers}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Push-Subscription vs. Formular-State:** Überschreibt ein eingehender `subscribe_journal`-Push laufende Benutzereingaben im Composer, Inline-Edit oder Run-Metadaten-Panel?
   - **CRUD-Robustheit & `actions.ts`:** Gleichzeitiges Editieren/Löschen, Bestätigungs-Dialoge, Backdating-Validierung, Umgang mit langen Runs (100+ Tage / viele Fotos).
   - **Media-Loader & Speicherhygiene:** Blob-URL-Caching & `revokeObjectURL` (Memory-Leak-Gefahr bei vielen Fotos), Fehler-Fallbacks, Lazy-Loading, Lightbox-Tastaturnavigation (`Escape`, Pfeiltasten, Fokus-Trap).
-  - **Komplexität:** [journal-card.ts](../../../frontend/src/cards/journal-card.ts) (1.784 LOC) auf klare Entkopplung von State/Events/Rendering prüfen.
+  - **Komplexität:** [journal-card.ts](../../../../frontend/src/cards/journal-card.ts) (1.784 LOC) auf klare Entkopplung von State/Events/Rendering prüfen.
 
 #### R14 — Field-Guide-Card, Tabs, `ai_client`, Physik-Rechner, Markdown-Renderer & SVG-Generator
 
 - **Dateien:**
-  - [field-guide-card.ts](../../../frontend/src/cards/field-guide-card.ts)
-  - `frontend/src/field_guide/`: [ai_client.ts](../../../frontend/src/field_guide/ai_client.ts), [charts.ts](../../../frontend/src/field_guide/charts.ts), [fallbacks.ts](../../../frontend/src/field_guide/fallbacks.ts), [image_resize.ts](../../../frontend/src/field_guide/image_resize.ts), [live.ts](../../../frontend/src/field_guide/live.ts), [markdown.ts](../../../frontend/src/field_guide/markdown.ts), [physics.ts](../../../frontend/src/field_guide/physics.ts), [styles.ts](../../../frontend/src/field_guide/styles.ts), [svgs.ts](../../../frontend/src/field_guide/svgs.ts), `tabs/*.ts` (6 Dateien)
-  - [generate_guide_svgs.mjs](../../../tools/generate_guide_svgs.mjs)
+  - [field-guide-card.ts](../../../../frontend/src/cards/field-guide-card.ts)
+  - `frontend/src/field_guide/`: [ai_client.ts](../../../../frontend/src/field_guide/ai_client.ts), [charts.ts](../../../../frontend/src/field_guide/charts.ts), [fallbacks.ts](../../../../frontend/src/field_guide/fallbacks.ts), [image_resize.ts](../../../../frontend/src/field_guide/image_resize.ts), [live.ts](../../../../frontend/src/field_guide/live.ts), [markdown.ts](../../../../frontend/src/field_guide/markdown.ts), [physics.ts](../../../../frontend/src/field_guide/physics.ts), [styles.ts](../../../../frontend/src/field_guide/styles.ts), [svgs.ts](../../../../frontend/src/field_guide/svgs.ts), `tabs/*.ts` (6 Dateien)
+  - [generate_guide_svgs.mjs](../../../../tools/generate_guide_svgs.mjs)
 - **Zugehörige Tests:** `frontend/tests/{field_guide_card,field_guide_live,ai_client,markdown,physics,image_resize,svgs_charts}.test.ts`
 - **Spezifische Prüfpunkte:**
-  - **XSS-Sicherheit:** Tiefenprüfung von [markdown.ts](../../../frontend/src/field_guide/markdown.ts) (Links `javascript:`, HTML-Injection, Attribute-Escaping — besonders für AI-Check-Antworten), `unsafeHTML` / `unsafeSVG`-Verwendung.
-  - **Physik-Parität:** Übereinstimmung zwischen [physics.ts](../../../frontend/src/field_guide/physics.ts) und [engine/psychrometrics.py](../../../custom_components/kraut_control/engine/psychrometrics.py) sowie [fallbacks.ts](../../../frontend/src/field_guide/fallbacks.ts) und [engine/profiles.py](../../../custom_components/kraut_control/engine/profiles.py).
+  - **XSS-Sicherheit:** Tiefenprüfung von [markdown.ts](../../../../frontend/src/field_guide/markdown.ts) (Links `javascript:`, HTML-Injection, Attribute-Escaping — besonders für AI-Check-Antworten), `unsafeHTML` / `unsafeSVG`-Verwendung.
+  - **Physik-Parität:** Übereinstimmung zwischen [physics.ts](../../../../frontend/src/field_guide/physics.ts) und [engine/psychrometrics.py](../../../../custom_components/kraut_control/engine/psychrometrics.py) sowie [fallbacks.ts](../../../../frontend/src/field_guide/fallbacks.ts) und [engine/profiles.py](../../../../custom_components/kraut_control/engine/profiles.py).
   - **Image-Resize & `ai_client.ts`:** Verhalten bei sehr großen Handy-Fotos, EXIF/Canvas-Fehlerpfaden, Upload-Abbruch/Timeout, Doppelklick-Schutz.
 
 ---
@@ -313,9 +313,9 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R15 — Internationalisierung (EN/DE), `sync_translations`, UI-Strings, Icons & Dokumentation
 
 - **Dateien:**
-  - [i18n.py](../../../custom_components/kraut_control/i18n.py), [sync_translations.py](../../../tools/sync_translations.py)
-  - [strings.json](../../../custom_components/kraut_control/strings.json), `translations/{en,de}.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json`, [icons.json](../../../custom_components/kraut_control/icons.json)
-  - [README.md](../../../README.md), `docs/*.md` (10 Dateien), `docs/guide/{en,de}/*.md` (27 Dateien)
+  - [i18n.py](../../../../custom_components/kraut_control/i18n.py), [sync_translations.py](../../../../tools/sync_translations.py)
+  - [strings.json](../../../../custom_components/kraut_control/strings.json), `translations/{en,de}.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json`, [icons.json](../../../../custom_components/kraut_control/icons.json)
+  - [README.md](../../../../README.md), `docs/*.md` (10 Dateien), `docs/guide/{en,de}/*.md` (27 Dateien)
 - **Zugehörige Tests:** `test_strings.py`, `test_i18n.py`, `test_field_guide.py`
 - **Spezifische Prüfpunkte:**
   - **Hassfest-String-Regeln & Sync-Tool:** Keine gequoteten `{placeholder}`, gültige Key-Syntax, vollständige `data_description`-Qualität, Robustheit von `tools/sync_translations.py` (z. B. Platzhalter-Parität zwischen EN und DE).
@@ -326,14 +326,14 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 
 - **Dateien:**
   - `tests/components/kraut_control/` (40 Dateien), `frontend/tests/` (28 Dateien) & `frontend/tests/browser/` (2 Dateien)
-  - [.github/workflows/ci.yml](../../../.github/workflows/ci.yml), [.github/workflows/release.yml](../../../.github/workflows/release.yml), [dependabot.yml](../../../.github/dependabot.yml)
-  - [manifest.json](../../../custom_components/kraut_control/manifest.json), [pyproject.toml](../../../pyproject.toml), [uv.lock](../../../uv.lock), [package.json](../../../package.json), [biome.json](../../../biome.json), [vitest.config.ts](../../../vitest.config.ts), [vitest.browser.config.ts](../../../vitest.browser.config.ts), [Makefile](../../../Makefile), [hacs.json](../../../hacs.json)
-  - [capture_screenshots.py](../../../tools/capture_screenshots.py), [INTEGRATION_QUALITY_SCALE.md](../INTEGRATION_QUALITY_SCALE.md), [SECURITY.md](../../../SECURITY.md), [CHANGELOG.md](../../../CHANGELOG.md)
+  - [.github/workflows/ci.yml](../../../../.github/workflows/ci.yml), [.github/workflows/release.yml](../../../../.github/workflows/release.yml), [dependabot.yml](../../../../.github/dependabot.yml)
+  - [manifest.json](../../../../custom_components/kraut_control/manifest.json), [pyproject.toml](../../../../pyproject.toml), [uv.lock](../../../../uv.lock), [package.json](../../../../package.json), [biome.json](../../../../biome.json), [vitest.config.ts](../../../../vitest.config.ts), [vitest.browser.config.ts](../../../../vitest.browser.config.ts), [Makefile](../../../../Makefile), [hacs.json](../../../../hacs.json)
+  - [capture_screenshots.py](../../../../tools/capture_screenshots.py), [INTEGRATION_QUALITY_SCALE.md](../../INTEGRATION_QUALITY_SCALE.md), [SECURITY.md](../../../../SECURITY.md), [CHANGELOG.md](../../../../CHANGELOG.md)
 - **Spezifische Prüfpunkte:**
   - **Test-Sufficiency:** Kritische Pfade mit „schwachen“ Assertions, übermäßigem Mocking oder fehlenden End-to-End-Szenarien (z. B. Multi-Tent + Lung-Room + Override + Reload); Prüfung der V8-Coverage-Excludes (`vitest.config.ts`) und der `mypy`-Overrides auf `tests.*` (`pyproject.toml`); Bewertung, ob `test:browser` (Vitest Chromium) in CI aufgenommen werden sollte.
   - **CI/CD & Supply-Chain:** Action-Pinning, Permissions (`contents: read`), Release-Gate-Integrität, `uv.lock` + `package-lock.json` Konsistenz, Abgleich `Makefile` (`check`) vs. `ci.yml` (`sync_translations.py --check`).
   - **Repo-Hygiene:** Unerwünschte Dateien (z. B. lokale `.DS_Store`-Dateien in `brand/`, `docs/`, `docs/images/`), `.gitignore`, Screenshot-Aktualität.
-  - **Quality-Scale-Re-Audit:** Aktualisierung von [INTEGRATION_QUALITY_SCALE.md](../INTEGRATION_QUALITY_SCALE.md) auf den neuesten Stand nach allen Fixes (inkl. Verweis auf `mypy --strict` ohne `pyright`, WS-Subscriptions, aktualisierte Snapshot-Anzahl).
+  - **Quality-Scale-Re-Audit:** Aktualisierung von [INTEGRATION_QUALITY_SCALE.md](../../INTEGRATION_QUALITY_SCALE.md) auf den neuesten Stand nach allen Fixes (inkl. Verweis auf `mypy --strict` ohne `pyright`, WS-Subscriptions, aktualisierte Snapshot-Anzahl).
 
 ---
 

@@ -357,6 +357,11 @@ add_journal_entry:
       required: false
       selector:
         text:
+    curing_container_ids:
+      required: false
+      selector:
+        text:
+          multiple: true
 
 update_journal_entry:
   target:

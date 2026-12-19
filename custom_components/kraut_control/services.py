@@ -81,6 +81,7 @@ from .export import (
     RUN_SELECTION_LATEST,
     async_build_growbox_export,
     async_save_export_file,
+    build_ai_export_view,
     format_export_markdown,
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
@@ -116,6 +117,7 @@ ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
 ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
 ATTR_TIMESTAMP: Final = "timestamp"
 ATTR_RUN_ID: Final = "run_id"
+ATTR_CURING_CONTAINER_IDS: Final = "curing_container_ids"
 ATTR_ENTRY_ID: Final = "entry_id"
 ATTR_SNAPSHOT_PATH: Final = "snapshot_path"
 ATTR_FILE_PATH: Final = "file_path"
@@ -259,6 +261,7 @@ _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_RUN_ID): cv.string,
+    vol.Optional(ATTR_CURING_CONTAINER_IDS): vol.All(cv.ensure_list, [cv.string]),
 }
 ADD_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_ADD_JOURNAL_ENTRY_FIELDS)
 
@@ -623,32 +626,17 @@ async def _async_build_ai_statistics_markdown(
         run_selection=RUN_SELECTION_CURRENT,
         include_statistics=True,
         include_timelapse=False,
+        include_setup_advisor=False,
     )
-    # Keep section opt-outs airtight: hardware, journal, snapshots, notes, energy,
-    # lung room, and irrigation are only sent when explicitly enabled via their sections.
-    gb_payload.pop("setup_advisor", None)
-    for run_item in gb_payload.get("runs") or ():
-        if isinstance(run_item, dict):
-            run_item.pop("journal", None)
-            run_item.pop("snapshots", None)
-            run_item.pop("timelapse_path", None)
-            run_item.pop("notes", None)
-            stats = run_item.get("statistics")
-            if AI_SECTION_ENERGY not in selected:
-                run_item.pop("total_energy_kwh", None)
-                run_item.pop("estimated_cost", None)
-                run_item.pop("drying_energy_kwh", None)
-                run_item.pop("yield_grams_per_kwh", None)
-                if isinstance(stats, dict):
-                    stats.pop("run_energy", None)
-            if isinstance(stats, dict):
-                if AI_SECTION_LUNG_ROOM not in selected:
-                    stats.pop("lung_room_temperature", None)
-                    stats.pop("lung_room_humidity", None)
-                if AI_SECTION_IRRIGATION not in selected:
-                    for key in [k for k in stats if k.startswith("soil_moisture_")]:
-                        stats.pop(key, None)
-    return format_export_markdown([gb_payload])
+    # Allowlist view keeps section opt-outs airtight: hardware, journal, snapshots, notes,
+    # energy, lung room, and irrigation are only sent when explicitly enabled via their sections.
+    ai_view = build_ai_export_view(
+        gb_payload,
+        include_energy=AI_SECTION_ENERGY in selected,
+        include_lung_room=AI_SECTION_LUNG_ROOM in selected,
+        include_irrigation=AI_SECTION_IRRIGATION in selected,
+    )
+    return format_export_markdown([ai_view])
 
 
 def _resolve_ai_attachments(
@@ -666,11 +654,9 @@ def _resolve_ai_attachments(
         if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
         else None
     )
-    is_lights_on = (
-        coord.stored_state.operating_mode is not OperatingMode.STANDBY
-        and not coord.stored_state.counters.thermal_shutoff_latched
-        and coord.is_currently_lights_on()
-        and bool(coord.data is not None and coord.data.result.is_lights_on)
+    # The tick-level lights-on flag stays an extra fail-closed check on top of the shared guard.
+    is_lights_on = coord.camera_capture_block_key() is None and bool(
+        coord.data is not None and coord.data.result.is_lights_on
     )
     # Block caller-supplied camera media-source URIs during dark periods to prevent bypass.
     if not is_lights_on and any(
@@ -878,6 +864,8 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     timestamp = str(raw_ts) if raw_ts is not None else None
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
+    raw_cids = call.data.get(ATTR_CURING_CONTAINER_IDS)
+    curing_container_ids = [str(cid) for cid in raw_cids] if isinstance(raw_cids, list) else None
 
     created: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -889,6 +877,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             use_latest_snapshot=use_latest_snapshot,
             timestamp=timestamp,
             run_id=run_id,
+            curing_container_ids=curing_container_ids,
         )
         created.append(
             {

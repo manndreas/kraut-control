@@ -284,61 +284,57 @@ def _seed_recorder_history() -> None:
         return
 
     now_ts = time.time()
-    steps = 48
-    step_s = 1800  # 30 minutes -> 24h window
+    steps = 49
+    step_s = 1800  # 30 minutes across 48 intervals -> full 24h window
 
-    # Final samples (i == steps - 1) are pinned to live values in demo_config/configuration.yaml
-    # so sparklines join the current card reading without a step jump.
+    # All curves use frac = i / (steps - 1) and converge naturally to the live values in
+    # demo_config/configuration.yaml at frac == 1.0 (zero end-of-graph spike or flat tail).
+    # Flower Tent 1 is always captured during daytime, so cosine peaks (+1) sit at the edges
+    # (lights-on) and troughs (-1) sit mid-chart (inside the shaded dark period).
     def _temp_curve(i: int) -> float:
-        # Realistic day/night cycle ending at 25.4 °C
-        frac = i / steps
-        diurnal = math.sin((frac - 0.25) * 2.0 * math.pi)
-        ripple = 0.2 * math.sin(frac * 10.0 * math.pi)
-        val = 23.4 + 2.0 * diurnal + ripple
-        return round(25.4 if i == steps - 1 else val, 2)
+        # Realistic day/night cycle ending smoothly at 25.4 °C
+        rem = 1.0 - i / (steps - 1)
+        diurnal = math.cos(rem * 2.0 * math.pi)
+        ripple = -0.15 * math.sin(rem * 10.0 * math.pi)
+        return round(23.4 + 2.0 * diurnal + ripple, 2)
 
     def _rh_curve(i: int) -> float:
-        # Inverse to temperature, ending at 54.0 %
-        frac = i / steps
-        diurnal = -math.sin((frac - 0.25) * 2.0 * math.pi)
-        ripple = 0.6 * math.cos(frac * 8.0 * math.pi)
-        val = 56.2 + 2.4 * diurnal + ripple
-        return round(54.0 if i == steps - 1 else val, 1)
+        # Inverse to temperature, ending smoothly at 54.0 %
+        rem = 1.0 - i / (steps - 1)
+        diurnal = -math.cos(rem * 2.0 * math.pi)
+        ripple = 0.5 * math.sin(rem * 8.0 * math.pi)
+        return round(56.4 + 2.4 * diurnal + ripple, 1)
 
     def _vpd_curve(i: int) -> float:
-        # Leaf VPD ~0.95 kPa at night -> ~1.25 kPa during lights-on
-        frac = i / steps
-        diurnal = math.sin((frac - 0.25) * 2.0 * math.pi)
-        ripple = 0.025 * math.sin(frac * 12.0 * math.pi)
-        val = 1.10 + 0.15 * diurnal + ripple
-        return round(1.25 if i == steps - 1 else val, 2)
+        # Leaf VPD ~0.95 kPa during lights-off -> ~1.25 kPa during lights-on
+        rem = 1.0 - i / (steps - 1)
+        diurnal = math.cos(rem * 2.0 * math.pi)
+        ripple = -0.02 * math.sin(rem * 12.0 * math.pi)
+        return round(1.10 + 0.15 * diurnal + ripple, 2)
 
     def _dry_temp_curve(i: int) -> float:
-        frac = i / steps
-        val = 19.2 + 0.25 * math.sin(frac * 6.0 * math.pi)
-        return round(19.2 if i == steps - 1 else val, 2)
+        rem = 1.0 - i / (steps - 1)
+        return round(19.2 - 0.25 * math.sin(rem * 6.0 * math.pi), 2)
 
     def _dry_rh_curve(i: int) -> float:
-        frac = i / steps
-        val = 59.6 + 0.6 * math.cos(frac * 6.0 * math.pi)
-        return round(59.5 if i == steps - 1 else val, 1)
+        rem = 1.0 - i / (steps - 1)
+        return round(59.5 + 0.5 * math.sin(rem * 6.0 * math.pi), 1)
 
     def _dry_vpd_curve(i: int) -> float:
-        frac = i / steps
-        val = 0.90 + 0.02 * math.sin(frac * 6.0 * math.pi)
-        return round(0.90 if i == steps - 1 else val, 2)
+        rem = 1.0 - i / (steps - 1)
+        return round(0.90 - 0.02 * math.sin(rem * 6.0 * math.pi), 2)
 
     def _room_temp_curve(i: int) -> float:
-        frac = i / steps
-        diurnal = math.sin((frac - 0.3) * 2.0 * math.pi)
-        val = 20.3 + 0.7 * diurnal + 0.1 * math.cos(frac * 8.0 * math.pi)
-        return round(20.8 if i == steps - 1 else val, 2)
+        rem = 1.0 - i / (steps - 1)
+        diurnal = math.cos(rem * 2.0 * math.pi)
+        ripple = -0.1 * math.sin(rem * 8.0 * math.pi)
+        return round(20.1 + 0.7 * diurnal + ripple, 2)
 
     def _room_rh_curve(i: int) -> float:
-        frac = i / steps
-        diurnal = -math.sin((frac - 0.3) * 2.0 * math.pi)
-        val = 47.5 + 2.2 * diurnal + 0.4 * math.sin(frac * 6.0 * math.pi)
-        return round(46.5 if i == steps - 1 else val, 1)
+        rem = 1.0 - i / (steps - 1)
+        diurnal = -math.cos(rem * 2.0 * math.pi)
+        ripple = 0.4 * math.sin(rem * 6.0 * math.pi)
+        return round(48.7 + 2.2 * diurnal + ripple, 1)
 
     curves: dict[str, Any] = {
         "sensor.flower_tent_1_canopy_temperature": _temp_curve,
@@ -372,7 +368,7 @@ def _seed_recorder_history() -> None:
             rows_to_insert = []
             for i in range(steps):
                 # Offset by 60s so synthetic history strictly predates the live Recorder state.
-                ts = now_ts - (steps - i) * step_s - 60.0
+                ts = now_ts - (steps - 1 - i) * step_s - 60.0
                 rows_to_insert.append((str(fn(i)), ts, ts, ts, attributes_id, 0, metadata_id))
             conn.executemany(
                 "INSERT INTO states "

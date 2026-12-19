@@ -533,6 +533,88 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     )
     assert adv_off_light.counters.accumulated_dli_mol_m2_d == pytest.approx(5.0)
 
+    # 7) Drying active_moisture_intervention matches physical hardware in Advisor/Standby
+    # and respects excluded/manual-hold running appliances in Autopilot
+    dry_targets = resolve_effective_targets(GrowthPhase.DRYING)
+    adv_dehum_off = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=dry_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 61.0),
+            actuators=(
+                ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=False),
+            ),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=10.0,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert adv_dehum_off.active_moisture_intervention is False
+    assert adv_dehum_off.counters.drying_equilibrium_hours == pytest.approx(10.1)
+
+    adv_dehum_on = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=dry_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=(
+                ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=True),
+            ),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=10.0,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert adv_dehum_on.active_moisture_intervention is True
+    assert adv_dehum_on.counters.drying_equilibrium_hours == pytest.approx(0.0)
+
+    stby_hum_on = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=dry_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            actuators=(ActuatorStateSnapshot("switch.hum", ActuatorRole.HUMIDIFIER, is_on=True),),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=8.0,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert stby_hum_on.active_moisture_intervention is True
+    assert stby_hum_on.counters.drying_equilibrium_hours == pytest.approx(0.0)
+
+    excl_dehum_on = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=dry_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "switch.dehum",
+                    ActuatorRole.DEHUMIDIFIER,
+                    is_on=True,
+                    excluded=True,
+                ),
+            ),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=12.0,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert excl_dehum_on.active_moisture_intervention is True
+    assert excl_dehum_on.counters.drying_equilibrium_hours == pytest.approx(0.0)
+
 
 def test_no_humidification_when_rh_exceeds_target_band() -> None:
     """High VPD due to high temp must never trigger humidification while RH > target_rh.high."""

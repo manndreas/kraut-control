@@ -10,7 +10,7 @@ are preserved for traceability.
 
 Once an idea is selected for implementation, either build it directly (for
 compact `S`/`M` slices) or promote it into a dedicated vertical-slice plan
-under [docs/dev/plans/](./plans/) (mandatory for `P0` safety subsystems).
+under [docs/dev/plans/](./plans) (mandatory for `P0` safety subsystems).
 
 ## Status & Effort Legend
 
@@ -36,7 +36,7 @@ under [docs/dev/plans/](./plans/) (mandatory for `P0` safety subsystems).
 ## Open Decisions
 
 Compact decision log consolidated from
-[archive/plans/IDEAS_ACTION_PLAN.md](./archive/plans/IDEAS_ACTION_PLAN.md) for
+[archive/plans/2026-12-12_QA_ROUND2_ACTION_PLAN.md](./archive/plans/2026-12-12_QA_ROUND2_ACTION_PLAN.md) for
 the remaining open ideas:
 
 | ID | Idea # | Open Question | Options & Recommendation |
@@ -54,7 +54,7 @@ the remaining open ideas:
 ### 2. Dynamic Electricity Tariff Entity (`CONF_ELECTRICITY_PRICE_ENTITY`)
 
 - **Status:** `Idea` *(migrated from [MASTER_PLAN.md](./plans/MASTER_PLAN.md)
-  and [DOGFOOD_UX_REFINEMENT_PLAN.md](./archive/plans/DOGFOOD_UX_REFINEMENT_PLAN.md))*
+  and [2026-12-10_DOGFOOD_UX_REFINEMENT_PLAN.md](./archive/plans/2026-12-10_DOGFOOD_UX_REFINEMENT_PLAN.md))*
 - **Effort:** `S`
 - **Summary:** Allow linking an optional `sensor.*` or `input_number.*` dynamic
   electricity tariff entity (such as Tibber, aWATTar, or EPEX Spot) in addition
@@ -80,7 +80,7 @@ the remaining open ideas:
 
 ### 5. Multi-Plant Irrigation: Custom VWC Overrides, Duplicate-Actuator Guard & Shared Master Pump Queue
 
-- **Status:** `Idea` *(migrated from [QA_ACTION_PLAN.md](./archive/plans/QA_ACTION_PLAN.md) #11)*
+- **Status:** `Idea` *(migrated from [2026-12-11_QA_ROUND1_ACTION_PLAN.md](./archive/plans/2026-12-11_QA_ROUND1_ACTION_PLAN.md) #11)*
 - **Effort:** `L` (`S` docs/guard · `M` per-zone VWC overrides · `L` shared
   master pump + sequential queue)
 - **Summary:** Enhance multi-plant setups sharing one growbox with three
@@ -105,7 +105,7 @@ the remaining open ideas:
 
 ### 7. Home Assistant Marketplace Default Repository Submission & Optional Options-Menu Support Link
 
-- **Status:** `Idea` *(migrated from [QA_ACTION_PLAN.md](./archive/plans/QA_ACTION_PLAN.md) #8 & #12)*
+- **Status:** `Idea` *(migrated from [2026-12-11_QA_ROUND1_ACTION_PLAN.md](./archive/plans/2026-12-11_QA_ROUND1_ACTION_PLAN.md) #8 & #12)*
 - **Effort:** `S`
 - **Summary:** Submit `manndreas/kraut-control` to the official Home Assistant
   Marketplace default catalog so newcomers can install KrautControl without

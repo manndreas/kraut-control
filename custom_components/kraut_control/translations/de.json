@@ -1488,6 +1488,10 @@
         "run_id": {
           "name": "Run-ID (optional)",
           "description": "Optionale Run-ID eines archivierten Durchgangs für nachträgliche Notizen (Standard: aktiver Durchgang)."
+        },
+        "curing_container_ids": {
+          "name": "Gelüftete Curing-Behälter-IDs (optional)",
+          "description": "Optionale Liste der mit dieser Notiz gelüfteten Curing-Behälter-Untereintrags-IDs, damit Zeitstempel auch nach Umbenennungen und Durchgangswechseln erhalten bleiben."
         }
       }
     },
@@ -1824,6 +1828,12 @@
     },
     "irrigation_lockout_condition_active": {
       "message": "Bewässerungs-Sperre für {zone} in {growbox} kann nicht zurückgesetzt werden: Der zugehörige Leck- oder Leertank-Sensor ist noch aktiv. Physische Ursache zuerst beheben."
+    },
+    "irrigation_actuator_unavailable": {
+      "message": "Manuelles Gießen für {zone} in {growbox} nicht möglich: verknüpfte Pumpe bzw. Ventil ({entity_id}) ist derzeit nicht verfügbar."
+    },
+    "irrigation_actuator_excluded": {
+      "message": "Manuelles Gießen für {zone} in {growbox} nicht möglich: verknüpfte Pumpe bzw. Ventil ({entity_id}) ist von der Automatik pausiert. Zuerst unter Geräte & Steuerung fortsetzen."
     },
     "emergency_lockout_action_blocked": {
       "message": "Aktion in {growbox} abgelehnt: Eine kritische Sicherheits-Notabschaltung ({reason}) ist derzeit aktiv."

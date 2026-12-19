@@ -157,6 +157,8 @@ class IrrigationZoneResult:
     nutrient_drift_detected: bool = False
     next_transition_utc: datetime | None = None
     advisor_recommendation: str | None = None
+    advisor_reason_key: str | None = None
+    advisor_pulse_seconds: float | None = None
 
 
 _DEFAULT_ZONE_STATE = IrrigationZonePersistentState()
@@ -898,6 +900,8 @@ def evaluate_irrigation_zone(
                     if bounded_pulse_s > 0.0
                     else None
                 ),
+                advisor_reason_key=reason if bounded_pulse_s > 0.0 else None,
+                advisor_pulse_seconds=round(bounded_pulse_s, 1) if bounded_pulse_s > 0.0 else None,
             )
 
         if remaining_budget <= 0.0:

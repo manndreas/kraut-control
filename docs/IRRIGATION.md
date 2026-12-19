@@ -33,10 +33,11 @@ and `daily_max_seconds: 180 s` (`5–3600 s`), both configurable per subentry.
 - **Post-harvest lockout:** Automatic watering is paused (`standby`) during
   **Drying (`60/60`)** and **Curing**.
 - **Advisor & Standby modes:** Automatic schedules and *Pulse & Soak* cycles do
-  not start watering in **Advisor** or **Standby** modes — only explicit manual
-  **Water now** pulses, immediate shutoffs for any KrautControl-started pulse
-  interrupted by a mode switch, and safety lockouts (`P0`/`P1`/locked cutoffs)
-  are dispatched.
+  not start watering in **Advisor** or **Standby** modes (only immediate
+  shutoffs for any KrautControl-started pulse interrupted by a mode switch and
+  safety lockouts are dispatched). **Advisor** mode is strictly read-only and
+  also refuses manual **Water now** pulses, whereas **Standby** still allows
+  explicit confirmation-guarded **Water now** pulses.
 - **Fail-safe leak sensor supervision:** If a floor `leak_sensor` is configured
   and currently `unavailable` or `unknown`, automatic watering pauses safely
   (`leak_sensor_unavailable`) and aborts any active automatic pulse until the
@@ -72,13 +73,17 @@ built-in dashboard automatically renders the unified
 scaling cleanly across `1..N` zones with:
 
 - Substrate-aware **VWC target-band gauges** showing live moisture, dryback
-  status, and phase-specific target corridors
-- Live **pulse / soak countdowns** and daily runtime budget progress
-- Clickable **Reservoir EC, pH, and water-temperature** chips with per-metric
-  drift highlighting
-- Integrated top-first **lockout** and **offline leak-sensor** alert banners
-- Inline confirmation bars (`Escape` cancels) guarding **Water now** and
-  **Reset lockout**
+  status, mode-aware interactive tooltips, and phase-specific target corridors
+- Clock-skew-safe live **pulse / soak countdowns**, daytime-window-aware
+  **interval** forecasts, and daily runtime budget progress
+- Clickable **Reservoir EC, pH, and water-temperature** chips with inline
+  safe ranges when drifting
+- Tier-1 **offline leak-sensor** and **Advisor** banners, per-zone **lockout**
+  (showing whether a leak or empty tank is still actively blocking reset) and
+  **offline / paused pump-valve** warnings, plus localized **Advisor** actions
+- Focus-managed inline confirmation bars (`Escape` cancels) guarding **Water
+  now** (showing budget- or watchdog-capped pulse durations and Standby/Drying
+  cautions) and **Reset lockout**, plus a visual Lovelace Card Picker config form
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone dashboard card" src="./images/screenshots/dashboard-irrigation-dark.png" width="560"></picture>
 

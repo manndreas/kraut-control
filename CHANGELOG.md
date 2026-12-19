@@ -10,29 +10,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Growbox Overview Card (`All Growboxes`):** Replaced the stacked per-tent
-  tiles on **All Growboxes** with one unified Mission-Control card per growbox
-  featuring 1-tap tent navigation, read-only phase/day and operating-mode pills,
-  a top-first active P0/P1 alert strip with `+N more` overflow, compact
-  controller status (`P0`–`P4` tooltip & live timers), target-band colored
-  canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`), a contextual light / `60/60`
-  equilibrium + stability footer, and an optional compact camera preview.
+  tiles on **All Growboxes** (using a balanced 2-column grid for 2-tent setups
+  and 3 columns for 3+ tents) with one unified Mission-Control card per growbox
+  featuring a full-header 1-tap tent link with heading semantics and read-only
+  phase/day and operating-mode pills, a top-first inline-expandable P0/P1 alert
+  strip (including flowering dark-period lamp-on leaks, grouped reservoir
+  EC/pH/temp drift, multi-jar burp, and offline leak-sensor warnings with
+  custom-dashboard and sidebar-disabled navigation awareness), compact
+  controller status (`P0`–`P4` tooltip, manual-hold device names & clock-skew-safe
+  live timers), target-band colored canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`)
+  with WCAG AA Light/Dark contrast and narrow-width RH ceiling priority, a
+  contextual light / `60/60` equilibrium / curing jars + honest stability
+  footer, a responsive camera preview with dark-period polling pause, resilient
+  stale-frame/token-expiry handling, and a bilingual visual Card Picker config
+  form.
 - **Irrigation & Root-Zone Card:** Replaced the multi-tile per-zone irrigation
-  stack with one compact multi-zone card featuring substrate-aware VWC
-  target-band gauges, live pulse/soak countdowns, daily runtime progress,
-  clickable EC/pH/water-temperature chips with drift highlights, integrated
-  lockout and offline leak-sensor banners, and inline confirmation bars for
-  **Water now** and **Reset lockout**.
+  stack with one compact multi-zone card featuring clickable substrate-aware
+  VWC target-band gauges with mode-aware tooltips, clock-skew-safe live
+  pulse/soak countdowns, daytime-window-aware interval forecasts, daily runtime
+  progress, clickable EC/pH/water-temperature chips with inline drift safe
+  ranges, Tier-1 offline leak-sensor and Advisor-mode banners plus localized
+  Advisor suggestions, honest offline/paused pump-valve warnings, live active-
+  fault lockout hints, focus-managed inline confirmation bars (showing
+  budget- or watchdog-capped pulse durations and Standby/Drying cautions) for
+  **Water now** and **Reset lockout**, and a visual Card Picker config form.
 - **Drying & Curing Card:** Added a dedicated harvest-stage card (auto-promoted
   into Column 3 on dedicated drying tents) displaying Drying `60/60` day and
-  24-hour equilibrium progress, clickable Temp/RH target checks, `58–62% RH`
-  curing container gauges with **Burp needed** alert pills, optional jar
-  temperature probes, and 1-tap Grow Journal burp logging.
+  24-hour equilibrium progress, clickable Temp/RH target checks, curing
+  day/week cadence context, `58–62% RH` curing container gauges with a shared
+  legend and **Burp needed** alert pills, optional jar temperature probes,
+  persistent per-container last-burped timestamps, an interactive Grow Journal
+  burp picker, and a visual Card Picker config form.
 - **Run, Energy & Maintenance Card & Carbon Filter Reset:** Consolidated the
   Grow Journal sidebar's lifecycle and energy tiles into one card showing
-  run/phase days, **Current** vs. **Run average** stability, live power and
-  electricity cost projections, a humidity-weighted carbon-filter wear bar with
-  guarded reset (`kraut_control.reset_carbon_filter_wear`), and inline-confirmed
-  **Finish (Drying)**, **Finish (Curing)**, and **New run** controls.
+  run/phase days, **Current** vs. **Run average** stability, deduplicated live
+  power (with `kW`/`mW` normalization and offline status) and electricity cost
+  projections, a humidity-weighted carbon-filter wear bar with guarded reset
+  (`kraut_control.reset_carbon_filter_wear`, recorded in the Activity Log),
+  inline-confirmed **Finish run (Drying)**, **Finish drying (Curing)**, and
+  **New run** controls, and a visual Card Picker configuration form.
 
 ### Changed
 
@@ -76,6 +92,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `custom:kraut-control-report-download-card` from the frontend bundle and Card
   Picker; authenticated 1-click `Markdown`, `JSON`, and `ZIP` exports remain
   available inside the **Grow Journal** card's **Export** drawer.
+
+### Fixed
+
+- **Light leaks are detected consistently:** A grow lamp that stays on during a
+  guarded flowering dark period now raises the same alert everywhere. The engine
+  reports it (after a 2-minute grace at lights-off), so
+  `binary_sensor.<tent>_dark_period_light_leak`, its automation triggers and
+  conditions, the Cockpit status card, and the **All Growboxes** card agree. The
+  sensor is now also created for tents with a grow light but no door sensor.
+- **Inspection-light timers agree across entities and cards:** The status sensor,
+  the 24h Light Cycle card, and the Overview card share one rule. Advisor mode, a
+  guarded flowering dark period, and P0 emergencies cancel the timer, while
+  Standby (curing tents) stays allowed.
+- **Camera captures follow one dark-period guard:** Manual snapshots and journal
+  photo attachments now also refuse to fire in Standby, with a latched thermal
+  shutoff, or during P0 emergencies, exactly like scheduled snapshots and the AI
+  Grow Check. The Journal card's snapshot hint uses the same rule.
+- **Run switcher during Drying/Curing:** The active run and its archived
+  cultivation run share a run ID, which made the archived run unselectable and
+  the dropdown ambiguous. Runs now carry an unambiguous `selector` (`current`
+  for the active run).
+- **AI Grow Check privacy:** Statistics sent to the AI task are built from an
+  explicit allowlist instead of removing fields from the export, so newly added
+  export fields cannot leak past section opt-outs. The Setup Advisor is no longer
+  computed and discarded for AI statistics.
 
 ## [0.12.0] - 2026-12-18
 

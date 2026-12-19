@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +67,7 @@ def _subscribe_widget_payload(
     connection: websocket_api.ActiveConnection,
     msg_id: int,
     *,
-    build_payload: Callable[[], dict[str, Any]],
+    build_payload: Callable[[], Mapping[str, Any]],
 ) -> None:
     """Send initial payload and push coalesced updates until client unsubscribes."""
     initial = build_payload()
@@ -139,7 +139,7 @@ class _AsyncWidgetSubscription:
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
         msg_id: int,
-        build_payload: Callable[[], Awaitable[dict[str, Any]]],
+        build_payload: Callable[[], Awaitable[Mapping[str, Any]]],
     ) -> None:
         self._hass = hass
         self._connection = connection
@@ -242,7 +242,7 @@ def _subscribe_async_widget_payload(
     connection: websocket_api.ActiveConnection,
     msg_id: int,
     *,
-    build_payload: Callable[[], Awaitable[dict[str, Any]]],
+    build_payload: Callable[[], Awaitable[Mapping[str, Any]]],
 ) -> None:
     """Subscribe an async payload builder with coalesced updates and safe teardown."""
     _AsyncWidgetSubscription(hass, connection, msg_id, build_payload).start()

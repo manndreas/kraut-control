@@ -344,6 +344,12 @@ def test_command_state_transition_and_locale_formatting() -> None:
     assert format_activity_message(
         {"kind": "run_finished", "to_state": "drying"}, language="xx-UNKNOWN"
     )
+    assert "6800 h" in format_activity_message(
+        {"kind": "carbon_filter_replaced", "detail": "6800"}, language="en"
+    )
+    assert "6800 h" in format_activity_message(
+        {"kind": "carbon_filter_replaced", "detail": "6800"}, language="de"
+    )
     assert (
         format_activity_message(
             {"kind": "other_event", "reason_key": "custom_reason"}, language="en"

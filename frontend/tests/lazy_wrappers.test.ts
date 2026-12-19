@@ -262,7 +262,13 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
 
   for (const { tag, size } of expected) {
     const ctor = customElements.get(tag) as
-      | (CustomElementConstructor & { getStubConfig?: () => Record<string, unknown> })
+      | (CustomElementConstructor & {
+          getStubConfig?: () => Record<string, unknown>;
+          getConfigForm?: () => {
+            schema: Array<{ name: string }>;
+            computeLabel: (s: { name: string }) => string;
+          };
+        })
       | undefined;
     assert.ok(ctor, `Missing customElement ${tag}`);
     assert.ok(
@@ -272,6 +278,46 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
 
     const stub = ctor.getStubConfig?.();
     assert.equal(stub?.type, `custom:${tag}`);
+
+    if (tag === "kraut-control-overview-card") {
+      const form = ctor.getConfigForm?.() as
+        | {
+            schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
+            computeLabel: (s: { name: string }) => string;
+          }
+        | undefined;
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      const entField = form.schema.find((f) => f.name === "entity");
+      assert.equal(entField?.selector?.entity?.integration, "kraut_control");
+      document.documentElement.lang = "en";
+      assert.equal(form.computeLabel({ name: "show_camera" }), "Show camera preview");
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+      document.documentElement.lang = "de";
+      assert.equal(form.computeLabel({ name: "show_camera" }), "Kamera-Vorschau anzeigen");
+      assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
+      document.documentElement.lang = "en";
+    }
+    if (tag === "kraut-control-curing-card") {
+      const form = ctor.getConfigForm?.();
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 4);
+      assert.equal(
+        form.computeLabel({ name: "journal_path" }),
+        "Journal navigation path (optional)",
+      );
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+    }
+    if (tag === "kraut-control-irrigation-card") {
+      const form = ctor.getConfigForm?.();
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+    }
+    if (tag === "kraut-control-run-card") {
+      const form = ctor.getConfigForm?.();
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+    }
 
     const el = document.createElement(tag) as LovelaceCardElement;
     assert.equal(el.getCardSize?.(), size);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
   formatCurrency,
@@ -9,13 +10,20 @@ import {
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatTariff,
   formatWatts,
+  isDestructiveConfirmAction,
+  isPrimaryLifecycleAction,
   KrautControlRunCard,
   limitingFactorKey,
   phaseAccentColor,
+  phaseIcon,
+  resolveStabilityPresentation,
   stabilityTone,
+  statusToneIcon,
 } from "../src/cards/run-card.ts";
 import type {
+  HassConnection,
   HomeAssistant,
   RunCarbonFilterPayload,
   RunEnergyPayload,
@@ -39,7 +47,7 @@ function makeEnergy(overrides: Partial<RunEnergyPayload> = {}): RunEnergyPayload
     warmup_complete: true,
     warmup_remaining_hours: 0,
     currency: "EUR",
-    tariff_per_kwh: 0.32,
+    tariff_per_kwh: 0.3245,
     run_energy_entity_id: "sensor.flower_tent_1_grow_run_energy",
     lifetime_energy_entity_id: "sensor.flower_tent_1_lifetime_energy",
     run_cost_entity_id: "sensor.flower_tent_1_grow_run_electricity_cost",
@@ -93,15 +101,96 @@ function makePayload(overrides: Partial<RunOverviewPayload> = {}): RunOverviewPa
   };
 }
 
-test("pure run helpers format numbers, currency, hours, phase colors, and tones", () => {
+test("pure run helpers format numbers, tariffs, phase icons, stability presentations, and action semantics", () => {
   assert.equal(phaseAccentColor("late_flower"), "#ec4899");
   assert.equal(phaseAccentColor("unknown_phase"), "#64748b");
   assert.equal(phaseAccentColor(undefined), "#64748b");
+
+  assert.equal(phaseIcon("seedling"), "mdi:sprout-outline");
+  assert.equal(phaseIcon("early_veg"), "mdi:leaf");
+  assert.equal(phaseIcon("late_flower"), "mdi:flower-outline");
+  assert.equal(phaseIcon("drying"), "mdi:weather-windy");
+  assert.equal(phaseIcon("curing"), "mdi:bottle-tonic-outline");
+  assert.equal(phaseIcon(undefined), "mdi:sprout-outline");
 
   assert.equal(stabilityTone("good"), "ok");
   assert.equal(stabilityTone("warn"), "warn");
   assert.equal(stabilityTone("poor"), "error");
   assert.equal(stabilityTone(undefined), "muted");
+
+  assert.equal(statusToneIcon("ok"), "mdi:check-circle");
+  assert.equal(statusToneIcon("warn"), "mdi:alert-circle");
+  assert.equal(statusToneIcon("error"), "mdi:alert-octagon");
+  assert.equal(statusToneIcon("muted"), "mdi:minus-circle-outline");
+
+  // Reconciled stability presentation avoids contradictory score/hint pairs
+  assert.deepEqual(resolveStabilityPresentation("good", "optimal"), {
+    tone: "ok",
+    icon: "mdi:check-circle",
+    hintKey: "stability_optimal_hint",
+    factorKey: null,
+    hintTone: "ok",
+  });
+  assert.deepEqual(resolveStabilityPresentation("poor", "optimal"), {
+    tone: "error",
+    icon: "mdi:alert-octagon",
+    hintKey: "stability_recovering_hint",
+    factorKey: null,
+    hintTone: "error",
+  });
+  assert.deepEqual(resolveStabilityPresentation("warn", "optimal"), {
+    tone: "warn",
+    icon: "mdi:alert-circle",
+    hintKey: "stability_recovering_hint",
+    factorKey: null,
+    hintTone: "warn",
+  });
+  assert.deepEqual(resolveStabilityPresentation("good", "sensor_unavailable"), {
+    tone: "error",
+    icon: "mdi:alert-octagon",
+    hintKey: "limiting_prefix",
+    factorKey: "factor_sensor_unavailable",
+    hintTone: "error",
+  });
+  assert.deepEqual(resolveStabilityPresentation("poor", "temperature"), {
+    tone: "error",
+    icon: "mdi:alert-octagon",
+    hintKey: "limiting_prefix",
+    factorKey: "factor_temperature",
+    hintTone: "error",
+  });
+  assert.deepEqual(resolveStabilityPresentation("good", "vpd"), {
+    tone: "ok",
+    icon: "mdi:check-circle",
+    hintKey: "limiting_prefix",
+    factorKey: "factor_vpd",
+    hintTone: "muted",
+  });
+  assert.deepEqual(resolveStabilityPresentation("unknown", "optimal"), {
+    tone: "muted",
+    icon: "mdi:minus-circle-outline",
+    hintKey: "stability_waiting_hint",
+    factorKey: null,
+    hintTone: "muted",
+  });
+  assert.deepEqual(resolveStabilityPresentation(undefined, undefined), {
+    tone: "muted",
+    icon: "mdi:minus-circle-outline",
+    hintKey: "stability_waiting_hint",
+    factorKey: null,
+    hintTone: "muted",
+  });
+
+  assert.equal(isPrimaryLifecycleAction("late_flower", "finish_drying"), true);
+  assert.equal(isPrimaryLifecycleAction("late_flower", "start_new"), false);
+  assert.equal(isPrimaryLifecycleAction("drying", "finish_curing"), true);
+  assert.equal(isPrimaryLifecycleAction("curing", "start_new"), true);
+  assert.equal(isPrimaryLifecycleAction("early_veg", "finish_drying"), false);
+
+  assert.equal(isDestructiveConfirmAction("late_flower", "reset_akf"), true);
+  assert.equal(isDestructiveConfirmAction("late_flower", "start_new"), true);
+  assert.equal(isDestructiveConfirmAction("curing", "start_new"), false);
+  assert.equal(isDestructiveConfirmAction("late_flower", "finish_drying"), false);
 
   assert.equal(akfTone("ok"), "ok");
   assert.equal(akfTone("warning"), "warn");
@@ -118,6 +207,12 @@ test("pure run helpers format numbers, currency, hours, phase colors, and tones"
   assert.equal(limitingFactorKey("humidity_ceiling"), "factor_humidity_ceiling");
   assert.equal(limitingFactorKey("sensor_unavailable"), "factor_sensor_unavailable");
 
+  assert.equal(akfDisplayPercent(15.5), 15);
+  assert.equal(akfDisplayPercent(94.8), 94);
+  assert.equal(akfDisplayPercent(95.0), 95);
+  assert.equal(akfDisplayPercent(112.4), 112);
+  assert.equal(akfDisplayPercent(Number.NaN), 0);
+
   assert.equal(formatDecimal(88.9, 1, "en"), "88.9");
   assert.equal(formatDecimal(88.9, 1, "de"), "88,9");
   assert.equal(formatDecimal(Number.NaN, 1, "en"), "—");
@@ -126,8 +221,11 @@ test("pure run helpers format numbers, currency, hours, phase colors, and tones"
   assert.equal(formatPercent(Number.NaN, 1, "en"), "—");
   assert.equal(formatEnergyKwh(2.45, "en"), "2.45 kWh");
   assert.equal(formatEnergyKwh(184.6, "de"), "184,6 kWh");
+  assert.equal(formatEnergyKwh(1250.4, "en"), "1,250.4 kWh");
+  assert.equal(formatEnergyKwh(1250.4, "de"), "1.250,4 kWh");
   assert.equal(formatEnergyKwh(Number.NaN, "en"), "—");
   assert.equal(formatHours(4.5, "de"), "4,5");
+  assert.equal(formatHours(9.96, "en"), "10");
   assert.equal(formatHours(1240, "en"), "1,240");
   assert.equal(formatHours(Number.NaN, "en"), "—");
   assert.equal(formatWatts(342, "en"), "342 W");
@@ -136,16 +234,30 @@ test("pure run helpers format numbers, currency, hours, phase colors, and tones"
   assert.ok(formatCurrency(59.07, "EUR", "en").includes("59.07"));
   assert.equal(formatCurrency(59.07, "INVALID_CUR", "en"), "59.07 INVALID_CUR");
   assert.equal(formatCurrency(Number.NaN, "EUR", "en"), "—");
+
+  assert.ok(formatTariff(0.3245, "EUR", "en").includes("0.3245"));
+  assert.ok(formatTariff(0.32, "EUR", "de").includes("0,32"));
+  assert.equal(formatTariff(0.3245, "INVALID_CUR", "en"), "0.3245 INVALID_CUR");
+  assert.equal(formatTariff(0.3, "INVALID_CUR", "en"), "0.30 INVALID_CUR");
+  assert.equal(formatTariff(Number.NaN, "EUR", "en"), "—");
 });
 
-test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, and inline-confirmed actions", async () => {
+test("run-card renders styled standalone header, tooltips, contextual confirms, drill-downs, and fallback refresh", async () => {
   const payload = makePayload();
   const serviceCalls: Array<{ domain: string; service: string; data: unknown; target: unknown }> =
     [];
   const moreInfoEvents: string[] = [];
+  let wsFetches = 0;
 
   const card = new KrautControlRunCard();
   assert.equal(KrautControlRunCard.getStubConfig().type, "custom:kraut-control-run-card");
+  const form = KrautControlRunCard.getConfigForm() as {
+    schema: Array<{ name: string }>;
+    computeLabel: (s: { name: string }) => string;
+  };
+  assert.equal(form.schema.length, 3);
+  assert.equal(form.computeLabel({ name: "growbox" }), "Growbox name (optional)");
+  assert.equal(form.computeLabel({ name: "unknown" }), "unknown");
   assert.equal(card.getGridOptions().columns, "full");
   card.setConfig({ growbox: "Flower Tent 1", show_header: true });
   card.addEventListener("hass-more-info", (ev) => {
@@ -160,7 +272,10 @@ test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, 
       states: {
         "select.flower_tent_1_growth_phase": { state: "late_flower" },
       },
-      callWS: async <T>() => payload as unknown as T,
+      callWS: async <T>() => {
+        wsFetches += 1;
+        return payload as unknown as T;
+      },
       callService: async (domain, service, data, target) => {
         serviceCalls.push({ domain, service, data, target });
       },
@@ -169,7 +284,12 @@ test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, 
 
     const root = card.shadowRoot!;
     assert.equal(card.getCardSize(), 6);
-    assert.ok(root.querySelector(".kc-card-header"));
+    // Standalone header uses KC_CARD_CHROME_STYLES primitives
+    assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
+    assert.equal(
+      root.querySelector(".kc-card-header-badges .kc-badge")?.textContent,
+      "Flower Tent 1",
+    );
     assert.ok((root.textContent || "").includes("Winter Run #4"));
     assert.ok((root.textContent || "").includes("Day 85"));
     assert.ok((root.textContent || "").includes("87.5%"));
@@ -177,6 +297,31 @@ test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, 
     assert.ok((root.textContent || "").includes("342 W"));
     assert.ok((root.textContent || "").includes("184.6 kWh"));
     assert.ok((root.textContent || "").includes("1,240 / 8,000 h"));
+    // EN heading omits German (AKF) acronym and exposes mobile-accessible <kc-tooltip>s
+    assert.ok(!(root.textContent || "").includes("(AKF)"));
+    const tooltips = root.querySelectorAll("kc-tooltip");
+    assert.equal(tooltips.length, 2);
+    assert.ok((tooltips[0].getAttribute("text") || "").includes("0.3245"));
+    assert.ok((tooltips[0].getAttribute("text") || "").includes("Photoperiod"));
+
+    // Run name exposes title tooltip, clickable stability & AKF hours expose open-in-new affordance
+    assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4");
+    assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
+    assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
+    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4 kWh"));
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("Open details"));
+
+    // Run average is an honest static tile (not a duplicate stability_score button)
+    assert.equal(root.querySelector('[data-kpi="stability_run_avg"]')?.tagName, "DIV");
+
+    // In late_flower, Finish run (Drying) is primary (.kc-btn-tonal) while New run stays secondary
+    const finishBtn = root.querySelector<HTMLButtonElement>(
+      '[data-lifecycle-action="finish_drying"]',
+    )!;
+    const newRunBtn = root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')!;
+    assert.ok(finishBtn.classList.contains("kc-btn-tonal"));
+    assert.ok(newRunBtn.classList.contains("kc-btn-secondary"));
 
     // Clickable drill-downs emit hass-more-info
     (root.querySelector('[data-day-btn="run_day"]') as HTMLButtonElement).click();
@@ -190,19 +335,26 @@ test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, 
       "sensor.flower_tent_1_grow_run_electricity_cost",
     ]);
 
-    // Inline confirmation bar for Finish (Drying) + Escape cancel
-    (root.querySelector('[data-lifecycle-action="finish_drying"]') as HTMLButtonElement).click();
+    // Lifecycle confirm renders inside lifecycle block as alertdialog + Escape cancels
+    finishBtn.click();
     await settle(card);
-    assert.ok(root.querySelector('[data-confirm-action="finish_drying"]'));
+    const lifecycleBlock = root.querySelector('[data-lifecycle-block="true"]')!;
+    const confirmBar = lifecycleBlock.querySelector('[data-confirm-action="finish_drying"]')!;
+    assert.ok(confirmBar);
+    assert.equal(confirmBar.getAttribute("role"), "alertdialog");
+    assert.ok(!confirmBar.classList.contains("is-danger"));
+    assert.equal(finishBtn.getAttribute("aria-expanded"), "true");
 
     root
       .querySelector("ha-card")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle(card);
     assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+    assert.equal(finishBtn.getAttribute("aria-expanded"), "false");
 
-    // Re-open and confirm Finish (Drying) -> calls kraut_control.finish_run
-    (root.querySelector('[data-lifecycle-action="finish_drying"]') as HTMLButtonElement).click();
+    // Re-open and confirm Finish (Drying) -> calls kraut_control.finish_run + fallback refresh
+    const fetchesBefore = wsFetches;
+    finishBtn.click();
     await settle(card);
     (root.querySelector('[data-confirm-yes="finish_drying"]') as HTMLButtonElement).click();
     await settle(card);
@@ -210,18 +362,27 @@ test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, 
     assert.equal(serviceCalls[0].service, "finish_run");
     assert.deepEqual(serviceCalls[0].data, { next_phase: "drying" });
     assert.deepEqual(serviceCalls[0].target, { entity_id: "select.flower_tent_1_growth_phase" });
+    assert.ok(wsFetches > fetchesBefore);
 
-    // Confirm Start new run
-    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+    // Mid-grow Start new run renders a danger-styled confirm bar
+    newRunBtn.click();
     await settle(card);
+    assert.ok(
+      root.querySelector('[data-confirm-action="start_new"]')?.classList.contains("is-danger"),
+    );
     (root.querySelector('[data-confirm-yes="start_new"]') as HTMLButtonElement).click();
     await settle(card);
     assert.equal(serviceCalls[1].service, "start_new_run");
     assert.deepEqual(serviceCalls[1].data, { initial_phase: "seedling" });
 
-    // Confirm AKF wear reset
+    // AKF wear reset renders its confirmation bar contextually inside the AKF block
     (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
     await settle(card);
+    const akfBlock = root.querySelector('[data-akf-block="true"]')!;
+    assert.ok(
+      akfBlock.querySelector('[data-confirm-action="reset_akf"]')?.classList.contains("is-danger"),
+    );
+    assert.equal(lifecycleBlock.querySelector('[data-confirm-action="reset_akf"]'), null);
     (root.querySelector('[data-confirm-yes="reset_akf"]') as HTMLButtonElement).click();
     await settle(card);
     assert.equal(serviceCalls[2].service, "reset_carbon_filter_wear");
@@ -230,7 +391,7 @@ test("run-card renders run summary, energy forecast, AKF wear bar, drill-downs, 
   }
 });
 
-test("run-card handles push updates, drying/curing phases, warmup forecast, AKF warnings, and error recovery", async () => {
+test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy, dismissible action error, and static fallbacks", async () => {
   const pushRef: { cb: ((payload: RunOverviewPayload) => void) | null } = { cb: null };
   let failNext = true;
 
@@ -254,11 +415,12 @@ test("run-card handles push updates, drying/curing phases, warmup forecast, AKF 
               language: "de",
               phase: "drying",
               phase_label: "Trocknung (60/60)",
-              stability_current_pct: 74.0,
+              stability_current_pct: 64.0,
               stability_run_avg_pct: null,
-              stability_level: "warn",
-              limiting_factor: "vpd",
+              stability_level: "poor",
+              limiting_factor: "optimal",
               energy: makeEnergy({
+                live_power_entity_id: null,
                 projected_cost: null,
                 warmup_complete: false,
                 warmup_remaining_hours: 15.2,
@@ -286,9 +448,10 @@ test("run-card handles push updates, drying/curing phases, warmup forecast, AKF 
 
     card.hass = hass;
     await settle(card);
-    // Error alert + Retry recovery
+    // Error alert uses shared .kc-error-box + .kc-retry-btn
+    assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
     const retryBtn = card.shadowRoot?.querySelector(
-      '[data-retry="true"]',
+      ".kc-retry-btn[data-retry='true']",
     ) as HTMLButtonElement | null;
     assert.ok(retryBtn);
     retryBtn.click();
@@ -296,19 +459,51 @@ test("run-card handles push updates, drying/curing phases, warmup forecast, AKF 
 
     const root = card.shadowRoot!;
     assert.equal(root.querySelector(".kc-card-header"), null);
-    assert.ok((root.textContent || "").includes("Limit: VPD"));
-    assert.ok((root.textContent || "").includes("Einlauf (~16 h)"));
+    // Poor EMA + optimal tick displays honest "Erholt sich" instead of green "Im Zielband"
+    assert.ok((root.textContent || "").includes("Erholt sich"));
+    assert.ok(!(root.textContent || "").includes("Im Zielband"));
+    // Updated German warmup copy (no "Einlauf") + 24h baseline subtext
+    assert.ok((root.textContent || "").includes("In ~16 h"));
+    assert.ok((root.textContent || "").includes("24-h-Datenbasis"));
+    // Summed live wattage without entity renders as honest static span
+    assert.equal(root.querySelector('[data-live-power="true"]')?.tagName, "SPAN");
+    // Overdue AKF surfaces top-first alert banner and promotes reset button to tonal CTA
+    assert.ok(root.querySelector('[data-akf-alert="replace"]'));
+    assert.ok(
+      root.querySelector('[data-lifecycle-action="reset_akf"]')?.classList.contains("kc-btn-tonal"),
+    );
     assert.ok((root.textContent || "").includes("Filter wechseln"));
     assert.ok((root.textContent || "").includes("1,6× Verschleiß"));
 
-    // Drying phase exposes Finish (Curing) and handles callWS failure cleanly
-    (root.querySelector('[data-lifecycle-action="finish_curing"]') as HTMLButtonElement).click();
+    // Drying phase exposes tonal Finish drying (Curing) and dismissible action error on failure
+    const curingBtn = root.querySelector<HTMLButtonElement>(
+      '[data-lifecycle-action="finish_curing"]',
+    )!;
+    assert.ok(curingBtn.classList.contains("kc-btn-tonal"));
+    curingBtn.click();
     await settle(card);
     (root.querySelector('[data-confirm-yes="finish_curing"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok((root.querySelector('[role="alert"]')?.textContent || "").includes("service_denied"));
+    const dismissBtn = root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!;
+    assert.ok(dismissBtn);
+    dismissBtn.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-dismiss-action-error="true"]'), null);
 
-    // Push curing phase -> hides finish buttons (single Start new button) & reconciles pending confirm
+    // Push 1-day-left drying state -> singular DE hint "~1 Tag"
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        phase: "drying",
+        phase_label: "Trocknung (60/60)",
+        energy: makeEnergy({ assumed_remaining_days: 1 }),
+      }),
+    );
+    await settle(card);
+    assert.ok((root.textContent || "").includes("~1 Tag"));
+
+    // Push curing phase -> hides finish buttons, promotes New run to tonal CTA & hides AKF block
     pushRef.cb?.(
       makePayload({
         language: "de",
@@ -321,12 +516,380 @@ test("run-card handles push updates, drying/curing phases, warmup forecast, AKF 
     await settle(card);
     assert.equal(root.querySelector('[data-lifecycle-action="finish_curing"]'), null);
     assert.equal(root.querySelector('[data-akf-block="true"]'), null);
+    assert.ok(
+      root.querySelector('[data-lifecycle-action="start_new"]')?.classList.contains("kc-btn-tonal"),
+    );
     assert.ok((root.textContent || "").includes("Endstand"));
 
-    // Not-found state
+    // Not-found state uses shared .kc-empty-state
     pushRef.cb?.({ found: false, language: "de", empty_message: "Box fehlt" });
     await settle(card);
+    assert.ok(root.querySelector(".kc-empty-state"));
     assert.ok((root.textContent || "").includes("Box fehlt"));
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card covers skeleton loading, static entity fallbacks, toggle/cancel confirms, and busy label", async () => {
+  let resolveWs!: (payload: RunOverviewPayload) => void;
+  let resolveService!: () => void;
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Minimal Tent", show_header: true });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: <T>() =>
+        new Promise<T>((resolve) => {
+          resolveWs = resolve as (p: RunOverviewPayload) => void;
+        }),
+      callService: () =>
+        new Promise<void>((resolve) => {
+          resolveService = resolve;
+        }),
+    };
+    await settle(card);
+    // Loading state renders height-matched pulsing .kc-skeleton
+    assert.ok(card.shadowRoot?.querySelector(".kc-skeleton"));
+
+    // Resolve with sparse entities (static day, static stability, static energy, static AKF hours)
+    resolveWs(
+      makePayload({
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        stability_level: "warn",
+        limiting_factor: "temperature",
+        energy: makeEnergy({
+          live_power_w: null,
+          avg_daily_cost: null,
+          run_energy_entity_id: null,
+          lifetime_energy_entity_id: null,
+          run_cost_entity_id: null,
+          projected_cost_entity_id: null,
+        }),
+        carbon_filter: makeAkf({ entity_id: null }),
+        entities: {
+          status: "sensor.min_status",
+          growth_phase: null,
+          phase_day: null,
+          run_day: null,
+          stability_score: null,
+        },
+      }),
+    );
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    assert.equal(root.querySelector('[data-day-btn="run_day"]')?.tagName, "SPAN");
+    assert.equal(root.querySelector('[data-kpi="stability_current"]')?.tagName, "DIV");
+    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.tagName, "DIV");
+    assert.ok(root.querySelector(".run-akf-hours-static"));
+
+    // Clicking active lifecycle trigger twice toggles confirmation off
+    const finishBtn = root.querySelector<HTMLButtonElement>(
+      '[data-lifecycle-action="finish_drying"]',
+    )!;
+    finishBtn.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-action="finish_drying"]'));
+    finishBtn.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+
+    // Clicking Cancel button closes confirm bar
+    finishBtn.click();
+    await settle(card);
+    (root.querySelector('[data-confirm-cancel="true"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+
+    // In-flight action displays "Working…" label while disabled
+    finishBtn.click();
+    await settle(card);
+    const yesBtn = root.querySelector<HTMLButtonElement>('[data-confirm-yes="finish_drying"]')!;
+    yesBtn.click();
+    await settle(card);
+    assert.ok((yesBtn.textContent || "").includes("Working…"));
+    assert.equal(yesBtn.disabled, true);
+    resolveService();
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card handles reconnects, runtime language switches, setConfig target switches, offline power, no-usage forecast, and scoped errors", async () => {
+  const subs: Array<{
+    params: Record<string, unknown>;
+    cb: (payload: RunOverviewPayload) => void;
+    unsubbed: boolean;
+  }> = [];
+
+  const makeConn = (): HassConnection => ({
+    subscribeMessage: async <T = unknown>(
+      cb: (payload: T) => void,
+      params: Record<string, unknown>,
+    ) => {
+      const rec = {
+        params,
+        cb: cb as unknown as (p: RunOverviewPayload) => void,
+        unsubbed: false,
+      };
+      subs.push(rec);
+      return () => {
+        rec.unsubbed = true;
+      };
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Box A", show_header: true });
+  document.body.appendChild(card);
+
+  try {
+    const conn1 = makeConn();
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      states: {},
+      connection: conn1,
+      callWS: async () => {
+        throw new Error("akf_denied");
+      },
+    };
+    await settle(card);
+    assert.equal(subs.length, 1);
+    assert.equal(subs[0].params.language, "en");
+
+    // Push cold-start / no-usage / offline-power / >100% AKF payload
+    subs[0].cb(
+      makePayload({
+        growbox: "Box A",
+        run_id: "run-4",
+        genetics_type: "autoflower",
+        stability_current_pct: null,
+        stability_level: "unknown",
+        limiting_factor: "optimal",
+        energy: makeEnergy({
+          live_power_w: null,
+          live_power_entity_id: "sensor.box_a_power",
+          live_power_unavailable: true,
+          power_sensor_entity_ids: ["sensor.box_a_power"],
+          projected_cost: null,
+          warmup_complete: false,
+          warmup_remaining_hours: 0,
+        }),
+        carbon_filter: makeAkf({
+          wear_hours: 8800,
+          wear_pct: 110.0,
+          status: "replace",
+        }),
+      }),
+    );
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    // Missing stability_current_pct renders honest "—" (never "0.0%") + waiting hint
+    assert.equal(
+      root.querySelector('[data-kpi="stability_current"] .run-kpi-val')?.textContent?.trim(),
+      "—",
+    );
+    assert.ok((root.textContent || "").includes("Awaiting sensor data"));
+    // Zero-usage >= 24h forecast renders "No usage yet" instead of stuck "In ~1h"
+    assert.ok((root.textContent || "").includes("No usage yet"));
+    assert.ok(!(root.textContent || "").includes("In ~1h"));
+    // Offline power sensor renders clickable Unavailable pill that opens more-info
+    const moreInfoEvents: string[] = [];
+    card.addEventListener("hass-more-info", (ev) => {
+      const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+      if (detail?.entityId) moreInfoEvents.push(detail.entityId);
+    });
+    const unavailPill = root.querySelector<HTMLButtonElement>('[data-live-power="unavailable"]');
+    assert.ok(unavailPill);
+    assert.ok((unavailPill.textContent || "").includes("Unavailable"));
+    unavailPill.click();
+    (root.querySelector(".run-akf-hours-btn") as HTMLButtonElement).click();
+    assert.deepEqual(moreInfoEvents, [
+      "sensor.box_a_power",
+      "sensor.flower_tent_1_carbon_filter_weighted_wear",
+    ]);
+    // >100% AKF wear renders 110% in alert and status while clamping progressbar aria-valuenow to 100
+    assert.ok(
+      (root.querySelector('[data-akf-alert="replace"]')?.textContent || "").includes("110%"),
+    );
+    assert.equal(root.querySelector(".run-akf-track")?.getAttribute("aria-valuenow"), "100");
+    // Energy tooltip reflects Autoflower genetics
+    assert.ok(
+      (root.querySelector("kc-tooltip")?.getAttribute("text") || "").includes("Autoflower"),
+    );
+
+    // Multi-sensor offline power renders static Unavailable span
+    subs[0].cb(
+      makePayload({
+        growbox: "Box A",
+        run_id: "run-4",
+        energy: makeEnergy({
+          live_power_w: null,
+          live_power_entity_id: null,
+          live_power_unavailable: true,
+        }),
+      }),
+    );
+    await settle(card);
+    assert.equal(root.querySelector('[data-live-power="unavailable"]')?.tagName, "SPAN");
+
+    // Failed AKF reset renders scoped error inside [data-akf-block], cleared on Cancel
+    (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
+    await settle(card);
+    (root.querySelector('[data-confirm-yes="reset_akf"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-akf-block="true"] [data-action-error-scope="akf"]'));
+    (root.querySelector('[data-confirm-cancel="true"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-action-error-scope="akf"]'), null);
+
+    // Document-level Escape cancels confirmation even when focus is outside <ha-card>
+    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+
+    // Multi-client race: start_new confirmation auto-closes if run_id advances remotely
+    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
+    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5" }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+
+    // Remote phase transitions, AKF reset, and not-found reconcile open confirm bars
+    (root.querySelector('[data-lifecycle-action="finish_drying"]') as HTMLButtonElement).click();
+    await settle(card);
+    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5", phase: "drying" }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+
+    (root.querySelector('[data-lifecycle-action="finish_curing"]') as HTMLButtonElement).click();
+    await settle(card);
+    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5", phase: "curing" }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="finish_curing"]'), null);
+
+    (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
+    await settle(card);
+    subs[0].cb(
+      makePayload({
+        growbox: "Box A",
+        run_id: "run-5",
+        phase: "curing",
+        carbon_filter: makeAkf({ wear_hours: 0, wear_pct: 0 }),
+      }),
+    );
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="reset_akf"]'), null);
+
+    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+    await settle(card);
+    subs[0].cb({ found: false, language: "en" });
+    await settle(card);
+    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5" }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+
+    // HA WebSocket reconnect (new connection instance) automatically re-subscribes
+    const conn2 = makeConn();
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      states: {},
+      connection: conn2,
+      callWS: async () => makePayload() as never,
+    };
+    await settle(card);
+    assert.equal(subs.length, 2);
+    assert.equal(subs[0].unsubbed, true);
+
+    // Runtime HA language change re-subscribes with new language when config.language is unset
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {},
+      connection: conn2,
+      callWS: async () => makePayload({ language: "de" }) as never,
+    };
+    await settle(card);
+    assert.equal(subs.length, 3);
+    assert.equal(subs[2].params.language, "de");
+
+    // Switching growbox via setConfig clears stale data so errors are shown honestly
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      states: {},
+      callWS: async () => {
+        throw new Error("box_b_unreachable");
+      },
+    };
+    card.setConfig({ growbox: "Box B", show_header: true });
+    await settle(card);
+    assert.ok(
+      (root.querySelector(".kc-error-box")?.textContent || "").includes("box_b_unreachable"),
+    );
+
+    // Clearing hass tears down subscription cleanly
+    card.hass = undefined;
+    assert.equal(card.hass, null);
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card quantizes fallback power watch-key to avoid sub-watt WS churn", async () => {
+  let fetches = 0;
+  const payload = makePayload({
+    energy: makeEnergy({
+      live_power_entity_id: "sensor.tent_1_power",
+      power_sensor_entity_ids: ["sensor.tent_1_power", "sensor.exhaust_power"],
+    }),
+  });
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Flower Tent 1" });
+  document.body.appendChild(card);
+
+  try {
+    const makeHass = (p1: string, p2: string): HomeAssistant => ({
+      language: "en",
+      states: {
+        "sensor.tent_1_power": { state: p1 },
+        "sensor.exhaust_power": { state: p2 },
+      },
+      callWS: async <T>() => {
+        fetches += 1;
+        return payload as unknown as T;
+      },
+    });
+
+    card.hass = makeHass("342.1", "35.0");
+    await settle(card);
+    const baseline = fetches;
+
+    // 0.1 W jitter within same 0.5 W bucket does NOT trigger another WS call
+    card.hass = makeHass("342.2", "35.1");
+    await settle(card);
+    assert.equal(fetches, baseline);
+
+    // Meaningful >= 1 W change triggers fallback refresh
+    card.hass = makeHass("342.2", "37.0");
+    await settle(card);
+    assert.equal(fetches, baseline + 1);
   } finally {
     card.remove();
   }

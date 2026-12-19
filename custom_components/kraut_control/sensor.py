@@ -59,12 +59,12 @@ from .engine import (
     GeneticsType,
     IrrigationZoneStatus,
     LungRoomStatus,
-    OperatingMode,
     ProjectedRunCost,
     ZoneKind,
     estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
+    is_manual_inspection_light_active,
     project_run_electricity_cost,
 )
 from .entity import KrautControlEntity
@@ -190,16 +190,13 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     maint_until = coord.stored_state.maintenance_pause_until
     maint_active = maint_until is not None and maint_until > now
     insp_until = coord.stored_state.inspection_light_until
-    # Report inspection light inactive in read-only Advisor mode or under Tier-1 emergencies.
-    insp_active = (
-        insp_until is not None
-        and insp_until > now
-        and data.snapshot.operating_mode is not OperatingMode.ADVISOR
-        and data.result.status
-        not in (
-            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
-            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
-        )
+    insp_active = is_manual_inspection_light_active(
+        inspection_until=insp_until,
+        now_utc=now,
+        operating_mode=data.snapshot.operating_mode,
+        dark_period_guard=data.snapshot.targets.dark_period_light_leak_guard,
+        photo_is_lights_on=coord.is_currently_lights_on(),
+        status=data.result.status,
     )
     held_actuators: list[str] = []
     for a in data.snapshot.actuators:
@@ -876,7 +873,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             return GeneticsType.AUTOFLOWER
         return GeneticsType.PHOTOPERIOD
 
-    def _compute_projection(self) -> tuple[ProjectedRunCost | None, float]:
+    def _compute_projection(self) -> tuple[ProjectedRunCost | None, float, int]:
         data = self.coordinator.data
         counters = data.result.counters
         run_started = counters.run_started_at
@@ -884,6 +881,12 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             max(0.0, (data.snapshot.now_utc - run_started).total_seconds() / 3600.0)
             if run_started is not None
             else 0.0
+        )
+        phase_started = counters.phase_started_at
+        phase_day = (
+            max(1, int((data.snapshot.now_utc - phase_started).total_seconds() // 86400) + 1)
+            if phase_started is not None
+            else 1
         )
         price = _safe_float(
             self.coordinator.entry.options.get(
@@ -898,8 +901,9 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             price_per_kwh=price,
             phase=self.coordinator.stored_state.active_phase,
             genetics=self._entry_genetics(),
+            phase_day=phase_day,
         )
-        return projection, elapsed_hours
+        return projection, elapsed_hours, phase_day
 
     @property
     def native_unit_of_measurement(self) -> str:
@@ -909,7 +913,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         """Return projected total electricity cost once >= 24 h elapsed (or in Curing)."""
-        projection, _ = self._compute_projection()
+        projection, _, _ = self._compute_projection()
         return projection.projected_total_cost if projection is not None else None
 
     @property
@@ -917,12 +921,14 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         """Expose transparent forecast assumptions and daily average rate."""
         phase = self.coordinator.stored_state.active_phase
         genetics = self._entry_genetics()
-        projection, elapsed_hours = self._compute_projection()
+        projection, elapsed_hours, phase_day = self._compute_projection()
         if projection is None:
             return {
                 "warmup_complete": False,
                 "elapsed_hours": round(elapsed_hours, 1),
-                "assumed_remaining_days": estimate_remaining_run_days(phase, genetics),
+                "assumed_remaining_days": estimate_remaining_run_days(
+                    phase, genetics, phase_day=phase_day
+                ),
                 "phase": phase.value,
                 "genetics": genetics.value,
             }

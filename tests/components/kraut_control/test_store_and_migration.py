@@ -35,6 +35,7 @@ from custom_components.kraut_control.store import (
     KrautControlStore,
     LastRunSummary,
     PhaseRecord,
+    RunJournalEntry,
     StoredGrowboxState,
 )
 
@@ -82,6 +83,19 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
         daily_budget_date="2026-12-09",
         maintenance_pause_until=t_pause,
         manual_holds={"fan.exhaust": t_pause},
+        curing_last_burped={"jar_sub_1": t_pause},
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="b1",
+                timestamp_utc=t_pause,
+                run_day=5,
+                phase="curing",
+                phase_day=2,
+                category="note",
+                text="Burped Jar 1 (65.0% RH)",
+                burped_container_ids=("jar_sub_1",),
+            )
+        ],
         last_run_summary=LastRunSummary(
             finished_at=t0,
             total_days=88,
@@ -101,6 +115,8 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.daily_budget_date == "2026-12-09"
     assert reloaded.maintenance_pause_until == t_pause
     assert reloaded.manual_holds == {"fan.exhaust": t_pause}
+    assert reloaded.curing_last_burped == {"jar_sub_1": t_pause}
+    assert reloaded.current_run_journal[0].burped_container_ids == ("jar_sub_1",)
     assert reloaded.last_run_summary is not None
     assert reloaded.last_run_summary.flower_days == 63
     assert reloaded.last_run_summary.average_stability_score == pytest.approx(94.2)

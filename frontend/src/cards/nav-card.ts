@@ -497,16 +497,18 @@ export class KrautControlNavCard extends LitElement {
     const statusEid = this._data?.status_entity_id || cfgEntity;
     const runDayEid = this._data?.run_day_entity_id || "";
     const phaseEid = this._data?.phase_entity_id || "";
+    const akfEid = this._data?.carbon_filter_entity_id || "";
     const statusObj = statusEid && states ? states[statusEid] : undefined;
     const statusSig = statusObj
       ? `${statusObj.state}|${String(statusObj.attributes?.excluded_actuators_count ?? "")}|${String(statusObj.attributes?.manual_override_active ?? "")}|${statusObj.last_updated ?? ""}`
       : "";
     const runDayState = runDayEid && states ? (states[runDayEid]?.state ?? "") : "";
     const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
+    const akfState = akfEid && states ? (states[akfEid]?.state ?? "") : "";
     const actSigs = (this._data?.actuator_entity_ids ?? [])
       .map((eid) => (states ? (states[eid]?.state ?? "") : ""))
       .join(",");
-    return `${lang}|${growbox}|${cfgEntity}|${statusSig}|${runDayState}|${phaseState}|${actSigs}`;
+    return `${lang}|${growbox}|${cfgEntity}|${statusSig}|${runDayState}|${phaseState}|${akfState}|${actSigs}`;
   }
 
   private _syncPushSubscription(force = false): boolean {
@@ -636,9 +638,15 @@ export class KrautControlNavCard extends LitElement {
 
     const paused = Number(d?.devices_paused ?? 0);
     const faults = Number(d?.devices_fault ?? 0);
+    const akfStatus = d?.carbon_filter_status ?? null;
+    const akfWearPct =
+      typeof d?.carbon_filter_wear_pct === "number" && Number.isFinite(d.carbon_filter_wear_pct)
+        ? Math.round(Math.max(0, Math.min(100, d.carbon_filter_wear_pct)))
+        : null;
 
     const journalSub = d ? formatJournalNavSubtitle(d, lang) : null;
     const devicesSub = d ? formatDevicesNavSubtitle(d, lang) : null;
+    const journalIconCls = akfStatus === "replace" ? "is-danger" : "is-journal";
     const devicesIconCls = faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
 
     const hasFooter = Boolean(this._error && hasRows);
@@ -683,7 +691,7 @@ export class KrautControlNavCard extends LitElement {
                         data-nav="journal"
                         @click=${() => this._navigate(journalPath)}
                       >
-                        <span class="nav-icon-wrap is-journal" aria-hidden="true">
+                        <span class="nav-icon-wrap ${journalIconCls}" aria-hidden="true">
                           <ha-icon icon="mdi:notebook-edit-outline"></ha-icon>
                         </span>
                         <span class="nav-text">
@@ -692,10 +700,28 @@ export class KrautControlNavCard extends LitElement {
                           </span>
                           ${this._renderSubtitle(journalSub)}
                         </span>
-                        <span class="nav-right" aria-hidden="true">
+                        <span class="nav-right">
+                          ${
+                            akfStatus === "replace"
+                              ? html`
+                                <span class="nav-badge is-danger" data-nav-akf="replace">
+                                  <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+                                  <span>${this._lbl("akf_replace_badge")}</span>
+                                </span>
+                              `
+                              : akfStatus === "warning" && akfWearPct !== null
+                                ? html`
+                                  <span class="nav-badge is-warn" data-nav-akf="warning">
+                                    <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+                                    <span>${this._lbl("akf_warning_badge", { pct: akfWearPct })}</span>
+                                  </span>
+                                `
+                                : nothing
+                          }
                           <ha-icon
                             class="nav-chevron"
                             icon="mdi:chevron-right"
+                            aria-hidden="true"
                           ></ha-icon>
                         </span>
                       </button>
@@ -792,6 +818,6 @@ registerCustomCard({
   type: "kraut-control-nav-card",
   name: "KrautControl Subview Navigation",
   description:
-    "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, pause, and fault counters.",
+    "Reactive live navigation rows linking to a growbox's Run & Journal and Devices & Control subviews with live photo, note, filter wear, pause, and fault counters.",
   preview: true,
 });

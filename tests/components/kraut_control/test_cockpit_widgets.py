@@ -984,7 +984,31 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert nav_res["devices_paused"] >= 1
     assert nav_res["devices_fault"] >= 1
     assert nav_res["run_day"] >= 1
+    assert nav_res["carbon_filter_status"] == "ok"
+    assert nav_res["carbon_filter_wear_pct"] == 0.0
     assert "journal_title" in nav_res["labels"]
+    assert nav_res["labels"]["journal_title"] == "Durchgang & Tagebuch"
+
+    # High AKF wear surfaces warning/replace status in nav_summary for Cockpit visibility
+    from dataclasses import replace
+
+    orig_nav_counters = coord.stored_state.counters
+    try:
+        coord.stored_state.counters = replace(orig_nav_counters, carbon_filter_wear_hours=7700.0)
+        coord.data = replace(
+            coord.data,
+            result=replace(coord.data.result, counters=coord.stored_state.counters),
+        )
+        akf_nav = build_nav_summary_response(hass, growbox="Edge Tent", language="en")
+        assert akf_nav["carbon_filter_status"] == "replace"
+        assert akf_nav["carbon_filter_wear_pct"] == 96.2
+        assert akf_nav["carbon_filter_entity_id"] is None
+    finally:
+        coord.stored_state.counters = orig_nav_counters
+        coord.data = replace(
+            coord.data,
+            result=replace(coord.data.result, counters=orig_nav_counters),
+        )
 
     hass.states.async_set("sensor.wt_light_w", "75.4")
     coord.adapters["light.wt_lamp"]._power_sensor_entity_id = "sensor.wt_light_w"
@@ -2210,7 +2234,9 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
 
     res_de = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")
     assert res_de["zones"][0]["substrate_label"] == "Coco / Steinwolle"
-    assert res_de["zones"][1]["mode_label"] == "Intervall (12.5 h)"
+    assert res_de["zones"][1]["mode_label"] == "Intervall (12,5 h)"
+    assert res_de["operating_mode_entity_id"] is not None
+    assert res_de["phase_entity_id"] is not None
 
     # 2) Active pulse (with & without next_transition_utc), soaking, lockout, and coord.data=None
     coord = entry.runtime_data.coordinator
@@ -2309,6 +2335,277 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert locked_z["can_water_now"] is False
     assert locked_z["lockout_reason"] == "kein Bodenfeuchte-Anstieg nach Bewässerung"
 
+    # Advisor localized formatting, budget-capped effective_pulse_seconds, and next_interval_at_iso
+    z2_sid = coord.irrigation_zone_subentries[1].subentry_id
+    rt2 = orig_data.irrigation_zones[z2_sid]
+    advisor_rt = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            advisor_recommendation="Irrigate Coco Drip for 5s (dryback_reached)",
+            advisor_reason_key="dryback_reached",
+            advisor_pulse_seconds=5.0,
+            state=replace(rt1.result.state, daily_runtime_seconds=175.0),
+        ),
+    )
+    interval_rt = IrrigationZoneRuntime(
+        config=rt2.config,
+        telemetry=rt2.telemetry,
+        result=replace(
+            rt2.result,
+            status=IrrigationZoneStatus.IDLE,
+            advisor_recommendation="Legacy custom recommendation",
+            advisor_reason_key=None,
+            advisor_pulse_seconds=None,
+            state=replace(
+                rt2.result.state, last_completed_watering_at=now_utc - timedelta(hours=2)
+            ),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={
+            **orig_data.irrigation_zones,
+            z1_sid: advisor_rt,
+            z2_sid: interval_rt,
+        },
+    )
+    adv_en = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")
+    adv_de = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")
+    assert (
+        adv_en["zones"][0]["advisor_recommendation"] == "Irrigate for 5 s (dryback target reached)"
+    )
+    assert adv_de["zones"][0]["advisor_recommendation"] == "Für 5 s gießen (Dryback-Ziel erreicht)"
+    assert adv_en["zones"][0]["effective_pulse_seconds"] == 5.0
+    assert adv_en["zones"][0]["pulse_cap_reason"] == "budget"
+    assert adv_en["zones"][0]["next_interval_at_iso"] is None
+    assert adv_en["zones"][1]["advisor_recommendation"] == "Legacy custom recommendation"
+    assert adv_en["zones"][1]["next_interval_at_iso"] is not None
+
+    # Watchdog cap vs budget cap, zero daily_max_s, rounded drift boundary, active lockout condition,
+    # and actuator unavailable/excluded honesty
+    from datetime import time
+
+    from custom_components.kraut_control.frontend.widgets.irrigation import (
+        _compute_next_interval_iso,
+    )
+
+    watchdog_rt = IrrigationZoneRuntime(
+        config=replace(rt1.config, pulse_seconds=60.0, max_pulse_watchdog_seconds=30.0),
+        telemetry=replace(rt1.telemetry, water_temp_c=24.04, soil_moisture_vwc_pct=34.96),
+        result=replace(rt1.result, state=replace(rt1.result.state, daily_runtime_seconds=0.0)),
+    )
+    zero_cap_rt = IrrigationZoneRuntime(
+        config=replace(rt2.config, daily_max_seconds=0.0),
+        telemetry=rt2.telemetry,
+        result=rt2.result,
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={
+            **orig_data.irrigation_zones,
+            z1_sid: watchdog_rt,
+            z2_sid: zero_cap_rt,
+        },
+    )
+    cap_res = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")
+    assert cap_res["zones"][0]["effective_pulse_seconds"] == 30.0
+    assert cap_res["zones"][0]["pulse_cap_reason"] == "watchdog"
+    assert cap_res["zones"][0]["water_temp"]["value"] == 24.0
+    assert cap_res["zones"][0]["water_temp"]["status"] == "ok"
+    assert cap_res["zones"][0]["vwc_pct"] == 35.0
+    assert cap_res["zones"][0]["vwc_status"] == "in_band"
+    assert cap_res["zones"][1]["effective_pulse_seconds"] == 0.0
+    assert cap_res["zones"][1]["can_water_now"] is False
+
+    # Tied budget & pulse watchdog boundary (remaining == pulse_seconds > watchdog vs remaining == effective)
+    tied_budget_rt = IrrigationZoneRuntime(
+        config=replace(rt1.config, pulse_seconds=20.0, max_pulse_watchdog_seconds=60.0),
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            state=replace(rt1.result.state, daily_runtime_seconds=165.0),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: tied_budget_rt},
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")["zones"][
+            0
+        ]["pulse_cap_reason"]
+        == "budget"
+    )
+    # Exact tie where remaining_budget == min(pulse, watchdog) and watchdog == pulse (fallback budget branch)
+    tied_eq_rt = IrrigationZoneRuntime(
+        config=replace(
+            rt1.config,
+            pulse_seconds=20.0,
+            max_pulse_watchdog_seconds=20.0,
+            daily_max_seconds=20.0,
+        ),
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            state=replace(rt1.result.state, daily_runtime_seconds=0.05),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: tied_eq_rt},
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")["zones"][
+            0
+        ]["pulse_cap_reason"]
+        == "budget"
+    )
+
+    # Live leak/empty-reservoir lockout blocks reset_lockout until condition clears
+    live_leak_lock = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=replace(rt1.telemetry, leak_detected=True),
+        result=replace(
+            rt1.result,
+            status=IrrigationZoneStatus.LOCKED_LEAK,
+            state=replace(rt1.result.state, locked_status=IrrigationZoneStatus.LOCKED_LEAK),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: live_leak_lock},
+    )
+    leak_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert leak_z["lockout_condition_active"] is True
+    assert leak_z["can_reset_lockout"] is False
+
+    # Actuator unavailable & actuator excluded escalate severity to warning and disable Water now
+    coord.data = orig_data
+    hass.states.async_set("switch.irr_z1_pump", STATE_UNAVAILABLE)
+    unavail_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert unavail_z["actuator_unavailable"] is True
+    assert unavail_z["severity"] == "warning"
+    assert unavail_z["can_water_now"] is False
+    hass.states.async_set("switch.irr_z1_pump", "off")
+
+    coord.override_tracker.set_exclusion("switch.irr_z1_pump", None)
+    excl_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert excl_z["actuator_excluded"] is True
+    assert excl_z["severity"] == "warning"
+    assert excl_z["can_water_now"] is False
+    coord.override_tracker.clear_exclusion("switch.irr_z1_pump")
+
+    # _compute_next_interval_iso covers all photoperiod steering branches
+    base_day = datetime(2026, 6, 15, 0, 0, tzinfo=dt_util.get_default_time_zone())
+    cfg_day = replace(orig_data.snapshot.config, lights_on_time=time(6, 0))
+    targets_12h = replace(orig_data.snapshot.targets, hours_on=12.0, lock_light_off=False)
+    snap_12h = replace(
+        orig_data, snapshot=replace(orig_data.snapshot, config=cfg_day, targets=targets_12h)
+    )
+    # 1) Candidate in daytime steering window (10:00) stays unchanged
+    in_win_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=8)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=9)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert in_win_iso == dt_util.as_utc(base_day.replace(hour=10)).isoformat()
+    # 2) Candidate during post-lights-on delay (06:10) shifts to 06:30
+    ramp_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=5)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=5, minute=10)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert ramp_iso == dt_util.as_utc(base_day.replace(hour=6, minute=30)).isoformat()
+    # 3) Candidate during pre-lights-off cutoff (17:00) shifts to next morning 06:30
+    cutoff_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=15)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=16)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert (
+        cutoff_iso
+        == dt_util.as_utc((base_day + timedelta(days=1)).replace(hour=6, minute=30)).isoformat()
+    )
+    # 4) Candidate during dark period (22:00) shifts to next morning 06:30
+    dark_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=20)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=21)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert (
+        dark_iso
+        == dt_util.as_utc((base_day + timedelta(days=1)).replace(hour=6, minute=30)).isoformat()
+    )
+    # 5) 24h continuous light returns unshifted candidate; 0h/lock_light_off & short day return None
+    snap_24h = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, targets=replace(targets_12h, hours_on=24.0)),
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.STANDARD_SOIL,
+            coord_data=snap_24h,
+        )
+        == (now_utc + timedelta(hours=2)).isoformat()
+    )
+    snap_dark = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, targets=replace(targets_12h, hours_on=0.0)),
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.STANDARD_SOIL,
+            coord_data=snap_dark,
+        )
+        is None
+    )
+    snap_short = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, targets=replace(targets_12h, hours_on=2.0)),
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.COCO_ROCKWOOL,
+            coord_data=snap_short,
+        )
+        is None
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.STANDARD_SOIL,
+            coord_data=None,
+        )
+        == (now_utc + timedelta(hours=2)).isoformat()
+    )
+
     # Graceful fallback when coord.data is None
     coord.data = None
     coord.stored_state.irrigation_zones[z1_sid] = IrrigationZonePersistentState(
@@ -2366,20 +2663,97 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         SUBENTRY_TYPE_CURING_CONTAINER,
         WS_TYPE_CURING_OVERVIEW,
     )
-    from custom_components.kraut_control.engine import (
-        ActuatorRole,
-        ActuatorStateSnapshot,
-        GrowthPhase,
-    )
+    from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.frontend import build_curing_overview_response
     from custom_components.kraut_control.frontend.widgets.curing import (
         _classify_climate_check,
         _classify_jar_rh_status,
         _days_since,
+        _find_last_burped_by_container,
     )
+    from custom_components.kraut_control.store import RunJournalEntry
 
     # Pure helper branch coverage
-    assert _days_since(None, dt_util.utcnow()) == 1
+    now_utc = dt_util.utcnow()
+    assert _days_since(None, now_utc) == 1
+    assert _find_last_burped_by_container([], [("j1", "Jar 1")]) == {}
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="e0",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Checked trichomes",
+            ),
+            RunJournalEntry(
+                entry_id="e1",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burped Jar 1 Top (65.2% RH)",
+            ),
+        ],
+        [("j1", "Jar 1 Top"), ("j2", "Jar 2 Mid"), ("j3", "   ")],
+    ) == {"j1": now_utc.isoformat()}
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="e2",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Jar 1 Top gelüftet (65,0 % rF)",
+            ),
+        ],
+        [("j1", "Jar 1 Top")],
+    ) == {"j1": now_utc.isoformat()}
+    # Prefix-colliding jar names ("Jar 1" vs "Jar 10") and negated notes must not falsely match
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="e3",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burped Jar 10 (65.0% RH)",
+            ),
+            RunJournalEntry(
+                entry_id="e4",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Checked Jar 1 — no need to burp today",
+            ),
+        ],
+        [("j1", "Jar 1"), ("j10", "Jar 10")],
+    ) == {"j10": now_utc.isoformat()}
+    # Structured burped_container_ids match even after renaming the container
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="e5",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burped Old Name (64.5% RH)",
+                burped_container_ids=("j1",),
+            ),
+        ],
+        [("j1", "Renamed Jar")],
+    ) == {"j1": now_utc.isoformat()}
     assert (
         _classify_climate_check(value=None, low=18.0, high=20.0, unit="°C", entity_id=None)[
             "status"
@@ -2508,10 +2882,24 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     await hass.async_block_till_done()
 
     # 1) Drying phase holding in 58-62% + 3 jars with burp_needed / in_band / too_dry
+    coord = entry.runtime_data.coordinator
+    burp_ts = dt_util.utcnow()
+    coord.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="burp1",
+            timestamp_utc=burp_ts,
+            run_day=4,
+            phase="drying",
+            phase_day=4,
+            category="note",
+            text="Burped Jar 1 Top (65.5% RH)",
+        )
+    )
     res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
     assert res["found"] is True
     assert res["phase"] == "drying"
     assert res["burp_needed_count"] == 1
+    assert str(res["journal_path"]).endswith("-journal")
     assert res["drying"] is not None
     assert res["drying"]["equilibrium_state"] == "holding"
     assert res["drying"]["temp_check"]["status"] == "ok"
@@ -2519,11 +2907,12 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert [c["rh_status"] for c in res["containers"]] == ["burp_needed", "in_band", "too_dry"]
     assert res["containers"][0]["has_temp_sensor"] is True
     assert res["containers"][0]["temperature_c"] == 19.4
+    assert res["containers"][0]["last_burped_at"] == burp_ts.isoformat()
     assert res["containers"][1]["has_temp_sensor"] is False
     assert res["containers"][1]["temperature_c"] is None
+    assert res["containers"][1]["last_burped_at"] is None
 
-    # 2) Exercise remaining equilibrium states: ready, paused_intervention, waiting_rh, unavailable
-    coord = entry.runtime_data.coordinator
+    # 2) Exercise remaining equilibrium states: ready, paused_intervention, reset_high_rh, waiting_rh, unavailable
     orig_data = coord.data
 
     coord.data = replace(
@@ -2538,26 +2927,78 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert ready_res["drying"]["equilibrium_state"] == "ready"
     assert ready_res["drying"]["equilibrium_pct"] == 100.0
 
-    # Paused due to active dehumidifier intervention
-    active_dehum = ActuatorStateSnapshot(
-        actuator_id="switch.cur_dehum",
-        role=ActuatorRole.DEHUMIDIFIER,
-        is_on=True,
-    )
+    # Reset due to engine-canonical active moisture intervention
     coord.data = replace(
         orig_data,
-        snapshot=replace(orig_data.snapshot, actuators=(active_dehum,)),
+        result=replace(orig_data.result, active_moisture_intervention=True),
     )
     paused_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
     assert paused_res["drying"]["equilibrium_state"] == "paused_intervention"
     assert paused_res["drying"]["active_moisture_intervention"] is True
 
-    # Waiting for passive RH (outside 58-62%)
+    # Unrounded boundary accuracy: 57.96% stays waiting_rh; 64.04% triggers reset_high_rh;
+    # jar at 63.96% with burp_needed=False stays elevated (never contradicts burp_needed)
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=57.96),
+        ),
+    )
+    assert (
+        build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
+            "drying"
+        ]["equilibrium_state"]
+        == "waiting_rh"
+    )
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=64.04),
+        ),
+    )
+    assert (
+        build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
+            "drying"
+        ]["equilibrium_state"]
+        == "reset_high_rh"
+    )
+    jar1_snap = orig_data.snapshot.curing_containers[0]
+    coord.data = replace(
+        orig_data,
+        snapshot=replace(
+            orig_data.snapshot,
+            curing_containers=(
+                replace(jar1_snap, humidity_pct=63.96),
+                *orig_data.snapshot.curing_containers[1:],
+            ),
+        ),
+        result=replace(orig_data.result, curing_burp_container_ids=()),
+    )
+    boundary_jar_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert boundary_jar_res["containers"][0]["burp_needed"] is False
+    assert boundary_jar_res["containers"][0]["rh_status"] == "elevated"
+
+    # Reset above 64% RH (> eq_max + 2%)
     coord.data = replace(
         orig_data,
         result=replace(
             orig_data.result,
             growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=67.0),
+        ),
+    )
+    reset_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert reset_res["drying"]["equilibrium_state"] == "reset_high_rh"
+
+    # Waiting for passive RH (< 58% or 62-64% holds without resetting)
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=56.5),
         ),
     )
     wait_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
@@ -2622,6 +3063,140 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert sent[0][1]["found"] is True
     assert len(sent[0][1]["containers"]) == 3
 
+    # Structured burped_container_ids in journal fallback (partial match + early exit)
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="eb1",
+                timestamp_utc=now_utc - timedelta(hours=2),
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burp batch 1",
+                burped_container_ids=("j1",),
+            ),
+            RunJournalEntry(
+                entry_id="eb2",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burp batch 2",
+                burped_container_ids=("j2",),
+            ),
+        ],
+        [("j1", "Jar 1"), ("j2", "Jar 2")],
+    ) == {"j2": now_utc.isoformat(), "j1": (now_utc - timedelta(hours=2)).isoformat()}
+
+    # 4) Structured burp tracking via add/update/delete journal entry + run rollover + night_temp_offset
+    # + disabled sidebar journal_path + schema contract conformance
+    from custom_components.kraut_control.const import (
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        OPT_NIGHT_TEMP_OFFSET_C,
+    )
+    from custom_components.kraut_control.frontend.schemas import (
+        CuringContainerPayload,
+        CuringDryingPayload,
+        CuringOverviewPayload,
+    )
+    from custom_components.kraut_control.frontend.widgets.curing import _resolve_journal_path
+    from custom_components.kraut_control.journal_service import _recompute_curing_last_burped
+    from custom_components.kraut_control.store import LastRunSummary
+
+    # Unknown entry_id falls back to root dashboard path -> _resolve_journal_path returns None
+    assert _resolve_journal_path(hass, "nonexistent_entry_id") is None
+
+    # Empty affected_ids is a safe no-op
+    _recompute_curing_last_burped(coord.stored_state, ())
+
+    # Ensure current run started at least 2h ago so backdated timestamp edits stay inside run bounds
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now_utc - timedelta(hours=2),
+    )
+
+    jar1_id = coord.curing_container_subentries[0].subentry_id
+    j_entry, _, _ = await coord.async_add_journal_entry(
+        text="Burped Jar 1 Top (65.5% RH)",
+        category="note",
+        curing_container_ids=[jar1_id],
+    )
+    assert jar1_id in coord.stored_state.curing_last_burped
+    # Backdated burp note must not move curing_last_burped backward (monotonic advance)
+    older_note_ts = (j_entry.timestamp_utc - timedelta(minutes=30)).isoformat()
+    await coord.async_add_journal_entry(
+        text="Earlier burp",
+        category="note",
+        timestamp=older_note_ts,
+        curing_container_ids=[jar1_id],
+    )
+    assert coord.stored_state.curing_last_burped[jar1_id] == j_entry.timestamp_utc
+
+    # Structured timestamp survives clearing current_run_journal (e.g. run rollover)
+    coord.stored_state.current_run_journal.clear()
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now_utc,
+            total_days=60,
+            flower_days=40,
+            total_energy_kwh=100.0,
+            journal=(
+                RunJournalEntry(
+                    entry_id="arch_burp",
+                    timestamp_utc=now_utc,
+                    run_day=58,
+                    phase="curing",
+                    phase_day=2,
+                    category="note",
+                    text="Burped Jar 2 Mid (64.2% RH)",
+                ),
+            ),
+        )
+    )
+    rollover_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert rollover_res["containers"][0]["last_burped_at"] == j_entry.timestamp_utc.isoformat()
+    assert rollover_res["containers"][1]["last_burped_at"] == now_utc.isoformat()
+
+    # Re-add structured entry, backdate via update, then delete -> curing_last_burped clears
+    j_entry2, _, _ = await coord.async_add_journal_entry(
+        text="Burped Jar 1 Top again",
+        category="note",
+        curing_container_ids=[jar1_id],
+    )
+    older_ts = (j_entry2.timestamp_utc - timedelta(minutes=10)).isoformat()
+    updated_entry, _ = await coord.async_update_journal_entry(
+        entry_id=j_entry2.entry_id,
+        timestamp=older_ts,
+    )
+    assert coord.stored_state.curing_last_burped[jar1_id] == updated_entry.timestamp_utc
+    await coord.async_delete_journal_entry(entry_id=j_entry2.entry_id)
+    assert jar1_id not in coord.stored_state.curing_last_burped
+
+    # night_temp_offset_c shifts Drying temp_check (0/24 dark uses night_temp_c) and disabling
+    # sidebar dashboard omits journal_path
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            OPT_NIGHT_TEMP_OFFSET_C: 1.5,
+            CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+        },
+    )
+    offset_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert offset_res["drying"] is not None
+    assert offset_res["drying"]["temp_check"]["band"] == (19.5, 21.5)
+    assert offset_res["journal_path"] is None
+
+    # Schema contract conformance: all returned keys must exist on CuringOverviewPayload TypedDicts
+    assert set(offset_res.keys()) <= set(CuringOverviewPayload.__annotations__.keys())
+    assert set(offset_res["drying"].keys()) <= set(CuringDryingPayload.__annotations__.keys())
+    for jar_payload in offset_res["containers"]:
+        assert set(jar_payload.keys()) <= set(CuringContainerPayload.__annotations__.keys())
+
 
 async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant) -> None:
     """Verify run overview widget, energy/cost forecast, AKF wear bar, WS, and AKF reset."""
@@ -2655,8 +3230,9 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         _classify_akf_status,
         _classify_stability_level,
         _days_since,
-        _resolve_live_power_w,
+        _resolve_live_power,
     )
+    from custom_components.kraut_control.store import RunMetadata
 
     # Pure helper branch coverage
     assert _days_since(None, dt_util.utcnow()) == 1
@@ -2666,7 +3242,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     assert _classify_akf_status(40.0) == "ok"
     assert _classify_akf_status(85.0) == "warning"
     assert _classify_akf_status(97.0) == "replace"
-    assert _resolve_live_power_w(hass, power_sensor_eid=None, data=None) is None
 
     # Not-found response
     missing = build_run_overview_response(hass, growbox="Ghost Run Tent", language="de")
@@ -2724,10 +3299,15 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     assert res["stability_run_avg_pct"] == 90.3
     assert res["energy"] is not None
     assert res["energy"]["live_power_w"] == 310.0
+    assert res["energy"]["live_power_entity_id"] == "sensor.run_w_power"
+    assert res["energy"]["live_power_unavailable"] is False
+    assert res["energy"]["power_sensor_entity_ids"] == ["sensor.run_w_power"]
     assert res["energy"]["run_energy_kwh"] == 95.5
     assert res["energy"]["lifetime_energy_kwh"] == 240.0
     assert res["energy"]["warmup_complete"] is True
     assert res["energy"]["projected_cost"] is not None
+    # 10d elapsed in Autoflower EARLY_FLOWER trims baseline 26d -> 16d
+    assert res["energy"]["assumed_remaining_days"] == 16
     assert res["carbon_filter"] is not None
     assert res["carbon_filter"]["wear_hours"] == 6800.0
     assert res["carbon_filter"]["wear_pct"] == 85.0
@@ -2736,12 +3316,71 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     # Disabled-by-default AKF sensor is omitted from clickable entity_id until enabled
     assert res["carbon_filter"]["entity_id"] is None
 
+    # kW / mW unit normalization on CONF_POWER_SENSOR
+    hass.states.async_set("sensor.run_w_power", "0.45", {"unit_of_measurement": "kW"})
+    kw_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert kw_res["energy"]["live_power_w"] == 450.0
+    hass.states.async_set("sensor.run_w_power", "250000", {"unit_of_measurement": "mW"})
+    mw_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert mw_res["energy"]["live_power_w"] == 250.0
+    hass.states.async_set("sensor.run_w_power", "310", {"unit_of_measurement": "W"})
+
+    # Single offline power sensor reports honest unavailable status + clickable entity_id
+    hass.states.async_set("sensor.run_w_power", STATE_UNAVAILABLE)
+    unavail_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert unavail_res["energy"]["live_power_w"] is None
+    assert unavail_res["energy"]["live_power_unavailable"] is True
+    assert unavail_res["energy"]["live_power_entity_id"] == "sensor.run_w_power"
+    hass.states.async_set("sensor.run_w_power", "310", {"unit_of_measurement": "W"})
+
+    # run_cost uses unrounded energy_kwh_current_run * price (exact parity with RunCostSensor)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        energy_kwh_current_run=1.014,
+        carbon_filter_wear_hours=8800.0,
+    )
+    hass.config_entries.async_update_entry(
+        entry,
+        options={CONF_POWER_SENSOR: "sensor.run_w_power", CONF_ELECTRICITY_PRICE_PER_KWH: 3.0},
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    parity_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    # 1.014 * 3.0 = 3.042 -> 3.04 (not pre-rounded 1.01 * 3.0 = 3.03)
+    assert parity_res["energy"]["run_cost"] == 3.04
+    # Overdue AKF wear_pct stays honest above 100%
+    assert parity_res["carbon_filter"]["wear_pct"] == 110.0
+    assert parity_res["carbon_filter"]["status"] == "replace"
+
     # Enabling AKF entity exposes clickable entity_id
     ent_reg = er.async_get(hass)
     akf_eid = "sensor.run_widget_tent_carbon_filter_weighted_wear"
     ent_reg.async_update_entity(akf_eid, disabled_by=None)
     res_enabled = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
     assert res_enabled["carbon_filter"]["entity_id"] == akf_eid
+
+    # Multi-sensor live power sums CONF_POWER_SENSOR + separate actuator plugs & omits single entity_id
+    orig_data = coord.data
+    act_ex_plug = ActuatorStateSnapshot(
+        actuator_id="fan.run_w_ex",
+        role=ActuatorRole.EXHAUST_FAN,
+        is_on=False,
+        power_w=35.0,
+        power_sensor_id="sensor.exhaust_w",
+    )
+    coord.data = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, actuators=(act_ex_plug,)),
+    )
+    summed_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert summed_res["energy"]["live_power_w"] == 345.0
+    assert summed_res["energy"]["live_power_entity_id"] is None
+    assert summed_res["energy"]["power_sensor_entity_ids"] == [
+        "sensor.exhaust_w",
+        "sensor.run_w_power",
+    ]
+    # Exhaust fan OFF suppresses active high-RH wear multiplier warning
+    assert summed_res["carbon_filter"]["current_multiplier"] == 1.0
 
     # Exercise actuator power summation fallback (when CONF_POWER_SENSOR is absent) + limiting_factor
     hass.config_entries.async_update_entry(entry, options={CONF_ELECTRICITY_PRICE_PER_KWH: 0.35})
@@ -2784,11 +3423,56 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     )
     dedup_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
     assert dedup_res["energy"]["live_power_w"] == 42.0
+    assert dedup_res["energy"]["live_power_entity_id"] == "sensor.shared_w"
     assert dedup_res["limiting_factor"] == "vpd"
 
-    # Unavailable power sensor falls back cleanly to actuator sum
+    # Unavailable primary power sensor falls back cleanly without linking the offline entity
     hass.states.async_set("sensor.offline_w", STATE_UNAVAILABLE)
-    assert _resolve_live_power_w(hass, power_sensor_eid="sensor.offline_w", data=coord.data) == 42.0
+    live_w, live_eid, live_unavail, live_eids = _resolve_live_power(
+        hass, coord=coord, power_sensor_eid="sensor.offline_w", data=coord.data
+    )
+    assert live_w == 42.0
+    assert live_eid is None
+    assert live_unavail is False
+    assert live_eids == ["sensor.offline_w", "sensor.shared_w"]
+
+    # Multiple offline power sensors report unavailable with clickable_eid = None
+    act_offline = ActuatorStateSnapshot(
+        actuator_id="fan.run_w_ex",
+        role=ActuatorRole.EXHAUST_FAN,
+        is_on=True,
+        power_w=None,
+        power_sensor_id="sensor.offline_2",
+    )
+    off_w, off_eid, off_unavail, _ = _resolve_live_power(
+        hass,
+        coord=coord,
+        power_sensor_eid="sensor.offline_w",
+        data=replace(orig_data, snapshot=replace(orig_data.snapshot, actuators=(act_offline,))),
+    )
+    assert off_w is None
+    assert off_eid is None
+    assert off_unavail is True
+
+    # Offline climate sensors with zero stability history report None instead of fake 100.0%
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            counters=replace(orig_data.result.counters, run_stability_hours=0.0),
+            stability_breakdown=StabilityBreakdown(
+                instant_score=None,
+                temp_penalty=0.0,
+                vpd_penalty=0.0,
+                mold_penalty=0.0,
+                limiting_factor="sensor_unavailable",
+            ),
+        ),
+    )
+    offline_stab_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert offline_stab_res["stability_current_pct"] is None
+    assert offline_stab_res["stability_level"] == "poor"
+    assert offline_stab_res["limiting_factor"] == "sensor_unavailable"
 
     # Minimal tent without power sensor or AKF omits both optional blocks cleanly
     bare_entry = MockConfigEntry(
@@ -2809,24 +3493,45 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     assert bare_res["found"] is True
     assert bare_res["energy"] is None
     assert bare_res["carbon_filter"] is None
+    assert _resolve_live_power(
+        hass, coord=bare_entry.runtime_data.coordinator, power_sensor_eid=None, data=None
+    ) == (None, None, False, [])
 
-    # Cold start (coord.data is None) + default run_name fallback
+    # Metadata run_name fallback when current_run_name is None + cold start (coord.data is None)
     coord.stored_state.current_run_name = None
+    coord.stored_state.current_run_metadata = RunMetadata(run_name="Meta Haze #1")
     coord.data = None
     try:
+        meta_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
+        assert meta_res["run_name"] == "Meta Haze #1"
+        assert meta_res["stability_current_pct"] is None
+        assert meta_res["stability_level"] == "unknown"
+
+        coord.stored_state.current_run_metadata = RunMetadata()
         cold_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
         assert cold_res["found"] is True
         assert cold_res["run_name"] == "Durchgang #1"
     finally:
         coord.data = orig_data
 
-    # Service kraut_control.reset_carbon_filter_wear resets AKF counter to 0.0 and persists
-    await hass.services.async_call(
-        DOMAIN,
-        SERVICE_RESET_CARBON_FILTER_WEAR,
-        {"entity_id": "select.run_widget_tent_growth_phase"},
-        blocking=True,
+    # Service kraut_control.reset_carbon_filter_wear resets AKF counter to 0.0, persists, and logs activity
+    from custom_components.kraut_control.const import EVENT_KRAUT_CONTROL_ACTIVITY
+
+    akf_events: list[dict[str, Any]] = []
+    unsub_ev = hass.bus.async_listen(
+        EVENT_KRAUT_CONTROL_ACTIVITY, lambda ev: akf_events.append(dict(ev.data))
     )
+    try:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_RESET_CARBON_FILTER_WEAR,
+            {"entity_id": "select.run_widget_tent_growth_phase"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+    finally:
+        unsub_ev()
+    assert any(ev.get("kind") == "carbon_filter_replaced" for ev in akf_events)
     after_reset = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
     assert after_reset["carbon_filter"]["wear_hours"] == 0.0
     assert after_reset["carbon_filter"]["status"] == "ok"
@@ -2936,7 +3641,7 @@ async def test_growbox_overview_widget_and_ws(
     assert "No Such Tent" in missing["empty_message"]
     assert _resolve_navigation_path(hass, "nonexistent") == "/kraut-control"
 
-    # Setup rich lit tent with camera, lung room, irrigation zone, and curing jar
+    # Setup rich lit tent with camera, lung room, irrigation zones, and curing jars
     hass.states.async_set("sensor.ov_t", "25.4")
     hass.states.async_set("sensor.ov_h", "58.0")
     hass.states.async_set("sensor.ov_room_t", "20.5")
@@ -2946,7 +3651,9 @@ async def test_growbox_overview_widget_and_ws(
     )
     hass.states.async_set("fan.ov_ex", "on", {"percentage": 45})
     hass.states.async_set("switch.ov_pump", "off")
+    hass.states.async_set("switch.ov_pump_2", "off")
     hass.states.async_set("sensor.ov_jar_rh", "66.5")
+    hass.states.async_set("sensor.ov_jar_rh_2", "65.1")
     hass.states.async_set(
         "camera.ov_cam", "idle", {"entity_picture": "/api/camera_proxy/camera.ov_cam?token=abc"}
     )
@@ -3055,6 +3762,7 @@ async def test_growbox_overview_widget_and_ws(
         snapshot=replace(orig_data.snapshot, actuators=(held_act,)),
         result=replace(
             orig_data.result,
+            counters=replace(orig_data.result.counters, carbon_filter_wear_hours=7700.0),
             safety_events=(
                 SafetyEvent(
                     code="flowering_dark_period_door_open",
@@ -3075,11 +3783,20 @@ async def test_growbox_overview_widget_and_ws(
         assert res["metrics"]["rh"]["status"] == "above_ceiling"
         assert res["light"] is not None
         assert res["light"]["is_on"] is True
+        assert res["light"]["scheduled_is_on"] is True
         assert res["light"]["is_dimmable"] is True
         assert res["light"]["level_pct"] == 80.0
         assert res["drying"] is None
+        assert res["curing"] is not None
+        assert res["curing"]["container_count"] == 1
+        assert res["curing"]["burp_needed_count"] == 1
+        assert res["curing"]["min_rh_pct"] == 66.5
+        assert res["curing"]["max_rh_pct"] == 66.5
+        assert res["curing"]["entity_id"] is not None
+        assert res["is_dark_period"] is False
+        assert res["dark_period_light_leak_guard"] is True
 
-        alert_kinds = [a["kind"] for a in res["alerts"]]
+        alert_by_kind = {a["kind"]: a for a in res["alerts"]}
         for expected_kind in (
             "dark_period_light_leak",
             "device_fault",
@@ -3088,21 +3805,222 @@ async def test_growbox_overview_widget_and_ws(
             "irrigation_lockout",
             "sensor_degraded",
             "curing_burp_needed",
+            "carbon_filter_replace",
         ):
-            assert expected_kind in alert_kinds
+            assert expected_kind in alert_by_kind
+        # Absolute dashboard paths so standalone cards work outside /kraut-control
+        assert (
+            alert_by_kind["lung_room_mold_risk"]["navigation_path"] == "/kraut-control/lung-rooms"
+        )
+        assert (
+            alert_by_kind["irrigation_lockout"]["navigation_path"] == "/kraut-control/overview_tent"
+        )
+        assert (
+            alert_by_kind["curing_burp_needed"]["navigation_path"] == "/kraut-control/overview_tent"
+        )
+        assert (
+            alert_by_kind["carbon_filter_replace"]["navigation_path"]
+            == "/kraut-control/overview_tent-journal"
+        )
+        assert alert_by_kind["carbon_filter_replace"]["severity"] == "warning"
+        assert "7,700 / 8,000 h" in alert_by_kind["carbon_filter_replace"]["detail"]
+
+        # German alert details format decimals with comma & consistent % rF suffix
+        res_de = build_growbox_overview_response(hass, growbox="Overview Tent", language="de")
+        de_alerts = {a["kind"]: a for a in res_de["alerts"]}
+        assert "58,0 % rF" in de_alerts["condensation_risk"]["detail"]
+        assert "66,5 % rF" in de_alerts["curing_burp_needed"]["detail"]
+        assert "7.700 / 8.000 h (96 %)" in de_alerts["carbon_filter_replace"]["detail"]
+
         # Errors always sort ahead of warnings
         severities = [a["severity"] for a in res["alerts"]]
         assert severities.index("warning") > max(
             i for i, sev in enumerate(severities) if sev == "error"
         )
-        # Timers and excluded actuators surfaced cleanly
+        # Timers, manual_override_names, and excluded actuators surfaced cleanly
         timer_kinds = {t["kind"] for t in res["status"]["timers"]}
         assert timer_kinds == {"maintenance_pause", "manual_hold", "inspection_light"}
+        assert len(res["status"]["manual_override_names"]) == 2
         assert res["status"]["excluded_actuators_count"] == 2
+
+        # Single-zone leak_sensor_unavailable & reservoir_nutrient_drift surface warning alerts
+        unavail_leak_rt = replace(
+            orig_irr_rt,
+            telemetry=replace(orig_irr_rt.telemetry, leak_sensor_unavailable=True, ec_ms_cm=2.9),
+            result=replace(
+                orig_irr_rt.result,
+                nutrient_drift_detected=True,
+                state=replace(orig_irr_rt.result.state, locked_status=None),
+            ),
+        )
+        coord.data = replace(
+            coord.data,
+            irrigation_zones={**orig_data.irrigation_zones, irr_sid: unavail_leak_rt},
+        )
+        leak_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
+        leak_alerts = [a for a in leak_res["alerts"] if a["kind"] == "leak_sensor_unavailable"]
+        assert len(leak_alerts) == 1
+        assert "Coco Drip" in leak_alerts[0]["title"]
+        assert leak_alerts[0]["navigation_path"] == "/kraut-control/overview_tent"
+        drift_alerts = [a for a in leak_res["alerts"] if a["kind"] == "reservoir_nutrient_drift"]
+        assert len(drift_alerts) == 1
+        assert "Coco Drip" in drift_alerts[0]["title"]
+        assert drift_alerts[0]["navigation_path"] == "/kraut-control/overview_tent"
+
+        # Engine flags a lamp ON during guarded flowering dark period (even without door sensor):
+        # overview shares that signal with binary_sensor.dark_period_light_leak (single source)
+        # and suppresses the inspection_light timer.
+        freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
+        dark_now = dt_util.utcnow()
+        coord.stored_state.inspection_light_until = dark_now + timedelta(minutes=10)
+        no_event_data = replace(
+            orig_data,
+            snapshot=replace(orig_data.snapshot, now_utc=dark_now),
+            result=replace(orig_data.result, safety_events=()),
+        )
+        coord.data = no_event_data
+        quiet_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
+        # Without the engine event, a stale tick must not raise a light-leak alert on its own.
+        assert all(a["kind"] != "dark_period_light_leak" for a in quiet_res["alerts"])
+        coord.data = replace(
+            no_event_data,
+            result=replace(
+                no_event_data.result,
+                safety_events=(
+                    SafetyEvent(
+                        code="flowering_dark_period_light_on",
+                        priority=orig_data.result.active_priority,
+                        message_key="grow_light_on_during_flowering_dark_period",
+                    ),
+                ),
+            ),
+        )
+        dark_leak_res = build_growbox_overview_response(
+            hass, growbox="Overview Tent", language="en"
+        )
+        assert dark_leak_res["is_dark_period"] is True
+        dark_leaks = [a for a in dark_leak_res["alerts"] if a["kind"] == "dark_period_light_leak"]
+        assert len(dark_leaks) == 1
+        assert "Lamp is ON" in dark_leaks[0]["detail"]
+        assert dark_leaks[0]["entity_id"] is not None
+        assert all(t["kind"] != "inspection_light" for t in dark_leak_res["status"]["timers"])
+
+        # Fractional RH boundary (52.04% > 52.0%) keeps alert and rh.status="above_ceiling" in sync
+        # and formats fractional .5 ceilings cleanly without contradictory rounding
+        frac_targets = replace(orig_data.snapshot.targets, effective_max_rh_pct=52.5)
+        frac_metrics = replace(
+            orig_data.result.growbox_metrics,
+            relative_humidity_pct=52.54,
+            condensation_risk=True,
+            leaf_dew_point_spread_c=1.2,
+        )
+        coord.data = replace(
+            orig_data,
+            snapshot=replace(
+                orig_data.snapshot,
+                now_utc=dark_now,
+                targets=frac_targets,
+                growbox=replace(orig_data.snapshot.growbox, relative_humidity_pct=52.54),
+            ),
+            result=replace(orig_data.result, growbox_metrics=frac_metrics, safety_events=()),
+        )
+        frac_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="de")
+        assert frac_res["metrics"]["rh"]["status"] == "above_ceiling"
+        cond_alert = next(a for a in frac_res["alerts"] if a["kind"] == "condensation_risk")
+        assert "52,5 %" in cond_alert["detail"]
+        assert "Taupunkt-Abstand" in cond_alert["detail"]
+
+        # Missing light adapter reports unavailable=True & is_on=False (never substitutes schedule)
+        saved_adapters = dict(coord.adapters)
+        coord.adapters.pop("light.ov_lamp", None)
+        try:
+            no_adapter_res = build_growbox_overview_response(
+                hass, growbox="Overview Tent", language="en"
+            )
+            assert no_adapter_res["light"] is not None
+            assert no_adapter_res["light"]["unavailable"] is True
+            assert no_adapter_res["light"]["is_on"] is False
+        finally:
+            coord.adapters.update(saved_adapters)
+
+        # Restore daytime clock for subsequent assertions
+        freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     finally:
         coord.data = orig_data
         coord.stored_state.maintenance_pause_until = None
         coord.stored_state.inspection_light_until = None
+
+    # Add a second irrigation zone & second curing jar to verify multi-zone leak grouping
+    # and grouped multi-jar burp alerts
+    iz2_flow = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(iz2_flow["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Soil Drip",
+            CONF_IRRIGATION_ACTUATOR: "switch.ov_pump_2",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: "interval",
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 10,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 120,
+            },
+        },
+    )
+    jar2_flow = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(jar2_flow["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Jar Beta",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.ov_jar_rh_2",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    await hass.async_block_till_done()
+
+    # Subentry additions reload the entry and replace its coordinator instance.
+    coord = entry.runtime_data.coordinator
+    multi_orig = coord.data
+    multi_irr_zones = {
+        sid: replace(
+            rt,
+            telemetry=replace(rt.telemetry, leak_sensor_unavailable=True, ph=7.4),
+            result=replace(
+                rt.result,
+                nutrient_drift_detected=True,
+                state=replace(rt.result.state, locked_status=None),
+            ),
+        )
+        for sid, rt in multi_orig.irrigation_zones.items()
+    }
+    coord.data = replace(multi_orig, irrigation_zones=multi_irr_zones)
+    try:
+        grouped_de = build_growbox_overview_response(hass, growbox="Overview Tent", language="de")
+        burp_alerts = [a for a in grouped_de["alerts"] if a["kind"] == "curing_burp_needed"]
+        assert len(burp_alerts) == 1
+        assert "2 Gläser" in burp_alerts[0]["title"]
+        assert "66,5 %" in burp_alerts[0]["detail"]
+        assert "65,1 %" in burp_alerts[0]["detail"]
+        multi_leak = [a for a in grouped_de["alerts"] if a["kind"] == "leak_sensor_unavailable"]
+        assert len(multi_leak) == 1
+        assert "Coco Drip" in multi_leak[0]["detail"]
+        assert "Soil Drip" in multi_leak[0]["detail"]
+        multi_drift = [a for a in grouped_de["alerts"] if a["kind"] == "reservoir_nutrient_drift"]
+        assert len(multi_drift) == 1
+        assert "Coco Drip" in multi_drift[0]["detail"]
+        assert "Soil Drip" in multi_drift[0]["detail"]
+        assert grouped_de["curing"]["container_count"] == 2
+        assert grouped_de["curing"]["min_rh_pct"] == 65.1
+        assert grouped_de["curing"]["max_rh_pct"] == 66.5
+    finally:
+        coord.data = multi_orig
 
     # Dedicated drying tent (no grow light, drying equilibrium summary, neutral VPD)
     hass.states.async_set("sensor.dry_ov_t", "18.5")
@@ -3128,6 +4046,8 @@ async def test_growbox_overview_widget_and_ws(
     assert dry_res["light"] is None
     assert dry_res["drying"] is not None
     assert dry_res["drying"]["equilibrium_target_hours"] == 24.0
+    assert dry_res["drying"]["entity_id"] is not None
+    assert dry_res["curing"] is None
     assert dry_res["metrics"]["vpd"]["target_band"] is not None
 
     # Curing phase omits drying equilibrium and treats Leaf VPD as neutral (no target band)
@@ -3138,21 +4058,52 @@ async def test_growbox_overview_widget_and_ws(
     assert cure_res["metrics"]["vpd"]["target_band"] is None
     assert cure_res["metrics"]["vpd"]["status"] == "neutral"
 
-    # Unavailable canopy sensors surface honest unavailable status
+    # Unavailable canopy sensors surface honest unavailable status & suppress stale green stability
     hass.states.async_set("sensor.overview_tent_canopy_temperature", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.overview_tent_canopy_humidity", STATE_UNAVAILABLE)
     unavail_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
     assert unavail_res["metrics"]["temp"]["status"] == "unavailable"
     assert unavail_res["metrics"]["temp"]["value"] is None
+    assert unavail_res["stability_current_pct"] is None
+    assert unavail_res["stability_level"] is None
 
-    # Cold start (coord.data is None) falls back safely to standby
+    # Disabling built-in sidebar dashboard on all entries omits /kraut-control navigation paths
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+
+    orig_opts_1 = dict(entry.options)
+    orig_opts_2 = dict(dry_entry.options)
+    hass.config_entries.async_update_entry(
+        entry, options={**orig_opts_1, CONF_REGISTER_SIDEBAR_DASHBOARD: False}
+    )
+    hass.config_entries.async_update_entry(
+        dry_entry, options={**orig_opts_2, CONF_REGISTER_SIDEBAR_DASHBOARD: False}
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    no_sidebar_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
+    assert no_sidebar_res["navigation_path"] is None
+    assert all("navigation_path" not in a for a in no_sidebar_res["alerts"])
+    hass.config_entries.async_update_entry(entry, options=orig_opts_1)
+    hass.config_entries.async_update_entry(dry_entry, options=orig_opts_2)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # Cold start (coord.data is None) falls back safely to standby, omits stale stability,
+    # and still reads curing jars
+    cold_orig = coord.data
     coord.data = None
     try:
         cold = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
         assert cold["found"] is True
         assert cold["status"]["state"] == ControllerStatus.STANDBY.value
+        assert cold["status"]["manual_override_names"] == []
         assert cold["alerts"] == []
+        assert cold["stability_current_pct"] is None
+        assert cold["stability_level"] is None
+        assert cold["curing"] is not None
+        assert cold["curing"]["container_count"] == 2
     finally:
-        coord.data = orig_data
+        coord.data = cold_orig
 
     # Direct one-shot WS handler returns payload
     ws_handlers = hass.data["websocket_api"]

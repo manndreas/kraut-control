@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -621,6 +621,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             local_dt=local_now,
         ).is_lights_on
 
+    def camera_capture_block_key(self, *, allow_dark: bool = False) -> str | None:
+        """Return the translation key blocking camera capture now, or ``None`` when allowed.
+
+        Single source of truth for every camera trigger (manual, scheduled-style, journal
+        attachment, AI check, UI hint). Standby, a latched thermal shutoff, and P0 emergencies
+        count as dark because the grow light is parked, so cameras (IR LEDs) must stay off.
+        """
+        status = self.data.result.status if self.data is not None else None
+        effectively_lit = (
+            self.stored_state.operating_mode is not OperatingMode.STANDBY
+            and not self.stored_state.counters.thermal_shutoff_latched
+            and status
+            not in (
+                ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+                ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+            )
+            and self.is_currently_lights_on()
+        )
+        if effectively_lit:
+            return None
+        # Flowering dark-period guard is unconditional (Invariant 4), even with allow_dark.
+        if self._build_effective_targets().dark_period_light_leak_guard:
+            return "dark_period_flowering_snapshot_blocked"
+        return None if allow_dark else "dark_period_snapshot_blocked"
+
     async def async_trigger_inspection_light(self, *, minutes: float = 10.0) -> None:
         """Temporarily turn on gentle inspection lighting (e.g. for checking drying buds).
 
@@ -747,8 +772,30 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         "reason": block_reason,
                     },
                 )
-            # Clear any manual hold on the valve so this explicit user pulse is not blocked.
+            # Refuse manual watering if the linked pump/valve is offline or paused so the UI never
+            # fakes a countdown or burns daily runtime while dispatch is blocked; clear holds only.
             if (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+                act_state = self.hass.states.get(act_id)
+                if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="irrigation_actuator_unavailable",
+                        translation_placeholders={
+                            "growbox": growbox_name,
+                            "zone": zone_name,
+                            "entity_id": act_id,
+                        },
+                    )
+                if self.override_tracker.is_excluded(act_id, now_utc=dt_util.utcnow()):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="irrigation_actuator_excluded",
+                        translation_placeholders={
+                            "growbox": growbox_name,
+                            "zone": zone_name,
+                            "entity_id": act_id,
+                        },
+                    )
                 self.override_tracker.clear_hold(act_id)
             self.stored_state.irrigation_zones[subentry_id] = replace(
                 prev,
@@ -871,6 +918,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state.counters = replace(
                 self.stored_state.counters,
                 carbon_filter_wear_hours=0.0,
+            )
+            hours_label = (
+                f"{round(previous_hours):d}" if previous_hours >= 10.0 else f"{previous_hours:.1f}"
+            )
+            self._emit_lifecycle_activity(
+                kind="carbon_filter_replaced",
+                reason_key="carbon_filter_replaced",
+                detail=hours_label,
             )
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
@@ -1034,6 +1089,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         use_latest_snapshot: bool = False,
         timestamp: datetime | str | None = None,
         run_id: str | None = None,
+        curing_container_ids: Sequence[str] | None = None,
     ) -> tuple[RunJournalEntry, str | None, str]:
         """Record a dated grow-journal note with climate context (live or Recorder backfill)."""
         return await _async_add_journal_entry_impl(
@@ -1044,6 +1100,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             use_latest_snapshot=use_latest_snapshot,
             timestamp=timestamp,
             run_id=run_id,
+            curing_container_ids=curing_container_ids,
         )
 
     def _locate_journal_entry(

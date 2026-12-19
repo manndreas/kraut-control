@@ -1293,6 +1293,19 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     assert err_cap_water.value.translation_key == "irrigation_zone_locked_blocked"
     await coord.async_clear_zone_lockout("sub_r6_irr")
 
+    # Offline or excluded irrigation actuator refuses Water Now cleanly
+    hass.states.async_set("valve.r6_bed", "unavailable")
+    with pytest.raises(ServiceValidationError) as err_unavail_water:
+        await coord.async_water_zone_now("sub_r6_irr")
+    assert err_unavail_water.value.translation_key == "irrigation_actuator_unavailable"
+    hass.states.async_set("valve.r6_bed", "closed")
+
+    coord.override_tracker.set_exclusion("valve.r6_bed", None)
+    with pytest.raises(ServiceValidationError) as err_excl_water:
+        await coord.async_water_zone_now("sub_r6_irr")
+    assert err_excl_water.value.translation_key == "irrigation_actuator_excluded"
+    coord.override_tracker.clear_exclusion("valve.r6_bed")
+
     # P0 thermal cutoff blocks both maintenance_pause and inspection_light
     hass.states.async_set("sensor.r6_t", "45.0")
     await coord.async_refresh()

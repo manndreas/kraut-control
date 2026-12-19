@@ -18,13 +18,17 @@ code-split TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
 hashed card chunks on demand):
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
-  `2` or more growboxes are configured, rendering one compact
-  `custom:kraut-control-overview-card` per growbox with 1-tap tent navigation,
-  read-only phase/day and mode pills, top-first active P0/P1 alerts (`+N more`
-  overflow), compact controller status with `P0`–`P4` tooltip, target-band
-  colored canopy KPIs (Temperature / Humidity / Leaf VPD), contextual light or
-  `60/60` equilibrium + stability footer, and an optional compact camera
-  snapshot preview opening native live streaming on tap.
+  `2` or more growboxes are configured (2-column grid for 2 growboxes, 3 columns
+  for 3+), rendering one compact `custom:kraut-control-overview-card` per
+  growbox with 1-tap tent navigation, read-only phase/day and mode pills,
+  top-first inline-expandable P0/P1 alerts (including flowering dark-period
+  light leaks, reservoir EC/pH/temp drift, offline leak sensors, and curing jar
+  burp warnings with `+N more` overflow), compact controller status with
+  `P0`–`P4` tooltip, target-band colored canopy KPIs (Temperature / Humidity /
+  Leaf VPD), contextual light / `60/60` equilibrium / curing jars + stability
+  footer, and an optional compact camera snapshot preview (pausing background
+  proxy polling during guarded flowering nights) opening native live streaming
+  on tap.
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
   with a calm, scannable cockpit using `custom:kraut-control-status-card` (with
   integrated active P0/P1 problem alerts, live pause/hold/inspection countdowns,
@@ -263,11 +267,13 @@ automatically via WebSocket:
 
 - **KrautControl Irrigation & Root-Zone
   (`custom:kraut-control-irrigation-card`):** Multi-zone irrigation overview
-  with dynamically padded substrate-aware VWC target-band gauges, live pulse
-  and soak countdowns, daily runtime budget bars, clickable EC, pH, and water
-  temperature reservoir chips with per-metric drift highlights, integrated
-  safety lockout / offline leak-sensor banners, and inline confirmation bars
-  for **Water now** and **Reset lockout**:
+  with dynamically padded substrate-aware VWC target-band gauges and mode-aware
+  tooltips, clock-skew-safe live pulse and soak countdowns, daytime-window-aware
+  interval forecasts, daily runtime budget bars, clickable EC, pH, and water
+  temperature reservoir chips with per-metric drift highlights, Tier-1 offline
+  leak-sensor and Advisor banners, honest offline/paused pump-valve and active
+  lockout-fault warnings, inline confirmation bars for **Water now** and
+  **Reset lockout**, and a visual Card Picker config form:
 
   ```yaml
   type: custom:kraut-control-irrigation-card
@@ -279,26 +285,30 @@ automatically via WebSocket:
   Harvest-stage overview shown automatically during `drying` / `curing` or when
   curing containers are configured (automatically promoted into Column 3 above
   **Airflow** on dedicated drying tents without a grow light). Displays Drying
-  `60/60` day count, 24-hour passive equilibrium progress with engine status
-  feedback, clickable live `60/60` Temp/RH target-band chips, per-container
-  `58–62% RH` bullet gauges with burp-threshold markers and WCAG AA **Burp
-  needed** pills, optional jar temperature probes, and 1-tap Grow Journal burp
-  logging:
+  `60/60` day count, 24-hour passive equilibrium progress with honest reset and
+  status feedback, clickable live `60/60` Temp/RH target-band chips, curing
+  day/week context (even before adding jar subentries), top-first **Burp
+  needed** alerts, shared-scale `58–62% RH` bullet gauges with `< 55%` stall,
+  burp-threshold markers, and a flat gauge legend, jar temperature probes
+  (including offline state), persistent last-burped timestamps, an interactive
+  Grow Journal burp picker, and a visual Card Picker config form:
 
   ```yaml
   type: custom:kraut-control-curing-card
   growbox: Drying Tent 60/60     # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  journal_path: /kraut-control/drying-tent-60-60-journal  # optional custom-dashboard override
   ```
 
 - **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
   Consolidated Grow Journal sidebar card combining active run/phase days,
   **Current** vs. **Run average** climate stability with limiting-factor
-  feedback, live wattage and run/lifetime energy + electricity cost forecast
-  (with 24h warmup status), humidity-weighted **Carbon filter (AKF)** wear bar
-  with guarded `kraut_control.reset_carbon_filter_wear` reset, and
-  inline-confirmed lifecycle transitions (**Finish (Drying)**, **Finish
-  (Curing)**, **New run**):
+  feedback, live deduplicated wattage (with honest unavailable status) and
+  run/lifetime energy + electricity cost forecast (with 24h warmup and
+  no-usage states), humidity-weighted **Carbon filter** wear bar with guarded
+  `kraut_control.reset_carbon_filter_wear` reset (logged to the Activity Log),
+  inline-confirmed lifecycle transitions (**Finish run (Drying)**, **Finish
+  drying (Curing)**, **New run**), and a visual Card Picker configuration form:
 
   ```yaml
   type: custom:kraut-control-run-card
@@ -309,11 +319,12 @@ automatically via WebSocket:
 - **KrautControl Growbox Overview (`custom:kraut-control-overview-card`):**
   Compact Mission-Control summary for multi-tent setups or home dashboards with
   1-tap navigation into the growbox view, read-only phase + phase-day and
-  operating-mode pills, top-first P0/P1 alerts with `+N more` overflow counter,
-  compact controller status with `P0`–`P4` tooltip and live pause/hold timers,
-  3 target-band colored climate KPIs (`Temp`, `Humidity`, `Leaf VPD`), a
-  contextual light / `60/60` equilibrium + stability footer, and an optional
-  compact camera snapshot preview opening HA's native live camera dialog:
+  operating-mode pills, top-first inline-expandable P0/P1 alerts with `+N more`
+  overflow counter, compact controller status with `P0`–`P4` tooltip and
+  clock-skew-safe live pause/hold timers, 3 target-band colored climate KPIs
+  (`Temp`, `Humidity`, `Leaf VPD`), a contextual light / `60/60` equilibrium /
+  curing jars + stability footer, and an optional compact camera snapshot
+  preview opening HA's native live camera dialog:
 
   ```yaml
   type: custom:kraut-control-overview-card

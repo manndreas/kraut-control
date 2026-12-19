@@ -403,6 +403,11 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         else (0.0 if ctx.current_light_pct is None else ctx.current_light_pct)
     )
     standby_exhaust_on = any(a.is_on for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
+    # Even in Standby, a physically running humidifier/dehumidifier invalidates passive equilibrium.
+    standby_moisture_on = any(
+        a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER) and a.is_on
+        for a in snapshot.actuators
+    )
     updated_counters, stability_breakdown = update_counters(
         snapshot,
         CounterUpdateInput(
@@ -417,7 +422,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             grow_metrics=ctx.grow_metrics,
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
-            active_moisture_intervention=False,
+            active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
             tending_active=True,
             last_door_open=ctx.last_door_open,
@@ -475,6 +480,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         next_light_transition_utc=ctx.next_light_transition_utc,
         planned_commands=tuple(standby_cmd_list),
         drying_equilibrium_reached=standby_drying_eq,
+        active_moisture_intervention=standby_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
         stability_breakdown=stability_breakdown,
     )
@@ -483,7 +489,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
 def _resolve_observed_operating_state(
     ctx: TickContext,
     plan: ClimatePlanResult,
-) -> tuple[bool, float, bool]:
+) -> tuple[bool, float, bool, bool]:
     """Return actual actuator state in Advisor mode (no dispatch) or planned state in Autopilot."""
     snapshot = ctx.snapshot
     if snapshot.operating_mode is OperatingMode.ADVISOR:
@@ -500,13 +506,33 @@ def _resolve_observed_operating_state(
         observed_exhaust_on = any(
             a.is_on for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
         )
-        return observed_light_on, observed_light_level, observed_exhaust_on
+        # Advisor never dispatches commands, so rely on actual humidifier/dehumidifier state.
+        observed_moisture_on = any(
+            a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER) and a.is_on
+            for a in snapshot.actuators
+        )
+        return observed_light_on, observed_light_level, observed_exhaust_on, observed_moisture_on
 
     observed_exhaust_on = any(
         c.role is ActuatorRole.EXHAUST_FAN and c.turn_on and (c.level_pct or 0.0) > 0.0
         for c in plan.commands
     )
-    return ctx.light_decision.turn_on, ctx.light_decision.level_pct, observed_exhaust_on
+    # Count both controller-commanded and manually-held/excluded active moisture appliances.
+    observed_moisture_on = plan.active_moisture_intervention or any(
+        a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
+        and a.is_on
+        and (
+            a.excluded
+            or (a.manual_hold_until is not None and a.manual_hold_until > snapshot.now_utc)
+        )
+        for a in snapshot.actuators
+    )
+    return (
+        ctx.light_decision.turn_on,
+        ctx.light_decision.level_pct,
+        observed_exhaust_on,
+        observed_moisture_on,
+    )
 
 
 def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> TickResult:
@@ -533,7 +559,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             )
         )
 
-    observed_light_on, observed_light_level, observed_exhaust_on = (
+    observed_light_on, observed_light_level, observed_exhaust_on, observed_moisture_on = (
         _resolve_observed_operating_state(ctx, plan)
     )
     updated_counters, stability_breakdown = update_counters(
@@ -550,7 +576,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             grow_metrics=ctx.grow_metrics,
             exhaust_on=observed_exhaust_on,
             new_pi_integral=plan.pi_integral,
-            active_moisture_intervention=plan.active_moisture_intervention,
+            active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
             # Keep closed-loop PPFD dim target frozen in Advisor mode (dim commands are not sent).
@@ -599,6 +625,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             next_light_transition_utc=ctx.next_light_transition_utc,
             planned_commands=plan.commands,
             drying_equilibrium_reached=drying_eq,
+            active_moisture_intervention=observed_moisture_on,
             curing_burp_container_ids=ctx.burp_ids,
             stability_breakdown=stability_breakdown,
         )
@@ -618,6 +645,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         next_light_transition_utc=ctx.next_light_transition_utc,
         planned_commands=plan.commands,
         drying_equilibrium_reached=drying_eq,
+        active_moisture_intervention=observed_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
         stability_breakdown=stability_breakdown,
     )

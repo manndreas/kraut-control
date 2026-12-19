@@ -22,6 +22,7 @@ export interface LazyCardSpec {
   tagName: string;
   card: CustomCardRegistration;
   stubConfig: () => Record<string, unknown>;
+  configForm?: () => Record<string, unknown>;
   cardSize: number;
   gridOptions: Record<string, unknown>;
   load: () => Promise<CustomElementConstructor>;
@@ -60,7 +61,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     return pendingLoad;
   };
 
-  return class KrautControlLazyCard extends HTMLElement {
+  const LazyClass = class KrautControlLazyCard extends HTMLElement {
     private _inner: LovelaceCardElement | null = null;
     private _config: Record<string, unknown> | undefined;
     private _hasConfig = false;
@@ -173,6 +174,12 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
       }
     }
   };
+  if (spec.configForm) {
+    const buildForm = spec.configForm;
+    (LazyClass as unknown as { getConfigForm: () => Record<string, unknown> }).getConfigForm = () =>
+      buildForm();
+  }
+  return LazyClass;
 }
 
 export function registerLazyCard(spec: LazyCardSpec): void {
@@ -338,6 +345,21 @@ export function registerAllLazyCards(): void {
       type: "custom:kraut-control-irrigation-card",
       show_header: true,
     }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_header: "Show card header",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
+    }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./irrigation-card.ts")).KrautControlIrrigationCard,
@@ -349,12 +371,29 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-curing-card",
       name: "KrautControl Drying & Curing",
       description:
-        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and 1-tap Grow Journal burp logging.",
+        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
       preview: true,
     },
     stubConfig: () => ({
       type: "custom:kraut-control-curing-card",
       show_header: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "journal_path", selector: { text: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_header: "Show card header",
+          journal_path: "Journal navigation path (optional)",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
     }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
@@ -367,12 +406,27 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-run-card",
       name: "KrautControl Run, Energy & Maintenance",
       description:
-        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter (AKF) wear bar with reset, and guarded lifecycle actions.",
+        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
       preview: true,
     },
     stubConfig: () => ({
       type: "custom:kraut-control-run-card",
       show_header: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_header: "Show card header",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
     }),
     cardSize: 4,
     gridOptions: { columns: "full", rows: "auto" },
@@ -391,6 +445,35 @@ export function registerAllLazyCards(): void {
     stubConfig: () => ({
       type: "custom:kraut-control-overview-card",
       show_camera: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_camera", selector: { boolean: {} } },
+        { name: "navigation_path", selector: { text: {} } },
+        { name: "entity", selector: { entity: { integration: "kraut_control" } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const isDe =
+          typeof document !== "undefined" &&
+          String(document.documentElement?.lang || "")
+            .toLowerCase()
+            .startsWith("de");
+        const labels: Readonly<Record<string, string>> = isDe
+          ? {
+              growbox: "Growbox-Name (optional)",
+              show_camera: "Kamera-Vorschau anzeigen",
+              navigation_path: "Navigationspfad (optional)",
+              entity: "Growbox-Entität (optional)",
+            }
+          : {
+              growbox: "Growbox name (optional)",
+              show_camera: "Show camera preview",
+              navigation_path: "Navigation path (optional)",
+              entity: "Growbox entity (optional)",
+            };
+        return labels[schema.name] ?? schema.name;
+      },
     }),
     cardSize: 5,
     gridOptions: { columns: "full", rows: "auto" },

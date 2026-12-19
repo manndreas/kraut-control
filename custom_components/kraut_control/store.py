@@ -72,6 +72,7 @@ class RunJournalEntry:
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
     snapshot_path: str | None = None
+    burped_container_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +183,7 @@ class StoredGrowboxState:
     flower_started_at: datetime | None = None
     completed_flower_days: int = 0
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
+    curing_last_burped: dict[str, datetime] = field(default_factory=dict)
     run_counter: int = 1
     current_run_name: str | None = None
     current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
@@ -311,6 +313,9 @@ class StoredGrowboxState:
                 for zone_id, z_state in sorted(self.irrigation_zones.items())
                 if zone_id
             },
+            "curing_last_burped": {
+                cid: _dt_to_iso(ts) for cid, ts in sorted(self.curing_last_burped.items()) if cid
+            },
             "run_counter": max(1, int(self.run_counter)),
             "current_run_name": resolved_run_name,
             "current_run_metadata": _run_metadata_to_dict(
@@ -358,7 +363,7 @@ class StoredGrowboxState:
         raw_recipe = raw.get("custom_recipe_subentry_id")
         recipe_id = raw_recipe if isinstance(raw_recipe, str) and raw_recipe else None
 
-        zones_map, holds_map, excluded_map = _parse_runtime_maps(raw)
+        zones_map, holds_map, excluded_map, curing_burped_map = _parse_runtime_maps(raw)
 
         raw_run_name = _optional_str(raw.get("current_run_name"))
         parsed_meta = _run_metadata_from_dict(raw.get("current_run_metadata"))
@@ -383,6 +388,7 @@ class StoredGrowboxState:
                 0, int(_non_negative_float(raw.get("completed_flower_days")))
             ),
             irrigation_zones=zones_map,
+            curing_last_burped=curing_burped_map,
             run_counter=run_counter,
             current_run_name=resolved_run_name,
             current_run_metadata=resolved_meta,
@@ -588,7 +594,7 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
 
 
 def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "entry_id": entry.entry_id,
         "timestamp_utc": _dt_to_iso(entry.timestamp_utc),
         "run_day": max(1, int(entry.run_day)),
@@ -601,6 +607,9 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "leaf_vpd_kpa": _finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_path": entry.snapshot_path,
     }
+    if entry.burped_container_ids:
+        payload["burped_container_ids"] = list(entry.burped_container_ids)
+    return payload
 
 
 def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry | None:
@@ -614,6 +623,12 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
     raw_cat = _optional_str(raw.get("category"))
     category = raw_cat if raw_cat in JOURNAL_CATEGORIES else JOURNAL_CATEGORY_NOTE
     entry_id = _optional_str(raw.get("entry_id")) or f"j-{int(ts.timestamp())}-{fallback_idx}"
+    raw_cids = raw.get("burped_container_ids")
+    burped_ids: tuple[str, ...] = (
+        tuple(dict.fromkeys(cid for item in raw_cids if (cid := _optional_str(item)) is not None))
+        if isinstance(raw_cids, list)
+        else ()
+    )
     return RunJournalEntry(
         entry_id=entry_id,
         timestamp_utc=ts,
@@ -626,6 +641,7 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
         snapshot_path=_optional_str(raw.get("snapshot_path")),
+        burped_container_ids=burped_ids,
     )
 
 
@@ -942,6 +958,7 @@ def _parse_runtime_maps(
     dict[str, IrrigationZonePersistentState],
     dict[str, datetime],
     dict[str, datetime | None],
+    dict[str, datetime],
 ]:
     zones_map: dict[str, IrrigationZonePersistentState] = {}
     if isinstance(raw_zones := raw.get("irrigation_zones"), dict):
@@ -967,4 +984,11 @@ def _parse_runtime_maps(
             elif (parsed_excl := _iso_to_dt(raw_until)) is not None:
                 excluded_map[act_id] = parsed_excl
 
-    return zones_map, holds_map, excluded_map
+    curing_burped_map: dict[str, datetime] = {}
+    if isinstance(raw_burped := raw.get("curing_last_burped"), dict):
+        for cid, raw_ts in raw_burped.items():
+            parsed_ts = _iso_to_dt(raw_ts)
+            if isinstance(cid, str) and cid and parsed_ts is not None:
+                curing_burped_map[cid] = parsed_ts
+
+    return zones_map, holds_map, excluded_map, curing_burped_map

@@ -102,7 +102,10 @@ test("getPhaseVisualMeta maps all growth phases and fallback to MDI icons and to
     tone: "flower",
   });
   assert.deepEqual(getPhaseVisualMeta("drying"), { icon: "mdi:weather-windy", tone: "post" });
-  assert.deepEqual(getPhaseVisualMeta("curing"), { icon: "mdi:jar-outline", tone: "post" });
+  assert.deepEqual(getPhaseVisualMeta("curing"), {
+    icon: "mdi:bottle-tonic-outline",
+    tone: "post",
+  });
   assert.deepEqual(getPhaseVisualMeta(undefined), { icon: "mdi:sprout", tone: "veg" });
 });
 

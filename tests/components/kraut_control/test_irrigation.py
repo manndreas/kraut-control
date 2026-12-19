@@ -285,6 +285,8 @@ def test_crop_steering_saturation_interval_advisor_standby_and_drift() -> None:
     )
     assert advisor_res.command.turn_on is False
     assert advisor_res.advisor_recommendation is not None
+    assert advisor_res.advisor_reason_key == "dryback_reached"
+    assert advisor_res.advisor_pulse_seconds == 12.0
 
     # Interval mode: dark blocked -> midday pulse -> mid-pulse hold -> complete -> not yet due
     int_cfg = IrrigationZoneConfig(
@@ -1150,3 +1152,5 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert adv_cap.state.locked_status is None
     assert adv_cap.command.turn_on is False
     assert adv_cap.advisor_recommendation is None
+    assert adv_cap.advisor_reason_key is None
+    assert adv_cap.advisor_pulse_seconds is None

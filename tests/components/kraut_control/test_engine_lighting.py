@@ -11,6 +11,7 @@ from custom_components.kraut_control.engine import (
     ActuatorStateSnapshot,
     ControllerConfig,
     ControllerStatus,
+    EffectivePhaseTargets,
     GeneticsType,
     GrowthPhase,
     LightIntensityMode,
@@ -28,11 +29,50 @@ from custom_components.kraut_control.engine import (
     evaluate_photoperiod_window,
     evaluate_tick,
     integrate_dli_step,
+    is_manual_inspection_light_active,
     is_time_in_window,
     resolve_effective_targets,
 )
 
 from ._helpers import full_actuators
+
+
+def test_manual_inspection_light_active_single_source_rules() -> None:
+    """Entities and UI share one rule: Advisor/guarded dark/P0 cancel, Standby stays allowed."""
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+    def _active(
+        *,
+        until: datetime | None = now + timedelta(minutes=5),
+        mode: OperatingMode = OperatingMode.AUTOPILOT,
+        guard: bool = False,
+        lit: bool = True,
+        status: ControllerStatus | None = ControllerStatus.OPTIMAL,
+    ) -> bool:
+        return is_manual_inspection_light_active(
+            inspection_until=until,
+            now_utc=now,
+            operating_mode=mode,
+            dark_period_guard=guard,
+            photo_is_lights_on=lit,
+            status=status,
+        )
+
+    assert _active() is True
+    assert _active(until=None) is False
+    assert _active(until=now - timedelta(seconds=1)) is False
+    # Curing tents are parked in Standby but still need their inspection light.
+    assert _active(mode=OperatingMode.STANDBY) is True
+    assert _active(mode=OperatingMode.ADVISOR) is False
+    # Guarded flowering dark period cancels the timer; unguarded darkness does not.
+    assert _active(lit=False, guard=True) is False
+    assert _active(lit=False) is True
+    for emergency in (
+        ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+        ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+    ):
+        assert _active(status=emergency) is False
+    assert _active(status=None) is True
 
 
 def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
@@ -213,6 +253,52 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
     assert any(
         ev.code == "flowering_dark_period_door_open" for ev in dark_leak_instant.safety_events
     )
+
+
+def test_lamp_on_during_guarded_dark_period_raises_light_leak_event() -> None:
+    """B1: an observed-on lamp in a guarded flowering dark period is an engine safety event."""
+    now = datetime(2026, 12, 10, 2, 0, tzinfo=UTC)
+    cfg = ControllerConfig(lights_on_time=time(6, 0))
+    flower_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    assert flower_targets.dark_period_light_leak_guard
+
+    def _tick(
+        *,
+        local: time = time(2, 0),
+        lamp_on: bool = True,
+        targets: EffectivePhaseTargets = flower_targets,
+        maintenance: bool = False,
+    ) -> set[str]:
+        res = evaluate_tick(
+            TickSnapshot(
+                now_utc=now,
+                local_time=local,
+                operating_mode=OperatingMode.AUTOPILOT,
+                targets=targets,
+                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0),
+                config=cfg,
+                maintenance_pause_until=now + timedelta(minutes=20) if maintenance else None,
+                actuators=(
+                    ActuatorStateSnapshot(
+                        "light.led", ActuatorRole.GROW_LIGHT, lamp_on, 100.0 if lamp_on else 0.0
+                    ),
+                ),
+            )
+        )
+        return {ev.code for ev in res.safety_events}
+
+    assert "flowering_dark_period_light_on" in _tick()
+    assert "flowering_dark_period_light_on" not in _tick(lamp_on=False)
+    # Tending/maintenance may legitimately light the tent, same exemption as the door rule.
+    assert "flowering_dark_period_light_on" not in _tick(maintenance=True)
+    # Vegetative phases have no flowering dark-period guard.
+    assert "flowering_dark_period_light_on" not in _tick(
+        targets=resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    )
+    # Lights switch off at 18:00 (12h from 06:00): the tick still seeing the lamp on right after
+    # the boundary must not raise a false alarm, a lamp still on later must.
+    assert "flowering_dark_period_light_on" not in _tick(local=time(18, 1))
+    assert "flowering_dark_period_light_on" in _tick(local=time(18, 10))
 
 
 def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None:

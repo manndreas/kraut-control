@@ -347,14 +347,41 @@ class ProjectedRunCost:
     elapsed_days: float
 
 
-def estimate_remaining_run_days(phase: GrowthPhase, genetics: GeneticsType) -> int:
-    """Return typical remaining run days from ``phase`` for ``genetics`` (CURING = 0)."""
+_PHASE_REMAINING_FLOOR_NEXT: Final[Mapping[GrowthPhase, GrowthPhase | None]] = MappingProxyType(
+    {
+        GrowthPhase.SEEDLING: GrowthPhase.EARLY_VEG,
+        GrowthPhase.EARLY_VEG: GrowthPhase.LATE_VEG,
+        GrowthPhase.LATE_VEG: GrowthPhase.STRETCH,
+        GrowthPhase.STRETCH: GrowthPhase.EARLY_FLOWER,
+        GrowthPhase.EARLY_FLOWER: GrowthPhase.LATE_FLOWER,
+        GrowthPhase.LATE_FLOWER: GrowthPhase.DRYING,
+        GrowthPhase.DRYING: None,
+        GrowthPhase.CURING: None,
+    }
+)
+
+
+def estimate_remaining_run_days(
+    phase: GrowthPhase,
+    genetics: GeneticsType,
+    *,
+    phase_day: int = 1,
+) -> int:
+    """Return typical remaining run days adjusted for elapsed days in ``phase`` (CURING = 0)."""
     table = (
         _AUTOFLOWER_REMAINING_DAYS
         if genetics is GeneticsType.AUTOFLOWER
         else _PHOTOPERIOD_REMAINING_DAYS
     )
-    return table.get(phase, 0)
+    base = table.get(phase, 0)
+    if base <= 0:
+        return 0
+    elapsed_in_phase = max(0, int(phase_day) - 1)
+    next_phase = _PHASE_REMAINING_FLOOR_NEXT.get(phase)
+    # Clamp to the next phase's remaining-days baseline (or 1d in Drying) so overdue phases
+    # never under-project remaining downstream stages.
+    floor = table.get(next_phase, 1) if next_phase is not None else 1
+    return max(floor, base - elapsed_in_phase)
 
 
 def project_run_electricity_cost(
@@ -364,6 +391,7 @@ def project_run_electricity_cost(
     price_per_kwh: float,
     phase: GrowthPhase,
     genetics: GeneticsType,
+    phase_day: int = 1,
     min_warmup_hours: float = 24.0,
 ) -> ProjectedRunCost | None:
     """Project total run electricity cost from observed daily average + remaining days.
@@ -378,7 +406,7 @@ def project_run_electricity_cost(
         and math.isfinite(min_warmup_hours)
     ):
         return None
-    remaining_days = estimate_remaining_run_days(phase, genetics)
+    remaining_days = estimate_remaining_run_days(phase, genetics, phase_day=phase_day)
     safe_kwh = max(0.0, float(current_energy_kwh))
     safe_price = max(0.0, float(price_per_kwh))
     safe_elapsed_hours = max(0.0, float(elapsed_hours))

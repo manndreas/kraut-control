@@ -359,7 +359,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
     );
     assert.ok(faultBadge.textContent!.includes("2 faults"));
     assert.ok(root.textContent!.includes("2 / 4 active · 1 paused"));
-    assert.ok(root.textContent!.includes("Journal & History"));
+    assert.ok(root.textContent!.includes("Run & Journal"));
     assert.ok(root.textContent!.includes("Devices & Control"));
 
     const devicesBtn = root.querySelector('button[data-nav="devices"]') as HTMLButtonElement;
@@ -649,6 +649,49 @@ test("KrautControlNavCard subscribes via push updates and recovers cleanly on Re
     assert.ok(
       el.shadowRoot!.querySelector(".nav-badge.is-warn")?.textContent?.includes("2 paused"),
     );
+
+    // Carbon filter wear escalation surfaces right-hand badge on Run & Journal row
+    sub.pushCb({
+      found: true,
+      language: "en",
+      run_day: 7,
+      snapshot_count: 2,
+      journal_count: 4,
+      has_camera: true,
+      carbon_filter_status: "warning",
+      carbon_filter_wear_pct: 84.6,
+      carbon_filter_entity_id: "sensor.push_akf",
+      devices_total: 3,
+      devices_active: 3,
+      devices_paused: 0,
+      devices_fault: 0,
+    });
+    await settle(el);
+    const warnAkf = el.shadowRoot!.querySelector('[data-nav-akf="warning"]');
+    assert.ok(warnAkf);
+    assert.ok(warnAkf.textContent?.includes("Filter 85%"));
+    assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-journal'));
+
+    sub.pushCb({
+      found: true,
+      language: "de",
+      run_day: 7,
+      snapshot_count: 2,
+      journal_count: 4,
+      has_camera: true,
+      carbon_filter_status: "replace",
+      carbon_filter_wear_pct: 96.4,
+      carbon_filter_entity_id: "sensor.push_akf",
+      devices_total: 3,
+      devices_active: 3,
+      devices_paused: 0,
+      devices_fault: 0,
+    });
+    await settle(el);
+    const replaceAkf = el.shadowRoot!.querySelector('[data-nav-akf="replace"]');
+    assert.ok(replaceAkf);
+    assert.ok(replaceAkf.textContent?.includes("Filter due"));
+    assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-danger'));
 
     // Subscription failure + callWS fallback failure triggers onError handler; Retry clears cooldown
     let subAttempts = 0;

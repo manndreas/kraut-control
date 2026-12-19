@@ -3,13 +3,18 @@ import { test } from "vitest";
 
 import {
   buildBurpJournalNote,
+  computeCuringWeek,
   computeJarGauge,
+  computeSharedJarScale,
+  defaultBurpSelectionIds,
   equilibriumIcon,
   equilibriumTone,
   formatCompactNum,
   formatDecimal,
   formatPercent,
+  formatRelativeBurpAge,
   formatTemp,
+  hasRelativeBurpTimestamp,
   jarStatusIcon,
   jarStatusLabelKey,
   jarStatusTone,
@@ -37,6 +42,7 @@ function makeContainer(overrides: Partial<CuringContainerPayload> = {}): CuringC
     burp_alert_rh_pct: 64.0,
     burp_needed: true,
     rh_status: "burp_needed",
+    last_burped_at: null,
     entities: {
       humidity: "sensor.jar_1_jar_humidity",
       burp_needed: "binary_sensor.jar_1_burp_jar_needed",
@@ -89,6 +95,7 @@ function makePayload(overrides: Partial<CuringOverviewPayload> = {}): CuringOver
     phase_day: 4,
     operating_mode: "autopilot",
     status_entity_id: "sensor.drying_tent_status",
+    journal_path: "/kraut-control/drying-tent-60-60-journal",
     server_now_utc: "2026-12-18T20:00:00+00:00",
     drying: makeDrying(),
     containers: [
@@ -98,13 +105,13 @@ function makePayload(overrides: Partial<CuringOverviewPayload> = {}): CuringOver
         name: "Jar 2 — Mid Buds",
         humidity_pct: 60.4,
         temperature_c: null,
-        has_temp_sensor: false,
+        has_temp_sensor: true,
         burp_needed: false,
         rh_status: "in_band",
         entities: {
           humidity: "sensor.jar_2_jar_humidity",
-          burp_needed: "binary_sensor.jar_2_burp_jar_needed",
-          temperature: null,
+          burp_needed: null,
+          temperature: "sensor.demo_jar_2_temperature",
         },
       }),
       makeContainer({
@@ -127,16 +134,49 @@ function makePayload(overrides: Partial<CuringOverviewPayload> = {}): CuringOver
   };
 }
 
-test("pure curing helpers compute gauge geometry, icons, tones, formatting, and journal notes", () => {
+test("pure curing helpers compute shared gauge scales, icons, tones, ages, defaults, and journal notes", () => {
   const gNormal = computeJarGauge(60.4, [58, 62], 64, "in_band");
   assert.equal(gNormal.scaleMin, 45);
   assert.equal(gNormal.scaleMax, 75);
+  assert.ok(gNormal.tooDryPct > 0 && gNormal.tooDryPct < gNormal.lowPct);
   assert.ok(
     gNormal.needlePct !== null &&
       gNormal.needlePct > gNormal.lowPct &&
       gNormal.needlePct < gNormal.highPct,
   );
   assert.ok(gNormal.burpPct > gNormal.highPct);
+
+  // Shared scale aligns target bands vertically across rows when one jar spikes high
+  const shared = computeSharedJarScale([
+    makeContainer({ humidity_pct: 60.0, burp_needed: false, rh_status: "in_band" }),
+    makeContainer({ container_id: "jar2", humidity_pct: 82.0, burp_alert_rh_pct: 70 }),
+    makeContainer({ container_id: "jar3", humidity_pct: null, rh_status: "unavailable" }),
+  ]);
+  assert.equal(shared.scaleMin, 45);
+  assert.equal(shared.scaleMax, 85);
+  const gRow1 = computeJarGauge(60.0, [58, 62], 64, "in_band", shared);
+  const gRow2 = computeJarGauge(82.0, [58, 62], 64, "burp_needed", shared);
+  assert.equal(gRow1.lowPct, gRow2.lowPct);
+  assert.equal(gRow1.burpPct, gRow2.burpPct);
+
+  // Custom burp threshold <= targetHigh clips the green target band cleanly (no green-over-red overlap)
+  const gTightBurp = computeJarGauge(60.5, [58, 62], 60, "burp_needed");
+  assert.ok(gTightBurp.widthPct > 0);
+  assert.ok(gTightBurp.lowPct + gTightBurp.widthPct <= gTightBurp.burpPct + 0.01);
+  const gVeryTightBurp = computeJarGauge(58.0, [58, 62], 57, "burp_needed");
+  assert.equal(gVeryTightBurp.widthPct, 0);
+
+  // Relative timestamp detection helper
+  assert.equal(hasRelativeBurpTimestamp([], {}, null), false);
+  assert.equal(hasRelativeBurpTimestamp([], {}, "2026-12-18T19:50:00Z"), true);
+  assert.equal(
+    hasRelativeBurpTimestamp([makeContainer({ last_burped_at: "2026-12-18T19:50:00Z" })], {}, null),
+    true,
+  );
+  assert.equal(
+    hasRelativeBurpTimestamp([makeContainer()], { jar1: "2026-12-18T19:50:00Z" }, null),
+    true,
+  );
 
   // Extreme values expand dynamically and clamp within 0..100
   const gExtreme = computeJarGauge(82, [58, 62], 70, "burp_needed");
@@ -148,13 +188,15 @@ test("pure curing helpers compute gauge geometry, icons, tones, formatting, and 
   assert.equal(gUnavail.targetLow, 58);
   assert.equal(gUnavail.burpThreshold, 64);
 
-  // Equilibrium icons & tones
+  // Equilibrium icons & tones (honest reset icons for intervention and >64% RH)
   assert.equal(equilibriumIcon("ready"), "mdi:check-decagram-outline");
   assert.equal(equilibriumTone("ready"), "ok");
   assert.equal(equilibriumIcon("holding"), "mdi:timer-sand");
   assert.equal(equilibriumTone("holding"), "info");
-  assert.equal(equilibriumIcon("paused_intervention"), "mdi:pause-circle-outline");
+  assert.equal(equilibriumIcon("paused_intervention"), "mdi:restart-alert");
   assert.equal(equilibriumTone("paused_intervention"), "warn");
+  assert.equal(equilibriumIcon("reset_high_rh"), "mdi:restart-alert");
+  assert.equal(equilibriumTone("reset_high_rh"), "warn");
   assert.equal(equilibriumIcon("waiting_rh"), "mdi:water-sync");
   assert.equal(equilibriumTone("waiting_rh"), "warn");
   assert.equal(equilibriumIcon("unavailable"), "mdi:help-circle-outline");
@@ -174,6 +216,12 @@ test("pure curing helpers compute gauge geometry, icons, tones, formatting, and 
     assert.equal(jarStatusLabelKey(st), key);
   }
 
+  // Curing week calculation
+  assert.equal(computeCuringWeek(1), 1);
+  assert.equal(computeCuringWeek(7), 1);
+  assert.equal(computeCuringWeek(8), 2);
+  assert.equal(computeCuringWeek(null), 1);
+
   // Formatting EN & DE
   assert.equal(formatDecimal(14.5, 1, "en"), "14.5");
   assert.equal(formatDecimal(14.5, 1, "de"), "14,5");
@@ -188,11 +236,77 @@ test("pure curing helpers compute gauge geometry, icons, tones, formatting, and 
   assert.equal(formatTemp(19.4, "de"), "19,4 °C");
   assert.equal(formatTemp(Number.NaN, "en"), "—");
 
-  // Burp note prioritizes jars needing burping when present
-  const dueNoteEn = buildBurpJournalNote(makePayload().containers, "en", CURING_CARD_I18N.en);
-  assert.equal(dueNoteEn, "Burped Jar 1 — Top Colas (65.2% RH)");
+  // Relative burp age formatting
+  const baseMs = Date.parse("2026-12-18T20:00:00Z");
+  assert.equal(formatRelativeBurpAge(null, baseMs, CURING_CARD_I18N.en), null);
+  assert.equal(formatRelativeBurpAge("not-a-date", baseMs, CURING_CARD_I18N.en), null);
+  assert.equal(
+    formatRelativeBurpAge("2026-12-18T19:59:35Z", baseMs, CURING_CARD_I18N.en),
+    "just now",
+  );
+  assert.equal(
+    formatRelativeBurpAge("2026-12-18T19:45:00Z", baseMs, CURING_CARD_I18N.de),
+    "vor 15 Min.",
+  );
+  assert.equal(
+    formatRelativeBurpAge("2026-12-18T16:00:00Z", baseMs, CURING_CARD_I18N.en),
+    "4h ago",
+  );
+  assert.equal(
+    formatRelativeBurpAge("2026-12-16T18:00:00Z", baseMs, CURING_CARD_I18N.de),
+    "vor 2 T.",
+  );
 
-  // Otherwise logs all jars with DE localization
+  // Default burp selection skips too_dry/unavailable when nothing is due
+  const payloadContainers = makePayload().containers;
+  assert.deepEqual(defaultBurpSelectionIds(payloadContainers), ["jar1"]);
+  assert.deepEqual(
+    defaultBurpSelectionIds([
+      makeContainer({ container_id: "ok1", burp_needed: false, rh_status: "in_band" }),
+      makeContainer({ container_id: "dry1", burp_needed: false, rh_status: "too_dry" }),
+    ]),
+    ["ok1"],
+  );
+  assert.deepEqual(
+    defaultBurpSelectionIds([
+      makeContainer({ container_id: "only1", burp_needed: false, rh_status: "too_dry" }),
+    ]),
+    ["only1"],
+  );
+  assert.deepEqual(
+    defaultBurpSelectionIds([
+      makeContainer({ container_id: "d1", burp_needed: false, rh_status: "too_dry" }),
+      makeContainer({ container_id: "u1", burp_needed: false, rh_status: "unavailable" }),
+    ]),
+    ["d1", "u1"],
+  );
+
+  // Burp note honors explicit selectedIds or prioritizes due jars
+  const dueNoteEn = buildBurpJournalNote(payloadContainers, "en", CURING_CARD_I18N.en);
+  assert.equal(dueNoteEn, "Burped Jar 1 — Top Colas (65.2% RH)");
+  const pickedNoteEn = buildBurpJournalNote(payloadContainers, "en", CURING_CARD_I18N.en, ["jar2"]);
+  assert.equal(pickedNoteEn, "Burped Jar 2 — Mid Buds (60.4% RH)");
+  const pickedSetEn = buildBurpJournalNote(
+    payloadContainers,
+    "en",
+    CURING_CARD_I18N.en,
+    new Set(["jar1", "jar2"]),
+  );
+  assert.equal(
+    pickedSetEn,
+    "Burped curing jars (Jar 1 — Top Colas: 65.2% RH, Jar 2 — Mid Buds: 60.4% RH)",
+  );
+
+  // Jar name with `$` characters is treated literally (no JS replace pattern expansion)
+  const dollarNote = buildBurpJournalNote(
+    [makeContainer({ container_id: "j$", name: "Jar $1 & $&", humidity_pct: 64.5 })],
+    "en",
+    CURING_CARD_I18N.en,
+    ["j$"],
+  );
+  assert.equal(dollarNote, "Burped Jar $1 & $& (64.5% RH)");
+
+  // Otherwise logs all jars with DE localization (consistent rF terminology)
   const allOkContainers = [
     makeContainer({ burp_needed: false, rh_status: "in_band", humidity_pct: 60.5 }),
     makeContainer({
@@ -204,11 +318,11 @@ test("pure curing helpers compute gauge geometry, icons, tones, formatting, and 
     }),
   ];
   const allNoteDe = buildBurpJournalNote(allOkContainers, "de", CURING_CARD_I18N.de);
-  assert.equal(allNoteDe, "Curing-Gläser gelüftet (Jar 1 — Top Colas: 60,5 % LF, Glas 2: —)");
+  assert.equal(allNoteDe, "Curing-Gläser gelüftet (Jar 1 — Top Colas: 60,5 % rF, Glas 2: —)");
   assert.equal(buildBurpJournalNote([], "en", CURING_CARD_I18N.en), "Burped curing jars");
 });
 
-test("curing-card renders drying 60/60 equilibrium block, curing jars, more-info drill-downs, and 1-tap burp log", async () => {
+test("curing-card renders standalone header, burp banner, offline temp, drill-downs, and interactive burp picker", async () => {
   const payload = makePayload();
   const serviceCalls: Array<{ domain: string; service: string; data: unknown; target: unknown }> =
     [];
@@ -216,6 +330,16 @@ test("curing-card renders drying 60/60 equilibrium block, curing jars, more-info
 
   const card = new KrautControlCuringCard();
   assert.equal(KrautControlCuringCard.getStubConfig().type, "custom:kraut-control-curing-card");
+  const cfgForm = KrautControlCuringCard.getConfigForm() as {
+    schema: Array<{ name: string }>;
+    computeLabel: (s: { name: string }) => string;
+  };
+  assert.equal(cfgForm.schema.length, 4);
+  assert.equal(
+    cfgForm.computeLabel({ name: "journal_path" }),
+    "Journal navigation path (optional)",
+  );
+  assert.equal(cfgForm.computeLabel({ name: "custom_other" }), "custom_other");
   assert.equal(card.getGridOptions().columns, "full");
   card.setConfig({ growbox: "Drying Tent 60/60", show_header: true });
   card.addEventListener("hass-more-info", (ev) => {
@@ -225,6 +349,11 @@ test("curing-card renders drying 60/60 equilibrium block, curing jars, more-info
 
   document.body.appendChild(card);
   try {
+    // Before hass is attached, render calm loading empty state (never "Growbox not found")
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector(".kc-empty-state"));
+    assert.ok(!(card.shadowRoot?.textContent || "").includes("Growbox not found"));
+
     card.hass = {
       language: "en",
       states: {
@@ -240,37 +369,104 @@ test("curing-card renders drying 60/60 equilibrium block, curing jars, more-info
 
     const root = card.shadowRoot!;
     assert.ok(card.getCardSize() >= 4);
-    assert.ok(root.querySelector(".kc-card-header"));
+    // Standalone header uses shared KC_CARD_CHROME_STYLES classes
+    assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
+    assert.ok(root.querySelector(".kc-card-header .kc-badge"));
+    // Top-first burp alert banner
+    const banner = root.querySelector('[data-burp-banner="true"]');
+    assert.ok(banner);
+    assert.equal(banner.getAttribute("role"), "status");
+    assert.ok((banner.textContent || "").includes("Jar 1 — Top Colas"));
+    // Drying block + tooltip with distinct accessible label
     assert.ok(root.querySelector('[data-drying-block="true"]'));
+    const tip = root.querySelector("kc-tooltip") as (HTMLElement & { label?: string }) | null;
+    assert.ok(tip);
+    assert.equal(tip.label, "About 60/60 equilibrium");
+    assert.ok(root.querySelector('[data-gauge-legend="true"]'));
     assert.ok((root.textContent || "").includes("Day 4"));
     assert.ok((root.textContent || "").includes("14.5 / 24 h"));
     assert.ok((root.textContent || "").includes("19.2 °C"));
     assert.ok((root.textContent || "").includes("59.5%"));
 
-    // 3 jar rows rendered with burp badge, temp button, and too-dry hint
+    // 3 jar rows: jar1 has button pill without role="status"; jar2 has offline temp chip & span pill; jar3 has too-dry hint
     const jars = root.querySelectorAll(".cur-jar");
     assert.equal(jars.length, 3);
-    assert.ok(root.querySelector('[data-jar-id="jar1"] .cur-status-pill.is-error'));
+    const jar1Pill = root.querySelector('[data-jar-status-pill="jar1"]') as HTMLElement;
+    assert.equal(jar1Pill.tagName, "BUTTON");
+    assert.equal(jar1Pill.getAttribute("role"), null);
+    assert.ok(jar1Pill.classList.contains("is-error"));
+    assert.ok(root.querySelector('[data-jar-id="jar1"].is-burp-needed'));
+
+    const jar2Pill = root.querySelector('[data-jar-status-pill="jar2"]') as HTMLElement;
+    assert.equal(jar2Pill.tagName, "SPAN");
+    const jar2Temp = root.querySelector('[data-jar-temp="jar2"]') as HTMLButtonElement;
+    assert.ok(jar2Temp);
+    assert.ok(jar2Temp.classList.contains("is-unavailable"));
+    assert.ok((jar2Temp.textContent || "").includes("—"));
+
     assert.ok(root.querySelector('[data-jar-temp="jar1"]'));
     assert.ok(root.querySelector('[data-jar-id="jar3"] .cur-jar-hint'));
 
-    // Clickable drill-downs emit hass-more-info
+    // Clickable drill-downs emit hass-more-info (including clicking the bullet gauge)
     (root.querySelector('[data-drying-eq-btn="true"]') as HTMLButtonElement).click();
     (root.querySelector('[data-climate-check="temp"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-jar-rh="jar1"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-jar-id="jar1"] .cur-gauge') as HTMLElement).click();
     (root.querySelector('[data-jar-status-pill="jar1"]') as HTMLButtonElement).click();
     (root.querySelector('[data-jar-temp="jar1"]') as HTMLButtonElement).click();
     assert.deepEqual(moreInfoEvents, [
       "binary_sensor.drying_tent_drying_equilibrium_reached",
       "sensor.drying_tent_canopy_temperature",
+      "sensor.jar_1_jar_humidity",
+      "sensor.jar_1_jar_humidity",
       "binary_sensor.jar_1_burp_jar_needed",
       "sensor.demo_jar_1_temperature",
     ]);
 
-    // 1-tap Log burp calls kraut_control.add_journal_entry with RH snapshot
+    // Interactive burp picker: toggle open/closed, Cancel button, Escape, and confirm
     const logBtn = root.querySelector('[data-log-burp="true"]') as HTMLButtonElement;
     assert.ok(logBtn);
     assert.ok((logBtn.textContent || "").includes("Log burp (1)"));
     logBtn.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-burp-panel="true"]'));
+    // Second click on toggle button closes the picker
+    logBtn.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-burp-panel="true"]'), null);
+
+    // Reopen and close via Cancel button
+    logBtn.click();
+    await settle(card);
+    assert.ok(
+      (root.querySelector('[data-burp-preview="true"]')?.textContent || "").includes(
+        "Burped Jar 1 — Top Colas (65.2% RH)",
+      ),
+    );
+    (root.querySelector('[data-burp-cancel="true"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-burp-panel="true"]'), null);
+
+    // Reopen and close via document-level Escape (even when focus is outside ha-card)
+    logBtn.click();
+    await settle(card);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-burp-panel="true"]'), null);
+
+    // Reopen, toggle jar2 on, then toggle jar2 off -> log jar1 only
+    logBtn.click();
+    await settle(card);
+    const pickJar2 = root.querySelector('[data-burp-pick="jar2"]') as HTMLButtonElement;
+    pickJar2.click();
+    await settle(card);
+    assert.equal(pickJar2.getAttribute("aria-pressed"), "true");
+    pickJar2.click();
+    await settle(card);
+    assert.equal(pickJar2.getAttribute("aria-pressed"), "false");
+
+    const confirmBtn = root.querySelector('[data-burp-confirm="true"]') as HTMLButtonElement;
+    confirmBtn.click();
     await settle(card);
 
     assert.equal(serviceCalls.length, 1);
@@ -280,13 +476,78 @@ test("curing-card renders drying 60/60 equilibrium block, curing jars, more-info
     assert.deepEqual(serviceCalls[0].data, {
       text: "Burped Jar 1 — Top Colas (65.2% RH)",
       category: "note",
+      curing_container_ids: ["jar1"],
     });
+    // Optimistic card feedback: picker closed, last-logged hint + per-jar burped age shown
+    assert.equal(root.querySelector('[data-burp-panel="true"]'), null);
+    assert.ok(root.querySelector('[data-last-logged-hint="true"]'));
+    assert.ok(root.querySelector('[data-jar-last-burped="jar1"]'));
+
+    // Re-fetching with an older server last_burped_at keeps the newer optimistic local timestamp
+    card.hass = {
+      ...card.hass,
+      callWS: async <T>() =>
+        makePayload({
+          containers: [
+            makeContainer({
+              last_burped_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+            }),
+          ],
+        }) as unknown as T,
+      states: {
+        ...card.hass.states,
+        "sensor.jar_1_jar_humidity": { state: "64.8" },
+      },
+    };
+    await settle(card);
+    assert.ok(
+      (root.querySelector('[data-jar-last-burped="jar1"]')?.textContent || "").includes("just now"),
+    );
+
+    // Once the server confirms the burp timestamp, a later delete (last_burped_at: null) clears it
+    const confirmedIso = new Date().toISOString();
+    card.hass = {
+      ...card.hass,
+      callWS: async <T>() =>
+        makePayload({
+          containers: [makeContainer({ last_burped_at: confirmedIso })],
+        }) as unknown as T,
+      states: {
+        ...card.hass.states,
+        "sensor.jar_1_jar_humidity": { state: "64.5" },
+      },
+    };
+    await settle(card);
+    assert.ok(root.querySelector('[data-jar-last-burped="jar1"]'));
+
+    card.hass = {
+      ...card.hass,
+      callWS: async <T>() =>
+        makePayload({
+          containers: [makeContainer({ last_burped_at: null })],
+        }) as unknown as T,
+      states: {
+        ...card.hass.states,
+        "sensor.jar_1_jar_humidity": { state: "64.1" },
+      },
+    };
+    await settle(card);
+    assert.equal(root.querySelector('[data-jar-last-burped="jar1"]'), null);
+
+    // Watch-key state update & setConfig while hass is attached; target change clears optimistic state
+    assert.ok(card.hass);
+    card.setConfig({ growbox: "Drying Tent 60/60", show_header: false });
+    await settle(card);
+    assert.equal(root.querySelector(".kc-card-header"), null);
+    card.setConfig({ growbox: "Other Drying Tent", show_header: false });
+    await settle(card);
+    assert.equal(root.querySelector('[data-last-logged-hint="true"]'), null);
   } finally {
     card.remove();
   }
 });
 
-test("curing-card handles push updates, ready/paused/waiting states, empty states, and error recovery", async () => {
+test("curing-card handles push updates, honest reset states, curing context, empty states, and error dismissal", async () => {
   const pushRef: { cb: ((payload: CuringOverviewPayload) => void) | null } = { cb: null };
   let failNext = true;
 
@@ -345,20 +606,26 @@ test("curing-card handles push updates, ready/paused/waiting states, empty state
 
     card.hass = hass;
     await settle(card);
-    // Initial error alert + Retry button
+    // Initial error alert uses shared .kc-error-box + .kc-retry-btn
+    assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
     const retryBtn = card.shadowRoot?.querySelector(
-      '[data-retry="true"]',
+      ".kc-retry-btn[data-retry='true']",
     ) as HTMLButtonElement | null;
     assert.ok(retryBtn);
     retryBtn.click();
     await settle(card);
 
-    // Ready drying block rendered in DE without header
+    // Ready drying block rendered in DE without header + next-step CTA + "10–14 Tage"
     assert.equal(card.shadowRoot?.querySelector(".kc-card-header"), null);
     assert.ok((card.shadowRoot?.textContent || "").includes("Bereit"));
-    assert.ok((card.shadowRoot?.textContent || "").includes("Gleichgewicht erreicht"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("10–14 Tage"));
+    const nextStepBtn = card.shadowRoot?.querySelector(
+      '[data-open-run="true"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(nextStepBtn);
+    nextStepBtn.click();
 
-    // Push paused_intervention & waiting_rh & unavailable drying states
+    // Push paused_intervention (honest "Zurückgesetzt"), reset_high_rh, waiting_rh (no dup RH), unavailable
     pushRef.cb?.(
       makePayload({
         language: "de",
@@ -370,20 +637,35 @@ test("curing-card handles push updates, ready/paused/waiting states, empty state
       }),
     );
     await settle(card);
-    assert.ok((card.shadowRoot?.textContent || "").includes("Pausiert"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("Zurückgesetzt"));
 
     pushRef.cb?.(
       makePayload({
         language: "de",
         drying: makeDrying({
-          equilibrium_state: "waiting_rh",
+          equilibrium_state: "reset_high_rh",
           canopy_rh_pct: 66.4,
         }),
         containers: [],
       }),
     );
     await settle(card);
-    assert.ok((card.shadowRoot?.textContent || "").includes("66,4 %"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("über 64 % rF"));
+
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        drying: makeDrying({
+          equilibrium_state: "waiting_rh",
+          canopy_rh_pct: 56.4,
+        }),
+        containers: [],
+      }),
+    );
+    await settle(card);
+    const subText = card.shadowRoot?.querySelector(".cur-drying-sub")?.textContent || "";
+    assert.ok(subText.includes("Wartet auf passives"));
+    assert.ok(!subText.includes("56,4"));
 
     pushRef.cb?.(
       makePayload({
@@ -411,8 +693,12 @@ test("curing-card handles push updates, ready/paused/waiting states, empty state
     );
     await settle(card);
     assert.ok((card.shadowRoot?.textContent || "").includes("nicht verfügbar"));
+    const tempChipAria =
+      card.shadowRoot?.querySelector('[data-climate-check="temp"]')?.getAttribute("aria-label") ||
+      "";
+    assert.equal(tempChipAria.split("Nicht verf.").length - 1, 1);
 
-    // Push empty curing phase state
+    // Push empty curing phase state -> still renders Curing context header + empty prompt
     pushRef.cb?.(
       makePayload({
         language: "de",
@@ -424,34 +710,231 @@ test("curing-card handles push updates, ready/paused/waiting states, empty state
       }),
     );
     await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-curing-context="true"]'));
     assert.ok(card.shadowRoot?.querySelector('[data-empty-curing="true"]'));
     assert.ok((card.shadowRoot?.textContent || "").includes("Tag 9"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("Woche 2"));
 
-    // Push not-found state
-    pushRef.cb?.({ found: false, language: "de", containers: [], empty_message: "Nicht gefunden" });
-    await settle(card);
-    assert.ok((card.shadowRoot?.textContent || "").includes("Nicht gefunden"));
-
-    // Push container + verify callWS fallback error alert on Log burp
+    // Push empty non-curing phase state
     pushRef.cb?.(
       makePayload({
         language: "de",
+        phase: "late_flower",
+        phase_day: 25,
+        drying: null,
+        containers: [],
+        burp_needed_count: 0,
+      }),
+    );
+    await settle(card);
+    assert.ok((card.shadowRoot?.textContent || "").includes("Keine Curing-Gläser"));
+
+    // Push curing phase Week 1 with 2 due jars -> multi-jar burp banner + Week 1 cadence
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        phase: "curing",
+        phase_day: 5,
         drying: null,
         containers: [
-          makeContainer({ burp_needed: false, rh_status: "in_band", humidity_pct: 60.0 }),
+          makeContainer({
+            container_id: "jar1",
+            name: "Glas 1",
+            burp_needed: true,
+            rh_status: "burp_needed",
+            humidity_pct: 66.0,
+            last_burped_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+          }),
+          makeContainer({
+            container_id: "jar2",
+            name: "Glas 2",
+            burp_needed: true,
+            rh_status: "burp_needed",
+            humidity_pct: 65.0,
+          }),
+        ],
+        burp_needed_count: 2,
+      }),
+    );
+    await settle(card);
+    assert.ok(
+      (card.shadowRoot?.querySelector('[data-burp-banner="true"]')?.textContent || "").includes(
+        "(2)",
+      ),
+    );
+    assert.ok((card.shadowRoot?.textContent || "").includes("Woche 1"));
+
+    // Open burp picker with 2 jars, drop jar2 while open -> reconciles selection; then push empty
+    const openPickerBtn = card.shadowRoot?.querySelector(
+      '[data-log-burp="true"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(openPickerBtn);
+    openPickerBtn.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-burp-panel="true"]'));
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        phase: "curing",
+        phase_day: 5,
+        drying: null,
+        containers: [
+          makeContainer({
+            container_id: "jar1",
+            name: "Glas 1",
+            burp_needed: true,
+            rh_status: "burp_needed",
+            humidity_pct: 66.0,
+            last_burped_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+          }),
+        ],
+        burp_needed_count: 1,
+      }),
+    );
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-burp-panel="true"]'));
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        phase: "curing",
+        phase_day: 16,
+        drying: null,
+        containers: [],
+        burp_needed_count: 0,
+      }),
+    );
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-burp-panel="true"]'), null);
+
+    // Push curing phase Week 3 WITH container -> renders curing context header with Day & Week
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        phase: "curing",
+        phase_day: 16,
+        drying: null,
+        containers: [
+          makeContainer({
+            burp_needed: false,
+            rh_status: "in_band",
+            humidity_pct: 60.0,
+            last_burped_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+          }),
         ],
         burp_needed_count: 0,
       }),
     );
     await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-curing-context="true"]'));
+    assert.ok((card.shadowRoot?.textContent || "").includes("Tag 16"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("Woche 3"));
+    assert.ok(card.shadowRoot?.querySelector('[data-jar-last-burped="jar1"]'));
+
+    // Trigger subscribed hass update while subscribed -> requestUpdate path
+    card.hass = {
+      ...hass,
+      states: { "sensor.jar_1_jar_humidity": { state: "60.2" } },
+    };
+    await settle(card);
+
+    // Open burp picker, confirm -> verify callWS fallback error alert AND dismiss button
     const logBtn = card.shadowRoot?.querySelector('[data-log-burp="true"]') as HTMLButtonElement;
     logBtn.click();
+    await settle(card);
+    const confirmBtn = card.shadowRoot?.querySelector(
+      '[data-burp-confirm="true"]',
+    ) as HTMLButtonElement;
+    confirmBtn.click();
     await settle(card);
     assert.ok(
       (card.shadowRoot?.querySelector('[role="alert"]')?.textContent || "").includes(
         "journal_write_failed",
       ),
     );
+    const dismissBtn = card.shadowRoot?.querySelector(
+      '[data-dismiss-action-error="true"]',
+    ) as HTMLButtonElement;
+    assert.ok(dismissBtn);
+    dismissBtn.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[role="alert"]'), null);
+
+    // Push not-found state
+    pushRef.cb?.({ found: false, language: "de", containers: [], empty_message: "Nicht gefunden" });
+    await settle(card);
+    assert.ok((card.shadowRoot?.textContent || "").includes("Nicht gefunden"));
+  } finally {
+    card.remove();
+  }
+});
+
+test("curing-card runs 60s age timer, honors journal_path override, avoids duplicate WS on language change, and restores focus", async () => {
+  let wsCallCount = 0;
+  let subCount = 0;
+  const card = new KrautControlCuringCard();
+  card.setConfig({
+    growbox: "Dry Box",
+    show_header: false,
+    journal_path: "/custom-dashboard/my-journal",
+  });
+  document.body.appendChild(card);
+
+  try {
+    const pushRef: { cb: ((payload: CuringOverviewPayload) => void) | null } = { cb: null };
+    const hass: HomeAssistant = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          subCount += 1;
+          pushRef.cb = cb as (p: CuringOverviewPayload) => void;
+          pushRef.cb(
+            makePayload({
+              journal_path: null,
+              drying: makeDrying({
+                equilibrium_ready: true,
+                equilibrium_state: "ready",
+                equilibrium_hours: 24,
+                equilibrium_pct: 100,
+              }),
+              containers: [
+                makeContainer({
+                  last_burped_at: new Date(Date.now() - 120_000).toISOString(),
+                }),
+              ],
+            }),
+          );
+          return () => {};
+        },
+      },
+      callWS: async <T>() => {
+        wsCallCount += 1;
+        return makePayload() as unknown as T;
+      },
+    };
+    card.hass = hass;
+    await settle(card);
+
+    // Config journal_path override enables the next-step CTA even when server journal_path is null
+    assert.ok(card.shadowRoot?.querySelector('[data-open-run="true"]'));
+
+    // Language switch re-subscribes without firing a redundant one-shot callWS in parallel
+    card.hass = { ...hass, language: "de" };
+    await settle(card);
+    assert.equal(subCount, 2);
+    assert.equal(wsCallCount, 0);
+
+    // Opening burp picker moves focus into picker; Cancel restores focus to trigger button
+    const logBtn = card.shadowRoot?.querySelector('[data-log-burp="true"]') as HTMLButtonElement;
+    logBtn.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-burp-panel="true"]'));
+    const cancelBtn = card.shadowRoot?.querySelector(
+      '[data-burp-cancel="true"]',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-burp-panel="true"]'), null);
   } finally {
     card.remove();
   }

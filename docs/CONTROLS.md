@@ -112,7 +112,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Manual hold ends** (`TIMESTAMP`) | Always | Latest UTC expiry timestamp across any tent or shared Lung-Room actuators currently in **Manual Hold** (`unknown` when inactive). |
 | `sensor` | **Next light transition** (`TIMESTAMP`) | Grow light linked | Exact DST-safe UTC timestamp of the next scheduled grow-light switch (`unknown` during `0/24` drying/curing or `24/0` continuous light); attributes expose `next_state` (`on`, `off`, `continuous_dark`, `continuous_light`), `hours_on`, `hours_off`, and `dark_period_light_leak_guard`. |
 | `binary_sensor` | **Condensation / mold risk** | Always | Turns `on` when `Leaf dew-point spread` drops below the phase safety margin or RH exceeds the phase hard mold ceiling. |
-| `binary_sensor` | **Flowering dark-period light leak** | Tent door sensor linked | Turns `on` immediately if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active. |
+| `binary_sensor` | **Flowering dark-period light leak** | Grow light or tent door sensor linked | Turns `on` if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active, or if the grow light is observed `on` there for more than 2 minutes after lights-off. |
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
 | `binary_sensor` | **Device or sensor fault** | Always | Turns `on` (after `90 s` startup grace) on degraded/offline primary or auxiliary sensors, unavailable actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), occluded PPFD probes, empty appliance tanks (`< 2.5 W`), or near-zero power draw on commanded-on grow lights, exhaust/circulation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room actuators (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `58–62% RH` for `24` continuous hours without active humidification/dehumidification. |
@@ -155,8 +155,9 @@ opening Developer Tools:
 
 - **Dashboard Confirmation Buttons:** In the **Run & Maintenance** card
   (`custom:kraut-control-run-card`) of each growbox's **Grow Journal** subview,
-  phase-aware buttons (**Finish (Drying)**, **Finish (Curing)**, and **New
-  run**) open an inline confirmation bar (`Escape` cancels) before executing.
+  phase-aware buttons (**Finish run (Drying)**, **Finish drying (Curing)**, and
+  **New run**) open an inline confirmation bar (`Escape` cancels) before
+  executing.
 - **Guided Options Dialog:** Open **Settings → Devices & services →
   KrautControl → Configure → Manage Grow Run** to enter an optional strain/run
   name, starting phase, phase day (e.g., for rooted clones), operating mode,
@@ -343,6 +344,9 @@ Logbook; `SupportsResponse.OPTIONAL`).
   window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
   Recorder (with Long-Term Statistics fallback for > 10 days).
 - **`run_id`** *(optional string)*: Add a retroactive note to an archived run.
+- **`curing_container_ids`** *(optional list of strings)*: Curing container
+  subentry IDs burped with this note so per-container last-burped timestamps
+  persist across container renames and run rollovers.
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 

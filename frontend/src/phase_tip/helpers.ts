@@ -129,7 +129,7 @@ export function getPhaseVisualMeta(phase: string | undefined): PhaseVisualMeta {
     case "drying":
       return { icon: "mdi:weather-windy", tone: "post" };
     case "curing":
-      return { icon: "mdi:jar-outline", tone: "post" };
+      return { icon: "mdi:bottle-tonic-outline", tone: "post" };
     default:
       return { icon: "mdi:sprout", tone: "veg" };
   }

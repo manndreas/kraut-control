@@ -96,6 +96,8 @@
             'zone_id': '01KRAUTSNAPSUBIRR000000000',
           }),
           'result': dict({
+            'advisor_pulse_seconds': None,
+            'advisor_reason_key': None,
             'advisor_recommendation': None,
             'command': dict({
               'actuator_id': 'valve.snap_pot1',
@@ -144,6 +146,7 @@
         }),
       }),
       'result': dict({
+        'active_moisture_intervention': False,
         'active_priority': 3,
         'advisor_recommendation': None,
         'commands': list([
@@ -282,6 +285,12 @@
         ]),
         'reason_key': 'passive_exhaust_cooling',
         'safety_events': list([
+          dict({
+            'code': 'flowering_dark_period_light_on',
+            'message_key': 'grow_light_on_during_flowering_dark_period',
+            'priority': 1,
+            'zone': 'growbox',
+          }),
         ]),
         'stability_breakdown': dict({
           'instant_score': 31.36,
@@ -499,6 +508,8 @@
         'active_phase': 'early_flower',
         'carbon_filter_wear_hours': 0.0,
         'completed_flower_days': 0,
+        'curing_last_burped': dict({
+        }),
         'current_run_journal': list([
         ]),
         'current_run_metadata': dict({
@@ -607,6 +618,11 @@
               }),
               dict({
                 'alerts': list([
+                  dict({
+                    'entity': 'binary_sensor.snapshot_growbox_flowering_dark_period_light_leak',
+                    'kind': 'dark_period_light_leak',
+                    'severity': 'error',
+                  }),
                   dict({
                     'detail_attribute': 'fault_summary',
                     'entity': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
@@ -1053,7 +1069,7 @@
           }),
         ]),
         'subview': True,
-        'title': 'Snapshot Growbox · Journal & History',
+        'title': 'Snapshot Growbox · Run & Journal',
         'type': 'sections',
       }),
       dict({
@@ -2514,6 +2530,57 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'off',
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_flowering_dark_period_light_leak-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'binary_sensor.snapshot_growbox_flowering_dark_period_light_leak',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Flowering dark-period light leak',
+    'options': dict({
+    }),
+    'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
+    'original_icon': None,
+    'original_name': 'Flowering dark-period light leak',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'dark_period_light_leak',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_dark_period_light_leak',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_flowering_dark_period_light_leak-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Flowering dark-period light leak',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.snapshot_growbox_flowering_dark_period_light_leak',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'on',
   })
 # ---
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_sensor_fusion_degraded-entry]
@@ -4888,6 +4955,7 @@
       ]),
       'reason_key': 'passive_exhaust_cooling',
       'safety_events': list([
+        'flowering_dark_period_light_on',
       ]),
       'status_reason': 'exhausting heat with cooler intake air',
     }),
@@ -5561,7 +5629,7 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_projected_run_electricity_cost-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      'assumed_remaining_days': 35,
+      'assumed_remaining_days': 15,
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
       'elapsed_hours': 480.0,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Projected run electricity cost',

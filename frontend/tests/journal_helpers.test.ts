@@ -41,7 +41,7 @@ import type {
 } from "../src/types.ts";
 
 function makeRun(overrides: Partial<JournalRunSummary> = {}): JournalRunSummary {
-  return {
+  const run: Omit<JournalRunSummary, "selector"> = {
     run_id: "run-1",
     run_number: 1,
     run_name: "Summer Kraut",
@@ -63,6 +63,11 @@ function makeRun(overrides: Partial<JournalRunSummary> = {}): JournalRunSummary 
     timelapse_url: null,
     notes: null,
     ...overrides,
+  };
+  // Active runs use the unambiguous "current" selector, archived runs their run_id.
+  return {
+    ...run,
+    selector: overrides.selector ?? (run.status === "active" ? "current" : run.run_id),
   };
 }
 

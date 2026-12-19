@@ -92,6 +92,7 @@ _KIND_ICONS: Final[dict[str, str]] = {
     "resume_autopilot": "mdi:play-circle-outline",
     "run_started": "mdi:flag-outline",
     "run_finished": "mdi:flag-checkered",
+    "carbon_filter_replaced": "mdi:air-filter",
     "journal_entry": "mdi:notebook-edit-outline",
 }
 
@@ -468,6 +469,12 @@ def format_activity_message(data: dict[str, Any], *, language: str | None) -> st
             lang,
             "logbook.templates.run_finished",
             to_state=_phase_label(lang, str(data.get("to_state", ""))),
+        )
+    if kind == "carbon_filter_replaced":
+        return t(
+            lang,
+            "logbook.templates.carbon_filter_replaced",
+            detail=str(data.get("detail") or "0"),
         )
     if kind == "journal_entry":
         category = t_or(lang, f"journal_card.cat_{reason_key}", reason_key.replace("_", " "))

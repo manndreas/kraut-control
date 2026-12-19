@@ -15,6 +15,7 @@ from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT, DEFAULT_NAME
 from ...engine import (
     compute_next_light_transition_utc,
     evaluate_photoperiod_window,
+    is_manual_inspection_light_active,
     time_to_minutes,
 )
 from ...i18n import normalize_language, t_or, t_section
@@ -163,11 +164,13 @@ def build_light_cycle_response(
     quiet_end_min = round(time_to_minutes(cfg.quiet_hours_end), 2)
 
     insp_until = coord.stored_state.inspection_light_until
-    # Mirror the engine's dark-period light-leak guard so UI status never contradicts suppression.
-    inspection_active = bool(
-        insp_until is not None
-        and insp_until > now_utc
-        and not (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
+    inspection_active = is_manual_inspection_light_active(
+        inspection_until=insp_until,
+        now_utc=now_utc,
+        operating_mode=coord.stored_state.operating_mode,
+        dark_period_guard=targets.dark_period_light_leak_guard,
+        photo_is_lights_on=photo_win.is_lights_on,
+        status=data.result.status if data is not None else None,
     )
     safety_codes = {ev.code for ev in data.result.safety_events} if data is not None else set()
     thermal_shutoff_latched = bool(
