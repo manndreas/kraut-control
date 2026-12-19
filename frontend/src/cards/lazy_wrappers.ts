@@ -374,12 +374,27 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-run-card",
       name: "KrautControl Run, Energy & Maintenance",
       description:
-        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter (AKF) wear bar with reset, and guarded lifecycle actions.",
+        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
       preview: true,
     },
     stubConfig: () => ({
       type: "custom:kraut-control-run-card",
       show_header: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_header: "Show card header",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
     }),
     cardSize: 4,
     gridOptions: { columns: "full", rows: "auto" },

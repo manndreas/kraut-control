@@ -27,6 +27,7 @@ from ...const import (
     DEFAULT_NAME,
 )
 from ...engine import (
+    ActuatorRole,
     GeneticsType,
     carbon_filter_wear_multiplier,
     estimate_remaining_run_days,
@@ -34,7 +35,7 @@ from ...engine import (
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...telemetry import opt_str as _opt_str
-from ...telemetry import read_numeric, safe_float
+from ...telemetry import read_power_watts, safe_float
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
@@ -62,21 +63,6 @@ def _days_since(start: datetime | None, now: datetime) -> int:
     return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
-def _enabled_entity_id(
-    entity_reg: er.EntityRegistry,
-    entry_id: str,
-    key: str,
-    *,
-    entity_map: dict[str, str],
-) -> str | None:
-    """Return entity_id only when registered and enabled (avoid clicking disabled sensors)."""
-    eid = _lookup_entity_id(entity_reg, entry_id, key, entity_map=entity_map)
-    if eid is None:
-        return None
-    ent = entity_reg.async_get(eid)
-    return eid if ent is not None and ent.disabled_by is None else None
-
-
 def _has_energy_data(coord: Any, counters: Any) -> bool:
     """Return True when the growbox exposes power telemetry or recorded energy."""
     entry = coord.entry
@@ -92,32 +78,67 @@ def _has_energy_data(coord: Any, counters: Any) -> bool:
     )
 
 
-def _resolve_live_power_w(
+def _resolve_live_power(
     hass: HomeAssistant,
     *,
+    coord: Any,
     power_sensor_eid: str | None,
     data: Any,
-) -> float | None:
-    """Read live growbox power (W) from primary power sensor or deduplicated actuators."""
+) -> tuple[float | None, str | None, bool, list[str]]:
+    """Sum deduplicated live growbox power (W) across standalone and actuator power sensors.
+
+    Returns ``(live_power_w, clickable_entity_id, is_unavailable, all_power_sensor_eids)``.
+    Matches ``coordinator`` energy integration and ``ai_advisor`` live wattage semantics.
+    """
+    configured_sensors: set[str] = set()
     if power_sensor_eid is not None:
-        val = read_numeric(hass, power_sensor_eid)
-        if val is not None and math.isfinite(val):
-            return round(max(0.0, val), 0)
-    if data is None:
-        return None
+        configured_sensors.add(power_sensor_eid)
+    for adapter in coord.adapters.values():
+        if adapter.power_sensor_entity_id is not None:
+            configured_sensors.add(adapter.power_sensor_entity_id)
+
     seen_sensors: set[str] = set()
+    contributing_sensors: list[str] = []
     total = 0.0
     found_any = False
-    for act in data.snapshot.actuators:
-        if act.power_w is None or not math.isfinite(act.power_w):
-            continue
-        if act.power_sensor_id is not None:
-            if act.power_sensor_id in seen_sensors:
+
+    owned_by_adapter = power_sensor_eid is not None and any(
+        adapter.power_sensor_entity_id == power_sensor_eid for adapter in coord.adapters.values()
+    )
+    if power_sensor_eid is not None and (not owned_by_adapter or data is None):
+        val = read_power_watts(hass, power_sensor_eid)
+        if val is not None:
+            total += val
+            found_any = True
+            seen_sensors.add(power_sensor_eid)
+            contributing_sensors.append(power_sensor_eid)
+
+    if data is not None:
+        for act in data.snapshot.actuators:
+            if act.power_sensor_id is not None:
+                configured_sensors.add(act.power_sensor_id)
+            if act.power_w is None or not math.isfinite(act.power_w):
                 continue
-            seen_sensors.add(act.power_sensor_id)
-        total += max(0.0, act.power_w)
-        found_any = True
-    return round(total, 0) if found_any else None
+            if act.power_sensor_id is not None:
+                if act.power_sensor_id in seen_sensors:
+                    continue
+                seen_sensors.add(act.power_sensor_id)
+                contributing_sensors.append(act.power_sensor_id)
+            total += max(0.0, act.power_w)
+            found_any = True
+
+    live_power_w = round(total, 0) if found_any else None
+    is_unavailable = bool(configured_sensors) and not found_any
+    # Only expose a clickable entity_id when a single sensor backs the pill (avoid opening
+    # one plug when displaying a multi-sensor sum, or linking an unrelated offline sensor).
+    if found_any and len(contributing_sensors) == 1 and len(configured_sensors) <= 1:
+        clickable_eid: str | None = contributing_sensors[0]
+    elif is_unavailable and len(configured_sensors) == 1:
+        clickable_eid = next(iter(configured_sensors))
+    else:
+        clickable_eid = None
+
+    return live_power_w, clickable_eid, is_unavailable, sorted(configured_sensors)
 
 
 def _classify_stability_level(score: float) -> str:
@@ -139,6 +160,7 @@ def _classify_akf_status(wear_pct: float) -> str:
 def _build_energy_payload(
     hass: HomeAssistant,
     *,
+    coord: Any,
     entry: Any,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
@@ -157,9 +179,11 @@ def _build_energy_payload(
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         ),
     )
-    run_kwh = round(max(0.0, counters.energy_kwh_current_run), 2)
+    raw_run_kwh = max(0.0, counters.energy_kwh_current_run)
+    run_kwh = round(raw_run_kwh, 2)
     lifetime_kwh = round(max(run_kwh, counters.lifetime_energy_kwh), 2)
-    run_cost = round(run_kwh * price, 2)
+    # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
+    run_cost = round(raw_run_kwh * price, 2)
 
     elapsed_hours = (
         max(0.0, (now_utc - counters.run_started_at).total_seconds() / 3600.0)
@@ -167,7 +191,7 @@ def _build_energy_payload(
         else 0.0
     )
     projection = project_run_electricity_cost(
-        current_energy_kwh=counters.energy_kwh_current_run,
+        current_energy_kwh=raw_run_kwh,
         elapsed_hours=elapsed_hours,
         price_per_kwh=price,
         phase=active_phase,
@@ -183,12 +207,19 @@ def _build_energy_payload(
     warmup_remaining_h = 0.0 if warmup_complete else round(max(0.0, 24.0 - elapsed_hours), 1)
 
     power_sensor_eid = _opt_str(entry.options.get(CONF_POWER_SENSOR))
-    live_power_w = _resolve_live_power_w(hass, power_sensor_eid=power_sensor_eid, data=data)
+    live_power_w, live_power_eid, live_power_unavail, power_sensor_eids = _resolve_live_power(
+        hass,
+        coord=coord,
+        power_sensor_eid=power_sensor_eid,
+        data=data,
+    )
     currency = str(getattr(hass.config, "currency", "EUR") or "EUR")
 
     return {
         "live_power_w": live_power_w,
-        "live_power_entity_id": power_sensor_eid,
+        "live_power_entity_id": live_power_eid,
+        "live_power_unavailable": live_power_unavail,
+        "power_sensor_entity_ids": power_sensor_eids,
         "run_energy_kwh": run_kwh,
         "lifetime_energy_kwh": lifetime_kwh,
         "run_cost": run_cost,
@@ -227,7 +258,7 @@ def compute_carbon_filter_wear(
         return None
     wear_hours = round(max(0.0, counters.carbon_filter_wear_hours), 1)
     max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
-    wear_pct = round(min(100.0, (wear_hours / max_hours) * 100.0), 1) if max_hours > 0.0 else 0.0
+    wear_pct = round((wear_hours / max_hours) * 100.0, 1) if max_hours > 0.0 else 0.0
     return wear_hours, max_hours, wear_pct, _classify_akf_status(wear_pct)
 
 
@@ -247,8 +278,14 @@ def _build_carbon_filter_payload(
     wear_hours, max_hours, wear_pct, status = wear
     grow_metrics = data.result.growbox_metrics if data is not None else None
     canopy_rh = round(grow_metrics.relative_humidity_pct, 1) if grow_metrics is not None else None
+    # Wear only accumulates while exhaust runs; avoid warning of active high-RH wear in Standby/off.
+    exhaust_on = data is not None and any(
+        act.role is ActuatorRole.EXHAUST_FAN and act.is_on for act in data.snapshot.actuators
+    )
     multiplier = (
-        round(carbon_filter_wear_multiplier(canopy_rh), 2) if canopy_rh is not None else 1.0
+        round(carbon_filter_wear_multiplier(canopy_rh), 2)
+        if exhaust_on and canopy_rh is not None
+        else 1.0
     )
 
     return {
@@ -258,7 +295,7 @@ def _build_carbon_filter_payload(
         "status": status,
         "current_multiplier": multiplier,
         "canopy_rh_pct": canopy_rh,
-        "entity_id": _enabled_entity_id(
+        "entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
         ),
     }
@@ -297,9 +334,10 @@ def build_run_overview_response(
     counters = data.result.counters if data is not None else stored.counters
 
     run_number = max(1, stored.run_counter)
+    raw_run_name = stored.current_run_name or stored.current_run_metadata.run_name
     run_name = (
-        stored.current_run_name.strip()
-        if isinstance(stored.current_run_name, str) and stored.current_run_name.strip()
+        raw_run_name.strip()
+        if isinstance(raw_run_name, str) and raw_run_name.strip()
         else run_labels["default_run_name"].format(num=run_number)
     )
     phase_day = _days_since(counters.phase_started_at, now_utc)
@@ -312,7 +350,21 @@ def build_run_overview_response(
         else GeneticsType.PHOTOPERIOD
     )
 
-    stability_current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
+    breakdown = data.result.stability_breakdown if data is not None else None
+    raw_limiting = breakdown.limiting_factor if breakdown is not None else "optimal"
+    limiting_factor = raw_limiting if raw_limiting in _VALID_LIMITING_FACTORS else "optimal"
+
+    # Avoid displaying the default 100.0% EMA before any valid climate tick has run.
+    if breakdown is None:
+        stability_current: float | None = None
+        stability_level = "unknown"
+    elif limiting_factor == "sensor_unavailable" and counters.run_stability_hours <= 0.0:
+        stability_current = None
+        stability_level = "poor"
+    else:
+        stability_current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
+        stability_level = _classify_stability_level(stability_current)
+
     stability_run_avg = (
         round(
             max(0.0, min(100.0, counters.run_stability_sum_hours / counters.run_stability_hours)),
@@ -321,16 +373,11 @@ def build_run_overview_response(
         if counters.run_stability_hours > 0.0
         else None
     )
-    raw_limiting = (
-        data.result.stability_breakdown.limiting_factor
-        if data is not None and data.result.stability_breakdown is not None
-        else "optimal"
-    )
-    limiting_factor = raw_limiting if raw_limiting in _VALID_LIMITING_FACTORS else "optimal"
 
     energy_payload = (
         _build_energy_payload(
             hass,
+            coord=coord,
             entry=entry,
             entity_reg=entity_reg,
             entity_map=entity_map,
@@ -368,7 +415,7 @@ def build_run_overview_response(
         "genetics_type": genetics.value,
         "stability_current_pct": stability_current,
         "stability_run_avg_pct": stability_run_avg,
-        "stability_level": _classify_stability_level(stability_current),
+        "stability_level": stability_level,
         "limiting_factor": limiting_factor,
         "energy": energy_payload,
         "carbon_filter": carbon_filter_payload,

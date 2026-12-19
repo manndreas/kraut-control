@@ -128,6 +128,16 @@ export function resolveStabilityPresentation(
     };
   }
 
+  if (baseTone === "muted") {
+    return {
+      tone: "muted",
+      icon: statusToneIcon("muted"),
+      hintKey: "stability_waiting_hint",
+      factorKey: null,
+      hintTone: "muted",
+    };
+  }
+
   return {
     tone: baseTone,
     icon: statusToneIcon(baseTone),
@@ -215,18 +225,33 @@ export function formatPercent(value: number, decimals: number, lang: string): st
   return isGermanLang(lang) ? `${num} %` : `${num}%`;
 }
 
-/** Format kWh compactly (`2.45 kWh` for < 10, `184.6 kWh` for >= 10). */
+/**
+ * Floor carbon-filter wear percentage to a non-negative integer so displayed `%`
+ * never crosses the 80% / 95% status thresholds prematurely and stays honest above 100%.
+ */
+export function akfDisplayPercent(wearPct: number): number {
+  if (!Number.isFinite(wearPct)) return 0;
+  return Math.max(0, Math.floor(wearPct));
+}
+
+/** Format kWh compactly with locale thousands separators (`2.45 kWh`, `1,250.4 kWh`). */
 export function formatEnergyKwh(kwh: number, lang: string): string {
   if (!Number.isFinite(kwh)) return "—";
+  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
   const decimals = Math.abs(kwh) >= 10 ? 1 : 2;
-  return `${formatDecimal(kwh, decimals, lang)} kWh`;
+  const formatted = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(kwh);
+  return `${formatted} kWh`;
 }
 
 /** Format hours compactly with thousands separator for large counters (`1,240` EN / `1.240` DE). */
 export function formatHours(hours: number, lang: string): string {
   if (!Number.isFinite(hours)) return "—";
   const locale = isGermanLang(lang) ? "de-DE" : "en-US";
-  if (Math.abs(hours) >= 10) {
+  // Use 9.95 threshold so 9.96 rounds to "10" instead of "10.0" right below 10.
+  if (Math.abs(hours) >= 9.95) {
     return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(hours));
   }
   return formatDecimal(hours, 1, lang);

@@ -35,10 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   temperature probes, and 1-tap Grow Journal burp logging.
 - **Run, Energy & Maintenance Card & Carbon Filter Reset:** Consolidated the
   Grow Journal sidebar's lifecycle and energy tiles into one card showing
-  run/phase days, **Current** vs. **Run average** stability, live power and
-  electricity cost projections, a humidity-weighted carbon-filter wear bar with
-  guarded reset (`kraut_control.reset_carbon_filter_wear`), and inline-confirmed
-  **Finish (Drying)**, **Finish (Curing)**, and **New run** controls.
+  run/phase days, **Current** vs. **Run average** stability, deduplicated live
+  power (with `kW`/`mW` normalization and offline status) and electricity cost
+  projections, a humidity-weighted carbon-filter wear bar with guarded reset
+  (`kraut_control.reset_carbon_filter_wear`, recorded in the Activity Log),
+  inline-confirmed **Finish run (Drying)**, **Finish drying (Curing)**, and
+  **New run** controls, and a visual Card Picker configuration form.
 
 ### Changed
 

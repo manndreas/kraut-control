@@ -34,7 +34,7 @@ export type CuringJarRhStatus = "burp_needed" | "elevated" | "in_band" | "dry" |
 
 export type CuringMetricCheckStatus = "ok" | "low" | "high" | "unavailable";
 
-export type RunStabilityLevel = "good" | "warn" | "poor";
+export type RunStabilityLevel = "good" | "warn" | "poor" | "unknown";
 
 export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" | "mold_risk" | "humidity_ceiling" | "sensor_unavailable";
 
@@ -730,6 +730,8 @@ export interface CuringOverviewPayload {
 export interface RunEnergyPayload {
   live_power_w: number | null;
   live_power_entity_id?: string | null;
+  live_power_unavailable?: boolean;
+  power_sensor_entity_ids?: string[];
   run_energy_kwh: number;
   lifetime_energy_kwh: number;
   run_cost: number;
@@ -778,7 +780,7 @@ export interface RunOverviewPayload {
   phase_day?: number;
   run_day?: number;
   genetics_type?: string;
-  stability_current_pct?: number;
+  stability_current_pct?: number | null;
   stability_run_avg_pct?: number | null;
   stability_level?: RunStabilityLevel;
   limiting_factor?: RunLimitingFactor;
@@ -888,7 +890,7 @@ export interface GrowboxOverviewPayload {
   curing?: OverviewCuringPayload | null;
   is_dark_period?: boolean;
   dark_period_light_leak_guard?: boolean;
-  stability_current_pct?: number;
+  stability_current_pct?: number | null;
   stability_level?: RunStabilityLevel;
   camera_entity_id?: string | null;
   entities?: OverviewEntitiesPayload;

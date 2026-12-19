@@ -295,11 +295,12 @@ automatically via WebSocket:
 - **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
   Consolidated Grow Journal sidebar card combining active run/phase days,
   **Current** vs. **Run average** climate stability with limiting-factor
-  feedback, live wattage and run/lifetime energy + electricity cost forecast
-  (with 24h warmup status), humidity-weighted **Carbon filter (AKF)** wear bar
-  with guarded `kraut_control.reset_carbon_filter_wear` reset, and
-  inline-confirmed lifecycle transitions (**Finish (Drying)**, **Finish
-  (Curing)**, **New run**):
+  feedback, live deduplicated wattage (with honest unavailable status) and
+  run/lifetime energy + electricity cost forecast (with 24h warmup and
+  no-usage states), humidity-weighted **Carbon filter** wear bar with guarded
+  `kraut_control.reset_carbon_filter_wear` reset (logged to the Activity Log),
+  inline-confirmed lifecycle transitions (**Finish run (Drying)**, **Finish
+  drying (Curing)**, **New run**), and a visual Card Picker configuration form:
 
   ```yaml
   type: custom:kraut-control-run-card

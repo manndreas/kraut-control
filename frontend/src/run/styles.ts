@@ -21,8 +21,9 @@ export const RUN_CARD_STYLES = css`
     /* Lighter tile surface than raw --secondary-background-color (#e5e5e5) so Light Mode stays calm and >= 4.5:1 AA. */
     --run-tile-bg: color-mix(in srgb, var(--kc-surface-subtle) 45%, var(--kc-surface-card));
     --run-tile-muted: color-mix(in srgb, var(--primary-text-color) 72%, var(--kc-surface-card));
-    --run-icon-ok: color-mix(in srgb, #10b981 82%, var(--primary-text-color));
-    --run-icon-warn: color-mix(in srgb, var(--warning-color, #f59e0b) 72%, var(--primary-text-color));
+    /* Mixed with --primary-text-color so icons & progress fills clear >= 3:1 AA in Light & Dark modes. */
+    --run-icon-ok: color-mix(in srgb, #10b981 76%, var(--primary-text-color));
+    --run-icon-warn: color-mix(in srgb, var(--warning-color, #f59e0b) 62%, var(--primary-text-color));
     --run-icon-error: var(--error-color, #e53935);
   }
 
@@ -73,8 +74,9 @@ export const RUN_CARD_STYLES = css`
     justify-content: center;
     flex-shrink: 0;
     --mdc-icon-size: 20px;
-    background: color-mix(in srgb, var(--run-phase-color, #10b981) 18%, transparent);
-    color: var(--run-phase-color, #10b981);
+    background: color-mix(in srgb, var(--run-phase-color, #10b981) 16%, transparent);
+    /* Mix with --primary-text-color so all 8 phase badges clear >= 3:1 AA in Light & Dark modes. */
+    color: color-mix(in srgb, var(--run-phase-color, #10b981) 60%, var(--primary-text-color));
   }
 
   .run-titles {
@@ -130,13 +132,16 @@ export const RUN_CARD_STYLES = css`
     font-family: inherit;
     font-size: inherit;
     font-weight: 500;
+    text-decoration: underline dotted color-mix(in srgb, currentColor 48%, transparent);
+    text-underline-offset: 2px;
     cursor: pointer;
-    transition: color 0.15s ease, background-color 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease, text-decoration-color 0.15s ease;
   }
 
   .run-day-btn:hover {
     color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
+    text-decoration-color: currentColor;
   }
 
   .run-day-static {
@@ -252,6 +257,13 @@ export const RUN_CARD_STYLES = css`
     white-space: nowrap;
   }
 
+  .run-kpi-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
   .run-status-icon {
     --mdc-icon-size: 15px;
     flex-shrink: 0;
@@ -279,7 +291,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   button.run-kpi-tile:hover:not(:disabled) .run-open-icon,
-  button.run-watt-pill:hover .run-open-icon {
+  button.run-watt-pill:hover .run-open-icon,
+  button.run-akf-hours-btn:hover .run-open-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
   }
@@ -380,8 +393,17 @@ export const RUN_CARD_STYLES = css`
     cursor: default;
   }
 
+  .run-watt-pill.is-unavailable {
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
+    background: color-mix(in srgb, var(--error-color, #e53935) 10%, var(--kc-surface-card));
+  }
+
   .run-watt-icon {
     color: var(--run-icon-warn);
+  }
+
+  .run-watt-icon.is-error {
+    color: var(--run-icon-error);
   }
 
   /* ── Block 3: Carbon Filter (AKF) Wear Bar ─────────────────────────────── */
@@ -406,14 +428,16 @@ export const RUN_CARD_STYLES = css`
     min-width: 60px;
     height: 7px;
     border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
+    background: var(--run-tile-bg);
+    /* Hairline inset border keeps the unfilled track clearly visible in Dark Mode. */
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
     overflow: hidden;
   }
 
   .run-akf-fill {
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: #10b981;
+    background: var(--run-icon-ok);
     transition: width 0.25s ease;
   }
 
@@ -422,17 +446,18 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-fill.is-warn {
-    background: var(--warning-color, #f59e0b);
+    background: var(--run-icon-warn);
   }
 
   .run-akf-fill.is-error {
-    background: var(--error-color, #e53935);
+    background: var(--run-icon-error);
   }
 
   .run-akf-hours-btn {
     appearance: none;
     display: inline-flex;
     align-items: center;
+    gap: 4px;
     min-height: 28px;
     padding: 2px 6px;
     margin: -2px -6px -2px 0;

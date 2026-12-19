@@ -50,7 +50,7 @@ type CuringJarRhStatus = Literal[
     "unavailable",
 ]
 type CuringMetricCheckStatus = Literal["ok", "low", "high", "unavailable"]
-type RunStabilityLevel = Literal["good", "warn", "poor"]
+type RunStabilityLevel = Literal["good", "warn", "poor", "unknown"]
 type RunLimitingFactor = Literal[
     "optimal",
     "temperature",
@@ -857,6 +857,8 @@ class RunEnergyPayload(TypedDict):
 
     live_power_w: float | None
     live_power_entity_id: NotRequired[str | None]
+    live_power_unavailable: NotRequired[bool]
+    power_sensor_entity_ids: NotRequired[list[str]]
     run_energy_kwh: float
     lifetime_energy_kwh: float
     run_cost: float
@@ -911,7 +913,7 @@ class RunOverviewPayload(TypedDict):
     phase_day: NotRequired[int]
     run_day: NotRequired[int]
     genetics_type: NotRequired[str]
-    stability_current_pct: NotRequired[float]
+    stability_current_pct: NotRequired[float | None]
     stability_run_avg_pct: NotRequired[float | None]
     stability_level: NotRequired[RunStabilityLevel]
     limiting_factor: NotRequired[RunLimitingFactor]
@@ -1041,7 +1043,7 @@ class GrowboxOverviewPayload(TypedDict):
     curing: NotRequired[OverviewCuringPayload | None]
     is_dark_period: NotRequired[bool]
     dark_period_light_leak_guard: NotRequired[bool]
-    stability_current_pct: NotRequired[float]
+    stability_current_pct: NotRequired[float | None]
     stability_level: NotRequired[RunStabilityLevel]
     camera_entity_id: NotRequired[str | None]
     entities: NotRequired[OverviewEntitiesPayload]

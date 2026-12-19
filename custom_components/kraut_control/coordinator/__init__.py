@@ -872,6 +872,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self.stored_state.counters,
                 carbon_filter_wear_hours=0.0,
             )
+            hours_label = (
+                f"{round(previous_hours):d}" if previous_hours >= 10.0 else f"{previous_hours:.1f}"
+            )
+            self._emit_lifecycle_activity(
+                kind="carbon_filter_replaced",
+                reason_key="carbon_filter_replaced",
+                detail=hours_label,
+            )
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
         return previous_hours

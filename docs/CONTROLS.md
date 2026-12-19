@@ -155,8 +155,9 @@ opening Developer Tools:
 
 - **Dashboard Confirmation Buttons:** In the **Run & Maintenance** card
   (`custom:kraut-control-run-card`) of each growbox's **Grow Journal** subview,
-  phase-aware buttons (**Finish (Drying)**, **Finish (Curing)**, and **New
-  run**) open an inline confirmation bar (`Escape` cancels) before executing.
+  phase-aware buttons (**Finish run (Drying)**, **Finish drying (Curing)**, and
+  **New run**) open an inline confirmation bar (`Escape` cancels) before
+  executing.
 - **Guided Options Dialog:** Open **Settings → Devices & services →
   KrautControl → Configure → Manage Grow Run** to enter an optional strain/run
   name, starting phase, phase day (e.g., for rooted clones), operating mode,

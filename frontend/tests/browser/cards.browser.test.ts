@@ -1916,11 +1916,29 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Escape closes confirm bar and restores focus to trigger
-    haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    // Escape closes confirm bar and restores focus to trigger (even when focus leaves ha-card)
+    const outsideFocus = document.createElement("button");
+    document.body.appendChild(outsideFocus);
+    outsideFocus.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await nextFrame(card);
+    outsideFocus.remove();
     expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).toBeNull();
     expect(card.shadowRoot?.activeElement).toBe(finishBtn);
+
+    // Clickable stability & AKF hours expose open-in-new drill-down icons
+    expect(
+      card.shadowRoot?.querySelector('[data-kpi="stability_current"] .run-open-icon'),
+    ).not.toBeNull();
+    expect(card.shadowRoot?.querySelector(".run-akf-hours-btn .run-open-icon")).not.toBeNull();
+
+    // Very narrow <= 265px container collapses KPI grid to 1 column with zero overflow
+    wrapper.style.width = "250px";
+    await nextFrame(card);
+    const kpiGrid = card.shadowRoot?.querySelector<HTMLElement>(".run-kpi-grid");
+    const narrowCols = getComputedStyle(kpiGrid!).gridTemplateColumns.trim().split(/\s+/);
+    expect(narrowCols.length).toBe(1);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
     // Wide >= 560px container switches energy KPIs into 4 columns with zero overflow
     wrapper.style.width = "620px";
