@@ -16,6 +16,7 @@ from ...const import (
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_PH_SENSOR,
     CONF_PULSE_SECONDS,
     CONF_SOIL_MOISTURE_SENSOR,
@@ -26,6 +27,7 @@ from ...const import (
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_MAX_EC_MS_CM,
     DEFAULT_MAX_PH,
+    DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
     DEFAULT_MAX_WATER_TEMP_C,
     DEFAULT_MIN_EC_MS_CM,
     DEFAULT_MIN_PH,
@@ -129,6 +131,23 @@ def _classify_vwc_status(
     return "in_band"
 
 
+def _format_advisor_recommendation(
+    *,
+    irr_labels: dict[str, str],
+    reason_key: str | None,
+    pulse_seconds: float | None,
+    fallback: str | None,
+) -> str | None:
+    """Format an Advisor watering suggestion cleanly in the active UI language."""
+    if reason_key and pulse_seconds is not None and pulse_seconds > 0.0:
+        reason_label = irr_labels.get(f"advisor_reason_{reason_key}", reason_key)
+        return irr_labels["advisor_action"].format(
+            seconds=round(pulse_seconds),
+            reason=reason_label,
+        )
+    return fallback
+
+
 def _serialize_zone(
     *,
     resolved_lang: str,
@@ -161,6 +180,11 @@ def _serialize_zone(
         if rt is not None
         else float(d.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
     )
+    max_watchdog_s = (
+        rt.config.max_pulse_watchdog_seconds
+        if rt is not None
+        else float(d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS))
+    )
     interval_hours = (
         rt.config.interval_hours
         if rt is not None
@@ -190,7 +214,12 @@ def _serialize_zone(
         reservoir_empty = rt.telemetry.reservoir_empty
         leak_detected = rt.telemetry.leak_detected
         leak_sensor_unavailable = rt.telemetry.leak_sensor_unavailable
-        advisor_rec = rt.result.advisor_recommendation
+        advisor_rec = _format_advisor_recommendation(
+            irr_labels=irr_labels,
+            reason_key=rt.result.advisor_reason_key,
+            pulse_seconds=rt.result.advisor_pulse_seconds,
+            fallback=rt.result.advisor_recommendation,
+        )
         next_trans = rt.result.next_transition_utc
         ec_val = rt.telemetry.ec_ms_cm
         ph_val = rt.telemetry.ph
@@ -243,12 +272,28 @@ def _serialize_zone(
         if z_state.last_completed_watering_at is not None
         else None
     )
+    next_interval_at_iso = (
+        (z_state.last_completed_watering_at + timedelta(hours=interval_hours)).isoformat()
+        if (
+            mode is IrrigationMode.INTERVAL
+            and not is_locked
+            and not is_pulsing
+            and not is_soaking
+            and status is not IrrigationZoneStatus.STANDBY
+            and z_state.last_completed_watering_at is not None
+        )
+        else None
+    )
 
     daily_runtime_s = round(max(0.0, z_state.daily_runtime_seconds), 1)
     safe_daily_max_s = round(max(0.0, daily_max_s), 1)
     daily_budget_pct = (
         round((daily_runtime_s / safe_daily_max_s) * 100.0, 1) if safe_daily_max_s > 0.0 else 0.0
     )
+    remaining_budget_s = (
+        max(0.0, safe_daily_max_s - daily_runtime_s) if safe_daily_max_s > 0.0 else pulse_seconds
+    )
+    effective_pulse_s = round(max(0.0, min(pulse_seconds, max_watchdog_s, remaining_budget_s)), 1)
 
     band_low = round(vwc_band.low, 1)
     band_high = round(vwc_band.high, 1)
@@ -342,6 +387,7 @@ def _serialize_zone(
         "pulse_ends_at_iso": pulse_ends_at_iso,
         "soak_until_iso": soak_until_iso,
         "last_watered_iso": last_watered_iso,
+        "next_interval_at_iso": next_interval_at_iso,
         "pulses_in_cycle": int(z_state.pulses_in_current_cycle),
         "advisor_recommendation": advisor_rec,
         "has_vwc_sensor": has_vwc_sensor,
@@ -353,6 +399,7 @@ def _serialize_zone(
         "daily_max_s": safe_daily_max_s,
         "daily_budget_pct": daily_budget_pct,
         "pulse_seconds": round(pulse_seconds, 1),
+        "effective_pulse_seconds": effective_pulse_s,
         "interval_hours": round(interval_hours, 1),
         "nutrient_drift": nutrient_drift,
         "reservoir_empty": reservoir_empty,

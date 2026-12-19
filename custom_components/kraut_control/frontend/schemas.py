@@ -71,8 +71,10 @@ type OverviewAlertKind = Literal[
     "condensation_risk",
     "lung_room_mold_risk",
     "irrigation_lockout",
+    "leak_sensor_unavailable",
     "sensor_degraded",
     "curing_burp_needed",
+    "carbon_filter_replace",
 ]
 type OverviewTimerKind = Literal["maintenance_pause", "manual_hold", "inspection_light"]
 
@@ -606,6 +608,9 @@ class NavSummaryPayload(TypedDict):
     snapshot_count: NotRequired[int]
     journal_count: NotRequired[int]
     has_camera: NotRequired[bool]
+    carbon_filter_status: NotRequired[RunCarbonFilterStatus | None]
+    carbon_filter_wear_pct: NotRequired[float | None]
+    carbon_filter_entity_id: NotRequired[str | None]
     devices_total: NotRequired[int]
     devices_active: NotRequired[int]
     devices_paused: NotRequired[int]
@@ -733,6 +738,7 @@ class IrrigationZonePayload(TypedDict):
     pulse_ends_at_iso: NotRequired[str | None]
     soak_until_iso: NotRequired[str | None]
     last_watered_iso: NotRequired[str | None]
+    next_interval_at_iso: NotRequired[str | None]
     pulses_in_cycle: int
     advisor_recommendation: NotRequired[str | None]
     has_vwc_sensor: bool
@@ -744,6 +750,7 @@ class IrrigationZonePayload(TypedDict):
     daily_max_s: float
     daily_budget_pct: float
     pulse_seconds: float
+    effective_pulse_seconds: NotRequired[float]
     interval_hours: float
     nutrient_drift: bool
     reservoir_empty: bool
@@ -943,6 +950,7 @@ class OverviewStatusPayload(TypedDict):
     reason: str
     priority: NotRequired[str | None]
     advisor_recommendation: NotRequired[str | None]
+    manual_override_names: NotRequired[list[str]]
     excluded_actuators_count: int
     excluded_actuator_names: list[str]
     timers: list[OverviewTimerItem]
@@ -971,6 +979,7 @@ class OverviewLightPayload(TypedDict):
     """Compact grow-light photoperiod summary for lit growboxes."""
 
     is_on: bool
+    scheduled_is_on: NotRequired[bool]
     unavailable: bool
     is_dimmable: bool
     level_pct: float | None
@@ -984,6 +993,16 @@ class OverviewDryingPayload(TypedDict):
     equilibrium_hours: float
     equilibrium_target_hours: float
     equilibrium_ready: bool
+    entity_id: NotRequired[str | None]
+
+
+class OverviewCuringPayload(TypedDict):
+    """Compact curing container summary for tents with configured curing jars."""
+
+    container_count: int
+    burp_needed_count: int
+    min_rh_pct: float | None
+    max_rh_pct: float | None
     entity_id: NotRequired[str | None]
 
 
@@ -1019,6 +1038,9 @@ class GrowboxOverviewPayload(TypedDict):
     metrics: NotRequired[OverviewMetricsPayload]
     light: NotRequired[OverviewLightPayload | None]
     drying: NotRequired[OverviewDryingPayload | None]
+    curing: NotRequired[OverviewCuringPayload | None]
+    is_dark_period: NotRequired[bool]
+    dark_period_light_leak_guard: NotRequired[bool]
     stability_current_pct: NotRequired[float]
     stability_level: NotRequired[RunStabilityLevel]
     camera_entity_id: NotRequired[str | None]

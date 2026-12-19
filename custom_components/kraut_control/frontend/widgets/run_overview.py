@@ -145,6 +145,7 @@ def _build_energy_payload(
     counters: Any,
     now_utc: datetime,
     active_phase: Any,
+    phase_day: int,
     genetics: GeneticsType,
     data: Any,
 ) -> dict[str, Any]:
@@ -171,11 +172,12 @@ def _build_energy_payload(
         price_per_kwh=price,
         phase=active_phase,
         genetics=genetics,
+        phase_day=phase_day,
     )
     remaining_days = (
         projection.assumed_remaining_days
         if projection is not None
-        else estimate_remaining_run_days(active_phase, genetics)
+        else estimate_remaining_run_days(active_phase, genetics, phase_day=phase_day)
     )
     warmup_complete = projection is not None
     warmup_remaining_h = 0.0 if warmup_complete else round(max(0.0, 24.0 - elapsed_hours), 1)
@@ -213,6 +215,22 @@ def _build_energy_payload(
     }
 
 
+def compute_carbon_filter_wear(
+    entry: Any,
+    counters: Any,
+) -> tuple[float, float, float, str] | None:
+    """Return ``(wear_hours, max_hours, wear_pct, status)`` when exhaust + AKF are enabled."""
+    has_akf = bool(entry.data.get(CONF_EXHAUST_FAN)) and bool(
+        entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+    )
+    if not has_akf:
+        return None
+    wear_hours = round(max(0.0, counters.carbon_filter_wear_hours), 1)
+    max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
+    wear_pct = round(min(100.0, (wear_hours / max_hours) * 100.0), 1) if max_hours > 0.0 else 0.0
+    return wear_hours, max_hours, wear_pct, _classify_akf_status(wear_pct)
+
+
 def _build_carbon_filter_payload(
     *,
     entry: Any,
@@ -222,15 +240,11 @@ def _build_carbon_filter_payload(
     data: Any,
 ) -> dict[str, Any] | None:
     """Serialize humidity-weighted carbon filter wear bar when exhaust + AKF are enabled."""
-    has_akf = bool(entry.data.get(CONF_EXHAUST_FAN)) and bool(
-        entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-    )
-    if not has_akf:
+    wear = compute_carbon_filter_wear(entry, counters)
+    if wear is None:
         return None
 
-    wear_hours = round(max(0.0, counters.carbon_filter_wear_hours), 1)
-    max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
-    wear_pct = round(min(100.0, (wear_hours / max_hours) * 100.0), 1) if max_hours > 0.0 else 0.0
+    wear_hours, max_hours, wear_pct, status = wear
     grow_metrics = data.result.growbox_metrics if data is not None else None
     canopy_rh = round(grow_metrics.relative_humidity_pct, 1) if grow_metrics is not None else None
     multiplier = (
@@ -241,7 +255,7 @@ def _build_carbon_filter_payload(
         "wear_hours": wear_hours,
         "max_hours": max_hours,
         "wear_pct": wear_pct,
-        "status": _classify_akf_status(wear_pct),
+        "status": status,
         "current_multiplier": multiplier,
         "canopy_rh_pct": canopy_rh,
         "entity_id": _enabled_entity_id(
@@ -323,6 +337,7 @@ def build_run_overview_response(
             counters=counters,
             now_utc=now_utc,
             active_phase=active_phase,
+            phase_day=phase_day,
             genetics=genetics,
             data=data,
         )

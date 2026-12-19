@@ -279,11 +279,12 @@ automatically via WebSocket:
   Harvest-stage overview shown automatically during `drying` / `curing` or when
   curing containers are configured (automatically promoted into Column 3 above
   **Airflow** on dedicated drying tents without a grow light). Displays Drying
-  `60/60` day count, 24-hour passive equilibrium progress with engine status
-  feedback, clickable live `60/60` Temp/RH target-band chips, per-container
-  `58–62% RH` bullet gauges with burp-threshold markers and WCAG AA **Burp
-  needed** pills, optional jar temperature probes, and 1-tap Grow Journal burp
-  logging:
+  `60/60` day count, 24-hour passive equilibrium progress with honest reset and
+  status feedback, clickable live `60/60` Temp/RH target-band chips, curing
+  day/week context, top-first **Burp needed** alerts, shared-scale `58–62% RH`
+  bullet gauges with `< 55%` stall and burp-threshold markers, jar temperature
+  probes (including offline state), last-burped timestamps, and an interactive
+  Grow Journal burp picker:
 
   ```yaml
   type: custom:kraut-control-curing-card

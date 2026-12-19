@@ -3,32 +3,41 @@
  *
  * Replaces the scattered drying equilibrium & per-jar HA tile stack with one
  * Home Assistant-native card featuring:
+ * - Top-first burp alert banner (`role="status" aria-live="polite"`) whenever
+ *   any curing jar reaches its burp threshold,
  * - Drying 60/60 equilibrium readiness block (drying day, 24h passive stability
- *   progress bar with engine status hint, and clickable live 60/60 Temp/RH
- *   target-band check chips),
- * - Multi-container curing jar list with focused 58–62% RH bullet gauges,
- *   burp-threshold tick markers, optional clickable jar temperature, and
- *   high-contrast WCAG AA `Burp needed` alert pills,
- * - 1-tap `Log burp` journal action writing a live RH snapshot via
- *   `kraut_control.add_journal_entry` with toast feedback,
+ *   progress bar with honest reset/waiting status, explanatory `<kc-tooltip>`,
+ *   clickable 60/60 Temp/RH target-band chips, and next-step link when ready),
+ * - Curing phase day/week context header when jars are monitored in Curing,
+ * - Multi-container curing jar list with shared-scale 55%/58–62%/burp RH bullet
+ *   gauges, honest offline temperature chips, last-burped age, and WCAG AA pills,
+ * - Inline burp-container picker & preview bar (`Escape` cancels) writing via
+ *   `kraut_control.add_journal_entry` with toast & optimistic card feedback,
  * - Real-time push updates via `kraut_control/subscribe_curing_overview`.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import "../components/tooltip.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import {
   buildBurpJournalNote,
   type CuringCardConfig,
   type CuringTone,
+  computeCuringWeek,
   computeJarGauge,
+  computeSharedJarScale,
+  defaultBurpSelectionIds,
+  EQUILIBRIUM_RESET_RH_MARGIN_PCT,
   equilibriumIcon,
   equilibriumTone,
   formatCompactNum,
   formatDecimal,
   formatPercent,
+  formatRelativeBurpAge,
   formatTemp,
   type JarGaugeGeometry,
+  type JarGaugeScale,
   jarStatusIcon,
   jarStatusLabelKey,
   jarStatusTone,
@@ -51,17 +60,27 @@ import type {
   CuringOverviewPayload,
   HomeAssistant,
 } from "../types.ts";
-import { dispatchMoreInfo, resolveCardLabels, resolveCardLang, tCard } from "./shared.ts";
+import {
+  dispatchMoreInfo,
+  navigateToLovelacePath,
+  resolveCardLabels,
+  resolveCardLang,
+  tCard,
+} from "./shared.ts";
 
-export type { CuringCardConfig, CuringTone, JarGaugeGeometry };
+export type { CuringCardConfig, CuringTone, JarGaugeGeometry, JarGaugeScale };
 export {
   buildBurpJournalNote,
+  computeCuringWeek,
   computeJarGauge,
+  computeSharedJarScale,
+  defaultBurpSelectionIds,
   equilibriumIcon,
   equilibriumTone,
   formatCompactNum,
   formatDecimal,
   formatPercent,
+  formatRelativeBurpAge,
   formatTemp,
   jarStatusIcon,
   jarStatusLabelKey,
@@ -84,6 +103,10 @@ export class KrautControlCuringCard extends LitElement {
     _error: { state: true },
     _loggingBurp: { state: true },
     _actionError: { state: true },
+    _burpPanelOpen: { state: true },
+    _selectedBurpIds: { state: true },
+    _recentBurpedAt: { state: true },
+    _lastLoggedAt: { state: true },
   };
 
   static getStubConfig(): CuringCardConfig {
@@ -104,6 +127,10 @@ export class KrautControlCuringCard extends LitElement {
   declare private _error: string | null;
   declare private _loggingBurp: boolean;
   declare private _actionError: string | null;
+  declare private _burpPanelOpen: boolean;
+  declare private _selectedBurpIds: string[];
+  declare private _recentBurpedAt: Record<string, string>;
+  declare private _lastLoggedAt: string | null;
 
   constructor() {
     super();
@@ -113,6 +140,10 @@ export class KrautControlCuringCard extends LitElement {
     this._error = null;
     this._loggingBurp = false;
     this._actionError = null;
+    this._burpPanelOpen = false;
+    this._selectedBurpIds = [];
+    this._recentBurpedAt = {};
+    this._lastLoggedAt = null;
     this._wsSub = new WsSubscriptionController<CuringOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_curing_overview",
       fallbackType: "kraut_control/curing_overview",
@@ -121,6 +152,7 @@ export class KrautControlCuringCard extends LitElement {
         this._loading = false;
         this._error = null;
         this._retryAfterMs = 0;
+        this._reconcileBurpSelection(payload.containers || []);
         this._lastWatchKey = this._computeWatchKey();
       },
       onError: (err) => {
@@ -136,6 +168,8 @@ export class KrautControlCuringCard extends LitElement {
     this._lastWatchKey = "";
     this._error = null;
     this._actionError = null;
+    this._burpPanelOpen = false;
+    this._selectedBurpIds = [];
     this._retryAfterMs = 0;
     if (this._hass) {
       this._syncSubscription(true);
@@ -152,6 +186,7 @@ export class KrautControlCuringCard extends LitElement {
     const watchKey = this._computeWatchKey();
     if (watchKey !== this._lastWatchKey) {
       this._lastWatchKey = watchKey;
+      this._syncSubscription(false);
       if (!this._wsSub.isSubscribed) {
         void this._wsSub.refresh();
       } else {
@@ -235,6 +270,24 @@ export class KrautControlCuringCard extends LitElement {
     return parts.join("|");
   }
 
+  private _reconcileBurpSelection(containers: readonly CuringContainerPayload[]): void {
+    if (!this._burpPanelOpen) return;
+    if (containers.length === 0) {
+      this._burpPanelOpen = false;
+      this._selectedBurpIds = [];
+      return;
+    }
+    const validIds = new Set(containers.map((c) => c.container_id));
+    this._selectedBurpIds = this._selectedBurpIds.filter((id) => validIds.has(id));
+  }
+
+  private _handleKeydown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && this._burpPanelOpen) {
+      ev.stopPropagation();
+      this._burpPanelOpen = false;
+    }
+  };
+
   private _handleRetry(): void {
     this._error = null;
     this._retryAfterMs = 0;
@@ -248,15 +301,43 @@ export class KrautControlCuringCard extends LitElement {
     }
   }
 
-  private async _handleLogBurp(): Promise<void> {
+  private _toggleBurpPanel(): void {
+    const containers = this._data?.containers || [];
+    if (!containers.length || this._loggingBurp) return;
+    this._actionError = null;
+    if (this._burpPanelOpen) {
+      this._burpPanelOpen = false;
+      return;
+    }
+    this._selectedBurpIds = defaultBurpSelectionIds(containers);
+    this._burpPanelOpen = true;
+  }
+
+  private _toggleBurpContainer(containerId: string): void {
+    if (this._selectedBurpIds.includes(containerId)) {
+      this._selectedBurpIds = this._selectedBurpIds.filter((id) => id !== containerId);
+    } else {
+      this._selectedBurpIds = [...this._selectedBurpIds, containerId];
+    }
+  }
+
+  private async _confirmLogBurp(): Promise<void> {
     const data = this._data;
     const statusEid = data?.status_entity_id;
-    if (!this._hass || !data || !statusEid || !data.containers.length || this._loggingBurp) {
+    const selectedIds = this._selectedBurpIds;
+    if (
+      !this._hass ||
+      !data ||
+      !statusEid ||
+      !data.containers.length ||
+      !selectedIds.length ||
+      this._loggingBurp
+    ) {
       return;
     }
     const lang = this._lang();
     const labels = this._labels();
-    const noteText = buildBurpJournalNote(data.containers, lang, labels);
+    const noteText = buildBurpJournalNote(data.containers, lang, labels, selectedIds);
     this._loggingBurp = true;
     this._actionError = null;
     try {
@@ -274,6 +355,14 @@ export class KrautControlCuringCard extends LitElement {
           service_data: serviceData,
         });
       }
+      const nowIso = new Date().toISOString();
+      const updatedRecent = { ...this._recentBurpedAt };
+      for (const cid of selectedIds) {
+        updatedRecent[cid] = nowIso;
+      }
+      this._recentBurpedAt = updatedRecent;
+      this._lastLoggedAt = nowIso;
+      this._burpPanelOpen = false;
       showToast(this._t("log_burp_toast"), { host: this, kind: "success" });
     } catch (err) {
       this._actionError = `${this._t("log_burp_error")} ${extractHaErrorMessage(err)}`;
@@ -282,10 +371,23 @@ export class KrautControlCuringCard extends LitElement {
     }
   }
 
+  private _effectiveLastBurpedAt(jar: CuringContainerPayload): string | null {
+    const serverIso = jar.last_burped_at ?? null;
+    const localIso = this._recentBurpedAt[jar.container_id] ?? null;
+    if (!serverIso) return localIso;
+    if (!localIso) return serverIso;
+    const serverTs = Date.parse(serverIso);
+    const localTs = Date.parse(localIso);
+    return Number.isFinite(localTs) && (!Number.isFinite(serverTs) || localTs >= serverTs)
+      ? localIso
+      : serverIso;
+  }
+
   private _renderEquilibriumStatusText(drying: CuringDryingPayload, lang: string): string {
     const [eqLow, eqHigh] = drying.equilibrium_rh_band;
     const lowStr = formatCompactNum(eqLow, lang);
     const highStr = formatCompactNum(eqHigh, lang);
+    const limitStr = formatCompactNum(eqHigh + EQUILIBRIUM_RESET_RH_MARGIN_PCT, lang);
     switch (drying.equilibrium_state) {
       case "ready":
         return this._t("eq_state_ready");
@@ -293,11 +395,14 @@ export class KrautControlCuringCard extends LitElement {
         return this._t("eq_state_holding", { low: lowStr, high: highStr });
       case "paused_intervention":
         return this._t("eq_state_paused_intervention");
-      case "waiting_rh": {
-        const rhStr =
-          drying.canopy_rh_pct !== null ? formatPercent(drying.canopy_rh_pct, 1, lang) : "—";
-        return this._t("eq_state_waiting_rh", { low: lowStr, high: highStr, rh: rhStr });
-      }
+      case "reset_high_rh":
+        return this._t("eq_state_reset_high_rh", {
+          limit: limitStr,
+          low: lowStr,
+          high: highStr,
+        });
+      case "waiting_rh":
+        return this._t("eq_state_waiting_rh", { low: lowStr, high: highStr });
       default:
         return this._t("eq_state_unavailable");
     }
@@ -318,24 +423,28 @@ export class KrautControlCuringCard extends LitElement {
     const lowStr = formatCompactNum(check.band[0], lang);
     const highStr = formatCompactNum(check.band[1], lang);
     const unitDisplay = kind === "temp" ? " °C" : lang.startsWith("de") ? " %" : "%";
-    const bandStr = `${lowStr}–${highStr}${unitDisplay}`;
-
-    let icon = "mdi:help-circle-outline";
-    let statusHint = "";
-    if (check.status === "ok") {
-      icon = "mdi:check-circle-outline";
-    } else if (check.status === "low") {
-      icon = "mdi:arrow-down-circle-outline";
-      statusHint = ` · ${this._t("check_low")}`;
-    } else if (check.status === "high") {
-      icon = "mdi:arrow-up-circle-outline";
-      statusHint = ` · ${this._t("check_high")}`;
-    }
-    const titleText = `${this._t("check_target_hint", {
+    const targetText = this._t("check_target_hint", {
       low: lowStr,
       high: highStr,
       unit: unitDisplay,
-    })}${statusHint}`;
+    });
+
+    let icon = "mdi:help-circle-outline";
+    let statusWord = this._t("check_unavailable");
+    if (check.status === "ok") {
+      icon = "mdi:check-circle-outline";
+      statusWord = this._t("check_ok");
+    } else if (check.status === "low") {
+      icon = "mdi:arrow-down-circle-outline";
+      statusWord = this._t("check_low");
+    } else if (check.status === "high") {
+      icon = "mdi:arrow-up-circle-outline";
+      statusWord = this._t("check_high");
+    }
+    const titleText = `${targetText} · ${statusWord}`;
+    const ariaLabel = check.entity_id
+      ? `${label} ${valStr} (${titleText}) — ${this._t("open_details")}`
+      : `${label} ${valStr} (${titleText})`;
 
     return html`
       <button
@@ -344,6 +453,7 @@ export class KrautControlCuringCard extends LitElement {
         data-climate-check=${kind}
         ?disabled=${!check.entity_id}
         title=${titleText}
+        aria-label=${ariaLabel}
         @click=${() => this._openMoreInfo(check.entity_id)}
       >
         <span class="cur-check-main">
@@ -351,14 +461,25 @@ export class KrautControlCuringCard extends LitElement {
             <span class="cur-check-lbl">${label}</span>
             <span class="cur-check-val cur-tabular">${valStr}</span>
           </span>
-          <span class="cur-check-band cur-tabular">${bandStr}</span>
+          <span class="cur-check-band cur-tabular">${targetText}</span>
         </span>
-        <ha-icon class="cur-check-icon" icon=${icon} aria-hidden="true"></ha-icon>
+        <span class="cur-check-icons" aria-hidden="true">
+          <ha-icon class="cur-check-icon" icon=${icon}></ha-icon>
+          ${
+            check.entity_id
+              ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new"></ha-icon>`
+              : nothing
+          }
+        </span>
       </button>
     `;
   }
 
-  private _renderDryingBlock(drying: CuringDryingPayload, lang: string): TemplateResult {
+  private _renderDryingBlock(
+    drying: CuringDryingPayload,
+    journalPath: string | null | undefined,
+    lang: string,
+  ): TemplateResult {
     const tone = equilibriumTone(drying.equilibrium_state);
     const icon = equilibriumIcon(drying.equilibrium_state);
     const statusText = this._renderEquilibriumStatusText(drying, lang);
@@ -366,6 +487,15 @@ export class KrautControlCuringCard extends LitElement {
     const hoursStr = formatCompactNum(drying.equilibrium_hours, lang);
     const targetStr = formatCompactNum(drying.equilibrium_target_hours, lang);
     const [minDays, maxDays] = drying.typical_days_band;
+    const [eqLow, eqHigh] = drying.equilibrium_rh_band;
+    const [rhLow, rhHigh] = drying.rh_check.band;
+    const dryingTooltip = this._t("drying_tooltip", {
+      low: formatCompactNum(eqLow, lang),
+      high: formatCompactNum(eqHigh, lang),
+      limit: formatCompactNum(eqHigh + EQUILIBRIUM_RESET_RH_MARGIN_PCT, lang),
+      rh_low: formatCompactNum(rhLow, lang),
+      rh_high: formatCompactNum(rhHigh, lang),
+    });
     const eqProgressText = drying.equilibrium_ready
       ? this._t("eq_ready_badge")
       : this._t("eq_hours_progress", { hours: hoursStr, target: targetStr });
@@ -378,22 +508,35 @@ export class KrautControlCuringCard extends LitElement {
     return html`
       <div class="cur-drying" data-drying-block="true">
         <div class="cur-drying-head">
-          <button
-            type="button"
-            class="cur-drying-ident"
-            data-drying-eq-btn="true"
-            ?disabled=${!drying.equilibrium_entity_id}
-            title=${drying.equilibrium_entity_id ? this._t("open_details") : ""}
-            @click=${() => this._openMoreInfo(drying.equilibrium_entity_id)}
-          >
+          <div class="cur-drying-left">
             <span class="cur-badge-circle is-${tone}" aria-hidden="true">
               <ha-icon icon=${icon}></ha-icon>
             </span>
-            <span class="cur-drying-titles">
-              <span class="cur-drying-title">${this._t("drying_title")}</span>
+            <div class="cur-drying-titles">
+              <div class="cur-title-row">
+                <button
+                  type="button"
+                  class="cur-drying-ident"
+                  data-drying-eq-btn="true"
+                  ?disabled=${!drying.equilibrium_entity_id}
+                  title=${drying.equilibrium_entity_id ? this._t("open_details") : ""}
+                  @click=${() => this._openMoreInfo(drying.equilibrium_entity_id)}
+                >
+                  <span class="cur-drying-title">${this._t("drying_title")}</span>
+                  ${
+                    drying.equilibrium_entity_id
+                      ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                      : nothing
+                  }
+                </button>
+                <kc-tooltip
+                  .text=${dryingTooltip}
+                  .label=${this._t("drying_title")}
+                ></kc-tooltip>
+              </div>
               <span class="cur-drying-sub">${statusText}</span>
-            </span>
-          </button>
+            </div>
+          </div>
           <div class="cur-day-meta cur-tabular">
             <span class="cur-day-val">${this._t("drying_day", { day: drying.drying_day })}</span>
             <span class="cur-day-ref">
@@ -420,7 +563,12 @@ export class KrautControlCuringCard extends LitElement {
             ></div>
           </div>
           <span class="cur-eq-hours cur-tabular ${drying.equilibrium_ready ? "is-ok" : ""}">
-            ${eqProgressText}
+            ${
+              drying.equilibrium_ready
+                ? html`<ha-icon icon="mdi:check-circle" aria-hidden="true"></ha-icon>`
+                : nothing
+            }
+            <span>${eqProgressText}</span>
           </span>
         </div>
 
@@ -428,11 +576,84 @@ export class KrautControlCuringCard extends LitElement {
           ${this._renderClimateCheckChip("temp", drying.temp_check, lang)}
           ${this._renderClimateCheckChip("rh", drying.rh_check, lang)}
         </div>
+
+        ${
+          drying.equilibrium_ready && journalPath
+            ? html`
+                <div class="cur-next-step">
+                  <button
+                    type="button"
+                    class="kc-btn-secondary"
+                    data-open-run="true"
+                    @click=${() => navigateToLovelacePath(journalPath)}
+                  >
+                    <span>${this._t("eq_next_step_btn")}</span>
+                    <ha-icon icon="mdi:arrow-right" aria-hidden="true"></ha-icon>
+                  </button>
+                </div>
+              `
+            : nothing
+        }
       </div>
     `;
   }
 
-  private _renderJarRow(jar: CuringContainerPayload, lang: string): TemplateResult {
+  private _renderCuringContextBlock(phaseDay: number): TemplateResult {
+    const week = computeCuringWeek(phaseDay);
+    const cadence = week <= 2 ? this._t("curing_cadence_early") : this._t("curing_cadence_late");
+    return html`
+      <div class="cur-drying" data-curing-context="true">
+        <div class="cur-drying-head">
+          <div class="cur-drying-left">
+            <span class="cur-badge-circle is-ok" aria-hidden="true">
+              <ha-icon icon="mdi:bottle-tonic-outline"></ha-icon>
+            </span>
+            <div class="cur-drying-titles">
+              <div class="cur-title-row">
+                <span class="cur-drying-title">${this._t("curing_title")}</span>
+                <kc-tooltip
+                  .text=${this._t("curing_tooltip")}
+                  .label=${this._t("curing_title")}
+                ></kc-tooltip>
+              </div>
+              <span class="cur-drying-sub">${cadence}</span>
+            </div>
+          </div>
+          <div class="cur-day-meta cur-tabular">
+            <span class="cur-day-val">${this._t("drying_day", { day: phaseDay })}</span>
+            <span class="cur-day-ref">${this._t("curing_week", { week })}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderBurpBanner(dueContainers: readonly CuringContainerPayload[]): TemplateResult {
+    const names = dueContainers.map((c) => c.name).join(", ");
+    const text =
+      dueContainers.length === 1
+        ? this._t("burp_banner_single", { names })
+        : this._t("burp_banner_multi", { count: dueContainers.length, names });
+    return html`
+      <div
+        class="kc-alert is-error cur-burp-banner"
+        role="status"
+        aria-live="polite"
+        data-burp-banner="true"
+      >
+        <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+        <span class="cur-burp-banner-text">${text}</span>
+      </div>
+    `;
+  }
+
+  private _renderJarRow(
+    jar: CuringContainerPayload,
+    sharedScale: JarGaugeScale,
+    nowMs: number,
+    lang: string,
+  ): TemplateResult {
+    const labels = this._labels();
     const tone = jarStatusTone(jar.rh_status);
     const statusIcon = jarStatusIcon(jar.rh_status);
     const statusLabel = this._t(jarStatusLabelKey(jar.rh_status));
@@ -441,21 +662,20 @@ export class KrautControlCuringCard extends LitElement {
       jar.target_rh_band,
       jar.burp_alert_rh_pct,
       jar.rh_status,
+      sharedScale,
     );
 
     const rhText = jar.humidity_pct !== null ? formatPercent(jar.humidity_pct, 1, lang) : "—";
     const lowStr = formatCompactNum(gauge.targetLow, lang);
     const highStr = formatCompactNum(gauge.targetHigh, lang);
     const burpStr = formatCompactNum(gauge.burpThreshold, lang);
+    const targetBandText = this._t("jar_target_band", { low: lowStr, high: highStr });
+    const burpThresholdText = this._t("jar_burp_threshold", { threshold: burpStr });
+    const openDetails = this._t("open_details");
 
-    const showBurpCaption = jar.rh_status === "burp_needed" || jar.rh_status === "elevated";
-    const rightCaption = showBurpCaption
-      ? this._t("jar_burp_threshold", { threshold: burpStr })
-      : this._t("jar_target_band", { low: lowStr, high: highStr });
-
-    const pillEntity = jar.burp_needed
-      ? jar.entities.burp_needed || jar.entities.humidity
-      : jar.entities.humidity;
+    const burpEntity = jar.entities.burp_needed || null;
+    const humidityEntity = jar.entities.humidity || null;
+    const tempEntity = jar.entities.temperature || null;
 
     const ariaGauge = this._t("aria_jar_gauge", {
       name: jar.name,
@@ -465,46 +685,74 @@ export class KrautControlCuringCard extends LitElement {
       high: highStr,
       threshold: burpStr,
     });
+    const ariaRhBtn = this._t("aria_jar_rh_btn", {
+      name: jar.name,
+      value: rhText,
+      status: statusLabel,
+      details: openDetails,
+    });
+    const ariaStatusBtn = this._t("aria_jar_status_btn", {
+      name: jar.name,
+      status: statusLabel,
+      details: openDetails,
+    });
 
-    const rhValueClass =
-      tone === "error"
-        ? "is-error"
-        : tone === "warn"
-          ? "is-warn"
-          : tone === "muted"
-            ? "is-muted"
-            : "";
+    const rhValueClass = tone === "error" ? "is-error" : tone === "muted" ? "is-muted" : "";
+    const lastBurpedAge = formatRelativeBurpAge(this._effectiveLastBurpedAt(jar), nowMs, labels);
+
+    const tempValText = jar.temperature_c !== null ? formatTemp(jar.temperature_c, lang) : "—";
+    const ariaTempBtn = this._t("aria_jar_temp_btn", {
+      name: jar.name,
+      value: jar.temperature_c !== null ? tempValText : this._t("jar_temp_unavailable"),
+      details: openDetails,
+    });
 
     return html`
-      <div class="cur-jar" data-jar-id=${jar.container_id} data-jar-status=${jar.rh_status}>
+      <div
+        class="cur-jar ${jar.burp_needed ? "is-burp-needed" : ""}"
+        data-jar-id=${jar.container_id}
+        data-jar-status=${jar.rh_status}
+      >
         <div class="cur-jar-head">
-          <button
-            type="button"
-            class="cur-jar-name-btn"
-            ?disabled=${!jar.entities.humidity}
-            title=${jar.entities.humidity ? this._t("open_details") : ""}
-            @click=${() => this._openMoreInfo(jar.entities.humidity)}
-          >
+          <div class="cur-jar-ident">
             <ha-icon
               class="cur-jar-icon is-${tone}"
               icon="mdi:bottle-tonic-outline"
               aria-hidden="true"
             ></ha-icon>
-            <span class="cur-jar-name">${jar.name}</span>
-          </button>
+            <span class="cur-jar-name" title=${jar.name}>${jar.name}</span>
+          </div>
 
-          <button
-            type="button"
-            class="cur-status-pill is-${tone}"
-            role=${jar.burp_needed ? "status" : "button"}
-            data-jar-status-pill=${jar.container_id}
-            ?disabled=${!pillEntity}
-            title=${pillEntity ? this._t("open_details") : ""}
-            @click=${() => this._openMoreInfo(pillEntity)}
-          >
-            <ha-icon icon=${statusIcon} aria-hidden="true"></ha-icon>
-            <span>${statusLabel}</span>
-          </button>
+          ${
+            burpEntity
+              ? html`
+                  <button
+                    type="button"
+                    class="cur-status-pill is-${tone}"
+                    data-jar-status-pill=${jar.container_id}
+                    aria-label=${ariaStatusBtn}
+                    title=${openDetails}
+                    @click=${() => this._openMoreInfo(burpEntity)}
+                  >
+                    <ha-icon icon=${statusIcon} aria-hidden="true"></ha-icon>
+                    <span>${statusLabel}</span>
+                    <ha-icon
+                      class="cur-drill-icon"
+                      icon="mdi:open-in-new"
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                `
+              : html`
+                  <span
+                    class="cur-status-pill is-${tone}"
+                    data-jar-status-pill=${jar.container_id}
+                  >
+                    <ha-icon icon=${statusIcon} aria-hidden="true"></ha-icon>
+                    <span>${statusLabel}</span>
+                  </span>
+                `
+          }
         </div>
 
         <div class="cur-jar-metrics">
@@ -512,37 +760,70 @@ export class KrautControlCuringCard extends LitElement {
             <button
               type="button"
               class="cur-jar-rh-btn cur-tabular ${rhValueClass}"
-              ?disabled=${!jar.entities.humidity}
-              title=${jar.entities.humidity ? this._t("open_details") : ""}
-              @click=${() => this._openMoreInfo(jar.entities.humidity)}
+              data-jar-rh=${jar.container_id}
+              ?disabled=${!humidityEntity}
+              aria-label=${ariaRhBtn}
+              title=${humidityEntity ? openDetails : ""}
+              @click=${() => this._openMoreInfo(humidityEntity)}
             >
-              ${rhText}
+              <span>${rhText}</span>
+              ${
+                humidityEntity
+                  ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                  : nothing
+              }
             </button>
             ${
-              jar.has_temp_sensor && jar.temperature_c !== null
+              jar.has_temp_sensor
                 ? html`
                     <button
                       type="button"
-                      class="cur-jar-temp-btn cur-tabular"
+                      class="cur-jar-temp-btn cur-tabular ${jar.temperature_c === null ? "is-unavailable" : ""}"
                       data-jar-temp=${jar.container_id}
-                      ?disabled=${!jar.entities.temperature}
-                      title=${jar.entities.temperature ? this._t("open_details") : ""}
-                      @click=${() => this._openMoreInfo(jar.entities.temperature)}
+                      ?disabled=${!tempEntity}
+                      aria-label=${ariaTempBtn}
+                      title=${jar.temperature_c === null ? this._t("jar_temp_unavailable") : tempEntity ? openDetails : ""}
+                      @click=${() => this._openMoreInfo(tempEntity)}
                     >
                       <ha-icon icon="mdi:thermometer" aria-hidden="true"></ha-icon>
-                      <span>${formatTemp(jar.temperature_c, lang)}</span>
+                      <span>${tempValText}</span>
+                      ${
+                        tempEntity
+                          ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                          : nothing
+                      }
                     </button>
                   `
                 : nothing
             }
           </div>
-          <span class="cur-jar-target cur-tabular ${jar.burp_needed ? "is-alert" : ""}">
-            ${rightCaption}
+          <span class="cur-jar-target cur-tabular">
+            <span>${targetBandText}</span>
+            <span class="cur-jar-target-sep" aria-hidden="true">·</span>
+            <span class="cur-jar-target-burp ${jar.burp_needed ? "is-alert" : ""}">
+              ${burpThresholdText}
+            </span>
           </span>
         </div>
 
-        <div class="cur-gauge" role="img" aria-label=${ariaGauge}>
+        <div
+          class="cur-gauge ${humidityEntity ? "is-clickable" : ""}"
+          role="img"
+          aria-label=${ariaGauge}
+          title=${humidityEntity ? openDetails : ""}
+          @click=${() => this._openMoreInfo(humidityEntity)}
+        >
           <div class="cur-gauge-track">
+            ${
+              gauge.tooDryPct > 0
+                ? html`
+                    <div
+                      class="cur-gauge-too-dry"
+                      style="width: ${gauge.tooDryPct.toFixed(1)}%"
+                    ></div>
+                  `
+                : nothing
+            }
             <div
               class="cur-gauge-danger"
               style="left: ${gauge.burpPct.toFixed(1)}%"
@@ -555,19 +836,29 @@ export class KrautControlCuringCard extends LitElement {
           <div
             class="cur-gauge-burp-tick"
             style="left: ${gauge.burpPct.toFixed(1)}%"
-            title=${this._t("jar_burp_threshold", { threshold: burpStr })}
           ></div>
           ${
             gauge.needlePct !== null
               ? html`
                   <div
                     class="cur-gauge-needle is-${tone}"
-                    style="left: ${gauge.needlePct.toFixed(1)}%"
+                    style="left: clamp(6px, ${gauge.needlePct.toFixed(1)}%, calc(100% - 6px))"
                   ></div>
                 `
               : nothing
           }
         </div>
+
+        ${
+          lastBurpedAge
+            ? html`
+                <div class="cur-jar-meta" data-jar-last-burped=${jar.container_id}>
+                  <ha-icon icon="mdi:history" aria-hidden="true"></ha-icon>
+                  <span>${this._t("jar_last_burped", { age: lastBurpedAge })}</span>
+                </div>
+              `
+            : nothing
+        }
 
         ${
           jar.rh_status === "too_dry"
@@ -583,15 +874,91 @@ export class KrautControlCuringCard extends LitElement {
     `;
   }
 
+  private _renderBurpPickerPanel(
+    containers: readonly CuringContainerPayload[],
+    lang: string,
+  ): TemplateResult {
+    const labels = this._labels();
+    const previewNote = buildBurpJournalNote(containers, lang, labels, this._selectedBurpIds);
+    const hasSelection = this._selectedBurpIds.length > 0;
+    return html`
+      <div
+        class="cur-burp-panel"
+        role="region"
+        aria-label=${this._t("log_burp_picker_title")}
+        data-burp-panel="true"
+      >
+        <span class="cur-burp-panel-title">${this._t("log_burp_picker_title")}</span>
+        <div class="cur-burp-picks">
+          ${containers.map((jar) => {
+            const selected = this._selectedBurpIds.includes(jar.container_id);
+            return html`
+              <button
+                type="button"
+                class="cur-burp-pick-chip ${selected ? "is-selected" : ""}"
+                data-burp-pick=${jar.container_id}
+                aria-pressed=${selected ? "true" : "false"}
+                ?disabled=${this._loggingBurp}
+                @click=${() => this._toggleBurpContainer(jar.container_id)}
+              >
+                <ha-icon
+                  icon=${selected ? "mdi:check-circle" : "mdi:circle-outline"}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span>${jar.name}</span>
+              </button>
+            `;
+          })}
+        </div>
+        ${
+          hasSelection
+            ? html`<span class="cur-burp-preview" data-burp-preview="true">${previewNote}</span>`
+            : nothing
+        }
+        <div class="cur-burp-panel-actions">
+          <button
+            type="button"
+            class="kc-btn-secondary"
+            data-burp-cancel="true"
+            ?disabled=${this._loggingBurp}
+            @click=${() => {
+              this._burpPanelOpen = false;
+            }}
+          >
+            ${this._t("log_burp_cancel")}
+          </button>
+          <button
+            type="button"
+            class="kc-btn-tonal"
+            data-burp-confirm="true"
+            ?disabled=${!hasSelection || this._loggingBurp}
+            @click=${this._confirmLogBurp}
+          >
+            <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
+            <span>${this._loggingBurp ? this._t("log_burp_saving") : this._t("log_burp_confirm")}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   private _renderHeader(growboxName?: string): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
     return html`
       <div class="kc-card-header">
-        <span class="kc-card-header-title">
+        <span class="kc-card-title">
           <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
           <span>${this._t("title")}</span>
         </span>
-        ${growboxName ? html`<span class="kc-card-header-sub">${growboxName}</span>` : nothing}
+        ${
+          growboxName
+            ? html`
+                <span class="kc-card-header-badges">
+                  <span class="kc-badge">${growboxName}</span>
+                </span>
+              `
+            : nothing
+        }
       </div>
     `;
   }
@@ -599,14 +966,32 @@ export class KrautControlCuringCard extends LitElement {
   override render(): TemplateResult {
     const lang = this._lang();
 
+    if (!this._hass) {
+      return html`
+        <ha-card>
+          ${this._renderHeader(this._config.growbox)}
+          <div class="kc-empty-state">
+            <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
+            <span>${this._t("loading")}</span>
+          </div>
+        </ha-card>
+      `;
+    }
+
     if (this._loading && !this._data) {
       return html`
-        <ha-card aria-busy="true" aria-label=${this._t("loading")}>
+        <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="cur-skeleton">
-            <div class="cur-skel-row w-60"></div>
-            <div class="cur-skel-row w-100"></div>
-            <div class="cur-skel-row w-80"></div>
+          <div class="kc-skeleton" aria-busy="true" aria-label=${this._t("loading")}>
+            <div class="kc-skel-row">
+              <span class="kc-skel-box" style="width:58%;height:20px"></span>
+              <span class="kc-skel-box" style="width:54px;height:18px"></span>
+            </div>
+            <span class="kc-skel-box" style="width:100%;height:8px;border-radius:999px"></span>
+            <div class="kc-skel-row">
+              <span class="kc-skel-box" style="width:48%;height:42px"></span>
+              <span class="kc-skel-box" style="width:48%;height:42px"></span>
+            </div>
           </div>
         </ha-card>
       `;
@@ -616,18 +1001,19 @@ export class KrautControlCuringCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-alert is-error cur-error-box" role="alert">
-            <span class="cur-error-msg">
-              <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+          <div class="kc-error-box" role="alert">
+            <span class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
               <span>${this._t("load_error")} ${this._error}</span>
             </span>
             <button
               type="button"
-              class="kc-btn-secondary"
+              class="kc-retry-btn"
               data-retry="true"
               @click=${this._handleRetry}
             >
-              ${this._t("retry")}
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              <span>${this._t("retry")}</span>
             </button>
           </div>
         </ha-card>
@@ -639,7 +1025,7 @@ export class KrautControlCuringCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="cur-empty">
+          <div class="kc-empty-state">
             <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
             <span>${data?.empty_message || this._t("not_found")}</span>
           </div>
@@ -649,7 +1035,8 @@ export class KrautControlCuringCard extends LitElement {
 
     const drying = data.drying ?? null;
     const containers = data.containers || [];
-    const burpCount = data.burp_needed_count ?? containers.filter((c) => c.burp_needed).length;
+    const dueContainers = containers.filter((c) => c.burp_needed);
+    const burpCount = data.burp_needed_count ?? dueContainers.length;
 
     if (!drying && containers.length === 0) {
       const emptyMsg =
@@ -659,7 +1046,7 @@ export class KrautControlCuringCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(data.growbox)}
-          <div class="cur-empty" data-empty-curing="true">
+          <div class="kc-empty-state" data-empty-curing="true">
             <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
             <span>${emptyMsg}</span>
           </div>
@@ -667,6 +1054,11 @@ export class KrautControlCuringCard extends LitElement {
       `;
     }
 
+    const nowMs = Date.now();
+    const labels = this._labels();
+    const sharedScale = computeSharedJarScale(containers);
+    const showCuringContext = !drying && data.phase === "curing" && containers.length > 0;
+    const lastLoggedAge = formatRelativeBurpAge(this._lastLoggedAt, nowMs, labels);
     const burpBtnLabel = this._loggingBurp
       ? this._t("log_burp_saving")
       : burpCount > 0
@@ -674,13 +1066,17 @@ export class KrautControlCuringCard extends LitElement {
         : this._t("log_burp_btn");
 
     return html`
-      <ha-card>
+      <ha-card @keydown=${this._handleKeydown}>
         ${this._renderHeader(data.growbox)}
         <div class="cur-stack">
-          ${drying ? this._renderDryingBlock(drying, lang) : nothing}
+          ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
+
+          ${drying ? this._renderDryingBlock(drying, data.journal_path, lang) : nothing}
+
+          ${showCuringContext ? this._renderCuringContextBlock(data.phase_day ?? 1) : nothing}
 
           ${
-            drying && containers.length > 0
+            (drying || showCuringContext) && containers.length > 0
               ? html`
                   <div class="cur-section-sep">
                     <span class="cur-section-label">${this._t("jars_heading")}</span>
@@ -693,7 +1089,7 @@ export class KrautControlCuringCard extends LitElement {
             containers.length > 0
               ? html`
                   <div class="cur-jars" data-jar-list="true">
-                    ${containers.map((jar) => this._renderJarRow(jar, lang))}
+                    ${containers.map((jar) => this._renderJarRow(jar, sharedScale, nowMs, lang))}
                   </div>
                 `
               : nothing
@@ -704,21 +1100,45 @@ export class KrautControlCuringCard extends LitElement {
               ? html`
                   <div class="kc-alert is-error cur-action-error" role="alert">
                     <span>${this._actionError}</span>
+                    <button
+                      type="button"
+                      class="kc-alert-dismiss"
+                      data-dismiss-action-error="true"
+                      aria-label=${this._t("dismiss")}
+                      @click=${() => {
+                        this._actionError = null;
+                      }}
+                    >
+                      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                    </button>
                   </div>
                 `
               : nothing
           }
 
+          ${this._burpPanelOpen && containers.length > 0 ? this._renderBurpPickerPanel(containers, lang) : nothing}
+
           ${
             containers.length > 0 && data.status_entity_id
               ? html`
                   <div class="cur-footer">
+                    ${
+                      lastLoggedAge
+                        ? html`
+                            <span class="cur-footer-hint" data-last-logged-hint="true">
+                              <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
+                              <span>${this._t("log_burp_logged_hint", { age: lastLoggedAge })}</span>
+                            </span>
+                          `
+                        : nothing
+                    }
                     <button
                       type="button"
                       class="${burpCount > 0 ? "kc-btn-tonal" : "kc-btn-secondary"} cur-burp-log-btn"
                       data-log-burp="true"
+                      aria-expanded=${this._burpPanelOpen ? "true" : "false"}
                       ?disabled=${this._loggingBurp}
-                      @click=${this._handleLogBurp}
+                      @click=${this._toggleBurpPanel}
                     >
                       <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
                       <span>${burpBtnLabel}</span>
@@ -739,6 +1159,6 @@ registerCustomCard({
   type: "kraut-control-curing-card",
   name: "KrautControl Drying & Curing",
   description:
-    "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and 1-tap Grow Journal burp logging.",
+    "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
   preview: true,
 });

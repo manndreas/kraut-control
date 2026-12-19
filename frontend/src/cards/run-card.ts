@@ -9,6 +9,7 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import "../components/tooltip.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { RUN_CARD_I18N, type RunCardI18nKey } from "../generated/card_i18n.ts";
@@ -21,13 +22,20 @@ import {
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatTariff,
   formatWatts,
+  isDestructiveConfirmAction,
+  isPrimaryLifecycleAction,
   limitingFactorKey,
   phaseAccentColor,
+  phaseIcon,
   type RunCardConfig,
   type RunConfirmAction,
   type RunTone,
+  resolveStabilityPresentation,
+  type StabilityPresentation,
   stabilityTone,
+  statusToneIcon,
 } from "../run/helpers.ts";
 import { RUN_CARD_STYLES } from "../run/styles.ts";
 import {
@@ -45,7 +53,7 @@ import type {
 } from "../types.ts";
 import { dispatchMoreInfo, resolveCardLang, tCard } from "./shared.ts";
 
-export type { RunCardConfig, RunConfirmAction, RunTone };
+export type { RunCardConfig, RunConfirmAction, RunTone, StabilityPresentation };
 export {
   akfStatusLabelKey,
   akfTone,
@@ -54,10 +62,16 @@ export {
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatTariff,
   formatWatts,
+  isDestructiveConfirmAction,
+  isPrimaryLifecycleAction,
   limitingFactorKey,
   phaseAccentColor,
+  phaseIcon,
+  resolveStabilityPresentation,
   stabilityTone,
+  statusToneIcon,
 };
 
 export class KrautControlRunCard extends LitElement {
@@ -218,7 +232,9 @@ export class KrautControlRunCard extends LitElement {
         this._data.entities?.stability_score,
         this._data.energy?.live_power_entity_id,
         this._data.energy?.run_energy_entity_id,
+        this._data.energy?.lifetime_energy_entity_id,
         this._data.energy?.run_cost_entity_id,
+        this._data.energy?.projected_cost_entity_id,
         this._data.carbon_filter?.entity_id,
       ];
       for (const eid of watchIds) {
@@ -257,19 +273,40 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _requestConfirm(action: RunConfirmAction): void {
+  private _dismissActionError = (): void => {
     this._actionError = null;
-    this._pendingConfirm = this._pendingConfirm === action ? null : action;
+  };
+
+  private _focusElement(selector: string): void {
+    void this.updateComplete.then(() => {
+      const el = this.shadowRoot?.querySelector<HTMLElement>(selector);
+      el?.focus();
+    });
   }
 
-  private _cancelConfirm(): void {
-    this._pendingConfirm = null;
+  private _requestConfirm(action: RunConfirmAction): void {
+    this._actionError = null;
+    if (this._pendingConfirm === action) {
+      this._pendingConfirm = null;
+      return;
+    }
+    this._pendingConfirm = action;
+    // Focus Cancel by default so accidental Enter never confirms an irreversible reset.
+    this._focusElement('[data-confirm-cancel="true"]');
   }
+
+  private _cancelConfirm = (): void => {
+    const prevAction = this._pendingConfirm;
+    this._pendingConfirm = null;
+    if (prevAction) {
+      this._focusElement(`[data-lifecycle-action="${prevAction}"]`);
+    }
+  };
 
   private _handleKeyDown = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape" && this._pendingConfirm) {
       ev.preventDefault();
-      this._pendingConfirm = null;
+      this._cancelConfirm();
     }
   };
 
@@ -324,6 +361,9 @@ export class KrautControlRunCard extends LitElement {
       }
       this._pendingConfirm = null;
       showToast(toastMsg, { host: this, kind: "success" });
+      if (!this._wsSub.isSubscribed) {
+        await this._wsSub.refresh();
+      }
     } catch (err) {
       this._actionError = `${this._t("action_error")} ${extractHaErrorMessage(err)}`;
     } finally {
@@ -331,9 +371,15 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _renderConfirmBar(data: RunOverviewPayload): TemplateResult | typeof nothing {
+  private _renderConfirmBar(
+    data: RunOverviewPayload,
+    scope: "akf" | "lifecycle",
+  ): TemplateResult | typeof nothing {
     const action = this._pendingConfirm;
     if (!action) return nothing;
+    if (scope === "akf" && action !== "reset_akf") return nothing;
+    if (scope === "lifecycle" && action === "reset_akf") return nothing;
+
     const growboxName = data.growbox || this._config.growbox || "";
     let promptText = "";
     let confirmLabel = "";
@@ -357,15 +403,24 @@ export class KrautControlRunCard extends LitElement {
     }
 
     const busy = this._busyAction !== null;
+    const destructive = isDestructiveConfirmAction(data.phase, action);
+    const confirmBtnClass = destructive
+      ? "kc-btn-secondary is-danger run-confirm-danger"
+      : "kc-btn-tonal";
+
     return html`
       <div
-        class="run-confirm-bar"
-        role="region"
+        class="run-confirm-bar ${destructive ? "is-danger" : ""}"
+        role="alertdialog"
+        aria-modal="false"
         aria-label=${promptText}
         data-confirm-action=${action}
       >
         <span class="run-confirm-text">
-          <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+          <ha-icon
+            icon=${destructive ? "mdi:alert-octagon-outline" : "mdi:alert-outline"}
+            aria-hidden="true"
+          ></ha-icon>
           <span>${promptText}</span>
         </span>
         <span class="run-confirm-actions">
@@ -380,21 +435,74 @@ export class KrautControlRunCard extends LitElement {
           </button>
           <button
             type="button"
-            class="kc-btn-tonal"
+            class=${confirmBtnClass}
             data-confirm-yes=${action}
             ?disabled=${busy}
-            @click=${() => this._executeConfirmedAction(action)}
+            @click=${() => void this._executeConfirmedAction(action)}
           >
-            ${confirmLabel}
+            ${this._busyAction === action ? this._t("working_btn") : confirmLabel}
           </button>
         </span>
       </div>
     `;
   }
 
+  private _renderEnergyTile(opts: {
+    kpiKey: string;
+    label: string;
+    value: string;
+    sub?: string;
+    muted?: boolean;
+    entityId?: string | null;
+    title?: string;
+  }): TemplateResult {
+    const clickable = Boolean(opts.entityId);
+    const content = html`
+      <span class="run-kpi-top">
+        <span class="run-kpi-lbl">${opts.label}</span>
+        ${
+          clickable
+            ? html`<ha-icon
+                class="run-open-icon"
+                icon="mdi:open-in-new"
+                aria-hidden="true"
+              ></ha-icon>`
+            : nothing
+        }
+      </span>
+      <span class="run-kpi-val run-tabular ${opts.muted ? "is-muted" : ""}">${opts.value}</span>
+      ${opts.sub ? html`<span class="run-kpi-sub run-tabular">${opts.sub}</span>` : nothing}
+    `;
+
+    if (!clickable) {
+      return html`
+        <div
+          class="run-kpi-tile is-static"
+          data-kpi=${opts.kpiKey}
+          title=${opts.title || ""}
+        >
+          ${content}
+        </div>
+      `;
+    }
+
+    return html`
+      <button
+        type="button"
+        class="run-kpi-tile"
+        data-kpi=${opts.kpiKey}
+        title=${opts.title || this._t("open_details")}
+        @click=${() => this._openMoreInfo(opts.entityId)}
+      >
+        ${content}
+      </button>
+    `;
+  }
+
   private _renderEnergyBlock(energy: RunEnergyPayload, lang: string): TemplateResult {
-    const tariffStr = formatCurrency(energy.tariff_per_kwh, energy.currency, lang);
+    const tariffStr = formatTariff(energy.tariff_per_kwh, energy.currency, lang);
     const tariffTitle = this._t("cost_tariff_hint", { tariff: tariffStr });
+    const energyTooltip = this._t("energy_tooltip", { tariff: tariffStr });
 
     let forecastVal: string;
     let forecastSub: string;
@@ -405,10 +513,14 @@ export class KrautControlRunCard extends LitElement {
       if (energy.assumed_remaining_days === 0) {
         forecastSub = this._t("cost_forecast_final");
       } else if (energy.avg_daily_cost !== null) {
-        forecastSub = this._t("cost_daily_hint", {
-          daily: formatCurrency(energy.avg_daily_cost, energy.currency, lang),
-          days: energy.assumed_remaining_days,
-        });
+        const daily = formatCurrency(energy.avg_daily_cost, energy.currency, lang);
+        forecastSub =
+          energy.assumed_remaining_days === 1
+            ? this._t("cost_daily_hint_one", { daily })
+            : this._t("cost_daily_hint", {
+                daily,
+                days: energy.assumed_remaining_days,
+              });
       } else {
         forecastSub = "";
       }
@@ -416,7 +528,7 @@ export class KrautControlRunCard extends LitElement {
       forecastVal = this._t("cost_warmup", {
         hours: Math.max(1, Math.ceil(energy.warmup_remaining_hours)),
       });
-      forecastSub = "";
+      forecastSub = this._t("cost_warmup_hint");
       forecastMuted = true;
     }
 
@@ -426,93 +538,81 @@ export class KrautControlRunCard extends LitElement {
           <span class="run-sec-title">
             <ha-icon icon="mdi:lightning-bolt-outline" aria-hidden="true"></ha-icon>
             <span>${this._t("energy_heading")}</span>
+            <kc-tooltip
+              label=${this._t("energy_tooltip_label")}
+              text=${energyTooltip}
+            ></kc-tooltip>
           </span>
           ${
             energy.live_power_w !== null
-              ? html`
-                  <button
-                    type="button"
-                    class="run-watt-pill run-tabular"
-                    data-live-power="true"
-                    ?disabled=${!energy.live_power_entity_id}
-                    title=${energy.live_power_entity_id ? this._t("open_details") : ""}
-                    @click=${() => this._openMoreInfo(energy.live_power_entity_id)}
-                  >
-                    <ha-icon icon="mdi:flash" aria-hidden="true"></ha-icon>
-                    <span>${formatWatts(energy.live_power_w, lang)}</span>
-                  </button>
-                `
+              ? energy.live_power_entity_id
+                ? html`
+                    <button
+                      type="button"
+                      class="run-watt-pill run-tabular"
+                      data-live-power="true"
+                      title=${this._t("open_details")}
+                      @click=${() => this._openMoreInfo(energy.live_power_entity_id)}
+                    >
+                      <ha-icon class="run-watt-icon" icon="mdi:flash" aria-hidden="true"></ha-icon>
+                      <span>${formatWatts(energy.live_power_w, lang)}</span>
+                      <ha-icon
+                        class="run-open-icon"
+                        icon="mdi:open-in-new"
+                        aria-hidden="true"
+                      ></ha-icon>
+                    </button>
+                  `
+                : html`
+                    <span
+                      class="run-watt-pill is-static run-tabular"
+                      data-live-power="true"
+                      title=${this._t("live_power_summed_hint")}
+                    >
+                      <ha-icon class="run-watt-icon" icon="mdi:flash" aria-hidden="true"></ha-icon>
+                      <span>${formatWatts(energy.live_power_w, lang)}</span>
+                    </span>
+                  `
               : nothing
           }
         </div>
 
-        <div class="run-kpi-grid">
-          <button
-            type="button"
-            class="run-kpi-tile"
-            data-kpi="run_energy"
-            ?disabled=${!energy.run_energy_entity_id}
-            title=${energy.run_energy_entity_id ? this._t("open_details") : ""}
-            @click=${() => this._openMoreInfo(energy.run_energy_entity_id)}
-          >
-            <span class="run-kpi-lbl">${this._t("energy_run_label")}</span>
-            <span class="run-kpi-val run-tabular">
-              ${formatEnergyKwh(energy.run_energy_kwh, lang)}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="run-kpi-tile"
-            data-kpi="lifetime_energy"
-            ?disabled=${!energy.lifetime_energy_entity_id}
-            title=${energy.lifetime_energy_entity_id ? this._t("open_details") : ""}
-            @click=${() => this._openMoreInfo(energy.lifetime_energy_entity_id)}
-          >
-            <span class="run-kpi-lbl">${this._t("energy_total_label")}</span>
-            <span class="run-kpi-val run-tabular">
-              ${formatEnergyKwh(energy.lifetime_energy_kwh, lang)}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="run-kpi-tile"
-            data-kpi="run_cost"
-            ?disabled=${!energy.run_cost_entity_id}
-            title=${tariffTitle}
-            @click=${() => this._openMoreInfo(energy.run_cost_entity_id)}
-          >
-            <span class="run-kpi-lbl">${this._t("cost_run_label")}</span>
-            <span class="run-kpi-val run-tabular">
-              ${formatCurrency(energy.run_cost, energy.currency, lang)}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="run-kpi-tile"
-            data-kpi="projected_cost"
-            ?disabled=${!energy.projected_cost_entity_id}
-            title=${tariffTitle}
-            @click=${() => this._openMoreInfo(energy.projected_cost_entity_id)}
-          >
-            <span class="run-kpi-lbl">${this._t("cost_forecast_label")}</span>
-            <span class="run-kpi-val run-tabular ${forecastMuted ? "is-muted" : ""}">
-              ${forecastVal}
-            </span>
-            ${
-              forecastSub
-                ? html`<span class="run-kpi-sub run-tabular">${forecastSub}</span>`
-                : nothing
-            }
-          </button>
+        <div class="run-kpi-grid run-energy-grid">
+          ${this._renderEnergyTile({
+            kpiKey: "run_energy",
+            label: this._t("energy_run_label"),
+            value: formatEnergyKwh(energy.run_energy_kwh, lang),
+            entityId: energy.run_energy_entity_id,
+          })}
+          ${this._renderEnergyTile({
+            kpiKey: "lifetime_energy",
+            label: this._t("energy_total_label"),
+            value: formatEnergyKwh(energy.lifetime_energy_kwh, lang),
+            entityId: energy.lifetime_energy_entity_id,
+          })}
+          ${this._renderEnergyTile({
+            kpiKey: "run_cost",
+            label: this._t("cost_run_label"),
+            value: formatCurrency(energy.run_cost, energy.currency, lang),
+            entityId: energy.run_cost_entity_id,
+            title: tariffTitle,
+          })}
+          ${this._renderEnergyTile({
+            kpiKey: "projected_cost",
+            label: this._t("cost_forecast_label"),
+            value: forecastVal,
+            sub: forecastSub,
+            muted: forecastMuted,
+            entityId: energy.projected_cost_entity_id,
+            title: tariffTitle,
+          })}
         </div>
       </div>
     `;
   }
 
   private _renderCarbonFilterBlock(
+    data: RunOverviewPayload,
     akf: RunCarbonFilterPayload,
     lang: string,
     hasTargetEntity: boolean,
@@ -528,6 +628,11 @@ export class KrautControlRunCard extends LitElement {
       pct: Math.round(pct),
     });
     const showMultiplier = akf.current_multiplier > 1.05 && akf.canopy_rh_pct !== null;
+    const isConfirmingReset = this._pendingConfirm === "reset_akf";
+    const resetBtnClass =
+      akf.status === "replace"
+        ? `kc-btn-tonal run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`
+        : `kc-btn-secondary run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`;
 
     return html`
       <div class="run-section" data-akf-block="true">
@@ -535,14 +640,19 @@ export class KrautControlRunCard extends LitElement {
           <span class="run-sec-title">
             <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
             <span>${this._t("akf_heading")}</span>
+            <kc-tooltip
+              label=${this._t("akf_tooltip_label")}
+              text=${this._t("akf_tooltip", { max: maxStr })}
+            ></kc-tooltip>
           </span>
           ${
             hasTargetEntity
               ? html`
                   <button
                     type="button"
-                    class="run-akf-reset-btn"
+                    class=${resetBtnClass}
                     data-lifecycle-action="reset_akf"
+                    aria-expanded=${isConfirmingReset ? "true" : "false"}
                     ?disabled=${akf.wear_hours <= 0 || this._busyAction !== null}
                     @click=${() => this._requestConfirm("reset_akf")}
                   >
@@ -568,35 +678,75 @@ export class KrautControlRunCard extends LitElement {
               style="width: ${pct.toFixed(1)}%"
             ></div>
           </div>
-          <button
-            type="button"
-            class="run-akf-hours-btn run-tabular"
-            ?disabled=${!akf.entity_id}
-            title=${akf.entity_id ? this._t("open_details") : ""}
-            @click=${() => this._openMoreInfo(akf.entity_id)}
-          >
-            ${this._t("akf_progress", { used: usedStr, max: maxStr })}
-          </button>
+          ${
+            akf.entity_id
+              ? html`
+                  <button
+                    type="button"
+                    class="run-akf-hours-btn run-tabular"
+                    title=${this._t("open_details")}
+                    @click=${() => this._openMoreInfo(akf.entity_id)}
+                  >
+                    ${this._t("akf_progress", { used: usedStr, max: maxStr })}
+                  </button>
+                `
+              : html`
+                  <span class="run-akf-hours-static run-tabular">
+                    ${this._t("akf_progress", { used: usedStr, max: maxStr })}
+                  </span>
+                `
+          }
         </div>
 
         <div class="run-akf-meta">
-          <span class="run-akf-status is-${tone} run-tabular">
-            ${statusLabel} · ${formatPercent(pct, 0, lang)}
+          <span class="run-akf-status run-tabular">
+            <ha-icon
+              class="run-status-icon is-${tone}"
+              icon=${statusToneIcon(tone)}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>${statusLabel} · ${formatPercent(pct, 0, lang)}</span>
           </span>
           ${
             showMultiplier
               ? html`
                   <span class="run-akf-mult run-tabular">
-                    ${this._t("akf_multiplier_hint", {
-                      mult: formatDecimal(akf.current_multiplier, 1, lang),
-                      rh: formatPercent(akf.canopy_rh_pct!, 0, lang),
-                    })}
+                    <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
+                    <span>
+                      ${this._t("akf_multiplier_hint", {
+                        mult: formatDecimal(akf.current_multiplier, 1, lang),
+                        rh: formatPercent(akf.canopy_rh_pct!, 0, lang),
+                      })}
+                    </span>
                   </span>
                 `
               : nothing
           }
         </div>
+
+        ${this._renderConfirmBar(data, "akf")}
       </div>
+    `;
+  }
+
+  private _renderDayTrigger(
+    kind: "run_day" | "phase_day",
+    label: string,
+    entityId: string | null | undefined,
+  ): TemplateResult {
+    if (!entityId) {
+      return html`<span class="run-day-static" data-day-btn=${kind}>${label}</span>`;
+    }
+    return html`
+      <button
+        type="button"
+        class="run-day-btn"
+        data-day-btn=${kind}
+        title=${this._t("open_details")}
+        @click=${() => this._openMoreInfo(entityId)}
+      >
+        ${label}
+      </button>
     `;
   }
 
@@ -604,11 +754,46 @@ export class KrautControlRunCard extends LitElement {
     if (this._config.show_header === false) return nothing;
     return html`
       <div class="kc-card-header">
-        <span class="kc-card-header-title">
+        <span class="kc-card-title">
           <ha-icon icon="mdi:chart-box-outline" aria-hidden="true"></ha-icon>
           <span>${this._t("title")}</span>
         </span>
-        ${growboxName ? html`<span class="kc-card-header-sub">${growboxName}</span>` : nothing}
+        ${
+          growboxName
+            ? html`<div class="kc-card-header-badges"><span class="kc-badge">${growboxName}</span></div>`
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  private _renderSkeleton(): TemplateResult {
+    return html`
+      <div class="kc-skeleton" aria-hidden="true">
+        <div class="kc-skel-row">
+          <span class="kc-skel-box run-skel-circle"></span>
+          <div class="run-skel-head-lines">
+            <span class="kc-skel-box" style="width: 58%; height: 15px"></span>
+            <span class="kc-skel-box" style="width: 42%; height: 12px"></span>
+          </div>
+          <span class="kc-skel-box" style="width: 96px; height: 22px; border-radius: 999px"></span>
+        </div>
+        <div class="run-skel-grid">
+          <span class="kc-skel-box run-skel-tile"></span>
+          <span class="kc-skel-box run-skel-tile"></span>
+        </div>
+        <span class="kc-skel-box" style="width: 38%; height: 13px"></span>
+        <div class="run-skel-grid">
+          <span class="kc-skel-box run-skel-tile"></span>
+          <span class="kc-skel-box run-skel-tile"></span>
+          <span class="kc-skel-box run-skel-tile"></span>
+          <span class="kc-skel-box run-skel-tile"></span>
+        </div>
+        <span class="kc-skel-box" style="width: 100%; height: 12px; border-radius: 999px"></span>
+        <div class="run-skel-grid">
+          <span class="kc-skel-box" style="height: 36px; border-radius: 999px"></span>
+          <span class="kc-skel-box" style="height: 36px; border-radius: 999px"></span>
+        </div>
       </div>
     `;
   }
@@ -620,11 +805,7 @@ export class KrautControlRunCard extends LitElement {
       return html`
         <ha-card aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
-          <div class="run-skeleton">
-            <div class="run-skel-row w-60"></div>
-            <div class="run-skel-row w-100"></div>
-            <div class="run-skel-row w-80"></div>
-          </div>
+          ${this._renderSkeleton()}
         </ha-card>
       `;
     }
@@ -633,18 +814,19 @@ export class KrautControlRunCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-alert is-error run-error-box" role="alert">
-            <span class="run-error-msg">
-              <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+          <div class="kc-error-box" role="alert">
+            <span class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
               <span>${this._t("load_error")} ${this._error}</span>
             </span>
             <button
               type="button"
-              class="kc-btn-secondary"
+              class="kc-retry-btn"
               data-retry="true"
               @click=${this._handleRetry}
             >
-              ${this._t("retry")}
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              <span>${this._t("retry")}</span>
             </button>
           </div>
         </ha-card>
@@ -656,7 +838,7 @@ export class KrautControlRunCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="run-empty">
+          <div class="kc-empty-state">
             <ha-icon icon="mdi:chart-box-outline" aria-hidden="true"></ha-icon>
             <span>${data?.empty_message || this._t("not_found")}</span>
           </div>
@@ -665,14 +847,36 @@ export class KrautControlRunCard extends LitElement {
     }
 
     const phaseColor = phaseAccentColor(data.phase);
-    const stabTone = stabilityTone(data.stability_level);
-    const limKey = limitingFactorKey(data.limiting_factor);
-    const stabHint = limKey
-      ? this._t("limiting_prefix", { factor: this._t(limKey) })
-      : this._t("stability_optimal_hint");
+    const stabPres = resolveStabilityPresentation(data.stability_level, data.limiting_factor);
+    const stabHint = stabPres.factorKey
+      ? this._t(stabPres.hintKey, { factor: this._t(stabPres.factorKey) })
+      : this._t(stabPres.hintKey);
+    const stabTileToneClass =
+      stabPres.tone === "warn" || stabPres.tone === "error" ? `is-${stabPres.tone}` : "";
     const hasTargetEntity = Boolean(data.entities?.growth_phase || data.entities?.status);
     const showFinishDrying = data.phase !== "drying" && data.phase !== "curing";
     const showFinishCuring = data.phase === "drying";
+    const akfReplaceDue = data.carbon_filter?.status === "replace";
+    const stabClickable = Boolean(data.entities?.stability_score);
+
+    const finishDryingClass = `${isPrimaryLifecycleAction(data.phase, "finish_drying") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._pendingConfirm === "finish_drying" ? "is-confirming" : ""}`;
+    const finishCuringClass = `${isPrimaryLifecycleAction(data.phase, "finish_curing") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._pendingConfirm === "finish_curing" ? "is-confirming" : ""}`;
+    const startNewClass = `${isPrimaryLifecycleAction(data.phase, "start_new") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._pendingConfirm === "start_new" ? "is-confirming" : ""}`;
+
+    const stabilityCurrentContent = html`
+      <span class="run-kpi-top">
+        <span class="run-kpi-lbl">${this._t("stability_current_label")}</span>
+        <ha-icon
+          class="run-status-icon is-${stabPres.tone}"
+          icon=${stabPres.icon}
+          aria-hidden="true"
+        ></ha-icon>
+      </span>
+      <span class="run-kpi-val run-tabular">
+        ${formatPercent(data.stability_current_pct ?? 0, 1, lang)}
+      </span>
+      <span class="run-kpi-sub is-${stabPres.hintTone}">${stabHint}</span>
+    `;
 
     return html`
       <ha-card
@@ -681,9 +885,31 @@ export class KrautControlRunCard extends LitElement {
       >
         ${this._renderHeader(data.growbox)}
         <div class="run-stack">
+          ${
+            akfReplaceDue && data.carbon_filter
+              ? html`
+                  <div
+                    class="kc-alert is-error run-top-alert"
+                    role="status"
+                    aria-live="polite"
+                    data-akf-alert="replace"
+                  >
+                    <span class="run-top-alert-body">
+                      <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+                      <span>
+                        ${this._t("akf_alert_replace", {
+                          pct: Math.round(Math.max(0, Math.min(100, data.carbon_filter.wear_pct))),
+                        })}
+                      </span>
+                    </span>
+                  </div>
+                `
+              : nothing
+          }
+
           <div class="run-head">
             <span class="run-icon-badge" aria-hidden="true">
-              <ha-icon icon="mdi:sprout-outline"></ha-icon>
+              <ha-icon icon=${phaseIcon(data.phase)}></ha-icon>
             </span>
             <div class="run-titles">
               <div class="run-title-row">
@@ -694,106 +920,106 @@ export class KrautControlRunCard extends LitElement {
                 </span>
               </div>
               <span class="run-days-row run-tabular">
-                <button
-                  type="button"
-                  class="run-day-btn"
-                  data-day-btn="run_day"
-                  ?disabled=${!data.entities?.run_day}
-                  title=${data.entities?.run_day ? this._t("open_details") : ""}
-                  @click=${() => this._openMoreInfo(data.entities?.run_day)}
-                >
-                  ${this._t("run_day_short", { day: data.run_day ?? 1 })}
-                </button>
+                ${this._renderDayTrigger(
+                  "run_day",
+                  this._t("run_day_short", { day: data.run_day ?? 1 }),
+                  data.entities?.run_day,
+                )}
                 <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  class="run-day-btn"
-                  data-day-btn="phase_day"
-                  ?disabled=${!data.entities?.phase_day}
-                  title=${data.entities?.phase_day ? this._t("open_details") : ""}
-                  @click=${() => this._openMoreInfo(data.entities?.phase_day)}
-                >
-                  ${this._t("phase_day_short", { day: data.phase_day ?? 1 })}
-                </button>
+                ${this._renderDayTrigger(
+                  "phase_day",
+                  this._t("phase_day_short", { day: data.phase_day ?? 1 }),
+                  data.entities?.phase_day,
+                )}
               </span>
             </div>
           </div>
 
           <div class="run-kpi-grid">
-            <button
-              type="button"
-              class="run-kpi-tile"
-              data-kpi="stability_current"
-              ?disabled=${!data.entities?.stability_score}
-              title=${data.entities?.stability_score ? this._t("open_details") : ""}
-              @click=${() => this._openMoreInfo(data.entities?.stability_score)}
-            >
-              <span class="run-kpi-lbl">${this._t("stability_current_label")}</span>
-              <span class="run-kpi-val run-tabular is-${stabTone}">
-                ${formatPercent(data.stability_current_pct ?? 0, 1, lang)}
-              </span>
-              <span class="run-kpi-sub ${limKey ? (stabTone === "ok" ? "" : "is-warn") : "is-ok"}">
-                ${stabHint}
-              </span>
-            </button>
+            ${
+              stabClickable
+                ? html`
+                    <button
+                      type="button"
+                      class="run-kpi-tile ${stabTileToneClass}"
+                      data-kpi="stability_current"
+                      title=${this._t("open_details")}
+                      @click=${() => this._openMoreInfo(data.entities?.stability_score)}
+                    >
+                      ${stabilityCurrentContent}
+                    </button>
+                  `
+                : html`
+                    <div
+                      class="run-kpi-tile is-static ${stabTileToneClass}"
+                      data-kpi="stability_current"
+                    >
+                      ${stabilityCurrentContent}
+                    </div>
+                  `
+            }
 
-            <button
-              type="button"
-              class="run-kpi-tile"
-              data-kpi="stability_run_avg"
-              ?disabled=${!data.entities?.stability_score}
-              title=${data.entities?.stability_score ? this._t("open_details") : ""}
-              @click=${() => this._openMoreInfo(data.entities?.stability_score)}
-            >
-              <span class="run-kpi-lbl">${this._t("stability_run_avg_label")}</span>
+            <div class="run-kpi-tile is-static" data-kpi="stability_run_avg">
+              <span class="run-kpi-top">
+                <span class="run-kpi-lbl">${this._t("stability_run_avg_label")}</span>
+              </span>
               ${
                 data.stability_run_avg_pct !== null && data.stability_run_avg_pct !== undefined
                   ? html`
                       <span class="run-kpi-val run-tabular">
                         ${formatPercent(data.stability_run_avg_pct, 1, lang)}
                       </span>
+                      <span class="run-kpi-sub">${this._t("stability_run_avg_hint")}</span>
                     `
                   : html`
                       <span class="run-kpi-val is-muted">${this._t("stability_no_avg")}</span>
+                      <span class="run-kpi-sub">${this._t("stability_run_avg_hint")}</span>
                     `
               }
-            </button>
+            </div>
           </div>
 
           ${data.energy ? this._renderEnergyBlock(data.energy, lang) : nothing}
 
           ${
             data.carbon_filter
-              ? this._renderCarbonFilterBlock(data.carbon_filter, lang, hasTargetEntity)
+              ? this._renderCarbonFilterBlock(data, data.carbon_filter, lang, hasTargetEntity)
               : nothing
           }
 
           ${
             this._actionError
               ? html`
-                  <div class="kc-alert is-error" role="alert">
+                  <div class="kc-alert is-error run-action-error" role="alert">
                     <span>${this._actionError}</span>
+                    <button
+                      type="button"
+                      class="kc-alert-dismiss"
+                      data-dismiss-action-error="true"
+                      aria-label=${this._t("dismiss_btn")}
+                      @click=${this._dismissActionError}
+                    >
+                      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                    </button>
                   </div>
                 `
               : nothing
           }
 
-          ${this._renderConfirmBar(data)}
-
           ${
             hasTargetEntity
               ? html`
                   <div class="run-section" data-lifecycle-block="true">
-                    <div
-                      class="run-actions-grid ${!showFinishDrying && !showFinishCuring ? "is-single" : ""}"
-                    >
+                    ${this._renderConfirmBar(data, "lifecycle")}
+                    <div class="run-actions-row">
                       ${
                         showFinishDrying
                           ? html`
                               <button
                                 type="button"
-                                class="kc-btn-secondary run-action-btn"
+                                class=${finishDryingClass}
                                 data-lifecycle-action="finish_drying"
+                                aria-expanded=${this._pendingConfirm === "finish_drying" ? "true" : "false"}
                                 ?disabled=${this._busyAction !== null}
                                 @click=${() => this._requestConfirm("finish_drying")}
                               >
@@ -808,8 +1034,9 @@ export class KrautControlRunCard extends LitElement {
                           ? html`
                               <button
                                 type="button"
-                                class="kc-btn-secondary run-action-btn"
+                                class=${finishCuringClass}
                                 data-lifecycle-action="finish_curing"
+                                aria-expanded=${this._pendingConfirm === "finish_curing" ? "true" : "false"}
                                 ?disabled=${this._busyAction !== null}
                                 @click=${() => this._requestConfirm("finish_curing")}
                               >
@@ -824,8 +1051,9 @@ export class KrautControlRunCard extends LitElement {
                       }
                       <button
                         type="button"
-                        class="kc-btn-secondary run-action-btn"
+                        class=${startNewClass}
                         data-lifecycle-action="start_new"
+                        aria-expanded=${this._pendingConfirm === "start_new" ? "true" : "false"}
                         ?disabled=${this._busyAction !== null}
                         @click=${() => this._requestConfirm("start_new")}
                       >
@@ -849,6 +1077,6 @@ registerCustomCard({
   type: "kraut-control-run-card",
   name: "KrautControl Run, Energy & Maintenance",
   description:
-    "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter (AKF) wear bar with reset, and guarded lifecycle actions.",
+    "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
   preview: true,
 });

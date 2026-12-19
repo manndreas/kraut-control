@@ -11,17 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Growbox Overview Card (`All Growboxes`):** Replaced the stacked per-tent
   tiles on **All Growboxes** with one unified Mission-Control card per growbox
-  featuring 1-tap tent navigation, read-only phase/day and operating-mode pills,
-  a top-first active P0/P1 alert strip with `+N more` overflow, compact
-  controller status (`P0`–`P4` tooltip & live timers), target-band colored
-  canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`), a contextual light / `60/60`
-  equilibrium + stability footer, and an optional compact camera preview.
+  featuring a full-header 1-tap tent link with read-only phase/day and
+  operating-mode pills, a top-first inline-expandable P0/P1 alert strip (with
+  grouped multi-jar burp and offline leak-sensor warnings), compact controller
+  status (`P0`–`P4` tooltip, manual-hold device names & live timers),
+  target-band colored canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`) with WCAG AA
+  Light/Dark contrast, a contextual light / `60/60` equilibrium / curing jars +
+  stability footer, a responsive camera preview with dark-period & stale
+  hints, and a visual Lovelace Card Picker config form.
 - **Irrigation & Root-Zone Card:** Replaced the multi-tile per-zone irrigation
-  stack with one compact multi-zone card featuring substrate-aware VWC
-  target-band gauges, live pulse/soak countdowns, daily runtime progress,
-  clickable EC/pH/water-temperature chips with drift highlights, integrated
-  lockout and offline leak-sensor banners, and inline confirmation bars for
-  **Water now** and **Reset lockout**.
+  stack with one compact multi-zone card featuring clickable substrate-aware
+  VWC target-band gauges with dryback tooltips, live pulse/soak countdowns,
+  interval next-watering forecasts, daily runtime progress, clickable
+  EC/pH/water-temperature chips with inline drift target ranges, localized
+  Advisor suggestions, integrated lockout and offline leak-sensor banners, and
+  focus-managed inline confirmation bars (showing effective budget-capped pulse
+  durations and Standby/Drying cautions) for **Water now** and **Reset
+  lockout**.
 - **Drying & Curing Card:** Added a dedicated harvest-stage card (auto-promoted
   into Column 3 on dedicated drying tents) displaying Drying `60/60` day and
   24-hour equilibrium progress, clickable Temp/RH target checks, `58–62% RH`

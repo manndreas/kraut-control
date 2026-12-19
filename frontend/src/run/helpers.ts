@@ -1,5 +1,5 @@
 /**
- * Pure formatting, color, and status helpers for `custom:kraut-control-run-card`.
+ * Pure formatting, color, icon, and status helpers for `custom:kraut-control-run-card`.
  */
 
 import { isGermanLang } from "../cards/shared.ts";
@@ -18,6 +18,14 @@ export type RunConfirmAction = "finish_drying" | "finish_curing" | "start_new" |
 
 export type RunTone = "ok" | "warn" | "error" | "muted";
 
+export interface StabilityPresentation {
+  tone: RunTone;
+  icon: string;
+  hintKey: RunCardI18nKey;
+  factorKey: RunCardI18nKey | null;
+  hintTone: RunTone;
+}
+
 const PHASE_COLORS: Readonly<Record<string, string>> = {
   seedling: "#84cc16",
   early_veg: "#22c55e",
@@ -29,9 +37,25 @@ const PHASE_COLORS: Readonly<Record<string, string>> = {
   curing: "#6366f1",
 };
 
+const PHASE_ICONS: Readonly<Record<string, string>> = {
+  seedling: "mdi:sprout-outline",
+  early_veg: "mdi:leaf",
+  late_veg: "mdi:leaf",
+  stretch: "mdi:flower-outline",
+  early_flower: "mdi:flower-outline",
+  late_flower: "mdi:flower-outline",
+  drying: "mdi:weather-windy",
+  curing: "mdi:bottle-tonic-outline",
+};
+
 /** Return the semantic accent color matching Grow Journal phase bars. */
 export function phaseAccentColor(phase: string | undefined): string {
   return (phase && PHASE_COLORS[phase]) || "#64748b";
+}
+
+/** Return a phase-appropriate MDI icon for the run identity badge. */
+export function phaseIcon(phase: string | undefined): string {
+  return (phase && PHASE_ICONS[phase]) || "mdi:sprout-outline";
 }
 
 /** Map stability level to visual tone. */
@@ -46,6 +70,71 @@ export function stabilityTone(level: RunStabilityLevel | undefined): RunTone {
     default:
       return "muted";
   }
+}
+
+/** Map a tone to its accessible shape+color MDI status icon. */
+export function statusToneIcon(tone: RunTone): string {
+  switch (tone) {
+    case "ok":
+      return "mdi:check-circle";
+    case "warn":
+      return "mdi:alert-circle";
+    case "error":
+      return "mdi:alert-octagon";
+    default:
+      return "mdi:minus-circle-outline";
+  }
+}
+
+/**
+ * Reconcile EMA stability level and instantaneous limiting factor so the tile
+ * never pairs contradictory tones (e.g. a red EMA score with a green "On target"
+ * hint, or a green EMA score hiding an offline sensor).
+ */
+export function resolveStabilityPresentation(
+  level: RunStabilityLevel | undefined,
+  limitingFactor: RunLimitingFactor | undefined,
+): StabilityPresentation {
+  const baseTone = stabilityTone(level);
+  const factorKey = limitingFactorKey(limitingFactor);
+
+  if (limitingFactor === "sensor_unavailable") {
+    return {
+      tone: "error",
+      icon: statusToneIcon("error"),
+      hintKey: "limiting_prefix",
+      factorKey: "factor_sensor_unavailable",
+      hintTone: "error",
+    };
+  }
+
+  if (factorKey) {
+    return {
+      tone: baseTone,
+      icon: statusToneIcon(baseTone),
+      hintKey: "limiting_prefix",
+      factorKey,
+      hintTone: baseTone === "ok" ? "muted" : baseTone,
+    };
+  }
+
+  if (baseTone === "warn" || baseTone === "error") {
+    return {
+      tone: baseTone,
+      icon: statusToneIcon(baseTone),
+      hintKey: "stability_recovering_hint",
+      factorKey: null,
+      hintTone: baseTone,
+    };
+  }
+
+  return {
+    tone: baseTone,
+    icon: statusToneIcon(baseTone),
+    hintKey: "stability_optimal_hint",
+    factorKey: null,
+    hintTone: baseTone,
+  };
 }
 
 /** Map carbon filter wear status to visual tone. */
@@ -90,6 +179,26 @@ export function limitingFactorKey(factor: RunLimitingFactor | undefined): RunCar
     default:
       return null;
   }
+}
+
+/** Return true when `action` is the natural primary progression for `phase`. */
+export function isPrimaryLifecycleAction(
+  phase: string | undefined,
+  action: Exclude<RunConfirmAction, "reset_akf">,
+): boolean {
+  if (phase === "late_flower" && action === "finish_drying") return true;
+  if (phase === "drying" && action === "finish_curing") return true;
+  if (phase === "curing" && action === "start_new") return true;
+  return false;
+}
+
+/** Return true when confirming `action` performs a destructive counter or active-run reset. */
+export function isDestructiveConfirmAction(
+  phase: string | undefined,
+  action: RunConfirmAction,
+): boolean {
+  if (action === "reset_akf") return true;
+  return action === "start_new" && phase !== "curing";
 }
 
 /** Format a decimal number with locale-appropriate decimal separator. */
@@ -144,5 +253,24 @@ export function formatCurrency(amount: number, currency: string, lang: string): 
     }).format(amount);
   } catch {
     return `${formatDecimal(amount, 2, lang)} ${code}`;
+  }
+}
+
+/** Format electricity tariff preserving up to 4 fractional digits (`€0.32` or `€0.3245`). */
+export function formatTariff(tariff: number, currency: string, lang: string): string {
+  if (!Number.isFinite(tariff)) return "—";
+  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
+  const code = (currency || "EUR").trim().toUpperCase();
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4,
+    }).format(tariff);
+  } catch {
+    const trimmed = Number(tariff.toFixed(4)).toString();
+    const decimals = trimmed.includes(".") ? Math.max(2, trimmed.split(".")[1].length) : 2;
+    return `${formatDecimal(tariff, decimals, lang)} ${code}`;
   }
 }

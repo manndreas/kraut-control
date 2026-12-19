@@ -22,6 +22,7 @@ export interface LazyCardSpec {
   tagName: string;
   card: CustomCardRegistration;
   stubConfig: () => Record<string, unknown>;
+  configForm?: () => Record<string, unknown>;
   cardSize: number;
   gridOptions: Record<string, unknown>;
   load: () => Promise<CustomElementConstructor>;
@@ -60,7 +61,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     return pendingLoad;
   };
 
-  return class KrautControlLazyCard extends HTMLElement {
+  const LazyClass = class KrautControlLazyCard extends HTMLElement {
     private _inner: LovelaceCardElement | null = null;
     private _config: Record<string, unknown> | undefined;
     private _hasConfig = false;
@@ -173,6 +174,12 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
       }
     }
   };
+  if (spec.configForm) {
+    const buildForm = spec.configForm;
+    (LazyClass as unknown as { getConfigForm: () => Record<string, unknown> }).getConfigForm = () =>
+      buildForm();
+  }
+  return LazyClass;
 }
 
 export function registerLazyCard(spec: LazyCardSpec): void {
@@ -391,6 +398,23 @@ export function registerAllLazyCards(): void {
     stubConfig: () => ({
       type: "custom:kraut-control-overview-card",
       show_camera: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_camera", selector: { boolean: {} } },
+        { name: "navigation_path", selector: { text: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_camera: "Show camera preview",
+          navigation_path: "Navigation path (optional)",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
     }),
     cardSize: 5,
     gridOptions: { columns: "full", rows: "auto" },

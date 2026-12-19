@@ -473,11 +473,22 @@ export const KC_BUTTON_STYLES = css`
     color: var(--primary-color, #03a9f4);
   }
 
-  .kc-icon-btn.is-danger:hover:not(:disabled),
-  .kc-btn-secondary.is-danger:hover:not(:disabled) {
+  .kc-btn-secondary.is-danger {
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 55%, transparent);
+    background: color-mix(in srgb, var(--error-color, #e53935) 11%, transparent);
+    color: var(--primary-text-color);
+  }
+
+  .kc-icon-btn.is-danger:hover:not(:disabled) {
     border-color: var(--error-color, #e53935);
     background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
     color: var(--error-color, #e53935);
+  }
+
+  .kc-btn-secondary.is-danger:hover:not(:disabled) {
+    border-color: var(--error-color, #e53935);
+    background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
+    color: var(--primary-text-color);
   }
 
   .kc-btn-tonal:disabled,

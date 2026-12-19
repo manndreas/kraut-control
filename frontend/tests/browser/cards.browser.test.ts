@@ -1400,9 +1400,39 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
     expect(badge?.textContent).toContain("2 Störungen");
     expect(badge?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:alert-circle-outline");
 
-    // 360px mobile baseline: zero horizontal overflow
+    // 360px mobile baseline: zero horizontal overflow (even with overdue AKF badge on Run & Journal)
     wrapper.style.width = "360px";
     await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Push overdue AKF badge on Run & Journal row -> zero overflow at 360px
+    card.hass = {
+      locale: { language: "de" },
+      states: { "sensor.akf_wear": { state: "7700" } },
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "de",
+          run_day: 104,
+          snapshot_count: 128,
+          journal_count: 14,
+          has_camera: true,
+          carbon_filter_status: "replace",
+          carbon_filter_wear_pct: 96.3,
+          carbon_filter_entity_id: "sensor.akf_wear",
+          devices_total: 6,
+          devices_active: 3,
+          devices_paused: 2,
+          devices_fault: 2,
+        }) as T,
+    };
+    card.setConfig({
+      growbox: "Growbox Andi",
+      language: "de",
+      journal_path: "growbox-andi-journal",
+      devices_path: "growbox-andi-devices",
+    });
+    await waitForShadow(card, '[data-nav-akf="replace"]');
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
@@ -1556,35 +1586,60 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
     expect(haCard).not.toBeNull();
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Real VWC gauge track & needle geometry
+    // Real VWC gauge track & needle geometry + touch target heights (>= 28px)
     const track = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-track");
     const needle = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-needle");
     expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
     expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
+    expect(
+      card.shadowRoot!.querySelector<HTMLElement>(".irr-vwc-btn")!.getBoundingClientRect().height,
+    ).toBeGreaterThanOrEqual(28);
+    expect(
+      card.shadowRoot!.querySelector<HTMLElement>(".irr-budget-btn")!.getBoundingClientRect()
+        .height,
+    ).toBeGreaterThanOrEqual(28);
+    expect(
+      card.shadowRoot!.querySelector<HTMLElement>('[data-chip="ec"]')!.getBoundingClientRect()
+        .height,
+    ).toBeGreaterThanOrEqual(28);
 
-    // Water now button meets >= 36px touch target & opens inline confirm bar
+    // Water now button meets >= 36px touch target, opens accessible inline confirm bar, and moves focus
     const waterBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="z1"]');
     expect(waterBtn).not.toBeNull();
     expect(waterBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(35);
     waterBtn!.click();
     await nextFrame(card);
-    expect(card.shadowRoot?.querySelector('[data-confirm-water="z1"]')).not.toBeNull();
+    const confirmBar = card.shadowRoot?.querySelector<HTMLElement>('[data-confirm-water="z1"]');
+    expect(confirmBar).not.toBeNull();
+    expect(confirmBar!.getAttribute("aria-label")).toBeTruthy();
+    expect(card.shadowRoot?.activeElement?.hasAttribute("data-confirm-cancel")).toBe(true);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Escape closes inline confirm bar
+    // Escape closes inline confirm bar and restores focus to trigger button
     haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await nextFrame(card);
     expect(card.shadowRoot?.querySelector('[data-confirm-water="z1"]')).toBeNull();
+    expect(card.shadowRoot?.activeElement).toBe(waterBtn);
 
-    // Lockout banner & drift chip render cleanly
-    expect(card.shadowRoot?.querySelector('[data-lockout-banner="z2"]')).not.toBeNull();
-    expect(card.shadowRoot?.querySelector('[data-chip="water_temp"].is-drift')).not.toBeNull();
+    // Lockout banner (capitalized DE reason) & drift chip (inline target range) render cleanly
+    const lockoutBanner = card.shadowRoot?.querySelector('[data-lockout-banner="z2"]');
+    expect(lockoutBanner).not.toBeNull();
+    expect(lockoutBanner!.textContent).toContain("Kein Bodenfeuchte-Anstieg");
+    const driftChip = card.shadowRoot?.querySelector('[data-chip="water_temp"].is-drift');
+    expect(driftChip).not.toBeNull();
+    expect(driftChip!.textContent).toContain("16,0–24,0");
 
-    // 360px mobile baseline: zero horizontal overflow (including open confirm bar)
+    // 360px mobile baseline: zero horizontal overflow (including open confirm bar & 0%/100% clamped needles)
     wrapper.style.width = "360px";
     waterBtn!.click();
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Needle clamping at extreme 0% & 100% VWC stays within track bounds
+    const trackRect = track!.getBoundingClientRect();
+    const needleRect = needle!.getBoundingClientRect();
+    expect(needleRect.left).toBeGreaterThanOrEqual(trackRect.left - 1);
+    expect(needleRect.right).toBeLessThanOrEqual(trackRect.right + 1);
   } finally {
     wrapper.remove();
   }
@@ -1691,23 +1746,44 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, bur
     expect(haCard).not.toBeNull();
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Real bullet-gauge track, burp tick, and needle geometry
+    // Real bullet-gauge track, too-dry zone, burp tick, and needle geometry
     const track = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-track");
+    const tooDryZone = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-too-dry");
     const burpTick = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-burp-tick");
     const needle = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-needle");
     expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
-    expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(10);
+    expect(tooDryZone!.getBoundingClientRect().width).toBeGreaterThan(10);
+    expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
     expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
 
-    // Burp alert badge and 1-tap log button work cleanly
-    expect(card.shadowRoot?.querySelector('[data-jar-status-pill="jar1"].is-error')).not.toBeNull();
+    // Top-first burp alert banner, WCAG 2.5.8 touch target heights, and interactive burp picker
+    expect(card.shadowRoot?.querySelector('[data-burp-banner="true"]')).not.toBeNull();
+    const jar1Pill = card.shadowRoot?.querySelector<HTMLElement>(
+      '[data-jar-status-pill="jar1"].is-error',
+    );
+    expect(jar1Pill).not.toBeNull();
+    expect(jar1Pill!.getAttribute("role")).toBeNull();
+    expect(jar1Pill!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    const jar1Temp = card.shadowRoot?.querySelector<HTMLElement>('[data-jar-temp="jar1"]');
+    expect(jar1Temp!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
     const logBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]');
     expect(logBtn).not.toBeNull();
     expect(logBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(34);
     logBtn!.click();
     await nextFrame(card);
+    expect(card.shadowRoot?.querySelector('[data-burp-panel="true"]')).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    const confirmBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-burp-confirm="true"]',
+    );
+    expect(confirmBtn).not.toBeNull();
+    confirmBtn!.click();
+    await nextFrame(card);
     expect(loggedCalls.length).toBe(1);
     expect(String(loggedCalls[0].text)).toContain("Glas 1 — Headbuds");
+    expect(card.shadowRoot?.querySelector('[data-last-logged-hint="true"]')).not.toBeNull();
 
     // 360px mobile baseline: zero horizontal overflow
     wrapper.style.width = "360px";
@@ -1718,7 +1794,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, bur
   }
 });
 
-test("kraut-control-run-card renders stability, energy, AKF bar, and inline confirm with zero overflow at 360px", async () => {
+test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch targets, and responsive layouts with zero overflow", async () => {
   const payload: RunOverviewPayload = {
     found: true,
     language: "de",
@@ -1726,16 +1802,16 @@ test("kraut-control-run-card renders stability, energy, AKF bar, and inline conf
     growbox: "Blütezelt 1",
     run_id: "run-4",
     run_number: 4,
-    run_name: "Winter Run #4",
+    run_name: "Winter Northern Kraut #4",
     phase: "late_flower",
-    phase_label: "Späte Blüte",
+    phase_label: "Späte Blüte / Reifung",
     phase_day: 14,
     run_day: 85,
     genetics_type: "photoperiod",
-    stability_current_pct: 87.5,
+    stability_current_pct: 80.3,
     stability_run_avg_pct: 88.9,
-    stability_level: "good",
-    limiting_factor: "optimal",
+    stability_level: "warn",
+    limiting_factor: "temperature",
     energy: {
       live_power_w: 342,
       live_power_entity_id: "sensor.tent_1_power",
@@ -1745,24 +1821,24 @@ test("kraut-control-run-card renders stability, energy, AKF bar, and inline conf
       projected_cost: 68.92,
       projected_total_kwh: 215.4,
       avg_daily_cost: 0.79,
-      assumed_remaining_days: 12,
+      assumed_remaining_days: 7,
       warmup_complete: true,
       warmup_remaining_hours: 0,
       currency: "EUR",
-      tariff_per_kwh: 0.32,
+      tariff_per_kwh: 0.3245,
       run_energy_entity_id: "sensor.run_e",
       lifetime_energy_entity_id: "sensor.tot_e",
       run_cost_entity_id: "sensor.run_c",
       projected_cost_entity_id: "sensor.proj_c",
     },
     carbon_filter: {
-      wear_hours: 6800,
+      wear_hours: 7650,
       max_hours: 8000,
-      wear_pct: 85.0,
-      status: "warning",
+      wear_pct: 95.6,
+      status: "replace",
       current_multiplier: 1.25,
       canopy_rh_pct: 65.0,
-      entity_id: null,
+      entity_id: "sensor.t1_akf",
     },
     entities: {
       status: "sensor.t1_status",
@@ -1776,7 +1852,7 @@ test("kraut-control-run-card renders stability, energy, AKF bar, and inline conf
   const wrapper = document.createElement("div");
   wrapper.style.width = "372px";
   const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Blütezelt 1", language: "de", show_header: false });
+  card.setConfig({ growbox: "Blütezelt 1", language: "de", show_header: true });
   wrapper.appendChild(card);
   document.body.appendChild(wrapper);
 
@@ -1793,10 +1869,37 @@ test("kraut-control-run-card renders stability, energy, AKF bar, and inline conf
     expect(haCard).not.toBeNull();
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Real AKF bar geometry & inline confirmation interaction
+    // Standalone header uses styled .kc-card-title & .kc-badge
+    const headerTitle = card.shadowRoot?.querySelector<HTMLElement>(
+      ".kc-card-header .kc-card-title",
+    );
+    expect(headerTitle).not.toBeNull();
+    expect(Number(getComputedStyle(headerTitle!).fontWeight)).toBeGreaterThanOrEqual(600);
+
+    // Top-first overdue AKF alert + touch targets >= 28px/32px
+    expect(card.shadowRoot?.querySelector('[data-akf-alert="replace"]')).not.toBeNull();
+    const dayBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-day-btn="run_day"]');
+    const wattBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-live-power="true"]');
+    const akfResetBtn = card.shadowRoot?.querySelector<HTMLElement>(
+      '[data-lifecycle-action="reset_akf"]',
+    );
+    const akfHoursBtn = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-hours-btn");
+    expect(dayBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+    expect(wattBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+    expect(akfHoursBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+    expect(akfResetBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+
+    // Real AKF bar geometry & contextual AKF confirmation interaction
     const track = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-track");
     expect(track!.getBoundingClientRect().width).toBeGreaterThan(100);
 
+    akfResetBtn!.click();
+    await nextFrame(card);
+    const akfBlock = card.shadowRoot?.querySelector<HTMLElement>('[data-akf-block="true"]');
+    expect(akfBlock!.querySelector('[data-confirm-action="reset_akf"]')).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Lifecycle confirm at 360px mobile baseline with focus management & Escape restore
     const finishBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
       '[data-lifecycle-action="finish_drying"]',
     );
@@ -1804,17 +1907,28 @@ test("kraut-control-run-card renders stability, energy, AKF bar, and inline conf
     finishBtn!.click();
     await nextFrame(card);
     expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).not.toBeNull();
-    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const cancelBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-confirm-cancel="true"]',
+    );
+    expect(card.shadowRoot?.activeElement).toBe(cancelBtn);
 
-    // 360px mobile baseline with open confirmation bar: zero horizontal overflow
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Escape closes confirm bar
+    // Escape closes confirm bar and restores focus to trigger
     haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await nextFrame(card);
     expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).toBeNull();
+    expect(card.shadowRoot?.activeElement).toBe(finishBtn);
+
+    // Wide >= 560px container switches energy KPIs into 4 columns with zero overflow
+    wrapper.style.width = "620px";
+    await nextFrame(card);
+    const energyGrid = card.shadowRoot?.querySelector<HTMLElement>(".run-energy-grid");
+    const colTracks = getComputedStyle(energyGrid!).gridTemplateColumns.trim().split(/\s+/);
+    expect(colTracks.length).toBe(4);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
   }
@@ -1922,8 +2036,7 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
         "camera.t1_cam": {
           state: "idle",
           attributes: {
-            entity_picture:
-              "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='9'/>",
+            entity_picture: "/docs/images/brand/logo-icon.svg",
           },
         },
       },
@@ -1941,13 +2054,39 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     expect(kpiGrid).not.toBeNull();
     expect(getComputedStyle(kpiGrid!).gridTemplateColumns.split(" ").length).toBe(3);
 
-    // Alert strip & +1 overflow pill visible
-    expect(card.shadowRoot?.querySelector('[data-alerts-more="1"]')).not.toBeNull();
+    // Unified clickable header & WCAG 2.5.8 touch targets (>= 44px header, >= 28px pills/footer)
+    const headBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-head-btn");
+    const moreBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-alerts-more="1"]');
+    const metaBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="light"]');
+    expect(headBtn).not.toBeNull();
+    expect(moreBtn).not.toBeNull();
+    expect(metaBtn).not.toBeNull();
+    expect(headBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    expect(moreBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+    expect(metaBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
 
-    // 360px mobile baseline: zero horizontal overflow across all tiers
+    // Inline "+1 weitere" alert expansion stays zero-overflow
+    moreBtn!.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector("#ov-alert-overflow")).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Desktop 500px responsive camera height grows cleanly within [128px, 180px]
+    wrapper.style.width = "500px";
+    await nextFrame(card);
+    const camBtn = card.shadowRoot?.querySelector<HTMLElement>(".ov-camera-btn");
+    expect(camBtn).not.toBeNull();
+    const camHeightDesktop = camBtn!.getBoundingClientRect().height;
+    expect(camHeightDesktop).toBeGreaterThanOrEqual(160);
+    expect(camHeightDesktop).toBeLessThanOrEqual(182);
+
+    // 360px mobile baseline: zero horizontal overflow across all tiers & hides duplicate target units
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const targetUnit = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-target-unit");
+    expect(targetUnit).not.toBeNull();
+    expect(getComputedStyle(targetUnit!).display).toBe("none");
   } finally {
     wrapper.remove();
   }

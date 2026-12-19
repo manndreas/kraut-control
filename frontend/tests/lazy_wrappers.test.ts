@@ -262,7 +262,13 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
 
   for (const { tag, size } of expected) {
     const ctor = customElements.get(tag) as
-      | (CustomElementConstructor & { getStubConfig?: () => Record<string, unknown> })
+      | (CustomElementConstructor & {
+          getStubConfig?: () => Record<string, unknown>;
+          getConfigForm?: () => {
+            schema: Array<{ name: string }>;
+            computeLabel: (s: { name: string }) => string;
+          };
+        })
       | undefined;
     assert.ok(ctor, `Missing customElement ${tag}`);
     assert.ok(
@@ -272,6 +278,13 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
 
     const stub = ctor.getStubConfig?.();
     assert.equal(stub?.type, `custom:${tag}`);
+
+    if (tag === "kraut-control-overview-card") {
+      const form = ctor.getConfigForm?.();
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      assert.equal(form.computeLabel({ name: "show_camera" }), "Show camera preview");
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+    }
 
     const el = document.createElement(tag) as LovelaceCardElement;
     assert.equal(el.getCardSize?.(), size);

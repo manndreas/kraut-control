@@ -14,6 +14,7 @@ from homeassistant.util import slugify
 from ...adapters import SwitchedDimmerAdapter
 from ...const import (
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_GROW_LIGHT,
     CONF_SHOW_FIELD_GUIDE,
@@ -29,6 +30,7 @@ from ...const import (
 )
 from ...engine import (
     ControllerStatus,
+    CuringContainerSnapshot,
     GrowthPhase,
     OperatingMode,
     evaluate_photoperiod_window,
@@ -36,7 +38,7 @@ from ...engine import (
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
 from ...telemetry import opt_str as _opt_str
-from ...telemetry import safe_float
+from ...telemetry import read_curing_containers, safe_float
 from .climate import _is_entity_unavailable
 from .common import (
     _build_entry_entity_map,
@@ -47,9 +49,15 @@ from .common import (
     _resolve_entry_for_widget,
 )
 from .light_cycle import _read_light_telemetry
-from .run_overview import _classify_stability_level, _days_since
+from .run_overview import _classify_stability_level, _days_since, compute_carbon_filter_wear
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
+
+
+def _fmt_num(value: float, decimals: int, lang: str) -> str:
+    """Format a float with locale-appropriate decimal separator (`1.2` EN / `1,2` DE)."""
+    formatted = f"{value:.{decimals}f}"
+    return formatted.replace(".", ",") if lang == "de" else formatted
 
 
 def _format_mold_alert_detail(
@@ -69,7 +77,7 @@ def _format_mold_alert_detail(
                 lang,
                 "status_card.alert_detail_rh_ceiling",
                 "{rh}% RH > max {max}%",
-            ).format(rh=f"{rh_pct:.1f}", max=f"{max_rh_pct:.0f}")
+            ).format(rh=_fmt_num(rh_pct, 1, lang), max=f"{max_rh_pct:.0f}")
         )
     if condensation_risk:
         parts.append(
@@ -77,7 +85,10 @@ def _format_mold_alert_detail(
                 lang,
                 "status_card.alert_detail_dew_spread",
                 "Dew-point spread {spread} °C < {min} °C",
-            ).format(spread=f"{dew_point_spread_c:.1f}", min=f"{min_dew_point_spread_c:.1f}")
+            ).format(
+                spread=_fmt_num(dew_point_spread_c, 1, lang),
+                min=_fmt_num(min_dew_point_spread_c, 1, lang),
+            )
         )
     return " · ".join(parts)
 
@@ -138,6 +149,239 @@ def _resolve_navigation_path(hass: HomeAssistant, entry_id: str) -> str:
     return f"/{DASHBOARD_URL_PATH}"
 
 
+def _collect_irrigation_alerts(
+    *,
+    resolved_lang: str,
+    status_labels: dict[str, str],
+    overview_labels: dict[str, str],
+    coord: Any,
+    entry_id: str,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    navigation_path: str,
+    data: Any,
+) -> list[dict[str, Any]]:
+    """Collect irrigation lockout errors and grouped leak-sensor-offline warnings."""
+    alerts: list[dict[str, Any]] = []
+    leak_unavail_zones: list[tuple[str, str | None]] = []
+    for irr_sub in coord.irrigation_zone_subentries:
+        sid = irr_sub.subentry_id
+        rt = data.irrigation_zones.get(sid)
+        if rt is None:
+            continue
+        zone_name = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
+        if rt.result.state.locked_status is not None:
+            base_title = status_labels["alert_irrigation_lockout"]
+            lock_key = rt.result.state.locked_status.value
+            alerts.append(
+                {
+                    "kind": "irrigation_lockout",
+                    "severity": "error",
+                    "title": f"{base_title} · {zone_name}" if zone_name else base_title,
+                    "detail": t_or(resolved_lang, f"repairs.lockout_reasons.{lock_key}", lock_key),
+                    "entity_id": _lookup_entity_id(
+                        entity_reg,
+                        entry_id,
+                        "irrigation_lockout",
+                        subentry_id=sid,
+                        entity_map=entity_map,
+                    ),
+                    # Route to the tent view where the guarded Reset lockout action lives.
+                    "navigation_path": navigation_path,
+                }
+            )
+        elif rt.telemetry.leak_sensor_unavailable:
+            leak_unavail_zones.append(
+                (
+                    zone_name,
+                    _lookup_entity_id(
+                        entity_reg,
+                        entry_id,
+                        "irrigation_status",
+                        subentry_id=sid,
+                        entity_map=entity_map,
+                    ),
+                )
+            )
+
+    if leak_unavail_zones:
+        base_leak_title = overview_labels["alert_leak_sensor_unavailable"]
+        base_leak_detail = overview_labels["alert_detail_leak_sensor_unavailable"]
+        if len(leak_unavail_zones) == 1:
+            z_name, z_eid = leak_unavail_zones[0]
+            leak_title = f"{base_leak_title} · {z_name}" if z_name else base_leak_title
+            leak_detail = base_leak_detail
+        else:
+            names = [n for n, _ in leak_unavail_zones if n]
+            leak_title = base_leak_title
+            leak_detail = f"{', '.join(names)} · {base_leak_detail}" if names else base_leak_detail
+            z_eid = leak_unavail_zones[0][1]
+        alerts.append(
+            {
+                "kind": "leak_sensor_unavailable",
+                "severity": "warning",
+                "title": leak_title,
+                "detail": leak_detail,
+                "entity_id": z_eid,
+                "navigation_path": navigation_path,
+            }
+        )
+    return alerts
+
+
+def _fmt_int(value: float, lang: str) -> str:
+    """Format a rounded integer with locale thousands separator (`7,680` EN / `7.680` DE)."""
+    grouped = f"{round(value):,}"
+    return grouped.replace(",", ".") if lang == "de" else grouped
+
+
+def _collect_carbon_filter_alerts(
+    *,
+    resolved_lang: str,
+    overview_labels: dict[str, str],
+    entry: Any,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    navigation_path: str,
+    counters: Any,
+) -> list[dict[str, Any]]:
+    """Collect a maintenance warning when the activated-carbon filter reaches replacement wear."""
+    wear = compute_carbon_filter_wear(entry, counters)
+    if wear is None or wear[3] != "replace":
+        return []
+    wear_hours, max_hours, wear_pct, _ = wear
+    journal_nav_path = (
+        f"{navigation_path}-journal"
+        if navigation_path != f"/{DASHBOARD_URL_PATH}"
+        else navigation_path
+    )
+    return [
+        {
+            "kind": "carbon_filter_replace",
+            "severity": "warning",
+            "title": overview_labels["alert_carbon_filter_replace"],
+            "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
+                used=_fmt_int(wear_hours, resolved_lang),
+                max=_fmt_int(max_hours, resolved_lang),
+                pct=round(wear_pct),
+            ),
+            "entity_id": _lookup_entity_id(
+                entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
+            ),
+            # Route directly to Run & Journal where the Run & Maintenance reset control lives.
+            "navigation_path": journal_nav_path,
+        }
+    ]
+
+
+def _collect_curing_burp_alert(
+    *,
+    resolved_lang: str,
+    overview_labels: dict[str, str],
+    coord: Any,
+    entry_id: str,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    navigation_path: str,
+    data: Any,
+) -> dict[str, Any] | None:
+    """Collect a single or grouped curing-jar burp warning alert."""
+    burp_ids = set(data.result.curing_burp_container_ids)
+    if not burp_ids:
+        return None
+    jar_by_id = {jar.container_id: jar for jar in data.snapshot.curing_containers}
+    burp_entries: list[tuple[str, float | None, float, str | None]] = []
+    for jar_sub in coord.curing_container_subentries:
+        sid = jar_sub.subentry_id
+        if sid not in burp_ids:
+            continue
+        jar_name = str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)).strip()
+        jar_snap = jar_by_id.get(sid)
+        threshold = safe_float(
+            jar_sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT),
+            DEFAULT_CURING_JAR_BURP_RH_PCT,
+        )
+        jar_rh = jar_snap.humidity_pct if jar_snap is not None else None
+        burp_eid = _lookup_entity_id(
+            entity_reg,
+            entry_id,
+            "curing_burp_needed",
+            subentry_id=sid,
+            entity_map=entity_map,
+        )
+        burp_entries.append((jar_name, jar_rh, threshold, burp_eid))
+
+    if not burp_entries:
+        return None
+    base_title = overview_labels["alert_curing_burp_needed"]
+    if len(burp_entries) == 1:
+        jar_name, jar_rh, threshold, burp_eid = burp_entries[0]
+        detail = (
+            overview_labels["alert_detail_curing_burp"].format(
+                rh=_fmt_num(jar_rh, 1, resolved_lang),
+                threshold=f"{threshold:.0f}",
+            )
+            if jar_rh is not None
+            else ""
+        )
+        title = f"{base_title} · {jar_name}" if jar_name else base_title
+    else:
+        pct_suffix = " %" if resolved_lang == "de" else "%"
+        jar_parts = [
+            f"{name} ({_fmt_num(rh, 1, resolved_lang)}{pct_suffix})"
+            if name and rh is not None
+            else (f"{_fmt_num(rh, 1, resolved_lang)}{pct_suffix}" if rh is not None else name)
+            for name, rh, _, _ in burp_entries
+        ]
+        detail = " · ".join(p for p in jar_parts if p)
+        plural = overview_labels["alert_curing_burp_plural"].format(count=len(burp_entries))
+        title = f"{base_title} · {plural}"
+        burp_eid = burp_entries[0][3]
+    return {
+        "kind": "curing_burp_needed",
+        "severity": "warning",
+        "title": title,
+        "detail": detail,
+        "entity_id": burp_eid,
+        # Route to the tent view where the Curing card & 1-tap Log burp live.
+        "navigation_path": navigation_path,
+    }
+
+
+def _collect_manual_holds(data: Any, now_utc: datetime) -> tuple[datetime | None, list[str]]:
+    """Collect the latest active manual hold deadline and deduplicated held actuator IDs."""
+    latest_hold: datetime | None = None
+    held_ids: list[str] = []
+    for act in data.snapshot.actuators:
+        if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
+            if latest_hold is None or act.manual_hold_until > latest_hold:
+                latest_hold = act.manual_hold_until
+            eid = strip_actuator_role_prefix(act.actuator_id)
+            if eid not in held_ids:
+                held_ids.append(eid)
+    for room_act_id, room_until in sorted(data.room_manual_holds.items()):
+        if room_until > now_utc:
+            if latest_hold is None or room_until > latest_hold:
+                latest_hold = room_until
+            if room_act_id not in held_ids:
+                held_ids.append(room_act_id)
+    return latest_hold, held_ids
+
+
+def _collect_excluded_actuators(data: Any) -> list[str]:
+    """Collect deduplicated tent and room actuator IDs currently excluded from autopilot."""
+    excluded_ids: list[str] = []
+    for act in data.snapshot.actuators:
+        if act.excluded:
+            eid = strip_actuator_role_prefix(act.actuator_id)
+            if eid not in excluded_ids:
+                excluded_ids.append(eid)
+    for room_act_id in sorted(data.room_exclusions):
+        if room_act_id not in excluded_ids:
+            excluded_ids.append(room_act_id)
+    return excluded_ids
+
+
 def _build_active_alerts(
     *,
     resolved_lang: str,
@@ -147,6 +391,7 @@ def _build_active_alerts(
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
+    navigation_path: str,
     data: Any,
 ) -> list[dict[str, Any]]:
     """Collect active P0/P1 growbox alerts sorted by severity."""
@@ -241,33 +486,24 @@ def _build_active_alerts(
                         subentry_id=lung_sub.subentry_id,
                         entity_map=entity_map,
                     ),
-                    "navigation_path": LUNG_ROOMS_VIEW_PATH,
+                    # Absolute dashboard URL so standalone overview cards navigate cleanly.
+                    "navigation_path": f"/{DASHBOARD_URL_PATH}/{LUNG_ROOMS_VIEW_PATH}",
                 }
             )
 
-    for irr_sub in coord.irrigation_zone_subentries:
-        sid = irr_sub.subentry_id
-        rt = data.irrigation_zones.get(sid)
-        if rt is None or rt.result.state.locked_status is None:
-            continue
-        zone_name = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
-        base_title = status_labels["alert_irrigation_lockout"]
-        lock_key = rt.result.state.locked_status.value
-        alerts.append(
-            {
-                "kind": "irrigation_lockout",
-                "severity": "error",
-                "title": f"{base_title} · {zone_name}" if zone_name else base_title,
-                "detail": t_or(resolved_lang, f"repairs.lockout_reasons.{lock_key}", lock_key),
-                "entity_id": _lookup_entity_id(
-                    entity_reg,
-                    entry_id,
-                    "irrigation_lockout",
-                    subentry_id=sid,
-                    entity_map=entity_map,
-                ),
-            }
+    alerts.extend(
+        _collect_irrigation_alerts(
+            resolved_lang=resolved_lang,
+            status_labels=status_labels,
+            overview_labels=overview_labels,
+            coord=coord,
+            entry_id=entry_id,
+            entity_reg=entity_reg,
+            entity_map=entity_map,
+            navigation_path=navigation_path,
+            data=data,
         )
+    )
 
     if data.sensor_degraded and not data.in_startup_grace:
         alerts.append(
@@ -282,43 +518,31 @@ def _build_active_alerts(
             }
         )
 
-    burp_ids = set(data.result.curing_burp_container_ids)
-    if burp_ids:
-        jar_by_id = {jar.container_id: jar for jar in data.snapshot.curing_containers}
-        for jar_sub in coord.curing_container_subentries:
-            sid = jar_sub.subentry_id
-            if sid not in burp_ids:
-                continue
-            jar_name = str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)).strip()
-            jar_snap = jar_by_id.get(sid)
-            threshold = safe_float(
-                jar_sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT),
-                DEFAULT_CURING_JAR_BURP_RH_PCT,
-            )
-            detail = (
-                overview_labels["alert_detail_curing_burp"].format(
-                    rh=f"{jar_snap.humidity_pct:.1f}",
-                    threshold=f"{threshold:.0f}",
-                )
-                if jar_snap is not None and jar_snap.humidity_pct is not None
-                else ""
-            )
-            base_title = overview_labels["alert_curing_burp_needed"]
-            alerts.append(
-                {
-                    "kind": "curing_burp_needed",
-                    "severity": "warning",
-                    "title": f"{base_title} · {jar_name}" if jar_name else base_title,
-                    "detail": detail,
-                    "entity_id": _lookup_entity_id(
-                        entity_reg,
-                        entry_id,
-                        "curing_burp_needed",
-                        subentry_id=sid,
-                        entity_map=entity_map,
-                    ),
-                }
-            )
+    if (
+        burp_alert := _collect_curing_burp_alert(
+            resolved_lang=resolved_lang,
+            overview_labels=overview_labels,
+            coord=coord,
+            entry_id=entry_id,
+            entity_reg=entity_reg,
+            entity_map=entity_map,
+            navigation_path=navigation_path,
+            data=data,
+        )
+    ) is not None:
+        alerts.append(burp_alert)
+
+    alerts.extend(
+        _collect_carbon_filter_alerts(
+            resolved_lang=resolved_lang,
+            overview_labels=overview_labels,
+            entry=coord.entry,
+            entity_reg=entity_reg,
+            entity_map=entity_map,
+            navigation_path=navigation_path,
+            counters=data.result.counters,
+        )
+    )
 
     alerts.sort(key=lambda item: _SEVERITY_ORDER.get(item["severity"], 99))
     return alerts
@@ -359,6 +583,7 @@ def _build_status_payload(
             "reason": "",
             "priority": None,
             "advisor_recommendation": None,
+            "manual_override_names": [],
             "excluded_actuators_count": 0,
             "excluded_actuator_names": [],
             "timers": timers,
@@ -371,14 +596,7 @@ def _build_status_payload(
     raw_prio = data.result.active_priority.name
     priority = raw_prio[:2] if len(raw_prio) >= 2 and raw_prio[0] == "P" else raw_prio
 
-    latest_hold: datetime | None = None
-    for act in data.snapshot.actuators:
-        if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
-            if latest_hold is None or act.manual_hold_until > latest_hold:
-                latest_hold = act.manual_hold_until
-    for room_until in data.room_manual_holds.values():
-        if room_until > now_utc and (latest_hold is None or room_until > latest_hold):
-            latest_hold = room_until
+    latest_hold, held_ids = _collect_manual_holds(data, now_utc)
     if latest_hold is not None:
         timers.append(
             {
@@ -409,15 +627,7 @@ def _build_status_payload(
             }
         )
 
-    excluded_ids: list[str] = []
-    for act in data.snapshot.actuators:
-        if act.excluded:
-            eid = strip_actuator_role_prefix(act.actuator_id)
-            if eid not in excluded_ids:
-                excluded_ids.append(eid)
-    for room_act_id in sorted(data.room_exclusions):
-        if room_act_id not in excluded_ids:
-            excluded_ids.append(room_act_id)
+    excluded_ids = _collect_excluded_actuators(data)
 
     return {
         "state": status_val,
@@ -425,6 +635,7 @@ def _build_status_payload(
         "reason": reason_text,
         "priority": priority,
         "advisor_recommendation": data.result.advisor_recommendation,
+        "manual_override_names": [friendly_entity_name(hass, eid) for eid in held_ids],
         "excluded_actuators_count": len(excluded_ids),
         "excluded_actuator_names": [friendly_entity_name(hass, eid) for eid in excluded_ids],
         "timers": timers,
@@ -461,11 +672,64 @@ def _build_light_summary(
     )
     return {
         "is_on": bool(actual_is_on) if actual_is_on is not None else bool(photo_is_lights_on),
+        "scheduled_is_on": bool(photo_is_lights_on),
         "unavailable": is_unavailable,
         "is_dimmable": is_dimmable,
         "level_pct": level_pct,
         "mode": mode,
         "entity_id": grow_light_eid,
+    }
+
+
+def _build_curing_summary(
+    hass: HomeAssistant,
+    *,
+    coord: Any,
+    entry_id: str,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    data: Any,
+) -> dict[str, Any] | None:
+    """Serialize compact curing jar humidity range for the meta footer when jars exist."""
+    jar_subentries = coord.curing_container_subentries
+    if not jar_subentries:
+        return None
+
+    snap_by_id: dict[str, CuringContainerSnapshot] = {}
+    if data is not None:
+        snap_by_id = {c.container_id: c for c in data.snapshot.curing_containers}
+    burp_ids = set(data.result.curing_burp_container_ids) if data is not None else set()
+
+    humidities: list[float] = []
+    burp_count = 0
+    first_eid: str | None = None
+    first_burp_eid: str | None = None
+    for sub in jar_subentries:
+        sid = sub.subentry_id
+        snap = snap_by_id.get(sid)
+        if snap is None:
+            snap = read_curing_containers(hass, (sub,))[0]
+            jar_burp = snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct
+        else:
+            jar_burp = sid in burp_ids
+        if snap.humidity_pct is not None:
+            humidities.append(round(snap.humidity_pct, 1))
+        jar_eid = _lookup_entity_id(
+            entity_reg, entry_id, "curing_jar_humidity", subentry_id=sid, entity_map=entity_map
+        ) or _opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
+        if first_eid is None and jar_eid is not None:
+            first_eid = jar_eid
+        if jar_burp:
+            burp_count += 1
+            if first_burp_eid is None and jar_eid is not None:
+                first_burp_eid = jar_eid
+
+    return {
+        "container_count": len(jar_subentries),
+        "burp_needed_count": burp_count,
+        "min_rh_pct": min(humidities) if humidities else None,
+        "max_rh_pct": max(humidities) if humidities else None,
+        "entity_id": first_burp_eid or first_eid,
     }
 
 
@@ -602,10 +866,20 @@ def build_growbox_overview_response(
             "equilibrium_target_hours": eq_target,
             "equilibrium_ready": eq_ready,
             "entity_id": _lookup_entity_id(
-                entity_reg, entry.entry_id, "drying_equilibrium_hours", entity_map=entity_map
+                entity_reg, entry.entry_id, "drying_equilibrium_ready", entity_map=entity_map
             ),
         }
 
+    curing_payload = _build_curing_summary(
+        hass,
+        coord=coord,
+        entry_id=entry.entry_id,
+        entity_reg=entity_reg,
+        entity_map=entity_map,
+        data=data,
+    )
+
+    navigation_path = _resolve_navigation_path(hass, entry.entry_id)
     stability_current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
     camera_eid = _opt_str(entry.options.get(CONF_TENT_CAMERA))
     mode_val = operating_mode.value
@@ -616,7 +890,7 @@ def build_growbox_overview_response(
         "language": resolved_lang,
         "entry_id": entry.entry_id,
         "growbox": name,
-        "navigation_path": _resolve_navigation_path(hass, entry.entry_id),
+        "navigation_path": navigation_path,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
         "phase_day": _days_since(counters.phase_started_at, now_utc),
@@ -642,11 +916,15 @@ def build_growbox_overview_response(
             entry_id=entry.entry_id,
             entity_reg=entity_reg,
             entity_map=entity_map,
+            navigation_path=navigation_path,
             data=data,
         ),
         "metrics": metrics_payload,
         "light": light_payload,
         "drying": drying_payload,
+        "curing": curing_payload,
+        "is_dark_period": not photo_win.is_lights_on,
+        "dark_period_light_leak_guard": bool(targets.dark_period_light_leak_guard),
         "stability_current_pct": stability_current,
         "stability_level": _classify_stability_level(stability_current),
         "camera_entity_id": camera_eid,

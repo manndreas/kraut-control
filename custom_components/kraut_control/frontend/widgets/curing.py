@@ -26,6 +26,7 @@ from ...engine import (
     get_phase_profile,
 )
 from ...i18n import normalize_language, t_or, t_section
+from ...store import RunJournalEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
 from .common import (
@@ -34,9 +35,38 @@ from .common import (
     _not_found_payload,
     _resolve_entry_for_widget,
 )
+from .overview import _resolve_navigation_path
 
 _TYPICAL_DRYING_DAYS_BAND: tuple[float, float] = (10.0, 14.0)
 _CURING_TOO_DRY_RH_PCT: float = 55.0
+_EQUILIBRIUM_RESET_RH_MARGIN_PCT: float = 2.0
+_BURP_NOTE_MARKERS: tuple[str, ...] = ("burped", "gelüftet", "burp")
+
+
+def _find_last_burped_by_container(
+    journal: list[RunJournalEntry] | tuple[RunJournalEntry, ...],
+    container_names: list[tuple[str, str]],
+) -> dict[str, str]:
+    """Return latest burp-journal ISO timestamp per container_id from journal notes."""
+    remaining = [(cid, name.strip().casefold()) for cid, name in container_names if name.strip()]
+    if not journal or not remaining:
+        return {}
+    found: dict[str, str] = {}
+    for entry in reversed(journal):
+        text_cf = entry.text.casefold()
+        if not any(marker in text_cf for marker in _BURP_NOTE_MARKERS):
+            continue
+        iso = entry.timestamp_utc.isoformat()
+        next_remaining: list[tuple[str, str]] = []
+        for cid, name_cf in remaining:
+            if name_cf in text_cf:
+                found[cid] = iso
+            else:
+                next_remaining.append((cid, name_cf))
+        remaining = next_remaining
+        if not remaining:
+            break
+    return found
 
 
 def _days_since(start: datetime | None, now: datetime) -> int:
@@ -146,6 +176,8 @@ def _build_drying_payload(
         eq_state = "unavailable"
     elif active_moisture_intervention:
         eq_state = "paused_intervention"
+    elif canopy_rh_pct > eq_max_rh + _EQUILIBRIUM_RESET_RH_MARGIN_PCT:
+        eq_state = "reset_high_rh"
     elif eq_min_rh <= canopy_rh_pct <= eq_max_rh:
         eq_state = "holding"
     else:
@@ -201,6 +233,7 @@ def _serialize_container(
     burp_needed: bool,
     target_low: float,
     target_high: float,
+    last_burped_at: str | None,
 ) -> dict[str, Any]:
     """Serialize one curing jar or Grove Bag subentry row."""
     sid = sub.subentry_id
@@ -235,6 +268,7 @@ def _serialize_container(
         "burp_alert_rh_pct": burp_threshold,
         "burp_needed": burp_needed,
         "rh_status": rh_status,
+        "last_burped_at": last_burped_at,
         "entities": {
             "humidity": hum_eid,
             "burp_needed": burp_eid,
@@ -297,7 +331,7 @@ def build_curing_overview_response(
         snap_by_id = {c.container_id: c for c in data.snapshot.curing_containers}
     burp_ids = set(data.result.curing_burp_container_ids) if data is not None else set()
 
-    containers: list[dict[str, Any]] = []
+    container_rows: list[tuple[Any, CuringContainerSnapshot, bool]] = []
     for sub in jar_subentries:
         snap = snap_by_id.get(sub.subentry_id)
         if snap is None:
@@ -311,20 +345,29 @@ def build_curing_overview_response(
                 if data is not None
                 else (snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct)
             )
-        containers.append(
-            _serialize_container(
-                entity_reg=entity_reg,
-                entry_id=entry.entry_id,
-                entity_map=entity_map,
-                sub=sub,
-                snap=snap,
-                burp_needed=burp_needed,
-                target_low=curing_target_band.low,
-                target_high=curing_target_band.high,
-            )
+        container_rows.append((sub, snap, burp_needed))
+
+    last_burped_by_id = _find_last_burped_by_container(
+        stored.current_run_journal,
+        [(sub.subentry_id, snap.name) for sub, snap, _ in container_rows],
+    )
+    containers: list[dict[str, Any]] = [
+        _serialize_container(
+            entity_reg=entity_reg,
+            entry_id=entry.entry_id,
+            entity_map=entity_map,
+            sub=sub,
+            snap=snap,
+            burp_needed=burp_needed,
+            target_low=curing_target_band.low,
+            target_high=curing_target_band.high,
+            last_burped_at=last_burped_by_id.get(sub.subentry_id),
         )
+        for sub, snap, burp_needed in container_rows
+    ]
 
     status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status", entity_map=entity_map)
+    journal_path = f"{_resolve_navigation_path(hass, entry.entry_id)}-journal"
 
     return {
         "found": True,
@@ -336,6 +379,7 @@ def build_curing_overview_response(
         "phase_day": phase_day,
         "operating_mode": operating_mode.value,
         "status_entity_id": status_eid,
+        "journal_path": journal_path,
         "server_now_utc": now_utc.isoformat(),
         "drying": drying_payload,
         "containers": containers,

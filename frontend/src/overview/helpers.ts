@@ -4,7 +4,7 @@
  */
 
 import { isGermanLang } from "../cards/shared.ts";
-import { phaseAccentColor, stabilityTone } from "../run/helpers.ts";
+import { phaseAccentColor, type RunTone, stabilityTone } from "../run/helpers.ts";
 import {
   formatPriorityBadge,
   formatRemainingCountdown,
@@ -48,6 +48,11 @@ export interface ResolvedOverviewTimer {
   entityId?: string | null;
 }
 
+export interface OverviewTargetBandParts {
+  range: string;
+  unit: string;
+}
+
 const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
 
 /** Escalate the outer overview card accent strip when active alerts have higher severity. */
@@ -76,10 +81,14 @@ export function resolveOverviewAlertIcon(kind: OverviewAlertKind): string {
       return "mdi:home-alert-outline";
     case "irrigation_lockout":
       return "mdi:water-off-outline";
+    case "leak_sensor_unavailable":
+      return "mdi:pipe-disconnected";
     case "sensor_degraded":
       return "mdi:thermometer-alert";
     case "curing_burp_needed":
-      return "mdi:jar-outline";
+      return "mdi:bottle-tonic-outline";
+    case "carbon_filter_replace":
+      return "mdi:air-filter";
   }
 }
 
@@ -101,15 +110,29 @@ export function overviewMetricStatusIcon(status: OverviewMetricStatus): string |
     case "in_range":
       return "mdi:check-circle";
     case "below":
-      return "mdi:arrow-down-bold-circle";
+      return "mdi:arrow-down-bold";
     case "above":
-      return "mdi:arrow-up-bold-circle";
+      return "mdi:arrow-up-bold";
     case "above_ceiling":
       return "mdi:alert-circle";
     case "unavailable":
       return "mdi:minus-circle-outline";
     default:
       return null;
+  }
+}
+
+/** Return the accessible shape+color MDI icon for the climate stability footer indicator. */
+export function overviewStabilityIcon(tone: RunTone): string {
+  switch (tone) {
+    case "ok":
+      return "mdi:check-circle";
+    case "warn":
+      return "mdi:alert-circle-outline";
+    case "error":
+      return "mdi:alert-octagon-outline";
+    default:
+      return "mdi:minus-circle-outline";
   }
 }
 
@@ -150,22 +173,53 @@ export function formatOverviewMetricValue(
   return `${formatOverviewNumber(value, 2, lang)} kPa`;
 }
 
+/** Split a target band into numeric range + unit so narrow 360px tiles can omit duplicate units. */
+export function formatOverviewTargetBandParts(
+  metric: "temp" | "rh" | "vpd",
+  band: NumberBand | null | undefined,
+  lang: string,
+): OverviewTargetBandParts | null {
+  if (!band || !Number.isFinite(band[0]) || !Number.isFinite(band[1])) return null;
+  if (metric === "temp") {
+    return {
+      range: `${formatCompactBound(band[0], 1, lang)}–${formatCompactBound(band[1], 1, lang)}`,
+      unit: " °C",
+    };
+  }
+  if (metric === "rh") {
+    return {
+      range: `${formatCompactBound(band[0], 1, lang)}–${formatCompactBound(band[1], 1, lang)}`,
+      unit: isGermanLang(lang) ? " %" : "%",
+    };
+  }
+  return {
+    range: `${formatCompactBound(band[0], 2, lang)}–${formatCompactBound(band[1], 2, lang)}`,
+    unit: " kPa",
+  };
+}
+
 /** Format a compact target-band subtitle (`22–26 °C`, `40–50%`, `1.1–1.5 kPa`). */
 export function formatOverviewTargetBand(
   metric: "temp" | "rh" | "vpd",
   band: NumberBand | null | undefined,
   lang: string,
 ): string | null {
-  if (!band || !Number.isFinite(band[0]) || !Number.isFinite(band[1])) return null;
-  if (metric === "temp") {
-    return `${formatCompactBound(band[0], 1, lang)}–${formatCompactBound(band[1], 1, lang)} °C`;
-  }
-  if (metric === "rh") {
-    const lo = formatCompactBound(band[0], 1, lang);
-    const hi = formatCompactBound(band[1], 1, lang);
-    return isGermanLang(lang) ? `${lo}–${hi} %` : `${lo}–${hi}%`;
-  }
-  return `${formatCompactBound(band[0], 2, lang)}–${formatCompactBound(band[1], 2, lang)} kPa`;
+  const parts = formatOverviewTargetBandParts(metric, band, lang);
+  return parts ? `${parts.range}${parts.unit}` : null;
+}
+
+/** Format a compact curing jar RH range (`60–65%` EN / `60–65 %` DE, or single `61%`). */
+export function formatOverviewCuringRange(
+  minRh: number | null | undefined,
+  maxRh: number | null | undefined,
+  lang: string,
+): string | null {
+  if (minRh === null || minRh === undefined || !Number.isFinite(minRh)) return null;
+  const hi = maxRh !== null && maxRh !== undefined && Number.isFinite(maxRh) ? maxRh : minRh;
+  const loRound = Math.round(minRh);
+  const hiRound = Math.round(hi);
+  const unit = isGermanLang(lang) ? " %" : "%";
+  return loRound === hiRound ? `${loRound}${unit}` : `${loRound}–${hiRound}${unit}`;
 }
 
 /** Format a percentage without unnecessary decimals (`89%` EN / `89 %` DE). */

@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
 import {
+  formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
   formatOverviewTargetBand,
+  formatOverviewTargetBandParts,
   formatOverviewWholePct,
   KrautControlOverviewCard,
   operatingModeIcon,
   overviewMetricStatusIcon,
+  overviewStabilityIcon,
   resolveCameraPreviewUrl,
   resolveOverviewAlertIcon,
   resolveOverviewCardTone,
@@ -137,19 +140,26 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(resolveOverviewAlertIcon("condensation_risk"), "mdi:water-alert-outline");
   assert.equal(resolveOverviewAlertIcon("lung_room_mold_risk"), "mdi:home-alert-outline");
   assert.equal(resolveOverviewAlertIcon("irrigation_lockout"), "mdi:water-off-outline");
+  assert.equal(resolveOverviewAlertIcon("leak_sensor_unavailable"), "mdi:pipe-disconnected");
   assert.equal(resolveOverviewAlertIcon("sensor_degraded"), "mdi:thermometer-alert");
-  assert.equal(resolveOverviewAlertIcon("curing_burp_needed"), "mdi:jar-outline");
+  assert.equal(resolveOverviewAlertIcon("curing_burp_needed"), "mdi:bottle-tonic-outline");
+  assert.equal(resolveOverviewAlertIcon("carbon_filter_replace"), "mdi:air-filter");
 
   assert.equal(operatingModeIcon("autopilot"), "mdi:robot-outline");
   assert.equal(operatingModeIcon("advisor"), "mdi:eye-outline");
   assert.equal(operatingModeIcon("standby"), "mdi:power-standby");
 
   assert.equal(overviewMetricStatusIcon("in_range"), "mdi:check-circle");
-  assert.equal(overviewMetricStatusIcon("below"), "mdi:arrow-down-bold-circle");
-  assert.equal(overviewMetricStatusIcon("above"), "mdi:arrow-up-bold-circle");
+  assert.equal(overviewMetricStatusIcon("below"), "mdi:arrow-down-bold");
+  assert.equal(overviewMetricStatusIcon("above"), "mdi:arrow-up-bold");
   assert.equal(overviewMetricStatusIcon("above_ceiling"), "mdi:alert-circle");
   assert.equal(overviewMetricStatusIcon("unavailable"), "mdi:minus-circle-outline");
   assert.equal(overviewMetricStatusIcon("neutral"), null);
+
+  assert.equal(overviewStabilityIcon("ok"), "mdi:check-circle");
+  assert.equal(overviewStabilityIcon("warn"), "mdi:alert-circle-outline");
+  assert.equal(overviewStabilityIcon("error"), "mdi:alert-octagon-outline");
+  assert.equal(overviewStabilityIcon("muted"), "mdi:minus-circle-outline");
 
   assert.equal(formatOverviewMetricValue("temp", 25.4, "en"), "25.4 °C");
   assert.equal(formatOverviewMetricValue("temp", 25.4, "de"), "25,4 °C");
@@ -158,10 +168,24 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(formatOverviewMetricValue("vpd", 1.25, "en"), "1.25 kPa");
   assert.equal(formatOverviewMetricValue("vpd", null, "en"), "—");
 
+  assert.deepEqual(formatOverviewTargetBandParts("temp", [22.0, 26.0], "en"), {
+    range: "22–26",
+    unit: " °C",
+  });
+  assert.deepEqual(formatOverviewTargetBandParts("rh", [40.0, 50.0], "de"), {
+    range: "40–50",
+    unit: " %",
+  });
   assert.equal(formatOverviewTargetBand("temp", [22.0, 26.0], "en"), "22–26 °C");
   assert.equal(formatOverviewTargetBand("rh", [40.0, 50.0], "de"), "40–50 %");
   assert.equal(formatOverviewTargetBand("vpd", [1.1, 1.5], "de"), "1,1–1,5 kPa");
   assert.equal(formatOverviewTargetBand("vpd", null, "en"), null);
+
+  assert.equal(formatOverviewCuringRange(60.2, 65.1, "en"), "60–65%");
+  assert.equal(formatOverviewCuringRange(60.2, 65.1, "de"), "60–65 %");
+  assert.equal(formatOverviewCuringRange(61.1, 61.4, "en"), "61%");
+  assert.equal(formatOverviewCuringRange(61.0, null, "de"), "61 %");
+  assert.equal(formatOverviewCuringRange(null, 62.0, "en"), null);
 
   assert.equal(formatOverviewWholePct(88.6, "en"), "89%");
   assert.equal(formatOverviewWholePct(88.6, "de"), "89 %");
@@ -226,6 +250,13 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     type: "custom:kraut-control-overview-card",
     show_camera: true,
   });
+  const cfgForm = KrautControlOverviewCard.getConfigForm() as {
+    schema: Array<{ name: string }>;
+    computeLabel: (s: { name: string }) => string;
+  };
+  assert.equal(cfgForm.schema.length, 4);
+  assert.equal(cfgForm.computeLabel({ name: "growbox" }), "Growbox name (optional)");
+  assert.equal(cfgForm.computeLabel({ name: "other" }), "other");
   assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
 
   card.setConfig({
@@ -276,37 +307,52 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     assert.equal(pushedPaths.length, 1);
     assert.ok(pushedPaths[0].endsWith("/flower_tent_1"));
 
-    // Primary alert + "+1 more" pill
+    // Primary alert + inline expandable "+1 more" pill (reveals hidden alerts instead of navigating away)
     assert.ok(card.shadowRoot?.querySelector('[data-alert-primary="condensation_risk"]'));
     const morePill = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-alerts-more="1"]');
     assert.ok(morePill);
     assert.ok(morePill.textContent?.includes("+1 more"));
+    assert.equal(morePill.getAttribute("aria-expanded"), "false");
+    assert.ok(morePill.title.includes("Burp needed · Jar 1"));
     morePill.click();
-    assert.equal(pushedPaths.length, 2);
+    await settle(card);
+    assert.equal(morePill.getAttribute("aria-expanded"), "true");
+    assert.ok(morePill.textContent?.includes("Less"));
+    const overflowWrap = card.shadowRoot?.querySelector("#ov-alert-overflow");
+    assert.ok(overflowWrap);
+    assert.ok(overflowWrap.querySelector('[data-alert-item="curing_burp_needed"]'));
+    // Collapse back cleanly
+    morePill.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector("#ov-alert-overflow"), null);
+    assert.equal(pushedPaths.length, 1);
 
     // Primary alert click opens alert entity more-info
     card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-main")?.click();
     assert.equal(moreInfoIds.at(-1), "binary_sensor.flower_tent_1_condensation_risk");
 
-    // KPI tiles reflect target-band classification and open more-info
+    // KPI tiles retain target band alongside hard ceiling and open more-info
     const rhTile = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-kpi="rh"]');
     assert.equal(rhTile?.getAttribute("data-kpi-status"), "above_ceiling");
+    assert.ok(rhTile?.textContent?.includes("40–50%"));
     assert.ok(rhTile?.textContent?.includes("max 52%"));
     rhTile?.click();
     assert.equal(moreInfoIds.at(-1), "sensor.flower_tent_1_rh");
 
-    // Meta footer: light 80% & stability 89%
+    // Meta footer: light 80% & stability 89% with accessible shape+color icon & drill-down cue
     const lightBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="light"]');
     assert.ok(lightBtn?.textContent?.includes("Light 80%"));
+    assert.ok(lightBtn?.querySelector(".ov-drill-icon"));
     lightBtn?.click();
     assert.equal(moreInfoIds.at(-1), "light.grow_light");
 
     const stabBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="stability"]');
     assert.ok(stabBtn?.textContent?.includes("Stability 89%"));
+    assert.ok(stabBtn?.querySelector(".ov-stab-icon"));
     stabBtn?.click();
     assert.equal(moreInfoIds.at(-1), "sensor.flower_tent_1_stability");
 
-    // Camera preview opens live camera more-info and degrades gracefully on image load error
+    // Camera preview opens live camera more-info and degrades gracefully on initial image error
     const camBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
       '[data-camera-preview="live"]',
     );
@@ -318,8 +364,181 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     img?.dispatchEvent(new Event("error"));
     await settle(card);
     assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="unavailable"]'));
+
+    // Carbon filter overdue alert shows dedicated Run & Journal tooltip and navigates to subview
+    card.setConfig({ growbox: "AKF Tent", language: "en" });
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        makeOverviewPayload({
+          growbox: "AKF Tent",
+          alerts: [
+            {
+              kind: "carbon_filter_replace",
+              severity: "warning",
+              title: "Replace carbon filter",
+              detail: "7,700 / 8,000 h (96%)",
+              entity_id: "sensor.t1_akf",
+              navigation_path: "/kraut-control/flower_tent_1-journal",
+            },
+          ],
+        }) as unknown as T,
+    };
+    await settle(card);
+    const akfAlertBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-alert-item="carbon_filter_replace"] .ov-alert-main',
+    );
+    assert.ok(akfAlertBtn);
+    assert.equal(akfAlertBtn.title, "Open Run & Journal");
+    akfAlertBtn.click();
+    assert.equal(pushSpy.mock.calls.at(-1)?.[2], "/kraut-control/flower_tent_1-journal");
   } finally {
     pushSpy.mockRestore();
+    card.remove();
+  }
+});
+
+test("kraut-control-overview-card covers light-off vs dark-period, manual override names, curing footer, dark camera pill & stale frame retention", async () => {
+  const card = new KrautControlOverviewCard();
+  card.setConfig({ growbox: "Curing Tent", language: "en" });
+  document.body.appendChild(card);
+
+  try {
+    // 1) Lamp OFF during scheduled day window shows "Light off" (not "Dark period"),
+    //    manual_override lists held device names, and loaded camera retains last frame on refresh error
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.hops_tent": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=t1" },
+        },
+      },
+      callWS: async <T>() =>
+        makeOverviewPayload({
+          alerts: [
+            {
+              kind: "lung_room_mold_risk",
+              severity: "error",
+              title: "Room mold / condensation risk",
+              detail: "68.0% RH > max 62%",
+              navigation_path: "/kraut-control/lung-rooms",
+            },
+            {
+              kind: "irrigation_lockout",
+              severity: "error",
+              title: "Irrigation safety lockout · Coco Drip",
+              detail: "Water leak",
+              navigation_path: "/kraut-control/flower_tent_1",
+            },
+          ],
+          status: {
+            state: "manual_override",
+            label: "Manual override hold",
+            reason: "manual switch",
+            priority: "P2",
+            advisor_recommendation: null,
+            manual_override_names: ["Exhaust Fan", "Dehumidifier"],
+            excluded_actuators_count: 0,
+            excluded_actuator_names: [],
+            timers: [],
+          },
+          light: {
+            is_on: false,
+            scheduled_is_on: true,
+            unavailable: false,
+            is_dimmable: true,
+            level_pct: 0,
+            mode: "normal",
+            entity_id: "light.grow_light",
+          },
+          is_dark_period: true,
+          dark_period_light_leak_guard: true,
+        }) as unknown as T,
+    };
+    await settle(card);
+
+    // Manual override subtitle lists held device names
+    assert.ok(
+      card.shadowRoot
+        ?.querySelector(".ov-status-reason")
+        ?.textContent?.includes("Manual hold: Exhaust Fan, Dehumidifier"),
+    );
+    // Light off during daytime window (not falsely labeled "Dark period")
+    const lightBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="light"]');
+    assert.ok(lightBtn?.classList.contains("is-off"));
+    assert.ok(lightBtn?.textContent?.includes("Light off"));
+    // Hidden error alert marks "+1 more" pill with .has-error
+    assert.ok(card.shadowRoot?.querySelector(".ov-alert-more.has-error"));
+    // Dark-period camera pill shown when flowering dark guard is active
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-dark="true"]'));
+
+    // After first frame loads, a subsequent proxy error keeps last frame with stale pill (zero CLS)
+    const img = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
+    img?.dispatchEvent(new Event("load"));
+    await settle(card);
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.hops_tent": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=t2" },
+        },
+      },
+      callWS: async <T>() => makeOverviewPayload() as unknown as T,
+    };
+    await settle(card);
+    card.shadowRoot
+      ?.querySelector<HTMLImageElement>(".ov-camera-img")
+      ?.dispatchEvent(new Event("error"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="live"]'));
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stale="true"]'));
+
+    // 2) Curing-only tent (no drying, no grow light) renders curing jar range in meta footer
+    card.setConfig({ growbox: "Jar Vault", show_camera: false, language: "de" });
+    card.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T>() =>
+        makeOverviewPayload({
+          language: "de",
+          growbox: "Jar Vault",
+          phase: "curing",
+          phase_label: "Curing",
+          alerts: [],
+          status: {
+            state: "standby",
+            label: "Standby",
+            reason: "",
+            priority: "P4",
+            advisor_recommendation: null,
+            manual_override_names: [],
+            excluded_actuators_count: 0,
+            excluded_actuator_names: [],
+            timers: [],
+          },
+          light: null,
+          drying: null,
+          curing: {
+            container_count: 2,
+            burp_needed_count: 1,
+            min_rh_pct: 60.4,
+            max_rh_pct: 65.2,
+            entity_id: "sensor.jar_2_humidity",
+          },
+          camera_entity_id: null,
+        }) as unknown as T,
+    };
+    await settle(card);
+    const curingBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="curing"]');
+    assert.ok(curingBtn);
+    assert.ok(curingBtn.classList.contains("is-burp"));
+    assert.ok(curingBtn.textContent?.includes("2 Gläser · 60–65 %"));
+    // Single-line status aligns priority badge centered
+    assert.ok(card.shadowRoot?.querySelector(".ov-status-row.is-single-line"));
+  } finally {
     card.remove();
   }
 });

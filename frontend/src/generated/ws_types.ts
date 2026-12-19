@@ -44,7 +44,7 @@ export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceili
 
 export type OverviewAlertSeverity = "error" | "warning" | "info";
 
-export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "sensor_degraded" | "curing_burp_needed";
+export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "leak_sensor_unavailable" | "sensor_degraded" | "curing_burp_needed" | "carbon_filter_replace";
 
 export type OverviewTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
 
@@ -515,6 +515,9 @@ export interface NavSummaryPayload {
   snapshot_count?: number;
   journal_count?: number;
   has_camera?: boolean;
+  carbon_filter_status?: RunCarbonFilterStatus | null;
+  carbon_filter_wear_pct?: number | null;
+  carbon_filter_entity_id?: string | null;
   devices_total?: number;
   devices_active?: number;
   devices_paused?: number;
@@ -622,6 +625,7 @@ export interface IrrigationZonePayload {
   pulse_ends_at_iso?: string | null;
   soak_until_iso?: string | null;
   last_watered_iso?: string | null;
+  next_interval_at_iso?: string | null;
   pulses_in_cycle: number;
   advisor_recommendation?: string | null;
   has_vwc_sensor: boolean;
@@ -633,6 +637,7 @@ export interface IrrigationZonePayload {
   daily_max_s: number;
   daily_budget_pct: number;
   pulse_seconds: number;
+  effective_pulse_seconds?: number;
   interval_hours: number;
   nutrient_drift: boolean;
   reservoir_empty: boolean;
@@ -806,6 +811,7 @@ export interface OverviewStatusPayload {
   reason: string;
   priority?: string | null;
   advisor_recommendation?: string | null;
+  manual_override_names?: string[];
   excluded_actuators_count: number;
   excluded_actuator_names: string[];
   timers: OverviewTimerItem[];
@@ -828,6 +834,7 @@ export interface OverviewMetricsPayload {
 
 export interface OverviewLightPayload {
   is_on: boolean;
+  scheduled_is_on?: boolean;
   unavailable: boolean;
   is_dimmable: boolean;
   level_pct: number | null;
@@ -839,6 +846,14 @@ export interface OverviewDryingPayload {
   equilibrium_hours: number;
   equilibrium_target_hours: number;
   equilibrium_ready: boolean;
+  entity_id?: string | null;
+}
+
+export interface OverviewCuringPayload {
+  container_count: number;
+  burp_needed_count: number;
+  min_rh_pct: number | null;
+  max_rh_pct: number | null;
   entity_id?: string | null;
 }
 
@@ -870,6 +885,9 @@ export interface GrowboxOverviewPayload {
   metrics?: OverviewMetricsPayload;
   light?: OverviewLightPayload | null;
   drying?: OverviewDryingPayload | null;
+  curing?: OverviewCuringPayload | null;
+  is_dark_period?: boolean;
+  dark_period_light_leak_guard?: boolean;
   stability_current_pct?: number;
   stability_level?: RunStabilityLevel;
   camera_entity_id?: string | null;

@@ -3,7 +3,8 @@
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md` (`KC_TOKENS`, `KC_CARD_CHROME_STYLES`,
  * `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`, MDI-only icons, WCAG 2.1 AA contrast
- * in Light & Dark themes, and zero-overflow responsiveness down to `360px`).
+ * in Light & Dark themes, `>= 12px` typography floor, `>= 28px` touch targets,
+ * `prefers-reduced-motion`, and zero-overflow responsiveness down to `360px`).
  */
 
 import { css } from "lit";
@@ -29,7 +30,50 @@ export const CURING_CARD_STYLES = css`
     gap: 12px;
   }
 
-  /* ── Drying 60/60 Equilibrium Block ────────────────────────────────────── */
+  .cur-drill-icon {
+    --mdc-icon-size: 12px;
+    opacity: 0.52;
+    flex-shrink: 0;
+    color: var(--secondary-text-color);
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+
+  .cur-title-row {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .cur-title-row kc-tooltip {
+    --kc-tip-size: 16px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: -0.5px;
+  }
+
+  /* ── Top-First Burp Alert Banner ───────────────────────────────────────── */
+  .cur-burp-banner {
+    margin-top: 0;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .cur-burp-banner ha-icon {
+    --mdc-icon-size: 18px;
+    color: var(--error-color, #e53935);
+    flex-shrink: 0;
+  }
+
+  .cur-burp-banner-text {
+    font-weight: 500;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  /* ── Drying 60/60 Equilibrium & Curing Context Blocks ──────────────────── */
   .cur-drying {
     display: flex;
     flex-direction: column;
@@ -38,32 +82,45 @@ export const CURING_CARD_STYLES = css`
 
   .cur-drying-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 10px;
     min-width: 0;
   }
 
-  .cur-drying-ident {
-    appearance: none;
+  .cur-drying-left {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 10px;
     flex: 1 1 0%;
     min-width: 0;
-    padding: 2px 4px 2px 0;
+  }
+
+  .cur-drying-ident {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 2px 6px 2px 0;
+    margin: -2px 0;
     border: none;
-    border-radius: var(--kc-radius-m);
+    border-radius: var(--kc-radius-s);
     background: transparent;
     color: inherit;
     font-family: inherit;
     text-align: left;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
   .cur-drying-ident:hover:not(:disabled) {
     background: var(--kc-hover-bg);
+  }
+
+  .cur-drying-ident:hover:not(:disabled) .cur-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
   }
 
   .cur-drying-ident:disabled {
@@ -95,7 +152,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-badge-circle.is-warn {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 18%, transparent);
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
   }
 
   .cur-badge-circle.is-error {
@@ -111,15 +168,15 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-drying-title {
-    font-size: var(--kc-font-m);
-    font-weight: 500;
+    font-size: var(--kc-font-subhead);
+    font-weight: 600;
     line-height: var(--kc-lh-tight);
     color: var(--primary-text-color);
   }
 
   .cur-drying-sub {
     font-size: var(--kc-font-xs);
-    line-height: 1.35;
+    line-height: 1.38;
     color: var(--secondary-text-color);
     overflow-wrap: break-word;
   }
@@ -128,22 +185,23 @@ export const CURING_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 1px;
+    gap: 2px;
     flex-shrink: 0;
     text-align: right;
+    padding-top: 2px;
   }
 
   .cur-day-val {
     font-size: var(--kc-font-s);
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.25;
     color: var(--primary-text-color);
     white-space: nowrap;
   }
 
   .cur-day-ref {
-    font-size: 11px;
-    line-height: 1.2;
+    font-size: var(--kc-font-xs);
+    line-height: 1.25;
     color: var(--secondary-text-color);
     white-space: nowrap;
   }
@@ -158,9 +216,10 @@ export const CURING_CARD_STYLES = css`
   .cur-eq-track {
     flex: 1 1 0%;
     min-width: 60px;
-    height: 6px;
+    height: 8px;
     border-radius: var(--kc-radius-pill);
     background: var(--kc-surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
     overflow: hidden;
   }
 
@@ -189,6 +248,9 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-eq-hours {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     color: var(--secondary-text-color);
@@ -196,7 +258,13 @@ export const CURING_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
+  /* Keep >= 4.5:1 AA contrast in Light & Dark themes by pairing primary text with a green icon. */
   .cur-eq-hours.is-ok {
+    color: var(--primary-text-color);
+    --mdc-icon-size: 15px;
+  }
+
+  .cur-eq-hours.is-ok ha-icon {
     color: #10b981;
   }
 
@@ -214,6 +282,7 @@ export const CURING_CARD_STYLES = css`
     justify-content: space-between;
     gap: 6px;
     min-width: 0;
+    min-height: 44px;
     padding: 6px 10px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
@@ -229,6 +298,12 @@ export const CURING_CARD_STYLES = css`
 
   .cur-check-chip:hover:not(:disabled) {
     background: var(--kc-hover-bg);
+    border-color: var(--primary-color, #03a9f4);
+  }
+
+  .cur-check-chip:hover:not(:disabled) .cur-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
   }
 
   .cur-check-chip:disabled {
@@ -253,7 +328,7 @@ export const CURING_CARD_STYLES = css`
   .cur-check-main {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
   }
 
@@ -277,9 +352,16 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-check-band {
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     white-space: nowrap;
+  }
+
+  .cur-check-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
   }
 
   .cur-check-icon {
@@ -297,7 +379,12 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-check-chip.is-high .cur-check-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
+  }
+
+  .cur-next-step {
+    display: flex;
+    justify-content: flex-end;
   }
 
   /* ── Section Divider & Containers Subheader ────────────────────────────── */
@@ -326,7 +413,7 @@ export const CURING_CARD_STYLES = css`
   .cur-jar {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 8px;
     padding: 10px 0;
     border-top: 1px solid var(--kc-divider);
   }
@@ -340,6 +427,22 @@ export const CURING_CARD_STYLES = css`
     padding-bottom: 0;
   }
 
+  .cur-jar.is-burp-needed {
+    background: color-mix(in srgb, var(--error-color, #e53935) 7%, transparent);
+    border-radius: var(--kc-radius-s);
+    padding: 10px 8px;
+    margin: 2px -8px;
+    border-top-color: transparent;
+  }
+
+  .cur-jar.is-burp-needed:first-child {
+    margin-top: 0;
+  }
+
+  .cur-jar.is-burp-needed + .cur-jar {
+    border-top-color: transparent;
+  }
+
   .cur-jar-head {
     display: flex;
     align-items: center;
@@ -348,33 +451,16 @@ export const CURING_CARD_STYLES = css`
     min-width: 0;
   }
 
-  .cur-jar-name-btn {
-    appearance: none;
+  .cur-jar-ident {
     display: inline-flex;
     align-items: center;
     gap: 7px;
     flex: 1 1 0%;
     min-width: 0;
-    padding: 2px 4px 2px 0;
-    border: none;
-    border-radius: var(--kc-radius-s);
-    background: transparent;
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-s);
+    font-size: var(--kc-font-m);
     font-weight: 500;
     line-height: 1.3;
-    text-align: left;
-    cursor: pointer;
-    transition: color 0.15s ease;
-  }
-
-  .cur-jar-name-btn:hover:not(:disabled) {
-    color: var(--primary-color, #03a9f4);
-  }
-
-  .cur-jar-name-btn:disabled {
-    cursor: default;
+    color: var(--primary-text-color);
   }
 
   .cur-jar-icon {
@@ -392,7 +478,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-icon.is-warn {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
   }
 
   .cur-jar-icon.is-info {
@@ -405,12 +491,14 @@ export const CURING_CARD_STYLES = css`
     white-space: nowrap;
   }
 
+  /* Pill text stays in --primary-text-color for > 10:1 WCAG AA contrast in Light & Dark modes. */
   .cur-status-pill {
     appearance: none;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 9px;
+    min-height: 28px;
+    padding: 3px 10px;
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
@@ -418,44 +506,60 @@ export const CURING_CARD_STYLES = css`
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    line-height: 1.35;
+    line-height: 1.3;
     white-space: nowrap;
     flex-shrink: 0;
     --mdc-icon-size: 14px;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  button.cur-status-pill {
     cursor: pointer;
-    transition: filter 0.15s ease;
   }
 
-  .cur-status-pill:hover:not(:disabled) {
-    filter: brightness(1.06);
+  button.cur-status-pill:hover:not(:disabled) {
+    border-color: var(--primary-color, #03a9f4);
   }
 
-  .cur-status-pill:disabled {
-    cursor: default;
+  button.cur-status-pill:hover:not(:disabled) .cur-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
   }
 
   .cur-status-pill.is-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 16%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 55%, transparent);
-    color: color-mix(in srgb, var(--error-color, #e53935) 76%, var(--primary-text-color));
+    background: color-mix(in srgb, var(--error-color, #e53935) 14%, transparent);
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 52%, transparent);
+  }
+
+  .cur-status-pill.is-error ha-icon:not(.cur-drill-icon) {
+    color: var(--error-color, #e53935);
   }
 
   .cur-status-pill.is-ok {
-    background: color-mix(in srgb, #10b981 14%, transparent);
-    border-color: color-mix(in srgb, #10b981 42%, transparent);
-    color: color-mix(in srgb, #10b981 76%, var(--primary-text-color));
+    background: color-mix(in srgb, #10b981 13%, transparent);
+    border-color: color-mix(in srgb, #10b981 44%, transparent);
+  }
+
+  .cur-status-pill.is-ok ha-icon:not(.cur-drill-icon) {
+    color: #10b981;
   }
 
   .cur-status-pill.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 15%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, transparent);
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
-    color: color-mix(in srgb, var(--warning-color, #d97706) 76%, var(--primary-text-color));
+  }
+
+  .cur-status-pill.is-warn ha-icon:not(.cur-drill-icon) {
+    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
   }
 
   .cur-status-pill.is-info {
-    background: color-mix(in srgb, #3b82f6 14%, transparent);
-    border-color: color-mix(in srgb, #3b82f6 42%, transparent);
-    color: color-mix(in srgb, #3b82f6 76%, var(--primary-text-color));
+    background: color-mix(in srgb, #3b82f6 13%, transparent);
+    border-color: color-mix(in srgb, #3b82f6 44%, transparent);
+  }
+
+  .cur-status-pill.is-info ha-icon:not(.cur-drill-icon) {
+    color: #3b82f6;
   }
 
   .cur-status-pill.is-muted {
@@ -465,23 +569,29 @@ export const CURING_CARD_STYLES = css`
   /* ── Jar Reading + Target Row ──────────────────────────────────────────── */
   .cur-jar-metrics {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: 6px 10px;
   }
 
   .cur-jar-left {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 6px;
     flex-wrap: wrap;
   }
 
   .cur-jar-rh-btn {
     appearance: none;
-    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 2px 6px;
+    margin-left: -6px;
     border: none;
+    border-radius: var(--kc-radius-s);
     background: transparent;
     font-family: inherit;
     font-size: var(--kc-font-l);
@@ -489,18 +599,25 @@ export const CURING_CARD_STYLES = css`
     line-height: 1.2;
     color: var(--primary-text-color);
     cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .cur-jar-rh-btn:hover:not(:disabled) {
+    background: var(--kc-hover-bg);
+  }
+
+  .cur-jar-rh-btn:hover:not(:disabled) .cur-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
   }
 
   .cur-jar-rh-btn:disabled {
     cursor: default;
   }
 
+  /* 55% error mix ensures >= 6.3:1 Dark and >= 8:1 Light WCAG AA contrast. */
   .cur-jar-rh-btn.is-error {
-    color: color-mix(in srgb, var(--error-color, #e53935) 76%, var(--primary-text-color));
-  }
-
-  .cur-jar-rh-btn.is-warn {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 78%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color));
   }
 
   .cur-jar-rh-btn.is-muted {
@@ -511,24 +628,39 @@ export const CURING_CARD_STYLES = css`
     appearance: none;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 1px 6px;
+    gap: 3px;
+    min-height: 28px;
+    padding: 3px 8px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    line-height: 1.3;
+    line-height: 1.25;
     cursor: pointer;
-    --mdc-icon-size: 13px;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    --mdc-icon-size: 14px;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .cur-jar-temp-btn ha-icon:not(.cur-drill-icon) {
+    color: var(--secondary-text-color);
+  }
+
+  .cur-jar-temp-btn.is-unavailable {
+    color: var(--secondary-text-color);
+    border-style: dashed;
   }
 
   .cur-jar-temp-btn:hover:not(:disabled) {
     background: var(--kc-hover-bg);
-    color: var(--primary-text-color);
+    border-color: var(--primary-color, #03a9f4);
+  }
+
+  .cur-jar-temp-btn:hover:not(:disabled) .cur-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
   }
 
   .cur-jar-temp-btn:disabled {
@@ -536,34 +668,55 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-target {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     line-height: 1.3;
     margin-left: auto;
   }
 
-  .cur-jar-target.is-alert {
-    color: color-mix(in srgb, var(--error-color, #e53935) 72%, var(--primary-text-color));
-    font-weight: 500;
+  .cur-jar-target-sep {
+    opacity: 0.55;
   }
 
-  /* ── Curing RH Bullet-Gauge (58–62% sweet spot + Burp marker) ──────────── */
+  .cur-jar-target-burp.is-alert {
+    color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color));
+    font-weight: 600;
+  }
+
+  /* ── Curing RH Bullet-Gauge (55% stall + 58–62% sweet spot + Burp marker) */
   .cur-gauge {
     position: relative;
     width: 100%;
-    height: 14px;
+    height: 16px;
     display: flex;
     align-items: center;
     user-select: none;
   }
 
+  .cur-gauge.is-clickable {
+    cursor: pointer;
+  }
+
   .cur-gauge-track {
     position: relative;
     width: 100%;
-    height: 6px;
+    height: 8px;
     border-radius: var(--kc-radius-pill);
     background: var(--kc-surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
     overflow: hidden;
+  }
+
+  .cur-gauge-too-dry {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    background: color-mix(in srgb, #f59e0b 18%, transparent);
   }
 
   .cur-gauge-danger {
@@ -578,32 +731,36 @@ export const CURING_CARD_STYLES = css`
     position: absolute;
     top: 0;
     bottom: 0;
+    box-sizing: border-box;
     background: color-mix(in srgb, #10b981 36%, transparent);
-    border-left: 1px solid color-mix(in srgb, #10b981 70%, transparent);
-    border-right: 1px solid color-mix(in srgb, #10b981 70%, transparent);
+    border-left: 1.5px solid #10b981;
+    border-right: 1.5px solid #10b981;
   }
 
   .cur-gauge-burp-tick {
     position: absolute;
     top: 50%;
     width: 2px;
-    height: 12px;
+    height: 14px;
     transform: translate(-50%, -50%);
     border-radius: 1px;
-    background: color-mix(in srgb, var(--error-color, #e53935) 75%, transparent);
+    background: color-mix(in srgb, var(--error-color, #e53935) 80%, transparent);
     pointer-events: none;
+    z-index: 1;
   }
 
   .cur-gauge-needle {
     position: absolute;
     top: 50%;
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
     border-radius: 50%;
     transform: translate(-50%, -50%);
     border: 2px solid var(--kc-surface-card);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 20%, transparent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
     pointer-events: none;
+    z-index: 2;
     transition: left 0.25s ease;
   }
 
@@ -623,108 +780,146 @@ export const CURING_CARD_STYLES = css`
     background: #3b82f6;
   }
 
-  .cur-jar-hint {
+  .cur-jar-meta {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 5px;
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     line-height: 1.35;
     color: var(--secondary-text-color);
   }
 
-  .cur-jar-hint ha-icon {
+  .cur-jar-meta ha-icon {
     --mdc-icon-size: 14px;
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    flex-shrink: 0;
+  }
+
+  .cur-jar-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.38;
+    color: var(--primary-text-color);
+  }
+
+  .cur-jar-hint ha-icon {
+    --mdc-icon-size: 15px;
+    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
     flex-shrink: 0;
     margin-top: 1px;
   }
 
-  /* ── Footer Action Row (1-Tap Burp Logging) ────────────────────────────── */
-  .cur-footer {
+  /* ── Inline Burp Selection & Confirmation Panel ────────────────────────── */
+  .cur-burp-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, var(--kc-divider));
+    background: var(--kc-surface-subtle);
+  }
+
+  .cur-burp-panel-title {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--primary-text-color);
+  }
+
+  .cur-burp-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cur-burp-pick-chip {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid var(--kc-border-strong);
+    background: var(--kc-surface-card);
+    color: var(--secondary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    --mdc-icon-size: 15px;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .cur-burp-pick-chip:hover:not(:disabled) {
+    border-color: var(--primary-color, #03a9f4);
+    color: var(--primary-text-color);
+  }
+
+  .cur-burp-pick-chip.is-selected {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
+    color: var(--primary-text-color);
+  }
+
+  .cur-burp-pick-chip.is-selected ha-icon {
+    color: var(--primary-color, #03a9f4);
+  }
+
+  .cur-burp-preview {
+    font-size: var(--kc-font-xs);
+    line-height: 1.4;
+    color: var(--secondary-text-color);
+    overflow-wrap: break-word;
+  }
+
+  .cur-burp-panel-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    padding-top: 10px;
-    border-top: 1px solid var(--kc-divider);
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
-  .cur-burp-log-btn {
-    padding: 6px 12px;
-    gap: 6px;
-    white-space: nowrap;
-  }
-
-  .cur-action-error {
-    margin-top: 2px;
-  }
-
-  /* ── Loading / Empty / Error States ────────────────────────────────────── */
-  .cur-skeleton {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .cur-skel-row {
-    height: 14px;
-    border-radius: var(--kc-radius-s);
-    background: var(--kc-surface-subtle);
-    opacity: 0.7;
-  }
-
-  .cur-skel-row.w-60 {
-    width: 60%;
-  }
-
-  .cur-skel-row.w-100 {
-    width: 100%;
-    height: 8px;
-  }
-
-  .cur-skel-row.w-80 {
-    width: 80%;
-  }
-
-  .cur-empty {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 4px 2px;
-    color: var(--secondary-text-color);
-    font-size: var(--kc-font-s);
-    line-height: var(--kc-lh-normal);
-  }
-
-  .cur-empty ha-icon {
-    --mdc-icon-size: 20px;
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-
-  .cur-error-box {
+  /* ── Footer Action Row ─────────────────────────────────────────────────── */
+  .cur-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
   }
 
-  .cur-error-msg {
+  .cur-footer-hint {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    flex: 1 1 160px;
-    min-width: 0;
+    gap: 5px;
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 14px;
   }
 
-  .cur-error-msg ha-icon {
-    --mdc-icon-size: 18px;
-    color: var(--error-color, #e53935);
-    flex-shrink: 0;
+  .cur-footer-hint ha-icon {
+    color: #10b981;
   }
 
-  /* ── Narrow Container Responsiveness (< 265px only; 3-col desktop is ~340px) */
-  @container (max-width: 265px) {
+  .cur-burp-log-btn {
+    margin-left: auto;
+    padding: 6px 14px;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .cur-action-error {
+    margin-top: 0;
+  }
+
+  /* ── Narrow Container Responsiveness (< 280px; 3-col desktop is ~340px) ── */
+  @container (max-width: 280px) {
     .cur-checks {
       grid-template-columns: 1fr;
     }
@@ -735,7 +930,30 @@ export const CURING_CARD_STYLES = css`
 
     .cur-burp-log-btn {
       width: 100%;
+      margin-left: 0;
       justify-content: center;
+    }
+
+    .cur-burp-panel-actions {
+      justify-content: stretch;
+    }
+
+    .cur-burp-panel-actions > button {
+      flex: 1 1 auto;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cur-drill-icon,
+    .cur-drying-ident,
+    .cur-eq-fill,
+    .cur-check-chip,
+    .cur-status-pill,
+    .cur-jar-rh-btn,
+    .cur-jar-temp-btn,
+    .cur-gauge-needle,
+    .cur-burp-pick-chip {
+      transition: none;
     }
   }
 `;
