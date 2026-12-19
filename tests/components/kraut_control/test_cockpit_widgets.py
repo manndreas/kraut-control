@@ -2234,7 +2234,9 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
 
     res_de = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")
     assert res_de["zones"][0]["substrate_label"] == "Coco / Steinwolle"
-    assert res_de["zones"][1]["mode_label"] == "Intervall (12.5 h)"
+    assert res_de["zones"][1]["mode_label"] == "Intervall (12,5 h)"
+    assert res_de["operating_mode_entity_id"] is not None
+    assert res_de["phase_entity_id"] is not None
 
     # 2) Active pulse (with & without next_transition_utc), soaking, lockout, and coord.data=None
     coord = entry.runtime_data.coordinator
@@ -2376,9 +2378,233 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     )
     assert adv_de["zones"][0]["advisor_recommendation"] == "Für 5 s gießen (Dryback-Ziel erreicht)"
     assert adv_en["zones"][0]["effective_pulse_seconds"] == 5.0
+    assert adv_en["zones"][0]["pulse_cap_reason"] == "budget"
     assert adv_en["zones"][0]["next_interval_at_iso"] is None
     assert adv_en["zones"][1]["advisor_recommendation"] == "Legacy custom recommendation"
     assert adv_en["zones"][1]["next_interval_at_iso"] is not None
+
+    # Watchdog cap vs budget cap, zero daily_max_s, rounded drift boundary, active lockout condition,
+    # and actuator unavailable/excluded honesty
+    from datetime import time
+
+    from custom_components.kraut_control.frontend.widgets.irrigation import (
+        _compute_next_interval_iso,
+    )
+
+    watchdog_rt = IrrigationZoneRuntime(
+        config=replace(rt1.config, pulse_seconds=60.0, max_pulse_watchdog_seconds=30.0),
+        telemetry=replace(rt1.telemetry, water_temp_c=24.04, soil_moisture_vwc_pct=34.96),
+        result=replace(rt1.result, state=replace(rt1.result.state, daily_runtime_seconds=0.0)),
+    )
+    zero_cap_rt = IrrigationZoneRuntime(
+        config=replace(rt2.config, daily_max_seconds=0.0),
+        telemetry=rt2.telemetry,
+        result=rt2.result,
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={
+            **orig_data.irrigation_zones,
+            z1_sid: watchdog_rt,
+            z2_sid: zero_cap_rt,
+        },
+    )
+    cap_res = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")
+    assert cap_res["zones"][0]["effective_pulse_seconds"] == 30.0
+    assert cap_res["zones"][0]["pulse_cap_reason"] == "watchdog"
+    assert cap_res["zones"][0]["water_temp"]["value"] == 24.0
+    assert cap_res["zones"][0]["water_temp"]["status"] == "ok"
+    assert cap_res["zones"][0]["vwc_pct"] == 35.0
+    assert cap_res["zones"][0]["vwc_status"] == "in_band"
+    assert cap_res["zones"][1]["effective_pulse_seconds"] == 0.0
+    assert cap_res["zones"][1]["can_water_now"] is False
+
+    # Tied budget & pulse watchdog boundary (remaining == pulse_seconds > watchdog vs remaining == effective)
+    tied_budget_rt = IrrigationZoneRuntime(
+        config=replace(rt1.config, pulse_seconds=20.0, max_pulse_watchdog_seconds=60.0),
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            state=replace(rt1.result.state, daily_runtime_seconds=165.0),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: tied_budget_rt},
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")["zones"][
+            0
+        ]["pulse_cap_reason"]
+        == "budget"
+    )
+    # Exact tie where remaining_budget == min(pulse, watchdog) and watchdog == pulse (fallback budget branch)
+    tied_eq_rt = IrrigationZoneRuntime(
+        config=replace(
+            rt1.config,
+            pulse_seconds=20.0,
+            max_pulse_watchdog_seconds=20.0,
+            daily_max_seconds=20.0,
+        ),
+        telemetry=rt1.telemetry,
+        result=replace(
+            rt1.result,
+            state=replace(rt1.result.state, daily_runtime_seconds=0.05),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: tied_eq_rt},
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")["zones"][
+            0
+        ]["pulse_cap_reason"]
+        == "budget"
+    )
+
+    # Live leak/empty-reservoir lockout blocks reset_lockout until condition clears
+    live_leak_lock = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=replace(rt1.telemetry, leak_detected=True),
+        result=replace(
+            rt1.result,
+            status=IrrigationZoneStatus.LOCKED_LEAK,
+            state=replace(rt1.result.state, locked_status=IrrigationZoneStatus.LOCKED_LEAK),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: live_leak_lock},
+    )
+    leak_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert leak_z["lockout_condition_active"] is True
+    assert leak_z["can_reset_lockout"] is False
+
+    # Actuator unavailable & actuator excluded escalate severity to warning and disable Water now
+    coord.data = orig_data
+    hass.states.async_set("switch.irr_z1_pump", STATE_UNAVAILABLE)
+    unavail_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert unavail_z["actuator_unavailable"] is True
+    assert unavail_z["severity"] == "warning"
+    assert unavail_z["can_water_now"] is False
+    hass.states.async_set("switch.irr_z1_pump", "off")
+
+    coord.override_tracker.set_exclusion("switch.irr_z1_pump", None)
+    excl_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
+        "zones"
+    ][0]
+    assert excl_z["actuator_excluded"] is True
+    assert excl_z["severity"] == "warning"
+    assert excl_z["can_water_now"] is False
+    coord.override_tracker.clear_exclusion("switch.irr_z1_pump")
+
+    # _compute_next_interval_iso covers all photoperiod steering branches
+    base_day = datetime(2026, 6, 15, 0, 0, tzinfo=dt_util.get_default_time_zone())
+    cfg_day = replace(orig_data.snapshot.config, lights_on_time=time(6, 0))
+    targets_12h = replace(orig_data.snapshot.targets, hours_on=12.0, lock_light_off=False)
+    snap_12h = replace(
+        orig_data, snapshot=replace(orig_data.snapshot, config=cfg_day, targets=targets_12h)
+    )
+    # 1) Candidate in daytime steering window (10:00) stays unchanged
+    in_win_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=8)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=9)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert in_win_iso == dt_util.as_utc(base_day.replace(hour=10)).isoformat()
+    # 2) Candidate during post-lights-on delay (06:10) shifts to 06:30
+    ramp_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=5)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=5, minute=10)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert ramp_iso == dt_util.as_utc(base_day.replace(hour=6, minute=30)).isoformat()
+    # 3) Candidate during pre-lights-off cutoff (17:00) shifts to next morning 06:30
+    cutoff_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=15)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=16)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert (
+        cutoff_iso
+        == dt_util.as_utc((base_day + timedelta(days=1)).replace(hour=6, minute=30)).isoformat()
+    )
+    # 4) Candidate during dark period (22:00) shifts to next morning 06:30
+    dark_iso = _compute_next_interval_iso(
+        now_utc=dt_util.as_utc(base_day.replace(hour=20)),
+        last_watered_utc=dt_util.as_utc(base_day.replace(hour=21)),
+        interval_hours=1.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        coord_data=snap_12h,
+    )
+    assert (
+        dark_iso
+        == dt_util.as_utc((base_day + timedelta(days=1)).replace(hour=6, minute=30)).isoformat()
+    )
+    # 5) 24h continuous light returns unshifted candidate; 0h/lock_light_off & short day return None
+    snap_24h = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, targets=replace(targets_12h, hours_on=24.0)),
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.STANDARD_SOIL,
+            coord_data=snap_24h,
+        )
+        == (now_utc + timedelta(hours=2)).isoformat()
+    )
+    snap_dark = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, targets=replace(targets_12h, hours_on=0.0)),
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.STANDARD_SOIL,
+            coord_data=snap_dark,
+        )
+        is None
+    )
+    snap_short = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, targets=replace(targets_12h, hours_on=2.0)),
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.COCO_ROCKWOOL,
+            coord_data=snap_short,
+        )
+        is None
+    )
+    assert (
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=now_utc,
+            interval_hours=2.0,
+            substrate=SubstrateType.STANDARD_SOIL,
+            coord_data=None,
+        )
+        == (now_utc + timedelta(hours=2)).isoformat()
+    )
 
     # Graceful fallback when coord.data is None
     coord.data = None

@@ -1573,11 +1573,19 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
   wrapper.appendChild(card);
   document.body.appendChild(wrapper);
 
+  let pushPayload: ((p: IrrigationOverviewPayload) => void) | null = null;
   try {
     card.hass = {
       language: "de",
       locale: { language: "de" },
       states: {},
+      connection: {
+        subscribeMessage: async <T>(cb: (event: T) => void) => {
+          pushPayload = cb as unknown as (p: IrrigationOverviewPayload) => void;
+          cb(payload as unknown as T);
+          return () => {};
+        },
+      },
       callWS: async <T>() => payload as unknown as T,
     };
     await waitForShadow(card, ".irr-gauge-needle");
@@ -1586,9 +1594,12 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
     expect(haCard).not.toBeNull();
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Real VWC gauge track & needle geometry + touch target heights (>= 28px)
+    // Real VWC gauge button, track & needle geometry + touch target heights
+    const gaugeBtn = card.shadowRoot?.querySelector<HTMLButtonElement>("button.irr-gauge");
     const track = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-track");
     const needle = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-needle");
+    expect(gaugeBtn).not.toBeNull();
+    expect(gaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
     expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
     expect(
@@ -1607,11 +1618,15 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
     const waterBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="z1"]');
     expect(waterBtn).not.toBeNull();
     expect(waterBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(35);
+    expect(waterBtn!.getAttribute("aria-expanded")).toBe("false");
     waterBtn!.click();
     await nextFrame(card);
     const confirmBar = card.shadowRoot?.querySelector<HTMLElement>('[data-confirm-water="z1"]');
     expect(confirmBar).not.toBeNull();
-    expect(confirmBar!.getAttribute("aria-label")).toBeTruthy();
+    expect(waterBtn!.getAttribute("aria-expanded")).toBe("true");
+    const labelledBy = confirmBar!.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    expect(card.shadowRoot?.getElementById(labelledBy!)?.textContent).toBeTruthy();
     expect(card.shadowRoot?.activeElement?.hasAttribute("data-confirm-cancel")).toBe(true);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
@@ -1621,7 +1636,7 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
     expect(card.shadowRoot?.querySelector('[data-confirm-water="z1"]')).toBeNull();
     expect(card.shadowRoot?.activeElement).toBe(waterBtn);
 
-    // Lockout banner (capitalized DE reason) & drift chip (inline target range) render cleanly
+    // Lockout banner (capitalized DE reason) & drift chip (inline safe range) render cleanly
     const lockoutBanner = card.shadowRoot?.querySelector('[data-lockout-banner="z2"]');
     expect(lockoutBanner).not.toBeNull();
     expect(lockoutBanner!.textContent).toContain("Kein Bodenfeuchte-Anstieg");
@@ -1629,17 +1644,55 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
     expect(driftChip).not.toBeNull();
     expect(driftChip!.textContent).toContain("16,0–24,0");
 
-    // 360px mobile baseline: zero horizontal overflow (including open confirm bar & 0%/100% clamped needles)
+    // 360px mobile baseline: zero horizontal overflow with open confirm bar
     wrapper.style.width = "360px";
     waterBtn!.click();
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Needle clamping at extreme 0% & 100% VWC stays within track bounds
-    const trackRect = track!.getBoundingClientRect();
-    const needleRect = needle!.getBoundingClientRect();
-    expect(needleRect.left).toBeGreaterThanOrEqual(trackRect.left - 1);
-    expect(needleRect.right).toBeLessThanOrEqual(trackRect.right + 1);
+    // Push extreme 0% & 100% VWC needles + German active-pulsing header at 360px
+    expect(pushPayload).not.toBeNull();
+    pushPayload!({
+      ...payload,
+      server_now_utc: new Date().toISOString(),
+      zones: [
+        {
+          ...payload.zones[0],
+          status: "pulsing",
+          status_label: "Gießimpuls aktiv",
+          severity: "active",
+          is_pulsing: true,
+          pulse_ends_at_iso: new Date(Date.now() + 85_000).toISOString(),
+          vwc_pct: 0,
+          vwc_status: "dry",
+          can_water_now: false,
+          entities: { ...payload.zones[0].entities, actuator: "switch.coco_pump" },
+        },
+        {
+          ...payload.zones[1],
+          vwc_pct: 100,
+          vwc_status: "wet",
+        },
+      ],
+    });
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Verify real clamped needle geometry at both 0% (z1) and 100% (z2) extremes
+    for (const zid of ["z1", "z2"]) {
+      const zTrack = card.shadowRoot?.querySelector<HTMLElement>(
+        `[data-vwc-zone="${zid}"] .irr-gauge-track`,
+      );
+      const zNeedle = card.shadowRoot?.querySelector<HTMLElement>(
+        `[data-vwc-zone="${zid}"] .irr-gauge-needle`,
+      );
+      expect(zTrack).not.toBeNull();
+      expect(zNeedle).not.toBeNull();
+      const tRect = zTrack!.getBoundingClientRect();
+      const nRect = zNeedle!.getBoundingClientRect();
+      expect(nRect.left).toBeGreaterThanOrEqual(tRect.left - 1);
+      expect(nRect.right).toBeLessThanOrEqual(tRect.right + 1);
+    }
   } finally {
     wrapper.remove();
   }

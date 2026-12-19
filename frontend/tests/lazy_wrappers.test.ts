@@ -294,6 +294,12 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
       );
       assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
     }
+    if (tag === "kraut-control-irrigation-card") {
+      const form = ctor.getConfigForm?.();
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+    }
     if (tag === "kraut-control-run-card") {
       const form = ctor.getConfigForm?.();
       assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);

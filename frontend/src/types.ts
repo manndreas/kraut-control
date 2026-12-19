@@ -79,6 +79,7 @@ export type {
   IrrigationMetricReading,
   IrrigationMetricStatus,
   IrrigationOverviewPayload,
+  IrrigationPulseCapReason,
   IrrigationSeverity,
   IrrigationVwcStatus,
   IrrigationZoneEntities,

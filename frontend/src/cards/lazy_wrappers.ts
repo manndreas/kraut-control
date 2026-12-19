@@ -345,6 +345,21 @@ export function registerAllLazyCards(): void {
       type: "custom:kraut-control-irrigation-card",
       show_header: true,
     }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_header: "Show card header",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
+    }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./irrigation-card.ts")).KrautControlIrrigationCard,

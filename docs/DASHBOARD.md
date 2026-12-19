@@ -263,11 +263,13 @@ automatically via WebSocket:
 
 - **KrautControl Irrigation & Root-Zone
   (`custom:kraut-control-irrigation-card`):** Multi-zone irrigation overview
-  with dynamically padded substrate-aware VWC target-band gauges, live pulse
-  and soak countdowns, daily runtime budget bars, clickable EC, pH, and water
-  temperature reservoir chips with per-metric drift highlights, integrated
-  safety lockout / offline leak-sensor banners, and inline confirmation bars
-  for **Water now** and **Reset lockout**:
+  with dynamically padded substrate-aware VWC target-band gauges and mode-aware
+  tooltips, clock-skew-safe live pulse and soak countdowns, daytime-window-aware
+  interval forecasts, daily runtime budget bars, clickable EC, pH, and water
+  temperature reservoir chips with per-metric drift highlights, Tier-1 offline
+  leak-sensor and Advisor banners, honest offline/paused pump-valve and active
+  lockout-fault warnings, inline confirmation bars for **Water now** and
+  **Reset lockout**, and a visual Card Picker config form:
 
   ```yaml
   type: custom:kraut-control-irrigation-card

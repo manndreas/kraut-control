@@ -34,6 +34,7 @@ type TransitionAction = Literal["on", "off"]
 type IrrigationSeverity = Literal["ok", "active", "info", "warning", "error"]
 type IrrigationVwcStatus = Literal["in_band", "dry", "wet", "unavailable", "none"]
 type IrrigationMetricStatus = Literal["ok", "low", "high", "unavailable"]
+type IrrigationPulseCapReason = Literal["budget", "watchdog"]
 type CuringEquilibriumState = Literal[
     "ready",
     "holding",
@@ -734,6 +735,7 @@ class IrrigationZonePayload(TypedDict):
     severity: IrrigationSeverity
     is_locked: bool
     lockout_reason: NotRequired[str | None]
+    lockout_condition_active: NotRequired[bool]
     is_pulsing: bool
     is_soaking: bool
     pulse_ends_at_iso: NotRequired[str | None]
@@ -752,11 +754,14 @@ class IrrigationZonePayload(TypedDict):
     daily_budget_pct: float
     pulse_seconds: float
     effective_pulse_seconds: NotRequired[float]
+    pulse_cap_reason: NotRequired[IrrigationPulseCapReason | None]
     interval_hours: float
     nutrient_drift: bool
     reservoir_empty: bool
     leak_detected: bool
     leak_sensor_unavailable: bool
+    actuator_unavailable: NotRequired[bool]
+    actuator_excluded: NotRequired[bool]
     ec: NotRequired[IrrigationMetricReading | None]
     ph: NotRequired[IrrigationMetricReading | None]
     water_temp: NotRequired[IrrigationMetricReading | None]
@@ -775,6 +780,8 @@ class IrrigationOverviewPayload(TypedDict):
     phase: NotRequired[str]
     phase_label: NotRequired[str]
     operating_mode: NotRequired[str]
+    operating_mode_entity_id: NotRequired[str | None]
+    phase_entity_id: NotRequired[str | None]
     server_now_utc: NotRequired[str]
     zones: list[IrrigationZonePayload]
     labels: NotRequired[dict[str, str]]

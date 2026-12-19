@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -747,8 +747,30 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         "reason": block_reason,
                     },
                 )
-            # Clear any manual hold on the valve so this explicit user pulse is not blocked.
+            # Refuse manual watering if the linked pump/valve is offline or paused so the UI never
+            # fakes a countdown or burns daily runtime while dispatch is blocked; clear holds only.
             if (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+                act_state = self.hass.states.get(act_id)
+                if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="irrigation_actuator_unavailable",
+                        translation_placeholders={
+                            "growbox": growbox_name,
+                            "zone": zone_name,
+                            "entity_id": act_id,
+                        },
+                    )
+                if self.override_tracker.is_excluded(act_id, now_utc=dt_util.utcnow()):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="irrigation_actuator_excluded",
+                        translation_placeholders={
+                            "growbox": growbox_name,
+                            "zone": zone_name,
+                            "entity_id": act_id,
+                        },
+                    )
                 self.override_tracker.clear_hold(act_id)
             self.stored_state.irrigation_zones[subentry_id] = replace(
                 prev,

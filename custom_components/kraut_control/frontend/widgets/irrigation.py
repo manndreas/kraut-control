@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -16,9 +16,11 @@ from ...const import (
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_PH_SENSOR,
     CONF_PULSE_SECONDS,
+    CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_SUBSTRATE_TYPE,
     CONF_WATER_TEMP_SENSOR,
@@ -42,9 +44,15 @@ from ...engine import (
     IrrigationZoneStatus,
     OperatingMode,
     SubstrateType,
+    evaluate_photoperiod_window,
+    get_substrate_profile,
     resolve_zone_vwc_band,
 )
 from ...i18n import normalize_language, t_or, t_section
+from ...telemetry import (
+    is_binary_unavailable,
+    read_binary,
+)
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import safe_enum as _safe_enum
 from .common import (
@@ -92,21 +100,24 @@ def _build_metric_reading(
     """Serialize one optional reservoir metric when a sensor is configured."""
     if configured_sensor is None:
         return None
+    rounded_min = round(min_val, decimals)
+    rounded_max = round(max_val, decimals)
     if value is None:
         status = "unavailable"
         rounded: float | None = None
     else:
+        # Classify against the displayed rounded value so a chip never shows e.g. `24.0 ↑ (16.0–24.0)`.
         rounded = round(value, decimals)
-        if value < min_val:
+        if rounded < rounded_min:
             status = "low"
-        elif value > max_val:
+        elif rounded > rounded_max:
             status = "high"
         else:
             status = "ok"
     return {
         "value": rounded,
-        "min": round(min_val, decimals),
-        "max": round(max_val, decimals),
+        "min": rounded_min,
+        "max": rounded_max,
         "unit": unit,
         "status": status,
         "entity_id": entity_id or configured_sensor,
@@ -148,8 +159,61 @@ def _format_advisor_recommendation(
     return fallback
 
 
+def _compute_next_interval_iso(
+    *,
+    now_utc: datetime,
+    last_watered_utc: datetime,
+    interval_hours: float,
+    substrate: SubstrateType,
+    coord_data: Any,
+) -> str | None:
+    """Return next eligible automatic interval timestamp, accounting for daytime crop-steering windows."""
+    candidate_utc = last_watered_utc + timedelta(hours=interval_hours)
+    if coord_data is None:
+        return candidate_utc.isoformat()
+    targets = coord_data.snapshot.targets
+    if targets.lock_light_off or targets.hours_on <= 0.0:
+        return None
+    if targets.hours_on >= 24.0:
+        return candidate_utc.isoformat()
+
+    sub_profile = get_substrate_profile(substrate)
+    day_minutes = targets.hours_on * 60.0
+    if day_minutes < (
+        sub_profile.post_lights_on_delay_minutes + sub_profile.pre_lights_off_cutoff_minutes
+    ):
+        return None
+
+    eval_utc = candidate_utc if candidate_utc > now_utc else now_utc
+    eval_local = dt_util.as_local(eval_utc)
+    pw = evaluate_photoperiod_window(
+        eval_local.time(),
+        lights_on_time=coord_data.snapshot.config.lights_on_time,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        local_dt=eval_local,
+    )
+    if pw.is_lights_on:
+        if pw.minutes_into_period < sub_profile.post_lights_on_delay_minutes:
+            shift_min = sub_profile.post_lights_on_delay_minutes - pw.minutes_into_period
+            return (eval_utc + timedelta(minutes=shift_min)).isoformat()
+        if pw.minutes_until_transition < sub_profile.pre_lights_off_cutoff_minutes:
+            night_min = 1440.0 - day_minutes
+            shift_min = (
+                pw.minutes_until_transition + night_min + sub_profile.post_lights_on_delay_minutes
+            )
+            return (eval_utc + timedelta(minutes=shift_min)).isoformat()
+        return candidate_utc.isoformat()
+
+    shift_min = pw.minutes_until_transition + sub_profile.post_lights_on_delay_minutes
+    return (eval_utc + timedelta(minutes=shift_min)).isoformat()
+
+
 def _serialize_zone(
     *,
+    hass: HomeAssistant,
+    coord: Any,
+    now_utc: datetime,
     resolved_lang: str,
     irr_labels: dict[str, str],
     entity_reg: er.EntityRegistry,
@@ -196,7 +260,17 @@ def _serialize_zone(
         else float(d.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS))
     )
     actuator_id = (
-        rt.config.actuator_id if rt is not None else _opt_str(d.get(CONF_IRRIGATION_ACTUATOR))
+        _opt_str(rt.config.actuator_id)
+        if rt is not None
+        else _opt_str(d.get(CONF_IRRIGATION_ACTUATOR))
+    )
+    act_state = hass.states.get(actuator_id) if actuator_id is not None else None
+    actuator_unavailable = bool(
+        actuator_id is not None
+        and (act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE))
+    )
+    actuator_excluded = bool(
+        actuator_id is not None and coord.override_tracker.is_excluded(actuator_id, now_utc=now_utc)
     )
 
     vwc_sensor_eid = _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR))
@@ -237,9 +311,10 @@ def _serialize_zone(
         vwc_band = resolve_zone_vwc_band(substrate, active_phase)
         vwc_pct = None
         nutrient_drift = False
-        reservoir_empty = False
-        leak_detected = False
-        leak_sensor_unavailable = False
+        reservoir_empty = read_binary(hass, _opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR)))
+        leak_eid = _opt_str(coord.entry.options.get(CONF_LEAK_SENSOR))
+        leak_detected = read_binary(hass, leak_eid)
+        leak_sensor_unavailable = is_binary_unavailable(hass, leak_eid)
         advisor_rec = None
         next_trans = None
         ec_val = None
@@ -252,6 +327,10 @@ def _serialize_zone(
     is_locked = status in _LOCKED_STATUSES
     is_pulsing = status in (IrrigationZoneStatus.PULSING, IrrigationZoneStatus.MANUAL_PULSE)
     is_soaking = status is IrrigationZoneStatus.SOAKING
+    lockout_condition_active = bool(
+        (status is IrrigationZoneStatus.LOCKED_LEAK and leak_detected)
+        or (status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR and reservoir_empty)
+    )
 
     pulse_ends_at_iso: str | None = None
     if is_pulsing:
@@ -267,39 +346,58 @@ def _serialize_zone(
         if soak_dt is not None:
             soak_until_iso = soak_dt.isoformat()
 
+    daily_runtime_s = round(max(0.0, z_state.daily_runtime_seconds), 1)
+    safe_daily_max_s = round(max(0.0, daily_max_s), 1)
+    daily_budget_pct = (
+        round((daily_runtime_s / safe_daily_max_s) * 100.0, 1) if safe_daily_max_s > 0.0 else 0.0
+    )
+    # Match engine/irrigation.py: a 0 s daily max leaves 0 s remaining budget, never unlimited.
+    remaining_budget_s = max(0.0, safe_daily_max_s - daily_runtime_s)
+    effective_pulse_s = round(max(0.0, min(pulse_seconds, max_watchdog_s, remaining_budget_s)), 1)
+    pulse_cap_reason: str | None = None
+    if 0.0 < effective_pulse_s < round(pulse_seconds, 1):
+        if remaining_budget_s < min(pulse_seconds, max_watchdog_s):
+            pulse_cap_reason = "budget"
+        elif max_watchdog_s < pulse_seconds:
+            pulse_cap_reason = "watchdog"
+        else:
+            pulse_cap_reason = "budget"
+
     last_watered_iso = (
         z_state.last_completed_watering_at.isoformat()
         if z_state.last_completed_watering_at is not None
         else None
     )
     next_interval_at_iso = (
-        (z_state.last_completed_watering_at + timedelta(hours=interval_hours)).isoformat()
+        _compute_next_interval_iso(
+            now_utc=now_utc,
+            last_watered_utc=z_state.last_completed_watering_at,
+            interval_hours=interval_hours,
+            substrate=substrate,
+            coord_data=coord.data,
+        )
         if (
             mode is IrrigationMode.INTERVAL
+            and operating_mode is OperatingMode.AUTOPILOT
             and not is_locked
             and not is_pulsing
             and not is_soaking
-            and status is not IrrigationZoneStatus.STANDBY
+            and not actuator_unavailable
+            and not actuator_excluded
+            and remaining_budget_s > 0.0
+            and status
+            not in (IrrigationZoneStatus.STANDBY, IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE)
             and z_state.last_completed_watering_at is not None
         )
         else None
     )
 
-    daily_runtime_s = round(max(0.0, z_state.daily_runtime_seconds), 1)
-    safe_daily_max_s = round(max(0.0, daily_max_s), 1)
-    daily_budget_pct = (
-        round((daily_runtime_s / safe_daily_max_s) * 100.0, 1) if safe_daily_max_s > 0.0 else 0.0
-    )
-    remaining_budget_s = (
-        max(0.0, safe_daily_max_s - daily_runtime_s) if safe_daily_max_s > 0.0 else pulse_seconds
-    )
-    effective_pulse_s = round(max(0.0, min(pulse_seconds, max_watchdog_s, remaining_budget_s)), 1)
-
     band_low = round(vwc_band.low, 1)
     band_high = round(vwc_band.high, 1)
+    rounded_vwc = round(vwc_pct, 1) if vwc_pct is not None else None
     vwc_status = _classify_vwc_status(
         has_vwc_sensor=has_vwc_sensor,
-        vwc_pct=vwc_pct,
+        vwc_pct=rounded_vwc,
         low=band_low,
         high=band_high,
     )
@@ -344,9 +442,11 @@ def _serialize_zone(
         f"guide.substrates.{substrate.value}.name",
         substrate.value,
     )
-    hours_str = (
-        str(int(interval_hours)) if float(interval_hours).is_integer() else f"{interval_hours:.1f}"
-    )
+    if float(interval_hours).is_integer():
+        hours_str = str(int(interval_hours))
+    else:
+        raw_hours = f"{interval_hours:.1f}"
+        hours_str = raw_hours.replace(".", ",") if resolved_lang == "de" else raw_hours
     mode_label = (
         irr_labels["mode_moisture_autopilot"]
         if mode is IrrigationMode.MOISTURE_AUTOPILOT
@@ -359,6 +459,10 @@ def _serialize_zone(
         else None
     )
 
+    severity = _status_severity(status)
+    if severity != "error" and (actuator_unavailable or actuator_excluded):
+        severity = "warning"
+
     can_water_now = bool(
         water_now_eid
         and operating_mode is not OperatingMode.ADVISOR
@@ -366,9 +470,13 @@ def _serialize_zone(
         and not is_pulsing
         and not leak_detected
         and not reservoir_empty
-        and (safe_daily_max_s <= 0.0 or daily_runtime_s < safe_daily_max_s)
+        and not actuator_unavailable
+        and not actuator_excluded
+        and effective_pulse_s > 0.0
+        and safe_daily_max_s > 0.0
+        and daily_runtime_s < safe_daily_max_s
     )
-    can_reset_lockout = bool(is_locked and reset_lockout_eid)
+    can_reset_lockout = bool(is_locked and reset_lockout_eid and not lockout_condition_active)
 
     return {
         "zone_id": sid,
@@ -379,9 +487,10 @@ def _serialize_zone(
         "mode_label": mode_label,
         "status": status.value,
         "status_label": status_label,
-        "severity": _status_severity(status),
+        "severity": severity,
         "is_locked": is_locked,
         "lockout_reason": lockout_reason,
+        "lockout_condition_active": lockout_condition_active,
         "is_pulsing": is_pulsing,
         "is_soaking": is_soaking,
         "pulse_ends_at_iso": pulse_ends_at_iso,
@@ -391,8 +500,8 @@ def _serialize_zone(
         "pulses_in_cycle": int(z_state.pulses_in_current_cycle),
         "advisor_recommendation": advisor_rec,
         "has_vwc_sensor": has_vwc_sensor,
-        "vwc_pct": round(vwc_pct, 1) if vwc_pct is not None else None,
-        "vwc_unavailable": has_vwc_sensor and vwc_pct is None,
+        "vwc_pct": rounded_vwc,
+        "vwc_unavailable": has_vwc_sensor and rounded_vwc is None,
         "target_vwc_band": [band_low, band_high],
         "vwc_status": vwc_status,
         "daily_runtime_s": daily_runtime_s,
@@ -400,11 +509,14 @@ def _serialize_zone(
         "daily_budget_pct": daily_budget_pct,
         "pulse_seconds": round(pulse_seconds, 1),
         "effective_pulse_seconds": effective_pulse_s,
+        "pulse_cap_reason": pulse_cap_reason,
         "interval_hours": round(interval_hours, 1),
         "nutrient_drift": nutrient_drift,
         "reservoir_empty": reservoir_empty,
         "leak_detected": leak_detected,
         "leak_sensor_unavailable": leak_sensor_unavailable,
+        "actuator_unavailable": actuator_unavailable,
+        "actuator_excluded": actuator_excluded,
         "ec": _build_metric_reading(
             configured_sensor=ec_sensor_eid,
             entity_id=ec_kc_eid,
@@ -482,6 +594,9 @@ def build_irrigation_overview_response(
 
     zones = [
         _serialize_zone(
+            hass=hass,
+            coord=coord,
+            now_utc=now_utc,
             resolved_lang=resolved_lang,
             irr_labels=irr_labels,
             entity_reg=entity_reg,
@@ -498,6 +613,10 @@ def build_irrigation_overview_response(
         )
         for sub in coord.irrigation_zone_subentries
     ]
+    operating_mode_eid = _lookup_entity_id(
+        entity_reg, entry.entry_id, "operating_mode", entity_map=entity_map
+    )
+    phase_eid = _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map)
 
     return {
         "found": True,
@@ -507,6 +626,8 @@ def build_irrigation_overview_response(
         "phase": phase_val,
         "phase_label": phase_label,
         "operating_mode": operating_mode.value,
+        "operating_mode_entity_id": operating_mode_eid,
+        "phase_entity_id": phase_eid,
         "server_now_utc": now_utc.isoformat(),
         "zones": zones,
         "labels": irr_labels,

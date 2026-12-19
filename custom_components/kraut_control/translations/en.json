@@ -1829,6 +1829,12 @@
     "irrigation_lockout_condition_active": {
       "message": "Cannot reset irrigation lockout for {zone} in {growbox}: the underlying leak or empty-reservoir sensor is still active. Clear the physical fault first."
     },
+    "irrigation_actuator_unavailable": {
+      "message": "Cannot start manual watering for {zone} in {growbox}: linked pump or valve ({entity_id}) is currently unavailable."
+    },
+    "irrigation_actuator_excluded": {
+      "message": "Cannot start manual watering for {zone} in {growbox}: linked pump or valve ({entity_id}) is paused from automation. Resume it first in Devices & Control."
+    },
     "emergency_lockout_action_blocked": {
       "message": "Action refused in {growbox}: a critical safety lockout ({reason}) is currently active."
     },

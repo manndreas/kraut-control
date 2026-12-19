@@ -73,16 +73,17 @@ built-in dashboard automatically renders the unified
 scaling cleanly across `1..N` zones with:
 
 - Substrate-aware **VWC target-band gauges** showing live moisture, dryback
-  status, interactive tooltips, and phase-specific target corridors
-- Live **pulse / soak countdowns**, next-scheduled **interval** forecasts, and
-  daily runtime budget progress
+  status, mode-aware interactive tooltips, and phase-specific target corridors
+- Clock-skew-safe live **pulse / soak countdowns**, daytime-window-aware
+  **interval** forecasts, and daily runtime budget progress
 - Clickable **Reservoir EC, pH, and water-temperature** chips with inline
-  target ranges when drifting
-- Integrated **lockout**, **offline leak-sensor**, and localized **Advisor**
-  banners
+  safe ranges when drifting
+- Tier-1 **offline leak-sensor** and **Advisor** banners, per-zone **lockout**
+  (showing whether a leak or empty tank is still actively blocking reset) and
+  **offline / paused pump-valve** warnings, plus localized **Advisor** actions
 - Focus-managed inline confirmation bars (`Escape` cancels) guarding **Water
-  now** (showing the effective budget-capped pulse duration and Standby/Drying
-  caution) and **Reset lockout**
+  now** (showing budget- or watchdog-capped pulse durations and Standby/Drying
+  cautions) and **Reset lockout**, plus a visual Lovelace Card Picker config form
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone dashboard card" src="./images/screenshots/dashboard-irrigation-dark.png" width="560"></picture>
 

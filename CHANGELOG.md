@@ -21,13 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hints, and a visual Lovelace Card Picker config form.
 - **Irrigation & Root-Zone Card:** Replaced the multi-tile per-zone irrigation
   stack with one compact multi-zone card featuring clickable substrate-aware
-  VWC target-band gauges with dryback tooltips, live pulse/soak countdowns,
-  interval next-watering forecasts, daily runtime progress, clickable
-  EC/pH/water-temperature chips with inline drift target ranges, localized
-  Advisor suggestions, integrated lockout and offline leak-sensor banners, and
-  focus-managed inline confirmation bars (showing effective budget-capped pulse
-  durations and Standby/Drying cautions) for **Water now** and **Reset
-  lockout**.
+  VWC target-band gauges with mode-aware tooltips, clock-skew-safe live
+  pulse/soak countdowns, daytime-window-aware interval forecasts, daily runtime
+  progress, clickable EC/pH/water-temperature chips with inline drift safe
+  ranges, Tier-1 offline leak-sensor and Advisor-mode banners plus localized
+  Advisor suggestions, honest offline/paused pump-valve warnings, live active-
+  fault lockout hints, focus-managed inline confirmation bars (showing
+  budget- or watchdog-capped pulse durations and Standby/Drying cautions) for
+  **Water now** and **Reset lockout**, and a visual Card Picker config form.
 - **Drying & Curing Card:** Added a dedicated harvest-stage card (auto-promoted
   into Column 3 on dedicated drying tents) displaying Drying `60/60` day and
   24-hour equilibrium progress, clickable Temp/RH target checks, curing

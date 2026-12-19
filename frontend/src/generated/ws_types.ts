@@ -28,6 +28,8 @@ export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "n
 
 export type IrrigationMetricStatus = "ok" | "low" | "high" | "unavailable";
 
+export type IrrigationPulseCapReason = "budget" | "watchdog";
+
 export type CuringEquilibriumState = "ready" | "holding" | "paused_intervention" | "reset_high_rh" | "waiting_rh" | "unavailable";
 
 export type CuringJarRhStatus = "burp_needed" | "elevated" | "in_band" | "dry" | "too_dry" | "unavailable";
@@ -620,6 +622,7 @@ export interface IrrigationZonePayload {
   severity: IrrigationSeverity;
   is_locked: boolean;
   lockout_reason?: string | null;
+  lockout_condition_active?: boolean;
   is_pulsing: boolean;
   is_soaking: boolean;
   pulse_ends_at_iso?: string | null;
@@ -638,11 +641,14 @@ export interface IrrigationZonePayload {
   daily_budget_pct: number;
   pulse_seconds: number;
   effective_pulse_seconds?: number;
+  pulse_cap_reason?: IrrigationPulseCapReason | null;
   interval_hours: number;
   nutrient_drift: boolean;
   reservoir_empty: boolean;
   leak_detected: boolean;
   leak_sensor_unavailable: boolean;
+  actuator_unavailable?: boolean;
+  actuator_excluded?: boolean;
   ec?: IrrigationMetricReading | null;
   ph?: IrrigationMetricReading | null;
   water_temp?: IrrigationMetricReading | null;
@@ -659,6 +665,8 @@ export interface IrrigationOverviewPayload {
   phase?: string;
   phase_label?: string;
   operating_mode?: string;
+  operating_mode_entity_id?: string | null;
+  phase_entity_id?: string | null;
   server_now_utc?: string;
   zones: IrrigationZonePayload[];
   labels?: Record<string, string>;

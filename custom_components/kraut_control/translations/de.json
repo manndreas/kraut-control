@@ -1829,6 +1829,12 @@
     "irrigation_lockout_condition_active": {
       "message": "Bewässerungs-Sperre für {zone} in {growbox} kann nicht zurückgesetzt werden: Der zugehörige Leck- oder Leertank-Sensor ist noch aktiv. Physische Ursache zuerst beheben."
     },
+    "irrigation_actuator_unavailable": {
+      "message": "Manuelles Gießen für {zone} in {growbox} nicht möglich: verknüpfte Pumpe bzw. Ventil ({entity_id}) ist derzeit nicht verfügbar."
+    },
+    "irrigation_actuator_excluded": {
+      "message": "Manuelles Gießen für {zone} in {growbox} nicht möglich: verknüpfte Pumpe bzw. Ventil ({entity_id}) ist von der Automatik pausiert. Zuerst unter Geräte & Steuerung fortsetzen."
+    },
     "emergency_lockout_action_blocked": {
       "message": "Aktion in {growbox} abgelehnt: Eine kritische Sicherheits-Notabschaltung ({reason}) ist derzeit aktiv."
     },

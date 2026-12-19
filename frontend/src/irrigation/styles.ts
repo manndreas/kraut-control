@@ -23,6 +23,13 @@ export const IRRIGATION_CARD_STYLES = css`
     font-variant-numeric: tabular-nums;
   }
 
+  .irr-card-alerts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
   .irr-zones {
     display: flex;
     flex-direction: column;
@@ -139,9 +146,10 @@ export const IRRIGATION_CARD_STYLES = css`
     color: color-mix(in srgb, #0d9488 78%, var(--primary-text-color));
   }
 
+  /* 50% mix guarantees >= 4.5:1 WCAG AA contrast in HA Light (#ffa600) & Dark modes. */
   .irr-status-badge.is-warn {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 18%, transparent);
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
   }
 
   .irr-status-badge.is-error {
@@ -242,7 +250,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-confirm-bar.is-warn .irr-confirm-text ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
   }
 
   .irr-confirm-actions {
@@ -286,12 +294,19 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .kc-alert.is-warn .irr-banner-body ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
   }
 
   .irr-banner-reset {
     margin-left: auto;
     flex-shrink: 0;
+  }
+
+  .irr-lockout-active-hint {
+    display: block;
+    margin-top: 3px;
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
   }
 
   .irr-advisor-note {
@@ -449,7 +464,6 @@ export const IRRIGATION_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    margin-left: auto;
   }
 
   .irr-vwc-target-wrap kc-tooltip,
@@ -468,19 +482,28 @@ export const IRRIGATION_CARD_STYLES = css`
 
   /* Horizontal Bullet-Gauge (matching climate-chart-card .cc-bullet) */
   .irr-gauge {
+    appearance: none;
     position: relative;
     width: 100%;
     height: 14px;
+    padding: 0;
+    border: none;
+    border-radius: var(--kc-radius-s);
+    background: transparent;
     display: flex;
     align-items: center;
     user-select: none;
   }
 
-  .irr-gauge.is-clickable {
+  button.irr-gauge {
+    /* Meet WCAG 2.5.8 >= 24px touch target without adding extra vertical air around the track. */
+    min-height: 24px;
+    height: 24px;
+    margin: -5px 0;
     cursor: pointer;
   }
 
-  .irr-gauge.is-clickable:hover .irr-gauge-track {
+  button.irr-gauge:hover .irr-gauge-track {
     box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4);
   }
 
@@ -533,10 +556,11 @@ export const IRRIGATION_CARD_STYLES = css`
     box-sizing: border-box;
     pointer-events: none;
     z-index: 2;
+    transition: left 0.25s ease;
   }
 
   .irr-gauge-needle.is-dry {
-    background: #f59e0b;
+    background: #d97706;
   }
 
   .irr-gauge-needle.is-wet {
@@ -609,7 +633,7 @@ export const IRRIGATION_CARD_STYLES = css`
     /* Keep >= 28px touch target without inflating .irr-meta-row vertical height. */
     min-height: 28px;
     padding: 4px;
-    margin: -4px 0 -4px auto;
+    margin: -4px 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -730,7 +754,7 @@ export const IRRIGATION_CARD_STYLES = css`
 
   .irr-chip.is-drift ha-icon:first-child,
   .irr-chip.is-drift .irr-chip-arrow {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
     font-weight: 700;
   }
 
@@ -744,17 +768,19 @@ export const IRRIGATION_CARD_STYLES = css`
     gap: 10px;
   }
 
-  /* Left-align wrapped budget row cleanly on standard 1-col HA desktop/mobile widths */
-  @container (max-width: 390px) {
-    .irr-budget-btn {
-      margin-left: 0;
-    }
-  }
-
   /* Compact 360px container polish */
   @container (max-width: 340px) {
     .irr-zone-head {
       gap: 8px;
+    }
+
+    /* Let long localized pulsing countdowns wrap cleanly instead of crushing zone titles. */
+    .irr-zone-head.is-pulsing {
+      flex-wrap: wrap;
+    }
+
+    .irr-zone-head.is-pulsing .irr-water-btn {
+      margin-left: auto;
     }
 
     .irr-water-btn {
@@ -767,7 +793,7 @@ export const IRRIGATION_CARD_STYLES = css`
     }
   }
 
-  /* Only stack header button onto a second row on ultra-narrow widgets (< 265px) */
+  /* Only stack idle header button onto a second row on ultra-narrow widgets (< 265px) */
   @container (max-width: 265px) {
     .irr-zone-head {
       flex-wrap: wrap;
@@ -786,6 +812,7 @@ export const IRRIGATION_CARD_STYLES = css`
     .irr-drill-icon,
     .irr-vwc-btn,
     .irr-gauge-track,
+    .irr-gauge-needle,
     .irr-budget-btn,
     .irr-budget-fill,
     .irr-chip {

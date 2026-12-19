@@ -22,10 +22,13 @@ import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../generated/card_i18n.ts";
 import {
+  activeZoneDeadlineIso,
   computeVwcGauge,
   dailyBudgetTone,
   effectivePulseSeconds,
+  expiredActiveTimerKey,
   formatDecimal,
+  formatIntervalRemaining,
   formatLockoutReason,
   formatRelativePast,
   formatRemainingCountdown,
@@ -66,10 +69,13 @@ import {
 
 export type { IrrigationCardConfig, VwcGaugeGeometry, ZoneTone };
 export {
+  activeZoneDeadlineIso,
   computeVwcGauge,
   dailyBudgetTone,
   effectivePulseSeconds,
+  expiredActiveTimerKey,
   formatDecimal,
+  formatIntervalRemaining,
   formatLockoutReason,
   formatRelativePast,
   formatRemainingCountdown,
@@ -82,14 +88,23 @@ export {
   zoneStatusTone,
 };
 
+type ConfirmAction = "water_now" | "reset_lockout";
+
 interface PendingConfirm {
   zoneId: string;
-  action: "water_now" | "reset_lockout";
+  action: ConfirmAction;
 }
 
 interface ZoneActionError {
   zoneId: string;
   message: string;
+}
+
+function _escapeAttrValue(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
 export class KrautControlIrrigationCard extends LitElement {
@@ -108,7 +123,7 @@ export class KrautControlIrrigationCard extends LitElement {
     _error: { state: true },
     _actionError: { state: true },
     _pendingConfirm: { state: true },
-    _busyAction: { state: true },
+    _busyActions: { state: true },
     _nowMs: { state: true },
   };
 
@@ -119,13 +134,37 @@ export class KrautControlIrrigationCard extends LitElement {
     };
   }
 
+  static getConfigForm(): Record<string, unknown> {
+    return {
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const keyMap: Readonly<Record<string, IrrigationCardI18nKey>> = {
+          growbox: "config_growbox",
+          show_header: "config_show_header",
+          entity: "config_entity",
+        };
+        const key = keyMap[schema.name];
+        return key ? IRRIGATION_CARD_I18N.en[key] : schema.name;
+      },
+    };
+  }
+
   private _hass: HomeAssistant | null = null;
   private _lastWatchKey = "";
+  private _lastSubKey = "";
   private _retryAfterMs = 0;
+  private _clockOffsetMs = 0;
+  private _lastBoundaryRefreshKey = "";
+  private _lastBoundaryRefreshAtMs = 0;
   private _tickTimer: ReturnType<typeof setInterval> | null = null;
   private _tickIntervalMs = 0;
   private _escapeAttached = false;
   private _returnFocusSelector: string | null = null;
+  private _fallbackFocusSelector: string | null = null;
   private _wsSub: WsSubscriptionController<IrrigationOverviewPayload>;
 
   declare private _config: IrrigationCardConfig;
@@ -134,7 +173,7 @@ export class KrautControlIrrigationCard extends LitElement {
   declare private _error: string | null;
   declare private _actionError: ZoneActionError | null;
   declare private _pendingConfirm: PendingConfirm | null;
-  declare private _busyAction: PendingConfirm | null;
+  declare private _busyActions: Readonly<Record<string, ConfirmAction>>;
   declare private _nowMs: number;
 
   constructor() {
@@ -145,17 +184,20 @@ export class KrautControlIrrigationCard extends LitElement {
     this._error = null;
     this._actionError = null;
     this._pendingConfirm = null;
-    this._busyAction = null;
+    this._busyActions = {};
     this._nowMs = Date.now();
     this._wsSub = new WsSubscriptionController<IrrigationOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_irrigation_overview",
       fallbackType: "kraut_control/irrigation_overview",
       onData: (payload) => {
+        const nowClient = Date.now();
+        const serverMs = payload.server_now_utc ? Date.parse(payload.server_now_utc) : Number.NaN;
+        this._clockOffsetMs = Number.isFinite(serverMs) ? serverMs - nowClient : 0;
         this._data = payload;
         this._loading = false;
         this._error = null;
         this._retryAfterMs = 0;
-        this._nowMs = Date.now();
+        this._nowMs = nowClient;
         this._reconcilePendingConfirm();
         this._syncCountdownTimer();
         this._lastWatchKey = this._computeWatchKey();
@@ -169,7 +211,16 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   setConfig(config: IrrigationCardConfig): void {
+    const prevGrowbox = this._config.growbox;
+    const prevEntity = this._config.entity;
     this._config = { ...(config || {}) };
+    if (this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity) {
+      this._data = null;
+      this._clockOffsetMs = 0;
+      this._lastBoundaryRefreshKey = "";
+      this._lastBoundaryRefreshAtMs = 0;
+      this._busyActions = {};
+    }
     this._lastWatchKey = "";
     this._error = null;
     this._actionError = null;
@@ -182,11 +233,17 @@ export class KrautControlIrrigationCard extends LitElement {
 
   set hass(hass: HomeAssistant | undefined) {
     this._hass = hass || null;
-    if (!this._hass) return;
+    if (!this._hass) {
+      this._lastSubKey = "";
+      this._wsSub.sync(null, "", {});
+      return;
+    }
     if (!this._data && !this._loading && Date.now() >= this._retryAfterMs) {
       this._syncSubscription(false);
       return;
     }
+    // Always sync so hass.connection reconnects and HA UI language switches re-subscribe cleanly.
+    this._syncSubscription(false);
     const watchKey = this._computeWatchKey();
     if (watchKey !== this._lastWatchKey) {
       this._lastWatchKey = watchKey;
@@ -228,7 +285,11 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   private _lang(): string {
-    return resolveCardLang(this._hass, this._config.language || this._data?.language);
+    return resolveCardLang(this._hass, this._config.language);
+  }
+
+  private _serverNowMs(): number {
+    return this._nowMs + this._clockOffsetMs;
   }
 
   private _labels(): Readonly<Record<IrrigationCardI18nKey, string>> {
@@ -253,11 +314,14 @@ export class KrautControlIrrigationCard extends LitElement {
     if (!this._hass) return;
     const params = this._wsParams();
     const key = JSON.stringify(params);
+    const keyChanged = key !== this._lastSubKey;
+    this._lastSubKey = key;
     if (!this._data) {
       this._loading = true;
     }
     this._wsSub.sync(this._hass, key, params);
-    if (forceRefresh) {
+    // Avoid double-fetching when sync() just started a new subscription/fallback for keyChanged.
+    if (forceRefresh && !keyChanged && !this._wsSub.isSubscribed) {
       void this._wsSub.refresh();
     }
   }
@@ -265,8 +329,13 @@ export class KrautControlIrrigationCard extends LitElement {
   private _computeWatchKey(): string {
     const states = this._hass?.states;
     const parts: string[] = [this._lang(), this._config.growbox || "", this._config.entity || ""];
-    if (states && this._data?.zones) {
-      for (const zone of this._data.zones) {
+    if (states && this._data) {
+      for (const topEid of [this._data.operating_mode_entity_id, this._data.phase_entity_id]) {
+        if (topEid) {
+          parts.push(`${topEid}=${states[topEid]?.state ?? ""}`);
+        }
+      }
+      for (const zone of this._data.zones ?? []) {
         const e = zone.entities;
         for (const eid of [
           e.status,
@@ -274,6 +343,9 @@ export class KrautControlIrrigationCard extends LitElement {
           e.daily_runtime,
           e.lockout,
           e.nutrient_drift,
+          e.actuator,
+          e.water_now,
+          e.reset_lockout,
           zone.ec?.entity_id,
           zone.ph?.entity_id,
           zone.water_temp?.entity_id,
@@ -287,13 +359,35 @@ export class KrautControlIrrigationCard extends LitElement {
     return parts.join("|");
   }
 
+  private _maybeBoundaryRefresh(): void {
+    if (!this._data || this._nowMs < this._retryAfterMs) return;
+    const expiredKey = expiredActiveTimerKey(this._data.zones ?? [], this._serverNowMs(), 2000);
+    if (!expiredKey) return;
+    const sameKeyCooldown =
+      expiredKey === this._lastBoundaryRefreshKey &&
+      this._nowMs - this._lastBoundaryRefreshAtMs < 60_000;
+    if (sameKeyCooldown) return;
+    this._lastBoundaryRefreshKey = expiredKey;
+    this._lastBoundaryRefreshAtMs = this._nowMs;
+    void this._wsSub.refresh();
+  }
+
   private _syncCountdownTimer(): void {
+    if (!this.isConnected) {
+      this._stopCountdownTimer();
+      return;
+    }
     const zones = this._data?.zones ?? [];
-    const desiredMs = hasActiveIrrigationTimer(zones)
-      ? 1000
-      : hasRelativeWateringTimestamp(zones, this._nowMs)
-        ? 60_000
-        : 0;
+    const serverNow = this._serverNowMs();
+    const hasLiveActive = hasActiveIrrigationTimer(zones, serverNow);
+    const expiredKey = expiredActiveTimerKey(zones, serverNow, 2000);
+    const pendingBoundaryGrace = !hasLiveActive && !expiredKey && hasActiveIrrigationTimer(zones);
+    const desiredMs =
+      hasLiveActive || pendingBoundaryGrace
+        ? 1000
+        : hasRelativeWateringTimestamp(zones, serverNow, this._data?.operating_mode)
+          ? 60_000
+          : 0;
     if (desiredMs === 0) {
       this._stopCountdownTimer();
       return;
@@ -304,7 +398,9 @@ export class KrautControlIrrigationCard extends LitElement {
     this._stopCountdownTimer();
     this._tickIntervalMs = desiredMs;
     this._tickTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       this._nowMs = Date.now();
+      this._maybeBoundaryRefresh();
       this._syncCountdownTimer();
     }, desiredMs);
     unrefTimer(this._tickTimer);
@@ -364,15 +460,19 @@ export class KrautControlIrrigationCard extends LitElement {
     }
   };
 
-  private _openConfirm(zoneId: string, action: "water_now" | "reset_lockout"): void {
+  private _openConfirm(zoneId: string, action: ConfirmAction): void {
     this._actionError = null;
     if (this._pendingConfirm?.zoneId === zoneId && this._pendingConfirm.action === action) {
       this._closeConfirm(true);
       return;
     }
+    const escaped = _escapeAttrValue(zoneId);
     this._pendingConfirm = { zoneId, action };
     this._returnFocusSelector =
-      action === "water_now" ? `[data-water-now="${zoneId}"]` : `[data-reset-lockout="${zoneId}"]`;
+      action === "water_now"
+        ? `[data-water-now="${escaped}"]`
+        : `[data-reset-lockout="${escaped}"]`;
+    this._fallbackFocusSelector = `[data-zone-ident="${escaped}"]`;
     this._syncEscapeListener();
     void this.updateComplete.then(() => {
       this.shadowRoot?.querySelector<HTMLElement>("[data-confirm-cancel]")?.focus();
@@ -381,12 +481,26 @@ export class KrautControlIrrigationCard extends LitElement {
 
   private _closeConfirm(restoreFocus: boolean): void {
     const selector = this._returnFocusSelector;
+    const fallbackSelector = this._fallbackFocusSelector;
     this._pendingConfirm = null;
     this._returnFocusSelector = null;
+    this._fallbackFocusSelector = null;
     this._syncEscapeListener();
-    if (restoreFocus && selector) {
+    if (restoreFocus && (selector || fallbackSelector)) {
       void this.updateComplete.then(() => {
-        this.shadowRoot?.querySelector<HTMLElement>(selector)?.focus();
+        const primary = selector
+          ? this.shadowRoot?.querySelector<HTMLButtonElement>(selector)
+          : null;
+        if (primary && !primary.disabled) {
+          primary.focus();
+          return;
+        }
+        const fallback = fallbackSelector
+          ? this.shadowRoot?.querySelector<HTMLButtonElement>(fallbackSelector)
+          : null;
+        if (fallback && !fallback.disabled) {
+          fallback.focus();
+        }
       });
     }
   }
@@ -397,25 +511,28 @@ export class KrautControlIrrigationCard extends LitElement {
 
   private async _executeConfirmedAction(
     zone: IrrigationZonePayload,
-    action: "water_now" | "reset_lockout",
+    action: ConfirmAction,
   ): Promise<void> {
     if (!this._hass || typeof this._hass.callService !== "function") return;
     const entityId = action === "water_now" ? zone.entities.water_now : zone.entities.reset_lockout;
     if (!entityId) return;
 
-    this._busyAction = { zoneId: zone.zone_id, action };
+    this._busyActions = { ...this._busyActions, [zone.zone_id]: action };
     this._actionError = null;
+    let succeeded = false;
     try {
       await this._hass.callService("button", "press", { entity_id: entityId });
-      this._closeConfirm(false);
-      showToast(
-        this._t(action === "water_now" ? "water_now_started_toast" : "reset_lockout_done_toast", {
-          zone: zone.name,
-        }),
-        { host: this, kind: "success" },
-      );
-      if (!this._wsSub.isSubscribed) {
-        await this._wsSub.refresh();
+      succeeded = true;
+      if (this._pendingConfirm?.zoneId === zone.zone_id && this._pendingConfirm.action === action) {
+        this._closeConfirm(true);
+      }
+      if (this.isConnected) {
+        showToast(
+          this._t(action === "water_now" ? "water_now_started_toast" : "reset_lockout_done_toast", {
+            zone: zone.name,
+          }),
+          { host: this, kind: "success" },
+        );
       }
     } catch (err) {
       const prefix = this._t(action === "water_now" ? "water_now_error" : "reset_lockout_error");
@@ -424,13 +541,21 @@ export class KrautControlIrrigationCard extends LitElement {
         message: `${prefix} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      this._busyAction = null;
+      if (this._busyActions[zone.zone_id] === action) {
+        const nextBusy = { ...this._busyActions };
+        delete nextBusy[zone.zone_id];
+        this._busyActions = nextBusy;
+      }
+    }
+    if (succeeded && !this._wsSub.isSubscribed) {
+      await this._wsSub.refresh();
     }
   }
 
   private _handleRetry = (): void => {
     this._error = null;
     this._retryAfterMs = 0;
+    this._lastSubKey = "";
     // Reset controller state so Retry re-attempts live subscribeMessage instead of staying in fallback.
     this._wsSub.sync(null, "", {});
     this._syncSubscription(false);
@@ -487,8 +612,34 @@ export class KrautControlIrrigationCard extends LitElement {
       high: highStr,
     });
     const soilEid = zone.entities.soil_moisture || "";
-    const vwcTooltip = this._t("vwc_tooltip", { low: lowStr, high: highStr });
+    const vwcTooltip = this._t(zone.mode === "interval" ? "vwc_tooltip_interval" : "vwc_tooltip", {
+      low: lowStr,
+      high: highStr,
+    });
     const isUnavail = pillKey === "unavailable";
+    const trackContent = html`
+      <div class="irr-gauge-track">
+        ${
+          gauge.lowPct > 0
+            ? html`<span class="irr-gauge-zone is-dry" style="left:0%;width:${gauge.lowPct.toFixed(2)}%"></span>`
+            : nothing
+        }
+        <span
+          class="irr-gauge-zone is-target"
+          style="left:${gauge.lowPct.toFixed(2)}%;width:${gauge.widthPct.toFixed(2)}%"
+        ></span>
+        ${
+          gauge.highPct < 100
+            ? html`<span class="irr-gauge-zone is-wet" style="left:${gauge.highPct.toFixed(2)}%;width:${(100 - gauge.highPct).toFixed(2)}%"></span>`
+            : nothing
+        }
+      </div>
+      ${
+        gauge.needlePct !== null
+          ? html`<span class="irr-gauge-needle is-${pillKey}" style="left:clamp(6px, ${gauge.needlePct.toFixed(2)}%, calc(100% - 6px))"></span>`
+          : nothing
+      }
+    `;
 
     return html`
       <div class="irr-vwc-block" data-vwc-zone=${zone.zone_id}>
@@ -516,39 +667,36 @@ export class KrautControlIrrigationCard extends LitElement {
           </div>
           <span class="irr-vwc-target-wrap">
             <span class="irr-vwc-target irr-tabular">${targetText}</span>
-            <kc-tooltip .text=${vwcTooltip}></kc-tooltip>
+            <kc-tooltip
+              .label=${this._t("vwc_tooltip_label")}
+              .text=${vwcTooltip}
+            ></kc-tooltip>
           </span>
         </div>
 
-        <div
-          class="irr-gauge ${soilEid ? "is-clickable" : ""} ${isUnavail ? "is-unavailable" : ""}"
-          role="img"
-          aria-label=${ariaLabel}
-          title=${soilEid ? this._t("open_details") : ""}
-          @click=${() => soilEid && dispatchMoreInfo(this, soilEid)}
-        >
-          <div class="irr-gauge-track">
-            ${
-              gauge.lowPct > 0
-                ? html`<span class="irr-gauge-zone is-dry" style="left:0%;width:${gauge.lowPct.toFixed(2)}%"></span>`
-                : nothing
-            }
-            <span
-              class="irr-gauge-zone is-target"
-              style="left:${gauge.lowPct.toFixed(2)}%;width:${gauge.widthPct.toFixed(2)}%"
-            ></span>
-            ${
-              gauge.highPct < 100
-                ? html`<span class="irr-gauge-zone is-wet" style="left:${gauge.highPct.toFixed(2)}%;width:${(100 - gauge.highPct).toFixed(2)}%"></span>`
-                : nothing
-            }
-          </div>
-          ${
-            gauge.needlePct !== null
-              ? html`<span class="irr-gauge-needle is-${pillKey}" style="left:clamp(6px, ${gauge.needlePct.toFixed(2)}%, calc(100% - 6px))"></span>`
-              : nothing
-          }
-        </div>
+        ${
+          soilEid
+            ? html`
+              <button
+                type="button"
+                class="irr-gauge ${isUnavail ? "is-unavailable" : ""}"
+                aria-label="${ariaLabel} — ${this._t("open_details")}"
+                title=${this._t("open_details")}
+                @click=${() => dispatchMoreInfo(this, soilEid)}
+              >
+                ${trackContent}
+              </button>
+            `
+            : html`
+              <div
+                class="irr-gauge ${isUnavail ? "is-unavailable" : ""}"
+                role="img"
+                aria-label=${ariaLabel}
+              >
+                ${trackContent}
+              </div>
+            `
+        }
       </div>
     `;
   }
@@ -637,14 +785,52 @@ export class KrautControlIrrigationCard extends LitElement {
     `;
   }
 
+  private _renderCardAlerts(data: IrrigationOverviewPayload): TemplateResult | typeof nothing {
+    const zones = data.zones ?? [];
+    const hasLeakOffline = zones.some((z) => !z.is_locked && z.leak_sensor_unavailable);
+    const isAdvisor = data.operating_mode === "advisor";
+    if (!hasLeakOffline && !isAdvisor) return nothing;
+    return html`
+      <div class="irr-card-alerts" role="status" aria-live="polite">
+        ${
+          hasLeakOffline
+            ? html`
+              <div class="kc-alert is-warn irr-banner" data-leak-offline="true">
+                <span class="irr-banner-body">
+                  <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
+                  <span>${this._t("leak_unavailable_banner")}</span>
+                </span>
+              </div>
+            `
+            : nothing
+        }
+        ${
+          isAdvisor
+            ? html`
+              <div class="irr-advisor-note" data-advisor-banner="true">
+                <ha-icon icon="mdi:eye-outline" aria-hidden="true"></ha-icon>
+                <span>${this._t("advisor_banner")}</span>
+              </div>
+            `
+            : nothing
+        }
+      </div>
+    `;
+  }
+
   private _renderZone(zone: IrrigationZonePayload): TemplateResult {
     const lang = this._lang();
     const labels = this._labels();
-    const tone = zoneStatusTone(zone.severity, zone.status);
-    const icon = zoneStatusIcon(zone.status);
-    const busy = this._busyAction?.zoneId === zone.zone_id;
-    const busyWater = busy && this._busyAction?.action === "water_now";
-    const busyReset = busy && this._busyAction?.action === "reset_lockout";
+    const serverNow = this._serverNowMs();
+    const operatingMode = this._data?.operating_mode;
+    const actuatorUnavailable = Boolean(zone.actuator_unavailable);
+    const actuatorExcluded = Boolean(zone.actuator_excluded);
+    const tone = zoneStatusTone(zone.severity, zone.status, actuatorUnavailable, actuatorExcluded);
+    const icon = zoneStatusIcon(zone.status, actuatorUnavailable, actuatorExcluded);
+    const zoneBusyAction = this._busyActions[zone.zone_id];
+    const busy = Boolean(zoneBusyAction);
+    const busyWater = zoneBusyAction === "water_now";
+    const busyReset = zoneBusyAction === "reset_lockout";
     const isConfirmingWater =
       this._pendingConfirm?.zoneId === zone.zone_id && this._pendingConfirm.action === "water_now";
     const isConfirmingReset =
@@ -654,18 +840,14 @@ export class KrautControlIrrigationCard extends LitElement {
     const statusEid = zone.entities.status || "";
     const dailyEid = zone.entities.daily_runtime || "";
     const actuatorEid = zone.entities.actuator || "";
-    const disabledReason = waterNowDisabledReason(zone, this._data?.operating_mode, labels);
+    const disabledReason = waterNowDisabledReason(zone, operatingMode, labels);
 
-    const activeDeadline = zone.is_pulsing
-      ? zone.pulse_ends_at_iso
-      : zone.is_soaking
-        ? zone.soak_until_iso
-        : null;
-    const countdown = formatRemainingCountdown(activeDeadline, this._nowMs, lang);
-    const lastAgo = formatRelativePast(zone.last_watered_iso, this._nowMs, labels);
-    const nextIntervalIso = nextIntervalTargetIso(zone);
-    const nextIntervalIn = nextIntervalIso
-      ? formatRemainingCountdown(nextIntervalIso, this._nowMs, lang)
+    const activeDeadline = activeZoneDeadlineIso(zone);
+    const countdown = formatRemainingCountdown(activeDeadline, serverNow, lang);
+    const lastAgo = formatRelativePast(zone.last_watered_iso, serverNow, labels);
+    const nextIntervalIso = nextIntervalTargetIso(zone, operatingMode);
+    const nextIntervalRemaining = nextIntervalIso
+      ? formatIntervalRemaining(nextIntervalIso, serverNow, lang)
       : null;
 
     const usedStr = formatSecondsShort(zone.daily_runtime_s, lang);
@@ -690,7 +872,7 @@ export class KrautControlIrrigationCard extends LitElement {
     const standbyContext =
       this._data?.phase === "drying" || this._data?.phase === "curing"
         ? this._data.phase_label || this._data.phase
-        : this._data?.operating_mode === "standby"
+        : operatingMode === "standby"
           ? this._t("status_standby")
           : null;
     const waterConfirmText = standbyContext
@@ -699,15 +881,20 @@ export class KrautControlIrrigationCard extends LitElement {
           seconds: effectiveSec,
           zone: zone.name,
         })
-      : isCapped
-        ? this._t("water_now_confirm_capped", {
+      : zone.pulse_cap_reason === "watchdog"
+        ? this._t("water_now_confirm_watchdog", {
             seconds: effectiveSec,
             zone: zone.name,
           })
-        : this._t("water_now_confirm", {
-            seconds: effectiveSec,
-            zone: zone.name,
-          });
+        : isCapped
+          ? this._t("water_now_confirm_capped", {
+              seconds: effectiveSec,
+              zone: zone.name,
+            })
+          : this._t("water_now_confirm", {
+              seconds: effectiveSec,
+              zone: zone.name,
+            });
     const resetConfirmText = this._t("reset_lockout_confirm", { zone: zone.name });
 
     const isRunningClickable = zone.is_pulsing && Boolean(actuatorEid);
@@ -722,13 +909,23 @@ export class KrautControlIrrigationCard extends LitElement {
         ? this._t("open_actuator_details")
         : this._t("water_now_running")
       : disabledReason || this._t("water_now_btn");
+    // Preserve WCAG 2.5.3 Label-in-Name while scoping multi-zone actions by zone name.
+    const waterBtnAriaLabel = zone.is_pulsing
+      ? actuatorEid
+        ? `${waterBtnLabel} (${zone.name}) — ${this._t("open_actuator_details")}`
+        : `${waterBtnLabel} (${zone.name})`
+      : !zone.can_water_now && disabledReason
+        ? `${waterBtnLabel} (${zone.name}) — ${disabledReason}`
+        : `${waterBtnLabel} — ${zone.name}`;
 
+    const hasActuatorBanner = !zone.is_locked && (actuatorUnavailable || actuatorExcluded);
     const showDisabledHint = Boolean(
       !zone.can_water_now &&
         !zone.is_pulsing &&
         !zone.is_locked &&
-        disabledReason &&
-        !zone.advisor_recommendation,
+        !hasActuatorBanner &&
+        operatingMode !== "advisor" &&
+        disabledReason,
     );
 
     const metaStatusLabel = zone.is_locked
@@ -737,15 +934,30 @@ export class KrautControlIrrigationCard extends LitElement {
         ? this._t("status_paused_short")
         : zone.status_label;
     const lockoutReasonText = formatLockoutReason(zone.lockout_reason || zone.status_label, lang);
+    const lockoutActiveHint = zone.lockout_condition_active
+      ? zone.status === "locked_empty_reservoir"
+        ? this._t("lockout_condition_reservoir_active")
+        : this._t("lockout_condition_leak_active")
+      : null;
     const zoneActionError =
       this._actionError?.zoneId === zone.zone_id ? this._actionError.message : null;
+    // Engine counts completed pulses in cycle: active automatic pulse is pulses_in_cycle + 1.
+    const cyclePulseNum =
+      zone.status === "pulsing"
+        ? zone.pulses_in_cycle + 1
+        : zone.status === "soaking" && zone.pulses_in_cycle > 0
+          ? zone.pulses_in_cycle
+          : 0;
+    const waterConfirmTextId = `irr-confirm-water-text-${zone.zone_id}`;
+    const resetConfirmTextId = `irr-confirm-reset-text-${zone.zone_id}`;
 
     return html`
       <div class="irr-zone" data-zone-id=${zone.zone_id}>
-        <div class="irr-zone-head">
+        <div class="irr-zone-head ${zone.is_pulsing ? "is-pulsing" : ""}">
           <button
             type="button"
             class="irr-zone-ident"
+            data-zone-ident=${zone.zone_id}
             ?disabled=${!statusEid}
             title=${statusEid ? `${zone.name} — ${this._t("open_details")}` : zone.name}
             @click=${() => statusEid && dispatchMoreInfo(this, statusEid)}
@@ -772,7 +984,8 @@ export class KrautControlIrrigationCard extends LitElement {
             data-water-now=${zone.zone_id}
             ?disabled=${waterBtnDisabled}
             title=${waterBtnTitle}
-            aria-label=${!zone.can_water_now && !zone.is_pulsing && disabledReason ? `${waterBtnLabel} — ${disabledReason}` : waterBtnTitle}
+            aria-label=${waterBtnAriaLabel}
+            aria-expanded=${zone.is_pulsing ? nothing : isConfirmingWater ? "true" : "false"}
             @click=${() =>
               zone.is_pulsing
                 ? actuatorEid && dispatchMoreInfo(this, actuatorEid)
@@ -797,12 +1010,12 @@ export class KrautControlIrrigationCard extends LitElement {
               <div
                 class="irr-confirm-bar"
                 role="region"
-                aria-label=${waterConfirmText}
+                aria-labelledby=${waterConfirmTextId}
                 data-confirm-water=${zone.zone_id}
               >
                 <span class="irr-confirm-text">
                   <ha-icon icon="mdi:water-plus-outline" aria-hidden="true"></ha-icon>
-                  <span>${waterConfirmText}</span>
+                  <span id=${waterConfirmTextId}>${waterConfirmText}</span>
                 </span>
                 <span class="irr-confirm-actions">
                   <button
@@ -838,6 +1051,11 @@ export class KrautControlIrrigationCard extends LitElement {
                   <span>
                     <strong>${this._t("lockout_banner_prefix")}:</strong>
                     ${lockoutReasonText}
+                    ${
+                      lockoutActiveHint
+                        ? html`<span class="irr-lockout-active-hint" data-lockout-active-hint=${zone.zone_id}>${lockoutActiveHint}</span>`
+                        : nothing
+                    }
                   </span>
                 </span>
                 ${
@@ -847,6 +1065,8 @@ export class KrautControlIrrigationCard extends LitElement {
                         type="button"
                         class="kc-btn-secondary irr-banner-reset"
                         data-reset-lockout=${zone.zone_id}
+                        aria-label="${this._t("reset_lockout_btn")} — ${zone.name}"
+                        aria-expanded=${isConfirmingReset ? "true" : "false"}
                         ?disabled=${busy}
                         @click=${() => this._openConfirm(zone.zone_id, "reset_lockout")}
                       >
@@ -867,12 +1087,12 @@ export class KrautControlIrrigationCard extends LitElement {
               <div
                 class="irr-confirm-bar is-warn"
                 role="region"
-                aria-label=${resetConfirmText}
+                aria-labelledby=${resetConfirmTextId}
                 data-confirm-reset=${zone.zone_id}
               >
                 <span class="irr-confirm-text">
                   <ha-icon icon="mdi:shield-alert-outline" aria-hidden="true"></ha-icon>
-                  <span>${resetConfirmText}</span>
+                  <span id=${resetConfirmTextId}>${resetConfirmText}</span>
                 </span>
                 <span class="irr-confirm-actions">
                   <button
@@ -902,12 +1122,12 @@ export class KrautControlIrrigationCard extends LitElement {
         ${zoneActionError ? this._renderActionErrorAlert(zoneActionError, "irr-zone-error") : nothing}
 
         ${
-          !zone.is_locked && zone.leak_sensor_unavailable
+          hasActuatorBanner
             ? html`
-              <div class="kc-alert is-warn irr-banner" role="status" data-leak-offline=${zone.zone_id}>
+              <div class="kc-alert is-warn irr-banner" role="status" data-actuator-issue=${zone.zone_id}>
                 <span class="irr-banner-body">
-                  <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
-                  <span>${this._t("leak_unavailable_banner")}</span>
+                  <ha-icon icon=${actuatorUnavailable ? "mdi:pump-off" : "mdi:pause-circle-outline"} aria-hidden="true"></ha-icon>
+                  <span>${this._t(actuatorUnavailable ? "actuator_unavailable_banner" : "actuator_excluded_banner")}</span>
                 </span>
               </div>
             `
@@ -944,17 +1164,22 @@ export class KrautControlIrrigationCard extends LitElement {
             <span class="irr-state-label">${metaStatusLabel}</span>
             ${
               zone.status === "dark_window_blocked"
-                ? html`<kc-tooltip .text=${this._t("dark_window_tooltip")}></kc-tooltip>`
+                ? html`
+                  <kc-tooltip
+                    .label=${this._t("dark_window_tooltip_label")}
+                    .text=${this._t("dark_window_tooltip")}
+                  ></kc-tooltip>
+                `
                 : nothing
             }
             ${
-              countdown
+              !zone.is_pulsing && countdown
                 ? html`<span class="irr-countdown irr-tabular">· ${this._t("remaining_suffix", { time: countdown })}</span>`
                 : nothing
             }
             ${
-              zone.pulses_in_cycle > 0 && (zone.is_pulsing || zone.is_soaking)
-                ? html`<span class="irr-tabular">· ${this._t("cycle_pulse_count", { count: zone.pulses_in_cycle })}</span>`
+              cyclePulseNum > 0
+                ? html`<span class="irr-tabular" data-cycle-pulse=${zone.zone_id}>· ${this._t("cycle_pulse_count", { count: cyclePulseNum })}</span>`
                 : nothing
             }
             ${
@@ -965,11 +1190,13 @@ export class KrautControlIrrigationCard extends LitElement {
                 : nothing
             }
             ${
-              nextIntervalIn
-                ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_in", { time: nextIntervalIn })}</span>`
-                : nextIntervalIso && zone.status !== "dark_window_blocked"
-                  ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_due")}</span>`
-                  : nothing
+              nextIntervalRemaining === "soon"
+                ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_soon")}</span>`
+                : nextIntervalRemaining
+                  ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_in", { time: nextIntervalRemaining })}</span>`
+                  : nextIntervalIso && zone.status !== "dark_window_blocked"
+                    ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_due")}</span>`
+                    : nothing
             }
           </span>
 
@@ -1095,6 +1322,7 @@ export class KrautControlIrrigationCard extends LitElement {
     return html`
       <ha-card @keydown=${this._handleKeydown}>
         ${this._renderHeader(data.growbox)}
+        ${this._renderCardAlerts(data)}
         ${orphanError ? this._renderActionErrorAlert(orphanError, "irr-orphan-error") : nothing}
         <div class="irr-zones">${data.zones.map((z) => this._renderZone(z))}</div>
       </ha-card>

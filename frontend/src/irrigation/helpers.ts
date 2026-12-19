@@ -89,8 +89,16 @@ export function computeVwcGauge(
   };
 }
 
-/** Map an `IrrigationZoneStatus` enum value to its MDI icon. */
-export function zoneStatusIcon(status: string): string {
+/** Map an `IrrigationZoneStatus` enum value + actuator health to its MDI icon. */
+export function zoneStatusIcon(
+  status: string,
+  actuatorUnavailable = false,
+  actuatorExcluded = false,
+): string {
+  if (!status.startsWith("locked_")) {
+    if (actuatorUnavailable) return "mdi:pump-off";
+    if (actuatorExcluded) return "mdi:pause-circle-outline";
+  }
   switch (status) {
     case "pulsing":
     case "manual_pulse":
@@ -118,10 +126,22 @@ export function zoneStatusIcon(status: string): string {
   }
 }
 
-/** Map backend severity + status to a semantic UI tone. */
-export function zoneStatusTone(severity: IrrigationSeverity, status: string): ZoneTone {
+/** Map backend severity + status + actuator health to a semantic UI tone. */
+export function zoneStatusTone(
+  severity: IrrigationSeverity,
+  status: string,
+  actuatorUnavailable = false,
+  actuatorExcluded = false,
+): ZoneTone {
   if (severity === "error" || status.startsWith("locked_")) return "error";
-  if (severity === "warning" || status === "leak_sensor_unavailable") return "warn";
+  if (
+    severity === "warning" ||
+    status === "leak_sensor_unavailable" ||
+    actuatorUnavailable ||
+    actuatorExcluded
+  ) {
+    return "warn";
+  }
   if (severity === "active" || status === "pulsing" || status === "manual_pulse") return "active";
   if (status === "soaking") return "info";
   if (status === "dark_window_blocked" || status === "standby") return "muted";
@@ -164,7 +184,7 @@ export function formatRemainingCountdown(
   const remSec = Math.ceil((endMs - nowMs) / 1000);
   if (remSec <= 0) return null;
   const de = isGermanLang(lang);
-  if (remSec < 60) return de ? `${remSec} s` : `${remSec}s`;
+  if (remSec < 60) return `${remSec} s`;
   const totalMin = Math.floor(remSec / 60);
   const secs = remSec % 60;
   if (totalMin < 60) {
@@ -172,6 +192,34 @@ export function formatRemainingCountdown(
       return secs > 0 ? `${totalMin} Min. ${secs} s` : `${totalMin} Min.`;
     }
     return secs > 0 ? `${totalMin}m ${secs}s` : `${totalMin}m`;
+  }
+  const hrs = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (de) {
+    return mins > 0 ? `${hrs} Std. ${mins} Min.` : `${hrs} Std.`;
+  }
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
+/**
+ * Format an interval-schedule forecast without frozen per-second ticks:
+ * returns `"soon"` (< 60s), localized `Xh Ym` / `Xm`, or `null` when due/past.
+ */
+export function formatIntervalRemaining(
+  targetIso: string | null | undefined,
+  nowMs: number,
+  lang = "en",
+): "soon" | string | null {
+  if (!targetIso) return null;
+  const endMs = Date.parse(targetIso);
+  if (!Number.isFinite(endMs)) return null;
+  const remSec = Math.ceil((endMs - nowMs) / 1000);
+  if (remSec <= 0) return null;
+  if (remSec < 60) return "soon";
+  const totalMin = Math.ceil(remSec / 60);
+  const de = isGermanLang(lang);
+  if (totalMin < 60) {
+    return de ? `${totalMin} Min.` : `${totalMin}m`;
   }
   const hrs = Math.floor(totalMin / 60);
   const mins = totalMin % 60;
@@ -223,21 +271,29 @@ export function effectivePulseSeconds(zone: IrrigationZonePayload): number {
   ) {
     return Math.max(0, zone.effective_pulse_seconds);
   }
-  const remaining =
-    zone.daily_max_s > 0
-      ? Math.max(0, zone.daily_max_s - zone.daily_runtime_s)
-      : zone.pulse_seconds;
+  // Match engine/irrigation.py: a 0 s daily max leaves 0 s remaining budget, never unlimited.
+  const remaining = zone.daily_max_s > 0 ? Math.max(0, zone.daily_max_s - zone.daily_runtime_s) : 0;
   return Math.max(0, Math.min(zone.pulse_seconds, remaining));
 }
 
-/** Resolve next scheduled interval timestamp ISO for interval-mode zones. */
-export function nextIntervalTargetIso(zone: IrrigationZonePayload): string | null {
+/** Resolve next scheduled interval timestamp ISO for active interval-mode zones. */
+export function nextIntervalTargetIso(
+  zone: IrrigationZonePayload,
+  operatingMode?: string,
+): string | null {
   if (
     zone.mode !== "interval" ||
+    operatingMode === "advisor" ||
+    operatingMode === "standby" ||
     zone.is_locked ||
     zone.is_pulsing ||
     zone.is_soaking ||
-    zone.status === "standby"
+    zone.actuator_unavailable ||
+    zone.actuator_excluded ||
+    zone.status === "standby" ||
+    zone.status === "leak_sensor_unavailable" ||
+    zone.daily_max_s <= 0 ||
+    zone.daily_runtime_s >= zone.daily_max_s
   ) {
     return null;
   }
@@ -260,21 +316,52 @@ export function dailyBudgetTone(pct: number): "ok" | "warn" | "error" {
   return "warn";
 }
 
-/** Return true if any zone has an active pulse or soak countdown timer. */
-export function hasActiveIrrigationTimer(zones: readonly IrrigationZonePayload[]): boolean {
-  return zones.some(
-    (z) =>
-      (z.is_pulsing && Boolean(z.pulse_ends_at_iso)) || (z.is_soaking && Boolean(z.soak_until_iso)),
-  );
+/** Return the active deadline ISO for a pulsing or soaking zone, if present. */
+export function activeZoneDeadlineIso(zone: IrrigationZonePayload): string | null {
+  if (zone.is_pulsing && zone.pulse_ends_at_iso) return zone.pulse_ends_at_iso;
+  if (zone.is_soaking && zone.soak_until_iso) return zone.soak_until_iso;
+  return null;
+}
+
+/** Return true if any zone has an unexpired active pulse or soak countdown timer. */
+export function hasActiveIrrigationTimer(
+  zones: readonly IrrigationZonePayload[],
+  nowMs?: number,
+): boolean {
+  return zones.some((z) => {
+    const iso = activeZoneDeadlineIso(z);
+    if (!iso) return false;
+    if (nowMs === undefined) return true;
+    const endMs = Date.parse(iso);
+    return Number.isFinite(endMs) && endMs > nowMs;
+  });
+}
+
+/** Return the earliest expired pulse/soak deadline key needing a boundary refresh, if any. */
+export function expiredActiveTimerKey(
+  zones: readonly IrrigationZonePayload[],
+  nowMs: number,
+  graceMs = 2000,
+): string | null {
+  for (const z of zones) {
+    const iso = activeZoneDeadlineIso(z);
+    if (!iso) continue;
+    const endMs = Date.parse(iso);
+    if (Number.isFinite(endMs) && nowMs >= endMs + graceMs) {
+      return `${z.zone_id}:${iso}`;
+    }
+  }
+  return null;
 }
 
 /** Return true if any idle zone renders a relative past/future timestamp that ages over time. */
 export function hasRelativeWateringTimestamp(
   zones: readonly IrrigationZonePayload[],
   nowMs: number,
+  operatingMode?: string,
 ): boolean {
   return zones.some((z) => {
-    if (nextIntervalTargetIso(z)) return true;
+    if (nextIntervalTargetIso(z, operatingMode)) return true;
     if (!z.last_watered_iso) return false;
     const ts = Date.parse(z.last_watered_iso);
     return Number.isFinite(ts) && nowMs - ts < 86_400_000;
@@ -293,9 +380,10 @@ export function waterNowDisabledReason(
   if (zone.leak_detected) return labels.water_now_disabled_leak;
   if (zone.reservoir_empty) return labels.water_now_disabled_reservoir;
   if (operatingMode === "advisor") return labels.water_now_disabled_advisor;
-  if (zone.daily_max_s > 0 && zone.daily_runtime_s >= zone.daily_max_s) {
+  if (zone.actuator_unavailable) return labels.water_now_disabled_actuator_unavailable;
+  if (zone.actuator_excluded) return labels.water_now_disabled_actuator_excluded;
+  if (zone.daily_max_s <= 0 || zone.daily_runtime_s >= zone.daily_max_s) {
     return labels.water_now_disabled_cap;
   }
-  if (!zone.entities.water_now) return labels.water_now_disabled_unavailable;
-  return null;
+  return labels.water_now_disabled_unavailable;
 }
