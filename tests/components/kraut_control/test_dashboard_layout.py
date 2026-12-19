@@ -570,6 +570,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert dash_de_override["views"][-1]["title"] == "Kraut-Guide"
 
     # Multi-tent overview renders one unified custom:kraut-control-overview-card per tent (zero raw HA entity tiles)
+    assert dash["views"][0]["max_columns"] == 2
     overview_cards = [c for sec in dash["views"][0]["sections"] for c in sec["cards"]]
     assert len(overview_cards) == 2
     assert all(c.get("type") == "custom:kraut-control-overview-card" for c in overview_cards)

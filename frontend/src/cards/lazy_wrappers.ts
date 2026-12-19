@@ -451,15 +451,27 @@ export function registerAllLazyCards(): void {
         { name: "growbox", selector: { text: {} } },
         { name: "show_camera", selector: { boolean: {} } },
         { name: "navigation_path", selector: { text: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+        { name: "entity", selector: { entity: { integration: "kraut_control" } } },
       ],
       computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_camera: "Show camera preview",
-          navigation_path: "Navigation path (optional)",
-          entity: "Growbox entity (optional)",
-        };
+        const isDe =
+          typeof document !== "undefined" &&
+          String(document.documentElement?.lang || "")
+            .toLowerCase()
+            .startsWith("de");
+        const labels: Readonly<Record<string, string>> = isDe
+          ? {
+              growbox: "Growbox-Name (optional)",
+              show_camera: "Kamera-Vorschau anzeigen",
+              navigation_path: "Navigationspfad (optional)",
+              entity: "Growbox-Entität (optional)",
+            }
+          : {
+              growbox: "Growbox name (optional)",
+              show_camera: "Show camera preview",
+              navigation_path: "Navigation path (optional)",
+              entity: "Growbox entity (optional)",
+            };
         return labels[schema.name] ?? schema.name;
       },
     }),

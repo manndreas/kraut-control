@@ -10,15 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Growbox Overview Card (`All Growboxes`):** Replaced the stacked per-tent
-  tiles on **All Growboxes** with one unified Mission-Control card per growbox
-  featuring a full-header 1-tap tent link with read-only phase/day and
-  operating-mode pills, a top-first inline-expandable P0/P1 alert strip (with
-  grouped multi-jar burp and offline leak-sensor warnings), compact controller
-  status (`P0`–`P4` tooltip, manual-hold device names & live timers),
-  target-band colored canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`) with WCAG AA
-  Light/Dark contrast, a contextual light / `60/60` equilibrium / curing jars +
-  stability footer, a responsive camera preview with dark-period & stale
-  hints, and a visual Lovelace Card Picker config form.
+  tiles on **All Growboxes** (using a balanced 2-column grid for 2-tent setups
+  and 3 columns for 3+ tents) with one unified Mission-Control card per growbox
+  featuring a full-header 1-tap tent link with heading semantics and read-only
+  phase/day and operating-mode pills, a top-first inline-expandable P0/P1 alert
+  strip (including flowering dark-period lamp-on leaks, grouped reservoir
+  EC/pH/temp drift, multi-jar burp, and offline leak-sensor warnings with
+  custom-dashboard and sidebar-disabled navigation awareness), compact
+  controller status (`P0`–`P4` tooltip, manual-hold device names & clock-skew-safe
+  live timers), target-band colored canopy KPIs (`Temp`, `Humidity`, `Leaf VPD`)
+  with WCAG AA Light/Dark contrast and narrow-width RH ceiling priority, a
+  contextual light / `60/60` equilibrium / curing jars + honest stability
+  footer, a responsive camera preview with dark-period polling pause, resilient
+  stale-frame/token-expiry handling, and a bilingual visual Card Picker config
+  form.
 - **Irrigation & Root-Zone Card:** Replaced the multi-tile per-zone irrigation
   stack with one compact multi-zone card featuring clickable substrate-aware
   VWC target-band gauges with mode-aware tooltips, clock-skew-safe live

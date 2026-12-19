@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
 import {
+  formatCompactBound,
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
@@ -13,12 +14,15 @@ import {
   overviewMetricStatusIcon,
   overviewStabilityIcon,
   resolveCameraPreviewUrl,
+  resolveConfigFormLang,
   resolveOverviewAlertIcon,
+  resolveOverviewAlertNavPath,
   resolveOverviewCardTone,
   resolveOverviewTimers,
+  shouldPollCameraPreview,
 } from "../src/cards/overview-card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
-import type { GrowboxOverviewPayload } from "../src/types.ts";
+import type { GrowboxOverviewPayload, HassConnection } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
@@ -35,7 +39,6 @@ function makeOverviewPayload(
     phase: "late_flower",
     phase_label: "Late Flower / Ripening",
     phase_day: 14,
-    run_day: 85,
     operating_mode: "autopilot",
     operating_mode_label: "Autopilot",
     status: {
@@ -93,7 +96,6 @@ function makeOverviewPayload(
       unavailable: false,
       is_dimmable: true,
       level_pct: 80.0,
-      mode: "normal",
       entity_id: "light.grow_light",
     },
     drying: null,
@@ -108,7 +110,6 @@ function makeOverviewPayload(
       operating_mode: "select.flower_tent_1_mode",
       growth_phase: "select.flower_tent_1_phase",
       stability_score: "sensor.flower_tent_1_stability",
-      camera: "camera.hops_tent",
     },
     ...overrides,
   };
@@ -141,6 +142,7 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(resolveOverviewAlertIcon("lung_room_mold_risk"), "mdi:home-alert-outline");
   assert.equal(resolveOverviewAlertIcon("irrigation_lockout"), "mdi:water-off-outline");
   assert.equal(resolveOverviewAlertIcon("leak_sensor_unavailable"), "mdi:pipe-disconnected");
+  assert.equal(resolveOverviewAlertIcon("reservoir_nutrient_drift"), "mdi:flask-outline");
   assert.equal(resolveOverviewAlertIcon("sensor_degraded"), "mdi:thermometer-alert");
   assert.equal(resolveOverviewAlertIcon("curing_burp_needed"), "mdi:bottle-tonic-outline");
   assert.equal(resolveOverviewAlertIcon("carbon_filter_replace"), "mdi:air-filter");
@@ -192,6 +194,97 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(formatOverviewWholePct(null, "en"), "—");
   assert.equal(formatOverviewHours(14.0, "en"), "14");
   assert.equal(formatOverviewHours(14.5, "de"), "14,5");
+  assert.equal(formatOverviewHours(Number.NaN, "en"), "0");
+  assert.equal(formatCompactBound(Number.NaN, 1, "en"), "—");
+  assert.equal(formatCompactBound(52.5, 1, "de"), "52,5");
+  assert.equal(formatOverviewMetricValue("temp", Number.NaN, "en"), "—");
+
+  // Alert navigation resolution for custom strategy dashboards vs standalone cards
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        title: "Room mold",
+        detail: "",
+        navigation_path: "/kraut-control/lung-rooms",
+      },
+      "flower_tent_1",
+    ),
+    "lung-rooms",
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        title: "Room mold",
+        detail: "",
+      },
+      "flower_tent_1",
+    ),
+    "lung-rooms",
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "carbon_filter_replace",
+        severity: "warning",
+        title: "Replace filter",
+        detail: "",
+      },
+      "flower_tent_1",
+    ),
+    "flower_tent_1-journal",
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "reservoir_nutrient_drift",
+        severity: "warning",
+        title: "Drift",
+        detail: "",
+      },
+      "flower_tent_1",
+    ),
+    "flower_tent_1",
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "device_fault",
+        severity: "error",
+        title: "Fault",
+        detail: "",
+      },
+      "flower_tent_1",
+    ),
+    undefined,
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        title: "Room mold",
+        detail: "",
+        navigation_path: "/kraut-control/lung-rooms",
+      },
+      undefined,
+    ),
+    "/kraut-control/lung-rooms",
+  );
+
+  // Camera polling policy & URL safety
+  assert.equal(shouldPollCameraPreview("camera.tent", false), true);
+  assert.equal(shouldPollCameraPreview("camera.tent", true), false);
+  assert.equal(shouldPollCameraPreview("image.tent_snap", false), false);
+  assert.equal(shouldPollCameraPreview(null, false), false);
+
+  document.documentElement.lang = "de";
+  assert.equal(resolveConfigFormLang(), "de");
+  document.documentElement.lang = "";
+  assert.equal(resolveConfigFormLang(), "en");
 
   const nowMs = Date.parse("2026-06-15T12:00:00Z");
   const timers = resolveOverviewTimers(
@@ -241,6 +334,27 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
     ),
     null,
   );
+  assert.equal(
+    resolveCameraPreviewUrl(
+      { state: "idle", attributes: { entity_picture: "//evil.example/cam.jpg" } },
+      0,
+    ),
+    null,
+  );
+  assert.equal(
+    resolveCameraPreviewUrl(
+      { state: "idle", attributes: { entity_picture: 123 as unknown as string } },
+      0,
+    ),
+    null,
+  );
+  assert.equal(
+    resolveCameraPreviewUrl(
+      { state: "idle", attributes: { entity_picture: "/api/camera_proxy/camera.cam" } },
+      3,
+    ),
+    "/api/camera_proxy/camera.cam?_kc_ts=3",
+  );
 });
 
 test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, footer, camera & more-info", async () => {
@@ -251,12 +365,20 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     show_camera: true,
   });
   const cfgForm = KrautControlOverviewCard.getConfigForm() as {
-    schema: Array<{ name: string }>;
+    schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
     computeLabel: (s: { name: string }) => string;
   };
   assert.equal(cfgForm.schema.length, 4);
+  assert.equal(
+    cfgForm.schema.find((s) => s.name === "entity")?.selector?.entity?.integration,
+    "kraut_control",
+  );
+  document.documentElement.lang = "en";
   assert.equal(cfgForm.computeLabel({ name: "growbox" }), "Growbox name (optional)");
   assert.equal(cfgForm.computeLabel({ name: "other" }), "other");
+  document.documentElement.lang = "de";
+  assert.equal(cfgForm.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
+  document.documentElement.lang = "en";
   assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
 
   card.setConfig({
@@ -298,7 +420,10 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     assert.ok(haCard?.classList.contains("tone-red"));
     assert.ok(haCard?.classList.contains("state-tone-blue"));
 
-    // 1-tap header navigation
+    // 1-tap header navigation & heading semantics
+    const titleEl = card.shadowRoot?.querySelector(".ov-title");
+    assert.equal(titleEl?.getAttribute("role"), "heading");
+    assert.equal(titleEl?.getAttribute("aria-level"), "2");
     const headBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
       '[data-action="open-growbox"]',
     );
@@ -318,6 +443,7 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     await settle(card);
     assert.equal(morePill.getAttribute("aria-expanded"), "true");
     assert.ok(morePill.textContent?.includes("Less"));
+    assert.equal(morePill.getAttribute("aria-label"), "Less");
     const overflowWrap = card.shadowRoot?.querySelector("#ov-alert-overflow");
     assert.ok(overflowWrap);
     assert.ok(overflowWrap.querySelector('[data-alert-item="curing_burp_needed"]'));
@@ -352,18 +478,27 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     stabBtn?.click();
     assert.equal(moreInfoIds.at(-1), "sensor.flower_tent_1_stability");
 
-    // Camera preview opens live camera more-info and degrades gracefully on initial image error
+    // Camera preview opens live camera more-info with growbox-specific aria-label,
+    // and degrades gracefully on initial image error (with Open details tooltip)
     const camBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
       '[data-camera-preview="live"]',
     );
     assert.ok(camBtn);
+    assert.ok(camBtn.getAttribute("aria-label")?.includes("Flower Tent 1"));
     camBtn.click();
     assert.equal(moreInfoIds.at(-1), "camera.hops_tent");
 
     const img = camBtn.querySelector("img");
     img?.dispatchEvent(new Event("error"));
     await settle(card);
-    assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="unavailable"]'));
+    const camUnavailBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-camera-preview="unavailable"]',
+    );
+    assert.ok(camUnavailBtn);
+    assert.equal(camUnavailBtn.title, "Open details");
+    assert.ok(camUnavailBtn.getAttribute("aria-label")?.includes("Flower Tent 1"));
+    camUnavailBtn.click();
+    assert.equal(moreInfoIds.at(-1), "camera.hops_tent");
 
     // Carbon filter overdue alert shows dedicated Run & Journal tooltip and navigates to subview
     card.setConfig({ growbox: "AKF Tent", language: "en" });
@@ -450,7 +585,6 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
             unavailable: false,
             is_dimmable: true,
             level_pct: 0,
-            mode: "normal",
             entity_id: "light.grow_light",
           },
           is_dark_period: true,
@@ -471,10 +605,17 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
     assert.ok(lightBtn?.textContent?.includes("Light off"));
     // Hidden error alert marks "+1 more" pill with .has-error
     assert.ok(card.shadowRoot?.querySelector(".ov-alert-more.has-error"));
-    // Dark-period camera pill shown when flowering dark guard is active
+    // Dark-period camera pill shown & reflected in button aria-label when flowering dark guard is active
     assert.ok(card.shadowRoot?.querySelector('[data-camera-dark="true"]'));
+    assert.ok(
+      card.shadowRoot
+        ?.querySelector('[data-camera-preview="live"]')
+        ?.getAttribute("aria-label")
+        ?.includes("Dark period"),
+    );
 
-    // After first frame loads, a subsequent proxy error keeps last frame with stale pill (zero CLS)
+    // After first frame loads, a subsequent proxy error keeps last frame with stale pill;
+    // real-browser cached fallback @load must NOT clear stale pill, and fallback @error degrades to unavailable
     const img = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
     img?.dispatchEvent(new Event("load"));
     await settle(card);
@@ -495,8 +636,21 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
     await settle(card);
     assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="live"]'));
     assert.ok(card.shadowRoot?.querySelector('[data-camera-stale="true"]'));
+    // Cached fallback firing load must preserve stale badge
+    card.shadowRoot
+      ?.querySelector<HTMLImageElement>(".ov-camera-img")
+      ?.dispatchEvent(new Event("load"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stale="true"]'));
+    // If fallback frame itself fails (e.g. expired HA camera token), degrade honestly to unavailable
+    card.shadowRoot
+      ?.querySelector<HTMLImageElement>(".ov-camera-img")
+      ?.dispatchEvent(new Event("error"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="unavailable"]'));
 
-    // 2) Curing-only tent (no drying, no grow light) renders curing jar range in meta footer
+    // 2) Curing tent WITH configured grow light (off) still prefers curing jars in footer,
+    //    and all-offline jar readings render muted (.is-unavail) instead of green (.is-ok)
     card.setConfig({ growbox: "Jar Vault", show_camera: false, language: "de" });
     card.hass = {
       language: "de",
@@ -519,7 +673,14 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
             excluded_actuator_names: [],
             timers: [],
           },
-          light: null,
+          light: {
+            is_on: false,
+            scheduled_is_on: false,
+            unavailable: false,
+            is_dimmable: true,
+            level_pct: 0,
+            entity_id: "light.vault_lamp",
+          },
           drying: null,
           curing: {
             container_count: 2,
@@ -538,6 +699,33 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
     assert.ok(curingBtn.textContent?.includes("2 Gläser · 60–65 %"));
     // Single-line status aligns priority badge centered
     assert.ok(card.shadowRoot?.querySelector(".ov-status-row.is-single-line"));
+
+    // All-offline jar sensors render muted tone instead of green is-ok
+    card.setConfig({ growbox: "Offline Jars", show_camera: false, language: "en" });
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        makeOverviewPayload({
+          growbox: "Offline Jars",
+          phase: "curing",
+          alerts: [],
+          light: null,
+          drying: null,
+          curing: {
+            container_count: 1,
+            burp_needed_count: 0,
+            min_rh_pct: null,
+            max_rh_pct: null,
+            entity_id: "sensor.jar_1_humidity",
+          },
+          camera_entity_id: null,
+        }) as unknown as T,
+    };
+    await settle(card);
+    const unavailCuring = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="curing"]');
+    assert.ok(unavailCuring?.classList.contains("is-unavail"));
+    assert.ok(unavailCuring?.textContent?.includes("1 jar"));
   } finally {
     card.remove();
   }
@@ -622,6 +810,84 @@ test("kraut-control-overview-card handles drying mode, timers, error retry, empt
     await settle(card);
 
     assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
+    // Subsequent hass ticks inside 30s backoff must NOT bypass backoff & spam WS retries
+    card.hass = {
+      language: "de",
+      states: { "sensor.unrelated": { state: "1" } },
+      callWS: async () => {
+        callCount += 1;
+        throw new Error("should not retry during backoff");
+      },
+    };
+    await settle(card);
+    assert.equal(callCount, 1);
+
+    // Restore working callWS and trigger explicit Retry button
+    card.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T>() => {
+        callCount += 1;
+        return makeOverviewPayload({
+          language: "de",
+          growbox: "Trocknungszelt",
+          phase: "drying",
+          phase_label: "Trocknung (60/60)",
+          phase_day: 4,
+          alerts: [],
+          status: {
+            state: "paused_maintenance",
+            label: "Wartungspause",
+            reason: "Wartungspause", // redundant -> suppressed
+            priority: "P2",
+            advisor_recommendation: null,
+            excluded_actuators_count: 1,
+            excluded_actuator_names: ["Abluft"],
+            timers: [
+              {
+                kind: "maintenance_pause",
+                ends_at_utc: new Date(Date.now() + 12 * 60_000).toISOString(),
+                entity_id: "sensor.pause_end",
+              },
+            ],
+          },
+          metrics: {
+            temp: {
+              value: 16.2,
+              unit: "°C",
+              target_band: [15.0, 21.0],
+              status: "in_range",
+              entity_id: "sensor.dry_t",
+            },
+            rh: {
+              value: 59.5,
+              unit: "%",
+              target_band: [55.0, 60.0],
+              hard_max: 65.0,
+              status: "in_range",
+              entity_id: "sensor.dry_rh",
+            },
+            vpd: {
+              value: 0.74,
+              unit: "kPa",
+              target_band: null,
+              status: "neutral",
+              entity_id: "sensor.dry_vpd",
+            },
+          },
+          light: null,
+          drying: {
+            equilibrium_hours: 14.0,
+            equilibrium_target_hours: 24.0,
+            equilibrium_ready: false,
+            entity_id: "sensor.dry_eq",
+          },
+          stability_current_pct: 84.0,
+          stability_level: "warn",
+          camera_entity_id: "camera.hidden_cam",
+        }) as unknown as T;
+      },
+    };
     card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="retry"]')?.click();
     await settle(card);
 
@@ -629,12 +895,25 @@ test("kraut-control-overview-card handles drying mode, timers, error retry, empt
     assert.equal(card.getCardSize(), 4);
     assert.equal(card.shadowRoot?.querySelector("[data-camera-preview]"), null);
     assert.equal(card.shadowRoot?.querySelector(".ov-status-reason"), null);
-    assert.ok(card.shadowRoot?.querySelector('[data-timer-kind="maintenance_pause"]'));
+    const timerBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-timer-kind="maintenance_pause"]',
+    );
+    assert.ok(timerBtn);
     assert.ok(card.shadowRoot?.querySelector('[data-paused-count="1"]'));
-    const dryingMeta = card.shadowRoot?.querySelector('[data-meta="drying"]');
+    const dryingMeta = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="drying"]');
     assert.ok(dryingMeta?.textContent?.includes("60/60 · 14/24 h"));
     const vpdTile = card.shadowRoot?.querySelector('[data-kpi="vpd"]');
     assert.ok(vpdTile?.textContent?.includes("Überwacht"));
+
+    // Verify status, timer, and drying buttons emit hass-more-info
+    const moreIds: string[] = [];
+    card.addEventListener("hass-more-info", (ev) => {
+      moreIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    });
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="status-details"]')?.click();
+    timerBtn.click();
+    dryingMeta?.click();
+    assert.deepEqual(moreIds, ["sensor.flower_tent_1_status", "sensor.pause_end", "sensor.dry_eq"]);
 
     // 2) Not-found empty state
     card.setConfig({ growbox: "Missing Tent", language: "en" });
@@ -654,5 +933,247 @@ test("kraut-control-overview-card handles drying mode, timers, error retry, empt
     );
   } finally {
     card.remove();
+  }
+});
+
+test("kraut-control-overview-card covers WS subscribeMessage, language reactivity, clock skew, polling, and fallback actions", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-06-15T12:00:00Z"));
+  const subCalls: Array<Record<string, unknown>> = [];
+  let fallbackCalls = 0;
+  let unsubCount = 0;
+  const subHolder: { push: ((p: GrowboxOverviewPayload) => void) | null } = { push: null };
+
+  const conn: HassConnection = {
+    subscribeMessage: async <T>(
+      cb: (event: T) => void,
+      params: Record<string, unknown>,
+    ): Promise<() => void> => {
+      subCalls.push(params);
+      subHolder.push = (p) => cb(p as unknown as T);
+      return () => {
+        unsubCount += 1;
+      };
+    },
+  };
+
+  const card = new KrautControlOverviewCard();
+  card.setConfig({ growbox: "Sub Tent" });
+  document.body.appendChild(card);
+
+  const moreInfoIds: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  });
+  const pushedPaths: string[] = [];
+  const pushSpy = vi
+    .spyOn(window.history, "pushState")
+    .mockImplementation((_data, _unused, url) => {
+      pushedPaths.push(String(url));
+    });
+
+  try {
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      connection: conn,
+      states: {
+        "camera.hops_tent": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=s1" },
+        },
+      },
+      callWS: async <T>() => {
+        fallbackCalls += 1;
+        return makeOverviewPayload() as unknown as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(subCalls.length, 1);
+    assert.equal(subCalls[0].language, "en");
+    assert.equal(fallbackCalls, 0);
+
+    // Server clock is 10 minutes ahead of client; timer ending 15 min after server_now shows 15 min left
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Sub Tent",
+        navigation_path: null,
+        server_now_utc: "2026-06-15T12:10:00Z",
+        is_dark_period: false,
+        dark_period_light_leak_guard: true,
+        alerts: [
+          {
+            kind: "device_fault",
+            severity: "error",
+            title: "Device fault",
+            detail: "",
+            entity_id: null,
+          },
+        ],
+        status: {
+          state: "paused_maintenance",
+          label: "Paused",
+          reason: "tending",
+          priority: "P2",
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [
+            {
+              kind: "inspection_light",
+              ends_at_utc: "2026-06-15T12:25:00Z",
+            },
+          ],
+        },
+        metrics: {
+          temp: {
+            value: null,
+            unit: "°C",
+            target_band: null,
+            status: "unavailable",
+            entity_id: "sensor.sub_t",
+          },
+          rh: {
+            value: 52.8,
+            unit: "%",
+            target_band: null,
+            hard_max: 52.5,
+            status: "above_ceiling",
+            entity_id: "sensor.sub_rh",
+          },
+          vpd: {
+            value: 1.2,
+            unit: "kPa",
+            target_band: [1.0, 1.4],
+            status: "in_range",
+            entity_id: "sensor.sub_vpd",
+          },
+        },
+      }),
+    );
+    await card.updateComplete;
+
+    // Clock-skew offset renders 15 min left (not 25 min)
+    const inspChip = card.shadowRoot?.querySelector('[data-timer-kind="inspection_light"]');
+    assert.ok(inspChip?.textContent?.includes("15"));
+    // Unavailable KPI & ceiling-only fractional .5 max formatting
+    assert.ok(
+      card.shadowRoot?.querySelector('[data-kpi="temp"]')?.textContent?.includes("Unavailable"),
+    );
+    assert.ok(
+      card.shadowRoot?.querySelector('[data-kpi="rh"]')?.textContent?.includes("max 52.5%"),
+    );
+
+    // Header & alert without navigation_path/entity_id fall back cleanly to status more-info
+    const alertAffordance = card.shadowRoot?.querySelector(".ov-alert-affordance");
+    assert.equal(alertAffordance?.getAttribute("icon"), "mdi:arrow-right");
+    card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-main")?.click();
+    assert.equal(moreInfoIds.at(-1), "sensor.flower_tent_1_status");
+
+    // 30s tick advances camera cache-buster & visibilitychange refreshes immediately
+    await vi.advanceTimersByTimeAsync(30_000);
+    await card.updateComplete;
+    const camImg1 = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
+    assert.ok(camImg1?.src.includes("_kc_ts=1"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await card.updateComplete;
+    const camImg2 = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
+    assert.ok(camImg2?.src.includes("_kc_ts=2"));
+
+    // Guarded dark period pauses camera polling (no _kc_ts appended)
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Sub Tent",
+        is_dark_period: true,
+        dark_period_light_leak_guard: true,
+        status: {
+          state: "optimal",
+          label: "Optimal",
+          reason: "",
+          priority: "P3",
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    const camImgDark = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
+    assert.ok(camImgDark && !camImgDark.src.includes("_kc_ts="));
+
+    // Camera entity picture change triggers local re-render in subscribed mode without fallback WS
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      connection: conn,
+      states: {
+        "camera.hops_tent": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=s2" },
+        },
+      },
+      callWS: async <T>() => {
+        fallbackCalls += 1;
+        return makeOverviewPayload() as unknown as T;
+      },
+    };
+    await card.updateComplete;
+    assert.ok(
+      card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img")?.src.includes("token=s2"),
+    );
+    assert.equal(fallbackCalls, 0);
+
+    // Runtime HA profile language switch ("en" -> "de") re-subscribes (not shadowed by _data.language)
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      connection: conn,
+      states: {},
+      callWS: async <T>() => {
+        fallbackCalls += 1;
+        return makeOverviewPayload() as unknown as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(subCalls.length, 2);
+    assert.equal(subCalls[1].language, "de");
+    assert.equal(fallbackCalls, 0);
+
+    // setConfig changing growbox re-subscribes without triggering a redundant fallback callWS
+    card.setConfig({ growbox: "Other Tent", navigation_path: "other_tent" });
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(subCalls.length, 3);
+    assert.equal(fallbackCalls, 0);
+
+    // Custom strategy dashboard relative navigation_path routes alerts relative to active dashboard
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Other Tent",
+        alerts: [
+          {
+            kind: "lung_room_mold_risk",
+            severity: "error",
+            title: "Room mold",
+            detail: "",
+            navigation_path: "/kraut-control/lung-rooms",
+          },
+        ],
+      }),
+    );
+    await card.updateComplete;
+    card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-main")?.click();
+    assert.ok(pushedPaths.at(-1)?.endsWith("/lung-rooms"));
+    assert.ok(!pushedPaths.at(-1)?.startsWith("/kraut-control/"));
+
+    // hass = undefined tears down subscription cleanly
+    const unsubBefore = unsubCount;
+    card.hass = undefined;
+    assert.equal(card.hass, null);
+    assert.ok(unsubCount > unsubBefore);
+  } finally {
+    pushSpy.mockRestore();
+    card.remove();
+    vi.useRealTimers();
   }
 });

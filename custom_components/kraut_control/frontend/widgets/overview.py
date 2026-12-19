@@ -9,7 +9,6 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from homeassistant.util import slugify
 
 from ...adapters import SwitchedDimmerAdapter
 from ...const import (
@@ -17,6 +16,7 @@ from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_GROW_LIGHT,
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
@@ -24,8 +24,8 @@ from ...const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_NAME,
+    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
-    FIELD_GUIDE_VIEW_PATH,
     LUNG_ROOMS_VIEW_PATH,
 )
 from ...engine import (
@@ -35,10 +35,18 @@ from ...engine import (
     OperatingMode,
     evaluate_photoperiod_window,
 )
-from ...i18n import normalize_language, t_or, t_section
+from ...i18n import (
+    format_mold_alert_detail,
+    format_number,
+    normalize_language,
+    t_or,
+    t_section,
+)
 from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
+from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers, safe_float
+from ..dashboard.common import _build_entry_paths
 from .climate import _is_entity_unavailable
 from .common import (
     _build_entry_entity_map,
@@ -54,56 +62,19 @@ from .run_overview import _classify_stability_level, _days_since, compute_carbon
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
 
 
-def _fmt_num(value: float, decimals: int, lang: str) -> str:
-    """Format a float with locale-appropriate decimal separator (`1.2` EN / `1,2` DE)."""
-    formatted = f"{value:.{decimals}f}"
-    return formatted.replace(".", ",") if lang == "de" else formatted
-
-
-def _format_mold_alert_detail(
-    *,
-    lang: str,
-    rh_pct: float,
-    max_rh_pct: float,
-    condensation_risk: bool,
-    dew_point_spread_c: float,
-    min_dew_point_spread_c: float,
-) -> str:
-    """Format concise RH ceiling / dew-point margin detail matching ``binary_sensor.py``."""
-    parts: list[str] = []
-    if rh_pct > max_rh_pct:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_rh_ceiling",
-                "{rh}% RH > max {max}%",
-            ).format(rh=_fmt_num(rh_pct, 1, lang), max=f"{max_rh_pct:.0f}")
-        )
-    if condensation_risk:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_dew_spread",
-                "Dew-point spread {spread} °C < {min} °C",
-            ).format(
-                spread=_fmt_num(dew_point_spread_c, 1, lang),
-                min=_fmt_num(min_dew_point_spread_c, 1, lang),
-            )
-        )
-    return " · ".join(parts)
-
-
 def _classify_overview_metric(
     *,
     value: float | None,
     unavailable: bool,
     band: tuple[float, float] | None,
     hard_max: float | None = None,
+    raw_value: float | None = None,
 ) -> str:
     """Classify a live climate reading against its active target band and optional hard ceiling."""
     if unavailable or value is None:
         return "unavailable"
-    if hard_max is not None and value > hard_max:
+    ceiling_val = raw_value if raw_value is not None else value
+    if hard_max is not None and ceiling_val > hard_max:
         return "above_ceiling"
     if band is None:
         return "neutral"
@@ -115,38 +86,66 @@ def _classify_overview_metric(
     return "in_range"
 
 
-def _resolve_navigation_path(hass: HomeAssistant, entry_id: str) -> str:
-    """Compute the canonical KrautControl dashboard URL path matching ``_build_entry_paths``."""
-    loaded = _loaded_entries(hass)
-    used_paths: set[str] = set()
-    if len(loaded) >= 2:
-        used_paths.add("overview")
-    if any(item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded):
-        used_paths.add(LUNG_ROOMS_VIEW_PATH)
-    if any(
-        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE)) for item in loaded
-    ):
-        used_paths.add(FIELD_GUIDE_VIEW_PATH)
-
-    def _triple_free(base: str) -> bool:
-        return (
-            base not in used_paths
-            and f"{base}-journal" not in used_paths
-            and f"{base}-devices" not in used_paths
+def _has_sidebar_dashboard(loaded: list[KrautControlConfigEntry]) -> bool:
+    """Return True when at least one loaded growbox enables the built-in sidebar dashboard."""
+    return any(
+        bool(
+            item.options.get(
+                CONF_REGISTER_SIDEBAR_DASHBOARD,
+                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+            )
         )
+        for item in loaded
+    )
 
-    for item in loaded:
-        item_name = str(item.data.get(CONF_NAME, item.title or DEFAULT_NAME))
-        base = slugify(item_name) or item.entry_id.lower()
-        if _triple_free(base):
-            view_path = base
-        else:
-            cand = f"{base}-{item.entry_id[-6:].lower()}"
-            view_path = cand if _triple_free(cand) else f"{base}-{item.entry_id.lower()}"
-        used_paths.update((view_path, f"{view_path}-journal", f"{view_path}-devices"))
-        if item.entry_id == entry_id:
-            return f"/{DASHBOARD_URL_PATH}/{view_path}"
+
+def _resolve_navigation_path(hass: HomeAssistant, entry_id: str) -> str:
+    """Compute the canonical KrautControl dashboard URL path via ``_build_entry_paths``."""
+    loaded = _loaded_entries(hass)
+    has_lung_rooms = any(
+        item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded
+    )
+    show_guide_tab = any(
+        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE)) for item in loaded
+    )
+    entry_paths = _build_entry_paths(
+        loaded,
+        has_lung_rooms=has_lung_rooms,
+        show_guide_tab=show_guide_tab,
+    )
+    if (view_path := entry_paths.get(entry_id)) is not None:
+        return f"/{DASHBOARD_URL_PATH}/{view_path}"
     return f"/{DASHBOARD_URL_PATH}"
+
+
+def _build_grouped_zone_alert(
+    *,
+    kind: str,
+    base_title: str,
+    base_detail: str,
+    zones: list[tuple[str, str | None]],
+    navigation_path: str | None,
+) -> dict[str, Any]:
+    """Format a single- or multi-zone grouped warning alert."""
+    if len(zones) == 1:
+        z_name, z_eid = zones[0]
+        title = f"{base_title} · {z_name}" if z_name else base_title
+        detail = base_detail
+    else:
+        names = [n for n, _ in zones if n]
+        title = base_title
+        detail = f"{', '.join(names)} · {base_detail}" if names else base_detail
+        z_eid = zones[0][1]
+    alert: dict[str, Any] = {
+        "kind": kind,
+        "severity": "warning",
+        "title": title,
+        "detail": detail,
+        "entity_id": z_eid,
+    }
+    if navigation_path is not None:
+        alert["navigation_path"] = navigation_path
+    return alert
 
 
 def _collect_irrigation_alerts(
@@ -158,12 +157,13 @@ def _collect_irrigation_alerts(
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    navigation_path: str,
+    navigation_path: str | None,
     data: Any,
 ) -> list[dict[str, Any]]:
-    """Collect irrigation lockout errors and grouped leak-sensor-offline warnings."""
+    """Collect irrigation lockout errors, grouped leak-offline, and reservoir drift warnings."""
     alerts: list[dict[str, Any]] = []
     leak_unavail_zones: list[tuple[str, str | None]] = []
+    drift_zones: list[tuple[str, str | None]] = []
     for irr_sub in coord.irrigation_zone_subentries:
         sid = irr_sub.subentry_id
         rt = data.irrigation_zones.get(sid)
@@ -173,23 +173,23 @@ def _collect_irrigation_alerts(
         if rt.result.state.locked_status is not None:
             base_title = status_labels["alert_irrigation_lockout"]
             lock_key = rt.result.state.locked_status.value
-            alerts.append(
-                {
-                    "kind": "irrigation_lockout",
-                    "severity": "error",
-                    "title": f"{base_title} · {zone_name}" if zone_name else base_title,
-                    "detail": t_or(resolved_lang, f"repairs.lockout_reasons.{lock_key}", lock_key),
-                    "entity_id": _lookup_entity_id(
-                        entity_reg,
-                        entry_id,
-                        "irrigation_lockout",
-                        subentry_id=sid,
-                        entity_map=entity_map,
-                    ),
-                    # Route to the tent view where the guarded Reset lockout action lives.
-                    "navigation_path": navigation_path,
-                }
-            )
+            lock_alert: dict[str, Any] = {
+                "kind": "irrigation_lockout",
+                "severity": "error",
+                "title": f"{base_title} · {zone_name}" if zone_name else base_title,
+                "detail": t_or(resolved_lang, f"repairs.lockout_reasons.{lock_key}", lock_key),
+                "entity_id": _lookup_entity_id(
+                    entity_reg,
+                    entry_id,
+                    "irrigation_lockout",
+                    subentry_id=sid,
+                    entity_map=entity_map,
+                ),
+            }
+            if navigation_path is not None:
+                # Route to the tent view where the guarded Reset lockout action lives.
+                lock_alert["navigation_path"] = navigation_path
+            alerts.append(lock_alert)
         elif rt.telemetry.leak_sensor_unavailable:
             leak_unavail_zones.append(
                 (
@@ -203,28 +203,43 @@ def _collect_irrigation_alerts(
                     ),
                 )
             )
+        tel = rt.telemetry
+        has_reservoir_reading = (
+            tel.ec_ms_cm is not None or tel.ph is not None or tel.water_temp_c is not None
+        )
+        if has_reservoir_reading and rt.result.nutrient_drift_detected:
+            drift_zones.append(
+                (
+                    zone_name,
+                    _lookup_entity_id(
+                        entity_reg,
+                        entry_id,
+                        "reservoir_nutrient_drift",
+                        subentry_id=sid,
+                        entity_map=entity_map,
+                    ),
+                )
+            )
 
     if leak_unavail_zones:
-        base_leak_title = overview_labels["alert_leak_sensor_unavailable"]
-        base_leak_detail = overview_labels["alert_detail_leak_sensor_unavailable"]
-        if len(leak_unavail_zones) == 1:
-            z_name, z_eid = leak_unavail_zones[0]
-            leak_title = f"{base_leak_title} · {z_name}" if z_name else base_leak_title
-            leak_detail = base_leak_detail
-        else:
-            names = [n for n, _ in leak_unavail_zones if n]
-            leak_title = base_leak_title
-            leak_detail = f"{', '.join(names)} · {base_leak_detail}" if names else base_leak_detail
-            z_eid = leak_unavail_zones[0][1]
         alerts.append(
-            {
-                "kind": "leak_sensor_unavailable",
-                "severity": "warning",
-                "title": leak_title,
-                "detail": leak_detail,
-                "entity_id": z_eid,
-                "navigation_path": navigation_path,
-            }
+            _build_grouped_zone_alert(
+                kind="leak_sensor_unavailable",
+                base_title=overview_labels["alert_leak_sensor_unavailable"],
+                base_detail=overview_labels["alert_detail_leak_sensor_unavailable"],
+                zones=leak_unavail_zones,
+                navigation_path=navigation_path,
+            )
+        )
+    if drift_zones:
+        alerts.append(
+            _build_grouped_zone_alert(
+                kind="reservoir_nutrient_drift",
+                base_title=overview_labels["alert_reservoir_nutrient_drift"],
+                base_detail=overview_labels["alert_detail_reservoir_nutrient_drift"],
+                zones=drift_zones,
+                navigation_path=navigation_path,
+            )
         )
     return alerts
 
@@ -242,7 +257,7 @@ def _collect_carbon_filter_alerts(
     entry: Any,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    navigation_path: str,
+    navigation_path: str | None,
     counters: Any,
 ) -> list[dict[str, Any]]:
     """Collect a maintenance warning when the activated-carbon filter reaches replacement wear."""
@@ -250,28 +265,27 @@ def _collect_carbon_filter_alerts(
     if wear is None or wear[3] != "replace":
         return []
     wear_hours, max_hours, wear_pct, _ = wear
-    journal_nav_path = (
-        f"{navigation_path}-journal"
-        if navigation_path != f"/{DASHBOARD_URL_PATH}"
-        else navigation_path
-    )
-    return [
-        {
-            "kind": "carbon_filter_replace",
-            "severity": "warning",
-            "title": overview_labels["alert_carbon_filter_replace"],
-            "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
-                used=_fmt_int(wear_hours, resolved_lang),
-                max=_fmt_int(max_hours, resolved_lang),
-                pct=round(wear_pct),
-            ),
-            "entity_id": _lookup_entity_id(
-                entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
-            ),
-            # Route directly to Run & Journal where the Run & Maintenance reset control lives.
-            "navigation_path": journal_nav_path,
-        }
-    ]
+    alert: dict[str, Any] = {
+        "kind": "carbon_filter_replace",
+        "severity": "warning",
+        "title": overview_labels["alert_carbon_filter_replace"],
+        "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
+            used=_fmt_int(wear_hours, resolved_lang),
+            max=_fmt_int(max_hours, resolved_lang),
+            pct=round(wear_pct),
+        ),
+        "entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
+        ),
+    }
+    if navigation_path is not None:
+        # Route directly to Run & Journal where the Run & Maintenance reset control lives.
+        alert["navigation_path"] = (
+            f"{navigation_path}-journal"
+            if navigation_path != f"/{DASHBOARD_URL_PATH}"
+            else navigation_path
+        )
+    return [alert]
 
 
 def _collect_curing_burp_alert(
@@ -282,7 +296,7 @@ def _collect_curing_burp_alert(
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    navigation_path: str,
+    navigation_path: str | None,
     data: Any,
 ) -> dict[str, Any] | None:
     """Collect a single or grouped curing-jar burp warning alert."""
@@ -318,8 +332,8 @@ def _collect_curing_burp_alert(
         jar_name, jar_rh, threshold, burp_eid = burp_entries[0]
         detail = (
             overview_labels["alert_detail_curing_burp"].format(
-                rh=_fmt_num(jar_rh, 1, resolved_lang),
-                threshold=f"{threshold:.0f}",
+                rh=format_number(jar_rh, resolved_lang, decimals=1),
+                threshold=format_number(threshold, resolved_lang),
             )
             if jar_rh is not None
             else ""
@@ -328,24 +342,30 @@ def _collect_curing_burp_alert(
     else:
         pct_suffix = " %" if resolved_lang == "de" else "%"
         jar_parts = [
-            f"{name} ({_fmt_num(rh, 1, resolved_lang)}{pct_suffix})"
+            f"{name} ({format_number(rh, resolved_lang, decimals=1)}{pct_suffix})"
             if name and rh is not None
-            else (f"{_fmt_num(rh, 1, resolved_lang)}{pct_suffix}" if rh is not None else name)
+            else (
+                f"{format_number(rh, resolved_lang, decimals=1)}{pct_suffix}"
+                if rh is not None
+                else name
+            )
             for name, rh, _, _ in burp_entries
         ]
         detail = " · ".join(p for p in jar_parts if p)
         plural = overview_labels["alert_curing_burp_plural"].format(count=len(burp_entries))
         title = f"{base_title} · {plural}"
         burp_eid = burp_entries[0][3]
-    return {
+    alert: dict[str, Any] = {
         "kind": "curing_burp_needed",
         "severity": "warning",
         "title": title,
         "detail": detail,
         "entity_id": burp_eid,
-        # Route to the tent view where the Curing card & 1-tap Log burp live.
-        "navigation_path": navigation_path,
     }
+    if navigation_path is not None:
+        # Route to the tent view where the Curing card & 1-tap Log burp live.
+        alert["navigation_path"] = navigation_path
+    return alert
 
 
 def _collect_manual_holds(data: Any, now_utc: datetime) -> tuple[datetime | None, list[str]]:
@@ -391,29 +411,52 @@ def _build_active_alerts(
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    navigation_path: str,
+    navigation_path: str | None,
+    light_payload: dict[str, Any] | None,
+    targets: Any,
     data: Any,
 ) -> list[dict[str, Any]]:
     """Collect active P0/P1 growbox alerts sorted by severity."""
-    if data is None:
-        return []
-
     alerts: list[dict[str, Any]] = []
-    targets = data.snapshot.targets
-    grow_metrics = data.result.growbox_metrics
-
-    if any(ev.code == "flowering_dark_period_door_open" for ev in data.result.safety_events):
+    lamp_on_in_guarded_dark = bool(
+        light_payload is not None
+        and not light_payload["unavailable"]
+        and light_payload["is_on"]
+        and not light_payload["scheduled_is_on"]
+        and targets.dark_period_light_leak_guard
+    )
+    door_light_leak = data is not None and any(
+        ev.code == "flowering_dark_period_door_open" for ev in data.result.safety_events
+    )
+    if door_light_leak or lamp_on_in_guarded_dark:
+        light_leak_detail = (
+            t_or(
+                resolved_lang,
+                "light_cycle.alert_light_leak",
+                "Lamp is ON during flowering dark period!",
+            )
+            if lamp_on_in_guarded_dark
+            else ""
+        )
+        leak_eid = _lookup_entity_id(
+            entity_reg, entry_id, "dark_period_light_leak", entity_map=entity_map
+        )
+        if leak_eid is None and lamp_on_in_guarded_dark and light_payload is not None:
+            leak_eid = light_payload.get("entity_id")
         alerts.append(
             {
                 "kind": "dark_period_light_leak",
                 "severity": "error",
                 "title": status_labels["alert_dark_period_light_leak"],
-                "detail": "",
-                "entity_id": _lookup_entity_id(
-                    entity_reg, entry_id, "dark_period_light_leak", entity_map=entity_map
-                ),
+                "detail": light_leak_detail,
+                "entity_id": leak_eid,
             }
         )
+
+    if data is None:
+        return alerts
+
+    grow_metrics = data.result.growbox_metrics
 
     if not data.in_startup_grace and data.device_fault_reasons:
         summary = ", ".join(
@@ -436,7 +479,7 @@ def _build_active_alerts(
         grow_metrics.condensation_risk
         or grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
     ):
-        detail = _format_mold_alert_detail(
+        detail = format_mold_alert_detail(
             lang=resolved_lang,
             rh_pct=grow_metrics.relative_humidity_pct,
             max_rh_pct=targets.effective_max_rh_pct,
@@ -465,7 +508,7 @@ def _build_active_alerts(
             else data.snapshot.config.lung_room_max_rh_pct
         )
         if lung_metrics.condensation_risk or lung_metrics.relative_humidity_pct > max_room_rh:
-            room_detail = _format_mold_alert_detail(
+            room_detail = format_mold_alert_detail(
                 lang=resolved_lang,
                 rh_pct=lung_metrics.relative_humidity_pct,
                 max_rh_pct=max_room_rh,
@@ -473,23 +516,23 @@ def _build_active_alerts(
                 dew_point_spread_c=lung_metrics.leaf_dew_point_spread_c,
                 min_dew_point_spread_c=targets.min_dew_point_spread_c,
             )
-            alerts.append(
-                {
-                    "kind": "lung_room_mold_risk",
-                    "severity": "error",
-                    "title": status_labels["alert_lung_room_mold_risk"],
-                    "detail": room_detail,
-                    "entity_id": _lookup_entity_id(
-                        entity_reg,
-                        entry_id,
-                        "lung_room_mold_risk",
-                        subentry_id=lung_sub.subentry_id,
-                        entity_map=entity_map,
-                    ),
-                    # Absolute dashboard URL so standalone overview cards navigate cleanly.
-                    "navigation_path": f"/{DASHBOARD_URL_PATH}/{LUNG_ROOMS_VIEW_PATH}",
-                }
-            )
+            lung_alert: dict[str, Any] = {
+                "kind": "lung_room_mold_risk",
+                "severity": "error",
+                "title": status_labels["alert_lung_room_mold_risk"],
+                "detail": room_detail,
+                "entity_id": _lookup_entity_id(
+                    entity_reg,
+                    entry_id,
+                    "lung_room_mold_risk",
+                    subentry_id=lung_sub.subentry_id,
+                    entity_map=entity_map,
+                ),
+            }
+            if navigation_path is not None:
+                # Absolute dashboard URL so standalone overview cards navigate cleanly.
+                lung_alert["navigation_path"] = f"/{DASHBOARD_URL_PATH}/{LUNG_ROOMS_VIEW_PATH}"
+            alerts.append(lung_alert)
 
     alerts.extend(
         _collect_irrigation_alerts(
@@ -558,6 +601,8 @@ def _build_status_payload(
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
     now_utc: datetime,
+    targets: Any,
+    photo_is_lights_on: bool,
     data: Any,
 ) -> dict[str, Any]:
     """Serialize controller status, P0-P4 priority, active overrides, and countdown timers."""
@@ -609,10 +654,13 @@ def _build_status_payload(
         )
 
     insp_until = stored.inspection_light_until
+    # Mirror engine & light-cycle suppression: no inspection light in Advisor/Standby,
+    # P0 emergencies, or guarded flowering dark periods.
     insp_active = (
         insp_until is not None
         and insp_until > now_utc
-        and data.snapshot.operating_mode is not OperatingMode.ADVISOR
+        and data.snapshot.operating_mode not in (OperatingMode.ADVISOR, OperatingMode.STANDBY)
+        and not (targets.dark_period_light_leak_guard and not photo_is_lights_on)
         and data.result.status
         not in (
             ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
@@ -647,7 +695,6 @@ def _build_light_summary(
     *,
     entry: Any,
     coord: Any,
-    targets: Any,
     photo_is_lights_on: bool,
     now_utc: datetime,
 ) -> dict[str, Any] | None:
@@ -656,13 +703,6 @@ def _build_light_summary(
     if grow_light_eid is None:
         return None
 
-    if targets.lock_light_off or targets.hours_on <= 0.0:
-        mode = "continuous_dark"
-    elif targets.hours_on >= 24.0:
-        mode = "continuous_light"
-    else:
-        mode = "normal"
-
     light_adapter = coord.adapters.get(grow_light_eid)
     is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or _is_grow_light_dimmable(
         hass, grow_light_eid
@@ -670,13 +710,15 @@ def _build_light_summary(
     actual_is_on, is_unavailable, level_pct, _, _ = _read_light_telemetry(
         hass, coord.adapters, grow_light_eid, now_utc
     )
+    # Never silently substitute scheduled state when actual hardware state could not be read.
+    if actual_is_on is None:
+        is_unavailable = True
     return {
-        "is_on": bool(actual_is_on) if actual_is_on is not None else bool(photo_is_lights_on),
+        "is_on": bool(actual_is_on) if actual_is_on is not None else False,
         "scheduled_is_on": bool(photo_is_lights_on),
         "unavailable": is_unavailable,
         "is_dimmable": is_dimmable,
         "level_pct": level_pct,
-        "mode": mode,
         "entity_id": grow_light_eid,
     }
 
@@ -791,6 +833,7 @@ def build_growbox_overview_response(
 
     temp_val: float | None = None
     rh_val: float | None = None
+    raw_rh_val: float | None = None
     vpd_val: float | None = None
     if data is not None:
         gb = data.snapshot.growbox
@@ -798,6 +841,7 @@ def build_growbox_overview_response(
         if gb.temperature_c is not None and not temp_unavail:
             temp_val = round(gb.temperature_c, 1)
         if gb.relative_humidity_pct is not None and not rh_unavail:
+            raw_rh_val = gb.relative_humidity_pct
             rh_val = round(gb.relative_humidity_pct, 1)
         if metrics is not None and not vpd_unavail:
             vpd_val = round(metrics.leaf_vpd_kpa, 2)
@@ -828,7 +872,11 @@ def build_growbox_overview_response(
             "target_band": [rh_band[0], rh_band[1]],
             "hard_max": hard_max_rh,
             "status": _classify_overview_metric(
-                value=rh_val, unavailable=rh_unavail, band=rh_band, hard_max=hard_max_rh
+                value=rh_val,
+                unavailable=rh_unavail,
+                band=rh_band,
+                hard_max=targets.effective_max_rh_pct,
+                raw_value=raw_rh_val,
             ),
             "entity_id": rh_eid,
         },
@@ -847,7 +895,6 @@ def build_growbox_overview_response(
         hass,
         entry=entry,
         coord=coord,
-        targets=targets,
         photo_is_lights_on=photo_win.is_lights_on,
         now_utc=now_utc,
     )
@@ -879,8 +926,24 @@ def build_growbox_overview_response(
         data=data,
     )
 
-    navigation_path = _resolve_navigation_path(hass, entry.entry_id)
-    stability_current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
+    sidebar_enabled = _has_sidebar_dashboard(_loaded_entries(hass))
+    navigation_path = _resolve_navigation_path(hass, entry.entry_id) if sidebar_enabled else None
+
+    breakdown = data.result.stability_breakdown if data is not None else None
+    stability_unavailable = (
+        data is None
+        or data.result.growbox_metrics is None
+        or (temp_unavail and rh_unavail)
+        or (breakdown is not None and breakdown.limiting_factor == "sensor_unavailable")
+    )
+    stability_current: float | None = (
+        None
+        if stability_unavailable
+        else round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
+    )
+    stability_level: str | None = (
+        None if stability_current is None else _classify_stability_level(stability_current)
+    )
     camera_eid = _opt_str(entry.options.get(CONF_TENT_CAMERA))
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)
@@ -894,7 +957,6 @@ def build_growbox_overview_response(
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
         "phase_day": _days_since(counters.phase_started_at, now_utc),
-        "run_day": _days_since(counters.run_started_at, now_utc),
         "operating_mode": mode_val,
         "operating_mode_label": mode_label,
         "status": _build_status_payload(
@@ -906,6 +968,8 @@ def build_growbox_overview_response(
             entity_reg=entity_reg,
             entity_map=entity_map,
             now_utc=now_utc,
+            targets=targets,
+            photo_is_lights_on=photo_win.is_lights_on,
             data=data,
         ),
         "alerts": _build_active_alerts(
@@ -917,6 +981,8 @@ def build_growbox_overview_response(
             entity_reg=entity_reg,
             entity_map=entity_map,
             navigation_path=navigation_path,
+            light_payload=light_payload,
+            targets=targets,
             data=data,
         ),
         "metrics": metrics_payload,
@@ -926,7 +992,7 @@ def build_growbox_overview_response(
         "is_dark_period": not photo_win.is_lights_on,
         "dark_period_light_leak_guard": bool(targets.dark_period_light_leak_guard),
         "stability_current_pct": stability_current,
-        "stability_level": _classify_stability_level(stability_current),
+        "stability_level": stability_level,
         "camera_entity_id": camera_eid,
         "entities": {
             "status": _lookup_entity_id(
@@ -944,7 +1010,6 @@ def build_growbox_overview_response(
             "stability_score": _lookup_entity_id(
                 entity_reg, entry.entry_id, "stability_score", entity_map=entity_map
             ),
-            "camera": camera_eid,
         },
         "server_now_utc": now_utc.isoformat(),
         "labels": overview_labels,

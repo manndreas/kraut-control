@@ -83,6 +83,8 @@ export function resolveOverviewAlertIcon(kind: OverviewAlertKind): string {
       return "mdi:water-off-outline";
     case "leak_sensor_unavailable":
       return "mdi:pipe-disconnected";
+    case "reservoir_nutrient_drift":
+      return "mdi:flask-outline";
     case "sensor_degraded":
       return "mdi:thermometer-alert";
     case "curing_burp_needed":
@@ -276,6 +278,61 @@ export function resolveOverviewTimers(
   return out;
 }
 
+/** Resolve document UI language for static `getConfigForm()` label localization. */
+export function resolveConfigFormLang(): string {
+  if (typeof document !== "undefined" && document.documentElement?.lang) {
+    return document.documentElement.lang;
+  }
+  return "en";
+}
+
+/**
+ * Resolve an alert's navigation path so custom strategy dashboards (relative `configNavPath`)
+ * stay inside the active dashboard instead of jumping to `/kraut-control/...`.
+ */
+export function resolveOverviewAlertNavPath(
+  alert: OverviewAlertItem,
+  configNavPath: string | undefined,
+): string | undefined {
+  const relCfg = configNavPath?.trim();
+  const isRelativeDashboard = Boolean(relCfg && !relCfg.startsWith("/"));
+  const rawNav = alert.navigation_path?.trim();
+  if (rawNav) {
+    if (isRelativeDashboard && rawNav.startsWith("/kraut-control/")) {
+      const suffix = rawNav.slice("/kraut-control/".length);
+      if (suffix) return suffix;
+    }
+    return rawNav;
+  }
+  if (!isRelativeDashboard || !relCfg) return undefined;
+  switch (alert.kind) {
+    case "lung_room_mold_risk":
+      return "lung-rooms";
+    case "carbon_filter_replace":
+      return `${relCfg}-journal`;
+    case "irrigation_lockout":
+    case "leak_sensor_unavailable":
+    case "reservoir_nutrient_drift":
+    case "curing_burp_needed":
+      return relCfg;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Return true when periodic 30s camera proxy cache-busting should run.
+ * Skips static `image.*` entities and guarded flowering dark periods so proxy
+ * polls never wake IP cameras / auto-IR LEDs during protected flowering nights.
+ */
+export function shouldPollCameraPreview(
+  cameraEntityId: string | null | undefined,
+  isDarkGuarded: boolean,
+): boolean {
+  if (!cameraEntityId || isDarkGuarded) return false;
+  return !cameraEntityId.startsWith("image.");
+}
+
 /** Build a safe, cache-busted Home Assistant camera snapshot URL from `entity_picture`. */
 export function resolveCameraPreviewUrl(
   stateObj: HassEntityState | undefined,
@@ -289,6 +346,7 @@ export function resolveCameraPreviewUrl(
   const trimmed = raw.trim();
   if (
     !trimmed ||
+    trimmed.startsWith("//") ||
     (!trimmed.startsWith("/") && !trimmed.startsWith("https://") && !trimmed.startsWith("http://"))
   ) {
     return null;

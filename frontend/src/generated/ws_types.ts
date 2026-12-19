@@ -46,7 +46,7 @@ export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceili
 
 export type OverviewAlertSeverity = "error" | "warning" | "info";
 
-export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "leak_sensor_unavailable" | "sensor_degraded" | "curing_burp_needed" | "carbon_filter_replace";
+export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "leak_sensor_unavailable" | "reservoir_nutrient_drift" | "sensor_degraded" | "curing_burp_needed" | "carbon_filter_replace";
 
 export type OverviewTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
 
@@ -850,7 +850,6 @@ export interface OverviewLightPayload {
   unavailable: boolean;
   is_dimmable: boolean;
   level_pct: number | null;
-  mode: LightCycleMode;
   entity_id?: string | null;
 }
 
@@ -877,7 +876,6 @@ export interface OverviewEntitiesPayload {
   operating_mode?: string | null;
   growth_phase?: string | null;
   stability_score?: string | null;
-  camera?: string | null;
 }
 
 export interface GrowboxOverviewPayload {
@@ -885,11 +883,10 @@ export interface GrowboxOverviewPayload {
   language: string;
   entry_id?: string;
   growbox?: string;
-  navigation_path?: string;
+  navigation_path?: string | null;
   phase?: string;
   phase_label?: string;
   phase_day?: number;
-  run_day?: number;
   operating_mode?: string;
   operating_mode_label?: string;
   status?: OverviewStatusPayload;
@@ -901,7 +898,7 @@ export interface GrowboxOverviewPayload {
   is_dark_period?: boolean;
   dark_period_light_leak_guard?: boolean;
   stability_current_pct?: number | null;
-  stability_level?: RunStabilityLevel;
+  stability_level?: RunStabilityLevel | null;
   camera_entity_id?: string | null;
   entities?: OverviewEntitiesPayload;
   server_now_utc?: string;

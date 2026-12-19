@@ -158,7 +158,7 @@ def _build_multi_tent_overview_view(
         "path": "overview",
         "icon": "mdi:sprout",
         "show_icon_and_title": True,
-        "max_columns": 3,
+        "max_columns": 2 if len(entries) == 2 else 3,
         "sections": sections,
     }
 

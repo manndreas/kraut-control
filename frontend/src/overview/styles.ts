@@ -11,9 +11,13 @@
 import { css } from "lit";
 
 export const OVERVIEW_CARD_STYLES = css`
+  :host {
+    /* Define container on :host so @container queries can adjust ha-card padding itself. */
+    container-type: inline-size;
+  }
+
   ha-card {
     display: block;
-    container-type: inline-size;
     position: relative;
     overflow: visible;
     padding: 12px 14px 13px;
@@ -256,6 +260,12 @@ export const OVERVIEW_CARD_STYLES = css`
     border: 1px solid color-mix(in srgb, var(--ov-alert-color) 40%, transparent);
     background: color-mix(in srgb, var(--ov-alert-color) 11%, transparent);
     padding: 7px 9px;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .ov-alert-wrap:has(.ov-alert-main:hover) {
+    background: color-mix(in srgb, var(--ov-alert-color) 17%, transparent);
+    border-color: color-mix(in srgb, var(--ov-alert-color) 54%, transparent);
   }
 
   .ov-alert-wrap.sev-error {
@@ -429,6 +439,11 @@ export const OVERVIEW_CARD_STYLES = css`
     --mdc-icon-size: 19px;
   }
 
+  /* Amber warning icon needs a stronger primary-text mix (62%) to stay >= 3.0:1 in Light Mode. */
+  ha-card.state-tone-amber .ov-status-icon {
+    color: var(--ov-accent-warn);
+  }
+
   .ov-status-text {
     flex: 1 1 auto;
     min-width: 0;
@@ -457,7 +472,7 @@ export const OVERVIEW_CARD_STYLES = css`
   .ov-drill-icon {
     --mdc-icon-size: 11px;
     color: var(--ov-text-secondary);
-    opacity: 0.48;
+    opacity: 0.55;
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
@@ -718,7 +733,8 @@ export const OVERVIEW_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    row-gap: 10px;
+    column-gap: 8px;
     flex-wrap: wrap;
     padding-top: 9px;
     border-top: 1px solid var(--kc-divider);
@@ -732,7 +748,7 @@ export const OVERVIEW_CARD_STYLES = css`
     gap: 5px;
     min-height: 28px;
     padding: 4px 6px;
-    margin: -4px -6px;
+    margin: -2px -6px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -785,6 +801,10 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-meta-curing.is-ok ha-icon:not(.ov-drill-icon) {
     color: var(--ov-accent-ok);
+  }
+
+  .ov-meta-curing.is-unavail ha-icon:not(.ov-drill-icon) {
+    color: var(--ov-text-secondary);
   }
 
   .ov-meta-stability {
@@ -904,7 +924,15 @@ export const OVERVIEW_CARD_STYLES = css`
     color: var(--primary-text-color);
   }
 
-  /* ── Narrow Container Polish (360px Mobile) ────────────────────────────── */
+  /* ── Narrow Container Polish (1-col HA Sections & 360px Mobile) ────────── */
+  /* Prioritize the hard ceiling (max 52%) over the normal target band when narrow tiles would clip it. */
+  @container (max-width: 420px) {
+    .ov-kpi-ceil-band,
+    .ov-kpi-ceil-sep {
+      display: none;
+    }
+  }
+
   @container (max-width: 360px) {
     ha-card {
       padding: 11px 11px 12px;
@@ -923,8 +951,7 @@ export const OVERVIEW_CARD_STYLES = css`
     }
 
     /* Value line above already carries °C / % / kPa; omit duplicate unit to avoid ellipsis. */
-    .ov-kpi-target-unit,
-    .ov-kpi-ceil-extra {
+    .ov-kpi-target-unit {
       display: none;
     }
   }
@@ -932,6 +959,7 @@ export const OVERVIEW_CARD_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     .ov-head-btn,
     .ov-chevron,
+    .ov-alert-wrap,
     .ov-alert-affordance,
     .ov-alert-more,
     .ov-status-btn,

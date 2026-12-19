@@ -24,39 +24,11 @@ from .const import (
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 from .entity import KrautControlEntity
-from .i18n import normalize_language, t_or
+from .i18n import format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
-
-
-def _format_mold_alert_detail(
-    *,
-    lang: str,
-    rh_pct: float,
-    max_rh_pct: float,
-    condensation_risk: bool,
-    dew_point_spread_c: float,
-    min_dew_point_spread_c: float,
-) -> str:
-    parts: list[str] = []
-    if rh_pct > max_rh_pct:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_rh_ceiling",
-                "{rh}% RH > max {max}%",
-            ).format(rh=f"{rh_pct:.1f}", max=f"{max_rh_pct:.0f}")
-        )
-    if condensation_risk:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_dew_spread",
-                "Dew-point spread {spread} °C < {min} °C",
-            ).format(spread=f"{dew_point_spread_c:.1f}", min=f"{min_dew_point_spread_c:.1f}")
-        )
-    return " · ".join(parts)
+_format_mold_alert_detail = format_mold_alert_detail
 
 
 def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:

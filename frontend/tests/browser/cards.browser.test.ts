@@ -2100,7 +2100,6 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     phase: "late_flower",
     phase_label: "Späte Blüte / Reifung",
     phase_day: 14,
-    run_day: 85,
     operating_mode: "autopilot",
     operating_mode_label: "Autopilot",
     status: {
@@ -2125,7 +2124,7 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
         kind: "curing_burp_needed",
         severity: "warning",
         title: "Lüften nötig · Glas 1",
-        detail: "66,5 % LF ≥ 64 %",
+        detail: "66,5 % rF ≥ 64 %",
         entity_id: "binary_sensor.jar1_burp",
       },
     ],
@@ -2158,7 +2157,6 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
       unavailable: false,
       is_dimmable: true,
       level_pct: 80.0,
-      mode: "normal",
       entity_id: "light.t1_lamp",
     },
     drying: null,
@@ -2173,7 +2171,6 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
       operating_mode: "select.t1_mode",
       growth_phase: "select.t1_phase",
       stability_score: "sensor.t1_stab",
-      camera: "camera.t1_cam",
     },
   };
 
@@ -2236,10 +2233,22 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     expect(camHeightDesktop).toBeGreaterThanOrEqual(160);
     expect(camHeightDesktop).toBeLessThanOrEqual(182);
 
-    // 360px mobile baseline: zero horizontal overflow across all tiers & hides duplicate target units
+    // 390px 1-column HA section width: hides redundant RH target band so "max. 52 %" ceiling stays visible
+    wrapper.style.width = "390px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const ceilBand = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-ceil-band");
+    const ceilMax = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-ceil-max");
+    expect(ceilBand).not.toBeNull();
+    expect(ceilMax).not.toBeNull();
+    expect(getComputedStyle(ceilBand!).display).toBe("none");
+    expect(getComputedStyle(ceilMax!).display).not.toBe("none");
+
+    // 360px mobile baseline: zero horizontal overflow, responsive ha-card padding via :host container, & hides duplicate target units
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(getComputedStyle(haCard!).paddingLeft).toBe("11px");
     const targetUnit = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-target-unit");
     expect(targetUnit).not.toBeNull();
     expect(getComputedStyle(targetUnit!).display).toBe("none");

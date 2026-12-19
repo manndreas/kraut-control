@@ -280,10 +280,22 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     assert.equal(stub?.type, `custom:${tag}`);
 
     if (tag === "kraut-control-overview-card") {
-      const form = ctor.getConfigForm?.();
+      const form = ctor.getConfigForm?.() as
+        | {
+            schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
+            computeLabel: (s: { name: string }) => string;
+          }
+        | undefined;
       assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      const entField = form.schema.find((f) => f.name === "entity");
+      assert.equal(entField?.selector?.entity?.integration, "kraut_control");
+      document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "show_camera" }), "Show camera preview");
       assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+      document.documentElement.lang = "de";
+      assert.equal(form.computeLabel({ name: "show_camera" }), "Kamera-Vorschau anzeigen");
+      assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
+      document.documentElement.lang = "en";
     }
     if (tag === "kraut-control-curing-card") {
       const form = ctor.getConfigForm?.();

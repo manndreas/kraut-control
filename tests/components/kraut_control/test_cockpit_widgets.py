@@ -3843,12 +3843,13 @@ async def test_growbox_overview_widget_and_ws(
         assert len(res["status"]["manual_override_names"]) == 2
         assert res["status"]["excluded_actuators_count"] == 2
 
-        # Single-zone leak_sensor_unavailable surfaces a warning alert routed to tent view
+        # Single-zone leak_sensor_unavailable & reservoir_nutrient_drift surface warning alerts
         unavail_leak_rt = replace(
             orig_irr_rt,
-            telemetry=replace(orig_irr_rt.telemetry, leak_sensor_unavailable=True),
+            telemetry=replace(orig_irr_rt.telemetry, leak_sensor_unavailable=True, ec_ms_cm=2.9),
             result=replace(
                 orig_irr_rt.result,
+                nutrient_drift_detected=True,
                 state=replace(orig_irr_rt.result.state, locked_status=None),
             ),
         )
@@ -3861,6 +3862,71 @@ async def test_growbox_overview_widget_and_ws(
         assert len(leak_alerts) == 1
         assert "Coco Drip" in leak_alerts[0]["title"]
         assert leak_alerts[0]["navigation_path"] == "/kraut-control/overview_tent"
+        drift_alerts = [a for a in leak_res["alerts"] if a["kind"] == "reservoir_nutrient_drift"]
+        assert len(drift_alerts) == 1
+        assert "Coco Drip" in drift_alerts[0]["title"]
+        assert drift_alerts[0]["navigation_path"] == "/kraut-control/overview_tent"
+
+        # Lamp physically ON during guarded flowering dark period (even without door sensor)
+        # emits dark_period_light_leak error alert & suppresses inspection_light timer
+        freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
+        dark_now = dt_util.utcnow()
+        coord.stored_state.inspection_light_until = dark_now + timedelta(minutes=10)
+        coord.data = replace(
+            orig_data,
+            snapshot=replace(orig_data.snapshot, now_utc=dark_now),
+            result=replace(orig_data.result, safety_events=()),
+        )
+        dark_leak_res = build_growbox_overview_response(
+            hass, growbox="Overview Tent", language="en"
+        )
+        assert dark_leak_res["is_dark_period"] is True
+        dark_leaks = [a for a in dark_leak_res["alerts"] if a["kind"] == "dark_period_light_leak"]
+        assert len(dark_leaks) == 1
+        assert "Lamp is ON" in dark_leaks[0]["detail"]
+        assert dark_leaks[0]["entity_id"] == "light.ov_lamp"
+        assert all(t["kind"] != "inspection_light" for t in dark_leak_res["status"]["timers"])
+
+        # Fractional RH boundary (52.04% > 52.0%) keeps alert and rh.status="above_ceiling" in sync
+        # and formats fractional .5 ceilings cleanly without contradictory rounding
+        frac_targets = replace(orig_data.snapshot.targets, effective_max_rh_pct=52.5)
+        frac_metrics = replace(
+            orig_data.result.growbox_metrics,
+            relative_humidity_pct=52.54,
+            condensation_risk=True,
+            leaf_dew_point_spread_c=1.2,
+        )
+        coord.data = replace(
+            orig_data,
+            snapshot=replace(
+                orig_data.snapshot,
+                now_utc=dark_now,
+                targets=frac_targets,
+                growbox=replace(orig_data.snapshot.growbox, relative_humidity_pct=52.54),
+            ),
+            result=replace(orig_data.result, growbox_metrics=frac_metrics, safety_events=()),
+        )
+        frac_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="de")
+        assert frac_res["metrics"]["rh"]["status"] == "above_ceiling"
+        cond_alert = next(a for a in frac_res["alerts"] if a["kind"] == "condensation_risk")
+        assert "52,5 %" in cond_alert["detail"]
+        assert "Taupunkt-Abstand" in cond_alert["detail"]
+
+        # Missing light adapter reports unavailable=True & is_on=False (never substitutes schedule)
+        saved_adapters = dict(coord.adapters)
+        coord.adapters.pop("light.ov_lamp", None)
+        try:
+            no_adapter_res = build_growbox_overview_response(
+                hass, growbox="Overview Tent", language="en"
+            )
+            assert no_adapter_res["light"] is not None
+            assert no_adapter_res["light"]["unavailable"] is True
+            assert no_adapter_res["light"]["is_on"] is False
+        finally:
+            coord.adapters.update(saved_adapters)
+
+        # Restore daytime clock for subsequent assertions
+        freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     finally:
         coord.data = orig_data
         coord.stored_state.maintenance_pause_until = None
@@ -3907,8 +3973,12 @@ async def test_growbox_overview_widget_and_ws(
     multi_irr_zones = {
         sid: replace(
             rt,
-            telemetry=replace(rt.telemetry, leak_sensor_unavailable=True),
-            result=replace(rt.result, state=replace(rt.result.state, locked_status=None)),
+            telemetry=replace(rt.telemetry, leak_sensor_unavailable=True, ph=7.4),
+            result=replace(
+                rt.result,
+                nutrient_drift_detected=True,
+                state=replace(rt.result.state, locked_status=None),
+            ),
         )
         for sid, rt in multi_orig.irrigation_zones.items()
     }
@@ -3924,6 +3994,10 @@ async def test_growbox_overview_widget_and_ws(
         assert len(multi_leak) == 1
         assert "Coco Drip" in multi_leak[0]["detail"]
         assert "Soil Drip" in multi_leak[0]["detail"]
+        multi_drift = [a for a in grouped_de["alerts"] if a["kind"] == "reservoir_nutrient_drift"]
+        assert len(multi_drift) == 1
+        assert "Coco Drip" in multi_drift[0]["detail"]
+        assert "Soil Drip" in multi_drift[0]["detail"]
         assert grouped_de["curing"]["container_count"] == 2
         assert grouped_de["curing"]["min_rh_pct"] == 65.1
         assert grouped_de["curing"]["max_rh_pct"] == 66.5
@@ -3966,13 +4040,38 @@ async def test_growbox_overview_widget_and_ws(
     assert cure_res["metrics"]["vpd"]["target_band"] is None
     assert cure_res["metrics"]["vpd"]["status"] == "neutral"
 
-    # Unavailable canopy sensors surface honest unavailable status
+    # Unavailable canopy sensors surface honest unavailable status & suppress stale green stability
     hass.states.async_set("sensor.overview_tent_canopy_temperature", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.overview_tent_canopy_humidity", STATE_UNAVAILABLE)
     unavail_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
     assert unavail_res["metrics"]["temp"]["status"] == "unavailable"
     assert unavail_res["metrics"]["temp"]["value"] is None
+    assert unavail_res["stability_current_pct"] is None
+    assert unavail_res["stability_level"] is None
 
-    # Cold start (coord.data is None) falls back safely to standby and still reads curing jars
+    # Disabling built-in sidebar dashboard on all entries omits /kraut-control navigation paths
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+
+    orig_opts_1 = dict(entry.options)
+    orig_opts_2 = dict(dry_entry.options)
+    hass.config_entries.async_update_entry(
+        entry, options={**orig_opts_1, CONF_REGISTER_SIDEBAR_DASHBOARD: False}
+    )
+    hass.config_entries.async_update_entry(
+        dry_entry, options={**orig_opts_2, CONF_REGISTER_SIDEBAR_DASHBOARD: False}
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    no_sidebar_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
+    assert no_sidebar_res["navigation_path"] is None
+    assert all("navigation_path" not in a for a in no_sidebar_res["alerts"])
+    hass.config_entries.async_update_entry(entry, options=orig_opts_1)
+    hass.config_entries.async_update_entry(dry_entry, options=orig_opts_2)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # Cold start (coord.data is None) falls back safely to standby, omits stale stability,
+    # and still reads curing jars
     cold_orig = coord.data
     coord.data = None
     try:
@@ -3981,6 +4080,8 @@ async def test_growbox_overview_widget_and_ws(
         assert cold["status"]["state"] == ControllerStatus.STANDBY.value
         assert cold["status"]["manual_override_names"] == []
         assert cold["alerts"] == []
+        assert cold["stability_current_pct"] is None
+        assert cold["stability_level"] is None
         assert cold["curing"] is not None
         assert cold["curing"]["container_count"] == 2
     finally:

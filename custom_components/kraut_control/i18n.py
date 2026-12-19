@@ -117,3 +117,39 @@ def format_band(
         f"{format_number(low, language, decimals=decimals)}–"
         f"{format_number(high, language, decimals=decimals)}"
     )
+
+
+def format_mold_alert_detail(
+    *,
+    lang: str,
+    rh_pct: float,
+    max_rh_pct: float,
+    condensation_risk: bool,
+    dew_point_spread_c: float,
+    min_dew_point_spread_c: float,
+) -> str:
+    """Format localized RH ceiling / dew-point spread detail shared by sensors and overview."""
+    parts: list[str] = []
+    if rh_pct > max_rh_pct:
+        parts.append(
+            t_or(
+                lang,
+                "status_card.alert_detail_rh_ceiling",
+                "{rh}% RH > max {max}%",
+            ).format(
+                rh=format_number(rh_pct, lang, decimals=1),
+                max=format_number(max_rh_pct, lang),
+            )
+        )
+    if condensation_risk:
+        parts.append(
+            t_or(
+                lang,
+                "status_card.alert_detail_dew_spread",
+                "Dew-point spread {spread} °C < {min} °C",
+            ).format(
+                spread=format_number(dew_point_spread_c, lang, decimals=1),
+                min=format_number(min_dew_point_spread_c, lang, decimals=1),
+            )
+        )
+    return " · ".join(parts)

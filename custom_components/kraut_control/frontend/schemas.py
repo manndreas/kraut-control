@@ -74,6 +74,7 @@ type OverviewAlertKind = Literal[
     "lung_room_mold_risk",
     "irrigation_lockout",
     "leak_sensor_unavailable",
+    "reservoir_nutrient_drift",
     "sensor_degraded",
     "curing_burp_needed",
     "carbon_filter_replace",
@@ -995,7 +996,6 @@ class OverviewLightPayload(TypedDict):
     unavailable: bool
     is_dimmable: bool
     level_pct: float | None
-    mode: LightCycleMode
     entity_id: NotRequired[str | None]
 
 
@@ -1028,7 +1028,6 @@ class OverviewEntitiesPayload(TypedDict):
     operating_mode: NotRequired[str | None]
     growth_phase: NotRequired[str | None]
     stability_score: NotRequired[str | None]
-    camera: NotRequired[str | None]
 
 
 class GrowboxOverviewPayload(TypedDict):
@@ -1038,11 +1037,10 @@ class GrowboxOverviewPayload(TypedDict):
     language: str
     entry_id: NotRequired[str]
     growbox: NotRequired[str]
-    navigation_path: NotRequired[str]
+    navigation_path: NotRequired[str | None]
     phase: NotRequired[str]
     phase_label: NotRequired[str]
     phase_day: NotRequired[int]
-    run_day: NotRequired[int]
     operating_mode: NotRequired[str]
     operating_mode_label: NotRequired[str]
     status: NotRequired[OverviewStatusPayload]
@@ -1054,7 +1052,7 @@ class GrowboxOverviewPayload(TypedDict):
     is_dark_period: NotRequired[bool]
     dark_period_light_leak_guard: NotRequired[bool]
     stability_current_pct: NotRequired[float | None]
-    stability_level: NotRequired[RunStabilityLevel]
+    stability_level: NotRequired[RunStabilityLevel | None]
     camera_entity_id: NotRequired[str | None]
     entities: NotRequired[OverviewEntitiesPayload]
     server_now_utc: NotRequired[str]

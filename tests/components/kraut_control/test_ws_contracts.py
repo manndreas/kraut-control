@@ -12,6 +12,7 @@ from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
     build_climate_targets_response,
     build_field_guide_payload,
+    build_growbox_overview_response,
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
@@ -30,6 +31,7 @@ from custom_components.kraut_control.frontend.schemas import (
     DeviationLocaleItem,
     DeviationRecord,
     FieldGuideConfig,
+    GrowboxOverviewPayload,
     JournalCategoryMeta,
     JournalPayload,
     JournalPhaseSegment,
@@ -39,6 +41,15 @@ from custom_components.kraut_control.frontend.schemas import (
     LightCyclePayload,
     LiveTelemetrySnapshot,
     NavSummaryPayload,
+    OverviewAlertItem,
+    OverviewCuringPayload,
+    OverviewDryingPayload,
+    OverviewEntitiesPayload,
+    OverviewLightPayload,
+    OverviewMetricPayload,
+    OverviewMetricsPayload,
+    OverviewStatusPayload,
+    OverviewTimerItem,
     PhaseReference,
     PhaseTipDeviation,
     PhaseTipPayload,
@@ -102,6 +113,7 @@ def test_generated_ws_types_are_in_sync(tmp_path: Path) -> None:
         ActuatorOverviewPayload,
         ClimateTargetsPayload,
         FieldGuideConfig,
+        GrowboxOverviewPayload,
         JournalPayload,
         LightCyclePayload,
         NavSummaryPayload,
@@ -166,6 +178,42 @@ def _assert_field_guide_matches(guide: dict[str, Any]) -> None:
                 )
 
 
+def _assert_growbox_overview_matches(overview: dict[str, Any]) -> None:
+    """Assert ``GrowboxOverviewPayload`` and every nested sub-payload conform to ``schemas.py``."""
+    _assert_matches_typeddict(overview, GrowboxOverviewPayload, label="growbox_overview")
+    _assert_matches_typeddict(
+        overview["status"], OverviewStatusPayload, label="growbox_overview.status"
+    )
+    for timer in overview["status"]["timers"]:
+        _assert_matches_typeddict(timer, OverviewTimerItem, label="growbox_overview.status.timer")
+    for alert in overview["alerts"]:
+        _assert_matches_typeddict(alert, OverviewAlertItem, label="growbox_overview.alert")
+    _assert_matches_typeddict(
+        overview["metrics"], OverviewMetricsPayload, label="growbox_overview.metrics"
+    )
+    for mkey in ("temp", "rh", "vpd"):
+        _assert_matches_typeddict(
+            overview["metrics"][mkey],
+            OverviewMetricPayload,
+            label=f"growbox_overview.metrics.{mkey}",
+        )
+    if overview.get("light") is not None:
+        _assert_matches_typeddict(
+            overview["light"], OverviewLightPayload, label="growbox_overview.light"
+        )
+    if overview.get("drying") is not None:
+        _assert_matches_typeddict(
+            overview["drying"], OverviewDryingPayload, label="growbox_overview.drying"
+        )
+    if overview.get("curing") is not None:
+        _assert_matches_typeddict(
+            overview["curing"], OverviewCuringPayload, label="growbox_overview.curing"
+        )
+    _assert_matches_typeddict(
+        overview["entities"], OverviewEntitiesPayload, label="growbox_overview.entities"
+    )
+
+
 async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) -> None:
     """Real backend WS payload builders must strictly satisfy their TypedDict contracts."""
     entry = await create_tent(hass, "Contract Tent", with_uis=True)
@@ -222,6 +270,9 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     guide = build_field_guide_payload(hass, language="en")
     _assert_field_guide_matches(guide)
 
+    overview = build_growbox_overview_response(hass, growbox=name, language="en")
+    _assert_growbox_overview_matches(overview)
+
     # Validate AiUploadPhotoPayload against real kraut_control/ai_upload_photo WS response
     import base64
     from unittest.mock import MagicMock
@@ -260,6 +311,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         (build_actuator_overview_response, ActuatorOverviewPayload, "actuator_overview(not_found)"),
         (build_journal_response, JournalPayload, "journal(not_found)"),
         (build_phase_tip_response, PhaseTipPayload, "phase_tip(not_found)"),
+        (build_growbox_overview_response, GrowboxOverviewPayload, "growbox_overview(not_found)"),
     ):
         nf = fn(hass, growbox="Nonexistent Box", language="en")
         assert nf["found"] is False
