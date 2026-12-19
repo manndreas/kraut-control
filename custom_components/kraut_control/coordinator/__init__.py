@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -1042,6 +1042,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         use_latest_snapshot: bool = False,
         timestamp: datetime | str | None = None,
         run_id: str | None = None,
+        curing_container_ids: Sequence[str] | None = None,
     ) -> tuple[RunJournalEntry, str | None, str]:
         """Record a dated grow-journal note with climate context (live or Recorder backfill)."""
         return await _async_add_journal_entry_impl(
@@ -1052,6 +1053,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             use_latest_snapshot=use_latest_snapshot,
             timestamp=timestamp,
             run_id=run_id,
+            curing_container_ids=curing_container_ids,
         )
 
     def _locate_journal_entry(

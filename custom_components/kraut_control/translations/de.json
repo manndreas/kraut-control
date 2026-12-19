@@ -1488,6 +1488,10 @@
         "run_id": {
           "name": "Run-ID (optional)",
           "description": "Optionale Run-ID eines archivierten Durchgangs für nachträgliche Notizen (Standard: aktiver Durchgang)."
+        },
+        "curing_container_ids": {
+          "name": "Gelüftete Curing-Behälter-IDs (optional)",
+          "description": "Optionale Liste der mit dieser Notiz gelüfteten Curing-Behälter-Untereintrags-IDs, damit Zeitstempel auch nach Umbenennungen und Durchgangswechseln erhalten bleiben."
         }
       }
     },

@@ -8,11 +8,13 @@
  * - Drying 60/60 equilibrium readiness block (drying day, 24h passive stability
  *   progress bar with honest reset/waiting status, explanatory `<kc-tooltip>`,
  *   clickable 60/60 Temp/RH target-band chips, and next-step link when ready),
- * - Curing phase day/week context header when jars are monitored in Curing,
+ * - Curing phase day/week context header with burping cadence guidance,
  * - Multi-container curing jar list with shared-scale 55%/58–62%/burp RH bullet
- *   gauges, honest offline temperature chips, last-burped age, and WCAG AA pills,
- * - Inline burp-container picker & preview bar (`Escape` cancels) writing via
- *   `kraut_control.add_journal_entry` with toast & optimistic card feedback,
+ *   gauges + legend, honest offline temperature chips, last-burped age, and
+ *   WCAG AA pills,
+ * - Focus-managed inline burp-container picker & preview bar (`Escape` cancels)
+ *   writing via `kraut_control.add_journal_entry` (with `curing_container_ids`)
+ *   and toast + optimistic card feedback,
  * - Real-time push updates via `kraut_control/subscribe_curing_overview`.
  */
 
@@ -36,6 +38,7 @@ import {
   formatPercent,
   formatRelativeBurpAge,
   formatTemp,
+  hasRelativeBurpTimestamp,
   type JarGaugeGeometry,
   type JarGaugeScale,
   jarStatusIcon,
@@ -62,10 +65,12 @@ import type {
 } from "../types.ts";
 import {
   dispatchMoreInfo,
+  isGermanLang,
   navigateToLovelacePath,
   resolveCardLabels,
   resolveCardLang,
   tCard,
+  unrefTimer,
 } from "./shared.ts";
 
 export type { CuringCardConfig, CuringTone, JarGaugeGeometry, JarGaugeScale };
@@ -82,10 +87,14 @@ export {
   formatPercent,
   formatRelativeBurpAge,
   formatTemp,
+  hasRelativeBurpTimestamp,
   jarStatusIcon,
   jarStatusLabelKey,
   jarStatusTone,
 };
+
+const _AGE_TICK_MS = 60_000;
+const _OPTIMISTIC_SERVER_SYNC_GRACE_MS = 5_000;
 
 export class KrautControlCuringCard extends LitElement {
   static override styles = [
@@ -107,6 +116,7 @@ export class KrautControlCuringCard extends LitElement {
     _selectedBurpIds: { state: true },
     _recentBurpedAt: { state: true },
     _lastLoggedAt: { state: true },
+    _nowMs: { state: true },
   };
 
   static getStubConfig(): CuringCardConfig {
@@ -116,9 +126,33 @@ export class KrautControlCuringCard extends LitElement {
     };
   }
 
+  static getConfigForm(): Record<string, unknown> {
+    return {
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "journal_path", selector: { text: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const keyMap: Readonly<Record<string, CuringCardI18nKey>> = {
+          growbox: "config_growbox",
+          show_header: "config_show_header",
+          journal_path: "config_journal_path",
+          entity: "config_entity",
+        };
+        const key = keyMap[schema.name];
+        return key ? CURING_CARD_I18N.en[key] : schema.name;
+      },
+    };
+  }
+
   private _hass: HomeAssistant | null = null;
   private _lastWatchKey = "";
+  private _lastParamsKey = "";
   private _retryAfterMs = 0;
+  private _ageTimer: ReturnType<typeof setInterval> | null = null;
+  private _escapeAttached = false;
   private _wsSub: WsSubscriptionController<CuringOverviewPayload>;
 
   declare private _config: CuringCardConfig;
@@ -131,6 +165,7 @@ export class KrautControlCuringCard extends LitElement {
   declare private _selectedBurpIds: string[];
   declare private _recentBurpedAt: Record<string, string>;
   declare private _lastLoggedAt: string | null;
+  declare private _nowMs: number;
 
   constructor() {
     super();
@@ -144,6 +179,7 @@ export class KrautControlCuringCard extends LitElement {
     this._selectedBurpIds = [];
     this._recentBurpedAt = {};
     this._lastLoggedAt = null;
+    this._nowMs = Date.now();
     this._wsSub = new WsSubscriptionController<CuringOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_curing_overview",
       fallbackType: "kraut_control/curing_overview",
@@ -152,8 +188,11 @@ export class KrautControlCuringCard extends LitElement {
         this._loading = false;
         this._error = null;
         this._retryAfterMs = 0;
+        this._nowMs = Date.now();
+        this._reconcileOptimisticBurps(payload.containers || []);
         this._reconcileBurpSelection(payload.containers || []);
         this._lastWatchKey = this._computeWatchKey();
+        this._syncAgeTimer();
       },
       onError: (err) => {
         this._loading = false;
@@ -164,15 +203,26 @@ export class KrautControlCuringCard extends LitElement {
   }
 
   setConfig(config: CuringCardConfig): void {
-    this._config = { ...(config || {}) };
+    const nextConfig: CuringCardConfig = { ...(config || {}) };
+    const targetChanged =
+      (nextConfig.growbox || "") !== (this._config.growbox || "") ||
+      (nextConfig.entity || "") !== (this._config.entity || "");
+    this._config = nextConfig;
     this._lastWatchKey = "";
     this._error = null;
     this._actionError = null;
     this._burpPanelOpen = false;
     this._selectedBurpIds = [];
     this._retryAfterMs = 0;
+    this._detachEscapeListener();
+    if (targetChanged) {
+      this._data = null;
+      this._recentBurpedAt = {};
+      this._lastLoggedAt = null;
+      this._stopAgeTimer();
+    }
     if (this._hass) {
-      this._syncSubscription(true);
+      this._syncSubscription(false);
     }
   }
 
@@ -186,8 +236,11 @@ export class KrautControlCuringCard extends LitElement {
     const watchKey = this._computeWatchKey();
     if (watchKey !== this._lastWatchKey) {
       this._lastWatchKey = watchKey;
+      const paramsKey = JSON.stringify(this._wsParams());
+      const paramsChanged = paramsKey !== this._lastParamsKey;
       this._syncSubscription(false);
-      if (!this._wsSub.isSubscribed) {
+      // Avoid firing a redundant callWS while subscribeMessage is already connecting on a param change.
+      if (!paramsChanged && !this._wsSub.isSubscribed) {
         void this._wsSub.refresh();
       } else {
         this.requestUpdate();
@@ -214,10 +267,22 @@ export class KrautControlCuringCard extends LitElement {
     if (this._hass) {
       this._syncSubscription(false);
     }
+    this._syncAgeTimer();
+    this._syncEscapeListener();
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._stopAgeTimer();
+    this._detachEscapeListener();
   }
 
   private _lang(): string {
-    return resolveCardLang(this._hass, this._config.language || this._data?.language);
+    if (this._config.language) return this._config.language;
+    if (this._hass?.locale?.language || this._hass?.language) {
+      return resolveCardLang(this._hass);
+    }
+    return this._data?.language || "en";
   }
 
   private _labels(): Readonly<Record<CuringCardI18nKey, string>> {
@@ -239,6 +304,7 @@ export class KrautControlCuringCard extends LitElement {
     if (!this._hass) return;
     const params = this._wsParams();
     const key = JSON.stringify(params);
+    this._lastParamsKey = key;
     if (!this._data) {
       this._loading = true;
     }
@@ -270,23 +336,111 @@ export class KrautControlCuringCard extends LitElement {
     return parts.join("|");
   }
 
+  private _syncAgeTimer(): void {
+    const containers = this._data?.containers ?? [];
+    const needsTick =
+      this.isConnected &&
+      hasRelativeBurpTimestamp(containers, this._recentBurpedAt, this._lastLoggedAt);
+    if (needsTick && this._ageTimer === null) {
+      this._ageTimer = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        this._nowMs = Date.now();
+      }, _AGE_TICK_MS);
+      unrefTimer(this._ageTimer);
+    } else if (!needsTick && this._ageTimer !== null) {
+      this._stopAgeTimer();
+    }
+  }
+
+  private _stopAgeTimer(): void {
+    if (this._ageTimer !== null) {
+      clearInterval(this._ageTimer);
+      this._ageTimer = null;
+    }
+  }
+
+  private _syncEscapeListener(): void {
+    if (typeof document === "undefined") return;
+    const shouldAttach = this.isConnected && this._burpPanelOpen;
+    if (shouldAttach && !this._escapeAttached) {
+      document.addEventListener("keydown", this._handleDocumentKeydown);
+      this._escapeAttached = true;
+    } else if (!shouldAttach && this._escapeAttached) {
+      this._detachEscapeListener();
+    }
+  }
+
+  private _detachEscapeListener(): void {
+    if (this._escapeAttached && typeof document !== "undefined") {
+      document.removeEventListener("keydown", this._handleDocumentKeydown);
+    }
+    this._escapeAttached = false;
+  }
+
+  private readonly _handleDocumentKeydown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && this._burpPanelOpen) {
+      ev.stopPropagation();
+      this._closeBurpPanel(true);
+    }
+  };
+
+  private _focusElement(selector: string): void {
+    void this.updateComplete.then(() => {
+      const target = this.shadowRoot?.querySelector<HTMLElement>(selector);
+      target?.focus();
+    });
+  }
+
+  private _reconcileOptimisticBurps(containers: readonly CuringContainerPayload[]): void {
+    const keys = Object.keys(this._recentBurpedAt);
+    if (keys.length === 0) return;
+    const byId = new Map(containers.map((c) => [c.container_id, c]));
+    let changed = false;
+    const next: Record<string, string> = { ...this._recentBurpedAt };
+    for (const cid of keys) {
+      const jar = byId.get(cid);
+      if (!jar) {
+        delete next[cid];
+        changed = true;
+        continue;
+      }
+      const localTs = Date.parse(next[cid]);
+      const serverIso = jar.last_burped_at;
+      const serverTs = serverIso ? Date.parse(serverIso) : Number.NaN;
+      // Drop optimistic entry once the server confirms this burp so later journal deletes clear it.
+      if (
+        !Number.isFinite(localTs) ||
+        (Number.isFinite(serverTs) && serverTs >= localTs - _OPTIMISTIC_SERVER_SYNC_GRACE_MS)
+      ) {
+        delete next[cid];
+        changed = true;
+      }
+    }
+    if (changed) {
+      this._recentBurpedAt = next;
+    }
+  }
+
   private _reconcileBurpSelection(containers: readonly CuringContainerPayload[]): void {
     if (!this._burpPanelOpen) return;
     if (containers.length === 0) {
       this._burpPanelOpen = false;
       this._selectedBurpIds = [];
+      this._detachEscapeListener();
       return;
     }
     const validIds = new Set(containers.map((c) => c.container_id));
     this._selectedBurpIds = this._selectedBurpIds.filter((id) => validIds.has(id));
   }
 
-  private _handleKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._burpPanelOpen) {
-      ev.stopPropagation();
-      this._burpPanelOpen = false;
+  private _closeBurpPanel(restoreFocus: boolean): void {
+    if (!this._burpPanelOpen) return;
+    this._burpPanelOpen = false;
+    this._detachEscapeListener();
+    if (restoreFocus) {
+      this._focusElement('[data-log-burp="true"]');
     }
-  };
+  }
 
   private _handleRetry(): void {
     this._error = null;
@@ -306,11 +460,13 @@ export class KrautControlCuringCard extends LitElement {
     if (!containers.length || this._loggingBurp) return;
     this._actionError = null;
     if (this._burpPanelOpen) {
-      this._burpPanelOpen = false;
+      this._closeBurpPanel(true);
       return;
     }
     this._selectedBurpIds = defaultBurpSelectionIds(containers);
     this._burpPanelOpen = true;
+    this._syncEscapeListener();
+    this._focusElement("[data-burp-pick]");
   }
 
   private _toggleBurpContainer(containerId: string): void {
@@ -341,7 +497,11 @@ export class KrautControlCuringCard extends LitElement {
     this._loggingBurp = true;
     this._actionError = null;
     try {
-      const serviceData = { text: noteText, category: "note" };
+      const serviceData = {
+        text: noteText,
+        category: "note",
+        curing_container_ids: [...selectedIds],
+      };
       if (typeof this._hass.callService === "function") {
         await this._hass.callService("kraut_control", "add_journal_entry", serviceData, {
           entity_id: statusEid,
@@ -362,7 +522,9 @@ export class KrautControlCuringCard extends LitElement {
       }
       this._recentBurpedAt = updatedRecent;
       this._lastLoggedAt = nowIso;
-      this._burpPanelOpen = false;
+      this._nowMs = Date.now();
+      this._closeBurpPanel(true);
+      this._syncAgeTimer();
       showToast(this._t("log_burp_toast"), { host: this, kind: "success" });
     } catch (err) {
       this._actionError = `${this._t("log_burp_error")} ${extractHaErrorMessage(err)}`;
@@ -422,7 +584,8 @@ export class KrautControlCuringCard extends LitElement {
           : formatPercent(check.value, 1, lang);
     const lowStr = formatCompactNum(check.band[0], lang);
     const highStr = formatCompactNum(check.band[1], lang);
-    const unitDisplay = kind === "temp" ? " °C" : lang.startsWith("de") ? " %" : "%";
+    const rawUnit = check.unit || (kind === "temp" ? "°C" : "%");
+    const unitDisplay = rawUnit === "%" ? (isGermanLang(lang) ? " %" : "%") : ` ${rawUnit.trim()}`;
     const targetText = this._t("check_target_hint", {
       low: lowStr,
       high: highStr,
@@ -430,7 +593,7 @@ export class KrautControlCuringCard extends LitElement {
     });
 
     let icon = "mdi:help-circle-outline";
-    let statusWord = this._t("check_unavailable");
+    let statusWord: string | null = null;
     if (check.status === "ok") {
       icon = "mdi:check-circle-outline";
       statusWord = this._t("check_ok");
@@ -441,7 +604,7 @@ export class KrautControlCuringCard extends LitElement {
       icon = "mdi:arrow-up-circle-outline";
       statusWord = this._t("check_high");
     }
-    const titleText = `${targetText} · ${statusWord}`;
+    const titleText = statusWord ? `${targetText} · ${statusWord}` : targetText;
     const ariaLabel = check.entity_id
       ? `${label} ${valStr} (${titleText}) — ${this._t("open_details")}`
       : `${label} ${valStr} (${titleText})`;
@@ -463,14 +626,7 @@ export class KrautControlCuringCard extends LitElement {
           </span>
           <span class="cur-check-band cur-tabular">${targetText}</span>
         </span>
-        <span class="cur-check-icons" aria-hidden="true">
-          <ha-icon class="cur-check-icon" icon=${icon}></ha-icon>
-          ${
-            check.entity_id
-              ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new"></ha-icon>`
-              : nothing
-          }
-        </span>
+        <ha-icon class="cur-check-icon" icon=${icon} aria-hidden="true"></ha-icon>
       </button>
     `;
   }
@@ -504,6 +660,10 @@ export class KrautControlCuringCard extends LitElement {
       target: targetStr,
       pct: Math.round(pct),
     });
+    const dryingTitle = this._t("drying_title");
+    const eqBtnAria = drying.equilibrium_entity_id
+      ? `${dryingTitle} — ${this._t("open_details")}`
+      : dryingTitle;
 
     return html`
       <div class="cur-drying" data-drying-block="true">
@@ -520,9 +680,10 @@ export class KrautControlCuringCard extends LitElement {
                   data-drying-eq-btn="true"
                   ?disabled=${!drying.equilibrium_entity_id}
                   title=${drying.equilibrium_entity_id ? this._t("open_details") : ""}
+                  aria-label=${eqBtnAria}
                   @click=${() => this._openMoreInfo(drying.equilibrium_entity_id)}
                 >
-                  <span class="cur-drying-title">${this._t("drying_title")}</span>
+                  <span class="cur-drying-title">${dryingTitle}</span>
                   ${
                     drying.equilibrium_entity_id
                       ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
@@ -531,7 +692,7 @@ export class KrautControlCuringCard extends LitElement {
                 </button>
                 <kc-tooltip
                   .text=${dryingTooltip}
-                  .label=${this._t("drying_title")}
+                  .label=${this._t("drying_tooltip_label")}
                 ></kc-tooltip>
               </div>
               <span class="cur-drying-sub">${statusText}</span>
@@ -613,7 +774,7 @@ export class KrautControlCuringCard extends LitElement {
                 <span class="cur-drying-title">${this._t("curing_title")}</span>
                 <kc-tooltip
                   .text=${this._t("curing_tooltip")}
-                  .label=${this._t("curing_title")}
+                  .label=${this._t("curing_tooltip_label")}
                 ></kc-tooltip>
               </div>
               <span class="cur-drying-sub">${cadence}</span>
@@ -810,7 +971,7 @@ export class KrautControlCuringCard extends LitElement {
           class="cur-gauge ${humidityEntity ? "is-clickable" : ""}"
           role="img"
           aria-label=${ariaGauge}
-          title=${humidityEntity ? openDetails : ""}
+          title=${ariaGauge}
           @click=${() => this._openMoreInfo(humidityEntity)}
         >
           <div class="cur-gauge-track">
@@ -828,10 +989,16 @@ export class KrautControlCuringCard extends LitElement {
               class="cur-gauge-danger"
               style="left: ${gauge.burpPct.toFixed(1)}%"
             ></div>
-            <div
-              class="cur-gauge-band"
-              style="left: ${gauge.lowPct.toFixed(1)}%; width: ${gauge.widthPct.toFixed(1)}%"
-            ></div>
+            ${
+              gauge.widthPct > 0
+                ? html`
+                    <div
+                      class="cur-gauge-band"
+                      style="left: ${gauge.lowPct.toFixed(1)}%; width: ${gauge.widthPct.toFixed(1)}%"
+                    ></div>
+                  `
+                : nothing
+            }
           </div>
           <div
             class="cur-gauge-burp-tick"
@@ -870,6 +1037,31 @@ export class KrautControlCuringCard extends LitElement {
               `
             : nothing
         }
+      </div>
+    `;
+  }
+
+  private _renderGaugeLegend(
+    containers: readonly CuringContainerPayload[],
+    lang: string,
+  ): TemplateResult {
+    const firstBand = containers[0]?.target_rh_band;
+    const lowStr = formatCompactNum(firstBand ? firstBand[0] : 58, lang);
+    const highStr = formatCompactNum(firstBand ? firstBand[1] : 62, lang);
+    return html`
+      <div class="cur-gauge-legend cur-tabular" data-gauge-legend="true">
+        <span class="cur-legend-item">
+          <span class="cur-legend-swatch is-too-dry" aria-hidden="true"></span>
+          <span>${this._t("gauge_legend_too_dry")}</span>
+        </span>
+        <span class="cur-legend-item">
+          <span class="cur-legend-swatch is-optimal" aria-hidden="true"></span>
+          <span>${this._t("gauge_legend_optimal", { low: lowStr, high: highStr })}</span>
+        </span>
+        <span class="cur-legend-item">
+          <span class="cur-legend-swatch is-burp" aria-hidden="true"></span>
+          <span>${this._t("gauge_legend_burp")}</span>
+        </span>
       </div>
     `;
   }
@@ -921,9 +1113,7 @@ export class KrautControlCuringCard extends LitElement {
             class="kc-btn-secondary"
             data-burp-cancel="true"
             ?disabled=${this._loggingBurp}
-            @click=${() => {
-              this._burpPanelOpen = false;
-            }}
+            @click=${() => this._closeBurpPanel(true)}
           >
             ${this._t("log_burp_cancel")}
           </button>
@@ -978,25 +1168,7 @@ export class KrautControlCuringCard extends LitElement {
       `;
     }
 
-    if (this._loading && !this._data) {
-      return html`
-        <ha-card>
-          ${this._renderHeader(this._config.growbox)}
-          <div class="kc-skeleton" aria-busy="true" aria-label=${this._t("loading")}>
-            <div class="kc-skel-row">
-              <span class="kc-skel-box" style="width:58%;height:20px"></span>
-              <span class="kc-skel-box" style="width:54px;height:18px"></span>
-            </div>
-            <span class="kc-skel-box" style="width:100%;height:8px;border-radius:999px"></span>
-            <div class="kc-skel-row">
-              <span class="kc-skel-box" style="width:48%;height:42px"></span>
-              <span class="kc-skel-box" style="width:48%;height:42px"></span>
-            </div>
-          </div>
-        </ha-card>
-      `;
-    }
-
+    // Check error before loading so background 30s retries do not flicker the error alert to a skeleton.
     if (this._error && !this._data) {
       return html`
         <ha-card>
@@ -1020,6 +1192,25 @@ export class KrautControlCuringCard extends LitElement {
       `;
     }
 
+    if (this._loading && !this._data) {
+      return html`
+        <ha-card>
+          ${this._renderHeader(this._config.growbox)}
+          <div class="kc-skeleton" aria-busy="true" aria-label=${this._t("loading")}>
+            <div class="kc-skel-row">
+              <span class="kc-skel-box" style="width:58%;height:20px"></span>
+              <span class="kc-skel-box" style="width:54px;height:18px"></span>
+            </div>
+            <span class="kc-skel-box" style="width:100%;height:8px;border-radius:999px"></span>
+            <div class="kc-skel-row">
+              <span class="kc-skel-box" style="width:48%;height:42px"></span>
+              <span class="kc-skel-box" style="width:48%;height:42px"></span>
+            </div>
+          </div>
+        </ha-card>
+      `;
+    }
+
     const data = this._data;
     if (!data?.found) {
       return html`
@@ -1036,28 +1227,40 @@ export class KrautControlCuringCard extends LitElement {
     const drying = data.drying ?? null;
     const containers = data.containers || [];
     const dueContainers = containers.filter((c) => c.burp_needed);
-    const burpCount = data.burp_needed_count ?? dueContainers.length;
+    const burpCount = dueContainers.length;
 
     if (!drying && containers.length === 0) {
-      const emptyMsg =
-        data.phase === "curing"
-          ? this._t("empty_curing_phase", { day: data.phase_day ?? 1 })
-          : this._t("empty_no_data");
+      if (data.phase === "curing") {
+        const day = data.phase_day ?? 1;
+        return html`
+          <ha-card>
+            ${this._renderHeader(data.growbox)}
+            <div class="cur-stack">
+              ${this._renderCuringContextBlock(day)}
+              <div class="kc-empty-state cur-empty-inline" data-empty-curing="true">
+                <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
+                <span>${this._t("empty_curing_phase", { day })}</span>
+              </div>
+            </div>
+          </ha-card>
+        `;
+      }
       return html`
         <ha-card>
           ${this._renderHeader(data.growbox)}
           <div class="kc-empty-state" data-empty-curing="true">
             <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
-            <span>${emptyMsg}</span>
+            <span>${this._t("empty_no_data")}</span>
           </div>
         </ha-card>
       `;
     }
 
-    const nowMs = Date.now();
+    const nowMs = this._nowMs;
     const labels = this._labels();
     const sharedScale = computeSharedJarScale(containers);
     const showCuringContext = !drying && data.phase === "curing" && containers.length > 0;
+    const effectiveJournalPath = this._config.journal_path || data.journal_path;
     const lastLoggedAge = formatRelativeBurpAge(this._lastLoggedAt, nowMs, labels);
     const burpBtnLabel = this._loggingBurp
       ? this._t("log_burp_saving")
@@ -1066,12 +1269,12 @@ export class KrautControlCuringCard extends LitElement {
         : this._t("log_burp_btn");
 
     return html`
-      <ha-card @keydown=${this._handleKeydown}>
+      <ha-card>
         ${this._renderHeader(data.growbox)}
         <div class="cur-stack">
           ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
 
-          ${drying ? this._renderDryingBlock(drying, data.journal_path, lang) : nothing}
+          ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang) : nothing}
 
           ${showCuringContext ? this._renderCuringContextBlock(data.phase_day ?? 1) : nothing}
 
@@ -1091,6 +1294,7 @@ export class KrautControlCuringCard extends LitElement {
                   <div class="cur-jars" data-jar-list="true">
                     ${containers.map((jar) => this._renderJarRow(jar, sharedScale, nowMs, lang))}
                   </div>
+                  ${this._renderGaugeLegend(containers, lang)}
                 `
               : nothing
           }
@@ -1115,8 +1319,6 @@ export class KrautControlCuringCard extends LitElement {
                 `
               : nothing
           }
-
-          ${this._burpPanelOpen && containers.length > 0 ? this._renderBurpPickerPanel(containers, lang) : nothing}
 
           ${
             containers.length > 0 && data.status_entity_id
@@ -1147,6 +1349,8 @@ export class KrautControlCuringCard extends LitElement {
                 `
               : nothing
           }
+
+          ${this._burpPanelOpen && containers.length > 0 ? this._renderBurpPickerPanel(containers, lang) : nothing}
         </div>
       </ha-card>
     `;

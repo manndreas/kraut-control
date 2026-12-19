@@ -30,9 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lockout**.
 - **Drying & Curing Card:** Added a dedicated harvest-stage card (auto-promoted
   into Column 3 on dedicated drying tents) displaying Drying `60/60` day and
-  24-hour equilibrium progress, clickable Temp/RH target checks, `58–62% RH`
-  curing container gauges with **Burp needed** alert pills, optional jar
-  temperature probes, and 1-tap Grow Journal burp logging.
+  24-hour equilibrium progress, clickable Temp/RH target checks, curing
+  day/week cadence context, `58–62% RH` curing container gauges with a shared
+  legend and **Burp needed** alert pills, optional jar temperature probes,
+  persistent per-container last-burped timestamps, an interactive Grow Journal
+  burp picker, and a visual Card Picker config form.
 - **Run, Energy & Maintenance Card & Carbon Filter Reset:** Consolidated the
   Grow Journal sidebar's lifecycle and energy tiles into one card showing
   run/phase days, **Current** vs. **Run average** stability, deduplicated live

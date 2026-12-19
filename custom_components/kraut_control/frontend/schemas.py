@@ -38,6 +38,7 @@ type CuringEquilibriumState = Literal[
     "ready",
     "holding",
     "paused_intervention",
+    "reset_high_rh",
     "waiting_rh",
     "unavailable",
 ]
@@ -829,6 +830,7 @@ class CuringContainerPayload(TypedDict):
     burp_alert_rh_pct: float
     burp_needed: bool
     rh_status: CuringJarRhStatus
+    last_burped_at: NotRequired[str | None]
     entities: CuringContainerEntities
 
 
@@ -844,6 +846,7 @@ class CuringOverviewPayload(TypedDict):
     phase_day: NotRequired[int]
     operating_mode: NotRequired[str]
     status_entity_id: NotRequired[str | None]
+    journal_path: NotRequired[str | None]
     server_now_utc: NotRequired[str]
     drying: NotRequired[CuringDryingPayload | None]
     containers: list[CuringContainerPayload]

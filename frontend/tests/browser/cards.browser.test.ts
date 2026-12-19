@@ -1645,7 +1645,7 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
   }
 });
 
-test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, burp badge, and 1-tap log with zero overflow at 360px", async () => {
+test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, legend, burp badge, and interactive picker with zero overflow at 360px", async () => {
   const payload: CuringOverviewPayload = {
     found: true,
     language: "de",
@@ -1723,6 +1723,14 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, bur
   };
 
   const loggedCalls: Array<Record<string, unknown>> = [];
+  let pushCuringPayload: ((next: CuringOverviewPayload) => void) | null = null;
+  const curingConn = {
+    subscribeMessage: async <T = unknown>(cb: (event: T) => void) => {
+      pushCuringPayload = cb as unknown as (next: CuringOverviewPayload) => void;
+      queueMicrotask(() => cb(payload as unknown as T));
+      return () => {};
+    },
+  };
   const wrapper = document.createElement("div");
   wrapper.style.width = "372px";
   const card = new KrautControlCuringCard();
@@ -1735,6 +1743,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, bur
       language: "de",
       locale: { language: "de" },
       states: {},
+      connection: curingConn,
       callWS: async <T>() => payload as unknown as T,
       callService: async (_domain, _service, data) => {
         loggedCalls.push(data ?? {});
@@ -1785,10 +1794,86 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, bur
     expect(String(loggedCalls[0].text)).toContain("Glas 1 — Headbuds");
     expect(card.shadowRoot?.querySelector('[data-last-logged-hint="true"]')).not.toBeNull();
 
-    // 360px mobile baseline: zero horizontal overflow
+    // 360px mobile baseline with header + decimal target bands + too_dry/unavailable/reset_high_rh states: zero overflow
+    expect(card.shadowRoot?.querySelector('[data-gauge-legend="true"]')).not.toBeNull();
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Open drying tooltip and dismiss with Escape inside real Chromium
+    const dryingTip = card.shadowRoot?.querySelector<HTMLElement>("kc-tooltip");
+    expect(dryingTip).not.toBeNull();
+    const tipBtn = dryingTip!.shadowRoot?.querySelector<HTMLButtonElement>(".kc-tip-btn");
+    expect(tipBtn).not.toBeNull();
+    tipBtn!.click();
+    await nextFrame(card);
+    expect(dryingTip!.hasAttribute("data-open")).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(dryingTip!.hasAttribute("data-open")).toBe(false);
+
+    // Reconfigure with show_header: true + decimal target bands + too_dry & unavailable jars at 360px
+    const decimalPayload: CuringOverviewPayload = {
+      ...payload,
+      drying: {
+        ...payload.drying!,
+        equilibrium_state: "reset_high_rh",
+        canopy_rh_pct: 66.2,
+        temp_check: {
+          value: 19.5,
+          band: [18.5, 20.5],
+          unit: "°C",
+          status: "ok",
+          entity_id: "sensor.dry_temp",
+        },
+        rh_check: {
+          value: 66.2,
+          band: [55.5, 60.5],
+          unit: "%",
+          status: "high",
+          entity_id: "sensor.dry_rh",
+        },
+      },
+      containers: [
+        {
+          ...payload.containers[0],
+          humidity_pct: 53.2,
+          burp_needed: false,
+          rh_status: "too_dry",
+        },
+        {
+          ...payload.containers[1],
+          humidity_pct: null,
+          has_temp_sensor: true,
+          temperature_c: null,
+          burp_needed: false,
+          rh_status: "unavailable",
+        },
+      ],
+      burp_needed_count: 0,
+    };
+    card.setConfig({ growbox: "Trockenzelt 60/60", language: "de", show_header: true });
+    expect(pushCuringPayload).not.toBeNull();
+    pushCuringPayload!(decimalPayload);
+    await nextFrame(card);
+    await waitForShadow(card, ".kc-card-header");
+    await waitForShadow(card, ".cur-jar-hint");
+    const haCard2 = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard2!.scrollWidth).toBeLessThanOrEqual(haCard2!.clientWidth + 1);
+    expect(card.shadowRoot?.querySelector(".cur-jar-hint")).not.toBeNull();
+
+    // Curing phase context header at 360px
+    const curingPhasePayload: CuringOverviewPayload = {
+      ...decimalPayload,
+      phase: "curing",
+      phase_day: 12,
+      drying: null,
+    };
+    card.setConfig({ growbox: "Trockenzelt 60/60", language: "de", show_header: false });
+    pushCuringPayload!(curingPhasePayload);
+    await nextFrame(card);
+    await waitForShadow(card, '[data-curing-context="true"]');
+    expect(haCard2!.scrollWidth).toBeLessThanOrEqual(haCard2!.clientWidth + 1);
   } finally {
     wrapper.remove();
   }

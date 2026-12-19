@@ -28,7 +28,7 @@ export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "n
 
 export type IrrigationMetricStatus = "ok" | "low" | "high" | "unavailable";
 
-export type CuringEquilibriumState = "ready" | "holding" | "paused_intervention" | "waiting_rh" | "unavailable";
+export type CuringEquilibriumState = "ready" | "holding" | "paused_intervention" | "reset_high_rh" | "waiting_rh" | "unavailable";
 
 export type CuringJarRhStatus = "burp_needed" | "elevated" | "in_band" | "dry" | "too_dry" | "unavailable";
 
@@ -706,6 +706,7 @@ export interface CuringContainerPayload {
   burp_alert_rh_pct: number;
   burp_needed: boolean;
   rh_status: CuringJarRhStatus;
+  last_burped_at?: string | null;
   entities: CuringContainerEntities;
 }
 
@@ -719,6 +720,7 @@ export interface CuringOverviewPayload {
   phase_day?: number;
   operating_mode?: string;
   status_entity_id?: string | null;
+  journal_path?: string | null;
   server_now_utc?: string;
   drying?: CuringDryingPayload | null;
   containers: CuringContainerPayload[];

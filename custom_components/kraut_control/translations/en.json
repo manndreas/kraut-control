@@ -1488,6 +1488,10 @@
         "run_id": {
           "name": "Run ID (optional)",
           "description": "Optional archived run ID to add a retroactive note (defaults to the active run)."
+        },
+        "curing_container_ids": {
+          "name": "Burped curing container IDs (optional)",
+          "description": "Optional list of curing container subentry IDs burped with this note so last-burped timestamps persist across renames and run rollovers."
         }
       }
     },

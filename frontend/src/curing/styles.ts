@@ -38,6 +38,21 @@ export const CURING_CARD_STYLES = css`
     transition: opacity 0.15s ease, color 0.15s ease;
   }
 
+  /* Keep secondary inline drill-down cues calm at rest; reveal clearly on hover/focus. */
+  .cur-status-pill .cur-drill-icon,
+  .cur-jar-temp-btn .cur-drill-icon {
+    opacity: 0;
+    margin-left: -2px;
+  }
+
+  .cur-status-pill:hover:not(:disabled) .cur-drill-icon,
+  .cur-status-pill:focus-visible .cur-drill-icon,
+  .cur-jar-temp-btn:hover:not(:disabled) .cur-drill-icon,
+  .cur-jar-temp-btn:focus-visible .cur-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
+  }
+
   .cur-title-row {
     display: inline-flex;
     align-items: center;
@@ -118,7 +133,8 @@ export const CURING_CARD_STYLES = css`
     background: var(--kc-hover-bg);
   }
 
-  .cur-drying-ident:hover:not(:disabled) .cur-drill-icon {
+  .cur-drying-ident:hover:not(:disabled) .cur-drill-icon,
+  .cur-drying-ident:focus-visible .cur-drill-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
   }
@@ -140,14 +156,15 @@ export const CURING_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
+  /* Mix semantic icon accents with --primary-text-color for >= 3:1 AA contrast on Light & Dark tints. */
   .cur-badge-circle.is-ok {
-    background: color-mix(in srgb, #10b981 18%, transparent);
-    color: #10b981;
+    background: color-mix(in srgb, var(--success-color, #10b981) 18%, transparent);
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
   }
 
   .cur-badge-circle.is-info {
-    background: color-mix(in srgb, #0ea5e9 18%, transparent);
-    color: #0ea5e9;
+    background: color-mix(in srgb, var(--info-color, #0ea5e9) 18%, transparent);
+    color: color-mix(in srgb, var(--info-color, #0ea5e9) 62%, var(--primary-text-color));
   }
 
   .cur-badge-circle.is-warn {
@@ -226,7 +243,7 @@ export const CURING_CARD_STYLES = css`
   .cur-eq-fill {
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: #0ea5e9;
+    background: var(--info-color, #0ea5e9);
     transition: width 0.25s ease;
   }
 
@@ -235,7 +252,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-eq-fill.is-ok {
-    background: #10b981;
+    background: var(--success-color, #10b981);
   }
 
   .cur-eq-fill.is-warn {
@@ -258,14 +275,14 @@ export const CURING_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
-  /* Keep >= 4.5:1 AA contrast in Light & Dark themes by pairing primary text with a green icon. */
+  /* Keep >= 4.5:1 AA contrast in Light & Dark themes by pairing primary text with a darkened green icon. */
   .cur-eq-hours.is-ok {
     color: var(--primary-text-color);
     --mdc-icon-size: 15px;
   }
 
   .cur-eq-hours.is-ok ha-icon {
-    color: #10b981;
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
   }
 
   /* ── 60/60 Target Check Chips ──────────────────────────────────────────── */
@@ -301,23 +318,18 @@ export const CURING_CARD_STYLES = css`
     border-color: var(--primary-color, #03a9f4);
   }
 
-  .cur-check-chip:hover:not(:disabled) .cur-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
-  }
-
   .cur-check-chip:disabled {
     cursor: default;
   }
 
   .cur-check-chip.is-ok {
-    border-color: color-mix(in srgb, #10b981 36%, transparent);
-    background: color-mix(in srgb, #10b981 9%, transparent);
+    border-color: color-mix(in srgb, var(--success-color, #10b981) 36%, transparent);
+    background: color-mix(in srgb, var(--success-color, #10b981) 9%, transparent);
   }
 
   .cur-check-chip.is-low {
-    border-color: color-mix(in srgb, #3b82f6 40%, transparent);
-    background: color-mix(in srgb, #3b82f6 10%, transparent);
+    border-color: color-mix(in srgb, var(--info-color, #3b82f6) 40%, transparent);
+    background: color-mix(in srgb, var(--info-color, #3b82f6) 10%, transparent);
   }
 
   .cur-check-chip.is-high {
@@ -330,6 +342,7 @@ export const CURING_CARD_STYLES = css`
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+    flex: 1 1 0%;
   }
 
   .cur-check-top {
@@ -355,13 +368,8 @@ export const CURING_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     white-space: nowrap;
-  }
-
-  .cur-check-icons {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .cur-check-icon {
@@ -371,11 +379,11 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-check-chip.is-ok .cur-check-icon {
-    color: #10b981;
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
   }
 
   .cur-check-chip.is-low .cur-check-icon {
-    color: #3b82f6;
+    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color));
   }
 
   .cur-check-chip.is-high .cur-check-icon {
@@ -402,6 +410,11 @@ export const CURING_CARD_STYLES = css`
     font-weight: 600;
     letter-spacing: 0.02em;
     color: var(--secondary-text-color);
+  }
+
+  .cur-empty-inline {
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
   }
 
   /* ── Curing Container Rows ─────────────────────────────────────────────── */
@@ -474,7 +487,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-icon.is-ok {
-    color: #10b981;
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
   }
 
   .cur-jar-icon.is-warn {
@@ -482,7 +495,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-icon.is-info {
-    color: #3b82f6;
+    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color));
   }
 
   .cur-jar-name {
@@ -521,11 +534,6 @@ export const CURING_CARD_STYLES = css`
     border-color: var(--primary-color, #03a9f4);
   }
 
-  button.cur-status-pill:hover:not(:disabled) .cur-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
-  }
-
   .cur-status-pill.is-error {
     background: color-mix(in srgb, var(--error-color, #e53935) 14%, transparent);
     border-color: color-mix(in srgb, var(--error-color, #e53935) 52%, transparent);
@@ -536,12 +544,12 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-status-pill.is-ok {
-    background: color-mix(in srgb, #10b981 13%, transparent);
-    border-color: color-mix(in srgb, #10b981 44%, transparent);
+    background: color-mix(in srgb, var(--success-color, #10b981) 13%, transparent);
+    border-color: color-mix(in srgb, var(--success-color, #10b981) 44%, transparent);
   }
 
   .cur-status-pill.is-ok ha-icon:not(.cur-drill-icon) {
-    color: #10b981;
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
   }
 
   .cur-status-pill.is-warn {
@@ -554,12 +562,12 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-status-pill.is-info {
-    background: color-mix(in srgb, #3b82f6 13%, transparent);
-    border-color: color-mix(in srgb, #3b82f6 44%, transparent);
+    background: color-mix(in srgb, var(--info-color, #3b82f6) 13%, transparent);
+    border-color: color-mix(in srgb, var(--info-color, #3b82f6) 44%, transparent);
   }
 
   .cur-status-pill.is-info ha-icon:not(.cur-drill-icon) {
-    color: #3b82f6;
+    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color));
   }
 
   .cur-status-pill.is-muted {
@@ -606,7 +614,8 @@ export const CURING_CARD_STYLES = css`
     background: var(--kc-hover-bg);
   }
 
-  .cur-jar-rh-btn:hover:not(:disabled) .cur-drill-icon {
+  .cur-jar-rh-btn:hover:not(:disabled) .cur-drill-icon,
+  .cur-jar-rh-btn:focus-visible .cur-drill-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
   }
@@ -615,7 +624,7 @@ export const CURING_CARD_STYLES = css`
     cursor: default;
   }
 
-  /* 55% error mix ensures >= 6.3:1 Dark and >= 8:1 Light WCAG AA contrast. */
+  /* 55% error mix ensures >= 6.2:1 Dark and >= 7.4:1 Light WCAG AA contrast. */
   .cur-jar-rh-btn.is-error {
     color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color));
   }
@@ -656,11 +665,6 @@ export const CURING_CARD_STYLES = css`
   .cur-jar-temp-btn:hover:not(:disabled) {
     background: var(--kc-hover-bg);
     border-color: var(--primary-color, #03a9f4);
-  }
-
-  .cur-jar-temp-btn:hover:not(:disabled) .cur-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
   }
 
   .cur-jar-temp-btn:disabled {
@@ -716,7 +720,7 @@ export const CURING_CARD_STYLES = css`
     top: 0;
     bottom: 0;
     left: 0;
-    background: color-mix(in srgb, #f59e0b 18%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 20%, transparent);
   }
 
   .cur-gauge-danger {
@@ -732,9 +736,9 @@ export const CURING_CARD_STYLES = css`
     top: 0;
     bottom: 0;
     box-sizing: border-box;
-    background: color-mix(in srgb, #10b981 36%, transparent);
-    border-left: 1.5px solid #10b981;
-    border-right: 1.5px solid #10b981;
+    background: color-mix(in srgb, var(--success-color, #10b981) 36%, transparent);
+    border-left: 1.5px solid var(--success-color, #10b981);
+    border-right: 1.5px solid var(--success-color, #10b981);
   }
 
   .cur-gauge-burp-tick {
@@ -765,7 +769,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-gauge-needle.is-ok {
-    background: #10b981;
+    background: var(--success-color, #10b981);
   }
 
   .cur-gauge-needle.is-error {
@@ -777,7 +781,49 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-gauge-needle.is-info {
-    background: #3b82f6;
+    background: var(--info-color, #3b82f6);
+  }
+
+  /* Flat unbordered legend row documenting every color drawn in the RH bullet gauge. */
+  .cur-gauge-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--kc-divider);
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    color: var(--secondary-text-color);
+  }
+
+  .cur-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .cur-legend-swatch {
+    width: 10px;
+    height: 6px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  .cur-legend-swatch.is-too-dry {
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 38%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 65%, transparent);
+  }
+
+  .cur-legend-swatch.is-optimal {
+    background: color-mix(in srgb, var(--success-color, #10b981) 42%, transparent);
+    border: 1px solid var(--success-color, #10b981);
+  }
+
+  .cur-legend-swatch.is-burp {
+    background: color-mix(in srgb, var(--error-color, #e53935) 30%, transparent);
+    border-left: 2px solid var(--error-color, #e53935);
   }
 
   .cur-jar-meta {
@@ -904,7 +950,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-footer-hint ha-icon {
-    color: #10b981;
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
   }
 
   .cur-burp-log-btn {
@@ -918,8 +964,8 @@ export const CURING_CARD_STYLES = css`
     margin-top: 0;
   }
 
-  /* ── Narrow Container Responsiveness (< 280px; 3-col desktop is ~340px) ── */
-  @container (max-width: 280px) {
+  /* ── Narrow Container Responsiveness (< 320px; 360px mobile card inner is ~328px) */
+  @container (max-width: 320px) {
     .cur-checks {
       grid-template-columns: 1fr;
     }

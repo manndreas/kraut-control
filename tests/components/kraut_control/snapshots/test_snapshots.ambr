@@ -146,6 +146,7 @@
         }),
       }),
       'result': dict({
+        'active_moisture_intervention': False,
         'active_priority': 3,
         'advisor_recommendation': None,
         'commands': list([
@@ -501,6 +502,8 @@
         'active_phase': 'early_flower',
         'carbon_filter_wear_hours': 0.0,
         'completed_flower_days': 0,
+        'curing_last_burped': dict({
+        }),
         'current_run_journal': list([
         ]),
         'current_run_metadata': dict({

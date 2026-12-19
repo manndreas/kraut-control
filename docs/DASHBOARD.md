@@ -281,15 +281,17 @@ automatically via WebSocket:
   **Airflow** on dedicated drying tents without a grow light). Displays Drying
   `60/60` day count, 24-hour passive equilibrium progress with honest reset and
   status feedback, clickable live `60/60` Temp/RH target-band chips, curing
-  day/week context, top-first **Burp needed** alerts, shared-scale `58–62% RH`
-  bullet gauges with `< 55%` stall and burp-threshold markers, jar temperature
-  probes (including offline state), last-burped timestamps, and an interactive
-  Grow Journal burp picker:
+  day/week context (even before adding jar subentries), top-first **Burp
+  needed** alerts, shared-scale `58–62% RH` bullet gauges with `< 55%` stall,
+  burp-threshold markers, and a flat gauge legend, jar temperature probes
+  (including offline state), persistent last-burped timestamps, an interactive
+  Grow Journal burp picker, and a visual Card Picker config form:
 
   ```yaml
   type: custom:kraut-control-curing-card
   growbox: Drying Tent 60/60     # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  journal_path: /kraut-control/drying-tent-60-60-journal  # optional custom-dashboard override
   ```
 
 - **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**

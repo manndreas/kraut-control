@@ -344,6 +344,9 @@ Logbook; `SupportsResponse.OPTIONAL`).
   window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
   Recorder (with Long-Term Statistics fallback for > 10 days).
 - **`run_id`** *(optional string)*: Add a retroactive note to an archived run.
+- **`curing_container_ids`** *(optional list of strings)*: Curing container
+  subentry IDs burped with this note so per-container last-burped timestamps
+  persist across container renames and run rollovers.
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 

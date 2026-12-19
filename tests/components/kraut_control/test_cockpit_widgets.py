@@ -2437,11 +2437,7 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         SUBENTRY_TYPE_CURING_CONTAINER,
         WS_TYPE_CURING_OVERVIEW,
     )
-    from custom_components.kraut_control.engine import (
-        ActuatorRole,
-        ActuatorStateSnapshot,
-        GrowthPhase,
-    )
+    from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.frontend import build_curing_overview_response
     from custom_components.kraut_control.frontend.widgets.curing import (
         _classify_climate_check,
@@ -2487,10 +2483,50 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
                 phase="curing",
                 phase_day=1,
                 category="note",
-                text="Jar 1 Top gelüftet (65,0 % LF)",
+                text="Jar 1 Top gelüftet (65,0 % rF)",
             ),
         ],
         [("j1", "Jar 1 Top")],
+    ) == {"j1": now_utc.isoformat()}
+    # Prefix-colliding jar names ("Jar 1" vs "Jar 10") and negated notes must not falsely match
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="e3",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burped Jar 10 (65.0% RH)",
+            ),
+            RunJournalEntry(
+                entry_id="e4",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Checked Jar 1 — no need to burp today",
+            ),
+        ],
+        [("j1", "Jar 1"), ("j10", "Jar 10")],
+    ) == {"j10": now_utc.isoformat()}
+    # Structured burped_container_ids match even after renaming the container
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="e5",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burped Old Name (64.5% RH)",
+                burped_container_ids=("j1",),
+            ),
+        ],
+        [("j1", "Renamed Jar")],
     ) == {"j1": now_utc.isoformat()}
     assert (
         _classify_climate_check(value=None, low=18.0, high=20.0, unit="°C", entity_id=None)[
@@ -2665,19 +2701,60 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert ready_res["drying"]["equilibrium_state"] == "ready"
     assert ready_res["drying"]["equilibrium_pct"] == 100.0
 
-    # Paused due to active dehumidifier intervention
-    active_dehum = ActuatorStateSnapshot(
-        actuator_id="switch.cur_dehum",
-        role=ActuatorRole.DEHUMIDIFIER,
-        is_on=True,
-    )
+    # Reset due to engine-canonical active moisture intervention
     coord.data = replace(
         orig_data,
-        snapshot=replace(orig_data.snapshot, actuators=(active_dehum,)),
+        result=replace(orig_data.result, active_moisture_intervention=True),
     )
     paused_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
     assert paused_res["drying"]["equilibrium_state"] == "paused_intervention"
     assert paused_res["drying"]["active_moisture_intervention"] is True
+
+    # Unrounded boundary accuracy: 57.96% stays waiting_rh; 64.04% triggers reset_high_rh;
+    # jar at 63.96% with burp_needed=False stays elevated (never contradicts burp_needed)
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=57.96),
+        ),
+    )
+    assert (
+        build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
+            "drying"
+        ]["equilibrium_state"]
+        == "waiting_rh"
+    )
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=64.04),
+        ),
+    )
+    assert (
+        build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
+            "drying"
+        ]["equilibrium_state"]
+        == "reset_high_rh"
+    )
+    jar1_snap = orig_data.snapshot.curing_containers[0]
+    coord.data = replace(
+        orig_data,
+        snapshot=replace(
+            orig_data.snapshot,
+            curing_containers=(
+                replace(jar1_snap, humidity_pct=63.96),
+                *orig_data.snapshot.curing_containers[1:],
+            ),
+        ),
+        result=replace(orig_data.result, curing_burp_container_ids=()),
+    )
+    boundary_jar_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert boundary_jar_res["containers"][0]["burp_needed"] is False
+    assert boundary_jar_res["containers"][0]["rh_status"] == "elevated"
 
     # Reset above 64% RH (> eq_max + 2%)
     coord.data = replace(
@@ -2759,6 +2836,140 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert sent[0][0] == 88
     assert sent[0][1]["found"] is True
     assert len(sent[0][1]["containers"]) == 3
+
+    # Structured burped_container_ids in journal fallback (partial match + early exit)
+    assert _find_last_burped_by_container(
+        [
+            RunJournalEntry(
+                entry_id="eb1",
+                timestamp_utc=now_utc - timedelta(hours=2),
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burp batch 1",
+                burped_container_ids=("j1",),
+            ),
+            RunJournalEntry(
+                entry_id="eb2",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="curing",
+                phase_day=1,
+                category="note",
+                text="Burp batch 2",
+                burped_container_ids=("j2",),
+            ),
+        ],
+        [("j1", "Jar 1"), ("j2", "Jar 2")],
+    ) == {"j2": now_utc.isoformat(), "j1": (now_utc - timedelta(hours=2)).isoformat()}
+
+    # 4) Structured burp tracking via add/update/delete journal entry + run rollover + night_temp_offset
+    # + disabled sidebar journal_path + schema contract conformance
+    from custom_components.kraut_control.const import (
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        OPT_NIGHT_TEMP_OFFSET_C,
+    )
+    from custom_components.kraut_control.frontend.schemas import (
+        CuringContainerPayload,
+        CuringDryingPayload,
+        CuringOverviewPayload,
+    )
+    from custom_components.kraut_control.frontend.widgets.curing import _resolve_journal_path
+    from custom_components.kraut_control.journal_service import _recompute_curing_last_burped
+    from custom_components.kraut_control.store import LastRunSummary
+
+    # Unknown entry_id falls back to root dashboard path -> _resolve_journal_path returns None
+    assert _resolve_journal_path(hass, "nonexistent_entry_id") is None
+
+    # Empty affected_ids is a safe no-op
+    _recompute_curing_last_burped(coord.stored_state, ())
+
+    # Ensure current run started at least 2h ago so backdated timestamp edits stay inside run bounds
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now_utc - timedelta(hours=2),
+    )
+
+    jar1_id = coord.curing_container_subentries[0].subentry_id
+    j_entry, _, _ = await coord.async_add_journal_entry(
+        text="Burped Jar 1 Top (65.5% RH)",
+        category="note",
+        curing_container_ids=[jar1_id],
+    )
+    assert jar1_id in coord.stored_state.curing_last_burped
+    # Backdated burp note must not move curing_last_burped backward (monotonic advance)
+    older_note_ts = (j_entry.timestamp_utc - timedelta(minutes=30)).isoformat()
+    await coord.async_add_journal_entry(
+        text="Earlier burp",
+        category="note",
+        timestamp=older_note_ts,
+        curing_container_ids=[jar1_id],
+    )
+    assert coord.stored_state.curing_last_burped[jar1_id] == j_entry.timestamp_utc
+
+    # Structured timestamp survives clearing current_run_journal (e.g. run rollover)
+    coord.stored_state.current_run_journal.clear()
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now_utc,
+            total_days=60,
+            flower_days=40,
+            total_energy_kwh=100.0,
+            journal=(
+                RunJournalEntry(
+                    entry_id="arch_burp",
+                    timestamp_utc=now_utc,
+                    run_day=58,
+                    phase="curing",
+                    phase_day=2,
+                    category="note",
+                    text="Burped Jar 2 Mid (64.2% RH)",
+                ),
+            ),
+        )
+    )
+    rollover_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert rollover_res["containers"][0]["last_burped_at"] == j_entry.timestamp_utc.isoformat()
+    assert rollover_res["containers"][1]["last_burped_at"] == now_utc.isoformat()
+
+    # Re-add structured entry, backdate via update, then delete -> curing_last_burped clears
+    j_entry2, _, _ = await coord.async_add_journal_entry(
+        text="Burped Jar 1 Top again",
+        category="note",
+        curing_container_ids=[jar1_id],
+    )
+    older_ts = (j_entry2.timestamp_utc - timedelta(minutes=10)).isoformat()
+    updated_entry, _ = await coord.async_update_journal_entry(
+        entry_id=j_entry2.entry_id,
+        timestamp=older_ts,
+    )
+    assert coord.stored_state.curing_last_burped[jar1_id] == updated_entry.timestamp_utc
+    await coord.async_delete_journal_entry(entry_id=j_entry2.entry_id)
+    assert jar1_id not in coord.stored_state.curing_last_burped
+
+    # night_temp_offset_c shifts Drying temp_check (0/24 dark uses night_temp_c) and disabling
+    # sidebar dashboard omits journal_path
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            OPT_NIGHT_TEMP_OFFSET_C: 1.5,
+            CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+        },
+    )
+    offset_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert offset_res["drying"] is not None
+    assert offset_res["drying"]["temp_check"]["band"] == (19.5, 21.5)
+    assert offset_res["journal_path"] is None
+
+    # Schema contract conformance: all returned keys must exist on CuringOverviewPayload TypedDicts
+    assert set(offset_res.keys()) <= set(CuringOverviewPayload.__annotations__.keys())
+    assert set(offset_res["drying"].keys()) <= set(CuringDryingPayload.__annotations__.keys())
+    for jar_payload in offset_res["containers"]:
+        assert set(jar_payload.keys()) <= set(CuringContainerPayload.__annotations__.keys())
 
 
 async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant) -> None:

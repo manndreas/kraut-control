@@ -356,12 +356,29 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-curing-card",
       name: "KrautControl Drying & Curing",
       description:
-        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and 1-tap Grow Journal burp logging.",
+        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
       preview: true,
     },
     stubConfig: () => ({
       type: "custom:kraut-control-curing-card",
       show_header: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "journal_path", selector: { text: {} } },
+        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
+      ],
+      computeLabel: (schema: { name: string }) => {
+        const labels: Readonly<Record<string, string>> = {
+          growbox: "Growbox name (optional)",
+          show_header: "Show card header",
+          journal_path: "Journal navigation path (optional)",
+          entity: "Growbox entity (optional)",
+        };
+        return labels[schema.name] ?? schema.name;
+      },
     }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },

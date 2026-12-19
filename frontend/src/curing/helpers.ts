@@ -17,6 +17,7 @@ export interface CuringCardConfig {
   growbox?: string;
   entity?: string;
   show_header?: boolean;
+  journal_path?: string;
   language?: string;
 }
 
@@ -57,13 +58,16 @@ export function computeSharedJarScale(
   for (const jar of containers) {
     const rawLow =
       jar.target_rh_band && Number.isFinite(jar.target_rh_band[0]) ? jar.target_rh_band[0] : 58;
+    const rawHigh =
+      jar.target_rh_band && Number.isFinite(jar.target_rh_band[1]) ? jar.target_rh_band[1] : 62;
     const targetLow = Math.max(0, Math.min(100, rawLow));
+    const targetHigh = Math.max(targetLow, Math.min(100, rawHigh));
     const burp = Math.max(
       0,
       Math.min(100, Number.isFinite(jar.burp_alert_rh_pct) ? jar.burp_alert_rh_pct : 64),
     );
     scaleMin = Math.min(scaleMin, Math.max(0, targetLow - 10));
-    scaleMax = Math.max(scaleMax, Math.min(100, burp + 6));
+    scaleMax = Math.max(scaleMax, Math.min(100, Math.max(burp, targetHigh) + 6));
     if (
       jar.rh_status !== "unavailable" &&
       jar.humidity_pct !== null &&
@@ -101,7 +105,7 @@ export function computeJarGauge(
   let scaleMin = sharedScale ? sharedScale.scaleMin : Math.min(45, Math.max(0, targetLow - 10));
   let scaleMax = sharedScale
     ? sharedScale.scaleMax
-    : Math.max(75, Math.min(100, burpThreshold + 6));
+    : Math.max(75, Math.min(100, Math.max(burpThreshold, targetHigh) + 6));
   if (hasLive) {
     scaleMin = Math.max(0, Math.min(scaleMin, humidityPct - 3));
     scaleMax = Math.min(100, Math.max(scaleMax, humidityPct + 3));
@@ -113,9 +117,16 @@ export function computeJarGauge(
 
   const tooDryPct = pctOf(CURING_TOO_DRY_RH_PCT);
   const lowPct = pctOf(targetLow);
-  const highPct = pctOf(targetHigh);
-  const widthPct = Math.max(4, highPct - lowPct);
   const burpPct = pctOf(burpThreshold);
+  // Clip the green target band at the burp threshold so custom thresholds <= 62% never overlap red.
+  const visualHigh = Math.min(targetHigh, burpThreshold);
+  const highPct = pctOf(visualHigh);
+  const widthPct =
+    visualHigh <= targetLow
+      ? 0
+      : burpThreshold > targetHigh
+        ? Math.max(4, highPct - lowPct)
+        : Math.max(2, highPct - lowPct);
   const needlePct = hasLive ? pctOf(humidityPct) : null;
 
   return {
@@ -132,6 +143,22 @@ export function computeJarGauge(
     needlePct,
     status,
   };
+}
+
+/** Return true when any displayed burp timestamp needs periodic relative-age refreshes. */
+export function hasRelativeBurpTimestamp(
+  containers: readonly CuringContainerPayload[],
+  recentBurpedAt: Readonly<Record<string, string>>,
+  lastLoggedAt: string | null,
+): boolean {
+  if (lastLoggedAt && Number.isFinite(Date.parse(lastLoggedAt))) return true;
+  for (const jar of containers) {
+    const serverIso = jar.last_burped_at;
+    if (serverIso && Number.isFinite(Date.parse(serverIso))) return true;
+    const localIso = recentBurpedAt[jar.container_id];
+    if (localIso && Number.isFinite(Date.parse(localIso))) return true;
+  }
+  return false;
 }
 
 /** Map a drying equilibrium state to its MDI icon. */
@@ -331,7 +358,8 @@ export function buildBurpJournalNote(
 
   if (targets.length === 1) {
     const only = targets[0];
-    const head = labels.log_burp_note_single.replace("{name}", only.name);
+    // Use a replacer callback so `$` characters in container names are treated literally.
+    const head = labels.log_burp_note_single.replace("{name}", () => only.name);
     return `${head} (${fmtReading(only)})`;
   }
 

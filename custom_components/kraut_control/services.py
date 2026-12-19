@@ -116,6 +116,7 @@ ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
 ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
 ATTR_TIMESTAMP: Final = "timestamp"
 ATTR_RUN_ID: Final = "run_id"
+ATTR_CURING_CONTAINER_IDS: Final = "curing_container_ids"
 ATTR_ENTRY_ID: Final = "entry_id"
 ATTR_SNAPSHOT_PATH: Final = "snapshot_path"
 ATTR_FILE_PATH: Final = "file_path"
@@ -259,6 +260,7 @@ _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_RUN_ID): cv.string,
+    vol.Optional(ATTR_CURING_CONTAINER_IDS): vol.All(cv.ensure_list, [cv.string]),
 }
 ADD_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_ADD_JOURNAL_ENTRY_FIELDS)
 
@@ -878,6 +880,8 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     timestamp = str(raw_ts) if raw_ts is not None else None
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
+    raw_cids = call.data.get(ATTR_CURING_CONTAINER_IDS)
+    curing_container_ids = [str(cid) for cid in raw_cids] if isinstance(raw_cids, list) else None
 
     created: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -889,6 +893,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             use_latest_snapshot=use_latest_snapshot,
             timestamp=timestamp,
             run_id=run_id,
+            curing_container_ids=curing_container_ids,
         )
         created.append(
             {

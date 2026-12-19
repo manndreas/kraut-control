@@ -610,5 +610,6 @@ class TickResult:
     next_light_transition_utc: datetime | None = None
     planned_commands: tuple[ActuatorCommand, ...] = ()
     drying_equilibrium_reached: bool = False
+    active_moisture_intervention: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
