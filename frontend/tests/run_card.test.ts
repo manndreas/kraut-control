@@ -23,6 +23,7 @@ import {
   statusToneIcon,
 } from "../src/cards/run-card.ts";
 import type {
+  HassConnection,
   HomeAssistant,
   RunCarbonFilterPayload,
   RunEnergyPayload,
@@ -629,11 +630,14 @@ test("run-card handles reconnects, runtime language switches, setConfig target s
     unsubbed: boolean;
   }> = [];
 
-  const makeConn = () => ({
-    subscribeMessage: async (cb: (payload: unknown) => void, params: Record<string, unknown>) => {
+  const makeConn = (): HassConnection => ({
+    subscribeMessage: async <T = unknown>(
+      cb: (payload: T) => void,
+      params: Record<string, unknown>,
+    ) => {
       const rec = {
         params,
-        cb: cb as (p: RunOverviewPayload) => void,
+        cb: cb as unknown as (p: RunOverviewPayload) => void,
         unsubbed: false,
       };
       subs.push(rec);
