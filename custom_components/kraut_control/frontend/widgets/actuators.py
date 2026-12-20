@@ -29,6 +29,7 @@ from ...adapters import (
     SwitchedDimmerAdapter,
     ValveActuatorAdapter,
 )
+from ...capabilities import is_grow_light_dimmable
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
 from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
 from ...entity_state import is_state_unavailable
@@ -38,7 +39,6 @@ from ...logbook import priority_code
 from .common import (
     _build_entry_entity_map,
     _friendly_name,
-    _is_grow_light_dimmable,
     _lookup_entity_id,
     _not_found_payload,
     _resolve_entry_for_widget,
@@ -119,7 +119,7 @@ def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> s
     if isinstance(adapter, ClimateActuatorAdapter):
         return "temperature"
     if isinstance(adapter, LightActuatorAdapter):
-        return "variable" if _is_grow_light_dimmable(hass, adapter.actuator_id) else "binary"
+        return "variable" if is_grow_light_dimmable(hass, adapter.actuator_id) else "binary"
     if isinstance(adapter, FanActuatorAdapter):
         return _variable_if_feature(hass, adapter.actuator_id, FanEntityFeature.SET_SPEED)
     if isinstance(adapter, ValveActuatorAdapter):

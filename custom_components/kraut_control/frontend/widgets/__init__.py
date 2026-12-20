@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...capabilities import is_grow_light_dimmable as _is_grow_light_dimmable
 from .actuators import (
     _adapter_capability_kind,
     _format_actual_state,
@@ -12,7 +13,7 @@ from .actuators import (
     build_actuator_overview_response,
 )
 from .climate import _compute_dark_intervals_utc, build_climate_targets_response
-from .common import _friendly_name, _is_grow_light_dimmable
+from .common import _friendly_name
 from .curing import build_curing_overview_response
 from .irrigation import build_irrigation_overview_response
 from .journal import (

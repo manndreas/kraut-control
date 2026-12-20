@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import SwitchedDimmerAdapter
+from ...capabilities import is_grow_light_dimmable
 from ...coercion import days_since as _days_since
 from ...const import (
     CONF_BURP_ALERT_RH_PCT,
@@ -50,7 +51,6 @@ from ...telemetry import read_curing_containers, safe_float
 from ..dashboard.common import _build_entry_paths
 from .common import (
     _build_entry_entity_map,
-    _is_grow_light_dimmable,
     _loaded_entries,
     _lookup_entity_id,
     _not_found_payload,
@@ -696,7 +696,7 @@ def _build_light_summary(
         return None
 
     light_adapter = coord.adapters.get(grow_light_eid)
-    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or _is_grow_light_dimmable(
+    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or is_grow_light_dimmable(
         hass, grow_light_eid
     )
     actual_is_on, is_unavailable, level_pct, _, _ = _read_light_telemetry(

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
+from .capabilities import compute_live_growbox_power_watts, has_energy_data
 from .coercion import days_since as _days_since
 from .coercion import opt_str as _opt_str
 from .const import (
@@ -23,18 +24,14 @@ from .const import (
     AI_SECTION_STATISTICS,
     ALL_AI_SECTIONS,
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
-    CONF_PUMP_POWER_SENSOR,
     CONF_RECIPE_NAME,
     CONF_ROOM_NAME,
     CONF_TENT_CAMERA,
@@ -49,7 +46,7 @@ from .engine.psychrometrics import evaluate_ventilation_feasibility
 from .i18n import t
 from .identifiers import entry_display_name, friendly_entity_name
 from .setup_advisor import evaluate_setup_advisor
-from .telemetry import read_numeric, read_standalone_power_watts, safe_float
+from .telemetry import safe_float
 
 if TYPE_CHECKING:
     from .coordinator import KrautControlCoordinator
@@ -96,21 +93,7 @@ def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJourn
 
 def has_energy_telemetry(coord: KrautControlCoordinator) -> bool:
     """Return True when the growbox exposes power or accumulated energy telemetry."""
-    counters = coord.stored_state.counters
-    if counters.energy_kwh_current_run > 0.0 or counters.lifetime_energy_kwh > 0.0:
-        return True
-    entry = coord.entry
-    return bool(
-        _opt_str(entry.options.get(CONF_POWER_SENSOR))
-        or _opt_str(entry.options.get(CONF_HUMIDIFIER_POWER_SENSOR))
-        or _opt_str(entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
-        or _opt_str(entry.data.get(CONF_EXHAUST_POWER_SENSOR))
-        or any(
-            _opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
-            for sub in coord.irrigation_zone_subentries
-        )
-        or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
-    )
+    return has_energy_data(coord, coord.stored_state.counters)
 
 
 def has_tent_camera(entry: KrautControlConfigEntry) -> bool:
@@ -531,32 +514,14 @@ def _render_energy_section(
     data = coord.data
     counters = data.result.counters if data is not None else coord.stored_state.counters
 
-    total_w = 0.0
-    has_live_w = False
-    # Deduplicate by power sensor ID so shared multi-port strips or a standalone sensor
-    # already bound to an actuator adapter are not double-counted in live total_w.
-    seen_power_sensors: set[str] = set()
-    standalone_eid = _opt_str(coord.entry.options.get(CONF_POWER_SENSOR))
-    owned_by_adapter = standalone_eid is not None and any(
-        adapter.power_sensor_entity_id == standalone_eid for adapter in coord.adapters.values()
+    live = compute_live_growbox_power_watts(
+        hass,
+        coord=coord,
+        power_sensor_eid=_opt_str(coord.entry.options.get(CONF_POWER_SENSOR)),
+        data=data,
     )
-    if standalone_eid is not None and not owned_by_adapter:
-        raw_standalone = read_numeric(hass, standalone_eid)
-        if raw_standalone is not None and raw_standalone >= 0.0:
-            standalone_w = read_standalone_power_watts(hass, coord.entry.options, coord.adapters)
-            total_w += standalone_w
-            has_live_w = True
-            seen_power_sensors.add(standalone_eid)
-    if data is not None:
-        for act in data.snapshot.actuators:
-            if act.power_w is None:
-                continue
-            if act.power_sensor_id is not None:
-                if act.power_sensor_id in seen_power_sensors:
-                    continue
-                seen_power_sensors.add(act.power_sensor_id)
-            total_w += act.power_w
-            has_live_w = True
+    total_w = live.total_w or 0.0
+    has_live_w = live.total_w is not None
 
     price = max(
         0.0,

@@ -7,13 +7,22 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from homeassistant.components.fan import FanEntityFeature
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 
 from .adapters import discover_device_power_sensor, discover_uis_mode_select
+from .capabilities import (
+    TIER_NONE,
+    TIER_ON_OFF,
+    TIER_PASSIVE,
+    TIER_STEPPED,
+    TIER_VARIABLE,
+)
+from .capabilities import inspect_entity_control_tier as _entity_control_tier
+from .capabilities import (
+    registry_capability as _registry_capability,
+)
 from .coercion import opt_str as _opt_str
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -60,12 +69,6 @@ from .const import (
 from .engine.models import GrowthPhase, UnmetDemandCounters
 from .i18n import format_number, normalize_language, t
 from .identifiers import entry_display_name
-
-TIER_NONE: Final = "none"
-TIER_PASSIVE: Final = "passive"
-TIER_ON_OFF: Final = "on_off"
-TIER_STEPPED: Final = "stepped"
-TIER_VARIABLE: Final = "variable"
 
 TIER_CODES: Final[dict[str, str]] = {
     TIER_NONE: "T0",
@@ -258,91 +261,6 @@ def _bounded_pct(hours: float, observed: float) -> float:
     if not (math.isfinite(hours) and math.isfinite(observed) and observed > 0.0):
         return 0.0
     return min(100.0, max(0.0, round((hours / observed) * 100.0, 1)))
-
-
-def _registry_capability(hass: HomeAssistant, entity_id: str, key: str) -> Any:
-    reg_entry = er.async_get(hass).async_get(entity_id)
-    if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
-        return reg_entry.capabilities.get(key)
-    return None
-
-
-def _number_control_tier(hass: HomeAssistant, entity_id: str) -> str:
-    state = hass.states.get(entity_id)
-    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        try:
-            n_min = float(state.attributes.get("min", 0.0))
-            n_max = float(state.attributes.get("max", 100.0))
-            n_step = float(state.attributes.get("step", 1.0))
-        except TypeError, ValueError:
-            return TIER_VARIABLE
-        # Treat discrete low-step controls (e.g. UIS 0-10 fan levels, <= 12 steps) as
-        # stepped rather than continuous variable control.
-        if (
-            math.isfinite(n_min)
-            and math.isfinite(n_max)
-            and math.isfinite(n_step)
-            and n_step >= 1.0
-            and 0.0 < (n_max - n_min) / n_step <= 12.0
-        ):
-            return TIER_STEPPED
-    return TIER_VARIABLE
-
-
-def _light_control_tier(hass: HomeAssistant, entity_id: str) -> str:
-    raw_modes: Any = None
-    state = hass.states.get(entity_id)
-    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        raw_modes = state.attributes.get("supported_color_modes")
-    # Fall back to entity-registry capabilities on cold boot before the state loads.
-    if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
-        raw_modes = _registry_capability(hass, entity_id, "supported_color_modes")
-    if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-        if not any(m not in ("onoff", "unknown") for m in raw_modes):
-            return TIER_ON_OFF
-    return TIER_VARIABLE
-
-
-def _fan_control_tier(hass: HomeAssistant, entity_id: str) -> str:
-    raw_feats: Any = None
-    state = hass.states.get(entity_id)
-    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        raw_feats = state.attributes.get("supported_features")
-    # Fall back to entity-registry features on cold boot before the state loads.
-    if raw_feats is None:
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None:
-            raw_feats = reg_entry.supported_features
-    if raw_feats is not None and not isinstance(raw_feats, bool):
-        try:
-            feats = int(raw_feats)
-        except TypeError, ValueError:
-            return TIER_VARIABLE
-        if feats & FanEntityFeature.SET_SPEED:
-            return TIER_VARIABLE
-        if feats & FanEntityFeature.PRESET_MODE:
-            return TIER_STEPPED
-        return TIER_ON_OFF
-    return TIER_VARIABLE
-
-
-def _entity_control_tier(hass: HomeAssistant, entity_id: str | None) -> str:
-    """Classify a Home Assistant actuator entity into none/on_off/stepped/variable."""
-    if not entity_id:
-        return TIER_NONE
-    if entity_id.startswith("switch."):
-        return TIER_ON_OFF
-    if entity_id.startswith("select."):
-        return TIER_STEPPED
-    if entity_id.startswith("number."):
-        return _number_control_tier(hass, entity_id)
-    if entity_id.startswith(("climate.", "humidifier.")):
-        return TIER_VARIABLE
-    if entity_id.startswith("light."):
-        return _light_control_tier(hass, entity_id)
-    if entity_id.startswith("fan."):
-        return _fan_control_tier(hass, entity_id)
-    return TIER_ON_OFF
 
 
 def _best_tier(tiers: list[str]) -> str:
