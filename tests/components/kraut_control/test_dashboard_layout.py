@@ -67,6 +67,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
 
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
+    from custom_components.kraut_control.capabilities import has_dimmable_grow_light
     from custom_components.kraut_control.const import (
         CONF_LUX_TO_PPFD_FACTOR,
         CONF_PPFD_SENSOR,
@@ -79,7 +80,6 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         KrautControlLovelaceDashboard,
         async_sync_sidebar_dashboard,
     )
-    from custom_components.kraut_control.number import has_dimmable_grow_light
 
     # Initialize LOVELACE_DATA in hass.data so sidebar auto-registration is exercised end-to-end
     hass.data[LOVELACE_DATA] = LovelaceData(
@@ -292,6 +292,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     from homeassistant.core import Context
     from pytest_homeassistant.common import MockConfigEntry
 
+    from custom_components.kraut_control.capabilities import has_variable_circulation_fan
     from custom_components.kraut_control.const import (
         CONF_ROOM_EXTRACT_FAN,
         CONF_ROOM_HUMIDITY_SENSORS,
@@ -306,7 +307,6 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     from custom_components.kraut_control.coordinator import LungRoomDomainCoordinator
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
-    from custom_components.kraut_control.number import has_variable_circulation_fan
 
     calls: list[Any] = []
 

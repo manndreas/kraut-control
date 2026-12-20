@@ -8,7 +8,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -67,6 +67,10 @@ from .logbook import (
     priority_code,
     resolve_device_and_status_entity,
 )
+from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
+
+if TYPE_CHECKING:
+    from .coordinator import KrautControlCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -164,6 +168,45 @@ class LungRoomDomainCoordinator:
     def shared_room_count(self) -> int:
         """Return the number of active Lung-Room arbitration groups."""
         return len(self._rooms)
+
+    def write_shared_room_settings(
+        self,
+        origin: KrautControlCoordinator,
+        lung_sub: ConfigSubentry,
+        new_data: Mapping[str, Any],
+        changed_keys: Mapping[str, float | bool],
+    ) -> list[KrautControlCoordinator]:
+        """Persist a Lung-Room setting on ``origin`` and mirror it to sharing growboxes.
+
+        Owns reload suppression: it is armed before every subentry update and rolled back
+        when Home Assistant treats the update as a no-op. Returns sibling coordinators the
+        caller must refresh.
+        """
+        origin.suppress_next_reload()
+        if not self._hass.config_entries.async_update_subentry(
+            origin.entry, lung_sub, data=dict(new_data)
+        ):
+            origin.consume_reload_suppression()
+
+        room_key = origin.room_key or lung_room_key(lung_sub)
+        siblings: list[KrautControlCoordinator] = []
+        for other_entry, other_sub in iter_lung_room_siblings(
+            self._hass, exclude_entry_id=origin.entry.entry_id, room_keys={room_key}
+        ):
+            runtime = getattr(other_entry, "runtime_data", None)
+            other_coord: KrautControlCoordinator | None = (
+                runtime.coordinator if runtime is not None else None
+            )
+            if other_coord is not None:
+                other_coord.suppress_next_reload()
+            updated = self._hass.config_entries.async_update_subentry(
+                other_entry, other_sub, data={**other_sub.data, **changed_keys}
+            )
+            if other_coord is not None:
+                if not updated:
+                    other_coord.consume_reload_suppression()
+                siblings.append(other_coord)
+        return siblings
 
     @classmethod
     def async_get(cls, hass: HomeAssistant) -> LungRoomDomainCoordinator:

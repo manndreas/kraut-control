@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.number import (
     NumberDeviceClass,
     NumberEntity,
@@ -17,8 +16,6 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     PERCENTAGE,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
     EntityCategory,
     UnitOfPressure,
     UnitOfTemperature,
@@ -29,12 +26,17 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .capabilities import has_configured_power_telemetry
+from .bindings import TUNING_BOUNDS
+from .capabilities import (
+    grow_light_dimmable_status,
+    has_configured_power_telemetry,
+    has_dimmable_grow_light,
+    has_variable_circulation_fan,
+    has_variable_exhaust_fan,
+)
 from .const import (
-    CONF_CIRCULATION_FANS,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
     CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     CONF_MAX_ROOM_RH_PCT,
@@ -82,16 +84,6 @@ from .telemetry import safe_float as _safe_float
 PARALLEL_UPDATES = 0
 
 
-def _safe_int(raw: Any) -> int | None:
-    """Parse an integer bitmask safely, returning ``None`` on ``None``/bool/invalid."""
-    if isinstance(raw, bool) or raw is None:
-        return None
-    try:
-        return int(raw)
-    except TypeError, ValueError:
-        return None
-
-
 def _validate_and_clamp_number(
     value: Any,
     *,
@@ -120,48 +112,6 @@ def _validate_and_clamp_number(
     return val
 
 
-def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
-    """Return ``True`` if dimmable, ``False`` if demonstrably non-dimmable, or ``None`` if unknown.
-
-    Falls back to ``entity_registry`` persisted ``capabilities["supported_color_modes"]``
-    when the live state is missing or unavailable during Home Assistant cold boot.
-    """
-    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
-        return False
-    entity_id = raw_entity_id.strip()
-    if entity_id.startswith("switch."):
-        return False
-    if entity_id.startswith(("number.", "select.")):
-        return True
-    if entity_id.startswith("light."):
-        state = hass.states.get(entity_id)
-        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            raw_modes = state.attributes.get("supported_color_modes")
-            if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-                return any(str(mode).lower() not in ("onoff", "unknown") for mode in raw_modes)
-            if state.attributes.get("brightness") is not None:
-                return True
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
-            cap_modes = reg_entry.capabilities.get("supported_color_modes")
-            if isinstance(cap_modes, (list, tuple, set, frozenset)) and cap_modes:
-                return any(str(mode).lower() not in ("onoff", "unknown") for mode in cap_modes)
-        # Return None while offline so orphan cleanup will not delete entities on cold boot;
-        # online lights lacking color-mode metadata default to dimmable.
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return None
-        return True
-    return False
-
-
-def has_dimmable_grow_light(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when a dimmable or stepped grow-light actuator is configured."""
-    return (
-        grow_light_dimmable_status(coordinator.hass, coordinator.entry.data.get(CONF_GROW_LIGHT))
-        is True
-    )
-
-
 def _remove_registered_entity(
     ent_reg: er.EntityRegistry,
     entry_id: str,
@@ -176,66 +126,6 @@ def _remove_registered_entity(
         ent_reg.async_remove(ent_id)
         return 1
     return 0
-
-
-def fan_variable_speed_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
-    """Return ``True`` if variable/stepped, ``False`` if binary/absent, or ``None`` if unknown."""
-    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
-        return False
-    entity_id = raw_entity_id.strip()
-    if entity_id.startswith("switch."):
-        return False
-    if entity_id.startswith(("number.", "select.")):
-        return True
-    if entity_id.startswith("fan."):
-        state = hass.states.get(entity_id)
-        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            # Treat minimal/legacy fan entities omitting supported_features as variable-speed.
-            if "supported_features" not in state.attributes:
-                return True
-            features = _safe_int(state.attributes.get("supported_features"))
-            if features is not None:
-                return bool(features & FanEntityFeature.SET_SPEED)
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None:
-            reg_features = _safe_int(reg_entry.supported_features)
-            if reg_features is not None:
-                return bool(reg_features & FanEntityFeature.SET_SPEED)
-        return None
-    return False
-
-
-def circulation_fans_variable_status(hass: HomeAssistant, raw_fans: Any) -> bool | None:
-    """Return ``True`` if any fan is variable, ``None`` if uncertain, or ``False`` if all binary."""
-    if not isinstance(raw_fans, (list, tuple)):
-        return False
-    saw_unknown = False
-    for item in raw_fans:
-        status = fan_variable_speed_status(hass, item)
-        if status is True:
-            return True
-        if status is None:
-            saw_unknown = True
-    return None if saw_unknown else False
-
-
-# Treat unknown (None) on cold boot as variable so fan speed sliders survive restarts.
-def has_variable_exhaust_fan(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when a variable-speed or stepped exhaust fan is configured."""
-    return (
-        fan_variable_speed_status(coordinator.hass, coordinator.entry.data.get(CONF_EXHAUST_FAN))
-        is not False
-    )
-
-
-def has_variable_circulation_fan(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when at least one variable-speed or stepped circulation fan is configured."""
-    return (
-        circulation_fans_variable_status(
-            coordinator.hass, coordinator.entry.data.get(CONF_CIRCULATION_FANS)
-        )
-        is not False
-    )
 
 
 def _has_calibrated_nominal_ppfd(entry: KrautControlConfigEntry) -> bool:
@@ -457,8 +347,8 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=-5.0,
-        native_max_value=2.0,
+        native_min_value=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].maximum,
         native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -471,8 +361,8 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=-3.0,
-        native_max_value=2.0,
+        native_min_value=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].maximum,
         native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -567,8 +457,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_MAX_ROOM_RH_PCT,
         default_value=DEFAULT_LUNG_ROOM_MAX_RH_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=45.0,
-        native_max_value=75.0,
+        native_min_value=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].maximum,
         native_step=1.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
@@ -580,8 +470,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_LUNG_ROOM_MIN_TEMP_C,
         device_class=NumberDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=12.0,
-        native_max_value=26.0,
+        native_min_value=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].maximum,
         native_step=0.5,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -593,8 +483,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_LUNG_ROOM_MAX_TEMP_C,
         device_class=NumberDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=16.0,
-        native_max_value=32.0,
+        native_min_value=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].maximum,
         native_step=0.5,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -605,8 +495,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_MIN_ROOM_VENTILATION_PCT,
         default_value=DEFAULT_MIN_ROOM_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=0.0,
-        native_max_value=100.0,
+        native_min_value=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].maximum,
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
@@ -621,8 +511,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_MAX_ROOM_VENTILATION_PCT,
         default_value=DEFAULT_MAX_ROOM_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=10.0,
-        native_max_value=100.0,
+        native_min_value=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].maximum,
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
@@ -637,8 +527,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
         default_value=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=0.0,
-        native_max_value=100.0,
+        native_min_value=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].maximum,
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,

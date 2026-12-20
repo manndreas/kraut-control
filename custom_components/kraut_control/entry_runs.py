@@ -14,17 +14,24 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .coercion import opt_str, safe_enum
+from .coercion import opt_str, safe_enum, safe_int
 from .const import (
     CONF_GENETICS_TYPE,
     CONF_INITIAL_PHASE,
     CONF_LEAK_SENSOR,
     CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
     CONF_RESERVOIR_EMPTY_SENSOR,
+    DEFAULT_PHASE_DAY,
 )
 from .engine import IrrigationZonePersistentState, IrrigationZoneStatus
 from .engine.models import GrowthPhase, OperatingMode
-from .run_lifecycle import apply_finish_run, apply_start_new_run, async_maybe_auto_export
+from .run_lifecycle import (
+    apply_finish_run,
+    apply_reconfigured_state,
+    apply_start_new_run,
+    async_maybe_auto_export,
+)
 from .store import KrautControlStore, StoredGrowboxState
 from .telemetry import read_binary
 
@@ -194,3 +201,51 @@ async def async_clear_irrigation_lockout(
     )
     await store.async_save(state)
     return True
+
+
+async def async_load_live_entry_state(
+    hass: HomeAssistant, entry: ConfigEntry[Any]
+) -> StoredGrowboxState:
+    """Return the in-memory state of a loaded entry or the persisted state of an unloaded one."""
+    runtime = getattr(entry, "runtime_data", None)
+    if runtime is not None:
+        live: StoredGrowboxState = runtime.state
+        return live
+    return await async_load_entry_state(entry, hass)
+
+
+async def async_sync_reconfigured_state_for_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    new_mode: OperatingMode,
+    new_phase: GrowthPhase,
+    phase_day: int,
+    baseline: tuple[str, str, int] | None,
+) -> bool:
+    """Apply reconfigured mode/phase/phase_day to the runtime state (loaded or unloaded)."""
+    runtime = getattr(entry, "runtime_data", None)
+    if runtime is not None:
+        return bool(
+            await runtime.coordinator.async_sync_reconfigured_state(
+                new_mode=new_mode,
+                new_phase=new_phase,
+                phase_day=phase_day,
+                baseline=baseline,
+            )
+        )
+    store = KrautControlStore(hass, entry.entry_id)
+    state = await async_load_entry_state(entry, hass)
+    fallback_day = max(1, min(365, safe_int(entry.data.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)))
+    changed = apply_reconfigured_state(
+        state,
+        now=dt_util.utcnow(),
+        new_mode=new_mode,
+        new_phase=new_phase,
+        phase_day=phase_day,
+        fallback_day=fallback_day,
+        baseline=baseline,
+    )
+    if changed:
+        await store.async_save(state)
+    return changed

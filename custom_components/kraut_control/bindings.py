@@ -7,7 +7,7 @@ Pure module: it imports only constants, so no layer needs to import ``repairs`` 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from homeassistant.config_entries import ConfigEntry
 
@@ -17,6 +17,7 @@ from .const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_COOLER,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_DEHUMIDIFIER,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
@@ -32,6 +33,13 @@ from .const import (
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_LEAK_SENSOR,
+    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_MAX_ROOM_TEMP_C,
+    CONF_MAX_ROOM_VENTILATION_PCT,
+    CONF_MIN_ROOM_TEMP_C,
+    CONF_MIN_ROOM_VENTILATION_PCT,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
@@ -190,3 +198,22 @@ def collect_referenced_actuator_entities(entry: ConfigEntry[Any]) -> set[str]:
 def binding_domains(key: str) -> list[str]:
     """Return the allowed entity domains for config ``key`` as a selector-ready list."""
     return list(ENTITY_BINDING_DOMAINS[key])
+
+
+class TuningBound(NamedTuple):
+    """Inclusive numeric range shared by the config-flow selector and the number entity."""
+
+    minimum: float
+    maximum: float
+
+
+TUNING_BOUNDS: Mapping[str, TuningBound] = {
+    CONF_DAY_LEAF_TEMP_OFFSET_C: TuningBound(-5.0, 2.0),
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C: TuningBound(-3.0, 2.0),
+    CONF_MAX_ROOM_RH_PCT: TuningBound(45.0, 75.0),
+    CONF_MIN_ROOM_TEMP_C: TuningBound(12.0, 26.0),
+    CONF_MAX_ROOM_TEMP_C: TuningBound(16.0, 32.0),
+    CONF_MIN_ROOM_VENTILATION_PCT: TuningBound(0.0, 100.0),
+    CONF_MAX_ROOM_VENTILATION_PCT: TuningBound(10.0, 100.0),
+    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT: TuningBound(0.0, 100.0),
+}

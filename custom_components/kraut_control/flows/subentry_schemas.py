@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from ..bindings import binding_domains
+from ..bindings import TUNING_BOUNDS, binding_domains
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -296,8 +296,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     limits_fields: dict[Any, Any] = {
         vol.Required(CONF_MAX_ROOM_RH_PCT, default=max_room_rh): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=45.0,
-                max=75.0,
+                min=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].minimum,
+                max=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].maximum,
                 step=1.0,
                 unit_of_measurement="%",
                 mode=selector.NumberSelectorMode.BOX,
@@ -305,8 +305,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MIN_ROOM_TEMP_C, default=min_room_temp): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=12.0,
-                max=26.0,
+                min=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].minimum,
+                max=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].maximum,
                 step=0.5,
                 unit_of_measurement=UnitOfTemperature.CELSIUS,
                 mode=selector.NumberSelectorMode.BOX,
@@ -314,8 +314,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MAX_ROOM_TEMP_C, default=max_room_temp): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=16.0,
-                max=32.0,
+                min=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].minimum,
+                max=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].maximum,
                 step=0.5,
                 unit_of_measurement=UnitOfTemperature.CELSIUS,
                 mode=selector.NumberSelectorMode.BOX,
@@ -323,8 +323,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MIN_ROOM_VENTILATION_PCT, default=min_room_vent): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=0.0,
-                max=100.0,
+                min=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].minimum,
+                max=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].maximum,
                 step=5.0,
                 unit_of_measurement="%",
                 mode=selector.NumberSelectorMode.BOX,
@@ -332,8 +332,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MAX_ROOM_VENTILATION_PCT, default=max_room_vent): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=10.0,
-                max=100.0,
+                min=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].minimum,
+                max=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].maximum,
                 step=5.0,
                 unit_of_measurement="%",
                 mode=selector.NumberSelectorMode.BOX,
@@ -383,8 +383,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     ),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=0.0,
-                        max=100.0,
+                        min=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].minimum,
+                        max=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].maximum,
                         step=5.0,
                         unit_of_measurement="%",
                         mode=selector.NumberSelectorMode.BOX,

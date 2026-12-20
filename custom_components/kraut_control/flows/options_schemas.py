@@ -11,7 +11,7 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from ..bindings import binding_domains
+from ..bindings import TUNING_BOUNDS, binding_domains
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -273,8 +273,8 @@ def build_options_tuning_schema(
                             ),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
-                                min=-5.0,
-                                max=2.0,
+                                min=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].minimum,
+                                max=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].maximum,
                                 step=0.1,
                                 unit_of_measurement=UnitOfTemperature.CELSIUS,
                                 mode=selector.NumberSelectorMode.BOX,
@@ -288,8 +288,8 @@ def build_options_tuning_schema(
                             ),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
-                                min=-3.0,
-                                max=2.0,
+                                min=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].minimum,
+                                max=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].maximum,
                                 step=0.1,
                                 unit_of_measurement=UnitOfTemperature.CELSIUS,
                                 mode=selector.NumberSelectorMode.BOX,

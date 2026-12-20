@@ -12,12 +12,16 @@ from collections.abc import Mapping
 from typing import Any, Final, NamedTuple
 
 from homeassistant.components.fan import FanEntityFeature
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
+    CONF_CIRCULATION_FANS,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
+    CONF_EXHAUST_FAN,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_GROW_LIGHT,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
@@ -118,14 +122,8 @@ def inspect_entity_control_tier(hass: HomeAssistant, entity_id: str | None) -> s
 
 
 def is_grow_light_dimmable(hass: HomeAssistant, entity_id: str | None) -> bool:
-    """Return True when a configured grow-light entity supports dimming or steps."""
-    if not entity_id or entity_id.startswith("switch."):
-        return False
-    if entity_id.startswith(("number.", "select.")):
-        return True
-    if entity_id.startswith("light."):
-        return inspect_entity_control_tier(hass, entity_id) != TIER_ON_OFF
-    return False
+    """Return True unless the grow light is demonstrably non-dimmable (UI view)."""
+    return grow_light_dimmable_status(hass, entity_id) is not False
 
 
 def has_configured_power_telemetry(coord: Any) -> bool:
@@ -218,4 +216,116 @@ def compute_live_growbox_power_watts(
         clickable_entity_id=clickable_eid,
         is_unavailable=is_unavailable,
         configured_sensor_ids=sorted(configured_sensors),
+    )
+
+
+def _optional_int(raw: Any) -> int | None:
+    """Parse an integer bitmask safely, returning ``None`` on ``None``/bool/invalid."""
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        return int(raw)
+    except TypeError, ValueError:
+        return None
+
+
+def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
+    """Return ``True`` if dimmable, ``False`` if demonstrably non-dimmable, or ``None`` if unknown.
+
+    Falls back to ``entity_registry`` persisted ``capabilities["supported_color_modes"]``
+    when the live state is missing or unavailable during Home Assistant cold boot.
+    """
+    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
+        return False
+    entity_id = raw_entity_id.strip()
+    if entity_id.startswith("switch."):
+        return False
+    if entity_id.startswith(("number.", "select.")):
+        return True
+    if entity_id.startswith("light."):
+        state = hass.states.get(entity_id)
+        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            raw_modes = state.attributes.get("supported_color_modes")
+            if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+                return any(str(mode).lower() not in ("onoff", "unknown") for mode in raw_modes)
+            if state.attributes.get("brightness") is not None:
+                return True
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
+            cap_modes = reg_entry.capabilities.get("supported_color_modes")
+            if isinstance(cap_modes, (list, tuple, set, frozenset)) and cap_modes:
+                return any(str(mode).lower() not in ("onoff", "unknown") for mode in cap_modes)
+        # Return None while offline so orphan cleanup will not delete entities on cold boot;
+        # online lights lacking color-mode metadata default to dimmable.
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+        return True
+    return False
+
+
+def has_dimmable_grow_light(coordinator: Any) -> bool:
+    """Return True when a dimmable or stepped grow-light actuator is configured."""
+    return (
+        grow_light_dimmable_status(coordinator.hass, coordinator.entry.data.get(CONF_GROW_LIGHT))
+        is True
+    )
+
+
+def fan_variable_speed_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
+    """Return ``True`` if variable/stepped, ``False`` if binary/absent, or ``None`` if unknown."""
+    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
+        return False
+    entity_id = raw_entity_id.strip()
+    if entity_id.startswith("switch."):
+        return False
+    if entity_id.startswith(("number.", "select.")):
+        return True
+    if entity_id.startswith("fan."):
+        state = hass.states.get(entity_id)
+        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            # Treat minimal/legacy fan entities omitting supported_features as variable-speed.
+            if "supported_features" not in state.attributes:
+                return True
+            features = _optional_int(state.attributes.get("supported_features"))
+            if features is not None:
+                return bool(features & FanEntityFeature.SET_SPEED)
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if reg_entry is not None:
+            reg_features = _optional_int(reg_entry.supported_features)
+            if reg_features is not None:
+                return bool(reg_features & FanEntityFeature.SET_SPEED)
+        return None
+    return False
+
+
+def circulation_fans_variable_status(hass: HomeAssistant, raw_fans: Any) -> bool | None:
+    """Return ``True`` if any fan is variable, ``None`` if uncertain, or ``False`` if all binary."""
+    if not isinstance(raw_fans, (list, tuple)):
+        return False
+    saw_unknown = False
+    for item in raw_fans:
+        status = fan_variable_speed_status(hass, item)
+        if status is True:
+            return True
+        if status is None:
+            saw_unknown = True
+    return None if saw_unknown else False
+
+
+# Treat unknown (None) on cold boot as variable so fan speed sliders survive restarts.
+def has_variable_exhaust_fan(coordinator: Any) -> bool:
+    """Return True when a variable-speed or stepped exhaust fan is configured."""
+    return (
+        fan_variable_speed_status(coordinator.hass, coordinator.entry.data.get(CONF_EXHAUST_FAN))
+        is not False
+    )
+
+
+def has_variable_circulation_fan(coordinator: Any) -> bool:
+    """Return True when at least one variable-speed or stepped circulation fan is configured."""
+    return (
+        circulation_fans_variable_status(
+            coordinator.hass, coordinator.entry.data.get(CONF_CIRCULATION_FANS)
+        )
+        is not False
     )

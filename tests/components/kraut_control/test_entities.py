@@ -1380,6 +1380,10 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     from homeassistant.components.sensor import SensorExtraStoredData
     from pytest_homeassistant.common import MockConfigEntry
 
+    from custom_components.kraut_control.capabilities import (
+        circulation_fans_variable_status,
+        fan_variable_speed_status,
+    )
     from custom_components.kraut_control.const import (
         CONF_ELECTRICITY_PRICE_PER_KWH,
         CONF_EXHAUST_FAN,
@@ -1394,11 +1398,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     )
     from custom_components.kraut_control.engine import ControllerStatus, OperatingMode
     from custom_components.kraut_control.identifiers import entity_unique_id
-    from custom_components.kraut_control.number import (
-        circulation_fans_variable_status,
-        cleanup_orphaned_capability_entities,
-        fan_variable_speed_status,
-    )
+    from custom_components.kraut_control.number import cleanup_orphaned_capability_entities
     from custom_components.kraut_control.sensor import (
         KrautControlLifetimeEnergySensor,
         KrautControlProjectedRunCostSensor,
