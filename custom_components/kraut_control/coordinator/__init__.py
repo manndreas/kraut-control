@@ -48,20 +48,14 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine import (
-    ActuatorCommand,
-    ActuatorStateSnapshot,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
-    FusedChannelResult,
     GrowthPhase,
-    IrrigationZonePersistentState,
     LungRoomArbitrationResult,
     OperatingMode,
-    PhotoperiodWindow,
     TickResult,
     TickSnapshot,
-    ZoneEnvironment,
     evaluate_photoperiod_window,
 )
 from ..frontend import async_sync_sidebar_dashboard
@@ -77,9 +71,6 @@ from ..journal_service import (
 )
 from ..journal_service import (
     async_delete_snapshot as _async_delete_snapshot_impl,
-)
-from ..journal_service import (
-    async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
 )
 from ..journal_service import (
     async_update_journal_entry as _async_update_journal_entry_impl,
@@ -137,15 +128,6 @@ from .config import (
     compute_clamped_option_update,
     sanitize_duration_minutes,
 )
-from .dispatch import (
-    async_dispatch_irrigation_entry as _async_dispatch_irrigation_entry_impl,
-)
-from .dispatch import (
-    async_dispatch_tent_command as _async_dispatch_tent_command_impl,
-)
-from .dispatch import (
-    async_dispatch_tick_commands as _async_dispatch_tick_commands_impl,
-)
 from .irrigation import (
     IrrigationZoneRuntime,
 )
@@ -154,15 +136,6 @@ from .irrigation import (
 )
 from .irrigation import (
     async_water_zone_now as _async_water_zone_now_impl,
-)
-from .irrigation import (
-    evaluate_all_irrigation_zones as _evaluate_all_irrigation_zones_impl,
-)
-from .irrigation import (
-    rollover_daily_budget_if_needed as _rollover_daily_budget_if_needed_impl,
-)
-from .telemetry import (
-    collect_device_faults as _collect_device_faults_impl,
 )
 from .telemetry import (
     emit_safety_and_hold_activities as _emit_safety_and_hold_activities_impl,
@@ -1014,28 +987,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             run_id=run_id,
         )
 
-    async def _async_maybe_capture_scheduled_snapshot(
-        self,
-        *,
-        now_utc: datetime,
-        local_dt: datetime,
-        photo_win: PhotoperiodWindow,
-        targets: EffectivePhaseTargets,
-        cfg: ControllerConfig,
-        growbox_env: ZoneEnvironment,
-        result: TickResult,
-    ) -> bool:
-        return await _async_maybe_capture_scheduled_snapshot_impl(
-            self,
-            now_utc=now_utc,
-            local_dt=local_dt,
-            photo_win=photo_win,
-            targets=targets,
-            cfg=cfg,
-            growbox_env=growbox_env,
-            result=result,
-        )
-
     @callback
     def async_update_listeners(self) -> None:
         """Notify entity listeners and subscribed KrautControl frontend WS clients."""
@@ -1046,59 +997,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
         async with self._tick_lock:
             return await self._async_execute_tick()
-
-    def _rollover_daily_budget_if_needed(self, today_iso: str) -> bool:
-        """Reset daily irrigation runtime caps on local midnight rollover."""
-        return _rollover_daily_budget_if_needed_impl(self, today_iso)
-
-    async def _async_dispatch_tent_command(
-        self,
-        cmd: ActuatorCommand,
-        *,
-        now_utc: datetime,
-        winning_by_entity: Mapping[str, ActuatorCommand],
-        prev_by_actuator: Mapping[str, ActuatorStateSnapshot],
-    ) -> None:
-        await _async_dispatch_tent_command_impl(
-            self,
-            cmd,
-            now_utc=now_utc,
-            winning_by_entity=winning_by_entity,
-            prev_by_actuator=prev_by_actuator,
-        )
-
-    async def _async_dispatch_irrigation_entry(
-        self,
-        entry_tuple: tuple[ActuatorCommand, str, str],
-        *,
-        now_utc: datetime,
-        prev_by_actuator: Mapping[str, ActuatorStateSnapshot],
-    ) -> None:
-        await _async_dispatch_irrigation_entry_impl(
-            self,
-            entry_tuple,
-            now_utc=now_utc,
-            prev_by_actuator=prev_by_actuator,
-        )
-
-    async def _async_dispatch_tick_commands(
-        self,
-        *,
-        now_utc: datetime,
-        snapshot: TickSnapshot,
-        result: TickResult,
-        irrigation_runtimes: Mapping[str, IrrigationZoneRuntime],
-        prev_zone_states: Mapping[str, IrrigationZonePersistentState],
-    ) -> None:
-        """Deduplicate shared-entity commands and dispatch P0/P1 safety cutoffs first."""
-        await _async_dispatch_tick_commands_impl(
-            self,
-            now_utc=now_utc,
-            snapshot=snapshot,
-            result=result,
-            irrigation_runtimes=irrigation_runtimes,
-            prev_zone_states=prev_zone_states,
-        )
 
     async def _async_execute_tick(self) -> GrowboxCoordinatorData:
         """Run one serialized coordinator tick under ``self._tick_lock``."""
@@ -1153,30 +1051,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             now_utc=now_utc,
         )
 
-    def _collect_device_faults(
-        self,
-        *,
-        temp_res: FusedChannelResult,
-        rh_res: FusedChannelResult,
-        result: TickResult,
-        in_startup_grace: bool,
-        room_power_fault_entities: tuple[str, ...] = (),
-    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        """Collect active device/sensor outage reasons and affected entity IDs."""
-        return _collect_device_faults_impl(
-            self.hass,
-            entry=self.entry,
-            adapters=self.adapters,
-            domain_arbiter=self._domain_arbiter,
-            room_key=self._room_key,
-            lung_sub=self.lung_room_subentry,
-            temp_res=temp_res,
-            rh_res=rh_res,
-            result=result,
-            in_startup_grace=in_startup_grace,
-            room_power_fault_entities=room_power_fault_entities,
-        )
-
     def _schedule_pulse_wakeup(self, next_utc: datetime | None) -> None:
         """Schedule a point-in-time refresh for sub-tick pulse or contact-delay deadlines."""
         if self._unsub_pulse_timer is not None:
@@ -1196,24 +1070,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.hass,
             _on_timer,
             max(next_utc, min_fire),
-        )
-
-    def _evaluate_all_irrigation_zones(
-        self,
-        *,
-        now_utc: datetime,
-        dt_seconds: float,
-        targets: EffectivePhaseTargets,
-        photoperiod: PhotoperiodWindow,
-        tent_leak_detected: bool,
-    ) -> tuple[dict[str, IrrigationZoneRuntime], datetime | None]:
-        return _evaluate_all_irrigation_zones_impl(
-            self,
-            now_utc=now_utc,
-            dt_seconds=dt_seconds,
-            targets=targets,
-            photoperiod=photoperiod,
-            tent_leak_detected=tent_leak_detected,
         )
 
     def effective_targets(self) -> EffectivePhaseTargets:

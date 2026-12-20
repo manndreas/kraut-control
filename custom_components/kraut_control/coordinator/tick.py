@@ -23,6 +23,7 @@ from ..engine import (
     evaluate_tick,
     reconcile_lung_room_assist,
 )
+from ..journal_service import async_maybe_capture_scheduled_snapshot
 from ..repairs import sync_coordinator_repairs
 from ..telemetry import (
     read_curing_containers,
@@ -30,7 +31,13 @@ from ..telemetry import (
     read_lung_room_zone,
     read_outdoor_zone,
 )
-from .irrigation import IrrigationZoneRuntime
+from .dispatch import async_dispatch_tick_commands
+from .irrigation import (
+    IrrigationZoneRuntime,
+    evaluate_all_irrigation_zones,
+    rollover_daily_budget_if_needed,
+)
+from .telemetry import collect_device_faults
 
 if TYPE_CHECKING:
     from ..engine import (
@@ -75,7 +82,7 @@ async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinat
     """Run one serialized coordinator tick (caller holds ``coord.tick_lock``)."""
     now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
-    needs_immediate_save = coord._rollover_daily_budget_if_needed(local_dt.date().isoformat())
+    needs_immediate_save = rollover_daily_budget_if_needed(coord, local_dt.date().isoformat())
 
     inp = read_tick_inputs(coord, now_utc=now_utc, local_dt=local_dt)
     result = evaluate_tick(inp.snapshot, growbox_id=coord.entry.entry_id)
@@ -204,7 +211,8 @@ def sync_stored_state(
     lung_env = inp.lung_env
     # Snapshot zone states before in-place evaluation for save diffing and pulse-end shutoffs.
     prev_zone_states = dict(coord.stored_state.irrigation_zones)
-    irrigation_runtimes, next_irr_wakeup = coord._evaluate_all_irrigation_zones(
+    irrigation_runtimes, next_irr_wakeup = evaluate_all_irrigation_zones(
+        coord,
         now_utc=now_utc,
         dt_seconds=dt_seconds,
         targets=targets,
@@ -298,7 +306,8 @@ async def commit_tick(
     irrigation_runtimes = sync.irrigation_runtimes
     prev_zone_states = sync.prev_zone_states
     needs_immediate_save = sync.needs_immediate_save
-    if await coord._async_maybe_capture_scheduled_snapshot(
+    if await async_maybe_capture_scheduled_snapshot(
+        coord,
         now_utc=now_utc,
         local_dt=local_dt,
         photo_win=photo_win,
@@ -315,7 +324,8 @@ async def commit_tick(
     else:
         coord.store.async_delay_save(coord.stored_state)
 
-    await coord._async_dispatch_tick_commands(
+    await async_dispatch_tick_commands(
+        coord,
         now_utc=now_utc,
         snapshot=snapshot,
         result=result,
@@ -368,7 +378,13 @@ def publish_tick(
             now_utc=now_utc,
         )
     )
-    fault_reasons, fault_entities = coord._collect_device_faults(
+    fault_reasons, fault_entities = collect_device_faults(
+        coord.hass,
+        entry=coord.entry,
+        adapters=coord.adapters,
+        domain_arbiter=coord._domain_arbiter,
+        room_key=coord._room_key,
+        lung_sub=coord.lung_room_subentry,
         temp_res=temp_res,
         rh_res=rh_res,
         result=result,

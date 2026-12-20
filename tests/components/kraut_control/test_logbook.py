@@ -42,6 +42,7 @@ from custom_components.kraut_control.const import (
     EVENT_KRAUT_CONTROL_COMMAND,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.coordinator.dispatch import async_dispatch_tent_command
 from custom_components.kraut_control.engine.models import (
     ActuatorCommand,
     ActuatorRole,
@@ -1114,7 +1115,8 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
             level_pct=float(nudge_pct),
             reason_key=coord._activity_debouncer._last_by_actuator["fan.ctx_exh"].reason_key,
         )
-        await coord._async_dispatch_tent_command(
+        await async_dispatch_tent_command(
+            coord,
             nudge_cmd,
             now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
             winning_by_entity={"fan.ctx_exh": nudge_cmd},
@@ -1154,7 +1156,8 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
             level_pct=20.0,
             reason_key="inspection_light_dim",
         )
-        await coord._async_dispatch_tent_command(
+        await async_dispatch_tent_command(
+            coord,
             manual_light_cmd,
             now_utc=datetime(2026, 6, 15, 12, 5, tzinfo=UTC),
             winning_by_entity={"light.ctx_led": manual_light_cmd},
