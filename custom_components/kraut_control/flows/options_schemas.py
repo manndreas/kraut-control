@@ -11,6 +11,7 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..bindings import binding_domains
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -501,7 +502,11 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                     domain="sensor",
                     device_class=SensorDeviceClass.CO2,
                 ),
-                _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
+                _opt_entity(
+                    CONF_OUTDOOR_WEATHER_ENTITY,
+                    defaults,
+                    domain=binding_domains(CONF_OUTDOOR_WEATHER_ENTITY),
+                ),
                 _opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
             ]
         )
@@ -585,7 +590,7 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Options form 3: Dedicated native Home Assistant Camera & Timelapse settings."""
     fields: dict[Any, Any] = dict(
         [
-            _opt_entity(CONF_TENT_CAMERA, defaults, domain=["camera", "image"]),
+            _opt_entity(CONF_TENT_CAMERA, defaults, domain=binding_domains(CONF_TENT_CAMERA)),
         ]
     )
     raw_view = str(defaults.get(CONF_CAMERA_VIEW) or "")

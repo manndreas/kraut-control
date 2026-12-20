@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..bindings import binding_domains
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -180,7 +181,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_entity(
                 CONF_ROOM_VENTILATION_ENTITY,
                 vent_defaults,
-                domain=["select", "fan", "number"],
+                domain=binding_domains(CONF_ROOM_VENTILATION_ENTITY),
             ),
             _opt_entity(CONF_ROOM_EXTRACT_FAN, vent_defaults, domain="fan"),
             _opt_entities(CONF_WINDOW_SENSORS, vent_defaults, domain="binary_sensor"),
@@ -249,12 +250,12 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_entity(
                 CONF_ROOM_DEHUMIDIFIER,
                 appliances_defaults,
-                domain=["humidifier", "switch", "fan", "climate"],
+                domain=binding_domains(CONF_ROOM_DEHUMIDIFIER),
             ),
             _opt_entity(
                 CONF_ROOM_HUMIDIFIER,
                 appliances_defaults,
-                domain=["humidifier", "switch", "fan"],
+                domain=binding_domains(CONF_ROOM_HUMIDIFIER),
             ),
             _opt_entity(CONF_ROOM_CLIMATE, appliances_defaults, domain="climate"),
             _opt_entities(CONF_SHADING_COVERS, appliances_defaults, domain="cover"),
@@ -495,7 +496,9 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 if defaults.get(CONF_IRRIGATION_ACTUATOR)
                 else {}
             ),
-        ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["switch", "valve"])),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=binding_domains(CONF_IRRIGATION_ACTUATOR))
+        ),
         vol.Required(
             CONF_SUBSTRATE_TYPE,
             default=defaults.get(CONF_SUBSTRATE_TYPE, SubstrateType.STANDARD_SOIL.value),

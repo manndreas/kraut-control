@@ -15,49 +15,24 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
 from .adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
+from .bindings import (
+    ENTITY_BINDING_DOMAINS,
+    collect_referenced_actuator_entities,
+    collect_referenced_sensor_entities,
+)
 from .const import (
-    CONF_CIRCULATION_FANS,
-    CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
-    CONF_CONTAINER_TEMP_SENSOR,
-    CONF_COOLER,
-    CONF_DEHUMIDIFIER,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
-    CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
-    CONF_GROW_LIGHT_POWER_SWITCH,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
-    CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
-    CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_PH_SENSOR,
-    CONF_POWER_SENSOR,
-    CONF_PPFD_SENSOR,
-    CONF_PUMP_POWER_SENSOR,
     CONF_RESERVOIR_EMPTY_SENSOR,
-    CONF_ROOM_CLIMATE,
-    CONF_ROOM_DEHUMIDIFIER,
-    CONF_ROOM_EXTRACT_FAN,
-    CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
-    CONF_ROOM_VENTILATION_ENTITY,
-    CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
-    CONF_TENT_DOOR_SENSOR,
-    CONF_WATER_TEMP_SENSOR,
-    CONF_WINDOW_SENSORS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
@@ -88,138 +63,6 @@ ISSUE_ACTUATOR_POWER_FAULT_PREFIX = "actuator_power_fault_"
 
 CONF_REPLACEMENT_ENTITY = "replacement_entity"
 CONF_REMOVE_ENTITY = "remove_entity"
-
-_KEY_ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
-    CONF_TEMP_SENSORS: ("sensor",),
-    CONF_HUMIDITY_SENSORS: ("sensor",),
-    CONF_EXHAUST_POWER_SENSOR: ("sensor",),
-    CONF_IR_LEAF_TEMP_SENSOR: ("sensor",),
-    CONF_TENT_DOOR_SENSOR: ("binary_sensor",),
-    CONF_LEAK_SENSOR: ("binary_sensor",),
-    CONF_PPFD_SENSOR: ("sensor",),
-    CONF_CO2_SENSOR: ("sensor",),
-    CONF_POWER_SENSOR: ("sensor",),
-    CONF_HUMIDIFIER_POWER_SENSOR: ("sensor",),
-    CONF_DEHUMIDIFIER_POWER_SENSOR: ("sensor",),
-    CONF_OUTDOOR_WEATHER_ENTITY: ("weather", "sensor"),
-    CONF_TENT_CAMERA: ("camera", "image"),
-    CONF_GROW_LIGHT: ("light", "switch", "number", "select"),
-    CONF_GROW_LIGHT_POWER_SWITCH: ("switch",),
-    CONF_EXHAUST_FAN: ("fan", "switch", "number", "select"),
-    CONF_EXHAUST_MODE_SELECT: ("select",),
-    CONF_CIRCULATION_FANS: ("fan", "switch", "number", "select"),
-    CONF_HUMIDIFIER: ("humidifier", "switch", "fan"),
-    CONF_DEHUMIDIFIER: ("humidifier", "switch", "fan", "climate"),
-    CONF_HEATER: ("climate", "switch"),
-    CONF_COOLER: ("climate", "switch", "fan"),
-    CONF_ROOM_TEMP_SENSORS: ("sensor",),
-    CONF_ROOM_HUMIDITY_SENSORS: ("sensor",),
-    CONF_WINDOW_SENSORS: ("binary_sensor",),
-    CONF_ROOM_VENTILATION_ENTITY: ("select", "fan", "number"),
-    CONF_ROOM_EXTRACT_FAN: ("fan",),
-    CONF_ROOM_DEHUMIDIFIER: ("humidifier", "switch", "fan", "climate"),
-    CONF_ROOM_HUMIDIFIER: ("humidifier", "switch", "fan"),
-    CONF_ROOM_CLIMATE: ("climate",),
-    CONF_SHADING_COVERS: ("cover",),
-    CONF_IRRIGATION_ACTUATOR: ("switch", "valve"),
-    CONF_SOIL_MOISTURE_SENSOR: ("sensor",),
-    CONF_RESERVOIR_EMPTY_SENSOR: ("binary_sensor",),
-    CONF_PUMP_POWER_SENSOR: ("sensor",),
-    CONF_EC_SENSOR: ("sensor",),
-    CONF_PH_SENSOR: ("sensor",),
-    CONF_WATER_TEMP_SENSOR: ("sensor",),
-    CONF_CONTAINER_HUMIDITY_SENSOR: ("sensor",),
-    CONF_CONTAINER_TEMP_SENSOR: ("sensor",),
-}
-
-
-def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
-    """Collect all non-actuator source entity IDs referenced by ``entry`` and subentries."""
-    refs: set[str] = set()
-    for list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
-        for item in entry.data.get(list_key, ()):
-            if isinstance(item, str) and item:
-                refs.add(item)
-
-    if isinstance(exh_pw := entry.data.get(CONF_EXHAUST_POWER_SENSOR), str) and exh_pw:
-        refs.add(exh_pw)
-
-    for opt_key in (
-        CONF_IR_LEAF_TEMP_SENSOR,
-        CONF_TENT_DOOR_SENSOR,
-        CONF_LEAK_SENSOR,
-        CONF_PPFD_SENSOR,
-        CONF_CO2_SENSOR,
-        CONF_POWER_SENSOR,
-        CONF_HUMIDIFIER_POWER_SENSOR,
-        CONF_DEHUMIDIFIER_POWER_SENSOR,
-        CONF_OUTDOOR_WEATHER_ENTITY,
-        CONF_TENT_CAMERA,
-    ):
-        val = entry.options.get(opt_key)
-        if isinstance(val, str) and val:
-            refs.add(val)
-
-    for sub in entry.subentries.values():
-        for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS, CONF_WINDOW_SENSORS):
-            for item in sub.data.get(list_key, ()):
-                if isinstance(item, str) and item:
-                    refs.add(item)
-        for single_key in (
-            CONF_SOIL_MOISTURE_SENSOR,
-            CONF_RESERVOIR_EMPTY_SENSOR,
-            CONF_PUMP_POWER_SENSOR,
-            CONF_EC_SENSOR,
-            CONF_PH_SENSOR,
-            CONF_WATER_TEMP_SENSOR,
-            CONF_CONTAINER_HUMIDITY_SENSOR,
-            CONF_CONTAINER_TEMP_SENSOR,
-        ):
-            val = sub.data.get(single_key)
-            if isinstance(val, str) and val:
-                refs.add(val)
-
-    return refs
-
-
-def collect_referenced_actuator_entities(entry: ConfigEntry[Any]) -> set[str]:
-    """Collect all configured actuator entity IDs referenced by ``entry`` and its subentries."""
-    refs: set[str] = set()
-    for single_key in (
-        CONF_GROW_LIGHT,
-        CONF_GROW_LIGHT_POWER_SWITCH,
-        CONF_EXHAUST_FAN,
-        CONF_EXHAUST_MODE_SELECT,
-        CONF_HUMIDIFIER,
-        CONF_DEHUMIDIFIER,
-        CONF_HEATER,
-        CONF_COOLER,
-    ):
-        val = entry.data.get(single_key)
-        if isinstance(val, str) and val:
-            refs.add(val)
-
-    for item in entry.data.get(CONF_CIRCULATION_FANS, ()):
-        if isinstance(item, str) and item:
-            refs.add(item)
-
-    for sub in entry.subentries.values():
-        for sub_key in (
-            CONF_ROOM_VENTILATION_ENTITY,
-            CONF_ROOM_EXTRACT_FAN,
-            CONF_ROOM_DEHUMIDIFIER,
-            CONF_ROOM_HUMIDIFIER,
-            CONF_ROOM_CLIMATE,
-            CONF_IRRIGATION_ACTUATOR,
-        ):
-            val = sub.data.get(sub_key)
-            if isinstance(val, str) and val:
-                refs.add(val)
-        for cov in sub.data.get(CONF_SHADING_COVERS, ()):
-            if isinstance(cov, str) and cov:
-                refs.add(cov)
-
-    return refs
 
 
 def _belongs_to_entry(issue_id: str, entry_id: str) -> bool:
@@ -479,14 +322,14 @@ def _resolve_allowed_domains(entry: ConfigEntry[Any], old_entity_id: str) -> lis
     for sub in entry.subentries.values():
         keys.extend(_matching_keys_in_mapping(sub.data, old_entity_id))
 
-    matched_keys = [k for k in keys if k in _KEY_ALLOWED_DOMAINS]
-    domain_sets = [set(_KEY_ALLOWED_DOMAINS[k]) for k in matched_keys]
+    matched_keys = [k for k in keys if k in ENTITY_BINDING_DOMAINS]
+    domain_sets = [set(ENTITY_BINDING_DOMAINS[k]) for k in matched_keys]
     # Intersect domains across all fields referencing old_entity_id so one replacement fits
     # every binding; fall back to the old entity's own domain if fields have disjoint rules.
     if domain_sets:
         common = set.intersection(*domain_sets)
         if common:
-            ordered = [d for d in _KEY_ALLOWED_DOMAINS[matched_keys[0]] if d in common]
+            ordered = [d for d in ENTITY_BINDING_DOMAINS[matched_keys[0]] if d in common]
             for extra in sorted(common):
                 if extra not in ordered:
                     ordered.append(extra)

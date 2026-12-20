@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from ..adapters import AcInfinityUisAdapter, HardwareAdapter, SwitchedDimmerAdapter
+from ..bindings import collect_referenced_sensor_entities
 from ..const import (
     CONF_GROW_LIGHT,
     CONF_PPFD_SENSOR,
@@ -26,7 +27,6 @@ from ..logbook import (
     resolve_device_and_status_entity,
 )
 from ..lung_room import LungRoomDomainCoordinator
-from ..repairs import collect_referenced_sensor_entities
 from ..telemetry import opt_str as _opt_str
 
 if TYPE_CHECKING:
