@@ -244,6 +244,7 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant.common import MockConfigEntry
 
+    from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
     from custom_components.kraut_control.const import (
         CONF_DEHUMIDIFIER_POWER_SENSOR,
         CONF_HUMIDIFIER_POWER_SENSOR,
@@ -261,7 +262,6 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
-    from custom_components.kraut_control.repairs import collect_referenced_sensor_entities
 
     hass.states.async_set("sensor.pwr_t", "24.5", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.pwr_rh", "40.0", {"unit_of_measurement": "%"})

@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.coercion import days_since
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
     CONF_CARBON_FILTER_INSTALLED,
@@ -767,7 +768,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     from types import SimpleNamespace
 
     from custom_components.kraut_control.ai_advisor import (
-        _days_since,
         _render_energy_section,
         _render_irrigation_section,
         _render_lung_room_section,
@@ -816,7 +816,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     from custom_components.kraut_control.engine.profiles import resolve_effective_targets
     from custom_components.kraut_control.store import StoredGrowboxState
 
-    assert _days_since(None, None) == 1
+    assert days_since(None, None) == 1
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     freezer.move_to(now)
 

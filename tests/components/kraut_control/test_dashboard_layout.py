@@ -399,13 +399,13 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
         hass=hass,
         entry=SimpleNamespace(data={CONF_CIRCULATION_FANS: ["number.standby_kwl"]}),
     )
-    assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is True
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_onoff_only"]}
-    assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is False
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_hrv"]}
-    assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is True
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: [""]}
-    assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is False
 
     # Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv instead of preset "low"
     arbiter = LungRoomDomainCoordinator.async_get(hass)

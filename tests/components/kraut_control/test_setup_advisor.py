@@ -13,6 +13,13 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.capabilities import (
+    TIER_NONE,
+    TIER_ON_OFF,
+    TIER_PASSIVE,
+    TIER_STEPPED,
+    TIER_VARIABLE,
+)
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -77,11 +84,6 @@ from custom_components.kraut_control.export import (
     format_export_markdown,
 )
 from custom_components.kraut_control.setup_advisor import (
-    TIER_NONE,
-    TIER_ON_OFF,
-    TIER_PASSIVE,
-    TIER_STEPPED,
-    TIER_VARIABLE,
     build_capability_matrix,
     evaluate_setup_advisor,
     format_setup_advisor_markdown,

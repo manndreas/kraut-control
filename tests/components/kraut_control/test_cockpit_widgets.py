@@ -21,6 +21,7 @@ from custom_components.kraut_control.adapters import (
     SwitchActuatorAdapter,
 )
 from custom_components.kraut_control.ai_advisor import build_live_context_markdown
+from custom_components.kraut_control.coercion import days_since
 from custom_components.kraut_control.const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CIRCULATION_FANS,
@@ -2670,14 +2671,13 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     from custom_components.kraut_control.frontend.widgets.curing import (
         _classify_climate_check,
         _classify_jar_rh_status,
-        _days_since,
         _find_last_burped_by_container,
     )
     from custom_components.kraut_control.store import RunJournalEntry
 
     # Pure helper branch coverage
     now_utc = dt_util.utcnow()
-    assert _days_since(None, now_utc) == 1
+    assert days_since(None, now_utc) == 1
     assert _find_last_burped_by_container([], [("j1", "Jar 1")]) == {}
     assert _find_last_burped_by_container(
         [
@@ -3233,13 +3233,12 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     from custom_components.kraut_control.frontend import build_run_overview_response
     from custom_components.kraut_control.frontend.widgets.run_overview import (
         _classify_akf_status,
-        _days_since,
         _resolve_live_power,
     )
     from custom_components.kraut_control.store import RunMetadata
 
     # Pure helper branch coverage
-    assert _days_since(None, dt_util.utcnow()) == 1
+    assert days_since(None, dt_util.utcnow()) == 1
     assert _classify_stability_level(90.0) == "good"
     assert _classify_stability_level(75.0) == "warn"
     assert _classify_stability_level(62.0) == "poor"
