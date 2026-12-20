@@ -31,6 +31,7 @@ from .identifiers import entity_unique_id, entry_display_name
 from .journal import journal_entry_to_dict
 from .models import KrautControlConfigEntry
 from .run_metrics import compute_run_summary_view
+from .run_repository import runs_of
 from .setup_advisor import evaluate_setup_advisor
 from .snapshots import async_generate_run_timelapse
 from .store import (
@@ -641,12 +642,7 @@ def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content:
 
 
 def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
-    # Fall back to last_run_summary for legacy stores predating multi-run run_history.
-    if state.run_history:
-        return list(state.run_history)
-    if state.last_run_summary is not None:
-        return [state.last_run_summary]
-    return []
+    return runs_of(state).archived
 
 
 def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> dict[str, Any]:

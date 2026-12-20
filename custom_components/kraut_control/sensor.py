@@ -68,6 +68,7 @@ from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
+from .run_repository import runs_of
 from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
@@ -265,11 +266,9 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
             else None
         ),
         "phase_history_count": len(state.current_run_phase_history),
-        "archived_runs_count": len(state.run_history)
-        if state.run_history
-        else (1 if state.last_run_summary is not None else 0),
+        "archived_runs_count": runs_of(state).archived_count,
     }
-    summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    summary = runs_of(state).latest_archived
     if summary is not None:
         attrs.update(
             {
@@ -803,7 +802,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
         """Expose archived previous-run summary when available."""
         state = self.coordinator.stored_state
-        summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+        summary = runs_of(state).latest_archived
         if summary is None:
             return None
         price = _safe_float(
@@ -828,7 +827,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             "last_run_energy_kwh": summary.total_energy_kwh,
             "last_run_cost": archived_cost,
             "last_run_stability_score": summary.average_stability_score,
-            "archived_runs_count": len(state.run_history) if state.run_history else 1,
+            "archived_runs_count": runs_of(state).archived_count,
         }
 
 

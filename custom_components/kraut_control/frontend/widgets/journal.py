@@ -26,6 +26,7 @@ from ...identifiers import entry_display_name
 from ...journal import journal_entry_to_dict
 from ...models import KrautControlConfigEntry
 from ...run_metrics import compute_run_summary_view
+from ...run_repository import runs_of
 from ...store import (
     LastRunSummary,
     PhaseRecord,
@@ -331,10 +332,7 @@ def build_journal_response(
         active_timelapse_exists=active_timelapse_exists,
     )
 
-    archived_list: list[LastRunSummary] = list(state.run_history)
-    # Legacy fallback for persisted states created before multi-run run_history existed.
-    if not archived_list and state.last_run_summary is not None:
-        archived_list = [state.last_run_summary]
+    archived_list: list[LastRunSummary] = runs_of(state).archived
 
     archived_summaries: list[dict[str, Any]] = []
     archived_by_id: dict[str, LastRunSummary] = {}

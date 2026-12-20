@@ -3278,7 +3278,9 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
 
     coord = entry.runtime_data.coordinator
     now_utc = dt_util.utcnow()
-    coord.stored_state.current_run_name = "Summer Auto #2"
+    coord.stored_state.current_run_metadata = replace(
+        coord.stored_state.current_run_metadata, run_name="Summer Auto #2"
+    )
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         run_started_at=now_utc - timedelta(days=30),
@@ -3500,7 +3502,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     ) == (None, None, False, [])
 
     # Metadata run_name fallback when current_run_name is None + cold start (coord.data is None)
-    coord.stored_state.current_run_name = None
     coord.stored_state.current_run_metadata = RunMetadata(run_name="Meta Haze #1")
     coord.data = None
     try:

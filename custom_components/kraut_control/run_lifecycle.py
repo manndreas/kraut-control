@@ -35,6 +35,7 @@ from .export import async_build_growbox_export, async_save_export_file
 from .identifiers import entry_display_name
 from .journal import sort_and_bound_journal
 from .run_metrics import FLOWER_PHASES, compute_run_summary_view
+from .run_repository import runs_of
 from .snapshots import async_generate_run_timelapse
 from .store import (
     LastRunSummary,
@@ -283,7 +284,7 @@ def enrich_latest_run_with_drying(
     dry_yield_grams: float | None = None,
 ) -> LastRunSummary | None:
     """Attach drying duration, energy, yield, and notes to the most recently archived run."""
-    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    latest = runs_of(state).latest_archived
     if latest is None:
         return None
     counters = state.counters
@@ -394,8 +395,7 @@ async def async_maybe_auto_export(
 
 def _current_run_already_archived(state: StoredGrowboxState) -> bool:
     """Return True when ``state.current_run_id`` already exists as the latest archived run."""
-    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
-    return latest is not None and latest.run_id == state.current_run_id
+    return runs_of(state).current_already_archived
 
 
 def _archive_unarchived_post_harvest_run(
@@ -455,7 +455,7 @@ def apply_start_new_run(
         archived_summary = enrich_latest_run_with_drying(state, now=now)
         should_increment_counter = True
     elif state.active_phase is GrowthPhase.CURING and already_archived:
-        latest = state.last_run_summary or state.run_history[-1]
+        latest = runs_of(state).require_latest_archived()
         if state.current_run_journal or state.current_run_snapshots:
             latest = replace(
                 latest,
@@ -498,7 +498,6 @@ def apply_start_new_run(
     )
     state.active_phase = initial_phase
     state.custom_recipe_subentry_id = None
-    state.current_run_name = cleaned_name
     state.current_run_metadata = RunMetadata(
         run_name=cleaned_name,
         cultivar=clean_optional_text(cultivar),
@@ -726,7 +725,7 @@ def apply_finish_run(
             dry_yield_grams=dry_yield_grams,
         )
     elif state.active_phase is GrowthPhase.CURING and already_archived:
-        latest = state.last_run_summary or state.run_history[-1]
+        latest = runs_of(state).require_latest_archived()
         cleaned = clean_optional_text(notes)
         cleaned_yield = (
             clean_optional_positive_float(dry_yield_grams)
@@ -856,16 +855,15 @@ def apply_update_run_metadata(
     if is_active:
         base_meta = replace(
             state.current_run_metadata,
-            run_name=state.current_run_name or state.current_run_metadata.run_name,
+            run_name=state.current_run_metadata.run_name,
             genetics_type=state.current_run_metadata.genetics_type
             or str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)),
         )
         updated_meta = _merge_meta(base_meta)
-        state.current_run_name = updated_meta.run_name
         state.current_run_metadata = updated_meta
         # During Drying/Curing the active run_id is already archived; mirror edits there too.
         if _current_run_already_archived(state):
-            latest = state.last_run_summary or state.run_history[-1]
+            latest = runs_of(state).require_latest_archived()
             state.update_latest_archived_run(
                 replace(
                     latest,
@@ -886,17 +884,7 @@ def apply_update_run_metadata(
         )
         return True, state.current_run_id, updated_meta, new_entry_genetics
 
-    target_run: LastRunSummary | None = None
-    for candidate in state.run_history:
-        if candidate.run_id.lower() == req_id:
-            target_run = candidate
-            break
-    if (
-        target_run is None
-        and state.last_run_summary is not None
-        and state.last_run_summary.run_id.lower() == req_id
-    ):
-        target_run = state.last_run_summary
+    target_run = runs_of(state).find_archived(req_id or "")
     if target_run is None:
         raise KeyError(run_id or "")
 

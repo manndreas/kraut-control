@@ -36,6 +36,7 @@ from custom_components.kraut_control.store import (
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
+    RunMetadata,
     StoredGrowboxState,
 )
 
@@ -96,13 +97,15 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
                 burped_container_ids=("jar_sub_1",),
             )
         ],
-        last_run_summary=LastRunSummary(
-            finished_at=t0,
-            total_days=88,
-            flower_days=63,
-            total_energy_kwh=210.4,
-            average_stability_score=94.2,
-        ),
+        run_history=[
+            LastRunSummary(
+                finished_at=t0,
+                total_days=88,
+                flower_days=63,
+                total_energy_kwh=210.4,
+                average_stability_score=94.2,
+            )
+        ],
     )
     await store.async_save(populated)
 
@@ -225,7 +228,7 @@ async def test_store_multi_run_history_phase_records_and_legacy_migration(
     state = StoredGrowboxState(
         active_phase=GrowthPhase.EARLY_VEG,
         run_counter=3,
-        current_run_name="Northern Lights #3",
+        current_run_metadata=RunMetadata(run_name="Northern Lights #3"),
         current_run_phase_history=[
             PhaseRecord(phase="seedling", started_at=t_start, ended_at=t_mid, duration_days=31),
             PhaseRecord(phase="early_veg", started_at=t_mid, custom_recipe_name="Custom Veg"),
@@ -393,7 +396,6 @@ async def test_store_hardening_and_migration_repair_legacy_corrupt_entries(
     tz_plus2 = timezone(timedelta(hours=2))
     t_now = datetime(2026, 10, 2, 12, 0, tzinfo=tz_plus2)
     dirty_state = StoredGrowboxState(
-        current_run_name=None,
         current_run_metadata=RunMetadata(
             run_name="Preserved Meta Name", dry_yield_grams=float("nan")
         ),
@@ -432,13 +434,15 @@ async def test_store_hardening_and_migration_repair_legacy_corrupt_entries(
                 leaf_vpd_kpa=float("inf"),
             )
         ],
-        last_run_summary=LastRunSummary(
-            finished_at=t_now,
-            total_days=10,
-            flower_days=0,
-            total_energy_kwh=float("nan"),
-            average_stability_score=float("inf"),
-        ),
+        run_history=[
+            LastRunSummary(
+                finished_at=t_now,
+                total_days=10,
+                flower_days=0,
+                total_energy_kwh=float("nan"),
+                average_stability_score=float("inf"),
+            )
+        ],
     )
     serialized = dirty_state.to_dict()
     json.dumps(serialized, allow_nan=False)

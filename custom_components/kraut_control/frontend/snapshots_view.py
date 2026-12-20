@@ -19,6 +19,7 @@ from ..const import (
 )
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
+from ..run_repository import runs_of
 
 _ALLOWED_MIME_BY_SUFFIX: Final[dict[str, str]] = {
     ".jpg": "image/jpeg",
@@ -64,10 +65,7 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
     cur_run_slug = slugify(state.current_run_id) or "run"
     _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif")
 
-    # Include last_run_summary in case history was trimmed or migrated without duplicating it.
-    archived = list(state.run_history)
-    if state.last_run_summary is not None and state.last_run_summary not in archived:
-        archived.append(state.last_run_summary)
+    archived = runs_of(state).archived
 
     for run in archived:
         _add(run.timelapse_path)

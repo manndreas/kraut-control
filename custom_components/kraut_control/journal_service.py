@@ -38,6 +38,7 @@ from .journal import (
     validate_timestamp_in_run_bounds,
 )
 from .run_lifecycle import UNSET, resolve_run_context_for_timestamp
+from .run_repository import runs_of
 from .snapshots import (
     async_capture_run_snapshot,
     async_delete_snapshot_file,
@@ -102,11 +103,7 @@ def _archived_run_candidates(
                 translation_placeholders={"run_id": raw_run_id or ""},
             )
         return [found]
-    candidates = list(reversed(coordinator.stored_state.run_history))
-    latest = coordinator.stored_state.last_run_summary
-    if latest is not None and latest not in candidates:
-        candidates.insert(0, latest)
-    return candidates
+    return list(reversed(runs_of(coordinator.stored_state).archived))
 
 
 def _normalize_container_ids(container_ids: Sequence[str] | None) -> tuple[str, ...]:

@@ -107,6 +107,7 @@ from ..run_lifecycle import (
     apply_update_run_metadata,
     async_maybe_auto_export,
 )
+from ..run_repository import runs_of
 from ..store import (
     KrautControlStore,
     LastRunSummary,
@@ -996,7 +997,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
-        return self.stored_state.last_run_summary
+        return runs_of(self.stored_state).latest_archived
 
     async def async_update_run_metadata(
         self,
@@ -1054,14 +1055,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return target_run_id, updated_meta, g_per_kwh
 
     def _find_archived_run(self, run_id: str) -> LastRunSummary | None:
-        key = run_id.strip().lower()
-        for run in self.stored_state.run_history:
-            if run.run_id.lower() == key:
-                return run
-        latest = self.stored_state.last_run_summary
-        if latest is not None and latest.run_id.lower() == key:
-            return latest
-        return None
+        return runs_of(self.stored_state).find_archived(run_id)
 
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:
         """Look up an archived run by ID (case-insensitive)."""

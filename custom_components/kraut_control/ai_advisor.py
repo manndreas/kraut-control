@@ -45,6 +45,7 @@ from .engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
 from .engine.psychrometrics import evaluate_ventilation_feasibility
 from .i18n import t
 from .identifiers import entry_display_name, friendly_entity_name
+from .run_repository import runs_of
 from .setup_advisor import evaluate_setup_advisor
 from .telemetry import safe_float
 
@@ -80,7 +81,7 @@ def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJourn
     current_entries = list(state.current_run_journal)
     if state.active_phase not in (GrowthPhase.DRYING, GrowthPhase.CURING):
         return current_entries
-    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    latest = runs_of(state).latest_archived
     if latest is None or latest.run_id != state.current_run_id or not latest.journal:
         return current_entries
     # Finishing a run archives cultivation notes to last_run_summary; overlay current_entries
