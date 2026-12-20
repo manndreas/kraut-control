@@ -28,6 +28,7 @@ from ...const import (
     DEFAULT_SHOW_FIELD_GUIDE,
     LUNG_ROOMS_VIEW_PATH,
 )
+from ...coordinator.read_models import resolve_stability_summary
 from ...engine import (
     LIGHT_LEAK_EVENT_CODES,
     ControllerStatus,
@@ -57,7 +58,7 @@ from .common import (
     _resolve_entry_for_widget,
 )
 from .light_cycle import _read_light_telemetry
-from .run_overview import _classify_stability_level, compute_carbon_filter_wear
+from .run_overview import compute_carbon_filter_wear
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
 
@@ -921,21 +922,13 @@ def build_growbox_overview_response(
     sidebar_enabled = _has_sidebar_dashboard(_loaded_entries(hass))
     navigation_path = _resolve_navigation_path(hass, entry.entry_id) if sidebar_enabled else None
 
-    breakdown = data.result.stability_breakdown if data is not None else None
-    stability_unavailable = (
-        data is None
-        or data.result.growbox_metrics is None
-        or (temp_unavail and rh_unavail)
-        or (breakdown is not None and breakdown.limiting_factor == "sensor_unavailable")
+    stability = resolve_stability_summary(
+        data.result if data is not None else None,
+        counters,
+        climate_sensors_unavailable=temp_unavail and rh_unavail,
     )
-    stability_current: float | None = (
-        None
-        if stability_unavailable
-        else round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
-    )
-    stability_level: str | None = (
-        None if stability_current is None else _classify_stability_level(stability_current)
-    )
+    stability_current = stability.current_pct
+    stability_level: str | None = stability.level if stability_current is not None else None
     camera_eid = _opt_str(entry.options.get(CONF_TENT_CAMERA))
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)

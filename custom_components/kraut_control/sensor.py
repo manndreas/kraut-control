@@ -51,6 +51,7 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
+from .coordinator.read_models import resolve_stability_summary
 from .engine import (
     ControllerStatus,
     GeneticsType,
@@ -287,20 +288,15 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
 
 
 def _stability_score_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
-    counters = data.result.counters
-    run_avg = (
-        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
-        if counters.run_stability_hours > 0.0
-        else round(counters.stability_score_ema, 2)
-    )
+    stability = resolve_stability_summary(data.result, data.result.counters)
     breakdown = data.result.stability_breakdown
     return {
-        "instant_score": breakdown.instant_score if breakdown is not None else None,
-        "run_average_score": run_avg,
+        "instant_score": stability.instant_score,
+        "run_average_score": stability.run_avg_score,
         "temp_penalty": breakdown.temp_penalty if breakdown is not None else 0.0,
         "vpd_penalty": breakdown.vpd_penalty if breakdown is not None else 0.0,
         "mold_penalty": breakdown.mold_penalty if breakdown is not None else 0.0,
-        "limiting_factor": breakdown.limiting_factor if breakdown is not None else "optimal",
+        "limiting_factor": stability.limiting_factor or "optimal",
     }
 
 

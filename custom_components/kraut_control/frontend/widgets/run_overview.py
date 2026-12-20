@@ -21,6 +21,7 @@ from ...const import (
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
+from ...coordinator.read_models import resolve_stability_summary
 from ...engine import (
     ActuatorRole,
     GeneticsType,
@@ -65,14 +66,6 @@ def _resolve_live_power(
     )
     watts = round(live.total_w, 0) if live.total_w is not None else None
     return watts, live.clickable_entity_id, live.is_unavailable, live.configured_sensor_ids
-
-
-def _classify_stability_level(score: float) -> str:
-    if score >= 85.0:
-        return "good"
-    if score >= 70.0:
-        return "warn"
-    return "poor"
 
 
 def _classify_akf_status(wear_pct: float) -> str:
@@ -280,25 +273,10 @@ def build_run_overview_response(
     raw_limiting = breakdown.limiting_factor if breakdown is not None else "optimal"
     limiting_factor = raw_limiting if raw_limiting in _VALID_LIMITING_FACTORS else "optimal"
 
-    # Avoid displaying the default 100.0% EMA before any valid climate tick has run.
-    if breakdown is None:
-        stability_current: float | None = None
-        stability_level = "unknown"
-    elif limiting_factor == "sensor_unavailable" and counters.run_stability_hours <= 0.0:
-        stability_current = None
-        stability_level = "poor"
-    else:
-        stability_current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
-        stability_level = _classify_stability_level(stability_current)
-
-    stability_run_avg = (
-        round(
-            max(0.0, min(100.0, counters.run_stability_sum_hours / counters.run_stability_hours)),
-            1,
-        )
-        if counters.run_stability_hours > 0.0
-        else None
-    )
+    stability = resolve_stability_summary(data.result if data is not None else None, counters)
+    stability_current = stability.current_pct
+    stability_level = stability.level
+    stability_run_avg = stability.run_avg_pct
 
     energy_payload = (
         _build_energy_payload(
