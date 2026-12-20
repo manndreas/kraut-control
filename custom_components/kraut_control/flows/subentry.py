@@ -77,6 +77,7 @@ from ..const import (
 )
 from ..engine.models import StandbyReleasePolicy
 from ..identifiers import config_entry_unique_id
+from ..lung_room_siblings import iter_lung_room_siblings
 from .helpers import (
     build_curing_container_schema,
     build_irrigation_zone_schema,
@@ -93,14 +94,10 @@ def _discover_shareable_lung_rooms(
 ) -> dict[str, tuple[str, ConfigSubentry]]:
     """Find Lung Room subentries configured on sibling growboxes for 1-click sharing."""
     found: dict[str, tuple[str, ConfigSubentry]] = {}
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.entry_id == exclude_entry_id:
-            continue
-        for subentry in entry.subentries.values():
-            if subentry.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                token = f"{entry.entry_id}:{subentry.subentry_id}"
-                label = f"{subentry.title} ({entry.title})"
-                found[token] = (label, subentry)
+    for entry, subentry in iter_lung_room_siblings(hass, exclude_entry_id=exclude_entry_id):
+        token = f"{entry.entry_id}:{subentry.subentry_id}"
+        label = f"{subentry.title} ({entry.title})"
+        found[token] = (label, subentry)
     return found
 
 

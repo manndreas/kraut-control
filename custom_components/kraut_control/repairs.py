@@ -29,7 +29,6 @@ from .const import (
     CONF_LEAK_SENSOR,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
-    CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
@@ -42,12 +41,12 @@ from .const import (
 from .engine import ControllerStatus, IrrigationZonePersistentState, IrrigationZoneStatus
 from .i18n import t
 from .identifiers import (
-    config_entry_unique_id,
     entry_display_name,
     friendly_entity_name,
     strip_actuator_role_prefix,
 )
 from .logbook import async_fire_command_event
+from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
 from .store import KrautControlStore
 from .telemetry import opt_str as _opt_str
 from .telemetry import read_binary
@@ -351,20 +350,12 @@ def _sibling_lung_room_requires_entity(
     shared_room_keys: set[str],
     old_entity_id: str,
 ) -> bool:
-    for other_entry in hass.config_entries.async_entries(DOMAIN):
-        if other_entry.entry_id == entry_id:
-            continue
-        for other_sub in other_entry.subentries.values():
-            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
-                continue
-            other_key = config_entry_unique_id(
-                str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
-            )
-            if other_key in shared_room_keys and _lung_room_sub_requires_entity(
-                other_sub, old_entity_id
-            ):
-                return True
-    return False
+    return any(
+        _lung_room_sub_requires_entity(other_sub, old_entity_id)
+        for _, other_sub in iter_lung_room_siblings(
+            hass, exclude_entry_id=entry_id, room_keys=shared_room_keys
+        )
+    )
 
 
 def _can_unbind_entity(
@@ -385,9 +376,7 @@ def _can_unbind_entity(
             if _lung_room_sub_requires_entity(sub, old_entity_id):
                 return False
             if _matching_keys_in_mapping(sub.data, old_entity_id):
-                shared_room_keys.add(
-                    config_entry_unique_id(str(sub.data.get(CONF_ROOM_NAME, sub.title)))
-                )
+                shared_room_keys.add(lung_room_key(sub))
         elif sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
             if sub.data.get(CONF_IRRIGATION_ACTUATOR) == old_entity_id:
                 return False
@@ -461,38 +450,30 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
         new_entity_id: str,
         remove_requested: bool,
     ) -> None:
-        for other_entry in self.hass.config_entries.async_entries(DOMAIN):
-            if other_entry.entry_id == entry.entry_id:
-                continue
-            for other_sub in list(other_entry.subentries.values()):
-                if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
-                    continue
-                other_key = config_entry_unique_id(
-                    str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
+        for other_entry, other_sub in iter_lung_room_siblings(
+            self.hass, exclude_entry_id=entry.entry_id, room_keys={room_key}
+        ):
+            other_data = dict(other_sub.data)
+            other_changed = (
+                _remove_entity_in_mapping(other_data, old_entity_id)
+                if remove_requested
+                else _replace_entity_in_mapping(other_data, old_entity_id, new_entity_id)
+            )
+            if other_changed:
+                self.hass.config_entries.async_update_subentry(
+                    other_entry,
+                    other_sub,
+                    data=other_data,
                 )
-                if other_key != room_key:
-                    continue
-                other_data = dict(other_sub.data)
-                other_changed = (
-                    _remove_entity_in_mapping(other_data, old_entity_id)
-                    if remove_requested
-                    else _replace_entity_in_mapping(other_data, old_entity_id, new_entity_id)
-                )
-                if other_changed:
-                    self.hass.config_entries.async_update_subentry(
-                        other_entry,
-                        other_sub,
-                        data=other_data,
+                sibling_refs = collect_referenced_sensor_entities(
+                    other_entry
+                ) | collect_referenced_actuator_entities(other_entry)
+                if old_entity_id not in sibling_refs:
+                    ir.async_delete_issue(
+                        self.hass,
+                        DOMAIN,
+                        f"{ISSUE_MISSING_ENTITY_PREFIX}{other_entry.entry_id}_{old_entity_id}",
                     )
-                    sibling_refs = collect_referenced_sensor_entities(
-                        other_entry
-                    ) | collect_referenced_actuator_entities(other_entry)
-                    if old_entity_id not in sibling_refs:
-                        ir.async_delete_issue(
-                            self.hass,
-                            DOMAIN,
-                            f"{ISSUE_MISSING_ENTITY_PREFIX}{other_entry.entry_id}_{old_entity_id}",
-                        )
 
     def _apply_entity_replacement_or_removal(
         self,
@@ -526,7 +507,7 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
             if sub_changed:
                 self.hass.config_entries.async_update_subentry(entry, sub, data=sub_data)
                 if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                    room_key = config_entry_unique_id(str(sub.data.get(CONF_ROOM_NAME, sub.title)))
+                    room_key = lung_room_key(sub)
                     self._sync_shared_lung_room_entity_update(
                         entry,
                         room_key,
