@@ -22,6 +22,7 @@ from .entities import (
     apply_min_dim_floor,
 )
 from .factory import (
+    build_room_adapters,
     build_tent_adapters,
     create_entity_adapter,
     discover_device_power_sensor,
@@ -49,6 +50,7 @@ __all__ = [
     "ValveActuatorAdapter",
     "WriteGuardConfig",
     "apply_min_dim_floor",
+    "build_room_adapters",
     "build_tent_adapters",
     "create_entity_adapter",
     "discover_device_power_sensor",

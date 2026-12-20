@@ -21,8 +21,7 @@ from .adapters import (
     ManualOverrideTracker,
     RoomVentilationAdapter,
     StartupGraceTracker,
-    create_entity_adapter,
-    discover_device_power_sensor,
+    build_room_adapters,
 )
 from .coercion import opt_str as _opt_str
 from .const import (
@@ -42,7 +41,6 @@ from .const import (
     DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_VENTILATION_RECOVERY_TYPE,
-    DOMAIN,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
 from .engine import (
@@ -159,16 +157,10 @@ def _carry_over_activity(existing: _SharedRoomRuntime | None) -> ActuatorActivit
 class LungRoomDomainCoordinator:
     """Domain-singleton coordinating shared Lung-Room hardware across ``1..N`` growboxes."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, *, startup_grace: StartupGraceTracker) -> None:
         self._hass = hass
         self._rooms: dict[str, _SharedRoomRuntime] = {}
-        self._startup_grace = StartupGraceTracker(hass)
-        self._startup_grace.async_start()
-
-    @property
-    def startup_grace(self) -> StartupGraceTracker:
-        """Return the domain-wide Home Assistant startup grace tracker."""
-        return self._startup_grace
+        self._startup_grace = startup_grace
 
     @property
     def shared_room_count(self) -> int:
@@ -217,12 +209,9 @@ class LungRoomDomainCoordinator:
     @classmethod
     def async_get(cls, hass: HomeAssistant) -> LungRoomDomainCoordinator:
         """Return or initialize the domain-level Lung-Room coordinator."""
-        existing = hass.data.get(DOMAIN)
-        if isinstance(existing, cls):
-            return existing
-        instance = cls(hass)
-        hass.data[DOMAIN] = instance
-        return instance
+        from .models import async_get_domain_data
+
+        return async_get_domain_data(hass).lung_room
 
     def _resolve_targets_from_signature(
         self,
@@ -345,134 +334,6 @@ class LungRoomDomainCoordinator:
         targets, clim_role, clim_dual_mode = self._resolve_targets_from_signature(sig)
         return sig, targets, clim_id, clim_role, clim_dual_mode
 
-    def _build_room_adapters(
-        self,
-        *,
-        targets: SharedLungRoomTargets,
-        extract_id: str | None,
-        clim_id: str | None,
-        clim_role: ActuatorRole,
-        clim_dual_mode: bool,
-        room_tracker: ManualOverrideTracker,
-        existing: _SharedRoomRuntime | None,
-    ) -> tuple[dict[str, HardwareAdapter], RoomVentilationAdapter | None]:
-        vent_id = targets.ventilation_id
-        dehum_id = targets.dehumidifier_id
-        hum_id = targets.humidifier_id
-        existing_adapters = existing.adapters if existing is not None else {}
-        adapters: dict[str, HardwareAdapter] = {}
-
-        room_power_map: dict[str, str | None] = {
-            eid: discover_device_power_sensor(self._hass, eid)
-            for eid in (vent_id, dehum_id, hum_id, clim_id)
-            if eid is not None
-        }
-        room_power_owners: dict[str, set[str]] = {}
-        for owner_eid, pid in room_power_map.items():
-            if pid is not None:
-                room_power_owners.setdefault(pid, set()).add(owner_eid)
-        # Flag power sensors shared by 2+ actuators (e.g., multi-outlet strip) to suppress false
-        # single-actuator power-fault attributions.
-        shared_room_powers = {pid for pid, owners in room_power_owners.items() if len(owners) >= 2}
-
-        vent_adapter: RoomVentilationAdapter | None = None
-        if vent_id is not None:
-            vent_power = room_power_map.get(vent_id)
-            prev_vent = existing.ventilation_adapter if existing is not None else None
-            vent_power_shared = bool(vent_power in shared_room_powers)
-            if (
-                prev_vent is not None
-                and prev_vent.primary_entity_id == vent_id
-                and prev_vent.extract_entity_id == extract_id
-                and prev_vent.power_sensor_entity_id == vent_power
-                and prev_vent.power_sensor_shared == vent_power_shared
-            ):
-                vent_adapter = prev_vent
-                room_tracker.register_actuator(
-                    vent_adapter.actuator_id,
-                    vent_adapter.watched_entity_ids,
-                    convergence_check=vent_adapter.is_converged_with_last_command,
-                )
-            else:
-                vent_adapter = RoomVentilationAdapter(
-                    self._hass,
-                    actuator_id=vent_id,
-                    role=ActuatorRole.ROOM_VENTILATION,
-                    primary_entity_id=vent_id,
-                    extract_fan_entity_id=extract_id,
-                    override_tracker=room_tracker,
-                    power_sensor_entity_id=vent_power,
-                    power_sensor_shared=vent_power_shared,
-                )
-                # Carry over pre-override snapshot so rebuilds still restore on release.
-                if prev_vent is not None and prev_vent._transient_snapshot is not None:
-                    vent_adapter._transient_snapshot = prev_vent._transient_snapshot
-            adapters[vent_id] = vent_adapter
-
-        for entity_id, role in (
-            (dehum_id, ActuatorRole.DEHUMIDIFIER),
-            (hum_id, ActuatorRole.HUMIDIFIER),
-            (clim_id, clim_role),
-        ):
-            if entity_id is not None and entity_id not in adapters:
-                act_power = room_power_map.get(entity_id)
-                reused = existing_adapters.get(entity_id)
-                act_power_shared = bool(act_power in shared_room_powers)
-                if (
-                    reused is not None
-                    and reused.role is role
-                    and reused.power_sensor_entity_id == act_power
-                    and reused.power_sensor_shared == act_power_shared
-                    and (
-                        not isinstance(reused, ClimateActuatorAdapter)
-                        or reused.is_dual_mode == clim_dual_mode
-                    )
-                ):
-                    room_tracker.register_actuator(
-                        reused.actuator_id,
-                        reused.watched_entity_ids,
-                        convergence_check=reused.is_converged_with_last_command,
-                    )
-                    adapters[entity_id] = reused
-                elif entity_id == clim_id:
-                    adapters[entity_id] = ClimateActuatorAdapter(
-                        self._hass,
-                        actuator_id=entity_id,
-                        role=role,
-                        entity_id=entity_id,
-                        dual_mode=clim_dual_mode,
-                        override_tracker=room_tracker,
-                        power_sensor_entity_id=act_power,
-                        power_sensor_shared=act_power_shared,
-                    )
-                else:
-                    adapters[entity_id] = create_entity_adapter(
-                        self._hass,
-                        entity_id=entity_id,
-                        role=role,
-                        override_tracker=room_tracker,
-                        power_sensor_entity_id=act_power,
-                        power_sensor_shared=act_power_shared,
-                    )
-        for cov_id in targets.shading_cover_ids:
-            if cov_id not in adapters:
-                reused_cov = existing_adapters.get(cov_id)
-                if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
-                    room_tracker.register_actuator(
-                        reused_cov.actuator_id,
-                        reused_cov.watched_entity_ids,
-                        convergence_check=reused_cov.is_converged_with_last_command,
-                    )
-                    adapters[cov_id] = reused_cov
-                else:
-                    adapters[cov_id] = create_entity_adapter(
-                        self._hass,
-                        entity_id=cov_id,
-                        role=ActuatorRole.SHADING_COVER,
-                        override_tracker=room_tracker,
-                    )
-        return adapters, vent_adapter
-
     def _notify_room_members_on_hold(self, room_key: str) -> None:
         if (room := self._rooms.get(room_key)) is None:
             return
@@ -544,14 +405,16 @@ class LungRoomDomainCoordinator:
         room_tracker.set_hold_minutes(override_tracker.hold_minutes)
         room_tracker.set_on_hold_changed(lambda: self._notify_room_members_on_hold(room_key))
 
-        adapters, vent_adapter = self._build_room_adapters(
+        adapters, vent_adapter = build_room_adapters(
+            self._hass,
             targets=targets,
             extract_id=new_sig.extract_id,
             clim_id=clim_id,
             clim_role=clim_role,
             clim_dual_mode=clim_dual_mode,
             room_tracker=room_tracker,
-            existing=existing,
+            existing_adapters=existing.adapters if existing is not None else {},
+            prev_vent=existing.ventilation_adapter if existing is not None else None,
         )
         room_tracker.async_start()
 
@@ -1002,14 +865,16 @@ class LungRoomDomainCoordinator:
         targets, clim_role, clim_dual_mode = self._resolve_targets_from_signature(surviving_sig)
         room.override_tracker.async_stop()
         room.override_tracker.reset_registrations()
-        adapters, vent_adapter = self._build_room_adapters(
+        adapters, vent_adapter = build_room_adapters(
+            self._hass,
             targets=targets,
             extract_id=surviving_sig.extract_id,
             clim_id=surviving_sig.room_climate_id,
             clim_role=clim_role,
             clim_dual_mode=clim_dual_mode,
             room_tracker=room.override_tracker,
-            existing=room,
+            existing_adapters=room.adapters,
+            prev_vent=room.ventilation_adapter,
         )
         room.override_tracker.async_start()
         room.targets = targets

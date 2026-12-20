@@ -34,10 +34,9 @@ from .frontend import (
     async_setup_frontend,
     async_sync_sidebar_dashboard,
 )
-from .lung_room import LungRoomDomainCoordinator
 from .media_source import clear_ephemeral_ai_photos
 from .migration import async_migrate_entry
-from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .models import KrautControlConfigEntry, KrautControlRuntimeData, async_get_domain_data
 from .number import cleanup_orphaned_capability_entities
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
@@ -69,7 +68,7 @@ PLATFORMS: Final[tuple[Platform, ...]] = (
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the KrautControl domain, service actions, and Lovelace strategy."""
     del config
-    LungRoomDomainCoordinator.async_get(hass)
+    async_get_domain_data(hass)
     async_setup_services(hass)
     await async_setup_frontend(hass)
     return True
@@ -120,8 +119,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         ]
         await store.async_save(state)
 
-    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
-    startup_grace = domain_arbiter.startup_grace
+    domain_data = async_get_domain_data(hass)
+    domain_arbiter = domain_data.lung_room
+    startup_grace = domain_data.startup_grace
 
     hold_minutes = float(entry.options.get(CONF_MANUAL_HOLD_MINUTES, DEFAULT_MANUAL_HOLD_MINUTES))
     override_tracker = ManualOverrideTracker(
