@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import HardwareAdapter, SwitchedDimmerAdapter
-from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT, DEFAULT_NAME
+from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT
 from ...engine import (
     compute_next_light_transition_utc,
     evaluate_photoperiod_window,
@@ -19,6 +19,7 @@ from ...engine import (
     time_to_minutes,
 )
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from .common import (
     _build_entry_entity_map,
     _format_hhmm,
@@ -188,7 +189,7 @@ def build_light_cycle_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,

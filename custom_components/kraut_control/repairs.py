@@ -68,6 +68,7 @@ from .engine import ControllerStatus, IrrigationZonePersistentState, IrrigationZ
 from .i18n import t
 from .identifiers import (
     config_entry_unique_id,
+    entry_display_name,
     friendly_entity_name,
     strip_actuator_role_prefix,
 )
@@ -335,7 +336,7 @@ def sync_coordinator_repairs(
 
     hass = coordinator.hass
     entry = coordinator.entry
-    growbox_name = str(entry.data.get(CONF_NAME, entry.title))
+    growbox_name = entry_display_name(entry)
     active_issue_ids: set[str] = set()
 
     # 1) Missing / renamed source sensor or actuator entities

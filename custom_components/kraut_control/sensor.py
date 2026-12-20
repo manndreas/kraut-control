@@ -29,6 +29,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .coercion import days_since as _days_since
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
@@ -102,13 +103,6 @@ def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
     ]
     holds.extend(until for until in data.room_manual_holds.values() if until > now)
     return max(holds) if holds else None
-
-
-def _days_since(start: datetime | None, now: datetime) -> int:
-    if start is None:
-        return 1
-    # 1-indexed day counter (day 1 starts at t=0; clamped against backward clock skew).
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
 def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:

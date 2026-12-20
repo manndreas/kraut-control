@@ -14,6 +14,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
+from .coercion import safe_int as _safe_int
 from .const import (
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
@@ -42,7 +43,6 @@ from .flows import (
     build_step_climate_schema,
     build_step_user_schema,
 )
-from .flows.selectors import _safe_int
 from .identifiers import config_entry_unique_id
 from .run_lifecycle import apply_reconfigured_state
 from .store import KrautControlStore, StoredGrowboxState

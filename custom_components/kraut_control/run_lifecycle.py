@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -22,7 +21,6 @@ from .const import (
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     EXPORT_FORMATS,
     MAX_SNAPSHOTS_PER_RUN,
 )
@@ -34,6 +32,7 @@ from .engine import (
     UnmetDemandCounters,
 )
 from .export import async_build_growbox_export, async_save_export_file
+from .identifiers import entry_display_name
 from .journal import sort_and_bound_journal
 from .snapshots import async_generate_run_timelapse
 from .store import (
@@ -360,7 +359,7 @@ async def async_maybe_auto_export(
     )
     if export_format not in EXPORT_FORMATS:
         export_format = DEFAULT_AUTO_EXPORT_FORMAT
-    growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    growbox_name = entry_display_name(entry)
     want_timelapse = bool(
         entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
     )

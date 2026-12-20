@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -38,7 +38,6 @@ from ..const import (
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
-    DEFAULT_NAME,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
     JOURNAL_CATEGORY_NOTE,
@@ -73,6 +72,7 @@ from ..engine import (
     reconcile_lung_room_assist,
 )
 from ..frontend import async_sync_sidebar_dashboard
+from ..identifiers import entry_display_name
 from ..journal_service import (
     async_add_journal_entry as _async_add_journal_entry_impl,
 )
@@ -651,7 +651,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         Refused in read-only Advisor mode and during a guarded photoperiod flowering dark period.
         """
-        growbox_name = str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+        growbox_name = entry_display_name(self.entry)
         if self.stored_state.operating_mode is OperatingMode.ADVISOR:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -1508,7 +1508,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def growbox_display_name(self) -> str:
         """Return user-facing display name for this growbox."""
-        return str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+        return entry_display_name(self.entry)
 
     def _growbox_display_name(self) -> str:
         return self.growbox_display_name()

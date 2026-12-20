@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -21,7 +20,6 @@ from .const import (
     CONF_GENETICS_TYPE,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     EXPORT_DIR_NAME,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
@@ -29,7 +27,7 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine.models import GrowthPhase, UnmetDemandCounters
-from .identifiers import entity_unique_id
+from .identifiers import entity_unique_id, entry_display_name
 from .models import KrautControlConfigEntry
 from .setup_advisor import evaluate_setup_advisor
 from .snapshots import async_generate_run_timelapse
@@ -196,7 +194,7 @@ async def async_build_growbox_export(
 ) -> dict[str, Any]:
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
-    growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    growbox_name = entry_display_name(entry)
     price = float(
         entry.options.get(
             CONF_ELECTRICITY_PRICE_PER_KWH,

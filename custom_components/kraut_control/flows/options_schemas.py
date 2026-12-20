@@ -11,6 +11,8 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..coercion import safe_float as _safe_float
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
     CAMERA_VIEW_OPTIONS,
@@ -84,7 +86,7 @@ from ..const import (
     SECTION_QUIET_HOURS,
 )
 from ..engine.models import FusionStrategy, GeneticsType, GrowthPhase, OperatingMode
-from .selectors import _opt_entity, _safe_float, _safe_int
+from .selectors import _opt_entity
 
 
 def build_options_tuning_schema(

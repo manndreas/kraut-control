@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -34,7 +34,6 @@ from ...const import (
     DEFAULT_MIN_EC_MS_CM,
     DEFAULT_MIN_PH,
     DEFAULT_MIN_WATER_TEMP_C,
-    DEFAULT_NAME,
     DEFAULT_PULSE_SECONDS,
 )
 from ...coordinator.irrigation import IrrigationZoneRuntime
@@ -49,6 +48,7 @@ from ...engine import (
     resolve_zone_vwc_band,
 )
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from ...telemetry import (
     is_binary_unavailable,
     read_binary,
@@ -621,7 +621,7 @@ def build_irrigation_overview_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,

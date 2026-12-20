@@ -9,11 +9,12 @@ from typing import Any, Final
 
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .adapters import discover_device_power_sensor, discover_uis_mode_select
+from .coercion import opt_str as _opt_str
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -49,7 +50,6 @@ from .const import (
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
-    DEFAULT_NAME,
     DOCS_GUIDE_BASE_URL,
     DOCS_HARDWARE_RECIPES_URL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
@@ -59,6 +59,7 @@ from .const import (
 )
 from .engine.models import GrowthPhase, UnmetDemandCounters
 from .i18n import format_number, normalize_language, t
+from .identifiers import entry_display_name
 
 TIER_NONE: Final = "none"
 TIER_PASSIVE: Final = "passive"
@@ -247,12 +248,6 @@ class SetupAdvisorReport:
         if self.active_phase:
             payload["active_phase"] = self.active_phase
         return payload
-
-
-def _opt_str(val: Any) -> str | None:
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    return None
 
 
 def _safe_nonneg(val: float) -> float:
@@ -897,7 +892,7 @@ def evaluate_setup_advisor(
         active_phase=active_phase,
         has_p0_rec=any(r.priority == "P0" for r in recs),
     )
-    growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    growbox_name = entry_display_name(entry)
     return SetupAdvisorReport(
         growbox_name=growbox_name,
         capabilities=tuple(annotated_caps),

@@ -4,16 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.helpers import entity_registry as er
 
 from ...const import (
     CONF_POWER_SENSOR,
     CONF_ROOM_NAME,
-    DEFAULT_NAME,
     FIELD_GUIDE_VIEW_PATH,
 )
-from ...identifiers import config_entry_unique_id
+from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
 from ..field_guide import cockpit_guide_heading
 from .common import (
@@ -216,7 +214,7 @@ def _build_field_guide_tip_section(
     """Build contextual live Field Guide Phase Tip section when enabled or requested."""
     if not force and not _show_field_guide_for_entry(entry):
         return None
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
     return {
         "type": "grid",
         "cards": [

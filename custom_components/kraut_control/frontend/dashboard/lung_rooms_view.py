@@ -4,18 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
 from ...const import (
     CONF_ROOM_NAME,
     CONF_WINDOW_SENSORS,
-    DEFAULT_NAME,
     LUNG_ROOMS_VIEW_PATH,
 )
 from ...engine.models import OperatingMode
-from ...identifiers import config_entry_unique_id
+from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
 from .common import (
     _LOGBOOK_ROWS,
@@ -306,12 +304,8 @@ def _build_lung_rooms_view(
         psid = primary_sub.subentry_id
         room_title = str(primary_sub.data.get(CONF_ROOM_NAME, primary_sub.title))
         single_room_title = room_title
-        primary_tent_name = str(
-            primary_entry.data.get(CONF_NAME, primary_entry.title or DEFAULT_NAME)
-        )
-        tent_names = ", ".join(
-            str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)) for e, _ in members
-        )
+        primary_tent_name = entry_display_name(primary_entry)
+        tent_names = ", ".join(entry_display_name(e) for e, _ in members)
 
         sections.append(
             _build_lung_room_status_section(

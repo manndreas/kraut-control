@@ -6,13 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
-from ...const import DEFAULT_NAME, DOMAIN
-from ...identifiers import entity_unique_id, friendly_entity_name
+from ...const import DOMAIN
+from ...identifiers import entity_unique_id, entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
 
 
@@ -51,7 +50,7 @@ def _resolve_entry_for_widget(
     needle_lower = needle.lower()
     needle_slug = slugify(needle)
     for entry in loaded:
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        name = entry_display_name(entry)
         if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
             return entry
     return None

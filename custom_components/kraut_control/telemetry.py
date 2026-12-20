@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from enum import Enum
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
@@ -19,6 +18,9 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .adapters import HardwareAdapter
+from .coercion import opt_str as opt_str
+from .coercion import safe_enum as safe_enum
+from .coercion import safe_float as safe_float
 from .const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CO2_SENSOR,
@@ -55,34 +57,6 @@ from .engine import (
     ZoneKind,
     fuse_zone_environment,
 )
-
-
-def opt_str(val: Any) -> str | None:
-    """Return stripped non-empty string or ``None``."""
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    return None
-
-
-def safe_enum[EnumT: Enum](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT:
-    """Parse ``raw`` into ``cls`` or return ``fallback`` on invalid input."""
-    if isinstance(raw, str):
-        try:
-            return cls(raw)
-        except ValueError:
-            return fallback
-    return fallback
-
-
-def safe_float(raw: Any, default: float) -> float:
-    """Coerce a stored numeric setting safely, falling back on ``None``/bool/non-finite."""
-    if isinstance(raw, bool) or raw is None:
-        return default
-    try:
-        val = float(raw)
-    except TypeError, ValueError:
-        return default
-    return val if math.isfinite(val) else default
 
 
 def convert_to_celsius(value: float, unit: Any) -> float:

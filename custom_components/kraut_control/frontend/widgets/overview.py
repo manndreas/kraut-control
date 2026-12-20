@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import SwitchedDimmerAdapter
+from ...coercion import days_since as _days_since
 from ...const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -23,7 +23,6 @@ from ...const import (
     DASHBOARD_URL_PATH,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
-    DEFAULT_NAME,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
     LUNG_ROOMS_VIEW_PATH,
@@ -43,7 +42,7 @@ from ...i18n import (
     t_or,
     t_section,
 )
-from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
+from ...identifiers import entry_display_name, friendly_entity_name, strip_actuator_role_prefix
 from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers, safe_float
@@ -58,7 +57,7 @@ from .common import (
     _resolve_entry_for_widget,
 )
 from .light_cycle import _read_light_telemetry
-from .run_overview import _classify_stability_level, _days_since, compute_carbon_filter_wear
+from .run_overview import _classify_stability_level, compute_carbon_filter_wear
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
 
@@ -793,7 +792,7 @@ def build_growbox_overview_response(
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
 
     stored = coord.stored_state
     data = coord.data

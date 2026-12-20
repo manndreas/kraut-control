@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
-from ...const import CONF_TENT_CAMERA, DEFAULT_NAME
+from ...const import CONF_TENT_CAMERA
 from ...i18n import normalize_language, t_section
+from ...identifiers import entry_display_name
 from .actuators import _is_adapter_unavailable
 from .common import (
     _build_entry_entity_map,
@@ -90,7 +90,7 @@ def build_nav_summary_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "status_entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "status", entity_map=entity_map

@@ -24,6 +24,7 @@ from .adapters import (
     create_entity_adapter,
     discover_device_power_sensor,
 )
+from .coercion import opt_str as _opt_str
 from .const import (
     CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
     CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
@@ -68,12 +69,6 @@ from .logbook import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def _opt_str(val: Any) -> str | None:
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    return None
 
 
 def resolve_climate_capabilities(hass: HomeAssistant, entity_id: str) -> tuple[bool, bool]:

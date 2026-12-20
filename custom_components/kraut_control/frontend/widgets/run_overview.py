@@ -6,11 +6,11 @@ import math
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ...coercion import days_since as _days_since
 from ...const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
     CONF_CARBON_FILTER_INSTALLED,
@@ -24,7 +24,6 @@ from ...const import (
     CONF_PUMP_POWER_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
 )
 from ...engine import (
     ActuatorRole,
@@ -34,6 +33,7 @@ from ...engine import (
     project_run_electricity_cost,
 )
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_power_watts, safe_float
 from .common import (
@@ -54,13 +54,6 @@ _VALID_LIMITING_FACTORS: frozenset[str] = frozenset(
         "sensor_unavailable",
     }
 )
-
-
-def _days_since(start: datetime | None, now: datetime) -> int:
-    """Return 1-indexed elapsed whole days matching ``phase_day``/``run_day`` sensors."""
-    if start is None:
-        return 1
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
 def _has_energy_data(coord: Any, counters: Any) -> bool:
@@ -325,7 +318,7 @@ def build_run_overview_response(
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
 
     stored = coord.stored_state
     data = coord.data

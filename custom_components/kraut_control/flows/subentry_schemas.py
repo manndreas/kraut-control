@@ -13,6 +13,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..coercion import safe_float as _safe_float
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -116,8 +118,6 @@ from .selectors import (
     _opt_entities,
     _opt_entity,
     _req_entities,
-    _safe_float,
-    _safe_int,
     _section_defaults,
 )
 

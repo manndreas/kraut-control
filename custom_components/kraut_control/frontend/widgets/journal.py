@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Final
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -18,12 +17,12 @@ from ...const import (
     CONF_GENETICS_TYPE,
     CONF_TENT_CAMERA,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     JOURNAL_CATEGORIES,
     SNAPSHOTS_SUBDIR_NAME,
 )
 from ...engine import GrowthPhase, evaluate_photoperiod_window
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
 from ...store import (
     LastRunSummary,
@@ -183,7 +182,7 @@ def resolve_active_timelapse_rel_path(
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
         return None
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = entry_display_name(entry)
     gb_slug = slugify(gb_name) or "growbox"
     cur_run_slug = slugify(entry.runtime_data.coordinator.stored_state.current_run_id) or "run"
     return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
@@ -338,7 +337,7 @@ def build_journal_response(
     entity_reg = er.async_get(hass)
     now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = entry_display_name(entry)
     gb_slug = slugify(gb_name) or "growbox"
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 

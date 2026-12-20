@@ -2,36 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from typing import Any
 
 import probatio as vol
 from homeassistant.helpers import selector
-
-
-def _safe_float(value: Any, default: float) -> float:
-    """Return finite float parsed from ``value``, falling back to ``default``."""
-    # Reject bools explicitly since bool subclasses int in Python.
-    if value is None or isinstance(value, bool):
-        return default
-    try:
-        parsed = float(value)
-    except TypeError, ValueError:
-        return default
-    return parsed if math.isfinite(parsed) else default
-
-
-def _safe_int(value: Any, default: int) -> int:
-    """Return finite int parsed from ``value``, falling back to ``default``."""
-    if value is None or isinstance(value, bool):
-        return default
-    try:
-        # Parse via float() so stringified floats like "24.0" do not fail.
-        parsed = float(value)
-    except TypeError, ValueError:
-        return default
-    return int(parsed) if math.isfinite(parsed) else default
 
 
 def _section_defaults(defaults: Mapping[str, Any], section_key: str) -> Mapping[str, Any]:

@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 from homeassistant.util import dt as dt_util
 
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_ON_FINISH,
@@ -55,7 +56,6 @@ from .helpers import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
-from .selectors import _safe_int
 
 _TUNING_SECTIONS = (
     SECTION_QUIET_HOURS,

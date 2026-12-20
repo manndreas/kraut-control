@@ -5,12 +5,12 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Sequence
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
+from .coercion import days_since as _days_since
+from .coercion import opt_str as _opt_str
 from .const import (
     AI_FOCUS_MAX_LENGTH,
     AI_SECTION_CAMERA,
@@ -40,7 +40,6 @@ from .const import (
     CONF_TENT_CAMERA,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
@@ -48,7 +47,7 @@ from .const import (
 from .engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
 from .engine.psychrometrics import evaluate_ventilation_feasibility
 from .i18n import t
-from .identifiers import friendly_entity_name
+from .identifiers import entry_display_name, friendly_entity_name
 from .setup_advisor import evaluate_setup_advisor
 from .telemetry import read_numeric, read_standalone_power_watts, safe_float
 
@@ -62,10 +61,6 @@ _PROMPT_WRAPPER_TAG_RE = re.compile(
     r"</?\s*(?:user_question|journal_notes)\b[^>]*>",
     re.IGNORECASE,
 )
-
-
-def _opt_str(value: Any) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _sanitize_prompt_block(text: str) -> str:
@@ -97,12 +92,6 @@ def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJourn
     for item in current_entries:
         merged[item.entry_id] = item
     return sorted(merged.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
-
-
-def _days_since(start: datetime | None, now: datetime | None) -> int:
-    if start is None or now is None:
-        return 1
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
 def has_energy_telemetry(coord: KrautControlCoordinator) -> bool:
@@ -323,7 +312,7 @@ def _collect_active_target_modifiers(
 
 def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
     entry = coord.entry
-    gb_name = _sanitize_prompt_label(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = _sanitize_prompt_label(entry_display_name(entry))
     state = coord.stored_state
     data = coord.data
     lines = ["### Live Telemetry & Active Targets", ""]
@@ -484,9 +473,7 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
         if arb.winning_growbox_id:
             win_entry = hass.config_entries.async_get_entry(arb.winning_growbox_id)
             win_label = (
-                _sanitize_prompt_label(
-                    win_entry.data.get(CONF_NAME, win_entry.title or DEFAULT_NAME)
-                )
+                _sanitize_prompt_label(entry_display_name(win_entry))
                 if win_entry is not None
                 else "shared tent"
             )

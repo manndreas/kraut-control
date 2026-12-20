@@ -7,7 +7,6 @@ from typing import Any, Final
 
 import probatio as vol
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_NAME
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
@@ -52,7 +51,6 @@ from .const import (
     CONF_SAVE_EXPORT,
     CONF_SUBSTRATE_NOTE,
     CONF_TENT_CAMERA,
-    DEFAULT_NAME,
     DOMAIN,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
@@ -85,6 +83,7 @@ from .export import (
     format_export_markdown,
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
+from .identifiers import entry_display_name
 from .media_source import delete_ephemeral_ai_photo
 from .models import KrautControlConfigEntry
 from .run_lifecycle import UNSET
@@ -461,7 +460,7 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
     )
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
-        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        gb_name = entry_display_name(coord.entry)
         target_run_id, meta, g_per_kwh = await coord.async_update_run_metadata(
             run_id=run_id,
             run_name=run_name,
@@ -535,7 +534,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
         growbox_exports.append(gb_payload)
 
         if save_to_file:
-            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+            gb_name = entry_display_name(coord.entry)
             runs = gb_payload.get("runs") or []
             label = (
                 str(runs[0].get("run_name") or runs[0].get("run_id") or run_selection)
@@ -569,7 +568,7 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
     allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
     captured: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
-        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        gb_name = entry_display_name(coord.entry)
         if not coord.entry.options.get(CONF_TENT_CAMERA):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -730,7 +729,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
         results: list[dict[str, Any]] = []
 
         for coord in coords:
-            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+            gb_name = entry_display_name(coord.entry)
             ai_entity = (
                 str(override_ai).strip()
                 if isinstance(override_ai, str) and override_ai.strip()
@@ -869,7 +868,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
 
     created: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
-        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        gb_name = entry_display_name(coord.entry)
         entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             text=text,
             category=category,
@@ -915,7 +914,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
 
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
-        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        gb_name = entry_display_name(coord.entry)
         entry, resolved_run_id = await coord.async_update_journal_entry(
             entry_id=entry_id,
             text=text,
@@ -954,7 +953,7 @@ async def _handle_delete_journal_entry(hass: HomeAssistant, call: ServiceCall) -
 
     deleted: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
-        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        gb_name = entry_display_name(coord.entry)
         resolved_run_id = await coord.async_delete_journal_entry(
             entry_id=entry_id,
             run_id=run_id,

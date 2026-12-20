@@ -13,19 +13,18 @@ from typing import Any, Final
 
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ..const import (
     API_EXPORT_ZIP_BASE_URL,
-    DEFAULT_NAME,
     DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
 from ..export import async_build_growbox_export, format_export_markdown
+from ..identifiers import entry_display_name
 from ..snapshots import timelapse_rel_path_for_run
 from .snapshots_view import (
     _find_loaded_entry,
@@ -220,7 +219,7 @@ class KrautControlExportZipView(HomeAssistantView):
         except KeyError:
             return web.Response(status=404, text="Run not found")
 
-        gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        gb_name = entry_display_name(entry)
         allowed_paths = collect_entry_allowed_snapshot_paths(entry)
         runs_list = [r for r in (payload.get("runs") or ()) if isinstance(r, dict)]
         _photo_path_map, file_entries = _build_media_archive_plan(

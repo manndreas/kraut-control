@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...const import DEFAULT_NAME
 from ...engine import evaluate_photoperiod_window, time_to_minutes
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
@@ -155,7 +155,7 @@ def build_climate_targets_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,

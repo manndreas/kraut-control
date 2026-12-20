@@ -11,6 +11,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -45,7 +46,7 @@ from .options_schemas import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
-from .selectors import _opt_entities, _opt_entity, _req_entities, _safe_int
+from .selectors import _opt_entities, _opt_entity, _req_entities
 from .subentry_schemas import (
     build_curing_container_schema,
     build_irrigation_zone_schema,

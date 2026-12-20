@@ -11,7 +11,7 @@ from typing import Any, Final
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.valve import ValveEntityFeature
-from homeassistant.const import CONF_NAME, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -29,9 +29,10 @@ from ...adapters import (
     SwitchedDimmerAdapter,
     ValveActuatorAdapter,
 )
-from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME, DEFAULT_NAME
+from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
 from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from ...logbook import priority_code
 from .common import (
     _build_entry_entity_map,
@@ -734,7 +735,7 @@ def build_actuator_overview_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "operating_mode": operating_mode,
         "status_entity_id": _lookup_entity_id(
