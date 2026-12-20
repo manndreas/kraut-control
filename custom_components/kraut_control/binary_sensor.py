@@ -24,6 +24,7 @@ from .const import (
     CONF_WATER_TEMP_SENSOR,
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+from .coordinator.read_models import assess_growbox_mold, assess_lung_room_mold
 from .engine import LIGHT_LEAK_EVENT_CODES
 from .entity import KrautControlEntity
 from .i18n import format_mold_alert_detail, normalize_language, t_or
@@ -85,15 +86,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="condensation_risk",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: (
-            None
-            if d.result.growbox_metrics is None
-            else (
-                d.result.growbox_metrics.condensation_risk
-                or d.result.growbox_metrics.relative_humidity_pct
-                > d.snapshot.targets.effective_max_rh_pct
-            )
-        ),
+        is_on_fn=lambda d: m.at_risk if (m := assess_growbox_mold(d)) is not None else None,
         extra_attrs_fn=_condensation_risk_attributes,
     ),
     KrautControlBinarySensorDescription(
@@ -293,16 +286,8 @@ class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorE
     @property
     def is_on(self) -> bool | None:
         """Return True when room RH breaches effective max_room_rh_pct or condensation risk."""
-        d = self.coordinator.data
-        m = d.result.lung_room_metrics
-        if m is None:
-            return None
-        max_rh = (
-            d.room_arbitration.effective_max_room_rh_pct
-            if d.room_arbitration is not None
-            else d.snapshot.config.lung_room_max_rh_pct
-        )
-        return m.condensation_risk or (m.relative_humidity_pct > max_rh)
+        mold = assess_lung_room_mold(self.coordinator.data)
+        return mold.at_risk if mold is not None else None
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
