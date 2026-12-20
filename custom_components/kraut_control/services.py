@@ -84,6 +84,7 @@ from .export import (
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
 from .identifiers import entry_display_name
+from .journal import journal_entry_to_dict
 from .media_source import delete_ephemeral_ai_photo
 from .models import KrautControlConfigEntry
 from .run_lifecycle import UNSET
@@ -882,17 +883,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             {
                 "growbox": gb_name,
                 "run_id": resolved_run_id,
-                "entry_id": entry.entry_id,
-                "timestamp_utc": entry.timestamp_utc.isoformat(),
-                "run_day": entry.run_day,
-                "phase": entry.phase,
-                "phase_day": entry.phase_day,
-                "category": entry.category,
-                "text": entry.text,
-                "canopy_temp_c": entry.canopy_temp_c,
-                "canopy_rh_pct": entry.canopy_rh_pct,
-                "leaf_vpd_kpa": entry.leaf_vpd_kpa,
-                "snapshot_path": entry.snapshot_path,
+                **journal_entry_to_dict(entry),
                 "snapshot_status": snap_status,
             }
         )
@@ -927,17 +918,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
             {
                 "growbox": gb_name,
                 "run_id": resolved_run_id,
-                "entry_id": entry.entry_id,
-                "timestamp_utc": entry.timestamp_utc.isoformat(),
-                "run_day": entry.run_day,
-                "phase": entry.phase,
-                "phase_day": entry.phase_day,
-                "category": entry.category,
-                "text": entry.text,
-                "canopy_temp_c": entry.canopy_temp_c,
-                "canopy_rh_pct": entry.canopy_rh_pct,
-                "leaf_vpd_kpa": entry.leaf_vpd_kpa,
-                "snapshot_path": entry.snapshot_path,
+                **journal_entry_to_dict(entry),
             }
         )
     response: dict[str, Any] = {"entries": updated}

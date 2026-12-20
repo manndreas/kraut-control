@@ -34,6 +34,7 @@ from .engine import (
 from .export import async_build_growbox_export, async_save_export_file
 from .identifiers import entry_display_name
 from .journal import sort_and_bound_journal
+from .run_metrics import FLOWER_PHASES, compute_run_summary_view
 from .snapshots import async_generate_run_timelapse
 from .store import (
     LastRunSummary,
@@ -49,13 +50,6 @@ _LOGGER = logging.getLogger(__name__)
 # Sentinel distinguishing omitted metadata args from explicit None (which clears the field).
 UNSET: Any = object()
 
-FLOWER_PHASES = frozenset(
-    {
-        GrowthPhase.STRETCH,
-        GrowthPhase.EARLY_FLOWER,
-        GrowthPhase.LATE_FLOWER,
-    }
-)
 POST_HARVEST_PHASES = frozenset(
     {
         GrowthPhase.DRYING,
@@ -181,34 +175,25 @@ def build_run_summary(
     journal: tuple[RunJournalEntry, ...] = (),
 ) -> LastRunSummary:
     """Build an immutable ``LastRunSummary`` snapshot for archiving."""
-    total_days = (
-        max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
+    view = compute_run_summary_view(
+        now=now,
+        counters=counters,
+        active_phase=active_phase,
+        flower_started_at=flower_started_at,
+        completed_flower_days=completed_flower_days,
     )
-    active_flower_days = 0
-    if active_phase in FLOWER_PHASES:
-        anchor = flower_started_at or counters.phase_started_at
-        if anchor is not None:
-            active_flower_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-    flower_days = max(0, completed_flower_days) + active_flower_days
-    kwh = round(counters.energy_kwh_current_run, 4)
+    kwh = view.energy_kwh
     estimated_cost = (
         round(kwh * max(0.0, electricity_price_per_kwh), 2)
         if electricity_price_per_kwh is not None
         else None
     )
-    avg_stability = (
-        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
-        if counters.run_stability_hours > 0.0
-        else round(counters.stability_score_ema, 2)
-    )
     return LastRunSummary(
         finished_at=now,
-        total_days=total_days,
-        flower_days=flower_days,
+        total_days=view.total_days,
+        flower_days=view.flower_days,
         total_energy_kwh=kwh,
-        average_stability_score=avg_stability,
+        average_stability_score=view.average_stability_score,
         run_id=run_id,
         run_number=max(1, run_number),
         run_name=run_name,

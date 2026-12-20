@@ -260,3 +260,20 @@ async def async_backfill_climate_context(
     rh_pct = round(found["canopy_humidity"], 1) if "canopy_humidity" in found else None
     vpd_kpa = round(found["leaf_vpd"], 2) if "leaf_vpd" in found else None
     return temp_c, rh_pct, vpd_kpa
+
+
+def journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
+    """Return the canonical public dict of one journal entry (export, services, widgets)."""
+    return {
+        "entry_id": entry.entry_id,
+        "timestamp_utc": entry.timestamp_utc.isoformat(),
+        "run_day": entry.run_day,
+        "phase": entry.phase,
+        "phase_day": entry.phase_day,
+        "category": entry.category,
+        "text": entry.text,
+        "canopy_temp_c": entry.canopy_temp_c,
+        "canopy_rh_pct": entry.canopy_rh_pct,
+        "leaf_vpd_kpa": entry.leaf_vpd_kpa,
+        "snapshot_path": entry.snapshot_path,
+    }
