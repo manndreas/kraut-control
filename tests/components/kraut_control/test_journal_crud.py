@@ -243,7 +243,6 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
 
     state = StoredGrowboxState(
         run_counter=3,
-        current_run_name="Summer Run",
         current_run_metadata=RunMetadata(
             run_name="Summer Run",
             cultivar="Amnesia",
@@ -254,7 +253,6 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
             dry_yield_grams=None,
         ),
         run_history=[arch1, arch2],
-        last_run_summary=arch2,
     )
     reloaded = StoredGrowboxState.from_dict(state.to_dict())
     assert reloaded.current_run_metadata.cultivar == "Amnesia"
@@ -295,7 +293,7 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
     assert reloaded.last_run_summary.dry_yield_grams == 120.0
 
     # Solo last_run_summary backfills run_history on match; missing run_id returns False
-    solo_state = StoredGrowboxState(run_history=[], last_run_summary=arch1)
+    solo_state = StoredGrowboxState(run_history=[arch1])
     assert solo_state.update_archived_run(updated_arch1) is True
     assert len(solo_state.run_history) == 1
     assert solo_state.update_archived_run(updated_arch2) is False
@@ -448,7 +446,7 @@ async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
         total_energy_kwh=5.0,
         run_id="run-001",
     )
-    st = StoredGrowboxState(run_history=[summary], last_run_summary=summary)
+    st = StoredGrowboxState(run_history=[summary])
     saved = await async_maybe_auto_export(
         hass,
         stray_entry,
@@ -1332,7 +1330,7 @@ async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
         total_energy_kwh=40.0,
         run_id="run-001",
     )
-    solo_state = StoredGrowboxState(run_counter=2, run_history=[], last_run_summary=solo_arch)
+    solo_state = StoredGrowboxState(run_counter=2, run_history=[solo_arch])
     is_act, rid, meta_res, new_gen = apply_update_run_metadata(
         entry,
         solo_state,

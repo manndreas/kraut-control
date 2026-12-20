@@ -244,6 +244,7 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant.common import MockConfigEntry
 
+    from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
     from custom_components.kraut_control.const import (
         CONF_DEHUMIDIFIER_POWER_SENSOR,
         CONF_HUMIDIFIER_POWER_SENSOR,
@@ -261,7 +262,6 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
-    from custom_components.kraut_control.repairs import collect_referenced_sensor_entities
 
     hass.states.async_set("sensor.pwr_t", "24.5", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.pwr_rh", "40.0", {"unit_of_measurement": "%"})
@@ -1208,16 +1208,14 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     """Verify cold-boot dimmable entity cleanup, heat-only TRV typing, and Lung-Room assist status."""
     from pytest_homeassistant.common import MockConfigEntry
 
+    from custom_components.kraut_control.capabilities import grow_light_dimmable_status
     from custom_components.kraut_control.const import (
         CONFIG_ENTRY_MINOR_VERSION,
         CONFIG_ENTRY_VERSION,
     )
     from custom_components.kraut_control.frontend import build_actuator_overview_response
     from custom_components.kraut_control.identifiers import entity_unique_id
-    from custom_components.kraut_control.number import (
-        cleanup_orphaned_dimmable_light_entities,
-        grow_light_dimmable_status,
-    )
+    from custom_components.kraut_control.number import cleanup_orphaned_dimmable_light_entities
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-12-15T12:00:00+00:00")

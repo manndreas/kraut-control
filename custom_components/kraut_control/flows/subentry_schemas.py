@@ -13,6 +13,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..bindings import TUNING_BOUNDS, binding_domains
+from ..coercion import safe_float as _safe_float
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -116,8 +119,6 @@ from .selectors import (
     _opt_entities,
     _opt_entity,
     _req_entities,
-    _safe_float,
-    _safe_int,
     _section_defaults,
 )
 
@@ -180,7 +181,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_entity(
                 CONF_ROOM_VENTILATION_ENTITY,
                 vent_defaults,
-                domain=["select", "fan", "number"],
+                domain=binding_domains(CONF_ROOM_VENTILATION_ENTITY),
             ),
             _opt_entity(CONF_ROOM_EXTRACT_FAN, vent_defaults, domain="fan"),
             _opt_entities(CONF_WINDOW_SENSORS, vent_defaults, domain="binary_sensor"),
@@ -249,12 +250,12 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_entity(
                 CONF_ROOM_DEHUMIDIFIER,
                 appliances_defaults,
-                domain=["humidifier", "switch", "fan", "climate"],
+                domain=binding_domains(CONF_ROOM_DEHUMIDIFIER),
             ),
             _opt_entity(
                 CONF_ROOM_HUMIDIFIER,
                 appliances_defaults,
-                domain=["humidifier", "switch", "fan"],
+                domain=binding_domains(CONF_ROOM_HUMIDIFIER),
             ),
             _opt_entity(CONF_ROOM_CLIMATE, appliances_defaults, domain="climate"),
             _opt_entities(CONF_SHADING_COVERS, appliances_defaults, domain="cover"),
@@ -295,8 +296,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     limits_fields: dict[Any, Any] = {
         vol.Required(CONF_MAX_ROOM_RH_PCT, default=max_room_rh): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=45.0,
-                max=75.0,
+                min=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].minimum,
+                max=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].maximum,
                 step=1.0,
                 unit_of_measurement="%",
                 mode=selector.NumberSelectorMode.BOX,
@@ -304,8 +305,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MIN_ROOM_TEMP_C, default=min_room_temp): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=12.0,
-                max=26.0,
+                min=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].minimum,
+                max=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].maximum,
                 step=0.5,
                 unit_of_measurement=UnitOfTemperature.CELSIUS,
                 mode=selector.NumberSelectorMode.BOX,
@@ -313,8 +314,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MAX_ROOM_TEMP_C, default=max_room_temp): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=16.0,
-                max=32.0,
+                min=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].minimum,
+                max=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].maximum,
                 step=0.5,
                 unit_of_measurement=UnitOfTemperature.CELSIUS,
                 mode=selector.NumberSelectorMode.BOX,
@@ -322,8 +323,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MIN_ROOM_VENTILATION_PCT, default=min_room_vent): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=0.0,
-                max=100.0,
+                min=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].minimum,
+                max=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].maximum,
                 step=5.0,
                 unit_of_measurement="%",
                 mode=selector.NumberSelectorMode.BOX,
@@ -331,8 +332,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
         vol.Required(CONF_MAX_ROOM_VENTILATION_PCT, default=max_room_vent): selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=10.0,
-                max=100.0,
+                min=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].minimum,
+                max=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].maximum,
                 step=5.0,
                 unit_of_measurement="%",
                 mode=selector.NumberSelectorMode.BOX,
@@ -382,8 +383,8 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     ),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=0.0,
-                        max=100.0,
+                        min=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].minimum,
+                        max=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].maximum,
                         step=5.0,
                         unit_of_measurement="%",
                         mode=selector.NumberSelectorMode.BOX,
@@ -495,7 +496,9 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 if defaults.get(CONF_IRRIGATION_ACTUATOR)
                 else {}
             ),
-        ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["switch", "valve"])),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=binding_domains(CONF_IRRIGATION_ACTUATOR))
+        ),
         vol.Required(
             CONF_SUBSTRATE_TYPE,
             default=defaults.get(CONF_SUBSTRATE_TYPE, SubstrateType.STANDARD_SOIL.value),

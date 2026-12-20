@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.number import (
     NumberDeviceClass,
     NumberEntity,
@@ -17,8 +16,6 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     PERCENTAGE,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
     EntityCategory,
     UnitOfPressure,
     UnitOfTemperature,
@@ -29,16 +26,18 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .bindings import TUNING_BOUNDS
+from .capabilities import (
+    grow_light_dimmable_status,
+    has_configured_power_telemetry,
+    has_dimmable_grow_light,
+    has_variable_circulation_fan,
+    has_variable_exhaust_fan,
+)
 from .const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
@@ -48,18 +47,9 @@ from .const import (
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_PH_SENSOR,
-    CONF_POWER_SENSOR,
-    CONF_PPFD_SENSOR,
-    CONF_PUMP_POWER_SENSOR,
-    CONF_ROOM_CLIMATE,
-    CONF_ROOM_DEHUMIDIFIER,
-    CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_VENTILATION_ENTITY,
-    CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
-    CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
-    DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
@@ -93,24 +83,6 @@ from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
 
-# Must stay aligned with has_dimmable_grow_light entities in switch.py, number.py, and select.py.
-_DIMMABLE_LIGHT_ENTITY_SPECS: tuple[tuple[str, str], ...] = (
-    ("switch", "inspection_dim_enabled"),
-    ("number", "max_light_intensity"),
-    ("number", "sunrise_ramp_duration"),
-    ("select", "light_intensity_mode"),
-)
-
-
-def _safe_int(raw: Any) -> int | None:
-    """Parse an integer bitmask safely, returning ``None`` on ``None``/bool/invalid."""
-    if isinstance(raw, bool) or raw is None:
-        return None
-    try:
-        return int(raw)
-    except TypeError, ValueError:
-        return None
-
 
 def _validate_and_clamp_number(
     value: Any,
@@ -140,48 +112,6 @@ def _validate_and_clamp_number(
     return val
 
 
-def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
-    """Return ``True`` if dimmable, ``False`` if demonstrably non-dimmable, or ``None`` if unknown.
-
-    Falls back to ``entity_registry`` persisted ``capabilities["supported_color_modes"]``
-    when the live state is missing or unavailable during Home Assistant cold boot.
-    """
-    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
-        return False
-    entity_id = raw_entity_id.strip()
-    if entity_id.startswith("switch."):
-        return False
-    if entity_id.startswith(("number.", "select.")):
-        return True
-    if entity_id.startswith("light."):
-        state = hass.states.get(entity_id)
-        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            raw_modes = state.attributes.get("supported_color_modes")
-            if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-                return any(str(mode).lower() not in ("onoff", "unknown") for mode in raw_modes)
-            if state.attributes.get("brightness") is not None:
-                return True
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
-            cap_modes = reg_entry.capabilities.get("supported_color_modes")
-            if isinstance(cap_modes, (list, tuple, set, frozenset)) and cap_modes:
-                return any(str(mode).lower() not in ("onoff", "unknown") for mode in cap_modes)
-        # Return None while offline so orphan cleanup will not delete entities on cold boot;
-        # online lights lacking color-mode metadata default to dimmable.
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return None
-        return True
-    return False
-
-
-def has_dimmable_grow_light(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when a dimmable or stepped grow-light actuator is configured."""
-    return (
-        grow_light_dimmable_status(coordinator.hass, coordinator.entry.data.get(CONF_GROW_LIGHT))
-        is True
-    )
-
-
 def _remove_registered_entity(
     ent_reg: er.EntityRegistry,
     entry_id: str,
@@ -198,81 +128,6 @@ def _remove_registered_entity(
     return 0
 
 
-def cleanup_orphaned_dimmable_light_entities(
-    hass: HomeAssistant,
-    entry: KrautControlConfigEntry,
-) -> int:
-    """Remove stale dimmable-light entities when the configured light is demonstrably non-dimmable."""
-    # Preserve existing entities when capability is unknown (None), e.g. during cold boot.
-    if grow_light_dimmable_status(hass, entry.data.get(CONF_GROW_LIGHT)) is not False:
-        return 0
-    ent_reg = er.async_get(hass)
-    return sum(
-        _remove_registered_entity(ent_reg, entry.entry_id, domain_name, key)
-        for domain_name, key in _DIMMABLE_LIGHT_ENTITY_SPECS
-    )
-
-
-def fan_variable_speed_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
-    """Return ``True`` if variable/stepped, ``False`` if binary/absent, or ``None`` if unknown."""
-    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
-        return False
-    entity_id = raw_entity_id.strip()
-    if entity_id.startswith("switch."):
-        return False
-    if entity_id.startswith(("number.", "select.")):
-        return True
-    if entity_id.startswith("fan."):
-        state = hass.states.get(entity_id)
-        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            # Treat minimal/legacy fan entities omitting supported_features as variable-speed.
-            if "supported_features" not in state.attributes:
-                return True
-            features = _safe_int(state.attributes.get("supported_features"))
-            if features is not None:
-                return bool(features & FanEntityFeature.SET_SPEED)
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None:
-            reg_features = _safe_int(reg_entry.supported_features)
-            if reg_features is not None:
-                return bool(reg_features & FanEntityFeature.SET_SPEED)
-        return None
-    return False
-
-
-def circulation_fans_variable_status(hass: HomeAssistant, raw_fans: Any) -> bool | None:
-    """Return ``True`` if any fan is variable, ``None`` if uncertain, or ``False`` if all binary."""
-    if not isinstance(raw_fans, (list, tuple)):
-        return False
-    saw_unknown = False
-    for item in raw_fans:
-        status = fan_variable_speed_status(hass, item)
-        if status is True:
-            return True
-        if status is None:
-            saw_unknown = True
-    return None if saw_unknown else False
-
-
-# Treat unknown (None) on cold boot as variable so fan speed sliders survive restarts.
-def has_variable_exhaust_fan(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when a variable-speed or stepped exhaust fan is configured."""
-    return (
-        fan_variable_speed_status(coordinator.hass, coordinator.entry.data.get(CONF_EXHAUST_FAN))
-        is not False
-    )
-
-
-def has_variable_circulation_fan(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when at least one variable-speed or stepped circulation fan is configured."""
-    return (
-        circulation_fans_variable_status(
-            coordinator.hass, coordinator.entry.data.get(CONF_CIRCULATION_FANS)
-        )
-        is not False
-    )
-
-
 def _has_calibrated_nominal_ppfd(entry: KrautControlConfigEntry) -> bool:
     raw = entry.options.get(CONF_NOMINAL_PPFD_UMOL)
     return (
@@ -283,22 +138,6 @@ def _has_calibrated_nominal_ppfd(entry: KrautControlConfigEntry) -> bool:
     )
 
 
-def _has_any_power_telemetry(coordinator: KrautControlCoordinator) -> bool:
-    entry = coordinator.entry
-    return bool(
-        entry.options.get(CONF_POWER_SENSOR)
-        or entry.options.get(CONF_HUMIDIFIER_POWER_SENSOR)
-        or entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
-        or entry.data.get(CONF_EXHAUST_POWER_SENSOR)
-        or any(
-            sub.data.get(CONF_PUMP_POWER_SENSOR) for sub in coordinator.irrigation_zone_subentries
-        )
-        or any(
-            adapter.power_sensor_entity_id is not None for adapter in coordinator.adapters.values()
-        )
-    )
-
-
 def _cleanup_subentry_orphans(
     ent_reg: er.EntityRegistry,
     entry_id: str,
@@ -306,31 +145,16 @@ def _cleanup_subentry_orphans(
 ) -> int:
     removed = 0
     if (lung_sub := coordinator.lung_room_subentry) is not None:
-        ld = lung_sub.data
-        if not ld.get(CONF_ROOM_VENTILATION_ENTITY):
-            for key in (
-                "lung_room_min_ventilation",
-                "lung_room_max_ventilation",
-                "lung_room_quiet_max_ventilation",
-            ):
-                removed += _remove_registered_entity(
-                    ent_reg, entry_id, "number", key, subentry_id=lung_sub.subentry_id
-                )
-        has_room_act = bool(
-            ld.get(CONF_ROOM_VENTILATION_ENTITY)
-            or ld.get(CONF_ROOM_DEHUMIDIFIER)
-            or ld.get(CONF_ROOM_HUMIDIFIER)
-            or ld.get(CONF_ROOM_CLIMATE)
-            or ld.get(CONF_SHADING_COVERS)
+        removed += _remove_unsupported_descriptions(
+            ent_reg,
+            entry_id,
+            coordinator,
+            (
+                ("number", LUNG_ROOM_NUMBER_DESCRIPTIONS),
+                ("switch", _lung_room_switch_descriptions()),
+            ),
+            subentry_id=lung_sub.subentry_id,
         )
-        if not has_room_act:
-            removed += _remove_registered_entity(
-                ent_reg,
-                entry_id,
-                "switch",
-                "lung_room_quiet_hours_enabled",
-                subentry_id=lung_sub.subentry_id,
-            )
 
     for irr_sub in coordinator.irrigation_zone_subentries:
         zd = irr_sub.data
@@ -356,62 +180,111 @@ def _cleanup_subentry_orphans(
     return removed
 
 
+def cleanup_orphaned_dimmable_light_entities(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+) -> int:
+    """Remove dimmable-light entities when the configured light is demonstrably non-dimmable.
+
+    Derived from the descriptions gated by ``has_dimmable_grow_light`` (plus the class-based
+    intensity-mode select). Unknown capability (``None``, cold boot) preserves entities.
+    """
+    from .switch import SWITCH_DESCRIPTIONS
+
+    if grow_light_dimmable_status(hass, entry.data.get(CONF_GROW_LIGHT)) is not False:
+        return 0
+    ent_reg = er.async_get(hass)
+    specs: list[tuple[str, str]] = [("select", "light_intensity_mode")]
+    specs += [
+        ("number", d.key) for d in NUMBER_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
+    ]
+    specs += [
+        ("switch", d.key) for d in SWITCH_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
+    ]
+    return sum(
+        _remove_registered_entity(ent_reg, entry.entry_id, domain_name, key)
+        for domain_name, key in specs
+    )
+
+
+def _lung_room_switch_descriptions() -> tuple[Any, ...]:
+    from .switch import LUNG_ROOM_SWITCH_DESCRIPTIONS
+
+    return LUNG_ROOM_SWITCH_DESCRIPTIONS
+
+
+def _remove_unsupported_descriptions(
+    ent_reg: er.EntityRegistry,
+    entry_id: str,
+    coordinator: KrautControlCoordinator,
+    groups: tuple[tuple[str, Iterable[Any]], ...],
+    *,
+    subentry_id: str | None = None,
+) -> int:
+    """Remove registered entities whose description ``capability_fn`` is currently False.
+
+    Single source of truth: the same ``capability_fn`` that gates entity creation. Entities
+    gated on grow-light dimmability are only removed when the light is demonstrably
+    non-dimmable (``False``), never while the capability is unknown (cold boot).
+    """
+    removed = 0
+    for domain_name, descriptions in groups:
+        for desc in descriptions:
+            if desc.capability_fn(coordinator):
+                continue
+            if desc.capability_fn is has_dimmable_grow_light:
+                continue  # handled by cleanup_orphaned_dimmable_light_entities
+            removed += _remove_registered_entity(
+                ent_reg, entry_id, domain_name, desc.key, subentry_id=subentry_id
+            )
+    return removed
+
+
 def cleanup_orphaned_capability_entities(
     hass: HomeAssistant,
     entry: KrautControlConfigEntry,
     coordinator: KrautControlCoordinator,
 ) -> int:
-    """Remove stale capability-gated entities whose backing hardware/option was removed."""
+    """Remove stale capability-gated entities whose backing hardware/option was removed.
+
+    The gates are derived from each platform's ``*_DESCRIPTIONS`` ``capability_fn`` so they
+    cannot drift from entity creation. Only entities created by dedicated classes (not
+    descriptions) are listed explicitly below.
+    """
+    # Deferred imports: the other platforms import helpers from this module.
+    from .binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
+    from .button import BUTTON_DESCRIPTIONS
+    from .sensor import GROWBOX_SENSOR_DESCRIPTIONS
+    from .switch import SWITCH_DESCRIPTIONS
+
     ent_reg = er.async_get(hass)
     eid = entry.entry_id
     removed = cleanup_orphaned_dimmable_light_entities(hass, entry)
-
-    has_light = bool(entry.data.get(CONF_GROW_LIGHT))
-    has_exhaust = bool(entry.data.get(CONF_EXHAUST_FAN))
-    has_circ = bool(entry.data.get(CONF_CIRCULATION_FANS))
-    has_akf = has_exhaust and bool(
-        entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-    )
-    has_dli = bool(entry.options.get(CONF_PPFD_SENSOR)) or (
-        has_light and _has_calibrated_nominal_ppfd(entry)
-    )
-
-    # Keep these gates (and _cleanup_subentry_orphans) in sync with platform capability_fn
-    # checks across sensor.py, binary_sensor.py, button.py, switch.py, number.py, and select.py.
-    growbox_gates: tuple[tuple[bool, tuple[tuple[str, str], ...]], ...] = (
-        (has_light, (("sensor", "next_light_transition"), ("button", "inspection_light"))),
-        (has_dli, (("sensor", "daily_light_integral"),)),
-        (has_akf, (("sensor", "carbon_filter_wear_hours"),)),
+    removed += _remove_unsupported_descriptions(
+        ent_reg,
+        eid,
+        coordinator,
         (
-            _has_any_power_telemetry(coordinator),
+            ("sensor", GROWBOX_SENSOR_DESCRIPTIONS),
+            ("binary_sensor", GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
+            ("switch", SWITCH_DESCRIPTIONS),
+            ("number", NUMBER_DESCRIPTIONS),
+            ("button", BUTTON_DESCRIPTIONS),
+        ),
+    )
+
+    # Entities created by dedicated classes (no description) and their gates.
+    class_gated: tuple[tuple[bool, tuple[tuple[str, str], ...]], ...] = (
+        (
+            has_configured_power_telemetry(coordinator),
             (
-                ("sensor", "run_energy"),
                 ("sensor", "lifetime_energy"),
                 ("sensor", "run_electricity_cost"),
                 ("sensor", "projected_run_electricity_cost"),
             ),
         ),
-        (
-            bool(entry.options.get(CONF_TENT_DOOR_SENSOR)),
-            (("switch", "auto_tending_enabled"),),
-        ),
-        # Light-leak alert also covers a lamp stuck on in the dark, so a grow light is enough.
-        (
-            has_light or bool(entry.options.get(CONF_TENT_DOOR_SENSOR)),
-            (("binary_sensor", "dark_period_light_leak"),),
-        ),
-        (has_exhaust or has_circ, (("switch", "quiet_hours_enabled"),)),
-        (
-            fan_variable_speed_status(hass, entry.data.get(CONF_EXHAUST_FAN)) is not False,
-            (("number", "min_exhaust_speed"), ("number", "max_exhaust_speed")),
-        ),
-        (
-            circulation_fans_variable_status(hass, entry.data.get(CONF_CIRCULATION_FANS))
-            is not False,
-            (("number", "min_circulation_speed"), ("number", "max_circulation_speed")),
-        ),
     )
-    for is_supported, specs in growbox_gates:
+    for is_supported, specs in class_gated:
         if not is_supported:
             for domain_name, key in specs:
                 removed += _remove_registered_entity(ent_reg, eid, domain_name, key)
@@ -474,8 +347,8 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=-5.0,
-        native_max_value=2.0,
+        native_min_value=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].maximum,
         native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -488,8 +361,8 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=-3.0,
-        native_max_value=2.0,
+        native_min_value=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].maximum,
         native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -584,8 +457,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_MAX_ROOM_RH_PCT,
         default_value=DEFAULT_LUNG_ROOM_MAX_RH_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=45.0,
-        native_max_value=75.0,
+        native_min_value=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MAX_ROOM_RH_PCT].maximum,
         native_step=1.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
@@ -597,8 +470,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_LUNG_ROOM_MIN_TEMP_C,
         device_class=NumberDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=12.0,
-        native_max_value=26.0,
+        native_min_value=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].maximum,
         native_step=0.5,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -610,8 +483,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_LUNG_ROOM_MAX_TEMP_C,
         device_class=NumberDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        native_min_value=16.0,
-        native_max_value=32.0,
+        native_min_value=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].maximum,
         native_step=0.5,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
@@ -622,8 +495,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_MIN_ROOM_VENTILATION_PCT,
         default_value=DEFAULT_MIN_ROOM_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=0.0,
-        native_max_value=100.0,
+        native_min_value=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT].maximum,
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
@@ -638,8 +511,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_MAX_ROOM_VENTILATION_PCT,
         default_value=DEFAULT_MAX_ROOM_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=10.0,
-        native_max_value=100.0,
+        native_min_value=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT].maximum,
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
@@ -654,8 +527,8 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         option_key=CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
         default_value=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
-        native_min_value=0.0,
-        native_max_value=100.0,
+        native_min_value=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].minimum,
+        native_max_value=TUNING_BOUNDS[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT].maximum,
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,

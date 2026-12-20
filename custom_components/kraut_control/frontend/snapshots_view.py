@@ -8,18 +8,18 @@ from typing import Final
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
 
 from ..const import (
     API_SNAPSHOTS_BASE_URL,
-    DEFAULT_NAME,
     DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
+from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
+from ..run_repository import runs_of
 
 _ALLOWED_MIME_BY_SUFFIX: Final[dict[str, str]] = {
     ".jpg": "image/jpeg",
@@ -60,15 +60,12 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
         _add(j_entry.snapshot_path)
 
     # Allow the deterministic active-run timelapse path even if not stored on state.
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = entry_display_name(entry)
     gb_slug = slugify(gb_name) or "growbox"
     cur_run_slug = slugify(state.current_run_id) or "run"
     _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif")
 
-    # Include last_run_summary in case history was trimmed or migrated without duplicating it.
-    archived = list(state.run_history)
-    if state.last_run_summary is not None and state.last_run_summary not in archived:
-        archived.append(state.last_run_summary)
+    archived = runs_of(state).archived
 
     for run in archived:
         _add(run.timelapse_path)

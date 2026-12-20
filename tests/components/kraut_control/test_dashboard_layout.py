@@ -67,6 +67,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
 
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
+    from custom_components.kraut_control.capabilities import has_dimmable_grow_light
     from custom_components.kraut_control.const import (
         CONF_LUX_TO_PPFD_FACTOR,
         CONF_PPFD_SENSOR,
@@ -79,7 +80,6 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         KrautControlLovelaceDashboard,
         async_sync_sidebar_dashboard,
     )
-    from custom_components.kraut_control.number import has_dimmable_grow_light
 
     # Initialize LOVELACE_DATA in hass.data so sidebar auto-registration is exercised end-to-end
     hass.data[LOVELACE_DATA] = LovelaceData(
@@ -292,6 +292,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     from homeassistant.core import Context
     from pytest_homeassistant.common import MockConfigEntry
 
+    from custom_components.kraut_control.capabilities import has_variable_circulation_fan
     from custom_components.kraut_control.const import (
         CONF_ROOM_EXTRACT_FAN,
         CONF_ROOM_HUMIDITY_SENSORS,
@@ -306,7 +307,6 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     from custom_components.kraut_control.coordinator import LungRoomDomainCoordinator
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
-    from custom_components.kraut_control.number import has_variable_circulation_fan
 
     calls: list[Any] = []
 
@@ -399,13 +399,13 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
         hass=hass,
         entry=SimpleNamespace(data={CONF_CIRCULATION_FANS: ["number.standby_kwl"]}),
     )
-    assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is True
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_onoff_only"]}
-    assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is False
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_hrv"]}
-    assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is True
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: [""]}
-    assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
+    assert has_variable_circulation_fan(fake_coord) is False
 
     # Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv instead of preset "low"
     arbiter = LungRoomDomainCoordinator.async_get(hass)

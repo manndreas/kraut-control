@@ -11,6 +11,8 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from ..bindings import binding_domains
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -45,7 +47,7 @@ from .options_schemas import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
-from .selectors import _opt_entities, _opt_entity, _req_entities, _safe_int
+from .selectors import _opt_entities, _opt_entity, _req_entities
 from .subentry_schemas import (
     build_curing_container_schema,
     build_irrigation_zone_schema,
@@ -143,7 +145,7 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_entity(
                 CONF_GROW_LIGHT,
                 defaults,
-                domain=["light", "switch", "number", "select"],
+                domain=binding_domains(CONF_GROW_LIGHT),
             ),
         ]
     )
@@ -179,7 +181,7 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 _opt_entity(
                     CONF_EXHAUST_FAN,
                     defaults,
-                    domain=["fan", "switch", "number", "select"],
+                    domain=binding_domains(CONF_EXHAUST_FAN),
                 ),
             ]
         )
@@ -198,7 +200,7 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 _opt_entities(
                     CONF_CIRCULATION_FANS,
                     defaults,
-                    domain=["fan", "switch", "number", "select"],
+                    domain=binding_domains(CONF_CIRCULATION_FANS),
                 )
             ]
         )
@@ -230,14 +232,14 @@ def build_step_climate_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Step 3 of 3: Optional climate appliances and initial operating mode."""
     fields: dict[Any, Any] = dict(
         [
-            _opt_entity(CONF_HUMIDIFIER, defaults, domain=["humidifier", "switch", "fan"]),
+            _opt_entity(CONF_HUMIDIFIER, defaults, domain=binding_domains(CONF_HUMIDIFIER)),
             _opt_entity(
                 CONF_DEHUMIDIFIER,
                 defaults,
-                domain=["humidifier", "switch", "fan", "climate"],
+                domain=binding_domains(CONF_DEHUMIDIFIER),
             ),
-            _opt_entity(CONF_HEATER, defaults, domain=["climate", "switch"]),
-            _opt_entity(CONF_COOLER, defaults, domain=["climate", "switch", "fan"]),
+            _opt_entity(CONF_HEATER, defaults, domain=binding_domains(CONF_HEATER)),
+            _opt_entity(CONF_COOLER, defaults, domain=binding_domains(CONF_COOLER)),
         ]
     )
     fields[

@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import SwitchedDimmerAdapter
+from ...capabilities import is_grow_light_dimmable
+from ...coercion import days_since as _days_since
 from ...const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -23,10 +24,18 @@ from ...const import (
     DASHBOARD_URL_PATH,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
-    DEFAULT_NAME,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
     LUNG_ROOMS_VIEW_PATH,
+)
+from ...coordinator.read_models import (
+    assess_growbox_mold,
+    assess_lung_room_mold,
+    collect_override_summary,
+    device_fault_active,
+    reservoir_drift_state,
+    resolve_stability_summary,
+    sensor_degraded_active,
 )
 from ...engine import (
     LIGHT_LEAK_EVENT_CODES,
@@ -36,6 +45,7 @@ from ...engine import (
     evaluate_photoperiod_window,
     is_manual_inspection_light_active,
 )
+from ...entity_state import is_present_but_unavailable
 from ...i18n import (
     format_mold_alert_detail,
     format_number,
@@ -43,22 +53,20 @@ from ...i18n import (
     t_or,
     t_section,
 )
-from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
+from ...identifiers import entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers, safe_float
 from ..dashboard.common import _build_entry_paths
-from .climate import _is_entity_unavailable
 from .common import (
     _build_entry_entity_map,
-    _is_grow_light_dimmable,
     _loaded_entries,
     _lookup_entity_id,
     _not_found_payload,
     _resolve_entry_for_widget,
 )
 from .light_cycle import _read_light_telemetry
-from .run_overview import _classify_stability_level, _days_since, compute_carbon_filter_wear
+from .run_overview import compute_carbon_filter_wear
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
 
@@ -204,11 +212,7 @@ def _collect_irrigation_alerts(
                     ),
                 )
             )
-        tel = rt.telemetry
-        has_reservoir_reading = (
-            tel.ec_ms_cm is not None or tel.ph is not None or tel.water_temp_c is not None
-        )
-        if has_reservoir_reading and rt.result.nutrient_drift_detected:
+        if reservoir_drift_state(rt):
             drift_zones.append(
                 (
                     zone_name,
@@ -369,40 +373,6 @@ def _collect_curing_burp_alert(
     return alert
 
 
-def _collect_manual_holds(data: Any, now_utc: datetime) -> tuple[datetime | None, list[str]]:
-    """Collect the latest active manual hold deadline and deduplicated held actuator IDs."""
-    latest_hold: datetime | None = None
-    held_ids: list[str] = []
-    for act in data.snapshot.actuators:
-        if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
-            if latest_hold is None or act.manual_hold_until > latest_hold:
-                latest_hold = act.manual_hold_until
-            eid = strip_actuator_role_prefix(act.actuator_id)
-            if eid not in held_ids:
-                held_ids.append(eid)
-    for room_act_id, room_until in sorted(data.room_manual_holds.items()):
-        if room_until > now_utc:
-            if latest_hold is None or room_until > latest_hold:
-                latest_hold = room_until
-            if room_act_id not in held_ids:
-                held_ids.append(room_act_id)
-    return latest_hold, held_ids
-
-
-def _collect_excluded_actuators(data: Any) -> list[str]:
-    """Collect deduplicated tent and room actuator IDs currently excluded from autopilot."""
-    excluded_ids: list[str] = []
-    for act in data.snapshot.actuators:
-        if act.excluded:
-            eid = strip_actuator_role_prefix(act.actuator_id)
-            if eid not in excluded_ids:
-                excluded_ids.append(eid)
-    for room_act_id in sorted(data.room_exclusions):
-        if room_act_id not in excluded_ids:
-            excluded_ids.append(room_act_id)
-    return excluded_ids
-
-
 def _build_active_alerts(
     *,
     resolved_lang: str,
@@ -454,9 +424,7 @@ def _build_active_alerts(
     if data is None:
         return alerts
 
-    grow_metrics = data.result.growbox_metrics
-
-    if not data.in_startup_grace and data.device_fault_reasons:
+    if device_fault_active(data):
         summary = ", ".join(
             t_or(resolved_lang, f"logbook.reasons.{reason}", reason)
             for reason in data.device_fault_reasons
@@ -473,17 +441,15 @@ def _build_active_alerts(
             }
         )
 
-    if grow_metrics is not None and (
-        grow_metrics.condensation_risk
-        or grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
-    ):
+    mold = assess_growbox_mold(data)
+    if mold is not None and mold.at_risk:
         detail = format_mold_alert_detail(
             lang=resolved_lang,
-            rh_pct=grow_metrics.relative_humidity_pct,
-            max_rh_pct=targets.effective_max_rh_pct,
-            condensation_risk=grow_metrics.condensation_risk,
-            dew_point_spread_c=grow_metrics.leaf_dew_point_spread_c,
-            min_dew_point_spread_c=targets.min_dew_point_spread_c,
+            rh_pct=mold.rh_pct,
+            max_rh_pct=mold.max_rh_pct,
+            condensation_risk=mold.condensation_risk,
+            dew_point_spread_c=mold.dew_point_spread_c,
+            min_dew_point_spread_c=mold.min_dew_point_spread_c,
         )
         alerts.append(
             {
@@ -498,21 +464,16 @@ def _build_active_alerts(
         )
 
     lung_sub = coord.lung_room_subentry
-    lung_metrics = data.result.lung_room_metrics
-    if lung_sub is not None and lung_metrics is not None:
-        max_room_rh = (
-            data.room_arbitration.effective_max_room_rh_pct
-            if data.room_arbitration is not None
-            else data.snapshot.config.lung_room_max_rh_pct
-        )
-        if lung_metrics.condensation_risk or lung_metrics.relative_humidity_pct > max_room_rh:
+    room_mold = assess_lung_room_mold(data)
+    if lung_sub is not None and room_mold is not None:
+        if room_mold.at_risk:
             room_detail = format_mold_alert_detail(
                 lang=resolved_lang,
-                rh_pct=lung_metrics.relative_humidity_pct,
-                max_rh_pct=max_room_rh,
-                condensation_risk=lung_metrics.condensation_risk,
-                dew_point_spread_c=lung_metrics.leaf_dew_point_spread_c,
-                min_dew_point_spread_c=targets.min_dew_point_spread_c,
+                rh_pct=room_mold.rh_pct,
+                max_rh_pct=room_mold.max_rh_pct,
+                condensation_risk=room_mold.condensation_risk,
+                dew_point_spread_c=room_mold.dew_point_spread_c,
+                min_dew_point_spread_c=room_mold.min_dew_point_spread_c,
             )
             lung_alert: dict[str, Any] = {
                 "kind": "lung_room_mold_risk",
@@ -546,7 +507,7 @@ def _build_active_alerts(
         )
     )
 
-    if data.sensor_degraded and not data.in_startup_grace:
+    if sensor_degraded_active(data):
         alerts.append(
             {
                 "kind": "sensor_degraded",
@@ -639,7 +600,9 @@ def _build_status_payload(
     raw_prio = data.result.active_priority.name
     priority = raw_prio[:2] if len(raw_prio) >= 2 and raw_prio[0] == "P" else raw_prio
 
-    latest_hold, held_ids = _collect_manual_holds(data, now_utc)
+    overrides = collect_override_summary(data, now_utc)
+    latest_hold = overrides.latest_hold_until
+    held_ids = overrides.held_entity_ids
     if latest_hold is not None:
         timers.append(
             {
@@ -668,7 +631,7 @@ def _build_status_payload(
             }
         )
 
-    excluded_ids = _collect_excluded_actuators(data)
+    excluded_ids = overrides.excluded_entity_ids
 
     return {
         "state": status_val,
@@ -697,7 +660,7 @@ def _build_light_summary(
         return None
 
     light_adapter = coord.adapters.get(grow_light_eid)
-    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or _is_grow_light_dimmable(
+    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or is_grow_light_dimmable(
         hass, grow_light_eid
     )
     actual_is_on, is_unavailable, level_pct, _, _ = _read_light_telemetry(
@@ -793,7 +756,7 @@ def build_growbox_overview_response(
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
 
     stored = coord.stored_state
     data = coord.data
@@ -820,9 +783,9 @@ def build_growbox_overview_response(
     rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
     vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd", entity_map=entity_map)
 
-    temp_unavail = _is_entity_unavailable(hass, temp_eid)
-    rh_unavail = _is_entity_unavailable(hass, rh_eid)
-    vpd_unavail = _is_entity_unavailable(hass, vpd_eid)
+    temp_unavail = is_present_but_unavailable(hass, temp_eid)
+    rh_unavail = is_present_but_unavailable(hass, rh_eid)
+    vpd_unavail = is_present_but_unavailable(hass, vpd_eid)
 
     temp_val: float | None = None
     rh_val: float | None = None
@@ -922,21 +885,13 @@ def build_growbox_overview_response(
     sidebar_enabled = _has_sidebar_dashboard(_loaded_entries(hass))
     navigation_path = _resolve_navigation_path(hass, entry.entry_id) if sidebar_enabled else None
 
-    breakdown = data.result.stability_breakdown if data is not None else None
-    stability_unavailable = (
-        data is None
-        or data.result.growbox_metrics is None
-        or (temp_unavail and rh_unavail)
-        or (breakdown is not None and breakdown.limiting_factor == "sensor_unavailable")
+    stability = resolve_stability_summary(
+        data.result if data is not None else None,
+        counters,
+        climate_sensors_unavailable=temp_unavail and rh_unavail,
     )
-    stability_current: float | None = (
-        None
-        if stability_unavailable
-        else round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
-    )
-    stability_level: str | None = (
-        None if stability_current is None else _classify_stability_level(stability_current)
-    )
+    stability_current = stability.current_pct
+    stability_level: str | None = stability.level if stability_current is not None else None
     camera_eid = _opt_str(entry.options.get(CONF_TENT_CAMERA))
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)

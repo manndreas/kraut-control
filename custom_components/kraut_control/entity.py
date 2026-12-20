@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import CONF_NAME
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DEFAULT_NAME
 from .coordinator import KrautControlCoordinator
 from .identifiers import (
     entity_unique_id,
+    entry_display_name,
     growbox_device_identifier,
     subentry_device_identifier,
 )
@@ -20,7 +19,7 @@ from .identifiers import (
 def growbox_device_info(coordinator: KrautControlCoordinator) -> DeviceInfo:
     """Return the primary Home Assistant ``DeviceInfo`` for one growbox."""
     entry = coordinator.entry
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
     return DeviceInfo(
         identifiers={growbox_device_identifier(entry.entry_id)},
         manufacturer="KrautControl",
@@ -44,7 +43,7 @@ def subentry_device_info(
         identifiers={growbox_device_identifier(entry.entry_id)},
         manufacturer="KrautControl",
         model="Physics-Aware Growbox Autopilot",
-        name=str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        name=entry_display_name(entry),
         entry_type=DeviceEntryType.SERVICE,
     )
     return DeviceInfo(

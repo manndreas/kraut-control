@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -22,7 +21,6 @@ from .const import (
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     EXPORT_FORMATS,
     MAX_SNAPSHOTS_PER_RUN,
 )
@@ -34,7 +32,10 @@ from .engine import (
     UnmetDemandCounters,
 )
 from .export import async_build_growbox_export, async_save_export_file
+from .identifiers import entry_display_name
 from .journal import sort_and_bound_journal
+from .run_metrics import FLOWER_PHASES, compute_run_summary_view
+from .run_repository import runs_of
 from .snapshots import async_generate_run_timelapse
 from .store import (
     LastRunSummary,
@@ -50,13 +51,6 @@ _LOGGER = logging.getLogger(__name__)
 # Sentinel distinguishing omitted metadata args from explicit None (which clears the field).
 UNSET: Any = object()
 
-FLOWER_PHASES = frozenset(
-    {
-        GrowthPhase.STRETCH,
-        GrowthPhase.EARLY_FLOWER,
-        GrowthPhase.LATE_FLOWER,
-    }
-)
 POST_HARVEST_PHASES = frozenset(
     {
         GrowthPhase.DRYING,
@@ -182,34 +176,25 @@ def build_run_summary(
     journal: tuple[RunJournalEntry, ...] = (),
 ) -> LastRunSummary:
     """Build an immutable ``LastRunSummary`` snapshot for archiving."""
-    total_days = (
-        max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
+    view = compute_run_summary_view(
+        now=now,
+        counters=counters,
+        active_phase=active_phase,
+        flower_started_at=flower_started_at,
+        completed_flower_days=completed_flower_days,
     )
-    active_flower_days = 0
-    if active_phase in FLOWER_PHASES:
-        anchor = flower_started_at or counters.phase_started_at
-        if anchor is not None:
-            active_flower_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-    flower_days = max(0, completed_flower_days) + active_flower_days
-    kwh = round(counters.energy_kwh_current_run, 4)
+    kwh = view.energy_kwh
     estimated_cost = (
         round(kwh * max(0.0, electricity_price_per_kwh), 2)
         if electricity_price_per_kwh is not None
         else None
     )
-    avg_stability = (
-        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
-        if counters.run_stability_hours > 0.0
-        else round(counters.stability_score_ema, 2)
-    )
     return LastRunSummary(
         finished_at=now,
-        total_days=total_days,
-        flower_days=flower_days,
+        total_days=view.total_days,
+        flower_days=view.flower_days,
         total_energy_kwh=kwh,
-        average_stability_score=avg_stability,
+        average_stability_score=view.average_stability_score,
         run_id=run_id,
         run_number=max(1, run_number),
         run_name=run_name,
@@ -299,7 +284,7 @@ def enrich_latest_run_with_drying(
     dry_yield_grams: float | None = None,
 ) -> LastRunSummary | None:
     """Attach drying duration, energy, yield, and notes to the most recently archived run."""
-    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    latest = runs_of(state).latest_archived
     if latest is None:
         return None
     counters = state.counters
@@ -360,7 +345,7 @@ async def async_maybe_auto_export(
     )
     if export_format not in EXPORT_FORMATS:
         export_format = DEFAULT_AUTO_EXPORT_FORMAT
-    growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    growbox_name = entry_display_name(entry)
     want_timelapse = bool(
         entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
     )
@@ -410,8 +395,7 @@ async def async_maybe_auto_export(
 
 def _current_run_already_archived(state: StoredGrowboxState) -> bool:
     """Return True when ``state.current_run_id`` already exists as the latest archived run."""
-    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
-    return latest is not None and latest.run_id == state.current_run_id
+    return runs_of(state).current_already_archived
 
 
 def _archive_unarchived_post_harvest_run(
@@ -471,7 +455,7 @@ def apply_start_new_run(
         archived_summary = enrich_latest_run_with_drying(state, now=now)
         should_increment_counter = True
     elif state.active_phase is GrowthPhase.CURING and already_archived:
-        latest = state.last_run_summary or state.run_history[-1]
+        latest = runs_of(state).require_latest_archived()
         if state.current_run_journal or state.current_run_snapshots:
             latest = replace(
                 latest,
@@ -514,7 +498,6 @@ def apply_start_new_run(
     )
     state.active_phase = initial_phase
     state.custom_recipe_subentry_id = None
-    state.current_run_name = cleaned_name
     state.current_run_metadata = RunMetadata(
         run_name=cleaned_name,
         cultivar=clean_optional_text(cultivar),
@@ -742,7 +725,7 @@ def apply_finish_run(
             dry_yield_grams=dry_yield_grams,
         )
     elif state.active_phase is GrowthPhase.CURING and already_archived:
-        latest = state.last_run_summary or state.run_history[-1]
+        latest = runs_of(state).require_latest_archived()
         cleaned = clean_optional_text(notes)
         cleaned_yield = (
             clean_optional_positive_float(dry_yield_grams)
@@ -872,16 +855,15 @@ def apply_update_run_metadata(
     if is_active:
         base_meta = replace(
             state.current_run_metadata,
-            run_name=state.current_run_name or state.current_run_metadata.run_name,
+            run_name=state.current_run_metadata.run_name,
             genetics_type=state.current_run_metadata.genetics_type
             or str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)),
         )
         updated_meta = _merge_meta(base_meta)
-        state.current_run_name = updated_meta.run_name
         state.current_run_metadata = updated_meta
         # During Drying/Curing the active run_id is already archived; mirror edits there too.
         if _current_run_already_archived(state):
-            latest = state.last_run_summary or state.run_history[-1]
+            latest = runs_of(state).require_latest_archived()
             state.update_latest_archived_run(
                 replace(
                     latest,
@@ -902,17 +884,7 @@ def apply_update_run_metadata(
         )
         return True, state.current_run_id, updated_meta, new_entry_genetics
 
-    target_run: LastRunSummary | None = None
-    for candidate in state.run_history:
-        if candidate.run_id.lower() == req_id:
-            target_run = candidate
-            break
-    if (
-        target_run is None
-        and state.last_run_summary is not None
-        and state.last_run_summary.run_id.lower() == req_id
-    ):
-        target_run = state.last_run_summary
+    target_run = runs_of(state).find_archived(req_id or "")
     if target_run is None:
         raise KeyError(run_id or "")
 

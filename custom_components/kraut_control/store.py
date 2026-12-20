@@ -185,13 +185,21 @@ class StoredGrowboxState:
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
     curing_last_burped: dict[str, datetime] = field(default_factory=dict)
     run_counter: int = 1
-    current_run_name: str | None = None
     current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)
-    last_run_summary: LastRunSummary | None = None
+
+    @property
+    def current_run_name(self) -> str | None:
+        """Read-only alias of ``current_run_metadata.run_name`` (legacy JSON key lives in the codec)."""
+        return self.current_run_metadata.run_name
+
+    @property
+    def last_run_summary(self) -> LastRunSummary | None:
+        """Read-only most recent archived run (``run_history[-1]``)."""
+        return self.run_history[-1] if self.run_history else None
 
     @property
     def current_run_id(self) -> str:
@@ -211,50 +219,34 @@ class StoredGrowboxState:
             self.current_run_journal = self.current_run_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
 
     def append_archived_run(self, summary: LastRunSummary) -> None:
-        """Append ``summary`` to bounded ``run_history`` and sync ``last_run_summary``."""
+        """Append ``summary`` to bounded ``run_history``."""
         self.run_history.append(summary)
         if len(self.run_history) > MAX_RUN_HISTORY:
             self.run_history = self.run_history[-MAX_RUN_HISTORY:]
-        self.last_run_summary = summary
 
     def update_latest_archived_run(self, summary: LastRunSummary) -> None:
-        """Replace the most recently archived run in ``run_history`` and ``last_run_summary``."""
+        """Replace the most recently archived run in ``run_history``."""
         if self.run_history:
             self.run_history[-1] = summary
         else:
             self.run_history.append(summary)
-        self.last_run_summary = summary
 
     def update_archived_run(self, summary: LastRunSummary) -> bool:
-        """Replace matching archived run by ``run_id`` and keep ``last_run_summary`` in sync."""
+        """Replace the archived run with the same ``run_id``; return False when not found."""
         target_id = summary.run_id.lower()
         for idx, existing in enumerate(self.run_history):
             if existing.run_id.lower() == target_id:
                 self.run_history[idx] = summary
-                if idx == len(self.run_history) - 1 or (
-                    self.last_run_summary is not None
-                    and self.last_run_summary.run_id.lower() == target_id
-                ):
-                    self.last_run_summary = summary
                 return True
-        if self.last_run_summary is not None and self.last_run_summary.run_id.lower() == target_id:
-            self.run_history.append(summary)
-            self.last_run_summary = summary
-            return True
         return False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize runtime state into a JSON-compatible dictionary."""
-        # Mirror last_run_summary and current_run_name for compatibility with older v1.x stores.
-        latest_summary = self.last_run_summary or (
-            self.run_history[-1] if self.run_history else None
-        )
-        history_list = self.run_history or ([latest_summary] if latest_summary is not None else [])
-        resolved_run_name = (
-            self.current_run_name
-            if self.current_run_name is not None
-            else self.current_run_metadata.run_name
-        )
+        # Legacy v1.x keys (``current_run_name``, ``last_run_summary``) are written for
+        # downgrade compatibility only; the runtime reads the typed fields.
+        latest_summary = self.last_run_summary
+        history_list = self.run_history
+        resolved_run_name = self.current_run_metadata.run_name
         return {
             "active_phase": self.active_phase.value,
             "custom_recipe_subentry_id": self.custom_recipe_subentry_id,
@@ -353,7 +345,7 @@ class StoredGrowboxState:
         phase = _parse_enum(GrowthPhase, raw.get("active_phase"), default_phase)
         mode = _parse_enum(OperatingMode, raw.get("operating_mode"), default_mode)
         counters = _parse_persistent_counters(raw)
-        run_history, last_run, phase_history, current_snapshots, current_journal = (
+        run_history, _legacy_last_run, phase_history, current_snapshots, current_journal = (
             _parse_run_collections(raw)
         )
         run_counter = _parse_run_counter(raw.get("run_counter"), run_history)
@@ -390,13 +382,11 @@ class StoredGrowboxState:
             irrigation_zones=zones_map,
             curing_last_burped=curing_burped_map,
             run_counter=run_counter,
-            current_run_name=resolved_run_name,
             current_run_metadata=resolved_meta,
             current_run_phase_history=phase_history,
             current_run_snapshots=current_snapshots,
             current_run_journal=current_journal,
             run_history=run_history,
-            last_run_summary=last_run,
         )
 
 

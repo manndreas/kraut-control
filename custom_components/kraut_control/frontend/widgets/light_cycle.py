@@ -5,24 +5,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import HardwareAdapter, SwitchedDimmerAdapter
-from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT, DEFAULT_NAME
+from ...capabilities import is_grow_light_dimmable
+from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT
 from ...engine import (
     compute_next_light_transition_utc,
     evaluate_photoperiod_window,
     is_manual_inspection_light_active,
     time_to_minutes,
 )
+from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from .common import (
     _build_entry_entity_map,
     _format_hhmm,
-    _is_grow_light_dimmable,
     _lookup_entity_id,
     _not_found_payload,
     _resolve_entry_for_widget,
@@ -37,7 +38,7 @@ def _is_light_entity_unavailable(
     watched = light_adapter.watched_entity_ids if light_adapter is not None else (grow_light_eid,)
     for eid in watched:
         st = hass.states.get(eid)
-        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if is_state_unavailable(st):
             return True
     return False
 
@@ -145,7 +146,7 @@ def build_light_cycle_response(
     light_adapter = coord.adapters.get(grow_light_eid) if grow_light_eid is not None else None
     # SwitchedDimmerAdapter keys on the relay switch.* entity, which _is_grow_light_dimmable
     # classifies as non-dimmable on its own.
-    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or _is_grow_light_dimmable(
+    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or is_grow_light_dimmable(
         hass, grow_light_eid
     )
     (
@@ -188,7 +189,7 @@ def build_light_cycle_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,

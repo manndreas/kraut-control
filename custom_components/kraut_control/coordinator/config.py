@@ -83,7 +83,6 @@ from ..const import (
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_SUNRISE_RAMP_MINUTES,
     OPT_VPD_OFFSET_KPA,
-    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine import (
     ControllerConfig,
@@ -97,7 +96,7 @@ from ..engine import (
     get_phase_profile,
     resolve_effective_targets,
 )
-from ..identifiers import config_entry_unique_id, strip_actuator_role_prefix
+from ..identifiers import strip_actuator_role_prefix
 from ..logbook import async_fire_activity_event, resolve_device_and_status_entity
 from ..store import StoredGrowboxState
 from ..telemetry import safe_enum as _safe_enum
@@ -427,44 +426,6 @@ def compute_clamped_lung_room_update(
     return new_data, changed_keys
 
 
-def _sync_lung_room_setting_to_siblings(
-    coordinator: KrautControlCoordinator,
-    *,
-    room_key: str,
-    changed_keys: Mapping[str, float | bool],
-) -> list[KrautControlCoordinator]:
-    """Propagate updated lung-room setting keys into sibling growbox subentries."""
-    siblings_to_refresh: list[KrautControlCoordinator] = []
-    for other_entry in coordinator.hass.config_entries.async_entries(DOMAIN):
-        if other_entry.entry_id == coordinator.entry.entry_id:
-            continue
-        other_runtime = getattr(other_entry, "runtime_data", None)
-        other_coord: KrautControlCoordinator | None = (
-            other_runtime.coordinator if other_runtime is not None else None
-        )
-        for other_sub in list(other_entry.subentries.values()):
-            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
-                continue
-            other_key = config_entry_unique_id(
-                str(other_sub.data.get("room_name", other_sub.title))
-            )
-            if other_key != room_key:
-                continue
-            # Suppress sibling reload on in-place sync; roll back if HA treats update as no-op.
-            if other_coord is not None:
-                other_coord.suppress_next_reload()
-            sib_updated = coordinator.hass.config_entries.async_update_subentry(
-                other_entry,
-                other_sub,
-                data={**other_sub.data, **changed_keys},
-            )
-            if not sib_updated and other_coord is not None:
-                other_coord.consume_reload_suppression()
-            if other_coord is not None:
-                siblings_to_refresh.append(other_coord)
-    return siblings_to_refresh
-
-
 async def async_update_lung_room_setting(
     coordinator: KrautControlCoordinator,
     key: str,
@@ -475,24 +436,8 @@ async def async_update_lung_room_setting(
     if lung_sub is None:
         return
     new_data, changed_keys = compute_clamped_lung_room_update(lung_sub.data, key, value)
-    # Arm reload suppression before async_update_subentry; roll it back on no-op so
-    # the counter does not swallow a later genuine config-entry reload.
-    coordinator.suppress_next_reload()
-    updated = coordinator.hass.config_entries.async_update_subentry(
-        coordinator.entry,
-        lung_sub,
-        data=new_data,
-    )
-    if not updated:
-        coordinator.consume_reload_suppression()
-
-    room_key = coordinator.room_key or config_entry_unique_id(
-        str(lung_sub.data.get("room_name", lung_sub.title))
-    )
-    siblings_to_refresh = _sync_lung_room_setting_to_siblings(
-        coordinator,
-        room_key=room_key,
-        changed_keys=changed_keys,
+    siblings_to_refresh = coordinator.domain_arbiter.write_shared_room_settings(
+        coordinator, lung_sub, new_data, changed_keys
     )
     await coordinator.async_refresh()
     for sibling_coord in siblings_to_refresh:

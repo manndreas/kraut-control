@@ -11,7 +11,7 @@ from typing import Any, Final
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.valve import ValveEntityFeature
-from homeassistant.const import CONF_NAME, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -29,14 +29,16 @@ from ...adapters import (
     SwitchedDimmerAdapter,
     ValveActuatorAdapter,
 )
-from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME, DEFAULT_NAME
+from ...capabilities import is_grow_light_dimmable
+from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
 from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
+from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from ...logbook import priority_code
 from .common import (
     _build_entry_entity_map,
     _friendly_name,
-    _is_grow_light_dimmable,
     _lookup_entity_id,
     _not_found_payload,
     _resolve_entry_for_widget,
@@ -117,7 +119,7 @@ def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> s
     if isinstance(adapter, ClimateActuatorAdapter):
         return "temperature"
     if isinstance(adapter, LightActuatorAdapter):
-        return "variable" if _is_grow_light_dimmable(hass, adapter.actuator_id) else "binary"
+        return "variable" if is_grow_light_dimmable(hass, adapter.actuator_id) else "binary"
     if isinstance(adapter, FanActuatorAdapter):
         return _variable_if_feature(hass, adapter.actuator_id, FanEntityFeature.SET_SPEED)
     if isinstance(adapter, ValveActuatorAdapter):
@@ -145,7 +147,7 @@ def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> s
 def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, float | None]:
     """Read ``(is_on, level_pct)`` for a single ventilation supply/extract entity."""
     st = hass.states.get(entity_id)
-    if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+    if st is None or is_state_unavailable(st):
         return False, None
     if entity_id.startswith("number."):
         try:
@@ -267,7 +269,7 @@ def _format_target_state(
 def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bool:
     for eid in adapter.watched_entity_ids:
         st = hass.states.get(eid)
-        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if st is None or is_state_unavailable(st):
             return True
     return False
 
@@ -734,7 +736,7 @@ def build_actuator_overview_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "operating_mode": operating_mode,
         "status_entity_id": _lookup_entity_id(

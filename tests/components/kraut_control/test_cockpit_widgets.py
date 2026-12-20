@@ -21,6 +21,7 @@ from custom_components.kraut_control.adapters import (
     SwitchActuatorAdapter,
 )
 from custom_components.kraut_control.ai_advisor import build_live_context_markdown
+from custom_components.kraut_control.coercion import days_since
 from custom_components.kraut_control.const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CIRCULATION_FANS,
@@ -1828,12 +1829,14 @@ async def test_widget_unavailable_and_optional_status_tile_branches(
     hass: HomeAssistant,
 ) -> None:
     """Cover unavailable telemetry, missing light adapter, and disabled status-card sub-entities."""
+    from custom_components.kraut_control.entity_state import (
+        is_present_but_unavailable as _is_entity_unavailable,
+    )
     from custom_components.kraut_control.frontend.dashboard.common import (
         _build_status_alert_configs,
         _build_status_tiles,
     )
     from custom_components.kraut_control.frontend.widgets.climate import (
-        _is_entity_unavailable,
         build_climate_targets_response,
     )
     from custom_components.kraut_control.frontend.widgets.light_cycle import (
@@ -2668,14 +2671,13 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     from custom_components.kraut_control.frontend.widgets.curing import (
         _classify_climate_check,
         _classify_jar_rh_status,
-        _days_since,
         _find_last_burped_by_container,
     )
     from custom_components.kraut_control.store import RunJournalEntry
 
     # Pure helper branch coverage
     now_utc = dt_util.utcnow()
-    assert _days_since(None, now_utc) == 1
+    assert days_since(None, now_utc) == 1
     assert _find_last_burped_by_container([], [("j1", "Jar 1")]) == {}
     assert _find_last_burped_by_container(
         [
@@ -3218,6 +3220,9 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         SERVICE_RESET_CARBON_FILTER_WEAR,
         WS_TYPE_RUN_OVERVIEW,
     )
+    from custom_components.kraut_control.coordinator.read_models import (
+        classify_stability_level as _classify_stability_level,
+    )
     from custom_components.kraut_control.engine import (
         ActuatorRole,
         ActuatorStateSnapshot,
@@ -3228,14 +3233,12 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     from custom_components.kraut_control.frontend import build_run_overview_response
     from custom_components.kraut_control.frontend.widgets.run_overview import (
         _classify_akf_status,
-        _classify_stability_level,
-        _days_since,
         _resolve_live_power,
     )
     from custom_components.kraut_control.store import RunMetadata
 
     # Pure helper branch coverage
-    assert _days_since(None, dt_util.utcnow()) == 1
+    assert days_since(None, dt_util.utcnow()) == 1
     assert _classify_stability_level(90.0) == "good"
     assert _classify_stability_level(75.0) == "warn"
     assert _classify_stability_level(62.0) == "poor"
@@ -3276,7 +3279,9 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
 
     coord = entry.runtime_data.coordinator
     now_utc = dt_util.utcnow()
-    coord.stored_state.current_run_name = "Summer Auto #2"
+    coord.stored_state.current_run_metadata = replace(
+        coord.stored_state.current_run_metadata, run_name="Summer Auto #2"
+    )
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         run_started_at=now_utc - timedelta(days=30),
@@ -3498,7 +3503,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     ) == (None, None, False, [])
 
     # Metadata run_name fallback when current_run_name is None + cold start (coord.data is None)
-    coord.stored_state.current_run_name = None
     coord.stored_state.current_run_metadata = RunMetadata(run_name="Meta Haze #1")
     coord.data = None
     try:

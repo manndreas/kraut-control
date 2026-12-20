@@ -714,7 +714,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     coord_a.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
     coord_a.stored_state.flower_started_at = day_now - timedelta(days=5)
     coord_a.stored_state.current_run_phase_history = []
-    coord_a.stored_state.run_history = []
+    coord_a.stored_state.run_history = coord_a.stored_state.run_history[-1:]
     flower_resp = build_journal_response(
         hass,
         language="en",
@@ -727,14 +727,16 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     assert len(flower_resp["runs"]) == 2
 
     # Cover last_run_summary-only allowlist fallback and OSError on unreadable snapshot
-    coord_a.stored_state.last_run_summary = LastRunSummary(
-        finished_at=day_now,
-        total_days=10,
-        flower_days=0,
-        total_energy_kwh=5.0,
-        run_id="run-099",
-        run_number=99,
-        snapshots=(rec_a,),
+    coord_a.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=day_now,
+            total_days=10,
+            flower_days=0,
+            total_energy_kwh=5.0,
+            run_id="run-099",
+            run_number=99,
+            snapshots=(rec_a,),
+        )
     )
     resp_last_only = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
     assert resp_last_only.status == 200

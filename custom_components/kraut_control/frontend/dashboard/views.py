@@ -6,17 +6,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
 
 from ...const import (
     DASHBOARD_URL_PATH,
-    DEFAULT_NAME,
     LUNG_ROOMS_VIEW_PATH,
 )
 from ...i18n import normalize_language, t_section
+from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
 from ..field_guide import build_field_guide_view
 from .common import (
@@ -135,7 +134,7 @@ def _build_multi_tent_overview_view(
     """Build the Mission-Control All Growboxes view with one unified card per growbox."""
     sections: list[dict[str, Any]] = []
     for entry in entries:
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        name = entry_display_name(entry)
         sections.append(
             {
                 "type": "grid",
@@ -172,7 +171,7 @@ def _build_growbox_view(
     language: str,
 ) -> dict[str, Any]:
     """Build the clean 1-screen Growbox main tab with live subview jump tiles."""
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
     journal_path, devices_path = _subview_paths_for(view_path)
 
     # Column 3 combines Lighting + compact Airflow so standard growboxes fill
@@ -242,7 +241,7 @@ def _build_growbox_journal_subview(
     shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:
     """Build Subview 1: Journal & History (wide 2-col Journal + right sidebar)."""
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
     journal_path, _ = _subview_paths_for(view_path)
 
     journal_sec = _build_journal_section(name=name, labels=labels, language=language, column_span=2)
@@ -286,7 +285,7 @@ def _build_growbox_devices_subview(
     language: str,
 ) -> dict[str, Any]:
     """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets)."""
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
     _, devices_path = _subview_paths_for(view_path)
 
     candidate_sections = (
@@ -601,7 +600,7 @@ def build_section_config(
                 labels["strategy_unknown_section"].format(section=section_key)
             )
 
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        name = entry_display_name(entry)
         built = builder(
             _SectionBuildContext(
                 entity_reg=entity_reg,

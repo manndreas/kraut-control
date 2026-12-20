@@ -7,10 +7,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
 from ..adapters import AcInfinityUisAdapter, HardwareAdapter, SwitchedDimmerAdapter
+from ..bindings import collect_referenced_sensor_entities
 from ..const import (
     CONF_GROW_LIGHT,
     CONF_PPFD_SENSOR,
@@ -18,6 +18,7 @@ from ..const import (
     CONF_ROOM_TEMP_SENSORS,
 )
 from ..engine import ControllerStatus, FusedChannelResult, PriorityTier, TickResult
+from ..entity_state import is_missing_or_unavailable
 from ..identifiers import strip_actuator_role_prefix
 from ..logbook import (
     ActivityDebouncer,
@@ -26,7 +27,6 @@ from ..logbook import (
     resolve_device_and_status_entity,
 )
 from ..lung_room import LungRoomDomainCoordinator
-from ..repairs import collect_referenced_sensor_entities
 from ..telemetry import opt_str as _opt_str
 
 if TYPE_CHECKING:
@@ -40,11 +40,6 @@ _TARGETED_SAFETY_FAULT_CODES: frozenset[str] = frozenset(
         "cooler_no_power",
     }
 )
-
-
-def _is_entity_unavailable(hass: HomeAssistant, entity_id: str) -> bool:
-    st = hass.states.get(entity_id)
-    return st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
 class _FaultAccumulator:
@@ -89,7 +84,7 @@ def _collect_sensor_and_adapter_faults(
 
     for act_id, adapter in adapters.items():
         for eid in adapter.watched_entity_ids:
-            if _is_entity_unavailable(hass, eid):
+            if is_missing_or_unavailable(hass, eid):
                 acc.add("actuator_unavailable", eid)
         if adapter.last_dispatch_failed:
             acc.add_reason("actuator_command_failed")
@@ -115,7 +110,7 @@ def _collect_lung_room_and_referenced_faults(
     if lung_sub is not None:
         for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
             for eid in lung_sub.data.get(list_key, ()):
-                if isinstance(eid, str) and eid and _is_entity_unavailable(hass, eid):
+                if isinstance(eid, str) and eid and is_missing_or_unavailable(hass, eid):
                     acc.add("lung_room_sensor_unavailable", eid)
 
     for eid in domain_arbiter.unavailable_room_entities(room_key):
@@ -127,7 +122,7 @@ def _collect_lung_room_and_referenced_faults(
 
     # Skip entities already recorded under specific sensor/lung-room faults to avoid duplicates.
     for eid in sorted(collect_referenced_sensor_entities(entry)):
-        if eid not in acc.affected and _is_entity_unavailable(hass, eid):
+        if eid not in acc.affected and is_missing_or_unavailable(hass, eid):
             acc.add("sensor_unavailable", eid)
 
     for eid in room_power_fault_entities:

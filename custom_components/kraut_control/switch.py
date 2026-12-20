@@ -12,6 +12,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .capabilities import has_dimmable_grow_light
 from .const import (
     CONF_CIRCULATION_FANS,
     CONF_EXHAUST_FAN,
@@ -29,7 +30,6 @@ from .const import (
 from .coordinator import KrautControlCoordinator
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
-from .number import has_dimmable_grow_light
 
 PARALLEL_UPDATES = 0
 

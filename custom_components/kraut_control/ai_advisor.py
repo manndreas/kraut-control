@@ -5,12 +5,13 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Sequence
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
+from .capabilities import compute_live_growbox_power_watts, has_energy_data
+from .coercion import days_since as _days_since
+from .coercion import opt_str as _opt_str
 from .const import (
     AI_FOCUS_MAX_LENGTH,
     AI_SECTION_CAMERA,
@@ -23,24 +24,19 @@ from .const import (
     AI_SECTION_STATISTICS,
     ALL_AI_SECTIONS,
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
-    CONF_PUMP_POWER_SENSOR,
     CONF_RECIPE_NAME,
     CONF_ROOM_NAME,
     CONF_TENT_CAMERA,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
@@ -48,9 +44,10 @@ from .const import (
 from .engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
 from .engine.psychrometrics import evaluate_ventilation_feasibility
 from .i18n import t
-from .identifiers import friendly_entity_name
+from .identifiers import entry_display_name, friendly_entity_name
+from .run_repository import runs_of
 from .setup_advisor import evaluate_setup_advisor
-from .telemetry import read_numeric, read_standalone_power_watts, safe_float
+from .telemetry import safe_float
 
 if TYPE_CHECKING:
     from .coordinator import KrautControlCoordinator
@@ -62,10 +59,6 @@ _PROMPT_WRAPPER_TAG_RE = re.compile(
     r"</?\s*(?:user_question|journal_notes)\b[^>]*>",
     re.IGNORECASE,
 )
-
-
-def _opt_str(value: Any) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _sanitize_prompt_block(text: str) -> str:
@@ -88,7 +81,7 @@ def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJourn
     current_entries = list(state.current_run_journal)
     if state.active_phase not in (GrowthPhase.DRYING, GrowthPhase.CURING):
         return current_entries
-    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    latest = runs_of(state).latest_archived
     if latest is None or latest.run_id != state.current_run_id or not latest.journal:
         return current_entries
     # Finishing a run archives cultivation notes to last_run_summary; overlay current_entries
@@ -99,29 +92,9 @@ def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJourn
     return sorted(merged.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
 
 
-def _days_since(start: datetime | None, now: datetime | None) -> int:
-    if start is None or now is None:
-        return 1
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
-
-
 def has_energy_telemetry(coord: KrautControlCoordinator) -> bool:
     """Return True when the growbox exposes power or accumulated energy telemetry."""
-    counters = coord.stored_state.counters
-    if counters.energy_kwh_current_run > 0.0 or counters.lifetime_energy_kwh > 0.0:
-        return True
-    entry = coord.entry
-    return bool(
-        _opt_str(entry.options.get(CONF_POWER_SENSOR))
-        or _opt_str(entry.options.get(CONF_HUMIDIFIER_POWER_SENSOR))
-        or _opt_str(entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
-        or _opt_str(entry.data.get(CONF_EXHAUST_POWER_SENSOR))
-        or any(
-            _opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
-            for sub in coord.irrigation_zone_subentries
-        )
-        or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
-    )
+    return has_energy_data(coord, coord.stored_state.counters)
 
 
 def has_tent_camera(entry: KrautControlConfigEntry) -> bool:
@@ -323,7 +296,7 @@ def _collect_active_target_modifiers(
 
 def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
     entry = coord.entry
-    gb_name = _sanitize_prompt_label(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = _sanitize_prompt_label(entry_display_name(entry))
     state = coord.stored_state
     data = coord.data
     lines = ["### Live Telemetry & Active Targets", ""]
@@ -484,9 +457,7 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
         if arb.winning_growbox_id:
             win_entry = hass.config_entries.async_get_entry(arb.winning_growbox_id)
             win_label = (
-                _sanitize_prompt_label(
-                    win_entry.data.get(CONF_NAME, win_entry.title or DEFAULT_NAME)
-                )
+                _sanitize_prompt_label(entry_display_name(win_entry))
                 if win_entry is not None
                 else "shared tent"
             )
@@ -544,32 +515,14 @@ def _render_energy_section(
     data = coord.data
     counters = data.result.counters if data is not None else coord.stored_state.counters
 
-    total_w = 0.0
-    has_live_w = False
-    # Deduplicate by power sensor ID so shared multi-port strips or a standalone sensor
-    # already bound to an actuator adapter are not double-counted in live total_w.
-    seen_power_sensors: set[str] = set()
-    standalone_eid = _opt_str(coord.entry.options.get(CONF_POWER_SENSOR))
-    owned_by_adapter = standalone_eid is not None and any(
-        adapter.power_sensor_entity_id == standalone_eid for adapter in coord.adapters.values()
+    live = compute_live_growbox_power_watts(
+        hass,
+        coord=coord,
+        power_sensor_eid=_opt_str(coord.entry.options.get(CONF_POWER_SENSOR)),
+        data=data,
     )
-    if standalone_eid is not None and not owned_by_adapter:
-        raw_standalone = read_numeric(hass, standalone_eid)
-        if raw_standalone is not None and raw_standalone >= 0.0:
-            standalone_w = read_standalone_power_watts(hass, coord.entry.options, coord.adapters)
-            total_w += standalone_w
-            has_live_w = True
-            seen_power_sensors.add(standalone_eid)
-    if data is not None:
-        for act in data.snapshot.actuators:
-            if act.power_w is None:
-                continue
-            if act.power_sensor_id is not None:
-                if act.power_sensor_id in seen_power_sensors:
-                    continue
-                seen_power_sensors.add(act.power_sensor_id)
-            total_w += act.power_w
-            has_live_w = True
+    total_w = live.total_w or 0.0
+    has_live_w = live.total_w is not None
 
     price = max(
         0.0,

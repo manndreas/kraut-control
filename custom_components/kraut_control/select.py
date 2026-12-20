@@ -7,12 +7,12 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .capabilities import has_dimmable_grow_light
 from .const import CONF_PPFD_SENSOR, OPT_LIGHT_INTENSITY_MODE
 from .coordinator import KrautControlCoordinator
 from .engine import LightIntensityMode, OperatingMode
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
-from .number import has_dimmable_grow_light
 
 PARALLEL_UPDATES = 0
 

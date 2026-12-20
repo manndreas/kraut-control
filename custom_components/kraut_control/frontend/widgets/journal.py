@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Final
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -18,13 +17,16 @@ from ...const import (
     CONF_GENETICS_TYPE,
     CONF_TENT_CAMERA,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     JOURNAL_CATEGORIES,
     SNAPSHOTS_SUBDIR_NAME,
 )
-from ...engine import GrowthPhase, evaluate_photoperiod_window
+from ...engine import evaluate_photoperiod_window
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
+from ...journal import journal_entry_to_dict
 from ...models import KrautControlConfigEntry
+from ...run_metrics import compute_run_summary_view
+from ...run_repository import runs_of
 from ...store import (
     LastRunSummary,
     PhaseRecord,
@@ -42,10 +44,6 @@ from .common import (
 )
 
 ACTIVE_RUN_SELECTOR: Final = "current"
-_FLOWER_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
-    {GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER}
-)
-
 _JOURNAL_CATEGORY_ICONS: Final[dict[str, str]] = {
     "note": "mdi:note-text-outline",
     "watering_feeding": "mdi:watering-can-outline",
@@ -124,24 +122,14 @@ def _serialize_timeline_items(
     for j_entry in journal:
         items.append(
             {
+                **journal_entry_to_dict(j_entry),
                 "id": f"journal-{j_entry.entry_id}",
-                "entry_id": j_entry.entry_id,
                 "kind": "journal",
-                "timestamp_utc": j_entry.timestamp_utc.isoformat(),
-                "run_day": j_entry.run_day,
-                "phase": j_entry.phase,
                 "phase_label": t_or(lang, f"phases.{j_entry.phase}", j_entry.phase),
-                "phase_day": j_entry.phase_day,
-                "category": j_entry.category,
                 "category_label": labels.get(f"cat_{j_entry.category}", j_entry.category),
                 "category_icon": _JOURNAL_CATEGORY_ICONS.get(
                     j_entry.category, "mdi:note-text-outline"
                 ),
-                "text": j_entry.text,
-                "canopy_temp_c": j_entry.canopy_temp_c,
-                "canopy_rh_pct": j_entry.canopy_rh_pct,
-                "leaf_vpd_kpa": j_entry.leaf_vpd_kpa,
-                "snapshot_path": j_entry.snapshot_path,
                 "image_url": _snapshot_api_url(entry_id, j_entry.snapshot_path),
             }
         )
@@ -183,7 +171,7 @@ def resolve_active_timelapse_rel_path(
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
         return None
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = entry_display_name(entry)
     gb_slug = slugify(gb_name) or "growbox"
     cur_run_slug = slugify(entry.runtime_data.coordinator.stored_state.current_run_id) or "run"
     return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
@@ -200,17 +188,13 @@ def _build_active_run_summary(
     active_timelapse_exists: bool,
 ) -> dict[str, Any]:
     counters = state.counters
-    active_total_days = (
-        max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
+    view = compute_run_summary_view(
+        now=now_utc,
+        counters=counters,
+        active_phase=state.active_phase,
+        flower_started_at=state.flower_started_at,
+        completed_flower_days=state.completed_flower_days,
     )
-    active_flower_days = 0
-    if state.active_phase in _FLOWER_PHASES:
-        anchor = state.flower_started_at or counters.phase_started_at
-        if anchor is not None:
-            active_flower_days = max(1, int((now_utc - anchor).total_seconds() // 86400) + 1)
-    total_active_flower_days = max(0, state.completed_flower_days) + active_flower_days
     price = max(
         0.0,
         safe_float(
@@ -218,7 +202,7 @@ def _build_active_run_summary(
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         ),
     )
-    active_kwh = round(counters.energy_kwh_current_run, 2)
+    active_kwh = round(view.energy_kwh, 2)
     cur_run_slug = slugify(state.current_run_id) or "run"
     cur_tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
     cur_has_tl = bool(active_timelapse_exists)
@@ -249,16 +233,12 @@ def _build_active_run_summary(
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
         ),
         "finished_at": None,
-        "total_days": active_total_days,
-        "flower_days": total_active_flower_days,
+        "total_days": view.total_days,
+        "flower_days": view.flower_days,
         "total_energy_kwh": active_kwh,
         "estimated_cost": round(active_kwh * price, 2),
         "currency": currency,
-        "average_stability_score": (
-            round(counters.run_stability_sum_hours / counters.run_stability_hours, 1)
-            if counters.run_stability_hours > 0.0
-            else round(counters.stability_score_ema, 1)
-        ),
+        "average_stability_score": round(view.average_stability_score, 1),
         "journal_count": len(state.current_run_journal),
         "snapshot_count": len(state.current_run_snapshots),
         "has_timelapse": cur_has_tl,
@@ -338,7 +318,7 @@ def build_journal_response(
     entity_reg = er.async_get(hass)
     now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = entry_display_name(entry)
     gb_slug = slugify(gb_name) or "growbox"
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 
@@ -352,10 +332,7 @@ def build_journal_response(
         active_timelapse_exists=active_timelapse_exists,
     )
 
-    archived_list: list[LastRunSummary] = list(state.run_history)
-    # Legacy fallback for persisted states created before multi-run run_history existed.
-    if not archived_list and state.last_run_summary is not None:
-        archived_list = [state.last_run_summary]
+    archived_list: list[LastRunSummary] = runs_of(state).archived
 
     archived_summaries: list[dict[str, Any]] = []
     archived_by_id: dict[str, LastRunSummary] = {}

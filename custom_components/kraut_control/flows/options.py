@@ -6,8 +6,8 @@ import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
-from homeassistant.util import dt as dt_util
 
+from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_ON_FINISH,
@@ -44,8 +44,8 @@ from ..const import (
     SECTION_QUIET_HOURS,
 )
 from ..engine.models import GrowthPhase, OperatingMode
+from ..entry_runs import async_finish_run_for_entry, async_start_new_run_for_entry
 from ..models import KrautControlRuntimeData
-from ..run_lifecycle import apply_finish_run, apply_start_new_run, async_maybe_auto_export
 from ..store import KrautControlStore
 from ..telemetry import safe_enum as _safe_enum
 from .helpers import (
@@ -55,7 +55,6 @@ from .helpers import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
-from .selectors import _safe_int
 
 _TUNING_SECTIONS = (
     SECTION_QUIET_HOURS,
@@ -241,54 +240,15 @@ class KrautControlOptionsFlow(OptionsFlow):
                 else None
             )
 
-            if runtime is not None:
-                await runtime.coordinator.async_start_new_run(
-                    initial_phase=phase,
-                    run_name=run_name or None,
-                    phase_day=phase_day,
-                    operating_mode=mode,
-                    genetics_type=genetics_type,
-                )
-            else:
-                store = KrautControlStore(self.hass, self.config_entry.entry_id)
-                state = await store.async_load(
-                    default_phase=entry_default_phase,
-                    default_mode=entry_default_mode,
-                )
-                now = dt_util.utcnow()
-                # Capture pre-reset metrics/phase before apply_start_new_run clears state.
-                prev_unmet_demand = state.counters.unmet_demand
-                prev_phase = state.active_phase
-                archived_summary = apply_start_new_run(
-                    self.hass,
-                    self.config_entry,
-                    state,
-                    now=now,
-                    initial_phase=phase,
-                    run_name=run_name or None,
-                    phase_day=phase_day,
-                    operating_mode=mode,
-                    genetics_type=genetics_type,
-                )
-                if genetics_type is not None and genetics_type != self.config_entry.data.get(
-                    CONF_GENETICS_TYPE
-                ):
-                    self.hass.config_entries.async_update_entry(
-                        self.config_entry,
-                        data={**self.config_entry.data, CONF_GENETICS_TYPE: genetics_type},
-                    )
-                if archived_summary is not None:
-                    await async_maybe_auto_export(
-                        self.hass,
-                        self.config_entry,
-                        state,
-                        archived_summary,
-                        save_export=None,
-                        now=now,
-                        unmet_demand_override=prev_unmet_demand,
-                        advisor_phase_override=prev_phase,
-                    )
-                await store.async_save(state)
+            await async_start_new_run_for_entry(
+                self.hass,
+                self.config_entry,
+                initial_phase=phase,
+                run_name=run_name or None,
+                phase_day=phase_day,
+                operating_mode=mode,
+                genetics_type=genetics_type,
+            )
 
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
@@ -320,7 +280,6 @@ class KrautControlOptionsFlow(OptionsFlow):
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         """Archive the active grow run and transition into Drying or Curing / Standby."""
-        runtime: KrautControlRuntimeData | None = getattr(self.config_entry, "runtime_data", None)
         if user_input is not None:
             next_phase = _safe_enum(
                 GrowthPhase, user_input.get(CONF_NEXT_PHASE), GrowthPhase.DRYING
@@ -338,52 +297,14 @@ class KrautControlOptionsFlow(OptionsFlow):
             )
             save_export = bool(user_input.get(CONF_SAVE_EXPORT, False))
 
-            if runtime is not None:
-                await runtime.coordinator.async_finish_run(
-                    next_phase=next_phase,
-                    notes=notes or None,
-                    save_export=save_export,
-                    dry_yield_grams=dry_yield_grams,
-                )
-            else:
-                store = KrautControlStore(self.hass, self.config_entry.entry_id)
-                state = await store.async_load(
-                    default_phase=_safe_enum(
-                        GrowthPhase,
-                        self.config_entry.data.get(CONF_INITIAL_PHASE),
-                        GrowthPhase.EARLY_VEG,
-                    ),
-                    default_mode=_safe_enum(
-                        OperatingMode,
-                        self.config_entry.data.get(CONF_OPERATING_MODE),
-                        OperatingMode.AUTOPILOT,
-                    ),
-                )
-                now = dt_util.utcnow()
-                # Capture pre-reset metrics/phase before apply_finish_run clears state.
-                prev_unmet_demand = state.counters.unmet_demand
-                prev_phase = state.active_phase
-                summary = apply_finish_run(
-                    self.hass,
-                    self.config_entry,
-                    state,
-                    now=now,
-                    next_phase=next_phase,
-                    notes=notes or None,
-                    dry_yield_grams=dry_yield_grams,
-                )
-                if summary is not None:
-                    await async_maybe_auto_export(
-                        self.hass,
-                        self.config_entry,
-                        state,
-                        summary,
-                        save_export=save_export,
-                        now=now,
-                        unmet_demand_override=prev_unmet_demand,
-                        advisor_phase_override=prev_phase,
-                    )
-                await store.async_save(state)
+            await async_finish_run_for_entry(
+                self.hass,
+                self.config_entry,
+                next_phase=next_phase,
+                notes=notes or None,
+                save_export=save_export,
+                dry_yield_grams=dry_yield_grams,
+            )
 
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
 

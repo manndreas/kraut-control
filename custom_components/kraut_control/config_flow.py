@@ -14,6 +14,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
+from .coercion import safe_int as _safe_int
 from .const import (
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
@@ -32,6 +33,7 @@ from .const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from .engine.models import GrowthPhase, OperatingMode
+from .entry_runs import async_load_live_entry_state, async_sync_reconfigured_state_for_entry
 from .flows import (
     CuringContainerSubentryFlow,
     IrrigationZoneSubentryFlow,
@@ -42,10 +44,8 @@ from .flows import (
     build_step_climate_schema,
     build_step_user_schema,
 )
-from .flows.selectors import _safe_int
 from .identifiers import config_entry_unique_id
-from .run_lifecycle import apply_reconfigured_state
-from .store import KrautControlStore, StoredGrowboxState
+from .store import StoredGrowboxState
 from .telemetry import safe_enum as _safe_enum
 
 
@@ -259,23 +259,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_load_live_state(self, entry: ConfigEntry[Any]) -> StoredGrowboxState:
         """Return in-memory or disk-persisted runtime state for ``entry``."""
-        runtime = getattr(entry, "runtime_data", None)
-        if runtime is not None:
-            return runtime.state  # type: ignore[no-any-return]
-        fallback_phase = _safe_enum(
-            GrowthPhase,
-            entry.data.get(CONF_INITIAL_PHASE),
-            GrowthPhase.EARLY_VEG,
-        )
-        fallback_mode = _safe_enum(
-            OperatingMode,
-            entry.data.get(CONF_OPERATING_MODE),
-            OperatingMode.AUTOPILOT,
-        )
-        return await KrautControlStore(self.hass, entry.entry_id).async_load(
-            default_phase=fallback_phase,
-            default_mode=fallback_mode,
-        )
+        return await async_load_live_entry_state(self.hass, entry)
 
     async def _async_sync_reconfigured_store(self, entry: ConfigEntry[Any]) -> bool:
         """Apply reconfigured mode, phase, or phase_day edits to persisted runtime state."""
@@ -291,31 +275,11 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         phase_day = max(1, min(365, _safe_int(self._draft.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)))
 
-        runtime = getattr(entry, "runtime_data", None)
-        if runtime is not None:
-            return bool(
-                await runtime.coordinator.async_sync_reconfigured_state(
-                    new_mode=new_mode,
-                    new_phase=new_phase,
-                    phase_day=phase_day,
-                    baseline=self._reconfigure_baseline,
-                )
-            )
-
-        store = KrautControlStore(self.hass, entry.entry_id)
-        state = await self._async_load_live_state(entry)
-        fallback_day = max(
-            1, min(365, _safe_int(entry.data.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY))
-        )
-        changed = apply_reconfigured_state(
-            state,
-            now=dt_util.utcnow(),
+        return await async_sync_reconfigured_state_for_entry(
+            self.hass,
+            entry,
             new_mode=new_mode,
             new_phase=new_phase,
             phase_day=phase_day,
-            fallback_day=fallback_day,
             baseline=self._reconfigure_baseline,
         )
-        if changed:
-            await store.async_save(state)
-        return changed

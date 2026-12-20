@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
-from .const import DOMAIN
+from .const import DEFAULT_NAME, DOMAIN
 
 
 def strip_actuator_role_prefix(actuator_id: str) -> str:
@@ -64,3 +66,8 @@ def entity_unique_id(
     if subentry_id is not None:
         return f"{entry_id}_{subentry_id}_{entity_key}"
     return f"{entry_id}_{entity_key}"
+
+
+def entry_display_name(entry: ConfigEntry) -> str:
+    """Return the growbox display name (``CONF_NAME`` > entry title > default)."""
+    return str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -38,7 +38,6 @@ from ..const import (
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
-    DEFAULT_NAME,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
     JOURNAL_CATEGORY_NOTE,
@@ -73,6 +72,7 @@ from ..engine import (
     reconcile_lung_room_assist,
 )
 from ..frontend import async_sync_sidebar_dashboard
+from ..identifiers import entry_display_name
 from ..journal_service import (
     async_add_journal_entry as _async_add_journal_entry_impl,
 )
@@ -107,6 +107,7 @@ from ..run_lifecycle import (
     apply_update_run_metadata,
     async_maybe_auto_export,
 )
+from ..run_repository import runs_of
 from ..store import (
     KrautControlStore,
     LastRunSummary,
@@ -651,7 +652,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         Refused in read-only Advisor mode and during a guarded photoperiod flowering dark period.
         """
-        growbox_name = str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+        growbox_name = entry_display_name(self.entry)
         if self.stored_state.operating_mode is OperatingMode.ADVISOR:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -996,7 +997,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
-        return self.stored_state.last_run_summary
+        return runs_of(self.stored_state).latest_archived
 
     async def async_update_run_metadata(
         self,
@@ -1054,14 +1055,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return target_run_id, updated_meta, g_per_kwh
 
     def _find_archived_run(self, run_id: str) -> LastRunSummary | None:
-        key = run_id.strip().lower()
-        for run in self.stored_state.run_history:
-            if run.run_id.lower() == key:
-                return run
-        latest = self.stored_state.last_run_summary
-        if latest is not None and latest.run_id.lower() == key:
-            return latest
-        return None
+        return runs_of(self.stored_state).find_archived(run_id)
 
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:
         """Look up an archived run by ID (case-insensitive)."""
@@ -1508,7 +1502,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def growbox_display_name(self) -> str:
         """Return user-facing display name for this growbox."""
-        return str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+        return entry_display_name(self.entry)
 
     def _growbox_display_name(self) -> str:
         return self.growbox_display_name()

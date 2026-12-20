@@ -29,21 +29,18 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .capabilities import has_configured_power_telemetry as _has_power_telemetry
+from .coercion import days_since as _days_since
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_PH_SENSOR,
-    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
-    CONF_PUMP_POWER_SENSOR,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
@@ -54,23 +51,27 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
+from .coordinator.read_models import (
+    RunEnergyProjection,
+    compute_run_energy_projection,
+    entry_genetics,
+    resolve_stability_summary,
+)
 from .engine import (
     ControllerStatus,
-    GeneticsType,
     IrrigationZoneStatus,
     LungRoomStatus,
-    ProjectedRunCost,
     ZoneKind,
     estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
-    project_run_electricity_cost,
 )
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
+from .run_repository import runs_of
 from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
@@ -102,13 +103,6 @@ def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
     ]
     holds.extend(until for until in data.room_manual_holds.values() if until > now)
     return max(holds) if holds else None
-
-
-def _days_since(start: datetime | None, now: datetime) -> int:
-    if start is None:
-        return 1
-    # 1-indexed day counter (day 1 starts at t=0; clamped against backward clock skew).
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
 def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
@@ -170,17 +164,6 @@ def _dli_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
 def _has_akf(coord: KrautControlCoordinator) -> bool:
     return bool(coord.entry.data.get(CONF_EXHAUST_FAN)) and bool(
         coord.entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-    )
-
-
-def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
-    return bool(
-        coord.entry.options.get(CONF_POWER_SENSOR)
-        or coord.entry.options.get(CONF_HUMIDIFIER_POWER_SENSOR)
-        or coord.entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
-        or coord.entry.data.get(CONF_EXHAUST_POWER_SENSOR)
-        or any(sub.data.get(CONF_PUMP_POWER_SENSOR) for sub in coord.irrigation_zone_subentries)
-        or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
     )
 
 
@@ -286,11 +269,9 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
             else None
         ),
         "phase_history_count": len(state.current_run_phase_history),
-        "archived_runs_count": len(state.run_history)
-        if state.run_history
-        else (1 if state.last_run_summary is not None else 0),
+        "archived_runs_count": runs_of(state).archived_count,
     }
-    summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    summary = runs_of(state).latest_archived
     if summary is not None:
         attrs.update(
             {
@@ -309,20 +290,15 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
 
 
 def _stability_score_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
-    counters = data.result.counters
-    run_avg = (
-        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
-        if counters.run_stability_hours > 0.0
-        else round(counters.stability_score_ema, 2)
-    )
+    stability = resolve_stability_summary(data.result, data.result.counters)
     breakdown = data.result.stability_breakdown
     return {
-        "instant_score": breakdown.instant_score if breakdown is not None else None,
-        "run_average_score": run_avg,
+        "instant_score": stability.instant_score,
+        "run_average_score": stability.run_avg_score,
         "temp_penalty": breakdown.temp_penalty if breakdown is not None else 0.0,
         "vpd_penalty": breakdown.vpd_penalty if breakdown is not None else 0.0,
         "mold_penalty": breakdown.mold_penalty if breakdown is not None else 0.0,
-        "limiting_factor": breakdown.limiting_factor if breakdown is not None else "optimal",
+        "limiting_factor": stability.limiting_factor or "optimal",
     }
 
 
@@ -824,7 +800,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
         """Expose archived previous-run summary when available."""
         state = self.coordinator.stored_state
-        summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+        summary = runs_of(state).latest_archived
         if summary is None:
             return None
         price = _safe_float(
@@ -849,7 +825,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             "last_run_energy_kwh": summary.total_energy_kwh,
             "last_run_cost": archived_cost,
             "last_run_stability_score": summary.average_stability_score,
-            "archived_runs_count": len(state.run_history) if state.run_history else 1,
+            "archived_runs_count": runs_of(state).archived_count,
         }
 
 
@@ -867,43 +843,24 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
 
-    def _entry_genetics(self) -> GeneticsType:
-        raw = self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
-        if raw == GeneticsType.AUTOFLOWER.value:
-            return GeneticsType.AUTOFLOWER
-        return GeneticsType.PHOTOPERIOD
-
-    def _compute_projection(self) -> tuple[ProjectedRunCost | None, float, int]:
+    def _compute_projection(self) -> RunEnergyProjection:
         data = self.coordinator.data
-        counters = data.result.counters
-        run_started = counters.run_started_at
-        elapsed_hours = (
-            max(0.0, (data.snapshot.now_utc - run_started).total_seconds() / 3600.0)
-            if run_started is not None
-            else 0.0
-        )
-        phase_started = counters.phase_started_at
-        phase_day = (
-            max(1, int((data.snapshot.now_utc - phase_started).total_seconds() // 86400) + 1)
-            if phase_started is not None
-            else 1
-        )
-        price = _safe_float(
-            self.coordinator.entry.options.get(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
+        price = max(
+            0.0,
+            _safe_float(
+                self.coordinator.entry.options.get(
+                    CONF_ELECTRICITY_PRICE_PER_KWH, DEFAULT_ELECTRICITY_PRICE_PER_KWH
+                ),
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
             ),
-            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         )
-        projection = project_run_electricity_cost(
-            current_energy_kwh=counters.energy_kwh_current_run,
-            elapsed_hours=elapsed_hours,
+        return compute_run_energy_projection(
+            counters=data.result.counters,
+            now_utc=data.snapshot.now_utc,
+            active_phase=self.coordinator.stored_state.active_phase,
+            genetics=entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE)),
             price_per_kwh=price,
-            phase=self.coordinator.stored_state.active_phase,
-            genetics=self._entry_genetics(),
-            phase_day=phase_day,
         )
-        return projection, elapsed_hours, phase_day
 
     @property
     def native_unit_of_measurement(self) -> str:
@@ -913,15 +870,20 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         """Return projected total electricity cost once >= 24 h elapsed (or in Curing)."""
-        projection, _, _ = self._compute_projection()
+        projection = self._compute_projection().projection
         return projection.projected_total_cost if projection is not None else None
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
         """Expose transparent forecast assumptions and daily average rate."""
         phase = self.coordinator.stored_state.active_phase
-        genetics = self._entry_genetics()
-        projection, elapsed_hours, phase_day = self._compute_projection()
+        forecast = self._compute_projection()
+        genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
+        projection, elapsed_hours, phase_day = (
+            forecast.projection,
+            forecast.elapsed_hours,
+            forecast.phase_day,
+        )
         if projection is None:
             return {
                 "warmup_complete": False,

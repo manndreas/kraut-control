@@ -6,13 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
-from ...const import DEFAULT_NAME, DOMAIN
-from ...identifiers import entity_unique_id, friendly_entity_name
+from ...const import DOMAIN
+from ...identifiers import entity_unique_id, entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
 
 
@@ -51,7 +50,7 @@ def _resolve_entry_for_widget(
     needle_lower = needle.lower()
     needle_slug = slugify(needle)
     for entry in loaded:
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        name = entry_display_name(entry)
         if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
             return entry
     return None
@@ -87,26 +86,6 @@ def _lookup_entity_id(
 
 def _friendly_name(hass: HomeAssistant, entity_id: str) -> str:
     return friendly_entity_name(hass, entity_id)
-
-
-def _is_grow_light_dimmable(hass: HomeAssistant, entity_id: str | None) -> bool:
-    """Return True when a configured grow-light entity supports dimming or steps."""
-    if not entity_id:
-        return False
-    if entity_id.startswith("switch."):
-        return False
-    if entity_id.startswith(("number.", "select.")):
-        return True
-    if entity_id.startswith("light."):
-        # Treat light.* as dimmable unless HA explicitly reports only onoff/unknown modes.
-        state = hass.states.get(entity_id)
-        if state is None:
-            return True
-        raw_modes = state.attributes.get("supported_color_modes")
-        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-            return any(mode not in ("onoff", "unknown") for mode in raw_modes)
-        return True
-    return False
 
 
 def _format_hhmm(minutes_value: float) -> str:

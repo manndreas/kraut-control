@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -29,13 +28,13 @@ from ...const import (
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-    DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_SHOW_FIELD_GUIDE,
 )
 from ...engine.models import GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language, t_section
+from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
 from ...setup_advisor import evaluate_setup_advisor, serialize_setup_advisor_reports
 from ...telemetry import safe_float
@@ -305,7 +304,7 @@ def _build_tent_guide_context(
     eff = _entry_effective_targets(entry)
     ctx: dict[str, Any] = {
         "entry_id": entry.entry_id,
-        "name": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "name": entry_display_name(entry),
         "phase": coord.stored_state.active_phase.value,
         "genetics": _entry_genetics(entry).value,
         "substrates": [s.value for s in _entry_substrates(entry)],
@@ -350,7 +349,7 @@ def _build_field_guide_kwargs(
         if devs:
             any_deviations = True
         item: dict[str, Any] = {
-            "name": str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)),
+            "name": entry_display_name(e),
             "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
             "substrates": [s.value for s in _entry_substrates(e)],
         }
@@ -492,7 +491,7 @@ def build_phase_tip_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "phase": coord.stored_state.active_phase.value,
         "phase_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase"),
         "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),

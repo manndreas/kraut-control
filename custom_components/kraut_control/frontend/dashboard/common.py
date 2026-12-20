@@ -9,7 +9,6 @@ from copy import deepcopy
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
@@ -20,14 +19,13 @@ from ...const import (
     CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
     DEFAULT_CAMERA_VIEW,
-    DEFAULT_NAME,
     DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
     LUNG_ROOMS_VIEW_PATH,
 )
 from ...engine.models import ControllerStatus
 from ...i18n import normalize_language
-from ...identifiers import config_entry_unique_id, entity_unique_id
+from ...identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
 
 _NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
@@ -99,7 +97,7 @@ def _resolve_entry(
     needle_lower = needle.lower()
     needle_slug = slugify(needle)
     for entry in entries:
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        name = entry_display_name(entry)
         if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
             return entry
     return None
@@ -155,7 +153,7 @@ def _build_entry_paths(
 
     entry_paths: dict[str, str] = {}
     for entry in loaded_entries:
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        name = entry_display_name(entry)
         base_path = slugify(name) or entry.entry_id.lower()
         if _paths_available(base_path, used_paths):
             view_path = base_path

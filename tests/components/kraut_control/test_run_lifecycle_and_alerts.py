@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -630,7 +631,6 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
 
     # Latest fallback when no archived runs exist yet + active flower run_dict with no started_at
     coord.stored_state.run_history.clear()
-    coord.stored_state.last_run_summary = None
     coord.stored_state.current_run_phase_history.clear()
     await coord.async_select_phase_option("early_flower")
     coord.stored_state.counters = coord.stored_state.counters.__class__(
@@ -652,11 +652,13 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     # Also test legacy state where last_run_summary is populated while run_history is empty
     from custom_components.kraut_control.store import LastRunSummary
 
-    coord.stored_state.last_run_summary = LastRunSummary(
-        finished_at=now,
-        total_days=50,
-        flower_days=30,
-        total_energy_kwh=75.0,
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now,
+            total_days=50,
+            flower_days=30,
+            total_energy_kwh=75.0,
+        )
     )
     legacy_exp = await _call_export(
         {
@@ -1153,7 +1155,9 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
 
     # 1) Switching to drying via dropdown (not finish_run) must still archive Run Two
     # without clobbering Run One
-    coord.stored_state.current_run_name = "Run One"
+    coord.stored_state.current_run_metadata = replace(
+        coord.stored_state.current_run_metadata, run_name="Run One"
+    )
     await coord.async_finish_run(
         next_phase=coord.stored_state.active_phase.__class__("drying"),
         save_export=True,

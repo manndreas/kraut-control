@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Any
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ...coercion import days_since as _days_since
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
@@ -20,7 +19,6 @@ from ...const import (
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
-    DEFAULT_NAME,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
 )
 from ...engine import (
@@ -28,7 +26,9 @@ from ...engine import (
     GrowthPhase,
     get_phase_profile,
 )
+from ...engine.tick_status import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from ...store import RunJournalEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
@@ -51,7 +51,6 @@ from .overview import _resolve_navigation_path
 
 _TYPICAL_DRYING_DAYS_BAND: tuple[float, float] = (10.0, 14.0)
 _CURING_TOO_DRY_RH_PCT: float = 55.0
-_EQUILIBRIUM_RESET_RH_MARGIN_PCT: float = 2.0
 _BURP_NOTE_MARKERS: tuple[str, ...] = ("burped", "gelüftet", "burp")
 _BURP_NEGATION_PHRASES: tuple[str, ...] = (
     "no need to burp",
@@ -113,13 +112,6 @@ def _find_last_burped_by_container(
         if not remaining:
             break
     return found
-
-
-def _days_since(start: datetime | None, now: datetime) -> int:
-    """Return 1-indexed elapsed whole days matching ``phase_day`` sensor semantics."""
-    if start is None:
-        return 1
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
 def _classify_climate_check(
@@ -215,19 +207,11 @@ def _build_drying_payload(
     eq_max_rh = float(DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT)
 
     # Classify equilibrium against unrounded raw_rh_pct to match engine/tick_status.py exactly.
-    eq_state: CuringEquilibriumState
-    if eq_ready:
-        eq_state = "ready"
-    elif raw_rh_pct is None:
-        eq_state = "unavailable"
-    elif active_moisture_intervention:
-        eq_state = "paused_intervention"
-    elif raw_rh_pct > eq_max_rh + _EQUILIBRIUM_RESET_RH_MARGIN_PCT:
-        eq_state = "reset_high_rh"
-    elif eq_min_rh <= raw_rh_pct <= eq_max_rh:
-        eq_state = "holding"
-    else:
-        eq_state = "waiting_rh"
+    eq_state: CuringEquilibriumState = drying_equilibrium_state(
+        raw_rh_pct,
+        ready=eq_ready,
+        active_moisture_intervention=active_moisture_intervention,
+    )
 
     canopy_temp_eid = _lookup_entity_id(
         entity_reg, entry_id, "canopy_temperature", entity_map=entity_map
@@ -375,7 +359,7 @@ def build_curing_overview_response(
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    name = entry_display_name(entry)
 
     stored = coord.stored_state
     data = coord.data

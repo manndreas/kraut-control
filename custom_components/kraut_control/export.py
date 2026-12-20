@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -21,7 +20,6 @@ from .const import (
     CONF_GENETICS_TYPE,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    DEFAULT_NAME,
     EXPORT_DIR_NAME,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
@@ -29,14 +27,16 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine.models import GrowthPhase, UnmetDemandCounters
-from .identifiers import entity_unique_id
+from .identifiers import entity_unique_id, entry_display_name
+from .journal import journal_entry_to_dict
 from .models import KrautControlConfigEntry
+from .run_metrics import compute_run_summary_view
+from .run_repository import runs_of
 from .setup_advisor import evaluate_setup_advisor
 from .snapshots import async_generate_run_timelapse
 from .store import (
     LastRunSummary,
     PhaseRecord,
-    RunJournalEntry,
     RunSnapshotRecord,
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
@@ -48,10 +48,6 @@ EXPORT_SCHEMA_VERSION: Final = 1
 RUN_SELECTION_LATEST: Final = "latest"
 RUN_SELECTION_CURRENT: Final = "current"
 RUN_SELECTION_ALL: Final = "all"
-
-_FLOWER_PHASES: Final = frozenset(
-    {GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER}
-)
 
 _TENT_STAT_KEYS: Final[tuple[str, ...]] = (
     "canopy_temperature",
@@ -196,7 +192,7 @@ async def async_build_growbox_export(
 ) -> dict[str, Any]:
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
-    growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    growbox_name = entry_display_name(entry)
     price = float(
         entry.options.get(
             CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -646,12 +642,7 @@ def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content:
 
 
 def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
-    # Fall back to last_run_summary for legacy stores predating multi-run run_history.
-    if state.run_history:
-        return list(state.run_history)
-    if state.last_run_summary is not None:
-        return [state.last_run_summary]
-    return []
+    return runs_of(state).archived
 
 
 def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> dict[str, Any]:
@@ -679,22 +670,6 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
         "canopy_temp_c": rec.canopy_temp_c,
         "canopy_rh_pct": rec.canopy_rh_pct,
         "leaf_vpd_kpa": rec.leaf_vpd_kpa,
-    }
-
-
-def _journal_entry_to_export_dict(entry: RunJournalEntry) -> dict[str, Any]:
-    return {
-        "entry_id": entry.entry_id,
-        "timestamp_utc": entry.timestamp_utc.isoformat(),
-        "run_day": entry.run_day,
-        "phase": entry.phase,
-        "phase_day": entry.phase_day,
-        "category": entry.category,
-        "text": entry.text,
-        "canopy_temp_c": entry.canopy_temp_c,
-        "canopy_rh_pct": entry.canopy_rh_pct,
-        "leaf_vpd_kpa": entry.leaf_vpd_kpa,
-        "snapshot_path": entry.snapshot_path,
     }
 
 
@@ -729,7 +704,7 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, An
             _phase_record_to_export_dict(rec, now=run.finished_at) for rec in run.phase_history
         ],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in run.snapshots],
-        "journal": [_journal_entry_to_export_dict(item) for item in run.journal],
+        "journal": [journal_entry_to_dict(item) for item in run.journal],
         "timelapse_path": run.timelapse_path,
         "notes": run.notes,
         "export_path": run.export_path,
@@ -745,24 +720,15 @@ def _build_current_run_dict(
     currency: str,
 ) -> dict[str, Any]:
     counters = state.counters
-    total_days = (
-        max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
+    view = compute_run_summary_view(
+        now=now,
+        counters=counters,
+        active_phase=state.active_phase,
+        flower_started_at=state.flower_started_at,
+        completed_flower_days=state.completed_flower_days,
     )
-    active_flower_days = 0
-    if state.active_phase in _FLOWER_PHASES:
-        anchor = state.flower_started_at or counters.phase_started_at
-        if anchor is not None:
-            active_flower_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-    flower_days = max(0, state.completed_flower_days) + active_flower_days
-    kwh = round(counters.energy_kwh_current_run, 4)
+    kwh = view.energy_kwh
     cost = round(kwh * max(0.0, price_per_kwh), 2)
-    avg_stability = (
-        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
-        if counters.run_stability_hours > 0.0
-        else round(counters.stability_score_ema, 2)
-    )
     phases = state.current_run_phase_history
     if not phases and counters.phase_started_at is not None:
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=counters.phase_started_at)]
@@ -786,8 +752,8 @@ def _build_current_run_dict(
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
         ),
         "finished_at": None,
-        "total_days": total_days,
-        "flower_days": flower_days,
+        "total_days": view.total_days,
+        "flower_days": view.flower_days,
         "drying_days": None,
         "drying_energy_kwh": None,
         "drying_finished_at": None,
@@ -795,10 +761,10 @@ def _build_current_run_dict(
         "electricity_price_per_kwh": round(max(0.0, price_per_kwh), 4),
         "estimated_cost": cost,
         "currency": currency,
-        "average_stability_score": avg_stability,
+        "average_stability_score": view.average_stability_score,
         "phase_history": [_phase_record_to_export_dict(rec, now=now) for rec in phases],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
-        "journal": [_journal_entry_to_export_dict(item) for item in state.current_run_journal],
+        "journal": [journal_entry_to_dict(item) for item in state.current_run_journal],
         "timelapse_path": None,
         "notes": None,
         "export_path": None,

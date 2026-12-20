@@ -16,6 +16,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.condition import ConditionConfig
 from homeassistant.helpers.trigger import TriggerConfig
 
+from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
 from custom_components.kraut_control.condition import (
     CondensationRiskCondition,
     CuringBurpNeededCondition,
@@ -479,7 +480,6 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     from custom_components.kraut_control.repairs import (
         _replace_entity_in_mapping,
         _resolve_select_on_option,
-        collect_referenced_sensor_entities,
     )
 
     t1 = await create_tent(hass, "Floor Tent", with_uis=True)

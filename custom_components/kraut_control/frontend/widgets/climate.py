@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...const import DEFAULT_NAME
 from ...engine import evaluate_photoperiod_window, time_to_minutes
+from ...entity_state import is_present_but_unavailable
 from ...i18n import normalize_language, t_or, t_section
+from ...identifiers import entry_display_name
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
@@ -56,14 +56,6 @@ def _compute_dark_intervals_utc(
         if clipped_end > clipped_start:
             intervals.append([clipped_start.isoformat(), clipped_end.isoformat()])
     return intervals
-
-
-def _is_entity_unavailable(hass: HomeAssistant, entity_id: str | None) -> bool:
-    """Return True when a discovered entity exists in HA state machine as unavailable/unknown."""
-    if not entity_id:
-        return False
-    state_obj = hass.states.get(entity_id)
-    return state_obj is not None and state_obj.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
 def build_climate_targets_response(
@@ -130,9 +122,9 @@ def build_climate_targets_response(
     )
     rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
     unavailable: dict[str, bool] = {
-        "vpd": _is_entity_unavailable(hass, vpd_eid),
-        "temp": _is_entity_unavailable(hass, temp_eid),
-        "rh": _is_entity_unavailable(hass, rh_eid),
+        "vpd": is_present_but_unavailable(hass, vpd_eid),
+        "temp": is_present_but_unavailable(hass, temp_eid),
+        "rh": is_present_but_unavailable(hass, rh_eid),
     }
 
     live: dict[str, float | None] = {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
@@ -155,7 +147,7 @@ def build_climate_targets_response(
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "growbox": entry_display_name(entry),
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,
