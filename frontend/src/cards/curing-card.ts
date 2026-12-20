@@ -21,6 +21,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
+import { EscapeKeyController } from "../controllers/escape_key.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import {
   buildBurpJournalNote,
@@ -152,7 +153,10 @@ export class KrautControlCuringCard extends LitElement {
   private _lastParamsKey = "";
   private _retryAfterMs = 0;
   private _ageTimer: ReturnType<typeof setInterval> | null = null;
-  private _escapeAttached = false;
+  private readonly _escape = new EscapeKeyController(this, {
+    isActive: () => this._burpPanelOpen,
+    onEscape: () => this._closeBurpPanel(true),
+  });
   private _wsSub: WsSubscriptionController<CuringOverviewPayload>;
 
   declare private _config: CuringCardConfig;
@@ -214,7 +218,7 @@ export class KrautControlCuringCard extends LitElement {
     this._burpPanelOpen = false;
     this._selectedBurpIds = [];
     this._retryAfterMs = 0;
-    this._detachEscapeListener();
+    this._escape.detach();
     if (targetChanged) {
       this._data = null;
       this._recentBurpedAt = {};
@@ -268,13 +272,13 @@ export class KrautControlCuringCard extends LitElement {
       this._syncSubscription(false);
     }
     this._syncAgeTimer();
-    this._syncEscapeListener();
+    this._escape.sync();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._stopAgeTimer();
-    this._detachEscapeListener();
+    this._escape.detach();
   }
 
   private _lang(): string {
@@ -359,31 +363,6 @@ export class KrautControlCuringCard extends LitElement {
     }
   }
 
-  private _syncEscapeListener(): void {
-    if (typeof document === "undefined") return;
-    const shouldAttach = this.isConnected && this._burpPanelOpen;
-    if (shouldAttach && !this._escapeAttached) {
-      document.addEventListener("keydown", this._handleDocumentKeydown);
-      this._escapeAttached = true;
-    } else if (!shouldAttach && this._escapeAttached) {
-      this._detachEscapeListener();
-    }
-  }
-
-  private _detachEscapeListener(): void {
-    if (this._escapeAttached && typeof document !== "undefined") {
-      document.removeEventListener("keydown", this._handleDocumentKeydown);
-    }
-    this._escapeAttached = false;
-  }
-
-  private readonly _handleDocumentKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._burpPanelOpen) {
-      ev.stopPropagation();
-      this._closeBurpPanel(true);
-    }
-  };
-
   private _focusElement(selector: string): void {
     void this.updateComplete.then(() => {
       const target = this.shadowRoot?.querySelector<HTMLElement>(selector);
@@ -426,7 +405,7 @@ export class KrautControlCuringCard extends LitElement {
     if (containers.length === 0) {
       this._burpPanelOpen = false;
       this._selectedBurpIds = [];
-      this._detachEscapeListener();
+      this._escape.detach();
       return;
     }
     const validIds = new Set(containers.map((c) => c.container_id));
@@ -436,7 +415,7 @@ export class KrautControlCuringCard extends LitElement {
   private _closeBurpPanel(restoreFocus: boolean): void {
     if (!this._burpPanelOpen) return;
     this._burpPanelOpen = false;
-    this._detachEscapeListener();
+    this._escape.detach();
     if (restoreFocus) {
       this._focusElement('[data-log-burp="true"]');
     }
@@ -465,7 +444,7 @@ export class KrautControlCuringCard extends LitElement {
     }
     this._selectedBurpIds = defaultBurpSelectionIds(containers);
     this._burpPanelOpen = true;
-    this._syncEscapeListener();
+    this._escape.sync();
     this._focusElement("[data-burp-pick]");
   }
 

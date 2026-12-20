@@ -18,6 +18,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
+import { EscapeKeyController } from "../controllers/escape_key.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../generated/card_i18n.ts";
@@ -162,7 +163,11 @@ export class KrautControlIrrigationCard extends LitElement {
   private _lastBoundaryRefreshAtMs = 0;
   private _tickTimer: ReturnType<typeof setInterval> | null = null;
   private _tickIntervalMs = 0;
-  private _escapeAttached = false;
+  private readonly _escape = new EscapeKeyController(this, {
+    isActive: () => this._pendingConfirm !== null,
+    onEscape: () => this._closeConfirm(true),
+    requireConnected: false,
+  });
   private _returnFocusSelector: string | null = null;
   private _fallbackFocusSelector: string | null = null;
   private _wsSub: WsSubscriptionController<IrrigationOverviewPayload>;
@@ -275,13 +280,13 @@ export class KrautControlIrrigationCard extends LitElement {
       this._syncSubscription(false);
     }
     this._syncCountdownTimer();
-    this._syncEscapeListener();
+    this._escape.sync();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._stopCountdownTimer();
-    this._detachEscapeListener();
+    this._escape.detach();
   }
 
   private _lang(): string {
@@ -414,31 +419,6 @@ export class KrautControlIrrigationCard extends LitElement {
     this._tickIntervalMs = 0;
   }
 
-  private _syncEscapeListener(): void {
-    if (typeof document === "undefined") return;
-    const shouldAttach = this._pendingConfirm !== null;
-    if (shouldAttach && !this._escapeAttached) {
-      document.addEventListener("keydown", this._handleDocumentKeydown);
-      this._escapeAttached = true;
-    } else if (!shouldAttach && this._escapeAttached) {
-      this._detachEscapeListener();
-    }
-  }
-
-  private _detachEscapeListener(): void {
-    if (this._escapeAttached && typeof document !== "undefined") {
-      document.removeEventListener("keydown", this._handleDocumentKeydown);
-    }
-    this._escapeAttached = false;
-  }
-
-  private _handleDocumentKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._pendingConfirm) {
-      ev.stopPropagation();
-      this._closeConfirm(true);
-    }
-  };
-
   private _reconcilePendingConfirm(): void {
     if (!this._pendingConfirm) return;
     const zone = this._data?.zones?.find((z) => z.zone_id === this._pendingConfirm?.zoneId);
@@ -473,7 +453,7 @@ export class KrautControlIrrigationCard extends LitElement {
         ? `[data-water-now="${escaped}"]`
         : `[data-reset-lockout="${escaped}"]`;
     this._fallbackFocusSelector = `[data-zone-ident="${escaped}"]`;
-    this._syncEscapeListener();
+    this._escape.sync();
     void this.updateComplete.then(() => {
       this.shadowRoot?.querySelector<HTMLElement>("[data-confirm-cancel]")?.focus();
     });
@@ -485,7 +465,7 @@ export class KrautControlIrrigationCard extends LitElement {
     this._pendingConfirm = null;
     this._returnFocusSelector = null;
     this._fallbackFocusSelector = null;
-    this._syncEscapeListener();
+    this._escape.sync();
     if (restoreFocus && (selector || fallbackSelector)) {
       void this.updateComplete.then(() => {
         const primary = selector
