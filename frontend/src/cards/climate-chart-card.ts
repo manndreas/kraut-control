@@ -61,6 +61,7 @@ import {
   type YDomain,
 } from "../climate_chart/series.ts";
 import { CLIMATE_CHART_STYLES } from "../climate_chart/styles.ts";
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { CLIMATE_CHART_I18N, type ClimateChartI18nKey } from "../generated/card_i18n.ts";
@@ -74,7 +75,7 @@ import type {
   HomeAssistant,
   NumberBand,
 } from "../types.ts";
-import { dispatchMoreInfo, resolveCardLang, tCard, unrefTimer } from "./shared.ts";
+import { dispatchMoreInfo, resolveCardLang, tCard } from "./shared.ts";
 
 export type {
   BulletGaugeGeometry,
@@ -144,7 +145,7 @@ export class KrautControlClimateChartCard extends LitElement {
   private _retryAfterMs = 0;
   private _metricChosenByUser = false;
   private _forceNextSeriesRefresh = false;
-  private _timerId: ReturnType<typeof setInterval> | null = null;
+  private readonly _poll = new IntervalController(this);
   private _wsSub: WsSubscriptionController<ClimateTargetsPayload>;
 
   declare private _config: ClimateChartCardConfig;
@@ -196,13 +197,12 @@ export class KrautControlClimateChartCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this._timerId === null) {
-      this._timerId = setInterval(() => {
+    if (!this._poll.running) {
+      this._poll.ensure(() => {
         if (this._meta?.found && (typeof document === "undefined" || !document.hidden)) {
           void this._maybeRefreshMeta(true);
         }
       }, HISTORY_REFRESH_MS);
-      unrefTimer(this._timerId);
     }
   }
 
@@ -211,10 +211,7 @@ export class KrautControlClimateChartCard extends LitElement {
     // Invalidate in-flight metadata and history WS responses after disconnect.
     this._metaSeq += 1;
     this._seriesSeq += 1;
-    if (this._timerId !== null) {
-      clearInterval(this._timerId);
-      this._timerId = null;
-    }
+    this._poll.stop();
   }
 
   setConfig(config: ClimateChartCardConfig): void {

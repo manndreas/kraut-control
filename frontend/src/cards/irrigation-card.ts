@@ -19,6 +19,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
 import { EscapeKeyController } from "../controllers/escape_key.ts";
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../generated/card_i18n.ts";
@@ -65,7 +66,6 @@ import {
   resolveCardLabels,
   resolveCardLang,
   tCard,
-  unrefTimer,
 } from "./shared.ts";
 
 export type { IrrigationCardConfig, VwcGaugeGeometry, ZoneTone };
@@ -161,7 +161,7 @@ export class KrautControlIrrigationCard extends LitElement {
   private _clockOffsetMs = 0;
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
-  private _tickTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly _tickTimer = new IntervalController(this);
   private _tickIntervalMs = 0;
   private readonly _escape = new EscapeKeyController(this, {
     isActive: () => this._pendingConfirm !== null,
@@ -397,25 +397,21 @@ export class KrautControlIrrigationCard extends LitElement {
       this._stopCountdownTimer();
       return;
     }
-    if (this._tickTimer && this._tickIntervalMs === desiredMs) {
+    if (this._tickTimer.running && this._tickIntervalMs === desiredMs) {
       return;
     }
     this._stopCountdownTimer();
     this._tickIntervalMs = desiredMs;
-    this._tickTimer = setInterval(() => {
+    this._tickTimer.ensure(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       this._nowMs = Date.now();
       this._maybeBoundaryRefresh();
       this._syncCountdownTimer();
     }, desiredMs);
-    unrefTimer(this._tickTimer);
   }
 
   private _stopCountdownTimer(): void {
-    if (this._tickTimer) {
-      clearInterval(this._tickTimer);
-      this._tickTimer = null;
-    }
+    this._tickTimer.stop();
     this._tickIntervalMs = 0;
   }
 

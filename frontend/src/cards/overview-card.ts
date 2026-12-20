@@ -17,6 +17,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import {
@@ -66,7 +67,6 @@ import {
   resolveCardLabels,
   resolveCardLang,
   tCard,
-  unrefTimer,
 } from "./shared.ts";
 
 export type { OverviewCardConfig, ResolvedOverviewTimer };
@@ -144,7 +144,7 @@ export class KrautControlOverviewCard extends LitElement {
   private _lastSubKey = "";
   private _retryAfterMs = 0;
   private _clockOffsetMs = 0;
-  private _tickInterval: ReturnType<typeof setInterval> | null = null;
+  private readonly _tickInterval = new IntervalController(this);
   private _visibilityAttached = false;
   private _wsSub: WsSubscriptionController<GrowboxOverviewPayload>;
 
@@ -351,29 +351,25 @@ export class KrautControlOverviewCard extends LitElement {
   private _syncTickTimer(): void {
     const hasTimers = Boolean(this._data?.status?.timers?.length);
     const needsTick = this.isConnected && (hasTimers || this._shouldPollCamera());
-    if (needsTick && this._tickInterval === null) {
-      this._tickInterval = setInterval(() => {
+    if (needsTick && !this._tickInterval.running) {
+      this._tickInterval.ensure(() => {
         if (typeof document !== "undefined" && document.hidden) return;
         this._nowMs = Date.now();
         if (this._shouldPollCamera()) {
           this._camTick += 1;
         }
       }, _TIMER_TICK_MS);
-      unrefTimer(this._tickInterval);
       if (typeof document !== "undefined" && !this._visibilityAttached) {
         document.addEventListener("visibilitychange", this._onVisibilityChange);
         this._visibilityAttached = true;
       }
-    } else if (!needsTick && this._tickInterval !== null) {
+    } else if (!needsTick && this._tickInterval.running) {
       this._stopTickTimer();
     }
   }
 
   private _stopTickTimer(): void {
-    if (this._tickInterval !== null) {
-      clearInterval(this._tickInterval);
-      this._tickInterval = null;
-    }
+    this._tickInterval.stop();
     if (typeof document !== "undefined" && this._visibilityAttached) {
       document.removeEventListener("visibilitychange", this._onVisibilityChange);
       this._visibilityAttached = false;

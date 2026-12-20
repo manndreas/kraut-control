@@ -22,6 +22,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
 import { EscapeKeyController } from "../controllers/escape_key.ts";
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import {
   buildBurpJournalNote,
@@ -71,7 +72,6 @@ import {
   resolveCardLabels,
   resolveCardLang,
   tCard,
-  unrefTimer,
 } from "./shared.ts";
 
 export type { CuringCardConfig, CuringTone, JarGaugeGeometry, JarGaugeScale };
@@ -152,7 +152,7 @@ export class KrautControlCuringCard extends LitElement {
   private _lastWatchKey = "";
   private _lastParamsKey = "";
   private _retryAfterMs = 0;
-  private _ageTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly _ageTimer = new IntervalController(this);
   private readonly _escape = new EscapeKeyController(this, {
     isActive: () => this._burpPanelOpen,
     onEscape: () => this._closeBurpPanel(true),
@@ -345,22 +345,18 @@ export class KrautControlCuringCard extends LitElement {
     const needsTick =
       this.isConnected &&
       hasRelativeBurpTimestamp(containers, this._recentBurpedAt, this._lastLoggedAt);
-    if (needsTick && this._ageTimer === null) {
-      this._ageTimer = setInterval(() => {
+    if (needsTick && !this._ageTimer.running) {
+      this._ageTimer.ensure(() => {
         if (typeof document !== "undefined" && document.hidden) return;
         this._nowMs = Date.now();
       }, _AGE_TICK_MS);
-      unrefTimer(this._ageTimer);
-    } else if (!needsTick && this._ageTimer !== null) {
+    } else if (!needsTick && this._ageTimer.running) {
       this._stopAgeTimer();
     }
   }
 
   private _stopAgeTimer(): void {
-    if (this._ageTimer !== null) {
-      clearInterval(this._ageTimer);
-      this._ageTimer = null;
-    }
+    this._ageTimer.stop();
   }
 
   private _focusElement(selector: string): void {

@@ -15,6 +15,8 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { IntervalController } from "../controllers/interval.ts";
+
 import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { STATUS_CARD_I18N } from "../generated/card_i18n.ts";
@@ -48,7 +50,6 @@ import {
   navigateToLovelacePath,
   resolveCardLabels,
   resolveCardLang,
-  unrefTimer,
 } from "./shared.ts";
 
 export {
@@ -106,7 +107,7 @@ export class KrautControlStatusCard extends LitElement {
   private _hydrateSeq = 0;
   private _hydrateAttemptedKey = "";
   private _hydrateRetryAfterMs = 0;
-  private _countdownTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly _countdown = new IntervalController(this);
 
   declare private _config: StatusCardConfig;
   declare private _resolvedEntity: string | null;
@@ -187,21 +188,17 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   private _ensureCountdownTimer(active: boolean): void {
-    if (active && this._countdownTimer === null) {
-      this._countdownTimer = setInterval(() => {
+    if (active && !this._countdown.running) {
+      this._countdown.ensure(() => {
         this._nowMs = Date.now();
       }, _TIMER_TICK_MS);
-      unrefTimer(this._countdownTimer);
-    } else if (!active && this._countdownTimer !== null) {
+    } else if (!active && this._countdown.running) {
       this._stopCountdownTimer();
     }
   }
 
   private _stopCountdownTimer(): void {
-    if (this._countdownTimer !== null) {
-      clearInterval(this._countdownTimer);
-      this._countdownTimer = null;
-    }
+    this._countdown.stop();
   }
 
   // `_hass` is intentionally non-reactive; derive `_stateSig` from only the watched status,

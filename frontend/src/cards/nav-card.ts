@@ -9,6 +9,7 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { NAV_CARD_I18N, type NavCardI18nKey } from "../generated/card_i18n.ts";
@@ -21,7 +22,6 @@ import {
   resolveCardLang,
   resolveNavigationPath,
   tCard,
-  unrefTimer,
 } from "./shared.ts";
 
 export { resolveNavigationPath };
@@ -394,7 +394,7 @@ export class KrautControlNavCard extends LitElement {
   private _lastFetchKey = "";
   private _fetchSeq = 0;
   private _retryAfterMs = 0;
-  private _timerId: ReturnType<typeof setInterval> | null = null;
+  private readonly _poll = new IntervalController(this);
   private _wsSub: WsSubscriptionController<NavSummaryPayload>;
 
   declare private _config: NavCardConfig;
@@ -428,8 +428,8 @@ export class KrautControlNavCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this._timerId === null) {
-      const id = setInterval(() => {
+    if (!this._poll.running) {
+      this._poll.ensure(() => {
         if (this._wsSub.isSubscribed) return;
         if (typeof document !== "undefined" && document.visibilityState === "hidden") {
           return;
@@ -437,8 +437,6 @@ export class KrautControlNavCard extends LitElement {
         this._lastFetchKey = "";
         void this._maybeRefresh();
       }, _BG_REFRESH_MS);
-      unrefTimer(id);
-      this._timerId = id;
     }
   }
 
@@ -446,10 +444,7 @@ export class KrautControlNavCard extends LitElement {
     super.disconnectedCallback();
     this._fetchSeq += 1;
     this._loading = false;
-    if (this._timerId !== null) {
-      clearInterval(this._timerId);
-      this._timerId = null;
-    }
+    this._poll.stop();
   }
 
   setConfig(config: NavCardConfig): void {

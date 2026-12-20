@@ -14,6 +14,7 @@
 import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../generated/card_i18n.ts";
@@ -48,13 +49,7 @@ import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
-import {
-  dispatchMoreInfo,
-  quantizePowerState,
-  resolveCardLang,
-  tCard,
-  unrefTimer,
-} from "./shared.ts";
+import { dispatchMoreInfo, quantizePowerState, resolveCardLang, tCard } from "./shared.ts";
 
 export type {
   LightCycleAlert,
@@ -111,7 +106,7 @@ export class KrautControlLightCycleCard extends LitElement {
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
   private _fetchedAtMs: number | null = null;
-  private _timerId: ReturnType<typeof setInterval> | null = null;
+  private readonly _poll = new IntervalController(this);
   private _wsSub: WsSubscriptionController<LightCyclePayload>;
 
   declare private _config: LightCycleCardConfig;
@@ -151,8 +146,8 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this._timerId === null) {
-      this._timerId = setInterval(() => {
+    if (!this._poll.running) {
+      this._poll.ensure(() => {
         this._nowMs = Date.now();
         // Force a refresh once past the scheduled switch (+2s grace for backend tick);
         // 60s same-target cooldown prevents hammering if next_transition_utc lags behind.
@@ -173,7 +168,6 @@ export class KrautControlLightCycleCard extends LitElement {
           }
         }
       }, 30000);
-      unrefTimer(this._timerId);
     }
   }
 
@@ -181,10 +175,7 @@ export class KrautControlLightCycleCard extends LitElement {
     super.disconnectedCallback();
     // Invalidate any in-flight fallback callWS response after disconnect.
     this._fetchSeq += 1;
-    if (this._timerId !== null) {
-      clearInterval(this._timerId);
-      this._timerId = null;
-    }
+    this._poll.stop();
   }
 
   setConfig(config: LightCycleCardConfig): void {

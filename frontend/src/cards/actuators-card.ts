@@ -33,6 +33,7 @@ import {
 } from "../actuators/helpers.ts";
 import { ACTUATORS_CARD_STYLES } from "../actuators/styles.ts";
 import "../components/tooltip.ts";
+import { IntervalController } from "../controllers/interval.ts";
 import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { ACTUATORS_CARD_I18N, type ActuatorsCardI18nKey } from "../generated/card_i18n.ts";
@@ -110,7 +111,7 @@ export class KrautControlActuatorsCard extends LitElement {
   private _powerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private _fetchSeq = 0;
   private _retryAfterMs = 0;
-  private _timerId: ReturnType<typeof setInterval> | null = null;
+  private readonly _poll = new IntervalController(this);
   private _wsSub: WsSubscriptionController<ActuatorOverviewPayload>;
 
   declare private _config: ActuatorsCardConfig;
@@ -182,8 +183,8 @@ export class KrautControlActuatorsCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this._timerId === null) {
-      this._timerId = setInterval(() => {
+    if (!this._poll.running) {
+      this._poll.ensure(() => {
         // Only tick _nowMs when countdown badges exist to avoid idle 30s re-renders;
         // when push is inactive/dropped, also retry subscription or fallback poll.
         if (this._hasExpiringTimers()) {
@@ -203,7 +204,6 @@ export class KrautControlActuatorsCard extends LitElement {
           }
         }
       }, _PERIODIC_REFRESH_MS);
-      unrefTimer(this._timerId);
     }
   }
 
@@ -211,10 +211,7 @@ export class KrautControlActuatorsCard extends LitElement {
     super.disconnectedCallback();
     // Invalidate in-flight fallback callWS responses after disconnect.
     this._fetchSeq += 1;
-    if (this._timerId !== null) {
-      clearInterval(this._timerId);
-      this._timerId = null;
-    }
+    this._poll.stop();
     if (this._powerDebounceTimer !== null) {
       clearTimeout(this._powerDebounceTimer);
       this._powerDebounceTimer = null;
