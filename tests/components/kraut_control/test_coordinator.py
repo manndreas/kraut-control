@@ -1704,9 +1704,9 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
 
     # R4-08b: Irrigation dispatch clears _pending_hold_release_log
     await coord_a.async_set_operating_mode(OperatingMode.AUTOPILOT)
-    coord_a._pending_hold_release_log.add("switch.r4_pump")
+    coord_a.activity.pending_hold_release_log.add("switch.r4_pump")
     await coord_a.async_water_zone_now(zone_sub.subentry_id)
-    assert "switch.r4_pump" not in coord_a._pending_hold_release_log
+    assert "switch.r4_pump" not in coord_a.activity.pending_hold_release_log
 
     # R4-08c: Manual override on Lung-Room actuator triggers immediate member refresh callback
     room_rt.override_tracker._started_monotonic = -1000.0

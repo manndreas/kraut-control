@@ -4,7 +4,7 @@
 > Python (`custom_components/kraut_control/`) and ~46k LOC TypeScript/Lit
 > (`frontend/src/`), tests excluded.
 > **Status:** Phase 1 done on branch `refactor/consistency-single-source`;
-> Phase 2 done on `refactor/phase2-single-source`; Phases 3–6 open.
+> Phases 2 and 3 done; Phases 4–6 open.
 
 This is the single backlog for architectural cleanups. Feature ideas stay in
 [IDEAS.md](../IDEAS.md); finished work moves to [archive/](../archive/README.md).
@@ -81,9 +81,9 @@ Effort: `S` < 0.5 day · `M` 1–2 days · `L` > 2 days. Risk is the regression 
 
 | ID | Item | Evidence | Effort | Risk |
 | --- | --- | --- | --- | --- |
-| TD-16 | **Slim `coordinator/__init__.py` (1,702 LOC, 1,478 LOC class).** 7 dead private shims (no callers) and 5 `foo`/`_foo` twin pairs; ~25 trampolines to `journal_service`/`run_lifecycle`; ~200 LOC of `_impl` import aliasing; `_async_execute_tick` is 248 LOC with ~11 duties. Delete dead code, move `async_water_zone_now`/`async_clear_zone_lockout` to `coordinator/irrigation.py`, split the tick into 4 phase helpers. Target ≈ 650 LOC. | `coordinator/__init__.py:594-610,1031-1234,1235-1483,1484-1698` | M | Low |
-| TD-17 | **`ActuatorActivityTracker`.** Five logbook/hold fields on the coordinator are mutated from four files via `coordinator._private` reach-ins (`activity.py`, `dispatch.py`, `coordinator/telemetry.py`). Make it a real object, shared with `lung_room.py` (~120 LOC duplicated there). Rename `coordinator/telemetry.py` -> `faults.py` (it reads no telemetry) and move `emit_safety_and_hold_activities` to `activity.py`. | `coordinator/activity.py:73,105`, `dispatch.py:112-153`, `lung_room.py:147-149,855-970` | M | Low |
-| TD-18 | **Slim `lung_room.py` (1,095 LOC).** Six duties mixed. Move the room adapter factory to `adapters/factory.py`, reuse `_discover_shared_power_ids`, add `RoomVentilationAdapter.adopt_transient_snapshot()` (removes the `_transient_snapshot` private access), type the domain data (`KrautControlDomainData`) instead of hiding `StartupGraceTracker` in the arbiter. | `lung_room.py:304-430,364-365` | M | Low |
+| TD-16 | **(Done: dead shims/twins removed, zone services in `coordinator/irrigation.py`, tick split into `coordinator/tick.py`; `__init__.py` 1,721 → 1,112 LOC. Remaining trampolines for journal/lifecycle are public coordinator API, left for TD-17/TD-18.)** **Slim `coordinator/__init__.py` (1,702 LOC, 1,478 LOC class).** 7 dead private shims (no callers) and 5 `foo`/`_foo` twin pairs; ~25 trampolines to `journal_service`/`run_lifecycle`; ~200 LOC of `_impl` import aliasing; `_async_execute_tick` is 248 LOC with ~11 duties. Delete dead code, move `async_water_zone_now`/`async_clear_zone_lockout` to `coordinator/irrigation.py`, split the tick into 4 phase helpers. Target ≈ 650 LOC. | `coordinator/__init__.py:594-610,1031-1234,1235-1483,1484-1698` | M | Low |
+| TD-17 | **(Done: `logbook.ActuatorActivityTracker` shared by coordinator and Lung Room; `coordinator/telemetry.py` → `faults.py`; `emit_safety_and_hold_activities` in `activity.py`)** **`ActuatorActivityTracker`.** Five logbook/hold fields on the coordinator are mutated from four files via `coordinator._private` reach-ins (`activity.py`, `dispatch.py`, `coordinator/telemetry.py`). Make it a real object, shared with `lung_room.py` (~120 LOC duplicated there). Rename `coordinator/telemetry.py` -> `faults.py` (it reads no telemetry) and move `emit_safety_and_hold_activities` to `activity.py`. | `coordinator/activity.py:73,105`, `dispatch.py:112-153`, `lung_room.py:147-149,855-970` | M | Low |
+| TD-18 | **(Done: `adapters/factory.build_room_adapters`, `adopt_transient_snapshot()`, typed `models.KrautControlDomainData`; `lung_room.py` 1,113 → 988 LOC)** **Slim `lung_room.py` (1,095 LOC).** Six duties mixed. Move the room adapter factory to `adapters/factory.py`, reuse `_discover_shared_power_ids`, add `RoomVentilationAdapter.adopt_transient_snapshot()` (removes the `_transient_snapshot` private access), type the domain data (`KrautControlDomainData`) instead of hiding `StartupGraceTracker` in the arbiter. | `lung_room.py:304-430,364-365` | M | Low |
 
 ## Phase 4 — TypeScript / Lit frontend
 

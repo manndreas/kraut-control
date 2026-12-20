@@ -21,8 +21,7 @@ from .adapters import (
     ManualOverrideTracker,
     RoomVentilationAdapter,
     StartupGraceTracker,
-    create_entity_adapter,
-    discover_device_power_sensor,
+    build_room_adapters,
 )
 from .coercion import opt_str as _opt_str
 from .const import (
@@ -42,7 +41,6 @@ from .const import (
     DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_VENTILATION_RECOVERY_TYPE,
-    DOMAIN,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
 from .engine import (
@@ -60,7 +58,7 @@ from .engine import (
 )
 from .identifiers import config_entry_unique_id
 from .logbook import (
-    ActivityDebouncer,
+    ActuatorActivityTracker,
     async_fire_activity_event,
     async_fire_command_event,
     command_state_transition,
@@ -143,26 +141,26 @@ class _SharedRoomRuntime:
     member_subentries: dict[str, tuple[str, str]] = field(default_factory=dict)
     member_configs: dict[str, _RoomConfigSignature] = field(default_factory=dict)
     member_refresh_callbacks: dict[str, Callable[[], Any]] = field(default_factory=dict)
-    activity_debouncer: ActivityDebouncer = field(default_factory=ActivityDebouncer)
-    logged_manual_holds: set[str] = field(default_factory=set)
-    pending_hold_release_log: set[str] = field(default_factory=set)
+    activity: ActuatorActivityTracker = field(default_factory=ActuatorActivityTracker)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
+
+
+def _carry_over_activity(existing: _SharedRoomRuntime | None) -> ActuatorActivityTracker:
+    """Return a tracker for a rebuilt room, keeping hold bookkeeping from ``existing``."""
+    tracker = ActuatorActivityTracker()
+    if existing is not None:
+        tracker.copy_hold_state_from(existing.activity)
+    return tracker
 
 
 class LungRoomDomainCoordinator:
     """Domain-singleton coordinating shared Lung-Room hardware across ``1..N`` growboxes."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, *, startup_grace: StartupGraceTracker) -> None:
         self._hass = hass
         self._rooms: dict[str, _SharedRoomRuntime] = {}
-        self._startup_grace = StartupGraceTracker(hass)
-        self._startup_grace.async_start()
-
-    @property
-    def startup_grace(self) -> StartupGraceTracker:
-        """Return the domain-wide Home Assistant startup grace tracker."""
-        return self._startup_grace
+        self._startup_grace = startup_grace
 
     @property
     def shared_room_count(self) -> int:
@@ -211,12 +209,9 @@ class LungRoomDomainCoordinator:
     @classmethod
     def async_get(cls, hass: HomeAssistant) -> LungRoomDomainCoordinator:
         """Return or initialize the domain-level Lung-Room coordinator."""
-        existing = hass.data.get(DOMAIN)
-        if isinstance(existing, cls):
-            return existing
-        instance = cls(hass)
-        hass.data[DOMAIN] = instance
-        return instance
+        from .models import async_get_domain_data
+
+        return async_get_domain_data(hass).lung_room
 
     def _resolve_targets_from_signature(
         self,
@@ -339,134 +334,6 @@ class LungRoomDomainCoordinator:
         targets, clim_role, clim_dual_mode = self._resolve_targets_from_signature(sig)
         return sig, targets, clim_id, clim_role, clim_dual_mode
 
-    def _build_room_adapters(
-        self,
-        *,
-        targets: SharedLungRoomTargets,
-        extract_id: str | None,
-        clim_id: str | None,
-        clim_role: ActuatorRole,
-        clim_dual_mode: bool,
-        room_tracker: ManualOverrideTracker,
-        existing: _SharedRoomRuntime | None,
-    ) -> tuple[dict[str, HardwareAdapter], RoomVentilationAdapter | None]:
-        vent_id = targets.ventilation_id
-        dehum_id = targets.dehumidifier_id
-        hum_id = targets.humidifier_id
-        existing_adapters = existing.adapters if existing is not None else {}
-        adapters: dict[str, HardwareAdapter] = {}
-
-        room_power_map: dict[str, str | None] = {
-            eid: discover_device_power_sensor(self._hass, eid)
-            for eid in (vent_id, dehum_id, hum_id, clim_id)
-            if eid is not None
-        }
-        room_power_owners: dict[str, set[str]] = {}
-        for owner_eid, pid in room_power_map.items():
-            if pid is not None:
-                room_power_owners.setdefault(pid, set()).add(owner_eid)
-        # Flag power sensors shared by 2+ actuators (e.g., multi-outlet strip) to suppress false
-        # single-actuator power-fault attributions.
-        shared_room_powers = {pid for pid, owners in room_power_owners.items() if len(owners) >= 2}
-
-        vent_adapter: RoomVentilationAdapter | None = None
-        if vent_id is not None:
-            vent_power = room_power_map.get(vent_id)
-            prev_vent = existing.ventilation_adapter if existing is not None else None
-            vent_power_shared = bool(vent_power in shared_room_powers)
-            if (
-                prev_vent is not None
-                and prev_vent.primary_entity_id == vent_id
-                and prev_vent.extract_entity_id == extract_id
-                and prev_vent.power_sensor_entity_id == vent_power
-                and prev_vent.power_sensor_shared == vent_power_shared
-            ):
-                vent_adapter = prev_vent
-                room_tracker.register_actuator(
-                    vent_adapter.actuator_id,
-                    vent_adapter.watched_entity_ids,
-                    convergence_check=vent_adapter.is_converged_with_last_command,
-                )
-            else:
-                vent_adapter = RoomVentilationAdapter(
-                    self._hass,
-                    actuator_id=vent_id,
-                    role=ActuatorRole.ROOM_VENTILATION,
-                    primary_entity_id=vent_id,
-                    extract_fan_entity_id=extract_id,
-                    override_tracker=room_tracker,
-                    power_sensor_entity_id=vent_power,
-                    power_sensor_shared=vent_power_shared,
-                )
-                # Carry over pre-override snapshot so rebuilds still restore on release.
-                if prev_vent is not None and prev_vent._transient_snapshot is not None:
-                    vent_adapter._transient_snapshot = prev_vent._transient_snapshot
-            adapters[vent_id] = vent_adapter
-
-        for entity_id, role in (
-            (dehum_id, ActuatorRole.DEHUMIDIFIER),
-            (hum_id, ActuatorRole.HUMIDIFIER),
-            (clim_id, clim_role),
-        ):
-            if entity_id is not None and entity_id not in adapters:
-                act_power = room_power_map.get(entity_id)
-                reused = existing_adapters.get(entity_id)
-                act_power_shared = bool(act_power in shared_room_powers)
-                if (
-                    reused is not None
-                    and reused.role is role
-                    and reused.power_sensor_entity_id == act_power
-                    and reused.power_sensor_shared == act_power_shared
-                    and (
-                        not isinstance(reused, ClimateActuatorAdapter)
-                        or reused.is_dual_mode == clim_dual_mode
-                    )
-                ):
-                    room_tracker.register_actuator(
-                        reused.actuator_id,
-                        reused.watched_entity_ids,
-                        convergence_check=reused.is_converged_with_last_command,
-                    )
-                    adapters[entity_id] = reused
-                elif entity_id == clim_id:
-                    adapters[entity_id] = ClimateActuatorAdapter(
-                        self._hass,
-                        actuator_id=entity_id,
-                        role=role,
-                        entity_id=entity_id,
-                        dual_mode=clim_dual_mode,
-                        override_tracker=room_tracker,
-                        power_sensor_entity_id=act_power,
-                        power_sensor_shared=act_power_shared,
-                    )
-                else:
-                    adapters[entity_id] = create_entity_adapter(
-                        self._hass,
-                        entity_id=entity_id,
-                        role=role,
-                        override_tracker=room_tracker,
-                        power_sensor_entity_id=act_power,
-                        power_sensor_shared=act_power_shared,
-                    )
-        for cov_id in targets.shading_cover_ids:
-            if cov_id not in adapters:
-                reused_cov = existing_adapters.get(cov_id)
-                if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
-                    room_tracker.register_actuator(
-                        reused_cov.actuator_id,
-                        reused_cov.watched_entity_ids,
-                        convergence_check=reused_cov.is_converged_with_last_command,
-                    )
-                    adapters[cov_id] = reused_cov
-                else:
-                    adapters[cov_id] = create_entity_adapter(
-                        self._hass,
-                        entity_id=cov_id,
-                        role=ActuatorRole.SHADING_COVER,
-                        override_tracker=room_tracker,
-                    )
-        return adapters, vent_adapter
-
     def _notify_room_members_on_hold(self, room_key: str) -> None:
         if (room := self._rooms.get(room_key)) is None:
             return
@@ -538,14 +405,16 @@ class LungRoomDomainCoordinator:
         room_tracker.set_hold_minutes(override_tracker.hold_minutes)
         room_tracker.set_on_hold_changed(lambda: self._notify_room_members_on_hold(room_key))
 
-        adapters, vent_adapter = self._build_room_adapters(
+        adapters, vent_adapter = build_room_adapters(
+            self._hass,
             targets=targets,
             extract_id=new_sig.extract_id,
             clim_id=clim_id,
             clim_role=clim_role,
             clim_dual_mode=clim_dual_mode,
             room_tracker=room_tracker,
-            existing=existing,
+            existing_adapters=existing.adapters if existing is not None else {},
+            prev_vent=existing.ventilation_adapter if existing is not None else None,
         )
         room_tracker.async_start()
 
@@ -573,15 +442,7 @@ class LungRoomDomainCoordinator:
             member_subentries=member_subs,
             member_configs=member_cfgs,
             member_refresh_callbacks=member_cbs,
-            activity_debouncer=(
-                existing.activity_debouncer if existing is not None else ActivityDebouncer()
-            ),
-            logged_manual_holds=(
-                set(existing.logged_manual_holds) if existing is not None else set()
-            ),
-            pending_hold_release_log=(
-                set(existing.pending_hold_release_log) if existing is not None else set()
-            ),
+            activity=_carry_over_activity(existing),
             was_standby=existing.was_standby if existing is not None else True,
             last_result=existing.last_result if existing is not None else None,
         )
@@ -592,9 +453,7 @@ class LungRoomDomainCoordinator:
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
             room.override_tracker.clear_exclusion()
-            room.logged_manual_holds.clear()
-            room.pending_hold_release_log.clear()
-            room.activity_debouncer.clear()
+            room.activity.reset()
 
     def active_room_holds(
         self,
@@ -636,9 +495,7 @@ class LungRoomDomainCoordinator:
         if actuator_id not in room.adapters:
             return False
         room.override_tracker.set_exclusion(actuator_id, until_utc)
-        room.activity_debouncer.forget(actuator_id)
-        room.logged_manual_holds.discard(actuator_id)
-        room.pending_hold_release_log.discard(actuator_id)
+        room.activity.forget_actuator(actuator_id)
         # Drop any saved pre-override snapshot so exiting standby won't overwrite manual control.
         if room.ventilation_adapter is not None and room.targets.ventilation_id == actuator_id:
             room.ventilation_adapter.clear_transient_snapshot()
@@ -657,13 +514,9 @@ class LungRoomDomainCoordinator:
         room.override_tracker.clear_exclusion(actuator_id)
         room.override_tracker.clear_hold(actuator_id)
         if actuator_id is not None:
-            room.activity_debouncer.forget(actuator_id)
-            room.logged_manual_holds.discard(actuator_id)
-            room.pending_hold_release_log.discard(actuator_id)
+            room.activity.forget_actuator(actuator_id)
         else:
-            room.activity_debouncer.clear()
-            room.logged_manual_holds.clear()
-            room.pending_hold_release_log.clear()
+            room.activity.reset()
         return True
 
     def has_other_registered_entries(self, room_key: str | None, entry_id: str) -> bool:
@@ -813,7 +666,7 @@ class LungRoomDomainCoordinator:
         if room.was_standby:
             return
         room.was_standby = True
-        room.activity_debouncer.clear()
+        room.activity.debouncer.clear()
         if room.ventilation_adapter is None:
             return
         vent_id = room.targets.ventilation_id
@@ -888,7 +741,7 @@ class LungRoomDomainCoordinator:
                         context=ctx,
                     )
                 )
-                room.activity_debouncer.forget(vent_id)
+                room.activity.debouncer.forget(vent_id)
 
     def _build_room_before_dispatch(
         self,
@@ -899,7 +752,7 @@ class LungRoomDomainCoordinator:
         primary_entry_id: str | None,
     ) -> tuple[bool, Callable[[Context], None]]:
         """Create a pre-dispatch attribution hook for a shared Lung-Room actuator command."""
-        log_full = primary_entry_id is not None and room.activity_debouncer.will_log_command(cmd)
+        log_full = primary_entry_id is not None and room.activity.debouncer.will_log_command(cmd)
         room_title = self._room_display_name(room, primary_entry_id)
 
         def _before_dispatch(ctx: Context) -> None:
@@ -912,7 +765,7 @@ class LungRoomDomainCoordinator:
                     subentry_id=sub_id,
                 )
                 from_st, to_st = command_state_transition(cmd, prev_snap)
-                resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
+                resumed_from_hold = room.activity.resumed_from_hold(cmd.actuator_id)
                 async_fire_activity_event(
                     self._hass,
                     name=entry_room_title,
@@ -966,10 +819,12 @@ class LungRoomDomainCoordinator:
             )
             # Clear pending hold-release flag on coalesced commands too so a later command isn't
             # misattributed as resuming from manual hold.
-            if apply_res.dispatched or apply_res.coalesced:
-                room.pending_hold_release_log.discard(cmd.actuator_id)
-            if apply_res.dispatched and log_full:
-                room.activity_debouncer.record_logged_command(cmd)
+            room.activity.note_dispatch(
+                cmd,
+                dispatched=apply_res.dispatched,
+                coalesced=apply_res.coalesced,
+                log_full=log_full,
+            )
 
     def _log_new_room_manual_holds(
         self,
@@ -979,33 +834,25 @@ class LungRoomDomainCoordinator:
         now_utc: datetime,
     ) -> None:
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
-        for changed_id in room.logged_manual_holds ^ set(active_holds):
-            room.activity_debouncer.forget(changed_id)
+        name = status_eid = dev_id = None
         if primary_entry_id is not None:
-            sub_id, room_title = room.member_subentries[primary_entry_id]
+            sub_id, name = room.member_subentries[primary_entry_id]
             dev_id, status_eid = resolve_device_and_status_entity(
                 self._hass,
                 entry_id=primary_entry_id,
                 status_key="lung_room_status",
                 subentry_id=sub_id,
             )
-            for act_id, hold_until in active_holds.items():
-                if act_id in room.logged_manual_holds:
-                    continue
-                hold_adapter = room.adapters.get(act_id)
-                mins = max(1, round((hold_until - now_utc).total_seconds() / 60.0))
-                async_fire_activity_event(
-                    self._hass,
-                    name=room_title,
-                    kind="manual_hold",
-                    reason_key="manual_hold_active",
-                    entity_id=status_eid,
-                    device_id=dev_id,
-                    role=hold_adapter.role.value if hold_adapter is not None else None,
-                    target_entity_id=act_id,
-                    detail=str(mins),
-                )
-        room.logged_manual_holds = set(active_holds)
+        room.activity.emit_new_manual_holds(
+            self._hass,
+            active_holds=active_holds,
+            adapters=room.adapters,
+            now_utc=now_utc,
+            name=name or "",
+            status_eid=status_eid,
+            device_id=dev_id,
+            announce=primary_entry_id is not None,
+        )
 
     def _reconcile_surviving_room_config(self, room: _SharedRoomRuntime) -> None:
         """Rebuild adapters/targets if unloading a conflicting tent leaves a clean consensus."""
@@ -1018,14 +865,16 @@ class LungRoomDomainCoordinator:
         targets, clim_role, clim_dual_mode = self._resolve_targets_from_signature(surviving_sig)
         room.override_tracker.async_stop()
         room.override_tracker.reset_registrations()
-        adapters, vent_adapter = self._build_room_adapters(
+        adapters, vent_adapter = build_room_adapters(
+            self._hass,
             targets=targets,
             extract_id=surviving_sig.extract_id,
             clim_id=surviving_sig.room_climate_id,
             clim_role=clim_role,
             clim_dual_mode=clim_dual_mode,
             room_tracker=room.override_tracker,
-            existing=room,
+            existing_adapters=room.adapters,
+            prev_vent=room.ventilation_adapter,
         )
         room.override_tracker.async_start()
         room.targets = targets
@@ -1064,11 +913,7 @@ class LungRoomDomainCoordinator:
 
         # Detect expired holds before dispatch so resumed commands log from_manual_hold=True.
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
-        for expired_id in room.logged_manual_holds - set(active_holds):
-            room.activity_debouncer.forget(expired_id)
-            room.pending_hold_release_log.add(expired_id)
-        for held_id in active_holds:
-            room.pending_hold_release_log.discard(held_id)
+        room.activity.note_hold_releases(active_holds)
 
         primary_entry_id = (
             result.winning_growbox_id

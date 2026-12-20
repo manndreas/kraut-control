@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import ConfigSubentry
@@ -46,6 +46,10 @@ from .entities import (
     ValveActuatorAdapter,
 )
 from .override import ManualOverrideTracker
+from .room_ventilation import RoomVentilationAdapter
+
+if TYPE_CHECKING:
+    from ..engine.arbiter import SharedLungRoomTargets
 
 
 def create_entity_adapter(
@@ -517,3 +521,132 @@ def _optional_str(value: Any) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
+
+
+def build_room_adapters(
+    hass: HomeAssistant,
+    *,
+    targets: SharedLungRoomTargets,
+    extract_id: str | None,
+    clim_id: str | None,
+    clim_role: ActuatorRole,
+    clim_dual_mode: bool,
+    room_tracker: ManualOverrideTracker,
+    existing_adapters: Mapping[str, HardwareAdapter],
+    prev_vent: RoomVentilationAdapter | None,
+) -> tuple[dict[str, HardwareAdapter], RoomVentilationAdapter | None]:
+    """Build (or reuse unchanged) adapters for a shared Lung-Room.
+
+    Adapters from ``existing_adapters`` are reused when role, power sensor and mode are
+    unchanged, so rebuilds keep command history and pre-override snapshots.
+    """
+    vent_id = targets.ventilation_id
+    dehum_id = targets.dehumidifier_id
+    hum_id = targets.humidifier_id
+    adapters: dict[str, HardwareAdapter] = {}
+
+    room_power_map: dict[str, str | None] = {
+        eid: discover_device_power_sensor(hass, eid)
+        for eid in (vent_id, dehum_id, hum_id, clim_id)
+        if eid is not None
+    }
+    # Flag power sensors shared by 2+ actuators (e.g., multi-outlet strip) to suppress false
+    # single-actuator power-fault attributions.
+    shared_room_powers = _discover_shared_power_ids(room_power_map.items())
+
+    vent_adapter: RoomVentilationAdapter | None = None
+    if vent_id is not None:
+        vent_power = room_power_map.get(vent_id)
+        vent_power_shared = bool(vent_power in shared_room_powers)
+        if (
+            prev_vent is not None
+            and prev_vent.primary_entity_id == vent_id
+            and prev_vent.extract_entity_id == extract_id
+            and prev_vent.power_sensor_entity_id == vent_power
+            and prev_vent.power_sensor_shared == vent_power_shared
+        ):
+            vent_adapter = prev_vent
+            room_tracker.register_actuator(
+                vent_adapter.actuator_id,
+                vent_adapter.watched_entity_ids,
+                convergence_check=vent_adapter.is_converged_with_last_command,
+            )
+        else:
+            vent_adapter = RoomVentilationAdapter(
+                hass,
+                actuator_id=vent_id,
+                role=ActuatorRole.ROOM_VENTILATION,
+                primary_entity_id=vent_id,
+                extract_fan_entity_id=extract_id,
+                override_tracker=room_tracker,
+                power_sensor_entity_id=vent_power,
+                power_sensor_shared=vent_power_shared,
+            )
+            # Carry over pre-override snapshot so rebuilds still restore on release.
+            if prev_vent is not None:
+                vent_adapter.adopt_transient_snapshot(prev_vent)
+        adapters[vent_id] = vent_adapter
+
+    for entity_id, role in (
+        (dehum_id, ActuatorRole.DEHUMIDIFIER),
+        (hum_id, ActuatorRole.HUMIDIFIER),
+        (clim_id, clim_role),
+    ):
+        if entity_id is not None and entity_id not in adapters:
+            act_power = room_power_map.get(entity_id)
+            reused = existing_adapters.get(entity_id)
+            act_power_shared = bool(act_power in shared_room_powers)
+            if (
+                reused is not None
+                and reused.role is role
+                and reused.power_sensor_entity_id == act_power
+                and reused.power_sensor_shared == act_power_shared
+                and (
+                    not isinstance(reused, ClimateActuatorAdapter)
+                    or reused.is_dual_mode == clim_dual_mode
+                )
+            ):
+                room_tracker.register_actuator(
+                    reused.actuator_id,
+                    reused.watched_entity_ids,
+                    convergence_check=reused.is_converged_with_last_command,
+                )
+                adapters[entity_id] = reused
+            elif entity_id == clim_id:
+                adapters[entity_id] = ClimateActuatorAdapter(
+                    hass,
+                    actuator_id=entity_id,
+                    role=role,
+                    entity_id=entity_id,
+                    dual_mode=clim_dual_mode,
+                    override_tracker=room_tracker,
+                    power_sensor_entity_id=act_power,
+                    power_sensor_shared=act_power_shared,
+                )
+            else:
+                adapters[entity_id] = create_entity_adapter(
+                    hass,
+                    entity_id=entity_id,
+                    role=role,
+                    override_tracker=room_tracker,
+                    power_sensor_entity_id=act_power,
+                    power_sensor_shared=act_power_shared,
+                )
+    for cov_id in targets.shading_cover_ids:
+        if cov_id not in adapters:
+            reused_cov = existing_adapters.get(cov_id)
+            if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
+                room_tracker.register_actuator(
+                    reused_cov.actuator_id,
+                    reused_cov.watched_entity_ids,
+                    convergence_check=reused_cov.is_converged_with_last_command,
+                )
+                adapters[cov_id] = reused_cov
+            else:
+                adapters[cov_id] = create_entity_adapter(
+                    hass,
+                    entity_id=cov_id,
+                    role=ActuatorRole.SHADING_COVER,
+                    override_tracker=room_tracker,
+                )
+    return adapters, vent_adapter

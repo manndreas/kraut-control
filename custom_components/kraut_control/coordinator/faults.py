@@ -1,9 +1,8 @@
-"""Device fault aggregation and activity-log emission helpers for KrautControl."""
+"""Device fault aggregation helpers for KrautControl."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -17,20 +16,14 @@ from ..const import (
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
 )
-from ..engine import ControllerStatus, FusedChannelResult, PriorityTier, TickResult
+from ..engine import ControllerStatus, FusedChannelResult, TickResult
 from ..entity_state import is_missing_or_unavailable
 from ..identifiers import strip_actuator_role_prefix
-from ..logbook import (
-    ActivityDebouncer,
-    async_fire_activity_event,
-    priority_code,
-    resolve_device_and_status_entity,
-)
 from ..lung_room import LungRoomDomainCoordinator
 from ..telemetry import opt_str as _opt_str
 
 if TYPE_CHECKING:
-    from . import IrrigationZoneRuntime
+    pass
 
 _TARGETED_SAFETY_FAULT_CODES: frozenset[str] = frozenset(
     {
@@ -201,148 +194,3 @@ def collect_device_faults(
     )
     _collect_safety_event_faults(acc, entry=entry, result=result)
     return tuple(acc.reasons), tuple(acc.affected)
-
-
-def emit_safety_and_hold_activities(
-    hass: HomeAssistant,
-    *,
-    entry_id: str,
-    growbox_name: str,
-    adapters: Mapping[str, HardwareAdapter],
-    activity_debouncer: ActivityDebouncer,
-    result: TickResult,
-    irrigation_runtimes: Mapping[str, IrrigationZoneRuntime],
-    active_holds: Mapping[str, datetime],
-    logged_safety_codes: set[str],
-    logged_irrigation_safety_codes: set[tuple[str, str]],
-    logged_manual_holds: set[str],
-    now_utc: datetime,
-) -> tuple[set[str], set[tuple[str, str]], set[str]]:
-    """Emit rising-edge activity events for P0/P1 safety events and manual holds."""
-    device_id, status_eid = resolve_device_and_status_entity(
-        hass,
-        entry_id=entry_id,
-        status_key="status",
-    )
-
-    next_safety = _emit_tent_safety_events(
-        hass,
-        growbox_name=growbox_name,
-        status_eid=status_eid,
-        device_id=device_id,
-        result=result,
-        logged_codes=logged_safety_codes,
-    )
-    next_irr = _emit_irrigation_safety_events(
-        hass,
-        entry_id=entry_id,
-        irrigation_runtimes=irrigation_runtimes,
-        logged_codes=logged_irrigation_safety_codes,
-    )
-    next_holds = _emit_manual_hold_events(
-        hass,
-        growbox_name=growbox_name,
-        status_eid=status_eid,
-        device_id=device_id,
-        adapters=adapters,
-        activity_debouncer=activity_debouncer,
-        active_holds=active_holds,
-        logged_holds=logged_manual_holds,
-        now_utc=now_utc,
-    )
-    return next_safety, next_irr, next_holds
-
-
-def _emit_tent_safety_events(
-    hass: HomeAssistant,
-    *,
-    growbox_name: str,
-    status_eid: str | None,
-    device_id: str | None,
-    result: TickResult,
-    logged_codes: set[str],
-) -> set[str]:
-    active_high_codes: set[str] = set()
-    for ev in result.safety_events:
-        if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-            continue
-        active_high_codes.add(ev.code)
-        if ev.code not in logged_codes:
-            async_fire_activity_event(
-                hass,
-                name=growbox_name,
-                kind="safety",
-                reason_key=ev.code,
-                entity_id=status_eid,
-                device_id=device_id,
-                priority=priority_code(ev.priority),
-            )
-    return active_high_codes
-
-
-def _emit_irrigation_safety_events(
-    hass: HomeAssistant,
-    *,
-    entry_id: str,
-    irrigation_runtimes: Mapping[str, IrrigationZoneRuntime],
-    logged_codes: set[tuple[str, str]],
-) -> set[tuple[str, str]]:
-    active_irr_codes: set[tuple[str, str]] = set()
-    for z_id, rt in irrigation_runtimes.items():
-        for ev in rt.result.safety_events:
-            if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                continue
-            irr_key = (z_id, ev.code)
-            active_irr_codes.add(irr_key)
-            if irr_key not in logged_codes:
-                z_dev_id, z_status_eid = resolve_device_and_status_entity(
-                    hass,
-                    entry_id=entry_id,
-                    status_key="irrigation_status",
-                    subentry_id=z_id,
-                )
-                async_fire_activity_event(
-                    hass,
-                    name=rt.config.name,
-                    kind="safety",
-                    reason_key=ev.code,
-                    entity_id=z_status_eid,
-                    device_id=z_dev_id,
-                    priority=priority_code(ev.priority),
-                )
-    return active_irr_codes
-
-
-def _emit_manual_hold_events(
-    hass: HomeAssistant,
-    *,
-    growbox_name: str,
-    status_eid: str | None,
-    device_id: str | None,
-    adapters: Mapping[str, HardwareAdapter],
-    activity_debouncer: ActivityDebouncer,
-    active_holds: Mapping[str, datetime],
-    logged_holds: set[str],
-    now_utc: datetime,
-) -> set[str]:
-    # Reset debouncer history on hold start/end so the first autopilot command after a
-    # manual hold expires always logs even if within the continuous delta threshold.
-    for changed_id in logged_holds ^ set(active_holds):
-        activity_debouncer.forget(changed_id)
-    for act_id, hold_until in active_holds.items():
-        if act_id in logged_holds:
-            continue
-        adapter = adapters.get(act_id)
-        mins = max(1, round((hold_until - now_utc).total_seconds() / 60.0))
-        async_fire_activity_event(
-            hass,
-            name=growbox_name,
-            kind="manual_hold",
-            reason_key="manual_hold_active",
-            entity_id=status_eid,
-            device_id=device_id,
-            role=adapter.role.value if adapter is not None else None,
-            target_entity_id=act_id,
-            detail=str(mins),
-        )
-    return set(active_holds)
