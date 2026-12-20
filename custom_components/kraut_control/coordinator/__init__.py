@@ -57,15 +57,12 @@ from ..engine import (
     GrowthPhase,
     IrrigationZonePersistentState,
     LungRoomArbitrationResult,
-    LungRoomAssistContext,
     OperatingMode,
     PhotoperiodWindow,
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
     evaluate_photoperiod_window,
-    evaluate_tick,
-    reconcile_lung_room_assist,
 )
 from ..frontend import async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
@@ -89,7 +86,6 @@ from ..journal_service import (
 )
 from ..logbook import ActivityDebouncer
 from ..lung_room import LungRoomDomainCoordinator
-from ..repairs import sync_coordinator_repairs
 from ..run_lifecycle import (
     UNSET,
     apply_finish_run,
@@ -114,10 +110,6 @@ from ..telemetry import (
 )
 from ..telemetry import (
     read_binary,
-    read_curing_containers,
-    read_growbox_zone,
-    read_lung_room_zone,
-    read_outdoor_zone,
     read_standalone_power_watts,
 )
 from ..telemetry import (
@@ -175,6 +167,7 @@ from .telemetry import (
 from .telemetry import (
     emit_safety_and_hold_activities as _emit_safety_and_hold_activities_impl,
 )
+from .tick import async_execute_tick
 
 __all__ = [
     "GrowboxCoordinatorData",
@@ -1109,252 +1102,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def _async_execute_tick(self) -> GrowboxCoordinatorData:
         """Run one serialized coordinator tick under ``self._tick_lock``."""
-        now_utc = dt_util.utcnow()
-        local_dt = dt_util.as_local(now_utc)
-        needs_immediate_save = self._rollover_daily_budget_if_needed(local_dt.date().isoformat())
-
-        prev_tick_utc = self.stored_state.counters.last_tick_utc
-        # Cap at 600s and clamp >= 0 so host sleep or clock jumps never spike kWh/runtime.
-        dt_seconds = (
-            min(600.0, max(0.0, (now_utc - prev_tick_utc).total_seconds()))
-            if prev_tick_utc is not None
-            else 0.0
-        )
-
-        cfg = self.build_controller_config()
-        targets = self.build_effective_targets()
-
-        photo_win = evaluate_photoperiod_window(
-            local_dt.time(),
-            lights_on_time=cfg.lights_on_time,
-            hours_on=targets.hours_on,
-            lock_light_off=targets.lock_light_off,
-            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-            local_dt=local_dt,
-        )
-
-        growbox_env, temp_res, rh_res = read_growbox_zone(
-            self.hass,
-            data=self.entry.data,
-            options=self.entry.options,
-            is_lights_on=photo_win.is_lights_on,
-            minutes_into_period=photo_win.minutes_into_period,
-        )
-        lung_env = read_lung_room_zone(self.hass, self.lung_room_subentry)
-        outdoor_env = read_outdoor_zone(self.hass, self.entry.options)
-        jars = read_curing_containers(self.hass, self.curing_container_subentries)
-        actuator_snaps = tuple(
-            adapter.read_snapshot(now_utc=now_utc) for adapter in self.adapters.values()
-        )
-
-        snapshot = TickSnapshot(
-            now_utc=now_utc,
-            local_time=local_dt.time(),
-            operating_mode=self.stored_state.operating_mode,
-            targets=targets,
-            growbox=growbox_env,
-            lung_room=lung_env,
-            outdoor=outdoor_env,
-            actuators=actuator_snaps,
-            counters=self.stored_state.counters,
-            config=cfg,
-            curing_containers=jars,
-            maintenance_pause_until=self.stored_state.maintenance_pause_until,
-            inspection_light_until=self.stored_state.inspection_light_until,
-            local_dt=local_dt,
-        )
-
-        result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
-
-        # Arbitrate shared Lung Room BEFORE finalizing unmet_demand counters & headline status
-        # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag.
-        room_arb: LungRoomArbitrationResult | None = None
-        if self._room_key is not None:
-            room_arb = await self._domain_arbiter.async_update_demand(
-                self._room_key,
-                self.entry.entry_id,
-                result.lung_room_demand,
-                now_utc=now_utc,
-            )
-            room_targets = self._domain_arbiter.room_targets(self._room_key)
-            if room_arb is not None and room_targets is not None:
-                paused_room_ids = frozenset(
-                    self._domain_arbiter.active_room_exclusions(self._room_key, now_utc=now_utc)
-                ) | frozenset(
-                    self._domain_arbiter.active_room_holds(self._room_key, now_utc=now_utc)
-                )
-                unavail_room_ids = self._domain_arbiter.unavailable_room_actuator_ids(
-                    self._room_key
-                )
-                result = reconcile_lung_room_assist(
-                    result,
-                    snapshot=snapshot,
-                    assist=LungRoomAssistContext(
-                        targets=room_targets,
-                        arbitration=room_arb,
-                        paused_actuator_ids=paused_room_ids,
-                        unavailable_actuator_ids=unavail_room_ids,
-                    ),
-                )
-
-        # Snapshot zone states before in-place evaluation for save diffing and pulse-end shutoffs.
-        prev_zone_states = dict(self.stored_state.irrigation_zones)
-        irrigation_runtimes, next_irr_wakeup = self._evaluate_all_irrigation_zones(
-            now_utc=now_utc,
-            dt_seconds=dt_seconds,
-            targets=targets,
-            photoperiod=photo_win,
-            tent_leak_detected=growbox_env.leak_detected,
-        )
-        if any(
-            self.stored_state.irrigation_zones.get(z_id) != prev_zone_states.get(z_id)
-            for z_id in irrigation_runtimes
-        ):
-            needs_immediate_save = True
-
-        daily_irr_pairs = tuple(
-            (z_id, rt.result.state.daily_runtime_seconds)
-            for z_id, rt in sorted(irrigation_runtimes.items())
-        )
-        rc = result.counters
-        standalone_watts = self._read_standalone_power_watts()
-        extra_kwh = (standalone_watts * (dt_seconds / 3600.0)) / 1000.0 if standalone_watts else 0.0
-        updated_counters = replace(
-            rc,
-            daily_irrigation_seconds=daily_irr_pairs,
-            energy_kwh_current_run=round(rc.energy_kwh_current_run + extra_kwh, 5),
-            lifetime_energy_kwh=round(rc.lifetime_energy_kwh + extra_kwh, 5),
-        )
-        self.stored_state.counters = updated_counters
-        prev_holds = dict(self.stored_state.manual_holds)
-        new_holds = self.override_tracker.active_holds(now_utc=now_utc)
-        self.stored_state.manual_holds = new_holds
-        # Forget expired holds from the debouncer so the next autopilot command logs and is
-        # tagged as resuming from manual hold.
-        for expired_id in self._logged_manual_holds - set(new_holds):
-            self._activity_debouncer.forget(expired_id)
-            self._pending_hold_release_log.add(expired_id)
-        for held_id in new_holds:
-            self._pending_hold_release_log.discard(held_id)
-        if new_holds != prev_holds:
-            needs_immediate_save = True
-        prev_exclusions = dict(self.stored_state.excluded_actuators)
-        active_tent_excl = self.override_tracker.active_exclusions(now_utc=now_utc)
-        active_room_excl = self._domain_arbiter.active_room_exclusions(
-            self._room_key, now_utc=now_utc
-        )
-        merged_exclusions: dict[str, datetime | None] = {**active_tent_excl, **active_room_excl}
-        for expired_excl_id in set(prev_exclusions) - set(merged_exclusions):
-            self._activity_debouncer.forget(expired_excl_id)
-        self.stored_state.excluded_actuators = merged_exclusions
-        if merged_exclusions != prev_exclusions:
-            needs_immediate_save = True
-        if updated_counters != result.counters:
-            result = replace(result, counters=updated_counters)
-
-        if (
-            self.stored_state.maintenance_pause_until is not None
-            and self.stored_state.maintenance_pause_until <= now_utc
-        ):
-            self.stored_state.maintenance_pause_until = None
-            needs_immediate_save = True
-        # Auto-cancel inspection light on dark-period guard or P0 lockout so it cannot turn
-        # lighting back on automatically if the lockout clears before the timer expires.
-        if self.stored_state.inspection_light_until is not None and (
-            self.stored_state.inspection_light_until <= now_utc
-            or (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
-            or growbox_env.leak_detected
-            or (lung_env is not None and lung_env.leak_detected)
-            or result.counters.thermal_shutoff_latched
-        ):
-            self.stored_state.inspection_light_until = None
-            needs_immediate_save = True
-
-        if await self._async_maybe_capture_scheduled_snapshot(
-            now_utc=now_utc,
-            local_dt=local_dt,
-            photo_win=photo_win,
-            targets=targets,
-            cfg=cfg,
-            growbox_env=growbox_env,
-            result=result,
-        ):
-            needs_immediate_save = True
-
-        # Persist state before dispatching commands so pulse start times/lockouts survive crashes.
-        if needs_immediate_save:
-            await self.store.async_save(self.stored_state)
-        else:
-            self.store.async_delay_save(self.stored_state)
-
-        await self._async_dispatch_tick_commands(
-            now_utc=now_utc,
-            snapshot=snapshot,
-            result=result,
-            irrigation_runtimes=irrigation_runtimes,
-            prev_zone_states=prev_zone_states,
-        )
-
-        self._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
-
-        # Re-sync manual holds immediately if a P0/P1 emergency command cleared a hold
-        post_holds = self.override_tracker.active_holds(now_utc=now_utc)
-        if post_holds != self.stored_state.manual_holds:
-            self.stored_state.manual_holds = post_holds
-            self._logged_manual_holds &= set(post_holds)
-            await self.store.async_save(self.stored_state)
-
-        default_next = now_utc + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
-        contact_wakeup = result.next_wakeup_utc if result.next_wakeup_utc < default_next else None
-        irr_wakeup = (
-            next_irr_wakeup
-            if next_irr_wakeup is not None and next_irr_wakeup < default_next
-            else None
-        )
-        combined_wakeup = (
-            min(irr_wakeup, contact_wakeup)
-            if (irr_wakeup is not None and contact_wakeup is not None)
-            else (irr_wakeup or contact_wakeup)
-        )
-        self._schedule_pulse_wakeup(combined_wakeup)
-
-        in_grace = self.startup_grace.in_grace_period()
-        room_power_faults = (
-            ()
-            if in_grace
-            else self._domain_arbiter.power_fault_room_entities(
-                self._room_key,
-                now_utc=now_utc,
-            )
-        )
-        fault_reasons, fault_entities = self._collect_device_faults(
-            temp_res=temp_res,
-            rh_res=rh_res,
-            result=result,
-            in_startup_grace=in_grace,
-            room_power_fault_entities=room_power_faults,
-        )
-        coord_data = GrowboxCoordinatorData(
-            snapshot=snapshot,
-            result=result,
-            room_arbitration=room_arb,
-            irrigation_zones=irrigation_runtimes,
-            sensor_degraded=temp_res.degraded or rh_res.degraded,
-            in_startup_grace=in_grace,
-            room_manual_holds=self._domain_arbiter.active_room_holds(
-                self._room_key,
-                now_utc=now_utc,
-            ),
-            room_exclusions=self._domain_arbiter.active_room_exclusions(
-                self._room_key,
-                now_utc=now_utc,
-            ),
-            device_fault_reasons=fault_reasons,
-            device_fault_entities=fault_entities,
-            room_power_fault_entities=room_power_faults,
-        )
-        sync_coordinator_repairs(self, coord_data)
-        return coord_data
+        return await async_execute_tick(self)
 
     def growbox_display_name(self) -> str:
         """Return user-facing display name for this growbox."""

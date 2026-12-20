@@ -1,0 +1,400 @@
+"""Phase helpers for one serialized coordinator tick.
+
+``async_execute_tick`` reads like the pipeline it is: read inputs, evaluate the pure engine,
+arbitrate the shared Lung Room, sync stored state, then commit (persist + dispatch) and publish.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+from homeassistant.util import dt as dt_util
+
+from ..const import DEFAULT_TICK_INTERVAL_SECONDS
+from ..engine import (
+    LungRoomArbitrationResult,
+    LungRoomAssistContext,
+    PhotoperiodWindow,
+    TickResult,
+    TickSnapshot,
+    evaluate_photoperiod_window,
+    evaluate_tick,
+    reconcile_lung_room_assist,
+)
+from ..repairs import sync_coordinator_repairs
+from ..telemetry import (
+    read_curing_containers,
+    read_growbox_zone,
+    read_lung_room_zone,
+    read_outdoor_zone,
+)
+from .irrigation import IrrigationZoneRuntime
+
+if TYPE_CHECKING:
+    from ..engine import (
+        ControllerConfig,
+        EffectivePhaseTargets,
+        FusedChannelResult,
+        IrrigationZonePersistentState,
+        ZoneEnvironment,
+    )
+    from . import GrowboxCoordinatorData, KrautControlCoordinator
+
+
+@dataclass(frozen=True, slots=True)
+class TickInputs:
+    """Everything read from Home Assistant for one tick, plus the derived engine snapshot."""
+
+    now_utc: datetime
+    local_dt: datetime
+    dt_seconds: float
+    cfg: ControllerConfig
+    targets: EffectivePhaseTargets
+    photo_win: PhotoperiodWindow
+    growbox_env: ZoneEnvironment
+    lung_env: ZoneEnvironment | None
+    temp_res: FusedChannelResult
+    rh_res: FusedChannelResult
+    snapshot: TickSnapshot
+
+
+@dataclass(slots=True)
+class StateSyncOutcome:
+    """Result of reconciling stored state with this tick's evaluation."""
+
+    result: TickResult
+    irrigation_runtimes: dict[str, IrrigationZoneRuntime]
+    next_irr_wakeup: datetime | None
+    prev_zone_states: dict[str, IrrigationZonePersistentState]
+    needs_immediate_save: bool
+
+
+async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinatorData:
+    """Run one serialized coordinator tick (caller holds ``coord.tick_lock``)."""
+    now_utc = dt_util.utcnow()
+    local_dt = dt_util.as_local(now_utc)
+    needs_immediate_save = coord._rollover_daily_budget_if_needed(local_dt.date().isoformat())
+
+    inp = read_tick_inputs(coord, now_utc=now_utc, local_dt=local_dt)
+    result = evaluate_tick(inp.snapshot, growbox_id=coord.entry.entry_id)
+    result, room_arb = await arbitrate_lung_room(coord, inp, result)
+    sync = sync_stored_state(coord, inp, result, needs_immediate_save=needs_immediate_save)
+    await commit_tick(coord, inp, sync)
+    return publish_tick(coord, inp, sync, room_arb)
+
+
+def read_tick_inputs(
+    coord: KrautControlCoordinator, *, now_utc: datetime, local_dt: datetime
+) -> TickInputs:
+    """Phase 1: read HA states and adapters into the immutable engine ``TickSnapshot``."""
+    prev_tick_utc = coord.stored_state.counters.last_tick_utc
+    # Cap at 600s and clamp >= 0 so host sleep or clock jumps never spike kWh/runtime.
+    dt_seconds = (
+        min(600.0, max(0.0, (now_utc - prev_tick_utc).total_seconds()))
+        if prev_tick_utc is not None
+        else 0.0
+    )
+    cfg = coord.build_controller_config()
+    targets = coord.build_effective_targets()
+
+    photo_win = evaluate_photoperiod_window(
+        local_dt.time(),
+        lights_on_time=cfg.lights_on_time,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        local_dt=local_dt,
+    )
+
+    growbox_env, temp_res, rh_res = read_growbox_zone(
+        coord.hass,
+        data=coord.entry.data,
+        options=coord.entry.options,
+        is_lights_on=photo_win.is_lights_on,
+        minutes_into_period=photo_win.minutes_into_period,
+    )
+    lung_env = read_lung_room_zone(coord.hass, coord.lung_room_subentry)
+    outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options)
+    jars = read_curing_containers(coord.hass, coord.curing_container_subentries)
+    actuator_snaps = tuple(
+        adapter.read_snapshot(now_utc=now_utc) for adapter in coord.adapters.values()
+    )
+
+    snapshot = TickSnapshot(
+        now_utc=now_utc,
+        local_time=local_dt.time(),
+        operating_mode=coord.stored_state.operating_mode,
+        targets=targets,
+        growbox=growbox_env,
+        lung_room=lung_env,
+        outdoor=outdoor_env,
+        actuators=actuator_snaps,
+        counters=coord.stored_state.counters,
+        config=cfg,
+        curing_containers=jars,
+        maintenance_pause_until=coord.stored_state.maintenance_pause_until,
+        inspection_light_until=coord.stored_state.inspection_light_until,
+        local_dt=local_dt,
+    )
+    return TickInputs(
+        now_utc=now_utc,
+        local_dt=local_dt,
+        dt_seconds=dt_seconds,
+        cfg=cfg,
+        targets=targets,
+        photo_win=photo_win,
+        growbox_env=growbox_env,
+        lung_env=lung_env,
+        temp_res=temp_res,
+        rh_res=rh_res,
+        snapshot=snapshot,
+    )
+
+
+async def arbitrate_lung_room(
+    coord: KrautControlCoordinator, inp: TickInputs, result: TickResult
+) -> tuple[TickResult, LungRoomArbitrationResult | None]:
+    """Phase 2: arbitrate the shared Lung Room BEFORE finalizing counters and headline status."""
+    now_utc = inp.now_utc
+    snapshot = inp.snapshot
+    # Arbitrate shared Lung Room BEFORE finalizing unmet_demand counters & headline status
+    # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag.
+    room_arb: LungRoomArbitrationResult | None = None
+    if coord._room_key is not None:
+        room_arb = await coord._domain_arbiter.async_update_demand(
+            coord._room_key,
+            coord.entry.entry_id,
+            result.lung_room_demand,
+            now_utc=now_utc,
+        )
+        room_targets = coord._domain_arbiter.room_targets(coord._room_key)
+        if room_arb is not None and room_targets is not None:
+            paused_room_ids = frozenset(
+                coord._domain_arbiter.active_room_exclusions(coord._room_key, now_utc=now_utc)
+            ) | frozenset(coord._domain_arbiter.active_room_holds(coord._room_key, now_utc=now_utc))
+            unavail_room_ids = coord._domain_arbiter.unavailable_room_actuator_ids(coord._room_key)
+            result = reconcile_lung_room_assist(
+                result,
+                snapshot=snapshot,
+                assist=LungRoomAssistContext(
+                    targets=room_targets,
+                    arbitration=room_arb,
+                    paused_actuator_ids=paused_room_ids,
+                    unavailable_actuator_ids=unavail_room_ids,
+                ),
+            )
+    return result, room_arb
+
+
+def sync_stored_state(
+    coord: KrautControlCoordinator,
+    inp: TickInputs,
+    result: TickResult,
+    *,
+    needs_immediate_save: bool,
+) -> StateSyncOutcome:
+    """Phase 3: irrigation zones, counters, holds, exclusions and timer expiries."""
+    now_utc = inp.now_utc
+    dt_seconds = inp.dt_seconds
+    targets = inp.targets
+    photo_win = inp.photo_win
+    growbox_env = inp.growbox_env
+    lung_env = inp.lung_env
+    # Snapshot zone states before in-place evaluation for save diffing and pulse-end shutoffs.
+    prev_zone_states = dict(coord.stored_state.irrigation_zones)
+    irrigation_runtimes, next_irr_wakeup = coord._evaluate_all_irrigation_zones(
+        now_utc=now_utc,
+        dt_seconds=dt_seconds,
+        targets=targets,
+        photoperiod=photo_win,
+        tent_leak_detected=growbox_env.leak_detected,
+    )
+    if any(
+        coord.stored_state.irrigation_zones.get(z_id) != prev_zone_states.get(z_id)
+        for z_id in irrigation_runtimes
+    ):
+        needs_immediate_save = True
+
+    daily_irr_pairs = tuple(
+        (z_id, rt.result.state.daily_runtime_seconds)
+        for z_id, rt in sorted(irrigation_runtimes.items())
+    )
+    rc = result.counters
+    standalone_watts = coord._read_standalone_power_watts()
+    extra_kwh = (standalone_watts * (dt_seconds / 3600.0)) / 1000.0 if standalone_watts else 0.0
+    updated_counters = replace(
+        rc,
+        daily_irrigation_seconds=daily_irr_pairs,
+        energy_kwh_current_run=round(rc.energy_kwh_current_run + extra_kwh, 5),
+        lifetime_energy_kwh=round(rc.lifetime_energy_kwh + extra_kwh, 5),
+    )
+    coord.stored_state.counters = updated_counters
+    prev_holds = dict(coord.stored_state.manual_holds)
+    new_holds = coord.override_tracker.active_holds(now_utc=now_utc)
+    coord.stored_state.manual_holds = new_holds
+    # Forget expired holds from the debouncer so the next autopilot command logs and is
+    # tagged as resuming from manual hold.
+    for expired_id in coord._logged_manual_holds - set(new_holds):
+        coord._activity_debouncer.forget(expired_id)
+        coord._pending_hold_release_log.add(expired_id)
+    for held_id in new_holds:
+        coord._pending_hold_release_log.discard(held_id)
+    if new_holds != prev_holds:
+        needs_immediate_save = True
+    prev_exclusions = dict(coord.stored_state.excluded_actuators)
+    active_tent_excl = coord.override_tracker.active_exclusions(now_utc=now_utc)
+    active_room_excl = coord._domain_arbiter.active_room_exclusions(
+        coord._room_key, now_utc=now_utc
+    )
+    merged_exclusions: dict[str, datetime | None] = {**active_tent_excl, **active_room_excl}
+    for expired_excl_id in set(prev_exclusions) - set(merged_exclusions):
+        coord._activity_debouncer.forget(expired_excl_id)
+    coord.stored_state.excluded_actuators = merged_exclusions
+    if merged_exclusions != prev_exclusions:
+        needs_immediate_save = True
+    if updated_counters != result.counters:
+        result = replace(result, counters=updated_counters)
+
+    if (
+        coord.stored_state.maintenance_pause_until is not None
+        and coord.stored_state.maintenance_pause_until <= now_utc
+    ):
+        coord.stored_state.maintenance_pause_until = None
+        needs_immediate_save = True
+    # Auto-cancel inspection light on dark-period guard or P0 lockout so it cannot turn
+    # lighting back on automatically if the lockout clears before the timer expires.
+    if coord.stored_state.inspection_light_until is not None and (
+        coord.stored_state.inspection_light_until <= now_utc
+        or (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
+        or growbox_env.leak_detected
+        or (lung_env is not None and lung_env.leak_detected)
+        or result.counters.thermal_shutoff_latched
+    ):
+        coord.stored_state.inspection_light_until = None
+        needs_immediate_save = True
+    return StateSyncOutcome(
+        result=result,
+        irrigation_runtimes=irrigation_runtimes,
+        next_irr_wakeup=next_irr_wakeup,
+        prev_zone_states=prev_zone_states,
+        needs_immediate_save=needs_immediate_save,
+    )
+
+
+async def commit_tick(
+    coord: KrautControlCoordinator, inp: TickInputs, sync: StateSyncOutcome
+) -> None:
+    """Phase 4a: scheduled snapshot, persist before dispatch, dispatch commands, log activity."""
+    now_utc = inp.now_utc
+    local_dt = inp.local_dt
+    cfg = inp.cfg
+    targets = inp.targets
+    photo_win = inp.photo_win
+    growbox_env = inp.growbox_env
+    snapshot = inp.snapshot
+    result = sync.result
+    irrigation_runtimes = sync.irrigation_runtimes
+    prev_zone_states = sync.prev_zone_states
+    needs_immediate_save = sync.needs_immediate_save
+    if await coord._async_maybe_capture_scheduled_snapshot(
+        now_utc=now_utc,
+        local_dt=local_dt,
+        photo_win=photo_win,
+        targets=targets,
+        cfg=cfg,
+        growbox_env=growbox_env,
+        result=result,
+    ):
+        needs_immediate_save = True
+
+    # Persist state before dispatching commands so pulse start times/lockouts survive crashes.
+    if needs_immediate_save:
+        await coord.store.async_save(coord.stored_state)
+    else:
+        coord.store.async_delay_save(coord.stored_state)
+
+    await coord._async_dispatch_tick_commands(
+        now_utc=now_utc,
+        snapshot=snapshot,
+        result=result,
+        irrigation_runtimes=irrigation_runtimes,
+        prev_zone_states=prev_zone_states,
+    )
+
+    coord._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
+
+    # Re-sync manual holds immediately if a P0/P1 emergency command cleared a hold
+    post_holds = coord.override_tracker.active_holds(now_utc=now_utc)
+    if post_holds != coord.stored_state.manual_holds:
+        coord.stored_state.manual_holds = post_holds
+        coord._logged_manual_holds &= set(post_holds)
+        await coord.store.async_save(coord.stored_state)
+
+
+def publish_tick(
+    coord: KrautControlCoordinator,
+    inp: TickInputs,
+    sync: StateSyncOutcome,
+    room_arb: LungRoomArbitrationResult | None,
+) -> GrowboxCoordinatorData:
+    """Phase 4b: schedule the sub-tick wakeup, collect device faults, build coordinator data."""
+    now_utc = inp.now_utc
+    temp_res = inp.temp_res
+    rh_res = inp.rh_res
+    snapshot = inp.snapshot
+    result = sync.result
+    irrigation_runtimes = sync.irrigation_runtimes
+    next_irr_wakeup = sync.next_irr_wakeup
+    default_next = now_utc + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
+    contact_wakeup = result.next_wakeup_utc if result.next_wakeup_utc < default_next else None
+    irr_wakeup = (
+        next_irr_wakeup if next_irr_wakeup is not None and next_irr_wakeup < default_next else None
+    )
+    combined_wakeup = (
+        min(irr_wakeup, contact_wakeup)
+        if (irr_wakeup is not None and contact_wakeup is not None)
+        else (irr_wakeup or contact_wakeup)
+    )
+    coord._schedule_pulse_wakeup(combined_wakeup)
+
+    in_grace = coord.startup_grace.in_grace_period()
+    room_power_faults = (
+        ()
+        if in_grace
+        else coord._domain_arbiter.power_fault_room_entities(
+            coord._room_key,
+            now_utc=now_utc,
+        )
+    )
+    fault_reasons, fault_entities = coord._collect_device_faults(
+        temp_res=temp_res,
+        rh_res=rh_res,
+        result=result,
+        in_startup_grace=in_grace,
+        room_power_fault_entities=room_power_faults,
+    )
+    from . import GrowboxCoordinatorData
+
+    coord_data = GrowboxCoordinatorData(
+        snapshot=snapshot,
+        result=result,
+        room_arbitration=room_arb,
+        irrigation_zones=irrigation_runtimes,
+        sensor_degraded=temp_res.degraded or rh_res.degraded,
+        in_startup_grace=in_grace,
+        room_manual_holds=coord._domain_arbiter.active_room_holds(
+            coord._room_key,
+            now_utc=now_utc,
+        ),
+        room_exclusions=coord._domain_arbiter.active_room_exclusions(
+            coord._room_key,
+            now_utc=now_utc,
+        ),
+        device_fault_reasons=fault_reasons,
+        device_fault_entities=fault_entities,
+        room_power_fault_entities=room_power_faults,
+    )
+    sync_coordinator_repairs(coord, coord_data)
+    return coord_data
