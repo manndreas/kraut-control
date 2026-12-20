@@ -85,7 +85,7 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
 
 
 # Entity keys are matched by unique_id suffix in trigger.py/condition.py, and capability gates
-# are mirrored in number.cleanup_orphaned_capability_entities.
+# drive number.cleanup_orphaned_capability_entities (derived from these descriptions).
 GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
     KrautControlBinarySensorDescription(
         key="condensation_risk",
