@@ -35,6 +35,7 @@ from ...engine import (
     evaluate_photoperiod_window,
     is_manual_inspection_light_active,
 )
+from ...entity_state import is_present_but_unavailable
 from ...i18n import (
     format_mold_alert_detail,
     format_number,
@@ -47,7 +48,6 @@ from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers, safe_float
 from ..dashboard.common import _build_entry_paths
-from .climate import _is_entity_unavailable
 from .common import (
     _build_entry_entity_map,
     _is_grow_light_dimmable,
@@ -819,9 +819,9 @@ def build_growbox_overview_response(
     rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
     vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd", entity_map=entity_map)
 
-    temp_unavail = _is_entity_unavailable(hass, temp_eid)
-    rh_unavail = _is_entity_unavailable(hass, rh_eid)
-    vpd_unavail = _is_entity_unavailable(hass, vpd_eid)
+    temp_unavail = is_present_but_unavailable(hass, temp_eid)
+    rh_unavail = is_present_but_unavailable(hass, rh_eid)
+    vpd_unavail = is_present_but_unavailable(hass, vpd_eid)
 
     temp_val: float | None = None
     rh_val: float | None = None

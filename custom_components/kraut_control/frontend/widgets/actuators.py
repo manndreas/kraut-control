@@ -11,7 +11,7 @@ from typing import Any, Final
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.valve import ValveEntityFeature
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -31,6 +31,7 @@ from ...adapters import (
 )
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
 from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
+from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...logbook import priority_code
@@ -146,7 +147,7 @@ def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> s
 def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, float | None]:
     """Read ``(is_on, level_pct)`` for a single ventilation supply/extract entity."""
     st = hass.states.get(entity_id)
-    if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+    if st is None or is_state_unavailable(st):
         return False, None
     if entity_id.startswith("number."):
         try:
@@ -268,7 +269,7 @@ def _format_target_state(
 def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bool:
     for eid in adapter.watched_entity_ids:
         st = hass.states.get(eid)
-        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if st is None or is_state_unavailable(st):
             return True
     return False
 

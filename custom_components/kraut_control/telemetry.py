@@ -57,6 +57,7 @@ from .engine import (
     ZoneKind,
     fuse_zone_environment,
 )
+from .entity_state import power_watts_from_state
 
 
 def convert_to_celsius(value: float, unit: Any) -> float:
@@ -184,16 +185,7 @@ def read_sensor_list(
 
 def read_power_watts(hass: HomeAssistant, entity_id: str) -> float | None:
     """Read a power sensor state normalized to non-negative Watts (supports W, kW, mW)."""
-    val = read_numeric(hass, entity_id)
-    if val is None or val < 0.0:
-        return None
-    state = hass.states.get(entity_id)
-    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower() if state else ""
-    if unit == "kw":
-        val *= 1000.0
-    elif unit == "mw":
-        val /= 1000.0
-    return round(val, 2)
+    return power_watts_from_state(hass.states.get(entity_id))
 
 
 def read_standalone_power_watts(

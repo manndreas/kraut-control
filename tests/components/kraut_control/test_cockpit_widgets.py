@@ -1828,12 +1828,14 @@ async def test_widget_unavailable_and_optional_status_tile_branches(
     hass: HomeAssistant,
 ) -> None:
     """Cover unavailable telemetry, missing light adapter, and disabled status-card sub-entities."""
+    from custom_components.kraut_control.entity_state import (
+        is_present_but_unavailable as _is_entity_unavailable,
+    )
     from custom_components.kraut_control.frontend.dashboard.common import (
         _build_status_alert_configs,
         _build_status_tiles,
     )
     from custom_components.kraut_control.frontend.widgets.climate import (
-        _is_entity_unavailable,
         build_climate_targets_response,
     )
     from custom_components.kraut_control.frontend.widgets.light_cycle import (

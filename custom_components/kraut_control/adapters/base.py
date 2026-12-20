@@ -12,8 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..const import (
@@ -27,6 +26,7 @@ from ..engine.models import (
     ActuatorStateSnapshot,
     PriorityTier,
 )
+from ..entity_state import is_state_unavailable, power_watts_from_state
 from .override import ManualOverrideTracker
 
 _LOGGER = logging.getLogger(__name__)
@@ -380,7 +380,7 @@ class HardwareAdapter(ABC):
         """Return True if live Home Assistant state already matches binary ``command``."""
         for entity_id in self.watched_entity_ids:
             state = self._hass.states.get(entity_id)
-            if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            if is_state_unavailable(state):
                 return False
 
         is_on, _, _ = self._read_hardware_state()
@@ -390,21 +390,7 @@ class HardwareAdapter(ABC):
         """Read optional smart-plug power consumption normalized to Watts."""
         if self._power_sensor_entity_id is None:
             return None
-        state: State | None = self._hass.states.get(self._power_sensor_entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return None
-        try:
-            watts = float(state.state)
-        except ValueError:
-            return None
-        if not math.isfinite(watts) or watts < 0.0:
-            return None
-        unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
-        if unit == "kw":
-            watts *= 1000.0
-        elif unit == "mw":
-            watts /= 1000.0
-        return round(watts, 2)
+        return power_watts_from_state(self._hass.states.get(self._power_sensor_entity_id))
 
 
 def _command_is_effective_on(command: ActuatorCommand) -> bool:

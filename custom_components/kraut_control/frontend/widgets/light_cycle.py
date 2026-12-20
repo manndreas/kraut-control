@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -18,6 +17,7 @@ from ...engine import (
     is_manual_inspection_light_active,
     time_to_minutes,
 )
+from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from .common import (
@@ -38,7 +38,7 @@ def _is_light_entity_unavailable(
     watched = light_adapter.watched_entity_ids if light_adapter is not None else (grow_light_eid,)
     for eid in watched:
         st = hass.states.get(eid)
-        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if is_state_unavailable(st):
             return True
     return False
 
