@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -30,13 +29,11 @@ from ..adapters import (
 from ..const import (
     CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
-    CONF_IRRIGATION_ACTUATOR,
     CONF_LEAK_SENSOR,
     CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
-    CONF_ZONE_NAME,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
@@ -59,7 +56,6 @@ from ..engine import (
     FusedChannelResult,
     GrowthPhase,
     IrrigationZonePersistentState,
-    IrrigationZoneStatus,
     LungRoomArbitrationResult,
     LungRoomAssistContext,
     OperatingMode,
@@ -160,6 +156,12 @@ from .dispatch import (
 )
 from .irrigation import (
     IrrigationZoneRuntime,
+)
+from .irrigation import (
+    async_clear_zone_lockout as _async_clear_zone_lockout_impl,
+)
+from .irrigation import (
+    async_water_zone_now as _async_water_zone_now_impl,
 )
 from .irrigation import (
     evaluate_all_irrigation_zones as _evaluate_all_irrigation_zones_impl,
@@ -457,7 +459,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
 
-    def _is_live_leak_detected(self) -> bool:
+    def is_live_leak_detected(self) -> bool:
         """Return True if a configured growbox or lung-room leak sensor is currently active."""
         leak_eid = _opt_str(self.entry.options.get(CONF_LEAK_SENSOR))
         if leak_eid is not None and read_binary(self.hass, leak_eid):
@@ -470,7 +472,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def _active_p0_emergency_reason(self) -> str | None:
         """Return the active P0 safety lockout code if flood or thermal shutoff is engaged."""
-        if self._is_live_leak_detected():
+        if self.is_live_leak_detected():
             return ControllerStatus.EMERGENCY_LEAK_LOCKOUT.value
         if self.stored_state.counters.thermal_shutoff_latched or (
             self.data is not None
@@ -719,118 +721,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def async_water_zone_now(self, subentry_id: str) -> None:
         """Trigger a single watchdog-bounded manual watering pulse on ``subentry_id``."""
-        growbox_name = self.growbox_display_name()
-        if self.stored_state.operating_mode is OperatingMode.ADVISOR:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="advisor_mode_irrigation_blocked",
-                translation_placeholders={"growbox": growbox_name},
-            )
-        sub = self.entry.subentries.get(subentry_id)
-        if sub is None or sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="irrigation_zone_not_found",
-                translation_placeholders={"growbox": growbox_name, "zone": subentry_id},
-            )
-        zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
-        async with self._tick_lock:
-            prev = self.stored_state.irrigation_zones.get(
-                subentry_id,
-                IrrigationZonePersistentState(),
-            )
-            block_reason: str | None = None
-            if prev.locked_status is not None:
-                block_reason = prev.locked_status.value
-            elif self._is_live_leak_detected():
-                block_reason = IrrigationZoneStatus.LOCKED_LEAK.value
-            else:
-                res_eid = _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR))
-                if res_eid is not None and read_binary(self.hass, res_eid):
-                    block_reason = IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR.value
-            if block_reason is not None:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="irrigation_zone_locked_blocked",
-                    translation_placeholders={
-                        "growbox": growbox_name,
-                        "zone": zone_name,
-                        "reason": block_reason,
-                    },
-                )
-            # Refuse manual watering if the linked pump/valve is offline or paused so the UI never
-            # fakes a countdown or burns daily runtime while dispatch is blocked; clear holds only.
-            if (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
-                act_state = self.hass.states.get(act_id)
-                if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-                    raise ServiceValidationError(
-                        translation_domain=DOMAIN,
-                        translation_key="irrigation_actuator_unavailable",
-                        translation_placeholders={
-                            "growbox": growbox_name,
-                            "zone": zone_name,
-                            "entity_id": act_id,
-                        },
-                    )
-                if self.override_tracker.is_excluded(act_id, now_utc=dt_util.utcnow()):
-                    raise ServiceValidationError(
-                        translation_domain=DOMAIN,
-                        translation_key="irrigation_actuator_excluded",
-                        translation_placeholders={
-                            "growbox": growbox_name,
-                            "zone": zone_name,
-                            "entity_id": act_id,
-                        },
-                    )
-                self.override_tracker.clear_hold(act_id)
-            self.stored_state.irrigation_zones[subentry_id] = replace(
-                prev,
-                manual_pulse_requested=True,
-            )
-            await self.store.async_save(self.stored_state)
-        await self.async_refresh()
+        await _async_water_zone_now_impl(self, subentry_id)
 
     async def async_clear_zone_lockout(self, subentry_id: str) -> None:
         """Reset a latched irrigation lockout on ``subentry_id`` after grower inspection."""
-        growbox_name = self.growbox_display_name()
-        sub = self.entry.subentries.get(subentry_id)
-        zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title)) if sub is not None else subentry_id
-        async with self._tick_lock:
-            prev = self.stored_state.irrigation_zones.get(
-                subentry_id,
-                IrrigationZonePersistentState(),
-            )
-            if (
-                prev.locked_status is IrrigationZoneStatus.LOCKED_LEAK
-                and self._is_live_leak_detected()
-            ):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="irrigation_lockout_condition_active",
-                    translation_placeholders={"growbox": growbox_name, "zone": zone_name},
-                )
-            res_eid = (
-                _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR)) if sub is not None else None
-            )
-            if (
-                prev.locked_status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
-                and res_eid is not None
-                and read_binary(self.hass, res_eid)
-            ):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="irrigation_lockout_condition_active",
-                    translation_placeholders={"growbox": growbox_name, "zone": zone_name},
-                )
-            # Only zero daily runtime when clearing a daily-cap lockout (else it would re-trip
-            # immediately); preserve actual daily budget spent when clearing other lockouts.
-            reset_daily_cap = prev.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
-            self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
-                daily_runtime_seconds=0.0 if reset_daily_cap else prev.daily_runtime_seconds,
-                last_completed_watering_at=prev.last_completed_watering_at,
-            )
-            await self.store.async_save(self.stored_state)
-        await self.async_refresh()
+        await _async_clear_zone_lockout_impl(self, subentry_id)
 
     async def async_start_new_run(
         self,
