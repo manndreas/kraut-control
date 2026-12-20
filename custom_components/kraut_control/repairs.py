@@ -10,7 +10,7 @@ from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, Rep
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
 from homeassistant.core import Context, HomeAssistant, valid_entity_id
-from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
@@ -26,8 +26,6 @@ from .const import (
     CONF_HUMIDITY_SENSORS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
-    CONF_LEAK_SENSOR,
-    CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SOIL_MOISTURE_SENSOR,
@@ -38,7 +36,8 @@ from .const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from .engine import ControllerStatus, IrrigationZonePersistentState, IrrigationZoneStatus
+from .engine import ControllerStatus
+from .entry_runs import async_clear_irrigation_lockout
 from .i18n import t
 from .identifiers import (
     entry_display_name,
@@ -47,9 +46,6 @@ from .identifiers import (
 )
 from .logbook import async_fire_command_event
 from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
-from .store import KrautControlStore
-from .telemetry import opt_str as _opt_str
-from .telemetry import read_binary
 
 if TYPE_CHECKING:
     from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
@@ -638,23 +634,6 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
         )
 
 
-def _is_unloaded_lockout_condition_active(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    zone_id: str,
-    locked_status: IrrigationZoneStatus | None,
-) -> bool:
-    """Return True if the live leak or empty-reservoir sensor is still active."""
-    if locked_status is IrrigationZoneStatus.LOCKED_LEAK:
-        leak_eid = _opt_str(entry.options.get(CONF_LEAK_SENSOR))
-        return leak_eid is not None and read_binary(hass, leak_eid)
-    if locked_status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR:
-        sub = entry.subentries.get(zone_id)
-        res_eid = _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR)) if sub is not None else None
-        return res_eid is not None and read_binary(hass, res_eid)
-    return False
-
-
 class IrrigationLockoutRepairFlow(RepairsFlow):
     """Clear a latched irrigation safety lockout directly from Home Assistant Repairs."""
 
@@ -672,31 +651,8 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            runtime_data = getattr(entry, "runtime_data", None)
-            if runtime_data is not None:
-                try:
-                    await runtime_data.coordinator.async_clear_zone_lockout(zone_id)
-                except ServiceValidationError:
-                    errors["base"] = "lockout_condition_active"
-            else:
-                # Entry is unloaded: still check live safety sensors before clearing persisted
-                # state, and only zero daily_runtime_seconds when clearing LOCKED_DAILY_CAP.
-                store = KrautControlStore(self.hass, entry.entry_id)
-                state = await store.async_load()
-                prev = state.irrigation_zones.get(zone_id, IrrigationZonePersistentState())
-                if _is_unloaded_lockout_condition_active(
-                    self.hass, entry, zone_id, prev.locked_status
-                ):
-                    errors["base"] = "lockout_condition_active"
-                else:
-                    reset_daily_cap = prev.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
-                    state.irrigation_zones[zone_id] = IrrigationZonePersistentState(
-                        daily_runtime_seconds=0.0
-                        if reset_daily_cap
-                        else prev.daily_runtime_seconds,
-                        last_completed_watering_at=prev.last_completed_watering_at,
-                    )
-                    await store.async_save(state)
+            if not await async_clear_irrigation_lockout(self.hass, entry, zone_id):
+                errors["base"] = "lockout_condition_active"
             if not errors:
                 return self.async_create_entry(data={})
 
