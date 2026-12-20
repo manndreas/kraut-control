@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
@@ -91,9 +91,6 @@ from ..journal_service import (
 from ..journal_service import (
     async_update_journal_entry as _async_update_journal_entry_impl,
 )
-from ..journal_service import (
-    locate_journal_entry as _locate_journal_entry_impl,
-)
 from ..logbook import ActivityDebouncer
 from ..lung_room import LungRoomDomainCoordinator
 from ..repairs import sync_coordinator_repairs
@@ -131,12 +128,6 @@ from ..telemetry import (
     safe_enum as _safe_enum,
 )
 from .activity import (
-    build_command_before_dispatch as _build_command_before_dispatch_impl,
-)
-from .activity import (
-    emit_command_activity as _emit_command_activity_impl,
-)
-from .activity import (
     emit_lifecycle_activity as _emit_lifecycle_activity_impl,
 )
 from .config import (
@@ -166,12 +157,6 @@ from .dispatch import (
 )
 from .dispatch import (
     async_dispatch_tick_commands as _async_dispatch_tick_commands_impl,
-)
-from .dispatch import (
-    select_winning_irrigation_commands as _select_winning_irrigation_commands_impl,
-)
-from .dispatch import (
-    select_winning_tent_commands as _select_winning_tent_commands_impl,
 )
 from .irrigation import (
     IrrigationZoneRuntime,
@@ -462,7 +447,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 custom_recipe_name=recipe_name,
             )
             if prev_phase is not next_phase:
-                self._emit_lifecycle_activity(
+                self.emit_lifecycle_activity(
                     kind="phase_change",
                     reason_key="phase_change",
                     from_state=prev_phase.value,
@@ -518,7 +503,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(
                 minutes=duration
             )
-            self._emit_lifecycle_activity(
+            self.emit_lifecycle_activity(
                 kind="maintenance",
                 reason_key="paused_tending",
                 detail=str(round(duration)),
@@ -539,7 +524,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.override_tracker.clear_hold()
             self.override_tracker.clear_exclusion()
             self._domain_arbiter.clear_room_holds(self._room_key)
-            self._emit_lifecycle_activity(
+            self.emit_lifecycle_activity(
                 kind="resume_autopilot",
                 reason_key="optimal",
             )
@@ -612,8 +597,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     def is_currently_lights_on(self) -> bool:
         """Evaluate the live photoperiod window right now (never relies on cached ticks)."""
         local_now = dt_util.as_local(dt_util.utcnow())
-        targets = self._build_effective_targets()
-        cfg = self._build_controller_config()
+        targets = self.build_effective_targets()
+        cfg = self.build_controller_config()
         return evaluate_photoperiod_window(
             local_now.time(),
             lights_on_time=cfg.lights_on_time,
@@ -643,7 +628,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if effectively_lit:
             return None
         # Flowering dark-period guard is unconditional (Invariant 4), even with allow_dark.
-        if self._build_effective_targets().dark_period_light_leak_guard:
+        if self.build_effective_targets().dark_period_light_leak_guard:
             return "dark_period_flowering_snapshot_blocked"
         return None if allow_dark else "dark_period_snapshot_blocked"
 
@@ -665,9 +650,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 translation_key="emergency_lockout_action_blocked",
                 translation_placeholders={"growbox": growbox_name, "reason": p0_reason},
             )
-        targets = self._build_effective_targets()
+        targets = self.build_effective_targets()
         if targets.dark_period_light_leak_guard:
-            cfg = self._build_controller_config()
+            cfg = self.build_controller_config()
             local_now = dt_util.as_local(dt_util.utcnow())
             photo_win = evaluate_photoperiod_window(
                 local_now.time(),
@@ -896,7 +881,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     unmet_demand_override=prev_unmet_demand,
                     advisor_phase_override=prev_phase,
                 )
-            self._emit_lifecycle_activity(
+            self.emit_lifecycle_activity(
                 kind="run_started",
                 reason_key="run_started",
                 to_state=initial_phase.value,
@@ -923,7 +908,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             hours_label = (
                 f"{round(previous_hours):d}" if previous_hours >= 10.0 else f"{previous_hours:.1f}"
             )
-            self._emit_lifecycle_activity(
+            self.emit_lifecycle_activity(
                 kind="carbon_filter_replaced",
                 reason_key="carbon_filter_replaced",
                 detail=hours_label,
@@ -989,7 +974,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     unmet_demand_override=prev_unmet_demand,
                     advisor_phase_override=prev_phase,
                 )
-            self._emit_lifecycle_activity(
+            self.emit_lifecycle_activity(
                 kind="run_finished",
                 reason_key="run_finished",
                 to_state=next_phase.value,
@@ -1044,7 +1029,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         else:
             self.async_update_listeners()
 
-        matched_archived = self._find_archived_run(target_run_id)
+        matched_archived = self.find_archived_run(target_run_id)
         if is_active and matched_archived is None:
             total_kwh = self.stored_state.counters.energy_kwh_current_run
         else:
@@ -1054,12 +1039,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
         return target_run_id, updated_meta, g_per_kwh
 
-    def _find_archived_run(self, run_id: str) -> LastRunSummary | None:
-        return runs_of(self.stored_state).find_archived(run_id)
-
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:
         """Look up an archived run by ID (case-insensitive)."""
-        return self._find_archived_run(run_id)
+        return runs_of(self.stored_state).find_archived(run_id)
 
     async def async_capture_snapshot(
         self,
@@ -1096,15 +1078,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             run_id=run_id,
             curing_container_ids=curing_container_ids,
         )
-
-    def _locate_journal_entry(
-        self,
-        entry_id: str,
-        *,
-        run_id: str | None = None,
-    ) -> tuple[bool, LastRunSummary | None, int, RunJournalEntry]:
-        """Locate ``entry_id`` in the active run or archived runs."""
-        return _locate_journal_entry_impl(self, entry_id, run_id=run_id)
 
     async def async_update_journal_entry(
         self,
@@ -1190,18 +1163,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Reset daily irrigation runtime caps on local midnight rollover."""
         return _rollover_daily_budget_if_needed_impl(self, today_iso)
 
-    def _select_winning_tent_commands(
-        self, commands: tuple[ActuatorCommand, ...]
-    ) -> dict[str, ActuatorCommand]:
-        return _select_winning_tent_commands_impl(self, commands)
-
-    def _select_winning_irrigation_commands(
-        self,
-        irrigation_runtimes: Mapping[str, IrrigationZoneRuntime],
-        prev_zone_states: Mapping[str, IrrigationZonePersistentState],
-    ) -> list[tuple[ActuatorCommand, str, str]]:
-        return _select_winning_irrigation_commands_impl(self, irrigation_runtimes, prev_zone_states)
-
     async def _async_dispatch_tent_command(
         self,
         cmd: ActuatorCommand,
@@ -1265,8 +1226,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             else 0.0
         )
 
-        cfg = self._build_controller_config()
-        targets = self._build_effective_targets()
+        cfg = self.build_controller_config()
+        targets = self.build_effective_targets()
 
         photo_win = evaluate_photoperiod_window(
             local_dt.time(),
@@ -1504,9 +1465,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Return user-facing display name for this growbox."""
         return entry_display_name(self.entry)
 
-    def _growbox_display_name(self) -> str:
-        return self.growbox_display_name()
-
     def emit_lifecycle_activity(
         self,
         *,
@@ -1524,66 +1482,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             from_state=from_state,
             to_state=to_state,
             detail=detail,
-        )
-
-    def _emit_lifecycle_activity(
-        self,
-        *,
-        kind: str,
-        reason_key: str,
-        from_state: str | None = None,
-        to_state: str | None = None,
-        detail: str | None = None,
-    ) -> None:
-        self.emit_lifecycle_activity(
-            kind=kind,
-            reason_key=reason_key,
-            from_state=from_state,
-            to_state=to_state,
-            detail=detail,
-        )
-
-    def _build_command_before_dispatch(
-        self,
-        cmd: ActuatorCommand,
-        prev_snap: ActuatorStateSnapshot | None,
-        *,
-        now_utc: datetime,
-        subentry_id: str | None = None,
-        status_key: str = "status",
-        detail: str | None = None,
-    ) -> tuple[bool, Callable[[Context], None]]:
-        """Create a pre-dispatch Logbook attribution hook sharing the service call ``Context``."""
-        return _build_command_before_dispatch_impl(
-            self,
-            cmd,
-            prev_snap,
-            now_utc=now_utc,
-            subentry_id=subentry_id,
-            status_key=status_key,
-            detail=detail,
-        )
-
-    def _emit_command_activity(
-        self,
-        cmd: ActuatorCommand,
-        prev_snap: ActuatorStateSnapshot | None,
-        *,
-        subentry_id: str | None = None,
-        status_key: str = "status",
-        detail: str | None = None,
-        manual: bool = False,
-        context: Context | None = None,
-    ) -> None:
-        _emit_command_activity_impl(
-            self,
-            cmd,
-            prev_snap,
-            subentry_id=subentry_id,
-            status_key=status_key,
-            detail=detail,
-            manual=manual,
-            context=context,
         )
 
     def _emit_safety_and_hold_activities(
@@ -1679,13 +1577,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Return active phase targets (using latest tick snapshot when available)."""
         if self.data is not None:
             return self.data.snapshot.targets
-        return self._build_effective_targets()
+        return self.build_effective_targets()
 
     def controller_config(self) -> ControllerConfig:
         """Return active controller config (using latest tick snapshot when available)."""
         if self.data is not None:
             return self.data.snapshot.config
-        return self._build_controller_config()
+        return self.build_controller_config()
 
     def build_controller_config(self) -> ControllerConfig:
         """Build immutable ``ControllerConfig`` for this growbox entry."""
@@ -1697,9 +1595,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             room_has_heater=room_has_heater,
         )
 
-    def _build_controller_config(self) -> ControllerConfig:
-        return self.build_controller_config()
-
     def build_effective_targets(self) -> EffectivePhaseTargets:
         """Resolve active ``EffectivePhaseTargets`` for this growbox entry."""
         return _build_effective_targets_impl(
@@ -1707,9 +1602,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state,
             self.custom_recipe_subentries,
         )
-
-    def _build_effective_targets(self) -> EffectivePhaseTargets:
-        return self.build_effective_targets()
 
     def _read_standalone_power_watts(self) -> float:
         """Read ``CONF_POWER_SENSOR`` when no configured actuator adapter owns it."""

@@ -1141,7 +1141,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         # Flowering guard ignores allow_dark (Invariant 4).
         with patch.object(
             coord,
-            "_build_effective_targets",
+            "build_effective_targets",
             return_value=dc_replace(
                 coord.build_effective_targets(), dark_period_light_leak_guard=True
             ),
