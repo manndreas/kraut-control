@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import io
+import sys
+import types
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
+import homeassistant.components as ha_components
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
@@ -576,11 +579,16 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
     ):
         assert await async_fetch_camera_bytes(hass, "image.tent_snap") == png_bytes
 
-    # Patch the attribute (not sys.modules): ``from homeassistant.components import camera``
-    # resolves via the package attribute once any other test has imported the real module.
-    with patch(
-        "homeassistant.components.camera.async_get_image",
-        new=AsyncMock(return_value=SimpleNamespace(content=png_bytes)),
+    # ``from homeassistant.components import camera`` resolves via the package attribute when
+    # another test already imported the real module, otherwise via sys.modules; the real module
+    # may not even import in CI. Patch both so the fake wins in either order.
+    fake_cam_mod = types.ModuleType("homeassistant.components.camera")
+    fake_cam_mod.async_get_image = AsyncMock(  # type: ignore[attr-defined]
+        return_value=SimpleNamespace(content=png_bytes)
+    )
+    with (
+        patch.dict(sys.modules, {"homeassistant.components.camera": fake_cam_mod}),
+        patch.object(ha_components, "camera", fake_cam_mod, create=True),
     ):
         assert await async_fetch_camera_bytes(hass, "camera.tent_cam") == png_bytes
 
