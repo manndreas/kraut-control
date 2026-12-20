@@ -247,3 +247,24 @@ def compute_run_energy_projection(
         else estimate_remaining_run_days(active_phase, genetics, phase_day=phase_day)
     )
     return RunEnergyProjection(projection, elapsed_hours, phase_day, remaining)
+
+
+def device_fault_active(data: GrowboxCoordinatorData) -> bool:
+    """True when device faults are present outside the startup grace window."""
+    return not data.in_startup_grace and bool(data.device_fault_reasons)
+
+
+def sensor_degraded_active(data: GrowboxCoordinatorData) -> bool:
+    """True when sensors are degraded outside the startup grace window."""
+    return data.sensor_degraded and not data.in_startup_grace
+
+
+def reservoir_drift_state(runtime: Any) -> bool | None:
+    """Return nutrient-drift state for one irrigation zone runtime.
+
+    ``None`` (unknown) when every configured reservoir sensor is offline.
+    """
+    tel = runtime.telemetry
+    if tel.ec_ms_cm is None and tel.ph is None and tel.water_temp_c is None:
+        return None
+    return bool(runtime.result.nutrient_drift_detected)

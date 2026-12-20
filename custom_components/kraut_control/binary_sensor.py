@@ -24,7 +24,13 @@ from .const import (
     CONF_WATER_TEMP_SENSOR,
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
-from .coordinator.read_models import assess_growbox_mold, assess_lung_room_mold
+from .coordinator.read_models import (
+    assess_growbox_mold,
+    assess_lung_room_mold,
+    device_fault_active,
+    reservoir_drift_state,
+    sensor_degraded_active,
+)
 from .engine import LIGHT_LEAK_EVENT_CODES
 from .entity import KrautControlEntity
 from .i18n import format_mold_alert_detail, normalize_language, t_or
@@ -104,14 +110,14 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="sensor_degraded",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: d.sensor_degraded and not d.in_startup_grace,
+        is_on_fn=sensor_degraded_active,
     ),
     KrautControlBinarySensorDescription(
         key="device_fault",
         translation_key="device_fault",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: not d.in_startup_grace and bool(d.device_fault_reasons),
+        is_on_fn=device_fault_active,
         extra_attrs_fn=_device_fault_attributes,
     ),
     KrautControlBinarySensorDescription(
@@ -262,11 +268,7 @@ class KrautControlIrrigationNutrientDriftBinarySensor(KrautControlEntity, Binary
         rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
         if rt is None:
             return None
-        tel = rt.telemetry
-        # Report unknown rather than False when all configured reservoir sensors are offline.
-        if tel.ec_ms_cm is None and tel.ph is None and tel.water_temp_c is None:
-            return None
-        return rt.result.nutrient_drift_detected
+        return reservoir_drift_state(rt)
 
 
 class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorEntity):

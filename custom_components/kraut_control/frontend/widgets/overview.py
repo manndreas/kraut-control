@@ -32,7 +32,10 @@ from ...coordinator.read_models import (
     assess_growbox_mold,
     assess_lung_room_mold,
     collect_override_summary,
+    device_fault_active,
+    reservoir_drift_state,
     resolve_stability_summary,
+    sensor_degraded_active,
 )
 from ...engine import (
     LIGHT_LEAK_EVENT_CODES,
@@ -209,11 +212,7 @@ def _collect_irrigation_alerts(
                     ),
                 )
             )
-        tel = rt.telemetry
-        has_reservoir_reading = (
-            tel.ec_ms_cm is not None or tel.ph is not None or tel.water_temp_c is not None
-        )
-        if has_reservoir_reading and rt.result.nutrient_drift_detected:
+        if reservoir_drift_state(rt):
             drift_zones.append(
                 (
                     zone_name,
@@ -425,7 +424,7 @@ def _build_active_alerts(
     if data is None:
         return alerts
 
-    if not data.in_startup_grace and data.device_fault_reasons:
+    if device_fault_active(data):
         summary = ", ".join(
             t_or(resolved_lang, f"logbook.reasons.{reason}", reason)
             for reason in data.device_fault_reasons
@@ -508,7 +507,7 @@ def _build_active_alerts(
         )
     )
 
-    if data.sensor_degraded and not data.in_startup_grace:
+    if sensor_degraded_active(data):
         alerts.append(
             {
                 "kind": "sensor_degraded",
