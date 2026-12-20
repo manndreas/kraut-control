@@ -1113,7 +1113,7 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
         nudge_cmd = _cmd(
             actuator_id="fan.ctx_exh",
             level_pct=float(nudge_pct),
-            reason_key=coord._activity_debouncer._last_by_actuator["fan.ctx_exh"].reason_key,
+            reason_key=coord.activity.debouncer._last_by_actuator["fan.ctx_exh"].reason_key,
         )
         await async_dispatch_tent_command(
             coord,

@@ -108,10 +108,12 @@ async def async_dispatch_tent_command(
         before_dispatch=before_dispatch,
     )
     # Clear hold-release tag on coalesce too, but only advance debouncer on real dispatch.
-    if apply_res.dispatched or apply_res.coalesced:
-        coordinator._pending_hold_release_log.discard(cmd.actuator_id)
-    if apply_res.dispatched and log_full:
-        coordinator._activity_debouncer.record_logged_command(cmd)
+    coordinator.activity.note_dispatch(
+        cmd,
+        dispatched=apply_res.dispatched,
+        coalesced=apply_res.coalesced,
+        log_full=log_full,
+    )
     # Keep _last_applied_command aligned on sibling adapters sharing an entity so their
     # convergence and fault checks do not treat the winning role's state as drift.
     if apply_res.dispatched or apply_res.coalesced:
@@ -147,10 +149,12 @@ async def async_dispatch_irrigation_entry(
         now_utc=now_utc,
         before_dispatch=before_dispatch,
     )
-    if irr_res.dispatched or irr_res.coalesced:
-        coordinator._pending_hold_release_log.discard(cmd.actuator_id)
-    if irr_res.dispatched and log_full:
-        coordinator._activity_debouncer.record_logged_command(cmd)
+    coordinator.activity.note_dispatch(
+        cmd,
+        dispatched=irr_res.dispatched,
+        coalesced=irr_res.coalesced,
+        log_full=log_full,
+    )
 
 
 async def async_dispatch_tick_commands(

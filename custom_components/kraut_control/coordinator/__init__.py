@@ -75,7 +75,7 @@ from ..journal_service import (
 from ..journal_service import (
     async_update_journal_entry as _async_update_journal_entry_impl,
 )
-from ..logbook import ActivityDebouncer
+from ..logbook import ActuatorActivityTracker
 from ..lung_room import LungRoomDomainCoordinator
 from ..run_lifecycle import (
     UNSET,
@@ -136,9 +136,6 @@ from .irrigation import (
 )
 from .irrigation import (
     async_water_zone_now as _async_water_zone_now_impl,
-)
-from .telemetry import (
-    emit_safety_and_hold_activities as _emit_safety_and_hold_activities_impl,
 )
 from .tick import async_execute_tick
 
@@ -207,12 +204,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
         self._last_snapshot_failure_utc: datetime | None = None
-        self._activity_debouncer = ActivityDebouncer()
-        self._logged_safety_codes: set[str] = set()
-        self._logged_irrigation_safety_codes: set[tuple[str, str]] = set()
         # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
-        self._logged_manual_holds: set[str] = set(state.manual_holds)
-        self._pending_hold_release_log: set[str] = set()
+        self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -486,9 +479,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state.inspection_light_until = None
             self.stored_state.manual_holds.clear()
             self.stored_state.excluded_actuators.clear()
-            self._logged_manual_holds.clear()
-            self._pending_hold_release_log.clear()
-            self._activity_debouncer.clear()
+            self.activity.reset()
             self.override_tracker.clear_hold()
             self.override_tracker.clear_exclusion()
             self._domain_arbiter.clear_room_holds(self._room_key)
@@ -517,16 +508,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self.override_tracker.set_exclusion(act_id, until_utc)
                 self.stored_state.excluded_actuators[act_id] = until_utc
                 self.stored_state.manual_holds.pop(act_id, None)
-                self._logged_manual_holds.discard(act_id)
-                self._pending_hold_release_log.discard(act_id)
             else:
                 self.override_tracker.clear_exclusion(act_id)
                 self.override_tracker.clear_hold(act_id)
                 self.stored_state.excluded_actuators.pop(act_id, None)
                 self.stored_state.manual_holds.pop(act_id, None)
-                self._logged_manual_holds.discard(act_id)
-                self._pending_hold_release_log.discard(act_id)
-            self._activity_debouncer.forget(act_id)
+            self.activity.forget_actuator(act_id)
 
     async def async_set_actuator_exclusion(
         self,
@@ -1023,32 +1010,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             from_state=from_state,
             to_state=to_state,
             detail=detail,
-        )
-
-    def _emit_safety_and_hold_activities(
-        self,
-        result: TickResult,
-        irrigation_runtimes: dict[str, IrrigationZoneRuntime],
-        *,
-        now_utc: datetime,
-    ) -> None:
-        (
-            self._logged_safety_codes,
-            self._logged_irrigation_safety_codes,
-            self._logged_manual_holds,
-        ) = _emit_safety_and_hold_activities_impl(
-            self.hass,
-            entry_id=self.entry.entry_id,
-            growbox_name=self.growbox_display_name(),
-            adapters=self.adapters,
-            activity_debouncer=self._activity_debouncer,
-            result=result,
-            irrigation_runtimes=irrigation_runtimes,
-            active_holds=self.stored_state.manual_holds,
-            logged_safety_codes=self._logged_safety_codes,
-            logged_irrigation_safety_codes=self._logged_irrigation_safety_codes,
-            logged_manual_holds=self._logged_manual_holds,
-            now_utc=now_utc,
         )
 
     def _schedule_pulse_wakeup(self, next_utc: datetime | None) -> None:

@@ -31,13 +31,14 @@ from ..telemetry import (
     read_lung_room_zone,
     read_outdoor_zone,
 )
+from .activity import emit_safety_and_hold_activities
 from .dispatch import async_dispatch_tick_commands
+from .faults import collect_device_faults
 from .irrigation import (
     IrrigationZoneRuntime,
     evaluate_all_irrigation_zones,
     rollover_daily_budget_if_needed,
 )
-from .telemetry import collect_device_faults
 
 if TYPE_CHECKING:
     from ..engine import (
@@ -244,11 +245,7 @@ def sync_stored_state(
     coord.stored_state.manual_holds = new_holds
     # Forget expired holds from the debouncer so the next autopilot command logs and is
     # tagged as resuming from manual hold.
-    for expired_id in coord._logged_manual_holds - set(new_holds):
-        coord._activity_debouncer.forget(expired_id)
-        coord._pending_hold_release_log.add(expired_id)
-    for held_id in new_holds:
-        coord._pending_hold_release_log.discard(held_id)
+    coord.activity.note_hold_releases(new_holds)
     if new_holds != prev_holds:
         needs_immediate_save = True
     prev_exclusions = dict(coord.stored_state.excluded_actuators)
@@ -258,7 +255,7 @@ def sync_stored_state(
     )
     merged_exclusions: dict[str, datetime | None] = {**active_tent_excl, **active_room_excl}
     for expired_excl_id in set(prev_exclusions) - set(merged_exclusions):
-        coord._activity_debouncer.forget(expired_excl_id)
+        coord.activity.debouncer.forget(expired_excl_id)
     coord.stored_state.excluded_actuators = merged_exclusions
     if merged_exclusions != prev_exclusions:
         needs_immediate_save = True
@@ -333,13 +330,13 @@ async def commit_tick(
         prev_zone_states=prev_zone_states,
     )
 
-    coord._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
+    emit_safety_and_hold_activities(coord, result, irrigation_runtimes, now_utc=now_utc)
 
     # Re-sync manual holds immediately if a P0/P1 emergency command cleared a hold
     post_holds = coord.override_tracker.active_holds(now_utc=now_utc)
     if post_holds != coord.stored_state.manual_holds:
         coord.stored_state.manual_holds = post_holds
-        coord._logged_manual_holds &= set(post_holds)
+        coord.activity.retain_holds(post_holds)
         await coord.store.async_save(coord.stored_state)
 
 

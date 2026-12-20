@@ -60,7 +60,7 @@ from .engine import (
 )
 from .identifiers import config_entry_unique_id
 from .logbook import (
-    ActivityDebouncer,
+    ActuatorActivityTracker,
     async_fire_activity_event,
     async_fire_command_event,
     command_state_transition,
@@ -143,11 +143,17 @@ class _SharedRoomRuntime:
     member_subentries: dict[str, tuple[str, str]] = field(default_factory=dict)
     member_configs: dict[str, _RoomConfigSignature] = field(default_factory=dict)
     member_refresh_callbacks: dict[str, Callable[[], Any]] = field(default_factory=dict)
-    activity_debouncer: ActivityDebouncer = field(default_factory=ActivityDebouncer)
-    logged_manual_holds: set[str] = field(default_factory=set)
-    pending_hold_release_log: set[str] = field(default_factory=set)
+    activity: ActuatorActivityTracker = field(default_factory=ActuatorActivityTracker)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
+
+
+def _carry_over_activity(existing: _SharedRoomRuntime | None) -> ActuatorActivityTracker:
+    """Return a tracker for a rebuilt room, keeping hold bookkeeping from ``existing``."""
+    tracker = ActuatorActivityTracker()
+    if existing is not None:
+        tracker.copy_hold_state_from(existing.activity)
+    return tracker
 
 
 class LungRoomDomainCoordinator:
@@ -573,15 +579,7 @@ class LungRoomDomainCoordinator:
             member_subentries=member_subs,
             member_configs=member_cfgs,
             member_refresh_callbacks=member_cbs,
-            activity_debouncer=(
-                existing.activity_debouncer if existing is not None else ActivityDebouncer()
-            ),
-            logged_manual_holds=(
-                set(existing.logged_manual_holds) if existing is not None else set()
-            ),
-            pending_hold_release_log=(
-                set(existing.pending_hold_release_log) if existing is not None else set()
-            ),
+            activity=_carry_over_activity(existing),
             was_standby=existing.was_standby if existing is not None else True,
             last_result=existing.last_result if existing is not None else None,
         )
@@ -592,9 +590,7 @@ class LungRoomDomainCoordinator:
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
             room.override_tracker.clear_exclusion()
-            room.logged_manual_holds.clear()
-            room.pending_hold_release_log.clear()
-            room.activity_debouncer.clear()
+            room.activity.reset()
 
     def active_room_holds(
         self,
@@ -636,9 +632,7 @@ class LungRoomDomainCoordinator:
         if actuator_id not in room.adapters:
             return False
         room.override_tracker.set_exclusion(actuator_id, until_utc)
-        room.activity_debouncer.forget(actuator_id)
-        room.logged_manual_holds.discard(actuator_id)
-        room.pending_hold_release_log.discard(actuator_id)
+        room.activity.forget_actuator(actuator_id)
         # Drop any saved pre-override snapshot so exiting standby won't overwrite manual control.
         if room.ventilation_adapter is not None and room.targets.ventilation_id == actuator_id:
             room.ventilation_adapter.clear_transient_snapshot()
@@ -657,13 +651,9 @@ class LungRoomDomainCoordinator:
         room.override_tracker.clear_exclusion(actuator_id)
         room.override_tracker.clear_hold(actuator_id)
         if actuator_id is not None:
-            room.activity_debouncer.forget(actuator_id)
-            room.logged_manual_holds.discard(actuator_id)
-            room.pending_hold_release_log.discard(actuator_id)
+            room.activity.forget_actuator(actuator_id)
         else:
-            room.activity_debouncer.clear()
-            room.logged_manual_holds.clear()
-            room.pending_hold_release_log.clear()
+            room.activity.reset()
         return True
 
     def has_other_registered_entries(self, room_key: str | None, entry_id: str) -> bool:
@@ -813,7 +803,7 @@ class LungRoomDomainCoordinator:
         if room.was_standby:
             return
         room.was_standby = True
-        room.activity_debouncer.clear()
+        room.activity.debouncer.clear()
         if room.ventilation_adapter is None:
             return
         vent_id = room.targets.ventilation_id
@@ -888,7 +878,7 @@ class LungRoomDomainCoordinator:
                         context=ctx,
                     )
                 )
-                room.activity_debouncer.forget(vent_id)
+                room.activity.debouncer.forget(vent_id)
 
     def _build_room_before_dispatch(
         self,
@@ -899,7 +889,7 @@ class LungRoomDomainCoordinator:
         primary_entry_id: str | None,
     ) -> tuple[bool, Callable[[Context], None]]:
         """Create a pre-dispatch attribution hook for a shared Lung-Room actuator command."""
-        log_full = primary_entry_id is not None and room.activity_debouncer.will_log_command(cmd)
+        log_full = primary_entry_id is not None and room.activity.debouncer.will_log_command(cmd)
         room_title = self._room_display_name(room, primary_entry_id)
 
         def _before_dispatch(ctx: Context) -> None:
@@ -912,7 +902,7 @@ class LungRoomDomainCoordinator:
                     subentry_id=sub_id,
                 )
                 from_st, to_st = command_state_transition(cmd, prev_snap)
-                resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
+                resumed_from_hold = room.activity.resumed_from_hold(cmd.actuator_id)
                 async_fire_activity_event(
                     self._hass,
                     name=entry_room_title,
@@ -966,10 +956,12 @@ class LungRoomDomainCoordinator:
             )
             # Clear pending hold-release flag on coalesced commands too so a later command isn't
             # misattributed as resuming from manual hold.
-            if apply_res.dispatched or apply_res.coalesced:
-                room.pending_hold_release_log.discard(cmd.actuator_id)
-            if apply_res.dispatched and log_full:
-                room.activity_debouncer.record_logged_command(cmd)
+            room.activity.note_dispatch(
+                cmd,
+                dispatched=apply_res.dispatched,
+                coalesced=apply_res.coalesced,
+                log_full=log_full,
+            )
 
     def _log_new_room_manual_holds(
         self,
@@ -979,33 +971,25 @@ class LungRoomDomainCoordinator:
         now_utc: datetime,
     ) -> None:
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
-        for changed_id in room.logged_manual_holds ^ set(active_holds):
-            room.activity_debouncer.forget(changed_id)
+        name = status_eid = dev_id = None
         if primary_entry_id is not None:
-            sub_id, room_title = room.member_subentries[primary_entry_id]
+            sub_id, name = room.member_subentries[primary_entry_id]
             dev_id, status_eid = resolve_device_and_status_entity(
                 self._hass,
                 entry_id=primary_entry_id,
                 status_key="lung_room_status",
                 subentry_id=sub_id,
             )
-            for act_id, hold_until in active_holds.items():
-                if act_id in room.logged_manual_holds:
-                    continue
-                hold_adapter = room.adapters.get(act_id)
-                mins = max(1, round((hold_until - now_utc).total_seconds() / 60.0))
-                async_fire_activity_event(
-                    self._hass,
-                    name=room_title,
-                    kind="manual_hold",
-                    reason_key="manual_hold_active",
-                    entity_id=status_eid,
-                    device_id=dev_id,
-                    role=hold_adapter.role.value if hold_adapter is not None else None,
-                    target_entity_id=act_id,
-                    detail=str(mins),
-                )
-        room.logged_manual_holds = set(active_holds)
+        room.activity.emit_new_manual_holds(
+            self._hass,
+            active_holds=active_holds,
+            adapters=room.adapters,
+            now_utc=now_utc,
+            name=name or "",
+            status_eid=status_eid,
+            device_id=dev_id,
+            announce=primary_entry_id is not None,
+        )
 
     def _reconcile_surviving_room_config(self, room: _SharedRoomRuntime) -> None:
         """Rebuild adapters/targets if unloading a conflicting tent leaves a clean consensus."""
@@ -1064,11 +1048,7 @@ class LungRoomDomainCoordinator:
 
         # Detect expired holds before dispatch so resumed commands log from_manual_hold=True.
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
-        for expired_id in room.logged_manual_holds - set(active_holds):
-            room.activity_debouncer.forget(expired_id)
-            room.pending_hold_release_log.add(expired_id)
-        for held_id in active_holds:
-            room.pending_hold_release_log.discard(held_id)
+        room.activity.note_hold_releases(active_holds)
 
         primary_entry_id = (
             result.winning_growbox_id

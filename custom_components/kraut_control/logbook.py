@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 from homeassistant.components.logbook import (
@@ -163,6 +164,116 @@ class ActivityDebouncer:
     def clear(self) -> None:
         """Reset tracked actuator history."""
         self._last_by_actuator.clear()
+
+
+class ActuatorActivityTracker:
+    """Per-scope (tent or shared room) logbook bookkeeping for actuator and hold activity.
+
+    Owns the debouncer plus the rising-edge sets for manual holds and safety events, so the
+    coordinator, dispatch helpers and the Lung-Room arbiter never poke at private fields.
+    """
+
+    __slots__ = (
+        "debouncer",
+        "logged_irrigation_safety_codes",
+        "logged_manual_holds",
+        "logged_safety_codes",
+        "pending_hold_release_log",
+    )
+
+    def __init__(self, *, logged_manual_holds: Iterable[str] = ()) -> None:
+        self.debouncer = ActivityDebouncer()
+        self.logged_manual_holds: set[str] = set(logged_manual_holds)
+        self.pending_hold_release_log: set[str] = set()
+        self.logged_safety_codes: set[str] = set()
+        self.logged_irrigation_safety_codes: set[tuple[str, str]] = set()
+
+    def copy_hold_state_from(self, other: ActuatorActivityTracker) -> None:
+        """Carry hold bookkeeping over from a previous tracker (shared room rebuild)."""
+        self.debouncer = other.debouncer
+        self.logged_manual_holds = set(other.logged_manual_holds)
+        self.pending_hold_release_log = set(other.pending_hold_release_log)
+
+    def reset(self) -> None:
+        """Forget all hold and debouncer history (resume autopilot)."""
+        self.logged_manual_holds.clear()
+        self.pending_hold_release_log.clear()
+        self.debouncer.clear()
+
+    def forget_actuator(self, actuator_id: str) -> None:
+        """Forget hold and debouncer history for one actuator (exclusion set or cleared)."""
+        self.debouncer.forget(actuator_id)
+        self.logged_manual_holds.discard(actuator_id)
+        self.pending_hold_release_log.discard(actuator_id)
+
+    def resumed_from_hold(self, actuator_id: str) -> bool:
+        """Peek whether the next command on ``actuator_id`` resumes from a manual hold."""
+        return actuator_id in self.pending_hold_release_log
+
+    def note_hold_releases(self, active_holds: Iterable[str]) -> None:
+        """Tag actuators whose hold just expired so their next command logs as resumed."""
+        active = set(active_holds)
+        for expired_id in self.logged_manual_holds - active:
+            self.debouncer.forget(expired_id)
+            self.pending_hold_release_log.add(expired_id)
+        for held_id in active:
+            self.pending_hold_release_log.discard(held_id)
+
+    def note_dispatch(
+        self,
+        cmd: ActuatorCommand,
+        *,
+        dispatched: bool,
+        coalesced: bool,
+        log_full: bool,
+    ) -> None:
+        """Update bookkeeping after ``async_apply``: clear hold tag, advance the debouncer."""
+        if dispatched or coalesced:
+            self.pending_hold_release_log.discard(cmd.actuator_id)
+        if dispatched and log_full:
+            self.debouncer.record_logged_command(cmd)
+
+    def retain_holds(self, active_holds: Iterable[str]) -> None:
+        """Drop logged holds that a P0/P1 command cleared mid-tick."""
+        self.logged_manual_holds &= set(active_holds)
+
+    def emit_new_manual_holds(
+        self,
+        hass: HomeAssistant,
+        *,
+        active_holds: Mapping[str, datetime],
+        adapters: Mapping[str, Any],
+        now_utc: datetime,
+        name: str,
+        status_eid: str | None,
+        device_id: str | None,
+        announce: bool = True,
+    ) -> None:
+        """Fire rising-edge ``manual_hold`` events and record the current holds as logged.
+
+        Resets debouncer history on hold start/end so the first autopilot command after a
+        manual hold expires always logs even within the continuous delta threshold.
+        """
+        for changed_id in self.logged_manual_holds ^ set(active_holds):
+            self.debouncer.forget(changed_id)
+        if announce:
+            for act_id, hold_until in active_holds.items():
+                if act_id in self.logged_manual_holds:
+                    continue
+                adapter = adapters.get(act_id)
+                mins = max(1, round((hold_until - now_utc).total_seconds() / 60.0))
+                async_fire_activity_event(
+                    hass,
+                    name=name,
+                    kind="manual_hold",
+                    reason_key="manual_hold_active",
+                    entity_id=status_eid,
+                    device_id=device_id,
+                    role=adapter.role.value if adapter is not None else None,
+                    target_entity_id=act_id,
+                    detail=str(mins),
+                )
+        self.logged_manual_holds = set(active_holds)
 
 
 def priority_code(priority: PriorityTier) -> str:
