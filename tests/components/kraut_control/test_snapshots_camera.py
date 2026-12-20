@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import io
-import sys
-import types
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -578,11 +576,12 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
     ):
         assert await async_fetch_camera_bytes(hass, "image.tent_snap") == png_bytes
 
-    fake_cam_mod = types.ModuleType("homeassistant.components.camera")
-    fake_cam_mod.async_get_image = AsyncMock(  # type: ignore[attr-defined]
-        return_value=SimpleNamespace(content=png_bytes)
-    )
-    with patch.dict(sys.modules, {"homeassistant.components.camera": fake_cam_mod}):
+    # Patch the attribute (not sys.modules): ``from homeassistant.components import camera``
+    # resolves via the package attribute once any other test has imported the real module.
+    with patch(
+        "homeassistant.components.camera.async_get_image",
+        new=AsyncMock(return_value=SimpleNamespace(content=png_bytes)),
+    ):
         assert await async_fetch_camera_bytes(hass, "camera.tent_cam") == png_bytes
 
     with patch(
