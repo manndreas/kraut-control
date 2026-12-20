@@ -20,7 +20,7 @@ import {
   resolveOverviewCardTone,
   resolveOverviewTimers,
   shouldPollCameraPreview,
-} from "../src/cards/overview-card.ts";
+} from "../src/cards/overview/overview-card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
 import type { GrowboxOverviewPayload, HassConnection } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";

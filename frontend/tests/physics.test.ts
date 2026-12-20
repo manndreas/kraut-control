@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { esc } from "../src/field_guide/live.ts";
+import { esc } from "../src/cards/field_guide/live.ts";
 import {
   absHumidityGm3,
   bandClass,
@@ -18,7 +18,7 @@ import {
   svpKpa,
   tentBandCompare,
   vpdStatus,
-} from "../src/field_guide/physics.ts";
+} from "../src/cards/field_guide/physics.ts";
 import type { TentContext } from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
 

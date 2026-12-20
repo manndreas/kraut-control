@@ -19,7 +19,7 @@ const {
   findNearestPointIndex,
   classifyMetricStatus,
   isRecorderUnavailableError,
-} = await import("../src/cards/climate-chart-card.ts");
+} = await import("../src/cards/climate_chart/climate-chart-card.ts");
 
 test("climate chart parsers handle compressed/uncompressed history, statistics, and downsampling", () => {
   assert.equal(toEpochMs(1_700_000_000), 1_700_000_000_000);

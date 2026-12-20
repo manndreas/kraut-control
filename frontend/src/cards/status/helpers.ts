@@ -1,0 +1,354 @@
+/**
+ * Pure presentation, alert-resolution, and timer-countdown helpers for
+ * `custom:kraut-control-status-card`.
+ */
+
+import type { StatusCardI18nKey } from "../../generated/card_i18n.ts";
+import type { HassEntityState } from "../../types.ts";
+
+export type StatusTone = "green" | "blue" | "amber" | "orange" | "red" | "cyan" | "grey";
+
+export interface StatusPresentation {
+  tone: StatusTone;
+  icon: string;
+}
+
+export type StatusAlertSeverity = "error" | "warning" | "info";
+
+export type StatusAlertKind =
+  | "dark_period_light_leak"
+  | "device_fault"
+  | "sensor_degraded"
+  | "condensation_risk"
+  | "lung_room_mold_risk"
+  | "irrigation_lockout";
+
+export interface StatusAlertConfig {
+  entity: string;
+  kind?: StatusAlertKind;
+  severity?: StatusAlertSeverity;
+  name?: string;
+  context?: string;
+  icon?: string;
+  detail_attribute?: string;
+  navigation_path?: string;
+}
+
+export interface ResolvedStatusAlert {
+  entity: string;
+  kind?: StatusAlertKind;
+  severity: StatusAlertSeverity;
+  icon: string;
+  title: string;
+  detail: string;
+  navigationPath?: string;
+}
+
+export type StatusTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
+
+export interface ResolvedStatusTimer {
+  kind: StatusTimerKind;
+  icon: string;
+  label: string;
+  endsAtMs: number;
+  remainingLabel: string;
+  entity?: string;
+}
+
+export interface StatusTimerConfig {
+  maintenance_pause_ends_entity?: string;
+  manual_hold_ends_entity?: string;
+}
+
+export type StatusLocaleStrings = Readonly<Record<StatusCardI18nKey, string>>;
+
+const _RESUMABLE_STATES = new Set([
+  "paused_maintenance",
+  "paused_door_open",
+  "paused_window_open",
+  "manual_override",
+  "inspection_light",
+]);
+
+const _SEVERITY_ORDER: Readonly<Record<StatusAlertSeverity, number>> = {
+  error: 0,
+  warning: 1,
+  info: 2,
+};
+
+const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
+
+/** Map every `ControllerStatus` state value to its semantic accent tone and MDI icon. */
+export function resolveStatusPresentation(state: string | null | undefined): StatusPresentation {
+  switch (state) {
+    case "optimal":
+    case "idle":
+      return { tone: "green", icon: "mdi:check-circle-outline" };
+    case "cooling_passive":
+    case "ventilation_boost":
+      return { tone: "blue", icon: "mdi:fan" };
+    case "cooling_active":
+    case "cooling":
+      return { tone: "blue", icon: "mdi:snowflake" };
+    case "heating":
+      return { tone: "blue", icon: "mdi:fire" };
+    case "humidifying":
+      return { tone: "blue", icon: "mdi:water-plus" };
+    case "dehumidifying":
+      return { tone: "blue", icon: "mdi:water-minus" };
+    case "pre_dark_purge":
+      return { tone: "blue", icon: "mdi:weather-sunset-down" };
+    case "ventilation_throttled":
+      return { tone: "amber", icon: "mdi:fan-minus" };
+    case "mold_guard":
+      return { tone: "orange", icon: "mdi:water-alert-outline" };
+    case "out_of_range":
+      return { tone: "amber", icon: "mdi:alert-outline" };
+    case "paused_door_open":
+      return { tone: "amber", icon: "mdi:door-open" };
+    case "paused_window_open":
+      return { tone: "amber", icon: "mdi:window-open-variant" };
+    case "paused_maintenance":
+      return { tone: "amber", icon: "mdi:pause-circle-outline" };
+    case "inspection_light":
+      return { tone: "amber", icon: "mdi:flashlight" };
+    case "manual_override":
+      return { tone: "orange", icon: "mdi:hand-back-left-outline" };
+    case "emergency_leak_lockout":
+      return { tone: "red", icon: "mdi:water-alert" };
+    case "emergency_thermal_cutoff":
+      return { tone: "red", icon: "mdi:thermometer-alert" };
+    case "fault_empty_tank":
+      return { tone: "red", icon: "mdi:cup-off-outline" };
+    case "advisor_observing":
+      return { tone: "cyan", icon: "mdi:eye-outline" };
+    // standby, unknown, unavailable, and any future fallback status
+    default:
+      return { tone: "grey", icon: "mdi:power-standby" };
+  }
+}
+
+/** Return true when `subtitle` merely repeats `title` (ignoring case/punctuation). */
+export function isRedundantSubtitle(title: string, subtitle: string): boolean {
+  const norm = (s: string): string =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß]+/gi, " ")
+      .trim();
+  const a = norm(title);
+  const b = norm(subtitle);
+  return Boolean(a && b && a === b);
+}
+
+/** Normalize raw `active_priority` attribute (e.g. `P2_CLIMATE` or `P2`) to `P0`..`P4`. */
+export function formatPriorityBadge(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const match = /^P([0-4])/i.exec(raw.trim());
+  return match ? `P${match[1]}` : null;
+}
+
+/** Return true when the status card should offer a direct "Resume Autopilot" action. */
+export function shouldShowResumeAction(
+  stateObj: HassEntityState | undefined,
+  resumeEntity: string | null | undefined,
+): boolean {
+  if (!resumeEntity || !stateObj) return false;
+  if (_RESUMABLE_STATES.has(stateObj.state)) return true;
+  // Also check attributes because higher-priority states (e.g. active cooling) can mask
+  // concurrent pauses, manual holds, or per-device exclusions.
+  const attrs = stateObj.attributes ?? {};
+  if (
+    attrs.maintenance_pause_active === true ||
+    attrs.inspection_light_active === true ||
+    attrs.manual_override_active === true
+  ) {
+    return true;
+  }
+  const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
+  return Number.isFinite(excludedCount) && excludedCount > 0;
+}
+
+/** Return default severity and MDI icon for a known KrautControl problem alert kind. */
+export function resolveAlertMeta(kind: StatusAlertKind | undefined): {
+  severity: StatusAlertSeverity;
+  icon: string;
+} {
+  switch (kind) {
+    case "dark_period_light_leak":
+      return { severity: "error", icon: "mdi:lightbulb-alert-outline" };
+    case "device_fault":
+      return { severity: "error", icon: "mdi:alert-circle-outline" };
+    case "condensation_risk":
+      return { severity: "error", icon: "mdi:water-alert-outline" };
+    case "lung_room_mold_risk":
+      return { severity: "error", icon: "mdi:home-alert-outline" };
+    case "irrigation_lockout":
+      return { severity: "error", icon: "mdi:water-off-outline" };
+    case "sensor_degraded":
+      return { severity: "warning", icon: "mdi:thermometer-alert" };
+    default:
+      return { severity: "warning", icon: "mdi:alert-outline" };
+  }
+}
+
+/** Collect all currently active (`state === "on"`) problem alerts sorted by severity. */
+export function collectActiveAlerts(
+  alertsConfig: readonly StatusAlertConfig[] | undefined,
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  labels: StatusLocaleStrings,
+): ResolvedStatusAlert[] {
+  if (!alertsConfig || alertsConfig.length === 0 || !states) return [];
+
+  const active: ResolvedStatusAlert[] = [];
+  for (const cfg of alertsConfig) {
+    if (!cfg?.entity) continue;
+    const st = states[cfg.entity];
+    if (st?.state !== "on") continue;
+
+    const defaults = resolveAlertMeta(cfg.kind);
+    const severity: StatusAlertSeverity = cfg.severity ?? defaults.severity;
+    const icon = cfg.icon || defaults.icon;
+    const attrs = st.attributes ?? {};
+
+    const kindLabel = cfg.kind
+      ? (labels as Readonly<Record<string, string>>)[`alert_${cfg.kind}`]
+      : "";
+    const friendly =
+      typeof attrs.friendly_name === "string" && attrs.friendly_name.trim()
+        ? attrs.friendly_name.trim()
+        : "";
+    const baseTitle = cfg.name?.trim() || kindLabel || friendly || cfg.entity;
+    const ctx = cfg.context?.trim();
+    const title = ctx ? `${baseTitle} · ${ctx}` : baseTitle;
+
+    const detail =
+      cfg.detail_attribute && attrs[cfg.detail_attribute] != null
+        ? String(attrs[cfg.detail_attribute]).trim()
+        : "";
+
+    active.push({
+      entity: cfg.entity,
+      kind: cfg.kind,
+      severity,
+      icon,
+      title,
+      detail,
+      navigationPath: cfg.navigation_path?.trim() || undefined,
+    });
+  }
+
+  return active.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+}
+
+/** Escalate the outer status-card accent bar when higher-severity problems are active. */
+export function resolveEffectiveCardTone(
+  baseTone: StatusTone,
+  activeAlerts: readonly ResolvedStatusAlert[],
+): StatusTone {
+  if (activeAlerts.some((a) => a.severity === "error")) {
+    return "red";
+  }
+  if (activeAlerts.some((a) => a.severity === "warning") && _CALM_TONES.has(baseTone)) {
+    return "amber";
+  }
+  return baseTone;
+}
+
+/** Format a future timestamp delta into concise localized remaining time (`< 1 min`, `14 min left`, `1 h 15 min left`). */
+export function formatRemainingCountdown(
+  endsAtMs: number,
+  nowMs: number,
+  labels: StatusLocaleStrings,
+): string | null {
+  const diffMs = endsAtMs - nowMs;
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return null;
+  if (diffMs < 60_000) return labels.less_than_minute;
+
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  if (totalMinutes < 60) {
+    return labels.remaining_min.replace("{min}", String(totalMinutes));
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (mins === 0) {
+    return labels.remaining_hr.replace("{hr}", String(hours));
+  }
+  return labels.remaining_hr_min.replace("{hr}", String(hours)).replace("{min}", String(mins));
+}
+
+function _parseFutureTimestampMs(raw: unknown, nowMs: number): number | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "unknown" || trimmed === "unavailable") return null;
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= nowMs) return null;
+  return parsed;
+}
+
+/** Collect active countdown timers from configured timer entities and status attributes. */
+export function collectActiveTimers(
+  config: StatusTimerConfig,
+  statusStateObj: HassEntityState | undefined,
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  nowMs: number,
+  labels: StatusLocaleStrings,
+): ResolvedStatusTimer[] {
+  const timers: ResolvedStatusTimer[] = [];
+
+  if (config.maintenance_pause_ends_entity && states) {
+    const eid = config.maintenance_pause_ends_entity;
+    const ms = _parseFutureTimestampMs(states[eid]?.state, nowMs);
+    if (ms !== null) {
+      const rem = formatRemainingCountdown(ms, nowMs, labels);
+      if (rem) {
+        timers.push({
+          kind: "maintenance_pause",
+          icon: "mdi:pause-circle-outline",
+          label: labels.timer_maintenance_pause,
+          endsAtMs: ms,
+          remainingLabel: rem,
+          entity: eid,
+        });
+      }
+    }
+  }
+
+  if (config.manual_hold_ends_entity && states) {
+    const eid = config.manual_hold_ends_entity;
+    const ms = _parseFutureTimestampMs(states[eid]?.state, nowMs);
+    if (ms !== null) {
+      const rem = formatRemainingCountdown(ms, nowMs, labels);
+      if (rem) {
+        timers.push({
+          kind: "manual_hold",
+          icon: "mdi:hand-back-left-outline",
+          label: labels.timer_manual_hold,
+          endsAtMs: ms,
+          remainingLabel: rem,
+          entity: eid,
+        });
+      }
+    }
+  }
+
+  const attrs = statusStateObj?.attributes ?? {};
+  const inspActive =
+    attrs.inspection_light_active === true || statusStateObj?.state === "inspection_light";
+  if (inspActive) {
+    const ms = _parseFutureTimestampMs(attrs.inspection_light_ends_at, nowMs);
+    if (ms !== null) {
+      const rem = formatRemainingCountdown(ms, nowMs, labels);
+      if (rem) {
+        timers.push({
+          kind: "inspection_light",
+          icon: "mdi:flashlight",
+          label: labels.timer_inspection_light,
+          endsAtMs: ms,
+          remainingLabel: rem,
+        });
+      }
+    }
+  }
+
+  return timers;
+}

@@ -262,7 +262,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
   - `frontend/src/`: [index.ts](../../../../frontend/src/index.ts), [registry.ts](../../../../frontend/src/registry.ts), [strategy.ts](../../../../frontend/src/strategy.ts), [types.ts](../../../../frontend/src/types.ts), [errors.ts](../../../../frontend/src/errors.ts), [toast.ts](../../../../frontend/src/toast.ts), [export_client.ts](../../../../frontend/src/export_client.ts)
   - [ws_subscription.ts](../../../../frontend/src/controllers/ws_subscription.ts), [lazy_wrappers.ts](../../../../frontend/src/cards/lazy_wrappers.ts), [ws_types.ts](../../../../frontend/src/generated/ws_types.ts)
   - [tooltip.ts](../../../../frontend/src/components/tooltip.ts), [tokens.ts](../../../../frontend/src/styles/tokens.ts)
-  - `frontend/src/cards/`: [shared.ts](../../../../frontend/src/cards/shared.ts), [nav-card.ts](../../../../frontend/src/cards/nav-card.ts), [status-card.ts](../../../../frontend/src/cards/status-card.ts), [phase-tip-card.ts](../../../../frontend/src/cards/phase-tip-card.ts)
+  - `frontend/src/cards/`: [shared.ts](../../../../frontend/src/cards/shared.ts), [nav-card.ts](../../../../frontend/src/cards/nav/nav-card.ts), [status-card.ts](../../../../frontend/src/cards/status/status-card.ts), [phase-tip-card.ts](../../../../frontend/src/cards/phase_tip/phase-tip-card.ts)
 - **Zugehörige Tests:** `frontend/tests/{strategy,errors,toast,tooltip,export_client,nav_card,status_card,phase_tip_card,ws_subscription,lazy_wrappers,core_utils}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Code-Splitting & `lazy_wrappers.ts`:** Verhalten bei Chunk-Ladefehler (Netzwerkabbruch / Update-Wechsel), sauberes Forwarding von `hass`, `setConfig`, `getCardSize`, `getGridOptions`, Race Conditions bei schnellem Mount → Unmount vor Chunk-Resolve; Lit CSS/HTML-Minifier in `build.mjs` (keine zerstörten Styles/Whitespace).
@@ -273,9 +273,9 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R12 — Interaktive Cockpit-Widgets: Actuators, Climate-Chart & 24h-Light-Cycle
 
 - **Dateien:**
-  - [actuators-card.ts](../../../../frontend/src/cards/actuators-card.ts), `frontend/src/actuators/` ([helpers.ts](../../../../frontend/src/actuators/helpers.ts), [styles.ts](../../../../frontend/src/actuators/styles.ts))
-  - [climate-chart-card.ts](../../../../frontend/src/cards/climate-chart-card.ts), `frontend/src/climate_chart/` ([series.ts](../../../../frontend/src/climate_chart/series.ts), [styles.ts](../../../../frontend/src/climate_chart/styles.ts))
-  - [light-cycle-card.ts](../../../../frontend/src/cards/light-cycle-card.ts), `frontend/src/light_cycle/` ([geometry.ts](../../../../frontend/src/light_cycle/geometry.ts), [styles.ts](../../../../frontend/src/light_cycle/styles.ts))
+  - [actuators-card.ts](../../../../frontend/src/cards/actuators/actuators-card.ts), `frontend/src/cards/actuators/` ([helpers.ts](../../../../frontend/src/cards/actuators/helpers.ts), [styles.ts](../../../../frontend/src/cards/actuators/styles.ts))
+  - [climate-chart-card.ts](../../../../frontend/src/cards/climate_chart/climate-chart-card.ts), `frontend/src/cards/climate_chart/` ([series.ts](../../../../frontend/src/cards/climate_chart/series.ts), [styles.ts](../../../../frontend/src/cards/climate_chart/styles.ts))
+  - [light-cycle-card.ts](../../../../frontend/src/cards/light_cycle/light-cycle-card.ts), `frontend/src/cards/light_cycle/` ([geometry.ts](../../../../frontend/src/cards/light_cycle/geometry.ts), [styles.ts](../../../../frontend/src/cards/light_cycle/styles.ts))
 - **Zugehörige Tests:** `frontend/tests/{actuators_card,actuators_helpers,climate_chart_card,climate_series,light_cycle_card,light_cycle_geometry}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Geometrie & Zeit-Logik:** 24h-Lichtzyklus über Mitternacht, 24/0 (Autoflower) und 0/24 (Drying), Sunrise/Sunset-Bögen, Zeitzonen-/DST-Korrektheit.
@@ -285,25 +285,25 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R13 — Grow-Journal-Card, Actions, Zwei-Ebenen-Timeline & Media-Loader
 
 - **Dateien:**
-  - [journal-card.ts](../../../../frontend/src/cards/journal-card.ts)
-  - `frontend/src/journal/`: [actions.ts](../../../../frontend/src/journal/actions.ts), [formatters.ts](../../../../frontend/src/journal/formatters.ts), [media_loader.ts](../../../../frontend/src/journal/media_loader.ts), [render_panels.ts](../../../../frontend/src/journal/render_panels.ts), [render_timeline.ts](../../../../frontend/src/journal/render_timeline.ts), [styles.ts](../../../../frontend/src/journal/styles.ts), [timeline.ts](../../../../frontend/src/journal/timeline.ts)
+  - [journal-card.ts](../../../../frontend/src/cards/journal/journal-card.ts)
+  - `frontend/src/cards/journal/`: [actions.ts](../../../../frontend/src/cards/journal/actions.ts), [formatters.ts](../../../../frontend/src/cards/journal/formatters.ts), [media_loader.ts](../../../../frontend/src/cards/journal/media_loader.ts), [render_panels.ts](../../../../frontend/src/cards/journal/render_panels.ts), [render_timeline.ts](../../../../frontend/src/cards/journal/render_timeline.ts), [styles.ts](../../../../frontend/src/cards/journal/styles.ts), [timeline.ts](../../../../frontend/src/cards/journal/timeline.ts)
 - **Zugehörige Tests:** `frontend/tests/{journal_card,journal_helpers}.test.ts`
 - **Spezifische Prüfpunkte:**
   - **Push-Subscription vs. Formular-State:** Überschreibt ein eingehender `subscribe_journal`-Push laufende Benutzereingaben im Composer, Inline-Edit oder Run-Metadaten-Panel?
   - **CRUD-Robustheit & `actions.ts`:** Gleichzeitiges Editieren/Löschen, Bestätigungs-Dialoge, Backdating-Validierung, Umgang mit langen Runs (100+ Tage / viele Fotos).
   - **Media-Loader & Speicherhygiene:** Blob-URL-Caching & `revokeObjectURL` (Memory-Leak-Gefahr bei vielen Fotos), Fehler-Fallbacks, Lazy-Loading, Lightbox-Tastaturnavigation (`Escape`, Pfeiltasten, Fokus-Trap).
-  - **Komplexität:** [journal-card.ts](../../../../frontend/src/cards/journal-card.ts) (1.784 LOC) auf klare Entkopplung von State/Events/Rendering prüfen.
+  - **Komplexität:** [journal-card.ts](../../../../frontend/src/cards/journal/journal-card.ts) (1.784 LOC) auf klare Entkopplung von State/Events/Rendering prüfen.
 
 #### R14 — Field-Guide-Card, Tabs, `ai_client`, Physik-Rechner, Markdown-Renderer & SVG-Generator
 
 - **Dateien:**
-  - [field-guide-card.ts](../../../../frontend/src/cards/field-guide-card.ts)
-  - `frontend/src/field_guide/`: [ai_client.ts](../../../../frontend/src/field_guide/ai_client.ts), [charts.ts](../../../../frontend/src/field_guide/charts.ts), [fallbacks.ts](../../../../frontend/src/field_guide/fallbacks.ts), [image_resize.ts](../../../../frontend/src/field_guide/image_resize.ts), [live.ts](../../../../frontend/src/field_guide/live.ts), [markdown.ts](../../../../frontend/src/field_guide/markdown.ts), [physics.ts](../../../../frontend/src/field_guide/physics.ts), [styles.ts](../../../../frontend/src/field_guide/styles.ts), [svgs.ts](../../../../frontend/src/field_guide/svgs.ts), `tabs/*.ts` (6 Dateien)
+  - [field-guide-card.ts](../../../../frontend/src/cards/field_guide/field-guide-card.ts)
+  - `frontend/src/cards/field_guide/`: [ai_client.ts](../../../../frontend/src/cards/field_guide/ai_client.ts), [charts.ts](../../../../frontend/src/cards/field_guide/charts.ts), [fallbacks.ts](../../../../frontend/src/cards/field_guide/fallbacks.ts), [image_resize.ts](../../../../frontend/src/cards/field_guide/image_resize.ts), [live.ts](../../../../frontend/src/cards/field_guide/live.ts), [markdown.ts](../../../../frontend/src/cards/field_guide/markdown.ts), [physics.ts](../../../../frontend/src/cards/field_guide/physics.ts), [styles.ts](../../../../frontend/src/cards/field_guide/styles.ts), [svgs.ts](../../../../frontend/src/cards/field_guide/svgs.ts), `tabs/*.ts` (6 Dateien)
   - [generate_guide_svgs.mjs](../../../../tools/generate_guide_svgs.mjs)
 - **Zugehörige Tests:** `frontend/tests/{field_guide_card,field_guide_live,ai_client,markdown,physics,image_resize,svgs_charts}.test.ts`
 - **Spezifische Prüfpunkte:**
-  - **XSS-Sicherheit:** Tiefenprüfung von [markdown.ts](../../../../frontend/src/field_guide/markdown.ts) (Links `javascript:`, HTML-Injection, Attribute-Escaping — besonders für AI-Check-Antworten), `unsafeHTML` / `unsafeSVG`-Verwendung.
-  - **Physik-Parität:** Übereinstimmung zwischen [physics.ts](../../../../frontend/src/field_guide/physics.ts) und [engine/psychrometrics.py](../../../../custom_components/kraut_control/engine/psychrometrics.py) sowie [fallbacks.ts](../../../../frontend/src/field_guide/fallbacks.ts) und [engine/profiles.py](../../../../custom_components/kraut_control/engine/profiles.py).
+  - **XSS-Sicherheit:** Tiefenprüfung von [markdown.ts](../../../../frontend/src/cards/field_guide/markdown.ts) (Links `javascript:`, HTML-Injection, Attribute-Escaping — besonders für AI-Check-Antworten), `unsafeHTML` / `unsafeSVG`-Verwendung.
+  - **Physik-Parität:** Übereinstimmung zwischen [physics.ts](../../../../frontend/src/cards/field_guide/physics.ts) und [engine/psychrometrics.py](../../../../custom_components/kraut_control/engine/psychrometrics.py) sowie [fallbacks.ts](../../../../frontend/src/cards/field_guide/fallbacks.ts) und [engine/profiles.py](../../../../custom_components/kraut_control/engine/profiles.py).
   - **Image-Resize & `ai_client.ts`:** Verhalten bei sehr großen Handy-Fotos, EXIF/Canvas-Fehlerpfaden, Upload-Abbruch/Timeout, Doppelklick-Schutz.
 
 ---

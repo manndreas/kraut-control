@@ -191,27 +191,27 @@ export function registerLazyCard(spec: LazyCardSpec): void {
 // Heavy card chunks are loaded on demand; metadata lives in `meta.ts`.
 const _LOADERS: Readonly<Record<string, () => Promise<CustomElementConstructor>>> = {
   "kraut-control-status-card": async () =>
-    (await import("./status-card.ts")).KrautControlStatusCard,
-  "kraut-control-nav-card": async () => (await import("./nav-card.ts")).KrautControlNavCard,
+    (await import("./status/status-card.ts")).KrautControlStatusCard,
+  "kraut-control-nav-card": async () => (await import("./nav/nav-card.ts")).KrautControlNavCard,
   "kraut-control-climate-chart-card": async () =>
-    (await import("./climate-chart-card.ts")).KrautControlClimateChartCard,
+    (await import("./climate_chart/climate-chart-card.ts")).KrautControlClimateChartCard,
   "kraut-control-field-guide-card": async () =>
-    (await import("./field-guide-card.ts")).KrautControlFieldGuideCard,
+    (await import("./field_guide/field-guide-card.ts")).KrautControlFieldGuideCard,
   "kraut-control-phase-tip-card": async () =>
-    (await import("./phase-tip-card.ts")).KrautControlPhaseTipCard,
+    (await import("./phase_tip/phase-tip-card.ts")).KrautControlPhaseTipCard,
   "kraut-control-light-cycle-card": async () =>
-    (await import("./light-cycle-card.ts")).KrautControlLightCycleCard,
+    (await import("./light_cycle/light-cycle-card.ts")).KrautControlLightCycleCard,
   "kraut-control-actuators-card": async () =>
-    (await import("./actuators-card.ts")).KrautControlActuatorsCard,
+    (await import("./actuators/actuators-card.ts")).KrautControlActuatorsCard,
   "kraut-control-journal-card": async () =>
-    (await import("./journal-card.ts")).KrautControlJournalCard,
+    (await import("./journal/journal-card.ts")).KrautControlJournalCard,
   "kraut-control-irrigation-card": async () =>
-    (await import("./irrigation-card.ts")).KrautControlIrrigationCard,
+    (await import("./irrigation/irrigation-card.ts")).KrautControlIrrigationCard,
   "kraut-control-curing-card": async () =>
-    (await import("./curing-card.ts")).KrautControlCuringCard,
-  "kraut-control-run-card": async () => (await import("./run-card.ts")).KrautControlRunCard,
+    (await import("./curing/curing-card.ts")).KrautControlCuringCard,
+  "kraut-control-run-card": async () => (await import("./run/run-card.ts")).KrautControlRunCard,
   "kraut-control-overview-card": async () =>
-    (await import("./overview-card.ts")).KrautControlOverviewCard,
+    (await import("./overview/overview-card.ts")).KrautControlOverviewCard,
 };
 
 export function registerAllLazyCards(): void {

@@ -14,7 +14,7 @@ const {
   isFaultDevice,
   quantizePowerState,
   roleAccentColor,
-} = await import("../src/cards/actuators-card.ts");
+} = await import("../src/cards/actuators/actuators-card.ts");
 
 test("formatRemainingUntil formats minutes, hours, days, German units, and < 1 min cleanly", () => {
   const now = Date.parse("2026-06-01T12:00:00Z");

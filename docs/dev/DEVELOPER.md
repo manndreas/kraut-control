@@ -71,7 +71,7 @@ make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
 make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py
 make i18n-sync       # sync translations/en.json & card_i18n.ts from strings.json/locale/*.json and validate parity
 make i18n-check      # verify translations, Hassfest rules, locale parity, and card_i18n.ts without writing
-make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/field_guide/svgs.ts
+make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/cards/field_guide/svgs.ts
 make simulate        # run the standalone 24h coupled Growbox + Lung-Room physics simulator
 ```
 
@@ -91,7 +91,7 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
 - **Handbook SVG Generator ([tools/generate_guide_svgs.mjs](../../tools/generate_guide_svgs.mjs)):**
   Renders the static handbook overview sheets in
   [docs/images/guide/](../images/guide) directly from
-  `frontend/src/field_guide/svgs.ts`. CI verifies that generated SVGs stay in
+  `frontend/src/cards/field_guide/svgs.ts`. CI verifies that generated SVGs stay in
   sync.
 - **Frontend Unit & Browser Tests ([frontend/tests/](../../frontend/tests)):**
   Modular, Biome-checked, `tsc`-typechecked Vitest + `happy-dom` suite with a

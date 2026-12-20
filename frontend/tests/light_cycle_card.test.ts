@@ -16,7 +16,7 @@ const {
   formatRampWindows,
   computeLiveLocalMinutes,
   computeMinutesUntilTransition,
-} = await import("../src/cards/light-cycle-card.ts");
+} = await import("../src/cards/light_cycle/light-cycle-card.ts");
 
 test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and countdowns", () => {
   assert.deepEqual(splitIntervalSegments(600, 720), [{ startMin: 600, endMin: 1320 }]);

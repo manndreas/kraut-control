@@ -18,7 +18,7 @@ export default defineConfig({
         branches: 88,
         functions: 92,
         lines: 95,
-        "frontend/src/field_guide/*.ts": {
+        "frontend/src/cards/field_guide/*.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
@@ -36,43 +36,43 @@ export default defineConfig({
           functions: 95,
           lines: 98,
         },
-        "frontend/src/climate_chart/series.ts": {
+        "frontend/src/cards/climate_chart/series.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/actuators/helpers.ts": {
+        "frontend/src/cards/actuators/helpers.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/light_cycle/geometry.ts": {
+        "frontend/src/cards/light_cycle/geometry.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/phase_tip/helpers.ts": {
+        "frontend/src/cards/phase_tip/helpers.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/status/helpers.ts": {
+        "frontend/src/cards/status/helpers.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/overview/helpers.ts": {
+        "frontend/src/cards/overview/helpers.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/journal/{actions,formatters,media_loader,timeline}.ts": {
+        "frontend/src/cards/journal/{actions,formatters,media_loader,timeline}.ts": {
           statements: 96,
           branches: 92,
           functions: 95,

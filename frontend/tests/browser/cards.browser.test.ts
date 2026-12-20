@@ -10,18 +10,18 @@ import { expect, test } from "vitest";
 
 import "../../src/components/tooltip.ts";
 import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
-import { KrautControlActuatorsCard } from "../../src/cards/actuators-card.ts";
-import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card.ts";
-import { KrautControlCuringCard } from "../../src/cards/curing-card.ts";
-import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
-import { KrautControlIrrigationCard } from "../../src/cards/irrigation-card.ts";
-import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
-import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
-import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
-import { KrautControlOverviewCard } from "../../src/cards/overview-card.ts";
-import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
-import { KrautControlRunCard } from "../../src/cards/run-card.ts";
-import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
+import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
+import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
+import { KrautControlCuringCard } from "../../src/cards/curing/curing-card.ts";
+import { KrautControlFieldGuideCard } from "../../src/cards/field_guide/field-guide-card.ts";
+import { KrautControlIrrigationCard } from "../../src/cards/irrigation/irrigation-card.ts";
+import { KrautControlJournalCard } from "../../src/cards/journal/journal-card.ts";
+import { KrautControlLightCycleCard } from "../../src/cards/light_cycle/light-cycle-card.ts";
+import { KrautControlNavCard } from "../../src/cards/nav/nav-card.ts";
+import { KrautControlOverviewCard } from "../../src/cards/overview/overview-card.ts";
+import { KrautControlPhaseTipCard } from "../../src/cards/phase_tip/phase-tip-card.ts";
+import { KrautControlRunCard } from "../../src/cards/run/run-card.ts";
+import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
 import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,

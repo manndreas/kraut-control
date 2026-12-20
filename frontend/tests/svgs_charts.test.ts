@@ -9,9 +9,9 @@ import {
   renderPhaseProfileChartSvg,
   renderSubstrateVwcChartSvg,
   renderVpdHeatmapSvg,
-} from "../src/field_guide/charts.ts";
-import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/field_guide/fallbacks.ts";
-import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../src/field_guide/svgs.ts";
+} from "../src/cards/field_guide/charts.ts";
+import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
+import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../src/cards/field_guide/svgs.ts";
 import type {
   LiveTentReading,
   PhaseChartMetric,

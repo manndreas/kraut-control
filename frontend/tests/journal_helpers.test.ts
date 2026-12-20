@@ -6,20 +6,20 @@ import {
   deleteSnapshotService,
   saveRunMetadataService,
   updateJournalEntryService,
-} from "../src/journal/actions.ts";
+} from "../src/cards/journal/actions.ts";
 import {
   CAT_COLORS,
   categoryIcon,
   formatClimateContext,
   formatJournalTimestamp,
   formatRangeStat,
-} from "../src/journal/formatters.ts";
+} from "../src/cards/journal/formatters.ts";
 import {
   type JournalMediaHost,
   JournalMediaLoader,
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
-} from "../src/journal/media_loader.ts";
+} from "../src/cards/journal/media_loader.ts";
 import {
   buildCalendarMonthGrid,
   buildMacroTimeline,
@@ -30,7 +30,7 @@ import {
   PHASE_COLORS,
   phaseColor,
   toLocalDateKey,
-} from "../src/journal/timeline.ts";
+} from "../src/cards/journal/timeline.ts";
 import type {
   HomeAssistant,
   JournalPayload,

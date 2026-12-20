@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { StatusCardConfig } from "../src/cards/status-card.ts";
+import type { StatusCardConfig } from "../src/cards/status/status-card.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
@@ -12,7 +12,7 @@ const {
   resolveStatusPresentation,
   formatPriorityBadge,
   shouldShowResumeAction,
-} = await import("../src/cards/status-card.ts");
+} = await import("../src/cards/status/status-card.ts");
 const { dismissFallbackToast } = await import("../src/toast.ts");
 
 test("status card helpers map every ControllerStatus tone/icon, priority badge, and resume visibility", () => {

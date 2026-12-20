@@ -32,14 +32,14 @@ Konkrete, umsetzbare Doings abgeleitet aus [QA_ROUNDS_1_2.md](../qa/2026-12-10_Q
 
 Bezug: [QA_ROUNDS_1_2.md #1](../qa/2026-12-10_QA_ROUNDS_1_2.md#1-tatsächlich-konfigurierte-werte-im-field-guide-anzeigen-wenn-sie-von-den-empfehlungen-abweichen--gute-idee)
 
-- **Aufwand:** `M` — Betrifft Python-Payload ([`dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py), [`field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)), JS-Rendering ([`kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts)) sowie Tests & Syrupy-Snapshots ([`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py), [`test_snapshots.py`](../../../../tests/components/kraut_control/test_snapshots.py)).
+- **Aufwand:** `M` — Betrifft Python-Payload ([`dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py), [`field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)), JS-Rendering ([`kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts)) sowie Tests & Syrupy-Snapshots ([`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py), [`test_snapshots.py`](../../../../tests/components/kraut_control/test_snapshots.py)).
 - **Risiko:** `Niedrig` — Reine Anzeige-Erweiterung ohne Eingriff in die Engine. Einziges UX-Risiko ist Überladung bei Multi-Tent-Setups; durch „nur bei Abweichung“ und kompakte Zelt-Zusammenfassung leicht vermeidbar.
 
 ### Doings (#1)
 
 - [x] In [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) `active_entries` für **alle** geladenen Zelte (auch bei 1 Zelt) erzeugen und pro Zelt nur echte Abweichungen vom jeweiligen Basis-`PhaseProfile` / `SubstrateProfile` serialisieren (Photoperiode, Tag-/Nacht-Temp, Ziel-rF inkl. AKF/Haube, Blatt-VPD, Blatt-Temp-Offset, `pulse_seconds`, `burp_alert_rh_pct` — jeweils inkl. Ursache wie *Offset*, *Custom Recipe*, *AKF-Limit*). Damit entfällt auch die aktuelle Einschränkung, dass AKF/Dome/Autoflower im Guide-Tab nur von `first_entry` kommen.
 - [x] In [`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py) (`build_phase_tip_markdown`) `effective_targets` mit dem unmodifizierten `PHASE_PROFILES[phase]` vergleichen und bei Abweichung in der Kopfzeile kompakt markieren (z. B. aktiv konfiguriert vs. Standard-Empfehlung).
-- [x] In [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts) im Tab *Zielwerte* nur dann einen kompakten Abschnitt „Abweichende Konfigurationen deiner Zelte“ (oder dezente Sub-Zeile) rendern, wenn mindestens eine Abweichung vorliegt.
+- [x] In [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts) im Tab *Zielwerte* nur dann einen kompakten Abschnitt „Abweichende Konfigurationen deiner Zelte“ (oder dezente Sub-Zeile) rendern, wenn mindestens eine Abweichung vorliegt.
 - [x] Unit-Tests in [`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py) für Standard-Setup (keine Abweichungsbox), Offset-/Custom-Recipe-Setup und Multi-Tent ergänzen sowie Dashboard-Snapshots prüfen/aktualisieren.
 
 ---
@@ -69,7 +69,7 @@ Bezug: [QA_ROUNDS_1_2.md #3](../qa/2026-12-10_QA_ROUNDS_1_2.md#3-warum-heißt-es
 ### Doings (#3)
 
 - [x] In [`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py) im ersten Tipp von `_PHASE_GUIDANCE[GrowthPhase.DRYING]` (EN & DE) kurz die Herkunft erklären: US-Faustformel `60 °F` (≈ `15,5 °C`) / `60 % rF`, wohnraumtauglich geregelt auf `18–20 °C` & `55–60 % rF`.
-- [x] Denselben knappen Klammerhinweis in `_GUIDE_TEXT[...]["drying_checklist"]` ([`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)) sowie in Kapitel 08 von `CHAPTERS_QUICK` ([`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts)) ergänzen.
+- [x] Denselben knappen Klammerhinweis in `_GUIDE_TEXT[...]["drying_checklist"]` ([`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)) sowie in Kapitel 08 von `CHAPTERS_QUICK` ([`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts)) ergänzen.
 - [x] In der Einleitung von [`docs/DRYING_AND_CURING.md`](../../../DRYING_AND_CURING.md) einen kurzen Erklärsatz zur Herkunft von `60/60` und dem `18–20 °C`-Wohnraum-Zielkorridor hinzufügen.
 
 ---
@@ -122,7 +122,7 @@ Bezug: [QA_ROUNDS_1_2.md #6](../qa/2026-12-10_QA_ROUNDS_1_2.md#6-ein-nerd-kapite
   - Alduchov-Eskridge-Magnus ($e_s$, $e_a$), Air- vs. Leaf-VPD, Stomata-Rampe, Taupunkt & Spread, absolute Luftfeuchte ($\text{g/m}^3$), Konstante-AH-Nachtspike-Prognose, quadratischer AKF-Verschleiß
   - PPFD ↔ DLI, Lux → PPFD (`0,0185`), lineares Thermal Dimming (`31–43 °C`)
   - Median-Ausreißerfilter, gewichtete Sensorfusion, PI-Anti-Windup und `P0`–`P4`-Hierarchie
-- [x] Kapitel 10 in [`docs/guide/en/README.md`](../../../guide/en/README.md), [`docs/guide/de/README.md`](../../../guide/de/README.md), `CHAPTERS` ([`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)) und `CHAPTERS_QUICK` ([`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts)) eintragen.
+- [x] Kapitel 10 in [`docs/guide/en/README.md`](../../../guide/en/README.md), [`docs/guide/de/README.md`](../../../guide/de/README.md), `CHAPTERS` ([`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)) und `CHAPTERS_QUICK` ([`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts)) eintragen.
 - [x] [`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py) aktualisieren (Dateizahl `23 -> 25` + Sync-Check ausgewählter Formel-Konstanten gegen `engine/`), `markdownlint-cli2` ausführen und Snapshots prüfen.
 
 ---
@@ -131,12 +131,12 @@ Bezug: [QA_ROUNDS_1_2.md #6](../qa/2026-12-10_QA_ROUNDS_1_2.md#6-ein-nerd-kapite
 
 Bezug: [QA_ROUNDS_1_2.md #7](../qa/2026-12-10_QA_ROUNDS_1_2.md#7-im-field-guide-stehen-die-phasen-zielwerte-doppelt-oben-im-tab-und-immer-noch-einmal-unten--wie-lösen)
 
-- **Aufwand:** `S` — Schlanker Umbau in [`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts) plus Anpassung der Field-Guide- und Snapshot-Tests.
+- **Aufwand:** `S` — Schlanker Umbau in [`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts) plus Anpassung der Field-Guide- und Snapshot-Tests.
 - **Risiko:** `Niedrig` — Reine UI-Bereinigung; darauf achten, dass die `60/60`-Trocknungs- & Curing-Checkliste dabei nicht verloren geht und ungenutzte Helper sauber entfernt werden (wegen `>= 98 %` Coverage-Gate!).
 
 ### Doings (#7)
 
-- [x] Die kurze `60/60`-Trocknungs- & Curing-Checkliste (EN & DE, inkl. `60/60`-Erklärung aus #3) in [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts) übernehmen (z. B. kompakt unterhalb der Tabellen im Tab *Zielwerte*).
+- [x] Die kurze `60/60`-Trocknungs- & Curing-Checkliste (EN & DE, inkl. `60/60`-Erklärung aus #3) in [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts) übernehmen (z. B. kompakt unterhalb der Tabellen im Tab *Zielwerte*).
 - [x] In [`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py) (`build_field_guide_view`) die redundanten Markdown-Sektionen 2 & 3 (doppelte Phasen-Matrix, Substrat-Tabelle und Kapitel-Links) entfernen und nicht mehr benötigte Builder sauber aufräumen.
 - [x] [`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py) und Syrupy-Snapshots aktualisieren sowie `node --check` auf der JS-Card ausführen.
 
@@ -212,7 +212,7 @@ Bezug: [QA_ROUNDS_1_2.md #12](../qa/2026-12-10_QA_ROUNDS_1_2.md#12-links-zu-gith
 ### Doings (#12)
 
 - [x] In [`README.md`](../../../../README.md) unter `## Contributing & Support` einen einzelnen, sachlichen Satz mit Links zu `https://github.com/sponsors/manndreas` und `https://ko-fi.com/manndreas` ergänzen (erscheint dank `"render_readme": true` in [`hacs.json`](../../../../hacs.json) automatisch auch in HACS innerhalb von Home Assistant).
-- [x] In [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts) ganz unten im Card-Footer (oder im Tab *Handbuch*) eine unaufdringliche 1-Zeilen-Fußzeile in `--secondary-text-color` (`0.78rem`) mit dezenten Links zu GitHub Sponsors & Ko-fi hinzufügen (EN & DE).
+- [x] In [`frontend/kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field_guide/field-guide-card.ts) ganz unten im Card-Footer (oder im Tab *Handbuch*) eine unaufdringliche 1-Zeilen-Fußzeile in `--secondary-text-color` (`0.78rem`) mit dezenten Links zu GitHub Sponsors & Ko-fi hinzufügen (EN & DE).
 - [ ] Optional: In `options.step.init.description` ([`strings.json`](../../../../custom_components/kraut_control/strings.json) + alle 10 [`translations/*.json`](../../../../custom_components/kraut_control/translations)) einen diskreten Footer-Link ergänzen.
 
 ---

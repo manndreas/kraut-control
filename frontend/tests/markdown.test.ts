@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { renderSafeMarkdownHtml } from "../src/field_guide/markdown.ts";
+import { renderSafeMarkdownHtml } from "../src/cards/field_guide/markdown.ts";
 
 test("renderSafeMarkdownHtml renders headings, lists, formatting, code, quotes, and tables", () => {
   const md = [
