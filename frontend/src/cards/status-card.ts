@@ -45,6 +45,7 @@ import {
 } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import {
   dispatchMoreInfo,
   navigateToLovelacePath,
@@ -98,9 +99,7 @@ export class KrautControlStatusCard extends LitElement {
   };
 
   static getStubConfig(): StatusCardConfig {
-    return {
-      type: "custom:kraut-control-status-card",
-    };
+    return cardMeta("kraut-control-status-card").stubConfig() as unknown as StatusCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;

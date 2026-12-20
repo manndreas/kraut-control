@@ -60,6 +60,7 @@ import type {
   IrrigationOverviewPayload,
   IrrigationZonePayload,
 } from "../types.ts";
+import { cardConfigForm, cardMeta } from "./meta.ts";
 import {
   dispatchMoreInfo,
   isGermanLang,
@@ -129,29 +130,13 @@ export class KrautControlIrrigationCard extends LitElement {
   };
 
   static getStubConfig(): IrrigationCardConfig {
-    return {
-      type: "custom:kraut-control-irrigation-card",
-      show_header: true,
-    };
+    return cardMeta(
+      "kraut-control-irrigation-card",
+    ).stubConfig() as unknown as IrrigationCardConfig;
   }
 
   static getConfigForm(): Record<string, unknown> {
-    return {
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_header", selector: { boolean: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const keyMap: Readonly<Record<string, IrrigationCardI18nKey>> = {
-          growbox: "config_growbox",
-          show_header: "config_show_header",
-          entity: "config_entity",
-        };
-        const key = keyMap[schema.name];
-        return key ? IRRIGATION_CARD_I18N.en[key] : schema.name;
-      },
-    };
+    return cardConfigForm("kraut-control-irrigation-card");
   }
 
   private _hass: HomeAssistant | null = null;

@@ -89,6 +89,7 @@ import type {
   JournalTimelineItem,
   ReportFormat,
 } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import { resolveCardLabels, resolveCardLang } from "./shared.ts";
 
 export type { ExportScope, JournalCardConfig, PhotoAttachMode, TimelineFilter };
@@ -158,7 +159,7 @@ export class KrautControlJournalCard extends LitElement {
   };
 
   static getStubConfig(): JournalCardConfig {
-    return { type: "custom:kraut-control-journal-card" };
+    return cardMeta("kraut-control-journal-card").stubConfig() as unknown as JournalCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;

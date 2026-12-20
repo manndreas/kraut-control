@@ -52,6 +52,7 @@ import type {
   RunEnergyPayload,
   RunOverviewPayload,
 } from "../types.ts";
+import { cardConfigForm, cardMeta } from "./meta.ts";
 import { dispatchMoreInfo, quantizePowerState, resolveCardLang, tCard } from "./shared.ts";
 
 export type { RunCardConfig, RunConfirmAction, RunTone, StabilityPresentation };
@@ -101,29 +102,11 @@ export class KrautControlRunCard extends LitElement {
   };
 
   static getStubConfig(): RunCardConfig {
-    return {
-      type: "custom:kraut-control-run-card",
-      show_header: true,
-    };
+    return cardMeta("kraut-control-run-card").stubConfig() as unknown as RunCardConfig;
   }
 
   static getConfigForm(): Record<string, unknown> {
-    return {
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_header", selector: { boolean: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const keyMap: Readonly<Record<string, RunCardI18nKey>> = {
-          growbox: "config_growbox",
-          show_header: "config_show_header",
-          entity: "config_entity",
-        };
-        const key = keyMap[schema.name];
-        return key ? RUN_CARD_I18N.en[key] : schema.name;
-      },
-    };
+    return cardConfigForm("kraut-control-run-card");
   }
 
   private _hass: HomeAssistant | null = null;

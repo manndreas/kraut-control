@@ -46,6 +46,7 @@ import {
 } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { ActuatorOverviewDevice, ActuatorOverviewPayload, HomeAssistant } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import {
   dispatchMoreInfo,
   quantizePowerState,
@@ -98,10 +99,7 @@ export class KrautControlActuatorsCard extends LitElement {
   };
 
   static getStubConfig(): ActuatorsCardConfig {
-    return {
-      type: "custom:kraut-control-actuators-card",
-      show_header: true,
-    };
+    return cardMeta("kraut-control-actuators-card").stubConfig() as unknown as ActuatorsCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;

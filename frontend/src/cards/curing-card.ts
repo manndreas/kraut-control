@@ -65,6 +65,7 @@ import type {
   CuringOverviewPayload,
   HomeAssistant,
 } from "../types.ts";
+import { cardConfigForm, cardMeta } from "./meta.ts";
 import {
   dispatchMoreInfo,
   isGermanLang,
@@ -121,31 +122,11 @@ export class KrautControlCuringCard extends LitElement {
   };
 
   static getStubConfig(): CuringCardConfig {
-    return {
-      type: "custom:kraut-control-curing-card",
-      show_header: true,
-    };
+    return cardMeta("kraut-control-curing-card").stubConfig() as unknown as CuringCardConfig;
   }
 
   static getConfigForm(): Record<string, unknown> {
-    return {
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_header", selector: { boolean: {} } },
-        { name: "journal_path", selector: { text: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const keyMap: Readonly<Record<string, CuringCardI18nKey>> = {
-          growbox: "config_growbox",
-          show_header: "config_show_header",
-          journal_path: "config_journal_path",
-          entity: "config_entity",
-        };
-        const key = keyMap[schema.name];
-        return key ? CURING_CARD_I18N.en[key] : schema.name;
-      },
-    };
+    return cardConfigForm("kraut-control-curing-card");
   }
 
   private _hass: HomeAssistant | null = null;

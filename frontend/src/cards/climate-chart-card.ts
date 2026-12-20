@@ -75,6 +75,7 @@ import type {
   HomeAssistant,
   NumberBand,
 } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import { dispatchMoreInfo, resolveCardLang, tCard } from "./shared.ts";
 
 export type {
@@ -128,12 +129,9 @@ export class KrautControlClimateChartCard extends LitElement {
   };
 
   static getStubConfig(): ClimateChartCardConfig {
-    return {
-      type: "custom:kraut-control-climate-chart-card",
-      default_metric: "vpd",
-      default_range: "24h",
-      show_header: true,
-    };
+    return cardMeta(
+      "kraut-control-climate-chart-card",
+    ).stubConfig() as unknown as ClimateChartCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;

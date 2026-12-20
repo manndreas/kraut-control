@@ -24,6 +24,7 @@ import { PHASE_TIP_STYLES } from "../phase_tip/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_BUTTON_STYLES, KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import { dispatchMoreInfo, navigateToLovelacePath, resolveCardLang, tCard } from "./shared.ts";
 
 export interface PhaseTipCardConfig {
@@ -60,10 +61,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   };
 
   static getStubConfig(): PhaseTipCardConfig {
-    return {
-      type: "custom:kraut-control-phase-tip-card",
-      show_header: true,
-    };
+    return cardMeta("kraut-control-phase-tip-card").stubConfig() as unknown as PhaseTipCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;

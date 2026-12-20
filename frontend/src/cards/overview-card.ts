@@ -60,9 +60,9 @@ import type {
   OverviewAlertItem,
   OverviewMetricPayload,
 } from "../types.ts";
+import { cardConfigForm, cardMeta } from "./meta.ts";
 import {
   dispatchMoreInfo,
-  isGermanLang,
   navigateToLovelacePath,
   resolveCardLabels,
   resolveCardLang,
@@ -110,32 +110,11 @@ export class KrautControlOverviewCard extends LitElement {
   };
 
   static getStubConfig(): OverviewCardConfig {
-    return {
-      type: "custom:kraut-control-overview-card",
-      show_camera: true,
-    };
+    return cardMeta("kraut-control-overview-card").stubConfig() as unknown as OverviewCardConfig;
   }
 
   static getConfigForm(): Record<string, unknown> {
-    return {
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_camera", selector: { boolean: {} } },
-        { name: "navigation_path", selector: { text: {} } },
-        { name: "entity", selector: { entity: { integration: "kraut_control" } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const keyMap: Readonly<Record<string, OverviewCardI18nKey>> = {
-          growbox: "config_growbox",
-          show_camera: "config_show_camera",
-          navigation_path: "config_navigation_path",
-          entity: "config_entity",
-        };
-        const key = keyMap[schema.name];
-        const locale = isGermanLang(resolveConfigFormLang()) ? "de" : "en";
-        return key ? OVERVIEW_CARD_I18N[locale][key] : schema.name;
-      },
-    };
+    return cardConfigForm("kraut-control-overview-card");
   }
 
   private _hass: HomeAssistant | null = null;

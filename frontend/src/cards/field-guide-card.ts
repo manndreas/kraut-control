@@ -56,6 +56,7 @@ import type {
   TentContext,
   TriageSymptom,
 } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import { dispatchMoreInfo } from "./shared.ts";
 
 const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
@@ -212,10 +213,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   static getStubConfig(): FieldGuideConfig {
-    return {
-      type: "custom:kraut-control-field-guide-card",
-      initial_tab: "diagnostics",
-    };
+    return cardMeta("kraut-control-field-guide-card").stubConfig() as unknown as FieldGuideConfig;
   }
 
   private _rawConfig: FieldGuideConfig = {};

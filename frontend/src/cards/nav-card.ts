@@ -16,6 +16,7 @@ import { NAV_CARD_I18N, type NavCardI18nKey } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import {
   navigateToLovelacePath,
   resolveCardLabels,
@@ -383,11 +384,7 @@ export class KrautControlNavCard extends LitElement {
   };
 
   static getStubConfig(): NavCardConfig {
-    return {
-      type: "custom:kraut-control-nav-card",
-      journal_path: "growbox-journal",
-      devices_path: "growbox-devices",
-    };
+    return cardMeta("kraut-control-nav-card").stubConfig() as unknown as NavCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;

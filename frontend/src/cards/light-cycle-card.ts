@@ -49,6 +49,7 @@ import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
+import { cardMeta } from "./meta.ts";
 import { dispatchMoreInfo, quantizePowerState, resolveCardLang, tCard } from "./shared.ts";
 
 export type {
@@ -93,10 +94,9 @@ export class KrautControlLightCycleCard extends LitElement {
   };
 
   static getStubConfig(): LightCycleCardConfig {
-    return {
-      type: "custom:kraut-control-light-cycle-card",
-      show_header: true,
-    };
+    return cardMeta(
+      "kraut-control-light-cycle-card",
+    ).stubConfig() as unknown as LightCycleCardConfig;
   }
 
   private _hass: HomeAssistant | null = null;
