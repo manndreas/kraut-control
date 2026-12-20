@@ -9,7 +9,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ..engine import PersistentCounters, TickResult
+from ..coercion import days_since
+from ..engine import (
+    GeneticsType,
+    GrowthPhase,
+    PersistentCounters,
+    ProjectedRunCost,
+    TickResult,
+    estimate_remaining_run_days,
+    project_run_electricity_cost,
+)
 from ..identifiers import strip_actuator_role_prefix
 
 if TYPE_CHECKING:
@@ -178,3 +187,63 @@ def collect_override_summary(data: Any, now_utc: datetime) -> OverrideSummary:
         if room_act_id not in excluded_ids:
             excluded_ids.append(room_act_id)
     return OverrideSummary(latest_hold, tuple(held_ids), tuple(excluded_ids))
+
+
+@dataclass(frozen=True, slots=True)
+class RunEnergyProjection:
+    """Electricity cost forecast of the active run (``projection`` is ``None`` during warmup)."""
+
+    projection: ProjectedRunCost | None
+    elapsed_hours: float
+    phase_day: int
+    assumed_remaining_days: float
+
+    @property
+    def warmup_complete(self) -> bool:
+        """True once the engine produced a forecast."""
+        return self.projection is not None
+
+    @property
+    def warmup_remaining_hours(self) -> float:
+        """Hours until the 24 h warmup completes (0 when done)."""
+        return 0.0 if self.warmup_complete else round(max(0.0, 24.0 - self.elapsed_hours), 1)
+
+
+def entry_genetics(raw: Any) -> GeneticsType:
+    """Normalize a stored genetics value to :class:`GeneticsType`."""
+    return (
+        GeneticsType.AUTOFLOWER
+        if raw == GeneticsType.AUTOFLOWER.value
+        else GeneticsType.PHOTOPERIOD
+    )
+
+
+def compute_run_energy_projection(
+    *,
+    counters: PersistentCounters,
+    now_utc: datetime,
+    active_phase: GrowthPhase,
+    genetics: GeneticsType,
+    price_per_kwh: float,
+) -> RunEnergyProjection:
+    """Compute the run-cost forecast used by the projected-cost sensor and the run card."""
+    elapsed_hours = (
+        max(0.0, (now_utc - counters.run_started_at).total_seconds() / 3600.0)
+        if counters.run_started_at is not None
+        else 0.0
+    )
+    phase_day = days_since(counters.phase_started_at, now_utc)
+    projection = project_run_electricity_cost(
+        current_energy_kwh=max(0.0, counters.energy_kwh_current_run),
+        elapsed_hours=elapsed_hours,
+        price_per_kwh=price_per_kwh,
+        phase=active_phase,
+        genetics=genetics,
+        phase_day=phase_day,
+    )
+    remaining = (
+        projection.assumed_remaining_days
+        if projection is not None
+        else estimate_remaining_run_days(active_phase, genetics, phase_day=phase_day)
+    )
+    return RunEnergyProjection(projection, elapsed_hours, phase_day, remaining)

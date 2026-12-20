@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Literal
 
 from ..const import (
     DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
@@ -606,6 +606,37 @@ def _compute_delta_kwh(actuators: tuple[ActuatorStateSnapshot, ...], dt_hours: f
     return (total_watts * dt_hours) / 1000.0
 
 
+DRYING_EQUILIBRIUM_RESET_MARGIN_PCT: Final = 2.0
+
+type DryingEquilibriumState = Literal[
+    "ready", "holding", "paused_intervention", "reset_high_rh", "waiting_rh", "unavailable"
+]
+
+
+def drying_equilibrium_state(
+    rh_pct: float | None,
+    *,
+    ready: bool,
+    active_moisture_intervention: bool,
+) -> DryingEquilibriumState:
+    """Classify the Drying 60/60 equilibrium state (single source for engine and UI).
+
+    Returns ``ready``, ``unavailable``, ``paused_intervention``, ``reset_high_rh``,
+    ``holding`` or ``waiting_rh``.
+    """
+    if ready:
+        return "ready"
+    if rh_pct is None:
+        return "unavailable"
+    if active_moisture_intervention:
+        return "paused_intervention"
+    if rh_pct > DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT + DRYING_EQUILIBRIUM_RESET_MARGIN_PCT:
+        return "reset_high_rh"
+    if DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT <= rh_pct <= DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT:
+        return "holding"
+    return "waiting_rh"
+
+
 def _update_drying_equilibrium(
     prev_eq_hours: float,
     *,
@@ -619,16 +650,14 @@ def _update_drying_equilibrium(
         return 0.0
     if grow_metrics is None:
         return prev_eq_hours
-    in_jar_window = (
-        DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT
-        <= grow_metrics.relative_humidity_pct
-        <= DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT
+    state = drying_equilibrium_state(
+        grow_metrics.relative_humidity_pct,
+        ready=False,
+        active_moisture_intervention=active_moisture_intervention,
     )
-    if in_jar_window and not active_moisture_intervention:
+    if state == "holding":
         return round(prev_eq_hours + dt_hours, 4)
-    if active_moisture_intervention or grow_metrics.relative_humidity_pct > (
-        DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT + 2.0
-    ):
+    if state in ("paused_intervention", "reset_high_rh"):
         return 0.0
     return prev_eq_hours
 

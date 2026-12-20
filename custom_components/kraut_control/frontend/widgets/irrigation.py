@@ -43,10 +43,9 @@ from ...engine import (
     IrrigationZoneStatus,
     OperatingMode,
     SubstrateType,
-    evaluate_photoperiod_window,
-    get_substrate_profile,
     resolve_zone_vwc_band,
 )
+from ...engine.irrigation import effective_pulse_seconds, next_eligible_interval_utc
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import (
@@ -167,46 +166,21 @@ def _compute_next_interval_iso(
     substrate: SubstrateType,
     coord_data: Any,
 ) -> str | None:
-    """Return next eligible automatic interval timestamp, accounting for daytime crop-steering windows."""
-    candidate_utc = last_watered_utc + timedelta(hours=interval_hours)
+    """Return next eligible automatic interval timestamp (engine-owned window rule)."""
     if coord_data is None:
-        return candidate_utc.isoformat()
+        return (last_watered_utc + timedelta(hours=interval_hours)).isoformat()
     targets = coord_data.snapshot.targets
-    if targets.lock_light_off or targets.hours_on <= 0.0:
-        return None
-    if targets.hours_on >= 24.0:
-        return candidate_utc.isoformat()
-
-    sub_profile = get_substrate_profile(substrate)
-    day_minutes = targets.hours_on * 60.0
-    if day_minutes < (
-        sub_profile.post_lights_on_delay_minutes + sub_profile.pre_lights_off_cutoff_minutes
-    ):
-        return None
-
-    eval_utc = candidate_utc if candidate_utc > now_utc else now_utc
-    eval_local = dt_util.as_local(eval_utc)
-    pw = evaluate_photoperiod_window(
-        eval_local.time(),
+    result = next_eligible_interval_utc(
+        now_utc=now_utc,
+        last_watered_utc=last_watered_utc,
+        interval_hours=interval_hours,
+        substrate=substrate,
         lights_on_time=coord_data.snapshot.config.lights_on_time,
         hours_on=targets.hours_on,
         lock_light_off=targets.lock_light_off,
-        local_dt=eval_local,
+        to_local=dt_util.as_local,
     )
-    if pw.is_lights_on:
-        if pw.minutes_into_period < sub_profile.post_lights_on_delay_minutes:
-            shift_min = sub_profile.post_lights_on_delay_minutes - pw.minutes_into_period
-            return (eval_utc + timedelta(minutes=shift_min)).isoformat()
-        if pw.minutes_until_transition < sub_profile.pre_lights_off_cutoff_minutes:
-            night_min = 1440.0 - day_minutes
-            shift_min = (
-                pw.minutes_until_transition + night_min + sub_profile.post_lights_on_delay_minutes
-            )
-            return (eval_utc + timedelta(minutes=shift_min)).isoformat()
-        return candidate_utc.isoformat()
-
-    shift_min = pw.minutes_until_transition + sub_profile.post_lights_on_delay_minutes
-    return (eval_utc + timedelta(minutes=shift_min)).isoformat()
+    return result.isoformat() if result is not None else None
 
 
 def _serialize_zone(
@@ -353,15 +327,10 @@ def _serialize_zone(
     )
     # Match engine/irrigation.py: a 0 s daily max leaves 0 s remaining budget, never unlimited.
     remaining_budget_s = max(0.0, safe_daily_max_s - daily_runtime_s)
-    effective_pulse_s = round(max(0.0, min(pulse_seconds, max_watchdog_s, remaining_budget_s)), 1)
-    pulse_cap_reason: str | None = None
-    if 0.0 < effective_pulse_s < round(pulse_seconds, 1):
-        if remaining_budget_s < min(pulse_seconds, max_watchdog_s):
-            pulse_cap_reason = "budget"
-        elif max_watchdog_s < pulse_seconds:
-            pulse_cap_reason = "watchdog"
-        else:
-            pulse_cap_reason = "budget"
+    effective_pulse_raw, pulse_cap_reason = effective_pulse_seconds(
+        pulse_seconds, max_watchdog_s, remaining_budget_s
+    )
+    effective_pulse_s = round(effective_pulse_raw, 1)
 
     last_watered_iso = (
         z_state.last_completed_watering_at.isoformat()

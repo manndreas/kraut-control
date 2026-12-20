@@ -21,13 +21,11 @@ from ...const import (
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
-from ...coordinator.read_models import resolve_stability_summary
+from ...coordinator.read_models import compute_run_energy_projection, resolve_stability_summary
 from ...engine import (
     ActuatorRole,
     GeneticsType,
     carbon_filter_wear_multiplier,
-    estimate_remaining_run_days,
-    project_run_electricity_cost,
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -104,26 +102,17 @@ def _build_energy_payload(
     # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
     run_cost = round(raw_run_kwh * price, 2)
 
-    elapsed_hours = (
-        max(0.0, (now_utc - counters.run_started_at).total_seconds() / 3600.0)
-        if counters.run_started_at is not None
-        else 0.0
-    )
-    projection = project_run_electricity_cost(
-        current_energy_kwh=raw_run_kwh,
-        elapsed_hours=elapsed_hours,
-        price_per_kwh=price,
-        phase=active_phase,
+    forecast = compute_run_energy_projection(
+        counters=counters,
+        now_utc=now_utc,
+        active_phase=active_phase,
         genetics=genetics,
-        phase_day=phase_day,
+        price_per_kwh=price,
     )
-    remaining_days = (
-        projection.assumed_remaining_days
-        if projection is not None
-        else estimate_remaining_run_days(active_phase, genetics, phase_day=phase_day)
-    )
-    warmup_complete = projection is not None
-    warmup_remaining_h = 0.0 if warmup_complete else round(max(0.0, 24.0 - elapsed_hours), 1)
+    projection = forecast.projection
+    remaining_days = forecast.assumed_remaining_days
+    warmup_complete = forecast.warmup_complete
+    warmup_remaining_h = forecast.warmup_remaining_hours
 
     power_sensor_eid = _opt_str(entry.options.get(CONF_POWER_SENSOR))
     live_power_w, live_power_eid, live_power_unavail, power_sensor_eids = _resolve_live_power(

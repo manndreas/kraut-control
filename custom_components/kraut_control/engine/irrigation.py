@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Final
 
@@ -32,7 +33,7 @@ from .models import (
     SubstrateType,
     ZoneKind,
 )
-from .photoperiod import PhotoperiodWindow
+from .photoperiod import PhotoperiodWindow, evaluate_photoperiod_window
 from .profiles import get_substrate_profile
 
 _FLOWER_STEERING_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
@@ -676,6 +677,82 @@ def _evaluate_soak_window(
             )
 
     return None, active_baseline, active_pulses
+
+
+def effective_pulse_seconds(
+    pulse_seconds: float,
+    max_watchdog_seconds: float,
+    remaining_budget_seconds: float,
+) -> tuple[float, str | None]:
+    """Return the pulse bounded by watchdog and daily budget plus the cap reason.
+
+    The cap label is ``None`` when uncapped, ``"budget"`` or ``"watchdog"``. A 0 s daily maximum
+    leaves 0 s remaining budget, never unlimited.
+    """
+    effective = max(0.0, min(pulse_seconds, max_watchdog_seconds, remaining_budget_seconds))
+    cap: str | None = None
+    if 0.0 < round(effective, 1) < round(pulse_seconds, 1):
+        if remaining_budget_seconds < min(pulse_seconds, max_watchdog_seconds):
+            cap = "budget"
+        elif max_watchdog_seconds < pulse_seconds:
+            cap = "watchdog"
+        else:
+            cap = "budget"
+    return effective, cap
+
+
+def next_eligible_interval_utc(
+    *,
+    now_utc: datetime,
+    last_watered_utc: datetime,
+    interval_hours: float,
+    substrate: SubstrateType,
+    lights_on_time: time,
+    hours_on: float,
+    lock_light_off: bool,
+    to_local: Callable[[datetime], datetime],
+) -> datetime | None:
+    """Return the next eligible automatic interval, honoring crop-steering daytime windows.
+
+    ``None`` means no eligible window exists (lights locked off, no photoperiod, or a day
+    shorter than the substrate's post-on delay plus pre-off cutoff).
+    """
+    candidate_utc = last_watered_utc + timedelta(hours=interval_hours)
+    if lock_light_off or hours_on <= 0.0:
+        return None
+    if hours_on >= 24.0:
+        return candidate_utc
+
+    sub_profile = get_substrate_profile(substrate)
+    day_minutes = hours_on * 60.0
+    if day_minutes < (
+        sub_profile.post_lights_on_delay_minutes + sub_profile.pre_lights_off_cutoff_minutes
+    ):
+        return None
+
+    eval_utc = candidate_utc if candidate_utc > now_utc else now_utc
+    eval_local = to_local(eval_utc)
+    pw = evaluate_photoperiod_window(
+        eval_local.time(),
+        lights_on_time=lights_on_time,
+        hours_on=hours_on,
+        lock_light_off=lock_light_off,
+        local_dt=eval_local,
+    )
+    if pw.is_lights_on:
+        if pw.minutes_into_period < sub_profile.post_lights_on_delay_minutes:
+            shift_min = sub_profile.post_lights_on_delay_minutes - pw.minutes_into_period
+            return eval_utc + timedelta(minutes=shift_min)
+        if pw.minutes_until_transition < sub_profile.pre_lights_off_cutoff_minutes:
+            night_min = 1440.0 - day_minutes
+            shift_min = (
+                pw.minutes_until_transition + night_min + sub_profile.post_lights_on_delay_minutes
+            )
+            return eval_utc + timedelta(minutes=shift_min)
+        return candidate_utc
+
+    shift_min = pw.minutes_until_transition + sub_profile.post_lights_on_delay_minutes
+    return eval_utc + timedelta(minutes=shift_min)
 
 
 def evaluate_irrigation_zone(

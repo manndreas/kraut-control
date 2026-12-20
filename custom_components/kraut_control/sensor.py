@@ -51,19 +51,21 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
-from .coordinator.read_models import resolve_stability_summary
+from .coordinator.read_models import (
+    RunEnergyProjection,
+    compute_run_energy_projection,
+    entry_genetics,
+    resolve_stability_summary,
+)
 from .engine import (
     ControllerStatus,
-    GeneticsType,
     IrrigationZoneStatus,
     LungRoomStatus,
-    ProjectedRunCost,
     ZoneKind,
     estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
-    project_run_electricity_cost,
 )
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
@@ -841,43 +843,24 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
 
-    def _entry_genetics(self) -> GeneticsType:
-        raw = self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
-        if raw == GeneticsType.AUTOFLOWER.value:
-            return GeneticsType.AUTOFLOWER
-        return GeneticsType.PHOTOPERIOD
-
-    def _compute_projection(self) -> tuple[ProjectedRunCost | None, float, int]:
+    def _compute_projection(self) -> RunEnergyProjection:
         data = self.coordinator.data
-        counters = data.result.counters
-        run_started = counters.run_started_at
-        elapsed_hours = (
-            max(0.0, (data.snapshot.now_utc - run_started).total_seconds() / 3600.0)
-            if run_started is not None
-            else 0.0
-        )
-        phase_started = counters.phase_started_at
-        phase_day = (
-            max(1, int((data.snapshot.now_utc - phase_started).total_seconds() // 86400) + 1)
-            if phase_started is not None
-            else 1
-        )
-        price = _safe_float(
-            self.coordinator.entry.options.get(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
+        price = max(
+            0.0,
+            _safe_float(
+                self.coordinator.entry.options.get(
+                    CONF_ELECTRICITY_PRICE_PER_KWH, DEFAULT_ELECTRICITY_PRICE_PER_KWH
+                ),
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
             ),
-            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         )
-        projection = project_run_electricity_cost(
-            current_energy_kwh=counters.energy_kwh_current_run,
-            elapsed_hours=elapsed_hours,
+        return compute_run_energy_projection(
+            counters=data.result.counters,
+            now_utc=data.snapshot.now_utc,
+            active_phase=self.coordinator.stored_state.active_phase,
+            genetics=entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE)),
             price_per_kwh=price,
-            phase=self.coordinator.stored_state.active_phase,
-            genetics=self._entry_genetics(),
-            phase_day=phase_day,
         )
-        return projection, elapsed_hours, phase_day
 
     @property
     def native_unit_of_measurement(self) -> str:
@@ -887,15 +870,20 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         """Return projected total electricity cost once >= 24 h elapsed (or in Curing)."""
-        projection, _, _ = self._compute_projection()
+        projection = self._compute_projection().projection
         return projection.projected_total_cost if projection is not None else None
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
         """Expose transparent forecast assumptions and daily average rate."""
         phase = self.coordinator.stored_state.active_phase
-        genetics = self._entry_genetics()
-        projection, elapsed_hours, phase_day = self._compute_projection()
+        forecast = self._compute_projection()
+        genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
+        projection, elapsed_hours, phase_day = (
+            forecast.projection,
+            forecast.elapsed_hours,
+            forecast.phase_day,
+        )
         if projection is None:
             return {
                 "warmup_complete": False,
