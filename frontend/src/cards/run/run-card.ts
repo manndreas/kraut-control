@@ -19,7 +19,9 @@ import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
   KC_CONFIRM_BAR_STYLES,
+  KC_KPI_TILE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -96,6 +98,8 @@ export class KrautControlRunCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_CHIP_STYLES,
+    KC_KPI_TILE_STYLES,
     KC_CONFIRM_BAR_STYLES,
     RUN_CARD_STYLES,
   ];
@@ -441,26 +445,26 @@ export class KrautControlRunCard extends LitElement {
   }): TemplateResult {
     const clickable = Boolean(opts.entityId);
     const content = html`
-      <span class="run-kpi-top">
+      <span class="kc-kpi-top run-kpi-top">
         <span class="run-kpi-lbl">${opts.label}</span>
         ${
           clickable
             ? html`<ha-icon
-                class="run-open-icon"
+                class="kc-drill-icon run-open-icon"
                 icon="mdi:open-in-new"
                 aria-hidden="true"
               ></ha-icon>`
             : nothing
         }
       </span>
-      <span class="run-kpi-val run-tabular ${opts.muted ? "is-muted" : ""}">${opts.value}</span>
-      ${opts.sub ? html`<span class="run-kpi-sub run-tabular">${opts.sub}</span>` : nothing}
+      <span class="kc-kpi-val run-kpi-val kc-tabular ${opts.muted ? "is-muted" : ""}">${opts.value}</span>
+      ${opts.sub ? html`<span class="run-kpi-sub kc-tabular">${opts.sub}</span>` : nothing}
     `;
 
     if (!clickable) {
       return html`
         <div
-          class="run-kpi-tile is-static"
+          class="kc-kpi-tile run-kpi-tile is-static"
           data-kpi=${opts.kpiKey}
           title=${opts.title || ""}
         >
@@ -472,7 +476,7 @@ export class KrautControlRunCard extends LitElement {
     return html`
       <button
         type="button"
-        class="run-kpi-tile"
+        class="kc-kpi-tile run-kpi-tile"
         data-kpi=${opts.kpiKey}
         title=${opts.title || this._t("open_details")}
         @click=${() => this._openMoreInfo(opts.entityId)}
@@ -550,7 +554,7 @@ export class KrautControlRunCard extends LitElement {
         ? html`
             <button
               type="button"
-              class="run-watt-pill run-tabular"
+              class="run-watt-pill kc-tabular"
               data-live-power="true"
               title=${openHint}
               @click=${() => this._openMoreInfo(energy.live_power_entity_id)}
@@ -558,7 +562,7 @@ export class KrautControlRunCard extends LitElement {
               <ha-icon class="run-watt-icon" icon="mdi:flash" aria-hidden="true"></ha-icon>
               <span>${formatWatts(energy.live_power_w, lang)}</span>
               <ha-icon
-                class="run-open-icon"
+                class="kc-drill-icon run-open-icon"
                 icon="mdi:open-in-new"
                 aria-hidden="true"
               ></ha-icon>
@@ -566,7 +570,7 @@ export class KrautControlRunCard extends LitElement {
           `
         : html`
             <span
-              class="run-watt-pill is-static run-tabular"
+              class="run-watt-pill is-static kc-tabular"
               data-live-power="true"
               title=${this._t("live_power_summed_hint")}
             >
@@ -594,7 +598,7 @@ export class KrautControlRunCard extends LitElement {
               ></ha-icon>
               <span>${this._t("live_power_unavailable")}</span>
               <ha-icon
-                class="run-open-icon"
+                class="kc-drill-icon run-open-icon"
                 icon="mdi:open-in-new"
                 aria-hidden="true"
               ></ha-icon>
@@ -630,7 +634,7 @@ export class KrautControlRunCard extends LitElement {
           ${livePowerPill}
         </div>
 
-        <div class="run-kpi-grid run-energy-grid">
+        <div class="kc-kpi-grid run-kpi-grid run-energy-grid">
           ${this._renderEnergyTile({
             kpiKey: "run_energy",
             label: this._t("energy_run_label"),
@@ -737,20 +741,20 @@ export class KrautControlRunCard extends LitElement {
               ? html`
                   <button
                     type="button"
-                    class="run-akf-hours-btn run-tabular"
+                    class="run-akf-hours-btn kc-tabular"
                     title=${this._t("open_details")}
                     @click=${() => this._openMoreInfo(akf.entity_id)}
                   >
                     <span>${this._t("akf_progress", { used: usedStr, max: maxStr })}</span>
                     <ha-icon
-                      class="run-open-icon"
+                      class="kc-drill-icon run-open-icon"
                       icon="mdi:open-in-new"
                       aria-hidden="true"
                     ></ha-icon>
                   </button>
                 `
               : html`
-                  <span class="run-akf-hours-static run-tabular">
+                  <span class="run-akf-hours-static kc-tabular">
                     ${this._t("akf_progress", { used: usedStr, max: maxStr })}
                   </span>
                 `
@@ -758,7 +762,7 @@ export class KrautControlRunCard extends LitElement {
         </div>
 
         <div class="run-akf-meta">
-          <span class="run-akf-status run-tabular">
+          <span class="run-akf-status kc-tabular">
             <ha-icon
               class="run-status-icon is-${tone}"
               icon=${statusToneIcon(tone)}
@@ -769,7 +773,7 @@ export class KrautControlRunCard extends LitElement {
           ${
             showMultiplier
               ? html`
-                  <span class="run-akf-mult run-tabular">
+                  <span class="run-akf-mult kc-tabular">
                     <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
                     <span>
                       ${this._t("akf_multiplier_hint", {
@@ -831,26 +835,26 @@ export class KrautControlRunCard extends LitElement {
     return html`
       <div class="kc-skeleton" aria-hidden="true">
         <div class="kc-skel-row">
-          <span class="kc-skel-box run-skel-circle"></span>
-          <div class="run-skel-head-lines">
+          <span class="kc-skel-box kc-skel-circle"></span>
+          <div class="kc-skel-lines">
             <span class="kc-skel-box" style="width: 58%; height: 15px"></span>
             <span class="kc-skel-box" style="width: 42%; height: 12px"></span>
           </div>
           <span class="kc-skel-box" style="width: 96px; height: 22px; border-radius: 999px"></span>
         </div>
-        <div class="run-skel-grid">
+        <div class="kc-kpi-grid run-skel-grid">
           <span class="kc-skel-box run-skel-tile"></span>
           <span class="kc-skel-box run-skel-tile"></span>
         </div>
         <span class="kc-skel-box" style="width: 38%; height: 13px"></span>
-        <div class="run-skel-grid">
+        <div class="kc-kpi-grid run-skel-grid">
           <span class="kc-skel-box run-skel-tile"></span>
           <span class="kc-skel-box run-skel-tile"></span>
           <span class="kc-skel-box run-skel-tile"></span>
           <span class="kc-skel-box run-skel-tile"></span>
         </div>
         <span class="kc-skel-box" style="width: 100%; height: 12px; border-radius: 999px"></span>
-        <div class="run-skel-grid">
+        <div class="kc-kpi-grid run-skel-grid">
           <span class="kc-skel-box" style="height: 36px; border-radius: 999px"></span>
           <span class="kc-skel-box" style="height: 36px; border-radius: 999px"></span>
         </div>
@@ -929,7 +933,7 @@ export class KrautControlRunCard extends LitElement {
       Number.isFinite(data.stability_current_pct);
 
     const stabilityCurrentContent = html`
-      <span class="run-kpi-top">
+      <span class="kc-kpi-top run-kpi-top">
         <span class="run-kpi-lbl">${this._t("stability_current_label")}</span>
         <span class="run-kpi-icons">
           <ha-icon
@@ -940,7 +944,7 @@ export class KrautControlRunCard extends LitElement {
           ${
             stabClickable
               ? html`<ha-icon
-                  class="run-open-icon"
+                  class="kc-drill-icon run-open-icon"
                   icon="mdi:open-in-new"
                   aria-hidden="true"
                 ></ha-icon>`
@@ -951,11 +955,11 @@ export class KrautControlRunCard extends LitElement {
       ${
         hasCurrentStability
           ? html`
-              <span class="run-kpi-val run-tabular">
+              <span class="kc-kpi-val run-kpi-val kc-tabular">
                 ${formatPercent(data.stability_current_pct!, 1, lang)}
               </span>
             `
-          : html`<span class="run-kpi-val is-muted">—</span>`
+          : html`<span class="kc-kpi-val run-kpi-val is-muted">—</span>`
       }
       <span class="run-kpi-sub is-${stabPres.hintTone}">${stabHint}</span>
     `;
@@ -966,7 +970,7 @@ export class KrautControlRunCard extends LitElement {
         @keydown=${this._confirm.handleKeydown}
       >
         ${this._renderHeader(data.growbox)}
-        <div class="run-stack">
+        <div class="kc-stack run-stack">
           ${
             akfReplaceDue && data.carbon_filter
               ? html`
@@ -977,7 +981,7 @@ export class KrautControlRunCard extends LitElement {
                     aria-live="polite"
                     data-akf-alert="replace"
                   >
-                    <span class="run-top-alert-body">
+                    <span class="kc-alert-body run-top-alert-body">
                       <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
                       <span>
                         ${this._t("akf_alert_replace", {
@@ -997,12 +1001,12 @@ export class KrautControlRunCard extends LitElement {
             <div class="run-titles">
               <div class="run-title-row">
                 <span class="run-name" title=${data.run_name || ""}>${data.run_name}</span>
-                <span class="run-phase-pill" title=${data.phase_label || ""}>
+                <span class="kc-chip run-phase-pill" title=${data.phase_label || ""}>
                   <span class="run-phase-dot" aria-hidden="true"></span>
                   <span class="run-phase-pill-text">${data.phase_label}</span>
                 </span>
               </div>
-              <span class="run-days-row run-tabular">
+              <span class="run-days-row kc-tabular">
                 ${this._renderDayTrigger(
                   "run_day",
                   this._t("run_day_short", { day: data.run_day ?? 1 }),
@@ -1018,13 +1022,13 @@ export class KrautControlRunCard extends LitElement {
             </div>
           </div>
 
-          <div class="run-kpi-grid">
+          <div class="kc-kpi-grid run-kpi-grid">
             ${
               stabClickable
                 ? html`
                     <button
                       type="button"
-                      class="run-kpi-tile ${stabTileToneClass}"
+                      class="kc-kpi-tile run-kpi-tile ${stabTileToneClass}"
                       data-kpi="stability_current"
                       title=${this._t("open_details")}
                       @click=${() => this._openMoreInfo(data.entities?.stability_score)}
@@ -1034,7 +1038,7 @@ export class KrautControlRunCard extends LitElement {
                   `
                 : html`
                     <div
-                      class="run-kpi-tile is-static ${stabTileToneClass}"
+                      class="kc-kpi-tile run-kpi-tile is-static ${stabTileToneClass}"
                       data-kpi="stability_current"
                     >
                       ${stabilityCurrentContent}
@@ -1042,20 +1046,20 @@ export class KrautControlRunCard extends LitElement {
                   `
             }
 
-            <div class="run-kpi-tile is-static" data-kpi="stability_run_avg">
-              <span class="run-kpi-top">
+            <div class="kc-kpi-tile run-kpi-tile is-static" data-kpi="stability_run_avg">
+              <span class="kc-kpi-top run-kpi-top">
                 <span class="run-kpi-lbl">${this._t("stability_run_avg_label")}</span>
               </span>
               ${
                 data.stability_run_avg_pct !== null && data.stability_run_avg_pct !== undefined
                   ? html`
-                      <span class="run-kpi-val run-tabular">
+                      <span class="kc-kpi-val run-kpi-val kc-tabular">
                         ${formatPercent(data.stability_run_avg_pct, 1, lang)}
                       </span>
                       <span class="run-kpi-sub">${this._t("stability_run_avg_hint")}</span>
                     `
                   : html`
-                      <span class="run-kpi-val is-muted">${this._t("stability_no_avg")}</span>
+                      <span class="kc-kpi-val run-kpi-val is-muted">${this._t("stability_no_avg")}</span>
                       <span class="run-kpi-sub">${this._t("stability_run_avg_hint")}</span>
                     `
               }

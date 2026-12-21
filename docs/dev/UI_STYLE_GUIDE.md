@@ -55,10 +55,14 @@ Every Lit card MUST include `KC_TOKENS` as the first entry in
 | `KC_SELECT_STYLES` | `tokens.ts` | Touch-friendly `40px` `<select>` dropdowns (`.kc-select`) |
 | `KC_INPUT_STYLES` | `tokens.ts` | Matching `40px` `.kc-input`, `.kc-textarea`, and `.kc-field-label` form primitives |
 | `KC_DIVIDER_LIST_STYLES` | `tokens.ts` | Flat divider-separated rows (`.kc-divider-list` / `.kc-divider-item`) — no box-in-box border soup |
-| `KC_ALERT_STYLES` | `tokens.ts` | Inline error & warning banners (`.kc-alert`) |
-| `KC_CARD_CHROME_STYLES` | `tokens.ts` | Shared optional header bar (`.kc-card-header`), pulsing skeleton (`.kc-skeleton`), empty state (`.kc-empty-state`), and error-with-retry box (`.kc-error-box`) |
+| `KC_ALERT_STYLES` | `tokens.ts` | Inline error & warning alerts (`.kc-alert`, `.kc-alert-body`), status alert banners (`.kc-alerts`, `.kc-alert-banner`), and interactive alert-row stacks (`.kc-alert-stack`, `.kc-alert-row*`) |
+| `KC_CARD_CHROME_STYLES` | `tokens.ts` | Standard `<ha-card>` shell, optional header bar (`.kc-card-header`), utilities (`.kc-tabular`, `.kc-stack`, `.kc-drill-icon`, `.kc-card-footer`), pulsing skeleton (`.kc-skeleton`, `.kc-skel-circle`, `.kc-skel-lines`), empty states (`.kc-empty-state`, `.kc-empty-box`), and error-with-retry box (`.kc-error-box`) |
 | `KC_CONFIRM_BAR_STYLES` | `tokens.ts` | Shared inline confirmation bar (`.kc-confirm-bar` + `.is-warn` / `.is-danger`, `.kc-confirm-text`, `.kc-confirm-actions`) used by Curing, Irrigation, Run, and Journal cards |
 | `KC_BULLET_GAUGE_STYLES` | `tokens.ts` | Shared horizontal target-band bullet gauge (`.kc-gauge-track`, `.kc-gauge-band`, `.kc-gauge-needle`) used by Curing RH and Irrigation VWC gauges |
+| `KC_PRIO_BADGE_STYLES` | `tokens.ts` | Shared P0–P4 controller priority badge (`.kc-prio`, `.kc-prio-dot`, `.prio-p0`–`.prio-p4`, `.prio-none`) used by Actuators, Overview, and Status cards |
+| `KC_CHIP_STYLES` | `tokens.ts` | Shared status/metadata pill chips (`.kc-chip`, interactive `button.kc-chip`, semantic `.is-ok`/`.is-warn`/`.is-error`/`.is-info`) used across cards |
+| `KC_KPI_TILE_STYLES` | `tokens.ts` | Shared responsive KPI grid & interactive tile primitives (`.kc-kpi-grid`, `.kc-kpi-tile`, `.kc-kpi-top`, `.kc-kpi-val`) used by Overview, Run, and Phase Tip cards |
+| `KC_STATUS_TONE_STYLES` | `tokens.ts` | Shared 3px left status accent strip (`ha-card::before`) and decoupled `.tone-*` / `.state-tone-*` variables used by Status and Overview cards |
 
 ### `ha-card` Baseline
 

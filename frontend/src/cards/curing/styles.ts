@@ -10,34 +10,6 @@
 import { css } from "lit";
 
 export const CURING_CARD_STYLES = css`
-  ha-card {
-    display: block;
-    container-type: inline-size;
-    position: relative;
-    overflow: visible;
-    padding: 14px 16px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
-  }
-
-  .cur-tabular {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .cur-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .cur-drill-icon {
-    --mdc-icon-size: 12px;
-    opacity: 0.52;
-    flex-shrink: 0;
-    color: var(--secondary-text-color);
-    transition: opacity 0.15s ease, color 0.15s ease;
-  }
-
   /* Keep secondary inline drill-down cues calm at rest; reveal clearly on hover/focus. */
   .cur-status-pill .cur-drill-icon,
   .cur-jar-temp-btn .cur-drill-icon {
@@ -506,32 +478,12 @@ export const CURING_CARD_STYLES = css`
 
   /* Pill text stays in --primary-text-color for > 10:1 WCAG AA contrast in Light & Dark modes. */
   .cur-status-pill {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
     gap: 4px;
     min-height: 28px;
     padding: 3px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
     line-height: 1.3;
     white-space: nowrap;
     flex-shrink: 0;
-    --mdc-icon-size: 14px;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-
-  button.cur-status-pill {
-    cursor: pointer;
-  }
-
-  button.cur-status-pill:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
   }
 
   .cur-status-pill.is-error {
@@ -541,11 +493,6 @@ export const CURING_CARD_STYLES = css`
 
   .cur-status-pill.is-error ha-icon:not(.cur-drill-icon) {
     color: var(--error-color, #e53935);
-  }
-
-  .cur-status-pill.is-ok {
-    background: color-mix(in srgb, var(--success-color, #10b981) 13%, transparent);
-    border-color: color-mix(in srgb, var(--success-color, #10b981) 44%, transparent);
   }
 
   .cur-status-pill.is-ok ha-icon:not(.cur-drill-icon) {
@@ -559,11 +506,6 @@ export const CURING_CARD_STYLES = css`
 
   .cur-status-pill.is-warn ha-icon:not(.cur-drill-icon) {
     color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
-  }
-
-  .cur-status-pill.is-info {
-    background: color-mix(in srgb, var(--info-color, #3b82f6) 13%, transparent);
-    border-color: color-mix(in srgb, var(--info-color, #3b82f6) 44%, transparent);
   }
 
   .cur-status-pill.is-info ha-icon:not(.cur-drill-icon) {
@@ -845,27 +787,18 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-burp-pick-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     min-height: 32px;
     padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-border-strong);
+    border-color: var(--kc-border-strong);
     background: var(--kc-surface-card);
     color: var(--secondary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
     line-height: 1.25;
-    cursor: pointer;
     --mdc-icon-size: 15px;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
   .cur-burp-pick-chip:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
+    background: var(--kc-surface-card);
     color: var(--primary-text-color);
   }
 
@@ -894,17 +827,7 @@ export const CURING_CARD_STYLES = css`
     gap: 8px;
   }
 
-  /* ── Footer Action Row ─────────────────────────────────────────────────── */
-  .cur-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--kc-divider);
-  }
-
+  /* ── Footer Action Row (builds on KC_CARD_CHROME_STYLES .kc-card-footer) ── */
   .cur-footer-hint {
     display: inline-flex;
     align-items: center;
@@ -955,15 +878,12 @@ export const CURING_CARD_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .cur-drill-icon,
     .cur-drying-ident,
     .cur-eq-fill,
     .cur-check-chip,
-    .cur-status-pill,
     .cur-jar-rh-btn,
     .cur-jar-temp-btn,
-    .cur-gauge-needle,
-    .cur-burp-pick-chip {
+    .cur-gauge-needle {
       transition: none;
     }
   }

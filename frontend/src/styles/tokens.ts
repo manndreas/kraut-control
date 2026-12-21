@@ -5,6 +5,7 @@
  * variables (`--ha-font-size-s/m/l/xl`, `--ha-card-header-font-size`,
  * `--ha-line-height-*`) while enforcing a readable floor (>= 12px), unified
  * `<select>` styling (`.kc-select`), divider-based lists (`.kc-divider-list`),
+ * card chrome/alerts/chips/priority badges/KPI tiles/confirm bars/bullet gauges,
  * and consistent hover / focus-visible rings in both Light and Dark themes.
  */
 
@@ -154,7 +155,8 @@ export const KC_DIVIDER_LIST_STYLES = css`
 `;
 
 /**
- * Dismissible inline alert banner styles for errors & persistent warnings.
+ * Dismissible inline alert banners, status alert banners, and interactive
+ * alert-row stacks shared across KrautControl cards.
  */
 export const KC_ALERT_STYLES = css`
   .kc-alert {
@@ -186,6 +188,27 @@ export const KC_ALERT_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  .kc-alert-body {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .kc-alert-body ha-icon {
+    --mdc-icon-size: 17px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .kc-alert.is-error .kc-alert-body ha-icon {
+    color: var(--error-color, #e53935);
+  }
+
+  .kc-alert.is-warn .kc-alert-body ha-icon {
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
+  }
+
   .kc-alert-dismiss {
     appearance: none;
     display: inline-flex;
@@ -211,16 +234,190 @@ export const KC_ALERT_STYLES = css`
     color: var(--primary-text-color);
     background: rgba(127, 127, 127, 0.16);
   }
+
+  .kc-alerts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .kc-alert-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: var(--kc-radius-s, 6px);
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    line-height: 1.35;
+    border: 1px solid var(--kc-divider);
+    border-left-width: 3px;
+    color: var(--primary-text-color);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kc-alert-banner ha-icon {
+    --mdc-icon-size: 17px;
+    flex-shrink: 0;
+  }
+
+  .kc-alert-banner.is-danger {
+    background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
+    border-left-color: var(--error-color, #e53935);
+  }
+
+  .kc-alert-banner.is-danger ha-icon {
+    color: var(--error-color, #e53935);
+  }
+
+  .kc-alert-banner.is-warn {
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 12%, transparent);
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
+    border-left-color: var(--warning-color, #f59e0b);
+  }
+
+  .kc-alert-banner.is-warn ha-icon {
+    color: color-mix(in srgb, var(--warning-color, #d97706) 80%, var(--primary-text-color));
+  }
+
+  .kc-alert-banner.is-info {
+    background: color-mix(in srgb, #00acc1 12%, transparent);
+    border-color: color-mix(in srgb, #00acc1 40%, transparent);
+    border-left-color: #00acc1;
+  }
+
+  .kc-alert-banner.is-info ha-icon {
+    color: #00acc1;
+  }
+
+  .kc-alert-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .kc-alert-row {
+    border-radius: var(--kc-radius-s, 6px);
+    border: 1px solid color-mix(in srgb, var(--kc-alert-color) 40%, transparent);
+    background: color-mix(in srgb, var(--kc-alert-color) 11%, transparent);
+    color: var(--primary-text-color);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .kc-alert-row.sev-error {
+    --kc-alert-color: var(--error-color, #e53935);
+  }
+
+  .kc-alert-row.sev-warning {
+    --kc-alert-color: var(--warning-color, #f59e0b);
+  }
+
+  .kc-alert-row.sev-info {
+    --kc-alert-color: var(--info-color, #039be5);
+  }
+
+  .kc-alert-row-icon {
+    --mdc-icon-size: 17px;
+    color: var(--kc-alert-icon-color, var(--kc-alert-color));
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .kc-alert-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .kc-alert-row-title {
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight);
+    color: var(--primary-text-color);
+    overflow-wrap: anywhere;
+  }
+
+  .kc-alert-row-detail {
+    font-size: var(--kc-font-xs);
+    line-height: var(--kc-lh-normal);
+    color: var(--secondary-text-color);
+    overflow-wrap: anywhere;
+  }
+
+  .kc-alert-row-affordance {
+    --mdc-icon-size: 14px;
+    color: var(--secondary-text-color);
+    opacity: 0.65;
+    flex-shrink: 0;
+    margin-top: 2px;
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-alert-dismiss,
+    .kc-alert-row,
+    .kc-alert-row-affordance {
+      transition: none;
+    }
+  }
 `;
 
 /**
  * Shared HA-native card chrome & resilient state primitives:
+ * - Standard `<ha-card>` shell (`display: block`, `container-type: inline-size`, `overflow: visible`, card surface)
  * - Optional card header bar (`.kc-card-header`, `.kc-card-title`, `.kc-card-header-badges`, `.kc-badge`)
- * - Pulsing loading skeleton (`.kc-skeleton`, `.kc-skel-row`, `.kc-skel-box`)
- * - Calm empty/waiting state (`.kc-empty-state`)
+ * - Shared utilities (`.kc-tabular`, `.kc-stack`, `.kc-drill-icon`, `.kc-card-footer`)
+ * - Pulsing loading skeleton (`.kc-skeleton`, `.kc-skel-row`, `.kc-skel-box`, `.kc-skel-circle`, `.kc-skel-lines`)
+ * - Calm empty/waiting state (`.kc-empty-state`, `.kc-empty-box`)
  * - Error box with explicit Retry button (`.kc-error-box`, `.kc-error-msg`, `.kc-retry-btn`)
  */
 export const KC_CARD_CHROME_STYLES = css`
+  ha-card {
+    display: block;
+    box-sizing: border-box;
+    container-type: inline-size;
+    position: relative;
+    /* Keep visible so <kc-tooltip> popovers are never clipped by card bounds. */
+    overflow: visible;
+    padding: 14px 16px;
+    color: var(--primary-text-color);
+    background: var(--kc-surface-card);
+  }
+
+  .kc-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kc-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--kc-stack-gap, 12px);
+  }
+
+  .kc-drill-icon {
+    --mdc-icon-size: 12px;
+    color: var(--secondary-text-color);
+    opacity: 0.52;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+
+  .kc-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+
   .kc-card-header {
     display: flex;
     justify-content: space-between;
@@ -290,6 +487,21 @@ export const KC_CARD_CHROME_STYLES = css`
     animation: kc-pulse 1.5s ease-in-out infinite;
   }
 
+  .kc-skel-circle {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .kc-skel-lines {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
   @keyframes kc-pulse {
     0%,
     100% {
@@ -314,6 +526,25 @@ export const KC_CARD_CHROME_STYLES = css`
     color: var(--secondary-text-color);
     flex-shrink: 0;
     opacity: 0.8;
+  }
+
+  .kc-empty-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 120px;
+    padding: 16px 14px;
+    border-radius: var(--kc-radius-m, 10px);
+    background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+    border: 1px dashed var(--kc-divider, rgba(127, 127, 127, 0.3));
+    font-size: var(--kc-font-s, 0.8125rem);
+    color: var(--secondary-text-color);
+    line-height: var(--kc-lh-normal, 1.45);
+  }
+
+  .kc-empty-box ha-icon {
+    --mdc-icon-size: 18px;
+    flex-shrink: 0;
   }
 
   .kc-error-box {
@@ -377,6 +608,7 @@ export const KC_CARD_CHROME_STYLES = css`
     .kc-skel-box {
       animation: none;
     }
+    .kc-drill-icon,
     .kc-retry-btn {
       transition: none;
     }
@@ -754,5 +986,288 @@ export const KC_BULLET_GAUGE_STYLES = css`
     .kc-gauge-needle {
       transition: none;
     }
+  }
+`;
+
+/**
+ * Shared P0–P4 controller priority badge primitive (`.kc-prio`, `.kc-prio-dot`,
+ * `.prio-p0`..`.prio-p4`, `.prio-none`) used by Actuators, Overview, and Status cards.
+ */
+export const KC_PRIO_BADGE_STYLES = css`
+  .kc-prio {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: var(--kc-radius-pill);
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight);
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-text-color);
+    background: var(--kc-surface-subtle);
+    border: 1px solid var(--kc-divider);
+    white-space: nowrap;
+  }
+
+  .kc-prio-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--kc-prio-accent, var(--secondary-text-color));
+  }
+
+  .kc-prio.prio-p0 {
+    --kc-prio-accent: var(--error-color, #e53935);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
+  }
+
+  .kc-prio.prio-p1 {
+    --kc-prio-accent: #f4511e;
+    font-weight: 700;
+    background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
+  }
+
+  .kc-prio.prio-p2 {
+    --kc-prio-accent: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--kc-prio-accent) 11%, transparent);
+    border-color: color-mix(in srgb, var(--kc-prio-accent) 38%, transparent);
+  }
+
+  .kc-prio.prio-p3 {
+    --kc-prio-accent: #10b981;
+  }
+
+  .kc-prio.prio-p4 {
+    --kc-prio-accent: #5c6bc0;
+  }
+
+  .kc-prio.prio-none {
+    --kc-prio-accent: var(--secondary-text-color);
+  }
+
+  .kc-prio kc-tooltip {
+    --kc-tip-size: 15px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: -0.5px;
+  }
+`;
+
+/**
+ * Shared status/metadata pill chip primitive (`.kc-chip`) with interactive
+ * `button.kc-chip` hover states and semantic `.is-ok`/`.is-warn`/`.is-error`/`.is-info`
+ * tints. Cards layer card-specific modifiers on top without re-declaring base pill CSS.
+ */
+export const KC_CHIP_STYLES = css`
+  .kc-chip {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: var(--kc-radius-pill);
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight);
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-text-color);
+    background: var(--kc-surface-subtle);
+    border: 1px solid var(--kc-divider);
+    --mdc-icon-size: 14px;
+    max-width: 100%;
+  }
+
+  .kc-chip ha-icon {
+    flex-shrink: 0;
+  }
+
+  .kc-chip kc-tooltip {
+    --kc-tip-size: 15px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: -0.5px;
+  }
+
+  button.kc-chip {
+    appearance: none;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  button.kc-chip:hover:not(:disabled) {
+    border-color: var(--primary-color, #03a9f4);
+    background: var(--kc-hover-bg);
+  }
+
+  button.kc-chip:disabled {
+    cursor: default;
+  }
+
+  .kc-chip.is-ok {
+    background: color-mix(in srgb, var(--success-color, #10b981) 13%, transparent);
+    border-color: color-mix(in srgb, var(--success-color, #10b981) 44%, transparent);
+  }
+
+  .kc-chip.is-warn {
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, transparent);
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
+  }
+
+  .kc-chip.is-error {
+    background: color-mix(in srgb, var(--error-color, #e53935) 13%, transparent);
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 44%, transparent);
+  }
+
+  .kc-chip.is-info {
+    background: color-mix(in srgb, var(--info-color, #3b82f6) 13%, transparent);
+    border-color: color-mix(in srgb, var(--info-color, #3b82f6) 44%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button.kc-chip {
+      transition: none;
+    }
+  }
+`;
+
+/**
+ * Shared KPI tile grid & interactive tile primitive (`.kc-kpi-grid`,
+ * `.kc-kpi-tile`, `.kc-kpi-top`, `.kc-kpi-val`) used by Overview, Run, and Phase Tip cards.
+ */
+export const KC_KPI_TILE_STYLES = css`
+  .kc-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--kc-kpi-cols, 2), minmax(0, 1fr));
+    gap: var(--kc-kpi-gap, 8px);
+  }
+
+  .kc-kpi-tile {
+    appearance: none;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-kpi-bg, var(--kc-surface-subtle));
+    color: var(--primary-text-color);
+    font-family: inherit;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  button.kc-kpi-tile {
+    cursor: pointer;
+  }
+
+  button.kc-kpi-tile:hover:not(:disabled) {
+    background: var(--kc-hover-bg);
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
+  }
+
+  button.kc-kpi-tile:disabled {
+    cursor: default;
+  }
+
+  .kc-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .kc-kpi-val {
+    font-size: var(--kc-font-m);
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--primary-text-color);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-kpi-tile {
+      transition: none;
+    }
+  }
+`;
+
+/**
+ * Shared 3px left status accent strip (`ha-card::before`) and decoupled
+ * `.tone-*` / `.state-tone-*` CSS custom properties (`--kc-status-accent`,
+ * `--kc-state-accent`) used by Status and Overview cards.
+ */
+export const KC_STATUS_TONE_STYLES = css`
+  /* Inset rounded accent strip so theme card borders never override the status accent. */
+  ha-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: var(--kc-accent-inset, 9px);
+    bottom: var(--kc-accent-inset, 9px);
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--kc-status-accent, var(--kc-divider));
+    pointer-events: none;
+  }
+
+  /* Suppress outer accent bar on skeleton/empty/error chrome so .kc-error-box never renders double bars. */
+  ha-card.is-chrome-state::before {
+    display: none;
+  }
+
+  ha-card.tone-green {
+    --kc-status-accent: var(--success-color, #4caf50);
+  }
+  ha-card.tone-blue {
+    --kc-status-accent: var(--info-color, #039be5);
+  }
+  ha-card.tone-amber {
+    --kc-status-accent: var(--warning-color, #f59e0b);
+  }
+  ha-card.tone-orange {
+    --kc-status-accent: #fb8c00;
+  }
+  ha-card.tone-red {
+    --kc-status-accent: var(--error-color, #e53935);
+  }
+  ha-card.tone-cyan {
+    --kc-status-accent: #00acc1;
+  }
+  ha-card.tone-grey {
+    --kc-status-accent: var(--disabled-text-color, #9e9e9e);
+  }
+
+  /* Keep the controller status icon circle truthful to the controller's own state tone
+     even when an active Tier-1 problem escalates the outer card strip (--kc-status-accent). */
+  ha-card.state-tone-green {
+    --kc-state-accent: var(--success-color, #4caf50);
+  }
+  ha-card.state-tone-blue {
+    --kc-state-accent: var(--info-color, #039be5);
+  }
+  ha-card.state-tone-amber {
+    --kc-state-accent: var(--warning-color, #f59e0b);
+  }
+  ha-card.state-tone-orange {
+    --kc-state-accent: #fb8c00;
+  }
+  ha-card.state-tone-red {
+    --kc-state-accent: var(--error-color, #e53935);
+  }
+  ha-card.state-tone-cyan {
+    --kc-state-accent: #00acc1;
+  }
+  ha-card.state-tone-grey {
+    --kc-state-accent: var(--disabled-text-color, #9e9e9e);
   }
 `;

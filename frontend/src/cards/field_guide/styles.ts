@@ -5,18 +5,8 @@
 import { css } from "lit";
 
 export const FIELD_GUIDE_STYLES = css`
-  :host {
-    display: block;
-  }
   ha-card {
-    display: block;
-    box-sizing: border-box;
-    container-type: inline-size;
-    position: relative;
-    overflow: visible;
     padding: 14px 16px 13px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
   }
   .fg-header {
     display: flex;
@@ -239,15 +229,9 @@ export const FIELD_GUIDE_STYLES = css`
   }
   .card-footer {
     margin-top: 14px;
-    padding-top: 10px;
-    border-top: 1px solid var(--kc-divider);
-    font-size: var(--kc-font-xs);
+    justify-content: flex-start;
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
-    display: flex;
-    flex-wrap: wrap;
     gap: 4px 8px;
-    align-items: center;
   }
   .fg-footer-links {
     display: inline-flex;

@@ -18,7 +18,12 @@ import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
+  KC_TOKENS,
+} from "../../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
 import { dispatchMoreInfo, quantizePowerState, resolveCardLang, tCard } from "../shared.ts";
@@ -81,7 +86,13 @@ const _SVG_W = 600;
 const _SVG_H = 28;
 
 export class KrautControlLightCycleCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, LIGHT_CYCLE_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_ALERT_STYLES,
+    KC_CHIP_STYLES,
+    LIGHT_CYCLE_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -292,11 +303,11 @@ export class KrautControlLightCycleCard extends LitElement {
   private _renderAlerts(alerts: readonly LightCycleAlert[]): TemplateResult | typeof nothing {
     if (alerts.length === 0) return nothing;
     return html`
-      <div class="lc-alerts" role="status" aria-live="polite">
+      <div class="kc-alerts lc-alerts" role="status" aria-live="polite">
         ${alerts.map(
           (alert) => html`
             <div
-              class="lc-alert-banner is-${alert.severity}"
+              class="kc-alert-banner lc-alert-banner is-${alert.severity}"
               data-alert-id=${alert.id}
             >
               <ha-icon icon=${alert.icon} aria-hidden="true"></ha-icon>
@@ -747,7 +758,7 @@ export class KrautControlLightCycleCard extends LitElement {
                       ? html`
                         <button
                           type="button"
-                          class="lc-chip is-lamp ${lampToneCls}"
+                          class="kc-chip lc-chip is-lamp ${lampToneCls}"
                           title=${this._lbl("open_details")}
                           @click=${() => this._openEntityMoreInfo(d.grow_light_entity_id)}
                         >
@@ -761,7 +772,7 @@ export class KrautControlLightCycleCard extends LitElement {
                         </button>
                       `
                       : html`
-                        <span class="lc-chip is-lamp ${lampToneCls}">
+                        <span class="kc-chip lc-chip is-lamp ${lampToneCls}">
                           <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
                           <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
                         </span>
@@ -772,7 +783,7 @@ export class KrautControlLightCycleCard extends LitElement {
                   !showHeader && geneticsLabel
                     ? html`
                       <span
-                        class="lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
+                        class="kc-chip lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
                         data-genetics-badge="true"
                         data-genetics-type=${String(d.genetics_type || "")}
                       >
@@ -788,7 +799,7 @@ export class KrautControlLightCycleCard extends LitElement {
                 ${
                   showArmedGuardChip
                     ? html`
-                      <span class="lc-chip is-guard">
+                      <span class="kc-chip lc-chip is-guard">
                         <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
                         <span>${this._lbl("flowering_guard")}</span>
                         <kc-tooltip

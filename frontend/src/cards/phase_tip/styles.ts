@@ -16,13 +16,7 @@ import { css } from "lit";
 
 export const PHASE_TIP_STYLES = css`
   ha-card {
-    display: block;
-    position: relative;
-    overflow: visible;
     padding: 14px 16px 13px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
-    container-type: inline-size;
   }
 
   /* ── Tier 1: Active Phase Row ──────────────────────────────────────────── */
@@ -91,11 +85,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-phase-drill {
-    --mdc-icon-size: 12px;
-    color: var(--secondary-text-color);
     opacity: 0.5;
-    flex-shrink: 0;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   .pt-phase-btn:hover .pt-phase-drill {
@@ -104,17 +94,11 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-recipe-badge {
-    display: inline-flex;
-    align-items: center;
     gap: 4px;
     padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
     line-height: 1.3;
     background: color-mix(in srgb, #8b5cf6 12%, transparent);
-    border: 1px solid color-mix(in srgb, #8b5cf6 38%, transparent);
-    color: var(--primary-text-color);
+    border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
   }
 
   .pt-recipe-badge ha-icon {
@@ -219,14 +203,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-target-tile {
-    display: flex;
-    flex-direction: column;
     gap: 2px;
-    min-width: 0;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-m, 10px);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
   }
 
   .pt-target-head {
@@ -261,11 +238,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-target-val {
-    font-size: var(--kc-font-m);
-    font-weight: 700;
     line-height: 1.3;
-    color: var(--primary-text-color);
-    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
 
@@ -446,17 +419,11 @@ export const PHASE_TIP_STYLES = css`
     color: var(--primary-text-color);
   }
 
-  /* ── Tier 4: Action Footer ─────────────────────────────────────────────── */
+  /* ── Tier 4: Action Footer (builds on KC_CARD_CHROME_STYLES .kc-card-footer) ── */
   .pt-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
     gap: 8px 14px;
     margin-top: 10px;
     padding-top: 9px;
-    border-top: 1px solid var(--kc-divider);
-    font-size: var(--kc-font-xs);
   }
 
   .pt-guide-btn ha-icon:first-child {
@@ -517,7 +484,6 @@ export const PHASE_TIP_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .pt-phase-btn,
-    .pt-phase-drill,
     .pt-chapter-link {
       transition: none;
     }

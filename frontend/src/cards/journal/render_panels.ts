@@ -666,7 +666,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                   <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
                   ${L.prev}
                 </button>
-                <span class="jr-lightbox-sub jr-tabular">
+                <span class="jr-lightbox-sub kc-tabular">
                   ${(lb.snapshotIndex ?? 0) + 1} / ${props.snapshots.length}
                 </span>
                 <button

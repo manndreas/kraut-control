@@ -32,6 +32,7 @@ import {
   KC_BULLET_GAUGE_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -106,6 +107,7 @@ export class KrautControlCuringCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_CHIP_STYLES,
     KC_BULLET_GAUGE_STYLES,
     CURING_CARD_STYLES,
   ];
@@ -485,9 +487,9 @@ export class KrautControlCuringCard extends LitElement {
         <span class="cur-check-main">
           <span class="cur-check-top">
             <span class="cur-check-lbl">${label}</span>
-            <span class="cur-check-val cur-tabular">${valStr}</span>
+            <span class="cur-check-val kc-tabular">${valStr}</span>
           </span>
-          <span class="cur-check-band cur-tabular">${targetText}</span>
+          <span class="cur-check-band kc-tabular">${targetText}</span>
         </span>
         <ha-icon class="cur-check-icon" icon=${icon} aria-hidden="true"></ha-icon>
       </button>
@@ -549,7 +551,7 @@ export class KrautControlCuringCard extends LitElement {
                   <span class="cur-drying-title">${dryingTitle}</span>
                   ${
                     drying.equilibrium_entity_id
-                      ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                      ? html`<ha-icon class="kc-drill-icon cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                       : nothing
                   }
                 </button>
@@ -561,7 +563,7 @@ export class KrautControlCuringCard extends LitElement {
               <span class="cur-drying-sub">${statusText}</span>
             </div>
           </div>
-          <div class="cur-day-meta cur-tabular">
+          <div class="cur-day-meta kc-tabular">
             <span class="cur-day-val">${this._t("drying_day", { day: drying.drying_day })}</span>
             <span class="cur-day-ref">
               ${this._t("drying_day_target", {
@@ -586,7 +588,7 @@ export class KrautControlCuringCard extends LitElement {
               style="width: ${pct.toFixed(1)}%"
             ></div>
           </div>
-          <span class="cur-eq-hours cur-tabular ${drying.equilibrium_ready ? "is-ok" : ""}">
+          <span class="cur-eq-hours kc-tabular ${drying.equilibrium_ready ? "is-ok" : ""}">
             ${
               drying.equilibrium_ready
                 ? html`<ha-icon icon="mdi:check-circle" aria-hidden="true"></ha-icon>`
@@ -643,7 +645,7 @@ export class KrautControlCuringCard extends LitElement {
               <span class="cur-drying-sub">${cadence}</span>
             </div>
           </div>
-          <div class="cur-day-meta cur-tabular">
+          <div class="cur-day-meta kc-tabular">
             <span class="cur-day-val">${this._t("drying_day", { day: phaseDay })}</span>
             <span class="cur-day-ref">${this._t("curing_week", { week })}</span>
           </div>
@@ -752,7 +754,7 @@ export class KrautControlCuringCard extends LitElement {
               ? html`
                   <button
                     type="button"
-                    class="cur-status-pill is-${tone}"
+                    class="kc-chip cur-status-pill is-${tone}"
                     data-jar-status-pill=${jar.container_id}
                     aria-label=${ariaStatusBtn}
                     title=${openDetails}
@@ -761,7 +763,7 @@ export class KrautControlCuringCard extends LitElement {
                     <ha-icon icon=${statusIcon} aria-hidden="true"></ha-icon>
                     <span>${statusLabel}</span>
                     <ha-icon
-                      class="cur-drill-icon"
+                      class="kc-drill-icon cur-drill-icon"
                       icon="mdi:open-in-new"
                       aria-hidden="true"
                     ></ha-icon>
@@ -769,7 +771,7 @@ export class KrautControlCuringCard extends LitElement {
                 `
               : html`
                   <span
-                    class="cur-status-pill is-${tone}"
+                    class="kc-chip cur-status-pill is-${tone}"
                     data-jar-status-pill=${jar.container_id}
                   >
                     <ha-icon icon=${statusIcon} aria-hidden="true"></ha-icon>
@@ -783,7 +785,7 @@ export class KrautControlCuringCard extends LitElement {
           <div class="cur-jar-left">
             <button
               type="button"
-              class="cur-jar-rh-btn cur-tabular ${rhValueClass}"
+              class="cur-jar-rh-btn kc-tabular ${rhValueClass}"
               data-jar-rh=${jar.container_id}
               ?disabled=${!humidityEntity}
               aria-label=${ariaRhBtn}
@@ -793,7 +795,7 @@ export class KrautControlCuringCard extends LitElement {
               <span>${rhText}</span>
               ${
                 humidityEntity
-                  ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                  ? html`<ha-icon class="kc-drill-icon cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                   : nothing
               }
             </button>
@@ -802,7 +804,7 @@ export class KrautControlCuringCard extends LitElement {
                 ? html`
                     <button
                       type="button"
-                      class="cur-jar-temp-btn cur-tabular ${jar.temperature_c === null ? "is-unavailable" : ""}"
+                      class="cur-jar-temp-btn kc-tabular ${jar.temperature_c === null ? "is-unavailable" : ""}"
                       data-jar-temp=${jar.container_id}
                       ?disabled=${!tempEntity}
                       aria-label=${ariaTempBtn}
@@ -813,7 +815,7 @@ export class KrautControlCuringCard extends LitElement {
                       <span>${tempValText}</span>
                       ${
                         tempEntity
-                          ? html`<ha-icon class="cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                          ? html`<ha-icon class="kc-drill-icon cur-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                           : nothing
                       }
                     </button>
@@ -821,7 +823,7 @@ export class KrautControlCuringCard extends LitElement {
                 : nothing
             }
           </div>
-          <span class="cur-jar-target cur-tabular">
+          <span class="cur-jar-target kc-tabular">
             <span>${targetBandText}</span>
             <span class="cur-jar-target-sep" aria-hidden="true">·</span>
             <span class="cur-jar-target-burp ${jar.burp_needed ? "is-alert" : ""}">
@@ -912,7 +914,7 @@ export class KrautControlCuringCard extends LitElement {
     const lowStr = formatCompactNum(firstBand ? firstBand[0] : 58, lang);
     const highStr = formatCompactNum(firstBand ? firstBand[1] : 62, lang);
     return html`
-      <div class="cur-gauge-legend cur-tabular" data-gauge-legend="true">
+      <div class="cur-gauge-legend kc-tabular" data-gauge-legend="true">
         <span class="cur-legend-item">
           <span class="cur-legend-swatch is-too-dry" aria-hidden="true"></span>
           <span>${this._t("gauge_legend_too_dry")}</span>
@@ -950,7 +952,7 @@ export class KrautControlCuringCard extends LitElement {
             return html`
               <button
                 type="button"
-                class="cur-burp-pick-chip ${selected ? "is-selected" : ""}"
+                class="kc-chip cur-burp-pick-chip ${selected ? "is-selected" : ""}"
                 data-burp-pick=${jar.container_id}
                 aria-pressed=${selected ? "true" : "false"}
                 ?disabled=${this._loggingBurp}
@@ -1098,7 +1100,7 @@ export class KrautControlCuringCard extends LitElement {
         return html`
           <ha-card>
             ${this._renderHeader(data.growbox)}
-            <div class="cur-stack">
+            <div class="kc-stack cur-stack">
               ${this._renderCuringContextBlock(day)}
               <div class="kc-empty-state cur-empty-inline" data-empty-curing="true">
                 <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
@@ -1134,7 +1136,7 @@ export class KrautControlCuringCard extends LitElement {
     return html`
       <ha-card @keydown=${this._burpConfirm.handleKeydown}>
         ${this._renderHeader(data.growbox)}
-        <div class="cur-stack">
+        <div class="kc-stack cur-stack">
           ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
 
           ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang) : nothing}
@@ -1186,7 +1188,7 @@ export class KrautControlCuringCard extends LitElement {
           ${
             containers.length > 0 && data.status_entity_id
               ? html`
-                  <div class="cur-footer">
+                  <div class="kc-card-footer cur-footer">
                     ${
                       lastLoggedAge
                         ? html`

@@ -12,15 +12,7 @@ import { css } from "lit";
 
 export const ACTUATORS_CARD_STYLES = css`
   ha-card {
-    display: block;
-    container-type: inline-size;
     container-name: ac-card;
-    position: relative;
-    /* Keep visible so <kc-tooltip> popovers are never clipped by card bounds. */
-    overflow: visible;
-    padding: 14px 16px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
   }
 
   .ac-wrap {
@@ -52,26 +44,6 @@ export const ACTUATORS_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     min-width: 0;
-  }
-
-  .ac-status-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 9px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    font-variant-numeric: tabular-nums;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-    --mdc-icon-size: 14px;
-  }
-
-  .ac-status-chip ha-icon {
-    flex-shrink: 0;
   }
 
   .ac-status-chip.is-amber {
@@ -130,20 +102,6 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-action-alert {
     margin-top: 0;
     margin-bottom: 8px;
-  }
-
-  .ac-alert-body {
-    display: inline-flex;
-    align-items: flex-start;
-    gap: 7px;
-    min-width: 0;
-  }
-
-  .ac-alert-body ha-icon {
-    --mdc-icon-size: 17px;
-    color: var(--error-color, #e53935);
-    flex-shrink: 0;
-    margin-top: 1px;
   }
 
   /* Multi-scope headings */
@@ -366,10 +324,7 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-drill-icon {
     --mdc-icon-size: 11px;
-    color: var(--secondary-text-color);
     opacity: 0.35;
-    flex-shrink: 0;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   .ac-ident:hover .ac-drill-icon {
@@ -536,62 +491,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   /* WCAG AA Priority Pill: 1:1 aligned with status-card (.st-prio) */
-  .ac-prio {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    letter-spacing: 0.02em;
-    font-variant-numeric: tabular-nums;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-    white-space: nowrap;
-  }
-
-  .ac-prio-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--ac-prio-accent, var(--secondary-text-color));
-  }
-
-  .ac-prio.prio-p0 {
-    --ac-prio-accent: var(--error-color, #e53935);
-    font-weight: 700;
-    background: color-mix(in srgb, var(--ac-prio-accent) 12%, transparent);
-    border-color: color-mix(in srgb, var(--ac-prio-accent) 42%, transparent);
-  }
-
-  .ac-prio.prio-p1 {
-    --ac-prio-accent: #f4511e;
-    font-weight: 700;
-    background: color-mix(in srgb, var(--ac-prio-accent) 12%, transparent);
-    border-color: color-mix(in srgb, var(--ac-prio-accent) 42%, transparent);
-  }
-
-  .ac-prio.prio-p2 {
-    --ac-prio-accent: var(--warning-color, #f59e0b);
-    background: color-mix(in srgb, var(--ac-prio-accent) 11%, transparent);
-    border-color: color-mix(in srgb, var(--ac-prio-accent) 38%, transparent);
-  }
-
-  .ac-prio.prio-p3 {
-    --ac-prio-accent: #10b981;
-  }
-
-  .ac-prio.prio-p4 {
-    --ac-prio-accent: #5c6bc0;
-  }
-
-  .ac-prio.prio-none {
-    --ac-prio-accent: var(--secondary-text-color);
-  }
+  /* Priority pill uses shared KC_PRIO_BADGE_STYLES (.kc-prio, .kc-prio-dot) */
 
   /* Row pause / manual-hold pill (MDI icon + WCAG AA primary text) */
   .ac-ctrl-pill {
@@ -727,16 +627,6 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-skel-circle {
     width: 34px;
     height: 34px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-
-  .ac-skel-lines {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
   }
 
   .ac-skel-action {

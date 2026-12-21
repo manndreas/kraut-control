@@ -11,13 +11,6 @@ import { css } from "lit";
 
 export const RUN_CARD_STYLES = css`
   ha-card {
-    display: block;
-    container-type: inline-size;
-    position: relative;
-    overflow: visible;
-    padding: 14px 16px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
     /* Lighter tile surface than raw --secondary-background-color (#e5e5e5) so Light Mode stays calm and >= 4.5:1 AA. */
     --run-tile-bg: color-mix(in srgb, var(--kc-surface-subtle) 45%, var(--kc-surface-card));
     --run-tile-muted: color-mix(in srgb, var(--primary-text-color) 72%, var(--kc-surface-card));
@@ -27,16 +20,6 @@ export const RUN_CARD_STYLES = css`
     --run-icon-error: var(--error-color, #e53935);
   }
 
-  .run-tabular {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .run-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
   /* ── Tier 1: Top-First Overdue Maintenance Banner ──────────────────────── */
   .run-top-alert {
     margin-top: 0;
@@ -44,17 +27,12 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-top-alert-body {
-    display: inline-flex;
-    align-items: flex-start;
     gap: 8px;
-    min-width: 0;
   }
 
   .run-top-alert-body ha-icon {
     --mdc-icon-size: 18px;
     color: var(--run-icon-error);
-    flex-shrink: 0;
-    margin-top: 1px;
   }
 
   /* ── Block 1: Run Identity Header ──────────────────────────────────────── */
@@ -151,19 +129,9 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-phase-pill {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
     background: var(--run-tile-bg);
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
     line-height: 1.3;
-    max-width: 100%;
     flex-shrink: 0;
   }
 
@@ -181,40 +149,11 @@ export const RUN_CARD_STYLES = css`
     white-space: nowrap;
   }
 
-  /* ── KPI Tiles (Stability & Energy) ────────────────────────────────────── */
-  .run-kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
+  /* ── KPI Tiles (Stability & Energy; builds on KC_KPI_TILE_STYLES) ──────── */
   .run-kpi-tile {
-    appearance: none;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--run-tile-bg);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    text-align: left;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    --kc-kpi-bg: var(--run-tile-bg);
   }
 
-  button.run-kpi-tile {
-    cursor: pointer;
-  }
-
-  button.run-kpi-tile:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
-  }
-
-  button.run-kpi-tile:disabled,
   .run-kpi-tile.is-static {
     cursor: default;
   }
@@ -237,14 +176,6 @@ export const RUN_CARD_STYLES = css`
   button.run-kpi-tile.is-error:hover:not(:disabled) {
     background: color-mix(in srgb, var(--error-color, #e53935) 18%, var(--kc-surface-card));
     border-color: color-mix(in srgb, var(--error-color, #e53935) 68%, transparent);
-  }
-
-  .run-kpi-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    min-width: 0;
   }
 
   .run-kpi-lbl {
@@ -283,11 +214,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-open-icon {
-    --mdc-icon-size: 12px;
     color: var(--run-tile-muted);
-    opacity: 0.52;
-    flex-shrink: 0;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   button.run-kpi-tile:hover:not(:disabled) .run-open-icon,
@@ -295,13 +222,6 @@ export const RUN_CARD_STYLES = css`
   button.run-akf-hours-btn:hover .run-open-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
-  }
-
-  .run-kpi-val {
-    font-size: var(--kc-font-m);
-    font-weight: 700;
-    line-height: 1.25;
-    color: var(--primary-text-color);
   }
 
   .run-kpi-val.is-muted {
@@ -564,29 +484,9 @@ export const RUN_CARD_STYLES = css`
   }
 
   /* ── Height-Matched Loading Skeleton (Zero CLS) ────────────────────────── */
-  .run-skel-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
   .run-skel-tile {
     height: 62px;
     border-radius: var(--kc-radius-m);
-  }
-
-  .run-skel-circle {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-
-  .run-skel-head-lines {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    flex: 1 1 0%;
   }
 
   /* ── Responsive Container Queries ──────────────────────────────────────── */
@@ -610,8 +510,6 @@ export const RUN_CARD_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .run-day-btn,
-    .run-kpi-tile,
-    .run-open-icon,
     .run-watt-pill,
     .run-akf-fill,
     .run-akf-hours-btn {

@@ -14,14 +14,7 @@ import { css } from "lit";
 
 export const LIGHT_CYCLE_STYLES = css`
   ha-card {
-    display: block;
-    container-type: inline-size;
-    position: relative;
-    /* Keep visible so <kc-tooltip> popovers are never clipped by card bounds. */
-    overflow: visible;
     padding: 14px 16px 13px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
   }
 
   /* ── Header Badges (paired with shared KC_CARD_CHROME_STYLES) ─────────── */
@@ -55,55 +48,7 @@ export const LIGHT_CYCLE_STYLES = css`
     color: #7c3aed;
   }
 
-  /* ── Tier 1: Top Active Alerts / Overrides Stack ────────────────────────── */
-  .lc-alerts {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-bottom: 10px;
-  }
-  .lc-alert-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
-    border-radius: var(--kc-radius-s, 6px);
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: 1.35;
-    border: 1px solid var(--kc-divider);
-    border-left-width: 3px;
-    color: var(--primary-text-color);
-  }
-  .lc-alert-banner ha-icon {
-    --mdc-icon-size: 17px;
-    flex-shrink: 0;
-  }
-  .lc-alert-banner.is-danger {
-    background: color-mix(in srgb, var(--error-color, #e53935) 13%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
-    border-left-color: var(--error-color, #e53935);
-    color: var(--primary-text-color);
-  }
-  .lc-alert-banner.is-danger ha-icon {
-    color: var(--error-color, #e53935);
-  }
-  .lc-alert-banner.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, transparent);
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
-    border-left-color: var(--warning-color, #f59e0b);
-  }
-  .lc-alert-banner.is-warn ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 80%, var(--primary-text-color));
-  }
-  .lc-alert-banner.is-info {
-    background: color-mix(in srgb, #00acc1 12%, transparent);
-    border-color: color-mix(in srgb, #00acc1 40%, transparent);
-    border-left-color: #00acc1;
-  }
-  .lc-alert-banner.is-info ha-icon {
-    color: #00acc1;
-  }
+  /* ── Tier 1: Top Active Alerts / Overrides Stack (builds on KC_ALERT_STYLES .kc-alerts / .kc-alert-banner) ── */
 
   /* ── Tier 2: Primary Status & Countdown Row ─────────────────────────────── */
   .lc-status-row {
@@ -361,27 +306,10 @@ export const LIGHT_CYCLE_STYLES = css`
     margin-top: 10px;
   }
   .lc-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
     line-height: 1.3;
-    background: var(--kc-surface-subtle);
     color: var(--secondary-text-color);
-    border: 1px solid var(--kc-divider);
     font-family: inherit;
-  }
-  button.lc-chip {
-    appearance: none;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
-  }
-  button.lc-chip:hover {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
   }
   .lc-chip ha-icon {
     --mdc-icon-size: 15px;
@@ -413,15 +341,8 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-chip.is-guard ha-icon {
     color: #5c6bc0;
   }
-  .lc-chip kc-tooltip {
-    --kc-tip-size: 15px;
-    --kc-tip-font-size: 10px;
-    --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
-  }
   .lc-chip.is-lamp {
     color: var(--primary-text-color);
-    font-variant-numeric: tabular-nums;
   }
   .lc-chip.is-lamp.is-on {
     background: color-mix(in srgb, #f59e0b 12%, transparent);

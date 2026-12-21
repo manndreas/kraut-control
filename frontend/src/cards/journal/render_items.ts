@@ -66,14 +66,14 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         <div class="jr-item-body">
           <div class="jr-item-meta">
             <span class="jr-item-title">${item.phase_label}</span>
-            <span class="jr-item-sub jr-tabular"> · ${durText}</span>
+            <span class="jr-item-sub kc-tabular"> · ${durText}</span>
             ${
               item.custom_recipe_name
                 ? html`<span class="jr-item-sub"> · ${L.recipe_label}: ${item.custom_recipe_name}</span>`
                 : nothing
             }
           </div>
-          ${ts ? html`<div class="jr-item-footer jr-tabular">${ts}</div>` : nothing}
+          ${ts ? html`<div class="jr-item-footer kc-tabular">${ts}</div>` : nothing}
         </div>
       </div>
     `;
@@ -94,10 +94,10 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         </div>
         <div class="jr-item-body">
           <div class="jr-item-meta">
-            <span class="jr-item-title jr-tabular">${dayPrefix} ${item.run_day ?? 1}</span>
+            <span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day ?? 1}</span>
             <span class="jr-item-sub"> · ${item.phase_label}</span>
           </div>
-          ${footerParts ? html`<div class="jr-item-footer jr-tabular">${footerParts}</div>` : nothing}
+          ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}
           ${
             isConfirmingSnap
               ? html`
@@ -200,7 +200,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
       <div class="jr-item-body">
         <div class="jr-item-meta">
           <span class="jr-item-title">${item.category_label || item.category}</span>
-          <span class="jr-item-sub jr-tabular">
+          <span class="jr-item-sub kc-tabular">
             · ${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}
           </span>
         </div>
@@ -290,7 +290,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
             : html`<div class="jr-item-text">${item.text}</div>`
         }
 
-        ${footerParts ? html`<div class="jr-item-footer jr-tabular">${footerParts}</div>` : nothing}
+        ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}
 
         ${
           isConfirmingDel

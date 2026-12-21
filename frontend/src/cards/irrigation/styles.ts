@@ -9,20 +9,6 @@
 import { css } from "lit";
 
 export const IRRIGATION_CARD_STYLES = css`
-  ha-card {
-    display: block;
-    container-type: inline-size;
-    position: relative;
-    overflow: visible;
-    padding: 14px 16px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
-  }
-
-  .irr-tabular {
-    font-variant-numeric: tabular-nums;
-  }
-
   .irr-card-alerts {
     display: flex;
     flex-direction: column;
@@ -86,14 +72,6 @@ export const IRRIGATION_CARD_STYLES = css`
 
   .irr-zone-ident:disabled {
     cursor: default;
-  }
-
-  .irr-drill-icon {
-    --mdc-icon-size: 12px;
-    color: var(--secondary-text-color);
-    opacity: 0.52;
-    flex-shrink: 0;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   .irr-zone-ident:hover:not(:disabled) .irr-drill-icon,
@@ -227,25 +205,11 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-banner-body {
-    display: inline-flex;
-    align-items: flex-start;
-    gap: 7px;
     flex: 1 1 180px;
-    min-width: 0;
   }
 
   .irr-banner-body ha-icon {
     --mdc-icon-size: 18px;
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-
-  .kc-alert.is-error .irr-banner-body ha-icon {
-    color: var(--error-color, #e53935);
-  }
-
-  .kc-alert.is-warn .irr-banner-body ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
   }
 
   .irr-banner-reset {
@@ -625,37 +589,16 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: 5px;
     min-height: 28px;
     padding: 3px 9px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
+    font-weight: 400;
     line-height: 1.25;
-    cursor: pointer;
-    --mdc-icon-size: 14px;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
-  }
-
-  .irr-chip:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
-  }
-
-  .irr-chip:disabled {
-    cursor: default;
   }
 
   .irr-chip ha-icon {
     color: var(--secondary-text-color);
-    flex-shrink: 0;
   }
 
   .irr-chip-lbl {
@@ -734,13 +677,11 @@ export const IRRIGATION_CARD_STYLES = css`
       animation: none;
     }
     .irr-zone-ident,
-    .irr-drill-icon,
     .irr-vwc-btn,
     .irr-gauge-track,
     .irr-gauge-needle,
     .irr-budget-btn,
-    .irr-budget-fill,
-    .irr-chip {
+    .irr-budget-fill {
       transition: none;
     }
   }
