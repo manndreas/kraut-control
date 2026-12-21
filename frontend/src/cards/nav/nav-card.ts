@@ -10,8 +10,7 @@
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { IntervalController } from "../../controllers/interval.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
-import { extractHaErrorMessage } from "../../errors.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
@@ -378,48 +377,26 @@ export class KrautControlNavCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
   };
 
   static getStubConfig(): NavCardConfig {
     return cardMeta("kraut-control-nav-card").stubConfig() as unknown as NavCardConfig;
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _lastFetchKey = "";
-  private _fetchSeq = 0;
-  private _retryAfterMs = 0;
   private readonly _poll = new IntervalController(this);
-  private _wsSub: WsSubscriptionController<NavSummaryPayload>;
+  private readonly _widget: WidgetDataController<NavSummaryPayload>;
 
   declare private _config: NavCardConfig;
-  declare private _data: NavSummaryPayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
 
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
-    this._wsSub = new WsSubscriptionController<NavSummaryPayload>(this, {
+    this._widget = new WidgetDataController<NavSummaryPayload>(this, {
       subscribeType: "kraut_control/subscribe_nav_summary",
       fallbackType: "kraut_control/nav_summary",
-      onData: (payload) => {
-        this._data = payload;
-        this._loading = false;
-        this._error = null;
-        this._retryAfterMs = 0;
-        this._lastFetchKey = this._computeWatchKey();
-      },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 30_000;
-      },
+      retryCooldownMs: 15_000,
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
     });
   }
 
@@ -427,45 +404,38 @@ export class KrautControlNavCard extends LitElement {
     super.connectedCallback();
     if (!this._poll.running) {
       this._poll.ensure(() => {
-        if (this._wsSub.isSubscribed) return;
+        if (this._widget.isSubscribed) return;
         if (typeof document !== "undefined" && document.visibilityState === "hidden") {
           return;
         }
-        this._lastFetchKey = "";
-        void this._maybeRefresh();
+        this._widget.invalidateWatchKey();
+        if (this._widget.hass && Date.now() >= this._widget.retryAfterMs) {
+          void this._widget.refresh();
+        }
       }, _BG_REFRESH_MS);
     }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this._fetchSeq += 1;
-    this._loading = false;
     this._poll.stop();
   }
 
   setConfig(config: NavCardConfig): void {
+    const prevGrowbox = this._config.growbox;
+    const prevEntity = this._config.entity;
     this._config = config || {};
-    this._lastFetchKey = "";
-    this._retryAfterMs = 0;
-    if (this._hass) {
-      void this._maybeRefresh();
-    }
+    const targetChanged =
+      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
+    this._widget.resetForConfig(targetChanged, true);
   }
 
   set hass(hass: HomeAssistant | null) {
-    this._hass = hass;
-    if (hass) {
-      void this._maybeRefresh();
-    } else {
-      this._fetchSeq += 1;
-      this._loading = false;
-      this._wsSub.sync(null, "", {});
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
@@ -477,7 +447,14 @@ export class KrautControlNavCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return resolveCardLang(this._hass, this._config.language);
+    return resolveCardLang(this._widget.hass, this._config.language);
+  }
+
+  private _wsParams(): Record<string, unknown> {
+    const params: Record<string, unknown> = { language: this._resolvedLang() };
+    if (this._config.growbox) params.growbox = this._config.growbox;
+    if (this._config.entity) params.entity_id = this._config.entity;
+    return params;
   }
 
   // Gates fallback `callWS` polling against unrelated HA state ticks when WS push is absent.
@@ -485,11 +462,12 @@ export class KrautControlNavCard extends LitElement {
     const lang = this._resolvedLang();
     const growbox = this._config.growbox || "";
     const cfgEntity = this._config.entity || "";
-    const states = this._hass?.states;
-    const statusEid = this._data?.status_entity_id || cfgEntity;
-    const runDayEid = this._data?.run_day_entity_id || "";
-    const phaseEid = this._data?.phase_entity_id || "";
-    const akfEid = this._data?.carbon_filter_entity_id || "";
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
+    const statusEid = data?.status_entity_id || cfgEntity;
+    const runDayEid = data?.run_day_entity_id || "";
+    const phaseEid = data?.phase_entity_id || "";
+    const akfEid = data?.carbon_filter_entity_id || "";
     const statusObj = statusEid && states ? states[statusEid] : undefined;
     const statusSig = statusObj
       ? `${statusObj.state}|${String(statusObj.attributes?.excluded_actuators_count ?? "")}|${String(statusObj.attributes?.manual_override_active ?? "")}|${statusObj.last_updated ?? ""}`
@@ -497,80 +475,14 @@ export class KrautControlNavCard extends LitElement {
     const runDayState = runDayEid && states ? (states[runDayEid]?.state ?? "") : "";
     const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
     const akfState = akfEid && states ? (states[akfEid]?.state ?? "") : "";
-    const actSigs = (this._data?.actuator_entity_ids ?? [])
+    const actSigs = (data?.actuator_entity_ids ?? [])
       .map((eid) => (states ? (states[eid]?.state ?? "") : ""))
       .join(",");
     return `${lang}|${growbox}|${cfgEntity}|${statusSig}|${runDayState}|${phaseState}|${akfState}|${actSigs}`;
   }
 
-  private _syncPushSubscription(force = false): boolean {
-    if (!this._hass?.connection?.subscribeMessage) return false;
-    const lang = this._resolvedLang();
-    const params: Record<string, unknown> = { language: lang };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}`;
-    if (force && !this._wsSub.isSubscribed) {
-      // Clear WsSubscriptionController's fallback cooldown so explicit Retry re-subscribes immediately.
-      this._wsSub.sync(null, "", {});
-    }
-    this._wsSub.sync(this._hass, key, params);
-    return true;
-  }
-
-  private _retry(): void {
-    this._error = null;
-    this._retryAfterMs = 0;
-    this._lastFetchKey = "";
-    void this._maybeRefresh(true);
-  }
-
-  private async _maybeRefresh(force = false): Promise<void> {
-    if (this._syncPushSubscription(force)) return;
-    if (!this._hass || typeof this._hass.callWS !== "function") return;
-    const nextKey = this._computeWatchKey();
-    if (
-      !force &&
-      nextKey === this._lastFetchKey &&
-      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
-    ) {
-      return;
-    }
-    this._lastFetchKey = nextKey;
-    const seq = ++this._fetchSeq;
-    this._loading = true;
-    this._error = null;
-    try {
-      const wsMsg: Record<string, unknown> = {
-        type: "kraut_control/nav_summary",
-        language: this._resolvedLang(),
-      };
-      if (this._config.growbox) {
-        wsMsg.growbox = this._config.growbox;
-      }
-      if (this._config.entity) {
-        wsMsg.entity_id = this._config.entity;
-      }
-      const payload = await this._hass.callWS<NavSummaryPayload>(wsMsg);
-      if (seq !== this._fetchSeq) return;
-      this._data = payload;
-      this._retryAfterMs = 0;
-      // Recompute after populating `_data` so newly discovered entity IDs do not trigger an
-      // immediate duplicate fetch on the next `hass` tick.
-      this._lastFetchKey = this._computeWatchKey();
-    } catch (err) {
-      if (seq !== this._fetchSeq) return;
-      this._error = extractHaErrorMessage(err);
-      this._retryAfterMs = Date.now() + 15_000;
-    } finally {
-      if (seq === this._fetchSeq) {
-        this._loading = false;
-      }
-    }
-  }
-
   private _lbl(key: NavCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(NAV_CARD_I18N, this._resolvedLang(), key, this._data?.labels, params);
+    return tCard(NAV_CARD_I18N, this._resolvedLang(), key, this._widget.data?.labels, params);
   }
 
   // Trigger Home Assistant's client-side SPA router without a full page reload.
@@ -582,7 +494,7 @@ export class KrautControlNavCard extends LitElement {
     if (text !== null) {
       return html`<span class="nav-sub">${text}</span>`;
     }
-    if (this._error) {
+    if (this._widget.error) {
       return nothing;
     }
     return html`
@@ -595,27 +507,29 @@ export class KrautControlNavCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    if (this._data && !this._data.found && !this._error) {
+    const data = this._widget.data;
+    const error = this._widget.error;
+    if (data && !data.found && !error) {
       return html`
         <ha-card>
           <div class="nav-empty-wrap">
             <div class="kc-empty-state">
               <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-              <span>${this._data.empty_message || this._lbl("empty_growbox")}</span>
+              <span>${data.empty_message || this._lbl("empty_growbox")}</span>
             </div>
           </div>
         </ha-card>
       `;
     }
 
-    const d = this._data?.found ? this._data : null;
+    const d = data?.found ? data : null;
     const lang = this._resolvedLang();
     const journalPath = this._config.journal_path;
     const devicesPath = this._config.devices_path;
     const showDevices = this._config.show_devices !== false && Boolean(devicesPath);
     const hasRows = Boolean(journalPath) || showDevices;
 
-    if (!hasRows && !this._error) {
+    if (!hasRows && !error) {
       return html`
         <ha-card>
           <div class="nav-empty-wrap">
@@ -641,23 +555,23 @@ export class KrautControlNavCard extends LitElement {
     const journalIconCls = akfStatus === "replace" ? "is-danger" : "is-journal";
     const devicesIconCls = faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
 
-    const hasFooter = Boolean(this._error && hasRows);
+    const hasFooter = Boolean(error && hasRows);
 
     return html`
       <ha-card>
         ${
-          this._error && !hasRows
+          error && !hasRows
             ? html`
               <div class="nav-err-wrap">
                 <div class="kc-error-box" role="alert">
                   <span class="kc-error-msg">
                     <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                    <span>${this._error}</span>
+                    <span>${error}</span>
                   </span>
                   <button
                     type="button"
                     class="kc-retry-btn"
-                    @click=${() => this._retry()}
+                    @click=${this._widget.retry}
                   >
                     <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
                     <span>${this._lbl("retry")}</span>
@@ -783,14 +697,14 @@ export class KrautControlNavCard extends LitElement {
           hasFooter
             ? html`
               <div class="nav-counter-fallback" role="status">
-                <span class="nav-counter-msg" title=${this._error || ""}>
+                <span class="nav-counter-msg" title=${error || ""}>
                   <ha-icon icon="mdi:sync-off" aria-hidden="true"></ha-icon>
                   <span>${this._lbl("counters_unavailable")}</span>
                 </span>
                 <button
                   type="button"
                   class="kc-retry-btn"
-                  @click=${() => this._retry()}
+                  @click=${this._widget.retry}
                 >
                   <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
                   <span>${this._lbl("refresh")}</span>

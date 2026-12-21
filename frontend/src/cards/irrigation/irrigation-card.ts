@@ -18,9 +18,9 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
-import { EscapeKeyController } from "../../controllers/escape_key.ts";
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -120,11 +120,7 @@ export class KrautControlIrrigationCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
     _actionError: { state: true },
-    _pendingConfirm: { state: true },
     _busyActions: { state: true },
     _nowMs: { state: true },
   };
@@ -139,63 +135,40 @@ export class KrautControlIrrigationCard extends LitElement {
     return cardConfigForm("kraut-control-irrigation-card");
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _lastWatchKey = "";
-  private _lastSubKey = "";
-  private _retryAfterMs = 0;
-  private _clockOffsetMs = 0;
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
   private readonly _tickTimer = new IntervalController(this);
   private _tickIntervalMs = 0;
-  private readonly _escape = new EscapeKeyController(this, {
-    isActive: () => this._pendingConfirm !== null,
-    onEscape: () => this._closeConfirm(true),
+  private readonly _confirm = new ConfirmActionController<PendingConfirm>(this, {
+    isEqual: (a, b) => a.zoneId === b.zoneId && a.action === b.action,
+    restoreFocusOnToggle: true,
     requireConnected: false,
   });
-  private _returnFocusSelector: string | null = null;
-  private _fallbackFocusSelector: string | null = null;
-  private _wsSub: WsSubscriptionController<IrrigationOverviewPayload>;
+  private readonly _widget: WidgetDataController<IrrigationOverviewPayload>;
 
   declare private _config: IrrigationCardConfig;
-  declare private _data: IrrigationOverviewPayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
   declare private _actionError: ZoneActionError | null;
-  declare private _pendingConfirm: PendingConfirm | null;
   declare private _busyActions: Readonly<Record<string, ConfirmAction>>;
   declare private _nowMs: number;
 
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
     this._actionError = null;
-    this._pendingConfirm = null;
     this._busyActions = {};
     this._nowMs = Date.now();
-    this._wsSub = new WsSubscriptionController<IrrigationOverviewPayload>(this, {
+    this._widget = new WidgetDataController<IrrigationOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_irrigation_overview",
       fallbackType: "kraut_control/irrigation_overview",
-      onData: (payload) => {
-        const nowClient = Date.now();
-        const serverMs = payload.server_now_utc ? Date.parse(payload.server_now_utc) : Number.NaN;
-        this._clockOffsetMs = Number.isFinite(serverMs) ? serverMs - nowClient : 0;
-        this._data = payload;
-        this._loading = false;
-        this._error = null;
-        this._retryAfterMs = 0;
-        this._nowMs = nowClient;
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
+      onData: (_payload, receivedAtMs) => {
+        this._nowMs = receivedAtMs;
         this._reconcilePendingConfirm();
         this._syncCountdownTimer();
-        this._lastWatchKey = this._computeWatchKey();
       },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 30_000;
+      onWatchChange: () => {
+        this._nowMs = Date.now();
       },
     });
   }
@@ -204,54 +177,28 @@ export class KrautControlIrrigationCard extends LitElement {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
     this._config = { ...(config || {}) };
-    if (this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity) {
-      this._data = null;
-      this._clockOffsetMs = 0;
+    const targetChanged =
+      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
+    if (targetChanged) {
       this._lastBoundaryRefreshKey = "";
       this._lastBoundaryRefreshAtMs = 0;
       this._busyActions = {};
     }
-    this._lastWatchKey = "";
-    this._error = null;
     this._actionError = null;
-    this._closeConfirm(false);
-    this._retryAfterMs = 0;
-    if (this._hass) {
-      this._syncSubscription(true);
-    }
+    this._confirm.close(false);
+    this._widget.resetForConfig(targetChanged, true);
   }
 
   set hass(hass: HomeAssistant | undefined) {
-    this._hass = hass || null;
-    if (!this._hass) {
-      this._lastSubKey = "";
-      this._wsSub.sync(null, "", {});
-      return;
-    }
-    if (!this._data && !this._loading && Date.now() >= this._retryAfterMs) {
-      this._syncSubscription(false);
-      return;
-    }
-    // Always sync so hass.connection reconnects and HA UI language switches re-subscribe cleanly.
-    this._syncSubscription(false);
-    const watchKey = this._computeWatchKey();
-    if (watchKey !== this._lastWatchKey) {
-      this._lastWatchKey = watchKey;
-      this._nowMs = Date.now();
-      if (!this._wsSub.isSubscribed) {
-        void this._wsSub.refresh();
-      } else {
-        this.requestUpdate();
-      }
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
-    const count = this._data?.zones?.length ?? 1;
+    const count = this._widget.data?.zones?.length ?? 1;
     return Math.max(2, Math.min(8, count * 2 + 1));
   }
 
@@ -261,36 +208,31 @@ export class KrautControlIrrigationCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this._hass) {
-      this._syncSubscription(false);
-    }
     this._syncCountdownTimer();
-    this._escape.sync();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._stopCountdownTimer();
-    this._escape.detach();
   }
 
   private _lang(): string {
-    return resolveCardLang(this._hass, this._config.language);
+    return resolveCardLang(this._widget.hass, this._config.language);
   }
 
   private _serverNowMs(): number {
-    return this._nowMs + this._clockOffsetMs;
+    return this._widget.serverNowMs(this._nowMs);
   }
 
   private _labels(): Readonly<Record<IrrigationCardI18nKey, string>> {
-    return resolveCardLabels(IRRIGATION_CARD_I18N, this._lang(), this._data?.labels);
+    return resolveCardLabels(IRRIGATION_CARD_I18N, this._lang(), this._widget.data?.labels);
   }
 
   private _t(
     key: IrrigationCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
   ): string {
-    return tCard(IRRIGATION_CARD_I18N, this._lang(), key, this._data?.labels, params);
+    return tCard(IRRIGATION_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -300,32 +242,17 @@ export class KrautControlIrrigationCard extends LitElement {
     return params;
   }
 
-  private _syncSubscription(forceRefresh: boolean): void {
-    if (!this._hass) return;
-    const params = this._wsParams();
-    const key = JSON.stringify(params);
-    const keyChanged = key !== this._lastSubKey;
-    this._lastSubKey = key;
-    if (!this._data) {
-      this._loading = true;
-    }
-    this._wsSub.sync(this._hass, key, params);
-    // Avoid double-fetching when sync() just started a new subscription/fallback for keyChanged.
-    if (forceRefresh && !keyChanged && !this._wsSub.isSubscribed) {
-      void this._wsSub.refresh();
-    }
-  }
-
   private _computeWatchKey(): string {
-    const states = this._hass?.states;
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
     const parts: string[] = [this._lang(), this._config.growbox || "", this._config.entity || ""];
-    if (states && this._data) {
-      for (const topEid of [this._data.operating_mode_entity_id, this._data.phase_entity_id]) {
+    if (states && data) {
+      for (const topEid of [data.operating_mode_entity_id, data.phase_entity_id]) {
         if (topEid) {
           parts.push(`${topEid}=${states[topEid]?.state ?? ""}`);
         }
       }
-      for (const zone of this._data.zones ?? []) {
+      for (const zone of data.zones ?? []) {
         const e = zone.entities;
         for (const eid of [
           e.status,
@@ -350,8 +277,9 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   private _maybeBoundaryRefresh(): void {
-    if (!this._data || this._nowMs < this._retryAfterMs) return;
-    const expiredKey = expiredActiveTimerKey(this._data.zones ?? [], this._serverNowMs(), 2000);
+    const data = this._widget.data;
+    if (!data || this._nowMs < this._widget.retryAfterMs) return;
+    const expiredKey = expiredActiveTimerKey(data.zones ?? [], this._serverNowMs(), 2000);
     if (!expiredKey) return;
     const sameKeyCooldown =
       expiredKey === this._lastBoundaryRefreshKey &&
@@ -359,7 +287,7 @@ export class KrautControlIrrigationCard extends LitElement {
     if (sameKeyCooldown) return;
     this._lastBoundaryRefreshKey = expiredKey;
     this._lastBoundaryRefreshAtMs = this._nowMs;
-    void this._wsSub.refresh();
+    void this._widget.refresh();
   }
 
   private _syncCountdownTimer(): void {
@@ -367,7 +295,8 @@ export class KrautControlIrrigationCard extends LitElement {
       this._stopCountdownTimer();
       return;
     }
-    const zones = this._data?.zones ?? [];
+    const data = this._widget.data;
+    const zones = data?.zones ?? [];
     const serverNow = this._serverNowMs();
     const hasLiveActive = hasActiveIrrigationTimer(zones, serverNow);
     const expiredKey = expiredActiveTimerKey(zones, serverNow, 2000);
@@ -375,7 +304,7 @@ export class KrautControlIrrigationCard extends LitElement {
     const desiredMs =
       hasLiveActive || pendingBoundaryGrace
         ? 1000
-        : hasRelativeWateringTimestamp(zones, serverNow, this._data?.operating_mode)
+        : hasRelativeWateringTimestamp(zones, serverNow, data?.operating_mode)
           ? 60_000
           : 0;
     if (desiredMs === 0) {
@@ -401,80 +330,36 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   private _reconcilePendingConfirm(): void {
-    if (!this._pendingConfirm) return;
-    const zone = this._data?.zones?.find((z) => z.zone_id === this._pendingConfirm?.zoneId);
-    if (!zone) {
-      this._closeConfirm(false);
-      return;
-    }
-    if (this._pendingConfirm.action === "water_now" && !zone.can_water_now) {
-      this._closeConfirm(false);
-    } else if (this._pendingConfirm.action === "reset_lockout" && !zone.can_reset_lockout) {
-      this._closeConfirm(false);
-    }
-  }
-
-  private _handleKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._pendingConfirm) {
-      ev.stopPropagation();
-      this._closeConfirm(true);
-    }
-  };
-
-  private _openConfirm(zoneId: string, action: ConfirmAction): void {
-    this._actionError = null;
-    if (this._pendingConfirm?.zoneId === zoneId && this._pendingConfirm.action === action) {
-      this._closeConfirm(true);
-      return;
-    }
-    const escaped = _escapeAttrValue(zoneId);
-    this._pendingConfirm = { zoneId, action };
-    this._returnFocusSelector =
-      action === "water_now"
-        ? `[data-water-now="${escaped}"]`
-        : `[data-reset-lockout="${escaped}"]`;
-    this._fallbackFocusSelector = `[data-zone-ident="${escaped}"]`;
-    this._escape.sync();
-    void this.updateComplete.then(() => {
-      this.shadowRoot?.querySelector<HTMLElement>("[data-confirm-cancel]")?.focus();
+    this._confirm.reconcile((pending) => {
+      const zone = this._widget.data?.zones?.find((z) => z.zone_id === pending.zoneId);
+      if (!zone) return false;
+      if (pending.action === "water_now") return zone.can_water_now;
+      return zone.can_reset_lockout;
     });
   }
 
-  private _closeConfirm(restoreFocus: boolean): void {
-    const selector = this._returnFocusSelector;
-    const fallbackSelector = this._fallbackFocusSelector;
-    this._pendingConfirm = null;
-    this._returnFocusSelector = null;
-    this._fallbackFocusSelector = null;
-    this._escape.sync();
-    if (restoreFocus && (selector || fallbackSelector)) {
-      void this.updateComplete.then(() => {
-        const primary = selector
-          ? this.shadowRoot?.querySelector<HTMLButtonElement>(selector)
-          : null;
-        if (primary && !primary.disabled) {
-          primary.focus();
-          return;
-        }
-        const fallback = fallbackSelector
-          ? this.shadowRoot?.querySelector<HTMLButtonElement>(fallbackSelector)
-          : null;
-        if (fallback && !fallback.disabled) {
-          fallback.focus();
-        }
-      });
-    }
+  private _openConfirm(zoneId: string, action: ConfirmAction): void {
+    this._actionError = null;
+    const escaped = _escapeAttrValue(zoneId);
+    this._confirm.open(
+      { zoneId, action },
+      {
+        open: "[data-confirm-cancel]",
+        returnPrimary:
+          action === "water_now"
+            ? `[data-water-now="${escaped}"]`
+            : `[data-reset-lockout="${escaped}"]`,
+        returnFallback: `[data-zone-ident="${escaped}"]`,
+      },
+    );
   }
-
-  private _cancelConfirm = (): void => {
-    this._closeConfirm(true);
-  };
 
   private async _executeConfirmedAction(
     zone: IrrigationZonePayload,
     action: ConfirmAction,
   ): Promise<void> {
-    if (!this._hass || typeof this._hass.callService !== "function") return;
+    const hass = this._widget.hass;
+    if (!hass || typeof hass.callService !== "function") return;
     const entityId = action === "water_now" ? zone.entities.water_now : zone.entities.reset_lockout;
     if (!entityId) return;
 
@@ -482,10 +367,10 @@ export class KrautControlIrrigationCard extends LitElement {
     this._actionError = null;
     let succeeded = false;
     try {
-      await this._hass.callService("button", "press", { entity_id: entityId });
+      await hass.callService("button", "press", { entity_id: entityId });
       succeeded = true;
-      if (this._pendingConfirm?.zoneId === zone.zone_id && this._pendingConfirm.action === action) {
-        this._closeConfirm(true);
+      if (this._confirm.is({ zoneId: zone.zone_id, action })) {
+        this._confirm.close(true);
       }
       if (this.isConnected) {
         showToast(
@@ -508,19 +393,10 @@ export class KrautControlIrrigationCard extends LitElement {
         this._busyActions = nextBusy;
       }
     }
-    if (succeeded && !this._wsSub.isSubscribed) {
-      await this._wsSub.refresh();
+    if (succeeded && !this._widget.isSubscribed) {
+      await this._widget.refresh();
     }
   }
-
-  private _handleRetry = (): void => {
-    this._error = null;
-    this._retryAfterMs = 0;
-    this._lastSubKey = "";
-    // Reset controller state so Retry re-attempts live subscribeMessage instead of staying in fallback.
-    this._wsSub.sync(null, "", {});
-    this._syncSubscription(false);
-  };
 
   private _renderHeader(growbox: string | undefined): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
@@ -783,7 +659,8 @@ export class KrautControlIrrigationCard extends LitElement {
     const lang = this._lang();
     const labels = this._labels();
     const serverNow = this._serverNowMs();
-    const operatingMode = this._data?.operating_mode;
+    const data = this._widget.data;
+    const operatingMode = data?.operating_mode;
     const actuatorUnavailable = Boolean(zone.actuator_unavailable);
     const actuatorExcluded = Boolean(zone.actuator_excluded);
     const tone = zoneStatusTone(zone.severity, zone.status, actuatorUnavailable, actuatorExcluded);
@@ -792,11 +669,8 @@ export class KrautControlIrrigationCard extends LitElement {
     const busy = Boolean(zoneBusyAction);
     const busyWater = zoneBusyAction === "water_now";
     const busyReset = zoneBusyAction === "reset_lockout";
-    const isConfirmingWater =
-      this._pendingConfirm?.zoneId === zone.zone_id && this._pendingConfirm.action === "water_now";
-    const isConfirmingReset =
-      this._pendingConfirm?.zoneId === zone.zone_id &&
-      this._pendingConfirm.action === "reset_lockout";
+    const isConfirmingWater = this._confirm.is({ zoneId: zone.zone_id, action: "water_now" });
+    const isConfirmingReset = this._confirm.is({ zoneId: zone.zone_id, action: "reset_lockout" });
 
     const statusEid = zone.entities.status || "";
     const dailyEid = zone.entities.daily_runtime || "";
@@ -831,8 +705,8 @@ export class KrautControlIrrigationCard extends LitElement {
     const effectiveSec = rawEffective > 0 ? Math.max(1, Math.round(rawEffective)) : configuredSec;
     const isCapped = rawEffective > 0 && effectiveSec < configuredSec;
     const standbyContext =
-      this._data?.phase === "drying" || this._data?.phase === "curing"
-        ? this._data.phase_label || this._data.phase
+      data?.phase === "drying" || data?.phase === "curing"
+        ? data.phase_label || data.phase
         : operatingMode === "standby"
           ? this._t("status_standby")
           : null;
@@ -984,7 +858,7 @@ export class KrautControlIrrigationCard extends LitElement {
                     class="kc-btn-secondary"
                     data-confirm-cancel
                     ?disabled=${busy}
-                    @click=${this._cancelConfirm}
+                    @click=${this._confirm.cancel}
                   >
                     ${this._t("cancel_btn")}
                   </button>
@@ -1061,7 +935,7 @@ export class KrautControlIrrigationCard extends LitElement {
                     class="kc-btn-secondary"
                     data-confirm-cancel
                     ?disabled=${busy}
-                    @click=${this._cancelConfirm}
+                    @click=${this._confirm.cancel}
                   >
                     ${this._t("cancel_btn")}
                   </button>
@@ -1201,7 +1075,8 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   override render(): TemplateResult {
-    if (!this._hass) {
+    const data = this._widget.data;
+    if (!this._widget.hass) {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
@@ -1213,7 +1088,7 @@ export class KrautControlIrrigationCard extends LitElement {
       `;
     }
 
-    if (this._loading && !this._data) {
+    if (this._widget.loading && !data) {
       return html`
         <ha-card aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
@@ -1232,16 +1107,16 @@ export class KrautControlIrrigationCard extends LitElement {
       `;
     }
 
-    if (this._error && !this._data) {
+    if (this._widget.error && !data) {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
-              <span>${this._error}</span>
+              <span>${this._widget.error}</span>
             </span>
-            <button type="button" class="kc-retry-btn" @click=${this._handleRetry}>
+            <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
               <span>${this._t("retry_btn")}</span>
             </button>
@@ -1250,7 +1125,6 @@ export class KrautControlIrrigationCard extends LitElement {
       `;
     }
 
-    const data = this._data;
     if (!data?.found) {
       return html`
         <ha-card>
@@ -1281,7 +1155,7 @@ export class KrautControlIrrigationCard extends LitElement {
         : null;
 
     return html`
-      <ha-card @keydown=${this._handleKeydown}>
+      <ha-card @keydown=${this._confirm.handleKeydown}>
         ${this._renderHeader(data.growbox)}
         ${this._renderCardAlerts(data)}
         ${orphanError ? this._renderActionErrorAlert(orphanError, "irr-orphan-error") : nothing}

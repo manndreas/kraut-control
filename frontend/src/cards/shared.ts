@@ -147,3 +147,36 @@ export function navigateToLovelacePath(targetPath: string | undefined): void {
   }
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 }
+
+/**
+ * Invoke a Home Assistant service via `hass.callService`, falling back to a raw
+ * `call_service` WebSocket message for minimal `hass` stubs without `callService`.
+ */
+export async function callHaService(
+  hass: HomeAssistant,
+  domain: string,
+  service: string,
+  serviceData: Record<string, unknown> = {},
+  target?: Record<string, unknown>,
+): Promise<void> {
+  if (typeof hass.callService === "function") {
+    if (target) {
+      await hass.callService(domain, service, serviceData, target);
+    } else {
+      await hass.callService(domain, service, serviceData);
+    }
+    return;
+  }
+  if (typeof hass.callWS === "function") {
+    const msg: Record<string, unknown> = {
+      type: "call_service",
+      domain,
+      service,
+      service_data: serviceData,
+    };
+    if (target) {
+      msg.target = target;
+    }
+    await hass.callWS(msg);
+  }
+}

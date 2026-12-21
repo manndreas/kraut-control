@@ -31,6 +31,7 @@ import { showToast } from "../../toast.ts";
 import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
 import {
+  callHaService,
   dispatchMoreInfo,
   navigateToLovelacePath,
   resolveCardLabels,
@@ -325,18 +326,7 @@ export class KrautControlStatusCard extends LitElement {
     this._busy = true;
     this._error = null;
     try {
-      if (typeof this._hass.callService === "function") {
-        await this._hass.callService("button", "press", {
-          entity_id: resumeEid,
-        });
-      } else if (typeof this._hass.callWS === "function") {
-        await this._hass.callWS({
-          type: "call_service",
-          domain: "button",
-          service: "press",
-          service_data: { entity_id: resumeEid },
-        });
-      }
+      await callHaService(this._hass, "button", "press", { entity_id: resumeEid });
       showToast(t.resumed_toast, { host: this, kind: "success" });
     } catch (err) {
       this._error = `${t.resume_error} ${extractHaErrorMessage(err)}`;

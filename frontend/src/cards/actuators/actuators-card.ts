@@ -34,7 +34,7 @@ import {
 import { ACTUATORS_CARD_STYLES } from "./styles.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { ACTUATORS_CARD_I18N, type ActuatorsCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -52,6 +52,7 @@ import type {
 } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
 import {
+  callHaService,
   dispatchMoreInfo,
   quantizePowerState,
   resolveCardLang,
@@ -91,9 +92,6 @@ export class KrautControlActuatorsCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
     _actionError: { state: true },
     _openMenuId: { state: true },
     _openMenuMode: { state: true },
@@ -106,20 +104,14 @@ export class KrautControlActuatorsCard extends LitElement {
     return cardMeta("kraut-control-actuators-card").stubConfig() as unknown as ActuatorsCardConfig;
   }
 
-  private _hass: HomeAssistant | null = null;
   private _lastCoreWatchKey = "";
   private _lastPowerWatchKey = "";
   private _lastPowerRefreshMs = 0;
   private _powerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private _fetchSeq = 0;
-  private _retryAfterMs = 0;
   private readonly _poll = new IntervalController(this);
-  private _wsSub: WsSubscriptionController<ActuatorOverviewPayload>;
+  private readonly _widget: WidgetDataController<ActuatorOverviewPayload>;
 
   declare private _config: ActuatorsCardConfig;
-  declare private _data: ActuatorOverviewPayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
   declare private _actionError: string | null;
   declare private _openMenuId: string | null;
   declare private _openMenuMode: "pause" | "extend";
@@ -130,46 +122,70 @@ export class KrautControlActuatorsCard extends LitElement {
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
     this._actionError = null;
     this._openMenuId = null;
     this._openMenuMode = "pause";
     this._busyIds = new Set();
     this._resumingAll = false;
     this._nowMs = Date.now();
-    this._wsSub = new WsSubscriptionController<ActuatorOverviewPayload>(this, {
+    this._widget = new WidgetDataController<ActuatorOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_actuator_overview",
       fallbackType: "kraut_control/actuator_overview",
-      onData: (payload) => {
-        this._data = payload;
-        this._loading = false;
-        this._error = null;
-        this._retryAfterMs = 0;
-        this._nowMs = Date.now();
+      retryCooldownMs: 15_000,
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeCoreWatchKey(),
+      onData: (_payload, receivedAtMs) => {
+        this._nowMs = receivedAtMs;
         this._reconcileOpenMenu();
         this._lastCoreWatchKey = this._computeCoreWatchKey();
         this._lastPowerWatchKey = this._computePowerWatchKey();
       },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 30_000;
+      onFallbackHass: () => {
+        const nextCoreKey = this._computeCoreWatchKey();
+        const nextPowerKey = this._computePowerWatchKey();
+        const coreChanged = nextCoreKey !== this._lastCoreWatchKey;
+        const powerChanged = nextPowerKey !== this._lastPowerWatchKey;
+        if (!coreChanged && !powerChanged) {
+          return true;
+        }
+        if (!coreChanged && powerChanged && this._widget.data !== null) {
+          const now = Date.now();
+          const elapsed = now - this._lastPowerRefreshMs;
+          if (elapsed < _POWER_REFRESH_THROTTLE_MS) {
+            if (this._powerDebounceTimer === null) {
+              this._powerDebounceTimer = setTimeout(() => {
+                this._powerDebounceTimer = null;
+                this._lastPowerRefreshMs = Date.now();
+                void this._widget.refresh();
+              }, _POWER_REFRESH_THROTTLE_MS - elapsed);
+              unrefTimer(this._powerDebounceTimer);
+            }
+            return true;
+          }
+          this._lastPowerRefreshMs = now;
+        }
+        if (this._powerDebounceTimer !== null) {
+          clearTimeout(this._powerDebounceTimer);
+          this._powerDebounceTimer = null;
+        }
+        this._lastCoreWatchKey = nextCoreKey;
+        this._lastPowerWatchKey = nextPowerKey;
+        void this._widget.refresh();
+        return true;
       },
     });
   }
 
   private _hasExpiringTimers(): boolean {
     return Boolean(
-      this._data?.devices?.some((d) => Boolean(d.excluded_until || d.manual_hold_until)),
+      this._widget.data?.devices?.some((d) => Boolean(d.excluded_until || d.manual_hold_until)),
     );
   }
 
   // Close the duration menu if an external update flipped the row's pause/hold state.
   private _reconcileOpenMenu(): void {
     if (!this._openMenuId) return;
-    const dev = this._data?.devices?.find((d) => d.actuator_id === this._openMenuId);
+    const dev = this._widget.data?.devices?.find((d) => d.actuator_id === this._openMenuId);
     if (!dev) {
       this._openMenuId = null;
       return;
@@ -192,17 +208,18 @@ export class KrautControlActuatorsCard extends LitElement {
         if (this._hasExpiringTimers()) {
           this._nowMs = Date.now();
         }
-        if (this._wsSub.isSubscribed) return;
+        if (this._widget.isSubscribed) return;
+        const hass = this._widget.hass;
         if (
-          this._hass &&
-          !this._loading &&
-          Date.now() >= this._retryAfterMs &&
+          hass &&
+          !this._widget.loading &&
+          Date.now() >= this._widget.retryAfterMs &&
           (typeof document === "undefined" || !document.hidden)
         ) {
-          if (this._hass.connection?.subscribeMessage) {
-            void this._syncPushSubscription(false);
+          if (hass.connection?.subscribeMessage) {
+            this._widget.sync(false);
           } else {
-            void this._maybeRefresh(true);
+            void this._widget.refresh();
           }
         }
       }, _PERIODIC_REFRESH_MS);
@@ -211,8 +228,6 @@ export class KrautControlActuatorsCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Invalidate in-flight fallback callWS responses after disconnect.
-    this._fetchSeq += 1;
     this._poll.stop();
     if (this._powerDebounceTimer !== null) {
       clearTimeout(this._powerDebounceTimer);
@@ -221,30 +236,29 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   setConfig(config: ActuatorsCardConfig): void {
+    const prevGrowbox = this._config.growbox;
+    const prevEntity = this._config.entity;
+    const prevScope = this._config.scope;
     this._config = config || {};
     this._lastCoreWatchKey = "";
     this._lastPowerWatchKey = "";
-    this._retryAfterMs = 0;
-    if (this._hass) {
-      void this._maybeRefresh();
-    }
+    const targetChanged =
+      this._config.growbox !== prevGrowbox ||
+      this._config.entity !== prevEntity ||
+      this._config.scope !== prevScope;
+    this._widget.resetForConfig(targetChanged, true);
   }
 
   set hass(hass: HomeAssistant | null) {
-    this._hass = hass;
-    if (hass) {
-      void this._maybeRefresh();
-    } else {
-      this._wsSub.sync(null, "", {});
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
-    const count = this._data?.devices?.length ?? 3;
+    const count = this._widget.data?.devices?.length ?? 3;
     return Math.max(3, Math.min(8, 1 + Math.ceil(count * 0.7)));
   }
 
@@ -253,7 +267,15 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return resolveCardLang(this._hass, this._config.language);
+    return resolveCardLang(this._widget.hass, this._config.language);
+  }
+
+  private _wsParams(): Record<string, unknown> {
+    const params: Record<string, unknown> = { language: this._resolvedLang() };
+    if (this._config.growbox) params.growbox = this._config.growbox;
+    if (this._config.entity) params.entity_id = this._config.entity;
+    if (this._config.scope) params.scope = this._config.scope;
+    return params;
   }
 
   private _computeCoreWatchKey(): string {
@@ -261,9 +283,10 @@ export class KrautControlActuatorsCard extends LitElement {
     const growbox = this._config.growbox || "";
     const cfgEntity = this._config.entity || "";
     const scope = this._config.scope || "all";
-    const states = this._hass?.states;
-    const statusEid = this._data?.status_entity_id || cfgEntity;
-    const roomEid = this._data?.lung_room_status_entity_id || "";
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
+    const statusEid = data?.status_entity_id || cfgEntity;
+    const roomEid = data?.lung_room_status_entity_id || "";
     const parts: string[] = [lang, growbox, cfgEntity, scope];
     if (statusEid && states?.[statusEid]) {
       const s = states[statusEid];
@@ -279,8 +302,8 @@ export class KrautControlActuatorsCard extends LitElement {
       const rs = states[roomEid];
       parts.push(rs?.state ?? "", String(rs?.last_updated ?? ""));
     }
-    if (this._data?.devices && states) {
-      for (const dev of this._data.devices) {
+    if (data?.devices && states) {
+      for (const dev of data.devices) {
         const ds = states[dev.actuator_id];
         if (ds) {
           parts.push(
@@ -301,11 +324,12 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   private _computePowerWatchKey(): string {
-    const states = this._hass?.states;
-    if (!this._data?.devices || !states) return "";
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
+    if (!data?.devices || !states) return "";
     const parts: string[] = [];
     const seen = new Set<string>();
-    for (const dev of this._data.devices) {
+    for (const dev of data.devices) {
       const pid = dev.power_sensor_entity_id;
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
@@ -317,113 +341,11 @@ export class KrautControlActuatorsCard extends LitElement {
     return parts.join("|");
   }
 
-  // Returns null when push WS is unavailable; awaits forced refresh so callers hold busy state.
-  private _syncPushSubscription(force: boolean): Promise<void> | null {
-    if (!this._hass?.connection?.subscribeMessage) return null;
-    const lang = this._resolvedLang();
-    const params: Record<string, unknown> = { language: lang };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    if (this._config.scope) params.scope = this._config.scope;
-    const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}|${this._config.scope || ""}`;
-    this._wsSub.sync(this._hass, key, params);
-    if (force) {
-      return this._wsSub.refresh();
-    }
-    return Promise.resolve();
-  }
-
-  private async _maybeRefresh(force = false): Promise<void> {
-    const pushHandled = this._syncPushSubscription(force);
-    if (pushHandled !== null) {
-      await pushHandled;
-      return;
-    }
-    if (!this._hass || typeof this._hass.callWS !== "function") return;
-    const nextCoreKey = this._computeCoreWatchKey();
-    const nextPowerKey = this._computePowerWatchKey();
-    const coreChanged = nextCoreKey !== this._lastCoreWatchKey;
-    const powerChanged = nextPowerKey !== this._lastPowerWatchKey;
-
-    if (!force && !coreChanged && !powerChanged) {
-      if (this._data !== null || this._loading || Date.now() < this._retryAfterMs) {
-        return;
-      }
-    }
-
-    if (!force && !coreChanged && powerChanged && this._data !== null) {
-      const now = Date.now();
-      const elapsed = now - this._lastPowerRefreshMs;
-      if (elapsed < _POWER_REFRESH_THROTTLE_MS) {
-        if (this._powerDebounceTimer === null) {
-          this._powerDebounceTimer = setTimeout(() => {
-            this._powerDebounceTimer = null;
-            this._lastPowerRefreshMs = Date.now();
-            void this._maybeRefresh(true);
-          }, _POWER_REFRESH_THROTTLE_MS - elapsed);
-          unrefTimer(this._powerDebounceTimer);
-        }
-        return;
-      }
-      this._lastPowerRefreshMs = now;
-    }
-
-    if (this._powerDebounceTimer !== null) {
-      clearTimeout(this._powerDebounceTimer);
-      this._powerDebounceTimer = null;
-    }
-    this._lastCoreWatchKey = nextCoreKey;
-    this._lastPowerWatchKey = nextPowerKey;
-
-    const seq = ++this._fetchSeq;
-    this._loading = true;
-    this._error = null;
-    try {
-      const wsMsg: Record<string, unknown> = {
-        type: "kraut_control/actuator_overview",
-        language: this._resolvedLang(),
-      };
-      if (this._config.growbox) {
-        wsMsg.growbox = this._config.growbox;
-      }
-      if (this._config.entity) {
-        wsMsg.entity_id = this._config.entity;
-      }
-      if (this._config.scope) {
-        wsMsg.scope = this._config.scope;
-      }
-      const payload = await this._hass.callWS<ActuatorOverviewPayload>(wsMsg);
-      if (seq !== this._fetchSeq) return;
-      this._data = payload;
-      this._nowMs = Date.now();
-      this._retryAfterMs = 0;
-      this._reconcileOpenMenu();
-      // Recompute watch keys against the new payload's entity IDs to prevent an immediate refetch.
-      this._lastCoreWatchKey = this._computeCoreWatchKey();
-      this._lastPowerWatchKey = this._computePowerWatchKey();
-    } catch (err) {
-      if (seq !== this._fetchSeq) return;
-      this._error = extractHaErrorMessage(err);
-      this._retryAfterMs = Date.now() + 15000;
-    } finally {
-      if (seq === this._fetchSeq) {
-        this._loading = false;
-      }
-    }
-  }
-
-  private _retryFetch(): void {
-    this._error = null;
-    this._retryAfterMs = 0;
-    this._loading = true;
-    void this._maybeRefresh(true);
-  }
-
   private _lbl(
     key: ActuatorsCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
   ): string {
-    return tCard(ACTUATORS_CARD_I18N, this._resolvedLang(), key, this._data?.labels, params);
+    return tCard(ACTUATORS_CARD_I18N, this._resolvedLang(), key, this._widget.data?.labels, params);
   }
 
   private _openMoreInfo(entityId: string): void {
@@ -434,21 +356,11 @@ export class KrautControlActuatorsCard extends LitElement {
     statusEid: string,
     serviceData: Record<string, unknown>,
   ): Promise<void> {
-    if (!this._hass) return;
-    // Prefer hass.callService; fall back to raw call_service WS for minimal hass stubs.
-    if (typeof this._hass.callService === "function") {
-      await this._hass.callService("kraut_control", "set_actuator_exclusion", serviceData, {
-        entity_id: statusEid,
-      });
-    } else {
-      await this._hass.callWS({
-        type: "call_service",
-        domain: "kraut_control",
-        service: "set_actuator_exclusion",
-        service_data: serviceData,
-        target: { entity_id: statusEid },
-      });
-    }
+    const hass = this._widget.hass;
+    if (!hass) return;
+    await callHaService(hass, "kraut_control", "set_actuator_exclusion", serviceData, {
+      entity_id: statusEid,
+    });
   }
 
   private async _setExclusion(
@@ -457,8 +369,9 @@ export class KrautControlActuatorsCard extends LitElement {
     durationMinutes?: number,
     extend = false,
   ): Promise<void> {
-    const statusEid = this._data?.status_entity_id || this._config.entity;
-    if (!this._hass || !statusEid || this._resumingAll || this._busyIds.has(actuatorId)) return;
+    const hass = this._widget.hass;
+    const statusEid = this._widget.data?.status_entity_id || this._config.entity;
+    if (!hass || !statusEid || this._resumingAll || this._busyIds.has(actuatorId)) return;
     // Clone Set so Lit's reference equality check detects the state change.
     const nextBusy = new Set(this._busyIds);
     nextBusy.add(actuatorId);
@@ -483,7 +396,7 @@ export class KrautControlActuatorsCard extends LitElement {
           kind: "success",
         });
       }
-      await this._maybeRefresh(true);
+      await this._widget.refresh();
     } catch (err) {
       this._actionError = extractHaErrorMessage(err);
     } finally {
@@ -495,9 +408,10 @@ export class KrautControlActuatorsCard extends LitElement {
 
   /** Scope-isolated Resume All: resumes ONLY paused/held actuators in this card's scope. */
   private async _resumeAllInScope(): Promise<void> {
-    const statusEid = this._data?.status_entity_id || this._config.entity;
-    const devices = this._data?.devices ?? [];
-    if (!this._hass || !statusEid || this._resumingAll || this._busyIds.size > 0) return;
+    const hass = this._widget.hass;
+    const statusEid = this._widget.data?.status_entity_id || this._config.entity;
+    const devices = this._widget.data?.devices ?? [];
+    if (!hass || !statusEid || this._resumingAll || this._busyIds.size > 0) return;
     const pausedIds = devices
       .filter((d) => d.excluded || d.control_state === "manual_hold")
       .map((d) => d.actuator_id);
@@ -525,12 +439,12 @@ export class KrautControlActuatorsCard extends LitElement {
           kind: "success",
         });
       }
-      await this._maybeRefresh(true);
+      await this._widget.refresh();
     } catch (err) {
       this._actionError = extractHaErrorMessage(err);
       // Still refresh on partial failure so already-resumed rows reflect backend state.
       if (resumed > 0) {
-        await this._maybeRefresh(true);
+        await this._widget.refresh();
       }
     } finally {
       const doneBusy = new Set(this._busyIds);
@@ -887,18 +801,19 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    if (this._error) {
+    const data = this._widget.data;
+    if (this._widget.error) {
       return html`
         <ha-card>
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._error}</span>
+              <span>${this._widget.error}</span>
             </span>
             <button
               type="button"
               class="kc-retry-btn"
-              @click=${() => this._retryFetch()}
+              @click=${this._widget.retry}
             >
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
               <span>${this._lbl("retry_btn")}</span>
@@ -907,8 +822,8 @@ export class KrautControlActuatorsCard extends LitElement {
         </ha-card>
       `;
     }
-    if (!this._data) {
-      if (this._loading) {
+    if (!data) {
+      if (this._widget.loading) {
         return this._renderLoadingSkeleton();
       }
       return html`
@@ -920,18 +835,18 @@ export class KrautControlActuatorsCard extends LitElement {
         </ha-card>
       `;
     }
-    if (!this._data.found) {
+    if (!data.found) {
       return html`
         <ha-card>
           <div class="kc-empty-state">
             <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
-            <span>${this._data.empty_message || this._lbl("empty_growbox")}</span>
+            <span>${data.empty_message || this._lbl("empty_growbox")}</span>
           </div>
         </ha-card>
       `;
     }
 
-    const d = this._data;
+    const d = data;
     const showHeader = this._config.show_header !== false;
     const devices = Array.isArray(d.devices) ? d.devices : [];
     const excludedCount = d.excluded_count ?? 0;

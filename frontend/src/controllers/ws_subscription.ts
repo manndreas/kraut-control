@@ -32,6 +32,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
   private _params: Record<string, unknown> | null = null;
   private _unsub: (() => void) | null = null;
   private _gen = 0;
+  private _refreshSeq = 0;
   private _state: SubscriptionState = "idle";
   private _fallbackInFlight = false;
   private _retryAfterMs = 0;
@@ -71,13 +72,18 @@ export class WsSubscriptionController<T> implements ReactiveController {
   /**
    * Synchronize subscription parameters. No-ops when the serialized `key` and
    * underlying `hass.connection` match an active or in-flight subscription (or
-   * a recently completed fallback within its retry cooldown).
+   * a recently completed fallback within its retry cooldown). Returns `true`
+   * when a new subscription or fallback fetch was initiated.
    */
-  sync(hass: HomeAssistant | null | undefined, key: string, params: Record<string, unknown>): void {
+  sync(
+    hass: HomeAssistant | null | undefined,
+    key: string,
+    params: Record<string, unknown>,
+  ): boolean {
     if (!hass) {
       this._hass = null;
       this._teardown();
-      return;
+      return false;
     }
     const prevKey = this._key;
     const nextConnection = hass.connection ?? null;
@@ -89,22 +95,23 @@ export class WsSubscriptionController<T> implements ReactiveController {
     this._params = params;
 
     if (!this._connected) {
-      return;
+      return false;
     }
 
     if (!keyChanged && !connectionChanged) {
       if (this._state === "subscribed" || this._state === "subscribing") {
         // Same connection & params (active or in-flight); avoid tearing down or storming
-        return;
+        return false;
       }
       if (this._state === "fallback") {
         if (this._fallbackInFlight || Date.now() < this._retryAfterMs) {
-          return;
+          return false;
         }
       }
     }
 
     void this._start(hass, params);
+    return true;
   }
 
   /** Force an immediate one-shot refresh via `callWS`. */
@@ -113,17 +120,24 @@ export class WsSubscriptionController<T> implements ReactiveController {
       return;
     }
     const gen = this._gen;
+    const refreshSeq = ++this._refreshSeq;
     try {
       const data = await this._hass.callWS<T>({
         type: this._options.fallbackType,
         ...this._params,
       });
-      if (gen === this._gen && this._connected) {
-        this._options.onData(data);
+      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
+        if (this._state === "fallback") {
+          this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+        }
+        this._options.onData(this._hydrateLabels(data));
         this._host.requestUpdate();
       }
     } catch (err) {
-      if (gen === this._gen && this._connected) {
+      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
+        if (this._state === "fallback") {
+          this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+        }
         this._options.onError?.(err);
       }
     }
@@ -202,23 +216,24 @@ export class WsSubscriptionController<T> implements ReactiveController {
       return;
     }
     this._fallbackInFlight = true;
+    const refreshSeq = ++this._refreshSeq;
     try {
       const data = await hass.callWS<T>({
         type: this._options.fallbackType,
         ...params,
       });
-      if (gen === this._gen && this._connected) {
+      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
         this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
-        this._options.onData(data);
+        this._options.onData(this._hydrateLabels(data));
         this._host.requestUpdate();
       }
     } catch (err) {
-      if (gen === this._gen && this._connected) {
+      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
         this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
         this._options.onError?.(err);
       }
     } finally {
-      if (gen === this._gen) {
+      if (gen === this._gen && refreshSeq === this._refreshSeq) {
         this._fallbackInFlight = false;
       }
     }
