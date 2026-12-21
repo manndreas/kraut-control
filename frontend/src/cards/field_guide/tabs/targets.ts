@@ -5,6 +5,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
+export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
+
 import type {
   FieldGuideConfig,
   FieldGuideLocale,

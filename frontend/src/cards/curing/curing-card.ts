@@ -29,6 +29,7 @@ import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/card_i
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
+  KC_BULLET_GAUGE_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_TOKENS,
@@ -105,6 +106,7 @@ export class KrautControlCuringCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_BULLET_GAUGE_STYLES,
     CURING_CARD_STYLES,
   ];
 
@@ -834,7 +836,7 @@ export class KrautControlCuringCard extends LitElement {
           title=${ariaGauge}
           @click=${() => this._openMoreInfo(humidityEntity)}
         >
-          <div class="cur-gauge-track">
+          <div class="kc-gauge-track cur-gauge-track">
             ${
               gauge.tooDryPct > 0
                 ? html`
@@ -853,7 +855,7 @@ export class KrautControlCuringCard extends LitElement {
               gauge.widthPct > 0
                 ? html`
                     <div
-                      class="cur-gauge-band"
+                      class="kc-gauge-band cur-gauge-band"
                       style="left: ${gauge.lowPct.toFixed(1)}%; width: ${gauge.widthPct.toFixed(1)}%"
                     ></div>
                   `
@@ -868,7 +870,7 @@ export class KrautControlCuringCard extends LitElement {
             gauge.needlePct !== null
               ? html`
                   <div
-                    class="cur-gauge-needle is-${tone}"
+                    class="kc-gauge-needle cur-gauge-needle is-${tone}"
                     style="left: clamp(6px, ${gauge.needlePct.toFixed(1)}%, calc(100% - 6px))"
                   ></div>
                 `

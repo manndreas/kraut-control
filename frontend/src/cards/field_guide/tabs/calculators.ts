@@ -5,6 +5,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
+export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
+
 import type {
   BadgeState,
   CalculatorInputs,

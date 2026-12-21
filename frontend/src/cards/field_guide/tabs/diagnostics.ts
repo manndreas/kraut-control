@@ -14,6 +14,8 @@ import type {
 import { renderDiagLiveTemplate } from "../live.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
 
+export { DIAGNOSTICS_TAB_STYLES as TAB_STYLES } from "./styles_diagnostics.ts";
+
 export interface DiagnosticsTabCallbacks {
   onSelectZone: (zoneId: string, firstSymptomId: string) => void;
   onSelectSymptom: (symptomId: string) => void;

@@ -4,6 +4,8 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
+
 import type {
   FieldGuideLocale,
   FieldGuideUiStrings,

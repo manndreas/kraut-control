@@ -11,7 +11,7 @@
  * 7. Zero-Config WebSocket hydration (`kraut_control/field_guide_config`) for custom user dashboards
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { type CSSResult, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
@@ -64,13 +64,15 @@ const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/
 const DEFAULT_HARDWARE_RECIPES_URL =
   "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md";
 
+type OptionalTabStyles<T> = Omit<T, "TAB_STYLES"> & { readonly TAB_STYLES?: CSSResult };
+
 export interface FieldGuideTabModuleMap {
-  diagnostics: typeof import("./tabs/diagnostics.ts");
-  ai_check: typeof import("./tabs/ai_check.ts");
-  calculators: typeof import("./tabs/calculators.ts");
-  targets: typeof import("./tabs/targets.ts");
-  setup: typeof import("./tabs/setup.ts");
-  chapters: typeof import("./tabs/chapters.ts");
+  diagnostics: OptionalTabStyles<typeof import("./tabs/diagnostics.ts")>;
+  ai_check: OptionalTabStyles<typeof import("./tabs/ai_check.ts")>;
+  calculators: OptionalTabStyles<typeof import("./tabs/calculators.ts")>;
+  targets: OptionalTabStyles<typeof import("./tabs/targets.ts")>;
+  setup: OptionalTabStyles<typeof import("./tabs/setup.ts")>;
+  chapters: OptionalTabStyles<typeof import("./tabs/chapters.ts")>;
 }
 
 export type FieldGuideTabLoaders = {
@@ -181,6 +183,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _hydrateSeq = 0;
   private _disconnected = false;
   private _tabErrors = new Map<FieldGuideTabKey, string>();
+  private _adoptedTabStyles = new Set<FieldGuideTabKey>();
   private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly _localeCtrl: FieldGuideLocaleController;
   private readonly _aiCtrl: FieldGuideAiController;
@@ -775,7 +778,31 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
   }
 
+  /**
+   * Adopt a lazy-loaded tab's `CSSResult` onto `shadowRoot.adoptedStyleSheets` (zero DOM overhead,
+   * shared parsed sheet across instances). Returns `false` when constructable stylesheets are
+   * unavailable so `render()` falls back to an inline `<style>` tag.
+   */
+  private _ensureTabStyleAdopted(tab: FieldGuideTabKey): boolean {
+    const styles = _TAB_MODULE_CACHE[tab]?.TAB_STYLES;
+    if (!styles) return true;
+    const root = this.shadowRoot;
+    if (!root) return false;
+    const sheet = styles.styleSheet;
+    if (sheet && Array.isArray(root.adoptedStyleSheets)) {
+      if (!this._adoptedTabStyles.has(tab)) {
+        if (!root.adoptedStyleSheets.includes(sheet)) {
+          root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+        }
+        this._adoptedTabStyles.add(tab);
+      }
+      return true;
+    }
+    return false;
+  }
+
   protected override updated(changed: Map<string, unknown>): void {
+    this._ensureTabStyleAdopted(this._resolvedActiveTab());
     this._tabStrip.syncObserver();
     if (changed.has("_tab")) {
       this._tabStrip.scrollElementIntoView(this.shadowRoot?.getElementById(`tab-${this._tab}`), {
@@ -1210,8 +1237,14 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
 
     const contexts = this._tentContexts();
+    const activeTabStyles = _TAB_MODULE_CACHE[activeTab]?.TAB_STYLES;
+    const fallbackTabStyle =
+      activeTabStyles && !this._ensureTabStyleAdopted(activeTab)
+        ? html`<style data-fg-tab-style=${activeTab}>${activeTabStyles.cssText}</style>`
+        : nothing;
 
     return html`
+      ${fallbackTabStyle}
       <ha-card>
         <div class="fg-header">
           <div class="kc-card-title fg-title">

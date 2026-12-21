@@ -539,59 +539,18 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-confirm-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-    padding: 9px 11px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 45%, transparent);
     border-left: 3px solid var(--warning-color, #f59e0b);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 11%, var(--kc-surface-card));
     font-size: var(--kc-font-xs);
     line-height: 1.4;
-    color: var(--primary-text-color);
-  }
-
-  .run-confirm-bar.is-danger {
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
-    border-left-color: var(--error-color, #e53935);
-    background: color-mix(in srgb, var(--error-color, #e53935) 10%, var(--kc-surface-card));
-  }
-
-  .run-confirm-text {
-    display: inline-flex;
-    align-items: flex-start;
-    gap: 7px;
-    flex: 1 1 180px;
-    min-width: 0;
   }
 
   .run-confirm-text ha-icon {
-    --mdc-icon-size: 17px;
     color: var(--run-icon-warn);
-    flex-shrink: 0;
-    margin-top: 1px;
   }
 
   .run-confirm-bar.is-danger .run-confirm-text ha-icon {
     color: var(--run-icon-error);
-  }
-
-  .run-confirm-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-    margin-left: auto;
-  }
-
-  .run-confirm-actions .kc-btn-tonal,
-  .run-confirm-actions .kc-btn-secondary {
-    min-height: 32px;
-    padding: 5px 11px;
-    font-size: var(--kc-font-xs);
   }
 
   .run-confirm-danger {

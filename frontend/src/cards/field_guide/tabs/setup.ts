@@ -12,6 +12,8 @@ import type {
 } from "../../../types.ts";
 import { fmtNum } from "../physics.ts";
 
+export { SETUP_TAB_STYLES as TAB_STYLES } from "./styles_setup.ts";
+
 export interface SetupTabCallbacks {
   onScrollToRecommendation: (elementId: string) => void;
 }
