@@ -6,8 +6,9 @@
  * - Immediate camera snapshot capture
  */
 
-import type { ReactiveControllerHost } from "lit";
+import type { ReactiveController, ReactiveControllerHost } from "lit";
 
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
 import { showToast } from "../../toast.ts";
@@ -41,9 +42,19 @@ export interface JournalComposerOptions {
   onSnapshotDeleted: (filePath: string) => void;
 }
 
-export class JournalComposerController {
+type JournalDeleteConfirm = { kind: "entry"; id: string } | { kind: "snapshot"; filePath: string };
+
+function _escapeAttr(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, "\\$&");
+}
+
+export class JournalComposerController implements ReactiveController {
   private readonly _host: ReactiveControllerHost & HTMLElement;
   private readonly _options: JournalComposerOptions;
+  private readonly _deleteConfirm: ConfirmActionController<JournalDeleteConfirm>;
 
   public composerOpen = false;
   public backdateOpen = false;
@@ -57,15 +68,43 @@ export class JournalComposerController {
   public savingRun = false;
 
   public editingEntry: EntryEditDraft | null = null;
-  public confirmDeleteEntryId: string | null = null;
-  public confirmDeleteSnapshotPath: string | null = null;
   public capturingSnapshot = false;
   public submitting = false;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: JournalComposerOptions) {
     this._host = host;
     this._options = options;
+    this._deleteConfirm = new ConfirmActionController<JournalDeleteConfirm>(host, {
+      isEqual: (a, b) =>
+        a.kind === b.kind &&
+        (a.kind === "entry"
+          ? a.id === (b as { kind: "entry"; id: string }).id
+          : a.filePath === (b as { kind: "snapshot"; filePath: string }).filePath),
+      restoreFocusOnToggle: true,
+      requireConnected: false,
+      isBusy: () => this.submitting,
+    });
+    host.addController(this);
   }
+
+  hostConnected(): void {}
+
+  hostDisconnected(): void {}
+
+  get confirmDeleteEntryId(): string | null {
+    const pending = this._deleteConfirm.pending;
+    return pending?.kind === "entry" ? pending.id : null;
+  }
+
+  get confirmDeleteSnapshotPath(): string | null {
+    const pending = this._deleteConfirm.pending;
+    return pending?.kind === "snapshot" ? pending.filePath : null;
+  }
+
+  /** Forward card-level Escape keydown to active inline delete confirmations. */
+  handleConfirmKeydown = (ev: KeyboardEvent): void => {
+    this._deleteConfirm.handleKeydown(ev);
+  };
 
   closePanels(): void {
     if (!this.composerOpen && !this.editRunOpen) return;
@@ -83,8 +122,7 @@ export class JournalComposerController {
     this.editRunOpen = false;
     this.runDraft = null;
     this.editingEntry = null;
-    this.confirmDeleteEntryId = null;
-    this.confirmDeleteSnapshotPath = null;
+    this._deleteConfirm.close(false);
     this._host.requestUpdate();
   }
 
@@ -115,23 +153,12 @@ export class JournalComposerController {
       this.editingEntry = null;
       changed = true;
     }
-    if (
-      this.confirmDeleteEntryId &&
-      !timeline.some(
-        (item) => item.kind === "journal" && item.entry_id === this.confirmDeleteEntryId,
-      )
-    ) {
-      this.confirmDeleteEntryId = null;
-      changed = true;
-    }
-    if (
-      this.confirmDeleteSnapshotPath &&
-      !snapshots.some((snap) => snap.file_path === this.confirmDeleteSnapshotPath) &&
-      !timeline.some((item) => item.file_path === this.confirmDeleteSnapshotPath)
-    ) {
-      this.confirmDeleteSnapshotPath = null;
-      changed = true;
-    }
+    this._deleteConfirm.reconcile((pending) =>
+      pending.kind === "entry"
+        ? timeline.some((item) => item.kind === "journal" && item.entry_id === pending.id)
+        : snapshots.some((snap) => snap.file_path === pending.filePath) ||
+          timeline.some((item) => item.file_path === pending.filePath),
+    );
     if (changed) this._host.requestUpdate();
   }
 
@@ -210,7 +237,7 @@ export class JournalComposerController {
 
   startEditEntry(item: JournalTimelineItem): void {
     if (!item.entry_id) return;
-    this.confirmDeleteEntryId = null;
+    this._deleteConfirm.close(false);
     this.editingEntry = {
       entryId: item.entry_id,
       category: item.category || "note",
@@ -233,23 +260,39 @@ export class JournalComposerController {
 
   toggleConfirmDeleteEntry(entryId: string): void {
     this.editingEntry = null;
-    this.confirmDeleteEntryId = this.confirmDeleteEntryId === entryId ? null : entryId;
-    this._host.requestUpdate();
+    const esc = _escapeAttr(entryId);
+    this._deleteConfirm.open(
+      { kind: "entry", id: entryId },
+      {
+        open: `[data-confirm-entry-cancel="${esc}"]`,
+        returnPrimary: `[data-delete-entry="${esc}"]`,
+        returnFallback: "#jr-run-select",
+      },
+    );
   }
 
   cancelConfirmDeleteEntry(): void {
-    this.confirmDeleteEntryId = null;
-    this._host.requestUpdate();
+    if (this._deleteConfirm.pending?.kind === "entry") {
+      this._deleteConfirm.cancel();
+    }
   }
 
   toggleConfirmDeleteSnapshot(filePath: string): void {
-    this.confirmDeleteSnapshotPath = this.confirmDeleteSnapshotPath === filePath ? null : filePath;
-    this._host.requestUpdate();
+    const esc = _escapeAttr(filePath);
+    this._deleteConfirm.open(
+      { kind: "snapshot", filePath },
+      {
+        open: `[data-confirm-snapshot-cancel="${esc}"]`,
+        returnPrimary: `[data-delete-snapshot="${esc}"]`,
+        returnFallback: "#jr-run-select",
+      },
+    );
   }
 
   cancelConfirmDeleteSnapshot(): void {
-    this.confirmDeleteSnapshotPath = null;
-    this._host.requestUpdate();
+    if (this._deleteConfirm.pending?.kind === "snapshot") {
+      this._deleteConfirm.cancel();
+    }
   }
 
   async saveRunMetadata(ev: Event): Promise<void> {
@@ -410,7 +453,7 @@ export class JournalComposerController {
       if (!this._host.isConnected) return;
       showToast(L.entry_deleted, { host: this._host, kind: "success" });
       if (!this._options.isActiveMutationTarget(run.selector)) return;
-      this.confirmDeleteEntryId = null;
+      this._deleteConfirm.close(false);
       if (this.editingEntry?.entryId === entryId) {
         this.editingEntry = null;
       }
@@ -481,7 +524,7 @@ export class JournalComposerController {
       if (!this._host.isConnected) return;
       showToast(L.snapshot_deleted, { host: this._host, kind: "success" });
       if (!this._options.isActiveMutationTarget(run.selector)) return;
-      this.confirmDeleteSnapshotPath = null;
+      this._deleteConfirm.close(false);
       this._options.onSnapshotDeleted(filePath);
       this._host.requestUpdate();
       await this._options.reloadRun(run.selector);

@@ -101,12 +101,19 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           ${
             isConfirmingSnap
               ? html`
-                <div class="kc-confirm-bar is-danger jr-confirm-bar" data-confirm-delete-snapshot=${fp}>
+                <div
+                  class="kc-confirm-bar is-danger jr-confirm-bar"
+                  role="region"
+                  aria-label=${L.confirm_delete_snapshot}
+                  data-confirm-delete-snapshot=${fp}
+                >
                   <span>${L.confirm_delete_snapshot}</span>
                   <span class="kc-confirm-actions jr-confirm-actions">
                     <button
                       type="button"
                       class="kc-btn-secondary"
+                      data-confirm-snapshot-cancel=${fp}
+                      ?disabled=${props.submitting}
                       @click=${props.onCancelDeleteSnapshot}
                     >
                       ${L.cancel_btn}
@@ -288,12 +295,19 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         ${
           isConfirmingDel
             ? html`
-              <div class="kc-confirm-bar is-danger jr-confirm-bar" data-confirm-delete-entry=${entryId}>
+              <div
+                class="kc-confirm-bar is-danger jr-confirm-bar"
+                role="region"
+                aria-label=${L.confirm_delete_entry}
+                data-confirm-delete-entry=${entryId}
+              >
                 <span>${L.confirm_delete_entry}</span>
                 <span class="kc-confirm-actions jr-confirm-actions">
                   <button
                     type="button"
                     class="kc-btn-secondary"
+                    data-confirm-entry-cancel=${entryId}
+                    ?disabled=${props.submitting}
                     @click=${props.onCancelDeleteEntry}
                   >
                     ${L.cancel_btn}

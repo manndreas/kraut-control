@@ -4,7 +4,7 @@
  * and busy/toast/error feedback).
  */
 
-import type { ReactiveControllerHost } from "lit";
+import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
 import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
@@ -24,7 +24,7 @@ export interface JournalExportOptions {
   setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
 }
 
-export class JournalExportController {
+export class JournalExportController implements ReactiveController {
   private readonly _host: ReactiveControllerHost & HTMLElement;
   private readonly _options: JournalExportOptions;
   private _open = false;
@@ -35,7 +35,12 @@ export class JournalExportController {
   constructor(host: ReactiveControllerHost & HTMLElement, options: JournalExportOptions) {
     this._host = host;
     this._options = options;
+    host.addController(this);
   }
+
+  hostConnected(): void {}
+
+  hostDisconnected(): void {}
 
   get open(): boolean {
     return this._open;

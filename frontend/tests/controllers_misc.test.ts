@@ -4,6 +4,7 @@ import { test, vi } from "vitest";
 
 import { FieldGuideLocaleController } from "../src/cards/field_guide/locale_controller.ts";
 import { ScrollStripController } from "../src/cards/field_guide/scroll_strip_controller.ts";
+import { JournalComposerController } from "../src/cards/journal/composer_controller.ts";
 import { JournalLightboxController } from "../src/cards/journal/lightbox_controller.ts";
 import { callHaService } from "../src/cards/shared.ts";
 import { ConfirmActionController } from "../src/controllers/confirm_action.ts";
@@ -568,4 +569,45 @@ test("ScrollStripController re-attaches ResizeObserver on hostConnected after ho
   } finally {
     globalThis.ResizeObserver = origRO;
   }
+});
+
+test("JournalComposerController delete confirms dismiss on Escape unless submitting", () => {
+  const host = new FakeHost() as unknown as FakeHost & HTMLElement;
+  const composer = new JournalComposerController(host, {
+    getHass: () => null,
+    getPayload: () => null,
+    getFallbackEntity: () => undefined,
+    getLabels: () => ({}) as never,
+    isActiveMutationTarget: () => true,
+    reloadRun: async () => {},
+    setFeedback: () => {},
+    onPanelOpen: () => {},
+    onSnapshotDeleted: () => {},
+  });
+
+  composer.toggleConfirmDeleteEntry("entry-1");
+  assert.equal(composer.confirmDeleteEntryId, "entry-1");
+
+  // While submitting, Escape must not close the inline confirm bar
+  composer.submitting = true;
+  composer.handleConfirmKeydown({
+    key: "Escape",
+    preventDefault() {},
+    stopPropagation() {},
+  } as unknown as KeyboardEvent);
+  assert.equal(composer.confirmDeleteEntryId, "entry-1");
+
+  // Once idle, Escape dismisses the confirm bar
+  composer.submitting = false;
+  composer.handleConfirmKeydown({
+    key: "Escape",
+    preventDefault() {},
+    stopPropagation() {},
+  } as unknown as KeyboardEvent);
+  assert.equal(composer.confirmDeleteEntryId, null);
+
+  composer.toggleConfirmDeleteSnapshot("run1/snap.jpg");
+  assert.equal(composer.confirmDeleteSnapshotPath, "run1/snap.jpg");
+  composer.cancelConfirmDeleteSnapshot();
+  assert.equal(composer.confirmDeleteSnapshotPath, null);
 });

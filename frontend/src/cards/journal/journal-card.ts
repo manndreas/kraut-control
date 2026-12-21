@@ -953,7 +953,7 @@ export class KrautControlJournalCard extends LitElement {
     const showCategoryFilters = this._filter === "all" || this._filter === "journal";
 
     return html`
-      <ha-card>
+      <ha-card @keydown=${this._composerCtrl.handleConfirmKeydown}>
         ${
           showHeader
             ? html`
