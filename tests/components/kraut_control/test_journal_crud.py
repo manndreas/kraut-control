@@ -612,6 +612,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     j_ws = build_journal_response(hass, growbox="Meta Tent", run_id="run-001")
     assert j_ws["selected_run"]["cultivar"] == "Northern Lights #5"
     assert j_ws["selected_run"]["yield_grams_per_kwh"] == 2.0
+    assert j_ws["export_zip_url"] is not None
     assert j_ws["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
     assert len(j_ws["phases"]) >= 1
 

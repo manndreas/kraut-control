@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -13,10 +12,17 @@ from ...engine import evaluate_photoperiod_window, time_to_minutes
 from ...entity_state import is_present_but_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
+from ..schemas import (
+    ClimateTargetsLive,
+    ClimateTargetsPayload,
+    ClimateTargetsUnavailable,
+    LightCycleMode,
+    NumberBand,
+)
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 
@@ -29,17 +35,17 @@ def _compute_dark_intervals_utc(
     hours_on: float,
     lock_light_off: bool,
     lookback_days: int = 8,
-) -> list[list[str]]:
-    """Compute DST-exact UTC ``[start, end]`` dark-period intervals for the lookback window."""
+) -> list[tuple[str, str]]:
+    """Compute DST-exact UTC ``(start, end)`` dark-period intervals for the lookback window."""
     window_start = now_utc - timedelta(days=lookback_days)
     if lock_light_off or hours_on <= 0.0:
-        return [[window_start.isoformat(), now_utc.isoformat()]]
+        return [(window_start.isoformat(), now_utc.isoformat())]
     if hours_on >= 24.0:
         return []
 
     tz = local_dt.tzinfo or UTC
     base_date = local_dt.date()
-    intervals: list[list[str]] = []
+    intervals: list[tuple[str, str]] = []
     # Pad by 1 day on each end to catch dark spans crossing local/UTC midnight boundaries.
     for day_offset in range(-lookback_days - 1, 2):
         day = base_date + timedelta(days=day_offset)
@@ -54,7 +60,7 @@ def _compute_dark_intervals_utc(
         clipped_start = max(off_utc, window_start)
         clipped_end = min(next_on_utc, now_utc)
         if clipped_end > clipped_start:
-            intervals.append([clipped_start.isoformat(), clipped_end.isoformat()])
+            intervals.append((clipped_start.isoformat(), clipped_end.isoformat()))
     return intervals
 
 
@@ -64,7 +70,7 @@ def build_climate_targets_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> ClimateTargetsPayload:
     """Build target bands, entity IDs, and photoperiod shading for ``climate-chart-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -72,12 +78,12 @@ def build_climate_targets_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=chart_labels,
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": chart_labels,
+        }
 
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
@@ -96,6 +102,7 @@ def build_climate_targets_response(
         pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
         local_dt=local_dt,
     )
+    mode: LightCycleMode
     if targets.lock_light_off or targets.hours_on <= 0.0:
         mode = "continuous_dark"
     elif targets.hours_on >= 24.0:
@@ -121,13 +128,13 @@ def build_climate_targets_response(
         entity_reg, entry.entry_id, "canopy_temperature", entity_map=entity_map
     )
     rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
-    unavailable: dict[str, bool] = {
+    unavailable: ClimateTargetsUnavailable = {
         "vpd": is_present_but_unavailable(hass, vpd_eid),
         "temp": is_present_but_unavailable(hass, temp_eid),
         "rh": is_present_but_unavailable(hass, rh_eid),
     }
 
-    live: dict[str, float | None] = {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
+    live: ClimateTargetsLive = {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
     if coord.data is not None:
         gb = coord.data.snapshot.growbox
         metrics = coord.data.result.growbox_metrics
@@ -138,8 +145,8 @@ def build_climate_targets_response(
         if gb.relative_humidity_pct is not None and not unavailable["rh"]:
             live["rh_pct"] = round(gb.relative_humidity_pct, 1)
 
-    vpd_band = (
-        [round(targets.target_leaf_vpd_kpa.low, 2), round(targets.target_leaf_vpd_kpa.high, 2)]
+    vpd_band: NumberBand | None = (
+        (round(targets.target_leaf_vpd_kpa.low, 2), round(targets.target_leaf_vpd_kpa.high, 2))
         if targets.target_leaf_vpd_kpa is not None
         else None
     )
@@ -166,12 +173,12 @@ def build_climate_targets_response(
         "unavailable": unavailable,
         "targets": {
             "vpd_kpa": vpd_band,
-            "day_temp_c": [round(targets.day_temp_c.low, 1), round(targets.day_temp_c.high, 1)],
-            "night_temp_c": [
+            "day_temp_c": (round(targets.day_temp_c.low, 1), round(targets.day_temp_c.high, 1)),
+            "night_temp_c": (
                 round(targets.night_temp_c.low, 1),
                 round(targets.night_temp_c.high, 1),
-            ],
-            "rh_pct": [round(targets.target_rh_pct.low, 1), round(targets.target_rh_pct.high, 1)],
+            ),
+            "rh_pct": (round(targets.target_rh_pct.low, 1), round(targets.target_rh_pct.high, 1)),
             "hard_max_rh_pct": round(targets.effective_max_rh_pct, 1),
             "akf_cap_active": bool(targets.akf_rh_cap_active),
         },

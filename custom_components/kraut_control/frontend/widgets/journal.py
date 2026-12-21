@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Final
 
@@ -36,10 +37,18 @@ from ...store import (
     compute_yield_grams_per_kwh,
 )
 from ...telemetry import safe_float
+from ..schemas import (
+    JournalCategoryMeta,
+    JournalPayload,
+    JournalPhaseSegment,
+    JournalRunSummary,
+    JournalSnapshotItem,
+    JournalTimelineItem,
+)
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 
@@ -67,7 +76,7 @@ def _serialize_snapshot_item(
     rec: RunSnapshotRecord,
     *,
     lang: str,
-) -> dict[str, Any]:
+) -> JournalSnapshotItem:
     return {
         "captured_at": rec.captured_at.isoformat(),
         "file_path": rec.file_path,
@@ -83,7 +92,7 @@ def _serialize_snapshot_item(
     }
 
 
-def _timeline_sort_key(item: dict[str, Any]) -> float:
+def _timeline_sort_key(item: Mapping[str, Any]) -> float:
     raw_ts = item.get("timestamp_utc")
     if isinstance(raw_ts, str) and raw_ts:
         parsed = dt_util.parse_datetime(raw_ts)
@@ -100,9 +109,9 @@ def _serialize_timeline_items(
     snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
     lang: str,
     labels: dict[str, str],
-) -> list[dict[str, Any]]:
+) -> list[JournalTimelineItem]:
     """Merge phase milestones, journal notes, and standalone snapshots chronologically."""
-    items: list[dict[str, Any]] = []
+    items: list[JournalTimelineItem] = []
     linked_snapshot_paths = {j.snapshot_path for j in journal if j.snapshot_path}
 
     for idx, ph in enumerate(phases):
@@ -120,16 +129,27 @@ def _serialize_timeline_items(
         )
 
     for j_entry in journal:
+        j_dict = journal_entry_to_dict(j_entry)
         items.append(
             {
-                **journal_entry_to_dict(j_entry),
                 "id": f"journal-{j_entry.entry_id}",
                 "kind": "journal",
+                "entry_id": j_dict["entry_id"],
+                "timestamp_utc": j_dict["timestamp_utc"],
+                "run_day": j_dict["run_day"],
+                "phase": j_dict["phase"],
                 "phase_label": t_or(lang, f"phases.{j_entry.phase}", j_entry.phase),
+                "phase_day": j_dict["phase_day"],
+                "category": j_dict["category"],
                 "category_label": labels.get(f"cat_{j_entry.category}", j_entry.category),
                 "category_icon": _JOURNAL_CATEGORY_ICONS.get(
                     j_entry.category, "mdi:note-text-outline"
                 ),
+                "text": j_dict["text"],
+                "canopy_temp_c": j_dict["canopy_temp_c"],
+                "canopy_rh_pct": j_dict["canopy_rh_pct"],
+                "leaf_vpd_kpa": j_dict["leaf_vpd_kpa"],
+                "snapshot_path": j_dict["snapshot_path"],
                 "image_url": _snapshot_api_url(entry_id, j_entry.snapshot_path),
             }
         )
@@ -186,7 +206,7 @@ def _build_active_run_summary(
     currency: str,
     resolved_lang: str,
     active_timelapse_exists: bool,
-) -> dict[str, Any]:
+) -> JournalRunSummary:
     counters = state.counters
     view = compute_run_summary_view(
         now=now_utc,
@@ -253,7 +273,7 @@ def _build_archived_run_summary(
     run: LastRunSummary,
     *,
     default_currency: str,
-) -> dict[str, Any]:
+) -> JournalRunSummary:
     tl_rel = run.timelapse_path
     has_tl = bool(tl_rel)
     return {
@@ -297,7 +317,7 @@ def build_journal_response(
     entity_id: str | None = None,
     run_id: str | None = None,
     active_timelapse_exists: bool = False,
-) -> dict[str, Any]:
+) -> JournalPayload:
     """Build grow-journal, photo-timeline, and run-history payload for ``kraut_control/journal``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -305,13 +325,15 @@ def build_journal_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=card_labels,
-            extra={"runs": [], "timeline": [], "snapshots": []},
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": card_labels,
+            "runs": [],
+            "timeline": [],
+            "snapshots": [],
+        }
 
     coord = entry.runtime_data.coordinator
     state = coord.stored_state
@@ -334,7 +356,7 @@ def build_journal_response(
 
     archived_list: list[LastRunSummary] = runs_of(state).archived
 
-    archived_summaries: list[dict[str, Any]] = []
+    archived_summaries: list[JournalRunSummary] = []
     archived_by_id: dict[str, LastRunSummary] = {}
     for run in reversed(archived_list):
         archived_by_id[run.run_id.lower()] = run
@@ -342,7 +364,7 @@ def build_journal_response(
             _build_archived_run_summary(entry.entry_id, run, default_currency=currency)
         )
 
-    runs = [active_summary, *archived_summaries]
+    runs: list[JournalRunSummary] = [active_summary, *archived_summaries]
 
     requested_id = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
     # During Drying/Curing the active run shares its run_id with the archived cultivation run,
@@ -390,13 +412,25 @@ def build_journal_response(
         local_dt=local_dt,
     )
 
-    categories = [
+    categories: list[JournalCategoryMeta] = [
         {
             "id": cat,
             "label": card_labels.get(f"cat_{cat}", cat),
             "icon": _JOURNAL_CATEGORY_ICONS.get(cat, "mdi:note-text-outline"),
         }
         for cat in JOURNAL_CATEGORIES
+    ]
+
+    phases_payload: list[JournalPhaseSegment] = [
+        {
+            "phase": ph.phase,
+            "phase_label": t_or(resolved_lang, f"phases.{ph.phase}", ph.phase),
+            "started_at": ph.started_at.isoformat(),
+            "ended_at": ph.ended_at.isoformat() if ph.ended_at is not None else None,
+            "duration_days": ph.duration_days,
+            "custom_recipe_name": ph.custom_recipe_name,
+        }
+        for ph in selected_phases
     ]
 
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
@@ -418,19 +452,9 @@ def build_journal_response(
         "has_latest_snapshot": bool(state.current_run_snapshots),
         "runs": runs,
         "selected_run": selected_summary,
-        "export_zip_url": selected_summary["export_zip_url"],
+        "export_zip_url": selected_summary.get("export_zip_url"),
         "export_zip_all_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/all",
-        "phases": [
-            {
-                "phase": ph.phase,
-                "phase_label": t_or(resolved_lang, f"phases.{ph.phase}", ph.phase),
-                "started_at": ph.started_at.isoformat(),
-                "ended_at": ph.ended_at.isoformat() if ph.ended_at is not None else None,
-                "duration_days": ph.duration_days,
-                "custom_recipe_name": ph.custom_recipe_name,
-            }
-            for ph in selected_phases
-        ],
+        "phases": phases_payload,
         "snapshots": [
             _serialize_snapshot_item(entry.entry_id, snap, lang=resolved_lang)
             for snap in selected_snapshots

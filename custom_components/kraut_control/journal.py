@@ -6,7 +6,7 @@ import logging
 import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -262,7 +262,23 @@ async def async_backfill_climate_context(
     return temp_c, rh_pct, vpd_kpa
 
 
-def journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
+class JournalEntryDict(TypedDict):
+    """Canonical serialized dictionary of one ``RunJournalEntry``."""
+
+    entry_id: str
+    timestamp_utc: str
+    run_day: int
+    phase: str
+    phase_day: int
+    category: str
+    text: str
+    canopy_temp_c: float | None
+    canopy_rh_pct: float | None
+    leaf_vpd_kpa: float | None
+    snapshot_path: str | None
+
+
+def journal_entry_to_dict(entry: RunJournalEntry) -> JournalEntryDict:
     """Return the canonical public dict of one journal entry (export, services, widgets)."""
     return {
         "entry_id": entry.entry_id,

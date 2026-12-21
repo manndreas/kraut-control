@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
 from ..const import (
     DEFAULT_DAILY_MAX_SECONDS,
@@ -683,14 +683,14 @@ def effective_pulse_seconds(
     pulse_seconds: float,
     max_watchdog_seconds: float,
     remaining_budget_seconds: float,
-) -> tuple[float, str | None]:
+) -> tuple[float, Literal["budget", "watchdog"] | None]:
     """Return the pulse bounded by watchdog and daily budget plus the cap reason.
 
     The cap label is ``None`` when uncapped, ``"budget"`` or ``"watchdog"``. A 0 s daily maximum
     leaves 0 s remaining budget, never unlimited.
     """
     effective = max(0.0, min(pulse_seconds, max_watchdog_seconds, remaining_budget_seconds))
-    cap: str | None = None
+    cap: Literal["budget", "watchdog"] | None = None
     if 0.0 < round(effective, 1) < round(pulse_seconds, 1):
         if remaining_budget_seconds < min(pulse_seconds, max_watchdog_seconds):
             cap = "budget"

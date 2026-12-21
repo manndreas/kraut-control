@@ -58,11 +58,24 @@ from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers, safe_float
 from ..dashboard.common import _build_entry_paths
+from ..schemas import (
+    GrowboxOverviewPayload,
+    OverviewAlertItem,
+    OverviewAlertKind,
+    OverviewCuringPayload,
+    OverviewDryingPayload,
+    OverviewLightPayload,
+    OverviewMetricsPayload,
+    OverviewMetricStatus,
+    OverviewStatusPayload,
+    OverviewTimerItem,
+    RunStabilityLevel,
+)
 from .common import (
     _build_entry_entity_map,
     _loaded_entries,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 from .light_cycle import _read_light_telemetry
@@ -78,7 +91,7 @@ def _classify_overview_metric(
     band: tuple[float, float] | None,
     hard_max: float | None = None,
     raw_value: float | None = None,
-) -> str:
+) -> OverviewMetricStatus:
     """Classify a live climate reading against its active target band and optional hard ceiling."""
     if unavailable or value is None:
         return "unavailable"
@@ -129,12 +142,12 @@ def _resolve_navigation_path(hass: HomeAssistant, entry_id: str) -> str:
 
 def _build_grouped_zone_alert(
     *,
-    kind: str,
+    kind: OverviewAlertKind,
     base_title: str,
     base_detail: str,
     zones: list[tuple[str, str | None]],
     navigation_path: str | None,
-) -> dict[str, Any]:
+) -> OverviewAlertItem:
     """Format a single- or multi-zone grouped warning alert."""
     if len(zones) == 1:
         z_name, z_eid = zones[0]
@@ -145,7 +158,7 @@ def _build_grouped_zone_alert(
         title = base_title
         detail = f"{', '.join(names)} · {base_detail}" if names else base_detail
         z_eid = zones[0][1]
-    alert: dict[str, Any] = {
+    alert: OverviewAlertItem = {
         "kind": kind,
         "severity": "warning",
         "title": title,
@@ -168,9 +181,9 @@ def _collect_irrigation_alerts(
     entity_map: dict[str, str],
     navigation_path: str | None,
     data: Any,
-) -> list[dict[str, Any]]:
+) -> list[OverviewAlertItem]:
     """Collect irrigation lockout errors, grouped leak-offline, and reservoir drift warnings."""
-    alerts: list[dict[str, Any]] = []
+    alerts: list[OverviewAlertItem] = []
     leak_unavail_zones: list[tuple[str, str | None]] = []
     drift_zones: list[tuple[str, str | None]] = []
     for irr_sub in coord.irrigation_zone_subentries:
@@ -182,7 +195,7 @@ def _collect_irrigation_alerts(
         if rt.result.state.locked_status is not None:
             base_title = status_labels["alert_irrigation_lockout"]
             lock_key = rt.result.state.locked_status.value
-            lock_alert: dict[str, Any] = {
+            lock_alert: OverviewAlertItem = {
                 "kind": "irrigation_lockout",
                 "severity": "error",
                 "title": f"{base_title} · {zone_name}" if zone_name else base_title,
@@ -264,13 +277,13 @@ def _collect_carbon_filter_alerts(
     entity_map: dict[str, str],
     navigation_path: str | None,
     counters: Any,
-) -> list[dict[str, Any]]:
+) -> list[OverviewAlertItem]:
     """Collect a maintenance warning when the activated-carbon filter reaches replacement wear."""
     wear = compute_carbon_filter_wear(entry, counters)
     if wear is None or wear[3] != "replace":
         return []
     wear_hours, max_hours, wear_pct, _ = wear
-    alert: dict[str, Any] = {
+    alert: OverviewAlertItem = {
         "kind": "carbon_filter_replace",
         "severity": "warning",
         "title": overview_labels["alert_carbon_filter_replace"],
@@ -303,7 +316,7 @@ def _collect_curing_burp_alert(
     entity_map: dict[str, str],
     navigation_path: str | None,
     data: Any,
-) -> dict[str, Any] | None:
+) -> OverviewAlertItem | None:
     """Collect a single or grouped curing-jar burp warning alert."""
     burp_ids = set(data.result.curing_burp_container_ids)
     if not burp_ids:
@@ -360,7 +373,7 @@ def _collect_curing_burp_alert(
         plural = overview_labels["alert_curing_burp_plural"].format(count=len(burp_entries))
         title = f"{base_title} · {plural}"
         burp_eid = burp_entries[0][3]
-    alert: dict[str, Any] = {
+    alert: OverviewAlertItem = {
         "kind": "curing_burp_needed",
         "severity": "warning",
         "title": title,
@@ -383,12 +396,12 @@ def _build_active_alerts(
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
     navigation_path: str | None,
-    light_payload: dict[str, Any] | None,
+    light_payload: OverviewLightPayload | None,
     targets: Any,
     data: Any,
-) -> list[dict[str, Any]]:
+) -> list[OverviewAlertItem]:
     """Collect active P0/P1 growbox alerts sorted by severity."""
-    alerts: list[dict[str, Any]] = []
+    alerts: list[OverviewAlertItem] = []
     # Same engine events that drive binary_sensor.dark_period_light_leak, so UI never diverges.
     leak_codes = (
         {ev.code for ev in data.result.safety_events} & LIGHT_LEAK_EVENT_CODES
@@ -475,7 +488,7 @@ def _build_active_alerts(
                 dew_point_spread_c=room_mold.dew_point_spread_c,
                 min_dew_point_spread_c=room_mold.min_dew_point_spread_c,
             )
-            lung_alert: dict[str, Any] = {
+            lung_alert: OverviewAlertItem = {
                 "kind": "lung_room_mold_risk",
                 "severity": "error",
                 "title": status_labels["alert_lung_room_mold_risk"],
@@ -563,10 +576,10 @@ def _build_status_payload(
     targets: Any,
     photo_is_lights_on: bool,
     data: Any,
-) -> dict[str, Any]:
+) -> OverviewStatusPayload:
     """Serialize controller status, P0-P4 priority, active overrides, and countdown timers."""
     stored = coord.stored_state
-    timers: list[dict[str, Any]] = []
+    timers: list[OverviewTimerItem] = []
 
     maint_until = stored.maintenance_pause_until
     if maint_until is not None and maint_until > now_utc:
@@ -653,7 +666,7 @@ def _build_light_summary(
     coord: Any,
     photo_is_lights_on: bool,
     now_utc: datetime,
-) -> dict[str, Any] | None:
+) -> OverviewLightPayload | None:
     """Serialize compact grow-light photoperiod summary when a grow light is configured."""
     grow_light_eid = _opt_str(entry.data.get(CONF_GROW_LIGHT))
     if grow_light_eid is None:
@@ -687,7 +700,7 @@ def _build_curing_summary(
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
     data: Any,
-) -> dict[str, Any] | None:
+) -> OverviewCuringPayload | None:
     """Serialize compact curing jar humidity range for the meta footer when jars exist."""
     jar_subentries = coord.curing_container_subentries
     if not jar_subentries:
@@ -737,7 +750,7 @@ def build_growbox_overview_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> GrowboxOverviewPayload:
     """Build compact Mission-Control overview payload for ``overview-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -746,12 +759,12 @@ def build_growbox_overview_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=overview_labels,
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": overview_labels,
+        }
 
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
@@ -812,11 +825,11 @@ def build_growbox_overview_response(
         else None
     )
 
-    metrics_payload = {
+    metrics_payload: OverviewMetricsPayload = {
         "temp": {
             "value": temp_val,
             "unit": "°C",
-            "target_band": [temp_band[0], temp_band[1]],
+            "target_band": temp_band,
             "status": _classify_overview_metric(
                 value=temp_val, unavailable=temp_unavail, band=temp_band
             ),
@@ -825,7 +838,7 @@ def build_growbox_overview_response(
         "rh": {
             "value": rh_val,
             "unit": "%",
-            "target_band": [rh_band[0], rh_band[1]],
+            "target_band": rh_band,
             "hard_max": hard_max_rh,
             "status": _classify_overview_metric(
                 value=rh_val,
@@ -839,7 +852,7 @@ def build_growbox_overview_response(
         "vpd": {
             "value": vpd_val,
             "unit": "kPa",
-            "target_band": [vpd_band[0], vpd_band[1]] if vpd_band is not None else None,
+            "target_band": vpd_band,
             "status": _classify_overview_metric(
                 value=vpd_val, unavailable=vpd_unavail, band=vpd_band
             ),
@@ -855,7 +868,7 @@ def build_growbox_overview_response(
         now_utc=now_utc,
     )
 
-    drying_payload: dict[str, Any] | None = None
+    drying_payload: OverviewDryingPayload | None = None
     if active_phase is GrowthPhase.DRYING:
         eq_hours = round(max(0.0, counters.drying_equilibrium_hours), 1)
         eq_target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
@@ -891,7 +904,9 @@ def build_growbox_overview_response(
         climate_sensors_unavailable=temp_unavail and rh_unavail,
     )
     stability_current = stability.current_pct
-    stability_level: str | None = stability.level if stability_current is not None else None
+    stability_level: RunStabilityLevel | None = (
+        stability.level if stability_current is not None else None
+    )
     camera_eid = _opt_str(entry.options.get(CONF_TENT_CAMERA))
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)

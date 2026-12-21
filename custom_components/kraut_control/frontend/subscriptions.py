@@ -305,7 +305,7 @@ def _ws_subscribe_journal(
     entity_id = _clean_opt_str(msg.get("entity_id"))
     run_id = _clean_opt_str(msg.get("run_id"))
 
-    async def _build_journal_async() -> dict[str, Any]:
+    async def _build_journal_async() -> Mapping[str, Any]:
         active_tl_exists = False
         rel_path = resolve_active_timelapse_rel_path(
             hass,

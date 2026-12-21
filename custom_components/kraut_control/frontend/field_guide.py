@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 
 from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -40,6 +40,11 @@ from ..i18n import (
     normalize_language,
     t,
     t_list,
+)
+from .schemas import (
+    PhaseTipDeviation,
+    PhaseTipSubstrateNote,
+    PhaseTipTarget,
 )
 
 
@@ -438,6 +443,27 @@ def compute_tent_guide_deviations(
     return items
 
 
+class PhaseTipContent(TypedDict):
+    """Structured + Markdown phase-tip body shared by cockpit and WS responses."""
+
+    language: str
+    heading: str
+    phase_title: str
+    custom_recipe_name: str | None
+    targets_label: str
+    targets_summary: str
+    targets: list[PhaseTipTarget]
+    deviates_label: str
+    rec_short: str
+    deviations: list[PhaseTipDeviation]
+    tips: list[str]
+    substrate_tips: list[PhaseTipSubstrateNote]
+    chapter_label: str
+    chapter_url: str
+    field_guide_path: str
+    markdown: str
+
+
 def build_phase_tip_payload(
     phase: GrowthPhase,
     *,
@@ -453,7 +479,7 @@ def build_phase_tip_payload(
     night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
     curing_burp_thresholds: Sequence[tuple[str, float]] = (),
-) -> dict[str, Any]:
+) -> PhaseTipContent:
     """Build structured + Markdown phase & substrate tips for cockpit and live cards."""
     lang = normalize_language(language)
     targets = effective_targets or resolve_effective_targets(
@@ -473,7 +499,7 @@ def build_phase_tip_payload(
         f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}% {rh_unit}"
     )
     target_parts: list[str] = [day_temp_str, rh_str]
-    temp_target: dict[str, str] = {
+    temp_target: PhaseTipTarget = {
         "key": "temp",
         "label": t(lang, "guide.ui.target_temp"),
         "value": day_temp_str,
@@ -486,7 +512,7 @@ def build_phase_tip_payload(
         temp_target["detail"] = f"{t(lang, 'guide.ui.night_prefix')} {night_band} °C"
     elif targets.hours_on <= 0:
         temp_target["detail"] = t(lang, "guide.ui.dark_24h")
-    structured_targets: list[dict[str, str]] = [
+    structured_targets: list[PhaseTipTarget] = [
         temp_target,
         {
             "key": "rh",
@@ -543,7 +569,7 @@ def build_phase_tip_payload(
         irrigation_pulses=irrigation_pulses,
         curing_burp_thresholds=curing_burp_thresholds,
     )
-    deviations = [
+    deviations: list[PhaseTipDeviation] = [
         {
             "label": d["i18n"][lang]["label"],
             "configured": d["i18n"][lang]["configured"],
@@ -579,7 +605,7 @@ def build_phase_tip_payload(
     for sub in substrates:
         if sub not in seen_subs:
             seen_subs.append(sub)
-    substrate_tips: list[dict[str, str]] = []
+    substrate_tips: list[PhaseTipSubstrateNote] = []
     substrate_label = t(lang, "guide.ui.substrate_label")
     for sub in seen_subs:
         sub_prof = SUBSTRATE_PROFILES[sub]
