@@ -105,10 +105,20 @@ Good hardware in the wrong position still creates bad microclimates:
 - **Layered canopy circulation:** Place one gentle oscillating fan slightly *above* or across the top canopy and, in dense flower tents, a second low fan moving air *under* the skirted canopy. Leaves should rustle softly — never blast a single branch point-blank (which causes curled "wind-burn" claws).
 - **Accurate sensor placement:** Never lay a hygrometer on wet soil or directly in an exhaust stream. Hang your main canopy probe at **top-bud level**, ideally shielded from direct LED light by a small white cap so radiant heating doesn't skew readings `1–2 °C` high.
 
+## Handling Warm & Dry Conflicts (Humidifier at 100%)
+
+In heated living spaces or dry summer weather, a lit tent often faces a classic tug-of-war: **canopy temperature is slightly above target while RH is too low (high Leaf VPD)** and the humidifier is already running flat out. Cranking tent exhaust to `100%` pulls in even drier room air, washing out moisture faster than the humidifier can replace it.
+
+**Practical levers that solve the root cause:**
+
+- **Condition the Lung Room instead of fighting exhaust:** Moving or upsizing the humidifier into the surrounding Lung Room raises intake `g/m³` so every cubic meter drawn into the tent starts closer to target VPD.
+- **Cut sensible heat inside the tent:** Mount detachable LED drivers outside the box, shift lights-on into cooler night hours, or trim peak light intensity slightly during dry spells.
+- **Use LED thermal headroom:** Under modern LEDs (cooler leaf surface than HPS), raising **Day temperature offset** by `+1.0 to +1.5 °C` often lets KrautControl keep exhaust calm and Leaf VPD locked in without harming vigor.
+
 ## How KrautControl Helps
 
-- **Dynamic Day/Night Stomatal Leaf VPD:** Smoothly ramps leaf offset from `-1.5 °C` (day) to `0.0 °C` (night) over 15 minutes — or fuses an IR leaf thermometer with `±5 °C` clamping.
-- **Coupled 3-Zone Psychrometrics:** Compares **Tent ↔ Lung Room ↔ Outdoor** absolute humidity (`g/m³`) and freezes PI windup when intake air physically cannot cool or dry any further.
+- **Dynamic Day/Night Stomatal Leaf VPD:** Smoothly ramps leaf offset from `-1.5 °C` (day) to `0.0 °C` (night) over 15 minutes — or fuses an IR leaf thermometer with `±5 °C` clamping — and switches dark-period control to RH and dew-point safety once stomata close.
+- **Coupled 3-Zone Psychrometrics & Conflict Balancing:** Compares **Tent ↔ Lung Room ↔ Outdoor** absolute humidity (`g/m³`), freezes PI windup at physical limits, automatically balances `P3` exhaust and room ventilation when cooling conflicts with preserving humidity (while keeping `P1` thermal dimming and mold ceilings unconditional), and surfaces active trade-offs directly on status cards.
 - **Pre-Darkness Purge & Mold Guards:** Flushes damp air right before lights-off, enforces the `68% RH` carbon-filter limit, and triggers `condensation_risk` and `lung_room_mold_risk` alerts before dew-point contact occurs.
 
 ## Scientific References

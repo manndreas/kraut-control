@@ -707,7 +707,17 @@ export const STATUS_CARD_I18N = {
     "prio_p1": "P1 Crop & Mold Guard: Flowering dark-period guard, Botrytis dew-point & mold ceilings, thermal light dimming.",
     "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, Carbon 68% RH cap, odor floor.",
     "prio_p3": "P3 Agronomic Optimization: Leaf VPD, day/night temperature, DLI, and substrate dryback.",
-    "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances."
+    "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances.",
+    "conflict_cooling_vs_humidifying": "Balance: Cooling ↔ Humidity",
+    "conflict_cooling_vs_humidifying_detail": "Canopy is warm and dry while intake air is drier — exhaust is balanced in P3 so cooling does not strip Leaf VPD (P1 thermal dimming still takes over above the heat limit).",
+    "conflict_heating_vs_dehumidifying": "Balance: Heating ↔ Drying",
+    "conflict_heating_vs_dehumidifying_detail": "Canopy is cool and humid — exhaust retains heat while an available dehumidifier dries and warms simultaneously (P1 mold guard always takes priority).",
+    "conflict_dehumidifying_heat_trap": "Dehumidifier heat-trap guard",
+    "conflict_dehumidifying_heat_trap_detail": "In-tent dehumidifier is paused so compressor waste heat does not overheat the canopy; Lung-Room drying assists when available.",
+    "conflict_drying_vs_hot_intake": "Balance: Drying ↔ Warm intake",
+    "conflict_drying_vs_hot_intake_detail": "Lung-Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
+    "conflict_shared_lung_room_priority": "Shared Lung-Room priority",
+    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room."
   },
   "de": {
     "heading_fallback": "Regler-Status",
@@ -771,7 +781,17 @@ export const STATUS_CARD_I18N = {
     "prio_p1": "P1 Ernte- & Schimmelschutz: Blüte-Nachtschutz, Botrytis-Taupunkt- & Schimmelgrenzen, thermisches Licht-Dimmen.",
     "prio_p2": "P2 Geräte- & Filterschutz: Kompressor-Taktschutz, Bewässerungs-ΔVWC-/Trockenlauf-Sperren, AKF-68-%-Grenze, Unterdruck-Untergrenze.",
     "prio_p3": "P3 Agronomische Optimierung: Blatt-VPD, Tag-/Nacht-Temperatur, DLI und Substrat-Dryback.",
-    "prio_p4": "P4 Komfort & Energie: Nachtruhe, Raum-Komfortgrenzen und passiver Luftaustausch vor aktiven Geräten."
+    "prio_p4": "P4 Komfort & Energie: Nachtruhe, Raum-Komfortgrenzen und passiver Luftaustausch vor aktiven Geräten.",
+    "conflict_cooling_vs_humidifying": "Kompromiss: Kühlen ↔ Feuchte",
+    "conflict_cooling_vs_humidifying_detail": "Zelt ist warm und trocken bei trockenerer Zuluft — die Abluft wird in P3 ausbalanciert, damit Kühlen den Blatt-VPD nicht weiter verschärft (P1-Übertemperaturschutz bleibt aktiv).",
+    "conflict_heating_vs_dehumidifying": "Kompromiss: Heizen ↔ Entfeuchten",
+    "conflict_heating_vs_dehumidifying_detail": "Zelt ist kühl und feucht — die Abluft hält Wärme zurück, während ein vorhandener Entfeuchter gleichzeitig trocknet und erwärmt (P1-Schimmelschutz hat immer Vorrang).",
+    "conflict_dehumidifying_heat_trap": "Entfeuchter-Wärmestauschutz",
+    "conflict_dehumidifying_heat_trap_detail": "Der Zelt-Entfeuchter pausiert, damit seine Kompressor-Abwärme das Blätterdach nicht überhitzt; der Lung Room unterstützt sofern verfügbar.",
+    "conflict_drying_vs_hot_intake": "Kompromiss: Entfeuchten ↔ warme Zuluft",
+    "conflict_drying_vs_hot_intake_detail": "Die Lung-Room-Luft ist trockener, aber wärmer als das Zelt — die Entfeuchtungs-Abluft wird in P3 begrenzt, um das Zelt nicht zusätzlich aufzuheizen.",
+    "conflict_shared_lung_room_priority": "Geteilter Lung Room belegt",
+    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room."
   }
 } as const;
 export type StatusCardI18nKey = keyof typeof STATUS_CARD_I18N.en;

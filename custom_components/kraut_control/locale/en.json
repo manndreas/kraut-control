@@ -61,6 +61,10 @@
       "pre_dark_purge": "lowering humidity ahead of dark period",
       "passive_exhaust_cooling": "exhausting heat with cooler intake air",
       "passive_exhaust_dehumidifying": "exhausting moisture with drier intake air",
+      "passive_exhaust_cooling_and_drying": "exhausting heat & moisture with intake air",
+      "balanced_exhaust_cooling_vs_humidity": "balanced exhaust (cooling vs. preserving humidity)",
+      "balanced_exhaust_drying_vs_heat": "balanced exhaust (drying vs. warm intake air)",
+      "balanced_exhaust_drying_vs_cold": "balanced exhaust (drying vs. cool intake air)",
       "passive_exhaust_modulation": "passive humidity/VPD modulation",
       "odor_baseline": "minimum odor-control exhaust",
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
@@ -93,6 +97,7 @@
       "arbiter_room_cool": "shared Lung-Room cooling",
       "arbiter_room_heat": "shared Lung-Room heating",
       "arbiter_room_ventilation_boost": "Lung-Room ventilation boost",
+      "arbiter_balanced_cool_humidify": "balanced room ventilation (cooling vs. humidity)",
       "arbiter_throttle_for_humidification": "ventilation throttled to preserve humidity",
       "arbiter_odor_negative_pressure": "odor negative pressure (extract > supply)",
       "arbiter_quiet_hours_cap": "Lung-Room quiet-hours ventilation cap",
@@ -140,6 +145,7 @@
       "lung_room_actuator_no_power": "Lung-Room actuator drawing no power while active",
       "ppfd_sensor_occluded": "PPFD sensor reads zero while light is on",
       "humidifier_tank_empty_or_idle": "humidifier tank empty or idle",
+      "humidifier_suspended_for_exhaust": "paused during high exhaust airflow",
       "dehumidifier_tank_empty_or_idle": "dehumidifier tank full or idle",
       "co2_enrichment": "CO2 enrichment",
       "co2_suspended_for_exhaust": "CO2 paused during high exhaust",
@@ -164,6 +170,7 @@
       "out_of_range_lung_room_actuator_paused": "Lung-Room actuator paused",
       "out_of_range_lung_room_actuator_unavailable": "Lung-Room actuator unavailable",
       "out_of_range_lung_room_mold_guard": "Lung Room held by mold guard",
+      "out_of_range_lung_room_sibling_priority": "Lung Room reserved by higher-priority growbox",
       "out_of_range_lung_room_quiet_hours": "Lung-Room actuator in quiet hours",
       "out_of_range_lung_room_temp_limit": "Lung-Room temp limit reached",
       "out_of_range_lung_room_humidity_limit": "Lung-Room humidity limit reached",
@@ -633,6 +640,10 @@
         "title": "Humidifier",
         "reason": "Leaf VPD was too dry for {pct}% of the last {observed} h without an active humidifier."
       },
+      "humidifier_at_capacity_or_heat_conflict": {
+        "title": "Humidifier capacity or warm/dry exhaust trade-off",
+        "reason": "Air remained too dry or locked in a cooling-vs-humidity conflict for {pct}% of the last {observed} h despite a configured humidifier — pre-conditioning the Lung Room, lowering tent heat (remote LED drivers / cooler night lights-on), or raising the Day temperature offset by +1.0 to +1.5 °C under LEDs reduces exhaust moisture loss."
+      },
       "add_heater": {
         "title": "Tent heater or root-zone heat mat",
         "reason": "Canopy temperature fell below the target band for {pct}% of the last {observed} h without an active heater."
@@ -648,6 +659,10 @@
       "add_cooling_or_shading": {
         "title": "Window shading covers or Lung-Room cooling",
         "reason": "Cooling saturated or thermal dimming triggered for {pct}% of {observed} h despite variable exhaust."
+      },
+      "cooling_at_capacity": {
+        "title": "Cooling hardware running at capacity",
+        "reason": "Canopy temperature remained noticeably above target for {pct}% of the last {observed} h even with active cooling running — add window shading, shift lights-on into cooler night hours, or move heat sources out of the Lung Room."
       },
       "add_lung_room_sensors": {
         "title": "Lung-Room temperature & humidity sensor",
@@ -936,7 +951,17 @@
     "prio_p1": "P1 Crop & Mold Guard: Flowering dark-period guard, Botrytis dew-point & mold ceilings, thermal light dimming.",
     "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, Carbon 68% RH cap, odor floor.",
     "prio_p3": "P3 Agronomic Optimization: Leaf VPD, day/night temperature, DLI, and substrate dryback.",
-    "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances."
+    "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances.",
+    "conflict_cooling_vs_humidifying": "Balance: Cooling ↔ Humidity",
+    "conflict_cooling_vs_humidifying_detail": "Canopy is warm and dry while intake air is drier — exhaust is balanced in P3 so cooling does not strip Leaf VPD (P1 thermal dimming still takes over above the heat limit).",
+    "conflict_heating_vs_dehumidifying": "Balance: Heating ↔ Drying",
+    "conflict_heating_vs_dehumidifying_detail": "Canopy is cool and humid — exhaust retains heat while an available dehumidifier dries and warms simultaneously (P1 mold guard always takes priority).",
+    "conflict_dehumidifying_heat_trap": "Dehumidifier heat-trap guard",
+    "conflict_dehumidifying_heat_trap_detail": "In-tent dehumidifier is paused so compressor waste heat does not overheat the canopy; Lung-Room drying assists when available.",
+    "conflict_drying_vs_hot_intake": "Balance: Drying ↔ Warm intake",
+    "conflict_drying_vs_hot_intake_detail": "Lung-Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
+    "conflict_shared_lung_room_priority": "Shared Lung-Room priority",
+    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room."
   },
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",

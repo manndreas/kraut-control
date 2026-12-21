@@ -1167,6 +1167,31 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
     assert.ok(!pushedPaths.at(-1)?.startsWith("/kraut-control/"));
 
     // hass = undefined tears down subscription cleanly
+    // Verify climate_conflict chip renders in overview status row and vanishes when cleared
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Other Tent",
+        alerts: [],
+        status: {
+          state: "cooling_passive",
+          label: "Cooling (passive exhaust)",
+          reason: "balanced exhaust (cooling vs. preserving humidity)",
+          priority: "P3",
+          climate_conflict: "cooling_vs_humidifying",
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    const ovConflict = card.shadowRoot?.querySelector(
+      '.ov-chip.kind-climate_conflict[data-climate-conflict="cooling_vs_humidifying"]',
+    );
+    assert.ok(ovConflict);
+    assert.ok(ovConflict.querySelector("kc-tooltip"));
+
     const unsubBefore = unsubCount;
     card.hass = undefined;
     assert.equal(card.hass, null);

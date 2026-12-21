@@ -1249,3 +1249,175 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     )
     assert rec_odor.status is ControllerStatus.OUT_OF_RANGE
     assert rec_odor.counters.unmet_demand.unmet_dehumidify_hours > 1.5
+
+
+def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attribution() -> None:
+    """Verify Case A/B/E Lung-Room coupling, KWL middle ground, room saturation, and siblings."""
+    from custom_components.kraut_control.engine import (
+        LungRoomArbitrationResult,
+        LungRoomAssistContext,
+        LungRoomStatus,
+        VentilationRecoveryType,
+        reconcile_lung_room_assist,
+    )
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    prev = now - timedelta(minutes=20)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # Case A in Lung Room: Warm & dry tent constrained by dry intake triggers early req_cool
+    snap_conflict = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.2, 48.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 34.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 35.0),
+        config=ControllerConfig(min_room_ventilation_pct=20.0, max_room_ventilation_pct=80.0),
+        counters=PersistentCounters(last_tick_utc=prev),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),),
+    )
+    tick_a = evaluate_tick(snap_conflict, growbox_id="tent_veg")
+    assert tick_a.lung_room_demand is not None
+    assert tick_a.lung_room_demand.request_cool is True
+    assert tick_a.lung_room_demand.request_humidify is True
+    assert tick_a.lung_room_demand.cooling_vs_humidity_share is not None
+    assert tick_a.lung_room_demand.cooling_vs_humidity_share >= 0.35
+
+    # With closed-loop room AC: AC cools while KWL stays throttled to preserve humidity!
+    targets_with_ac = SharedLungRoomTargets(
+        ventilation_id="fan.kwl",
+        cooler_id="climate.room_ac",
+        humidifier_id="hum.room",
+    )
+    arb_with_ac = arbitrate_lung_room((tick_a.lung_room_demand,), targets_with_ac)
+    ac_vent = next(c for c in arb_with_ac.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert ac_vent.reason_key == "arbiter_throttle_for_humidification"
+    assert ac_vent.level_pct == pytest.approx(20.0)
+    assert any(c.role is ActuatorRole.COOLER and c.turn_on for c in arb_with_ac.commands)
+
+    # Without room AC: KWL blends to a balanced middle speed (with odor negative pressure too)
+    targets_kwl_only = SharedLungRoomTargets(
+        ventilation_id="fan.kwl",
+        humidifier_id="hum.room",
+        has_separate_extract_fan=True,
+        odor_negative_pressure_enabled=True,
+        odor_negative_pressure_offset_pct=10.0,
+    )
+    flower_conflict_demand = LungRoomDemand(
+        growbox_id="tent_fl",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        request_humidify=True,
+        throttle_ventilation=True,
+        desired_ventilation_pct=20.0,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=80.0,
+        cooling_vs_humidity_share=0.75,
+    )
+    arb_balanced = arbitrate_lung_room((flower_conflict_demand,), targets_kwl_only)
+    bal_vent = next(c for c in arb_balanced.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert bal_vent.reason_key == "arbiter_balanced_cool_humidify"
+    assert 20.0 < (bal_vent.level_pct or 0.0) <= 56.0
+    assert bal_vent.secondary_level_pct is not None
+    assert bal_vent.secondary_level_pct > (bal_vent.level_pct or 0.0)
+
+    # When quiet ceiling equals min_vent, balanced blend falls back to throttle cleanly
+    quiet_floor_demand = LungRoomDemand(
+        growbox_id="tent_fl",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        request_humidify=True,
+        throttle_ventilation=True,
+        desired_ventilation_pct=20.0,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=80.0,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=20.0,
+        cooling_vs_humidity_share=0.75,
+    )
+    arb_quiet_floor = arbitrate_lung_room((quiet_floor_demand,), targets_kwl_only)
+    assert arb_quiet_floor.transient_ventilation_throttled is True
+
+    # Reconciling room humidification & AC assist credits room-side saturation counters when severe
+    rec_sat = reconcile_lung_room_assist(
+        tick_a,
+        snapshot=snap_conflict,
+        assist=LungRoomAssistContext(targets=targets_with_ac, arbitration=arb_with_ac),
+    )
+    assert rec_sat.counters.unmet_demand.saturated_humidify_hours > 0.0
+    assert rec_sat.counters.unmet_demand.saturated_cooling_hours > 0.0
+
+    # Case B in Lung Room: unrecovered ventilation (NONE) defers cold outdoor air when room
+    # dehumidifier handles P3 drying alongside heating, and caps at mid-speed without a dehum.
+    snap_cold_wet = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.0, 67.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 66.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 12.0, 45.0),
+        config=ControllerConfig(
+            lung_room_max_rh_pct=70.0,
+            lung_room_ventilation_recovery_type=VentilationRecoveryType.NONE,
+            min_room_ventilation_pct=20.0,
+            max_room_ventilation_pct=80.0,
+        ),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+    )
+    tick_b = evaluate_tick(snap_cold_wet, growbox_id="tent_veg")
+    assert tick_b.lung_room_demand is not None
+    assert tick_b.lung_room_demand.heat_vs_dehum_cold_outdoor is True
+
+    arb_b_with_dehum = arbitrate_lung_room(
+        (tick_b.lung_room_demand,),
+        SharedLungRoomTargets(ventilation_id="fan.kwl", dehumidifier_id="dehum.room"),
+    )
+    assert not any(c.role is ActuatorRole.ROOM_VENTILATION for c in arb_b_with_dehum.commands)
+    assert any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in arb_b_with_dehum.commands)
+
+    arb_b_no_dehum = arbitrate_lung_room(
+        (tick_b.lung_room_demand,),
+        SharedLungRoomTargets(ventilation_id="fan.kwl"),
+    )
+    b_vent = next(c for c in arb_b_no_dehum.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert b_vent.level_pct == pytest.approx(56.0)
+
+    # Case E: Multi-tent sibling preemption sets sibling_priority reason & shared conflict key
+    snap_dry_tent = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=resolve_effective_targets(GrowthPhase.SEEDLING),
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 45.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 44.0),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+    )
+    raw_dry = evaluate_tick(snap_dry_tent, growbox_id="tent_veg")
+    arb_sibling = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_flower",
+        winning_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        effective_max_room_rh_pct=60.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(),
+        status=LungRoomStatus.DEHUMIDIFYING,
+    )
+    rec_sib = reconcile_lung_room_assist(
+        raw_dry,
+        snapshot=snap_dry_tent,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(humidifier_id="hum.room"),
+            arbitration=arb_sibling,
+        ),
+    )
+    assert rec_sib.status is ControllerStatus.OUT_OF_RANGE
+    assert rec_sib.reason_key == "out_of_range_lung_room_sibling_priority"
+    assert rec_sib.climate_conflict == "shared_lung_room_priority"

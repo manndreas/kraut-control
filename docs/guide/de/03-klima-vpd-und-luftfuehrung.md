@@ -107,10 +107,20 @@ Selbst starke Technik erzeugt bei falscher Platzierung problematische Mikroklima
 - **Zweistufige Umluft:** Platziere einen sanft schwenkenden Ventilator leicht *über* bzw. quer durch das obere Blätterdach und bei dichten Blütezelten einen zweiten schwachen Lüfter *unterhalb* des ausgelichteten Blätterdachs. Blätter sollen nur leicht rascheln — niemals im Dauerstrahl auf einen einzelnen Trieb blasen (Windbrand/Krallen).
 - **Saubere Sensorposition:** Lege Sensoren nie auf nasse Erde oder direkt in den Abluftstrom. Hänge deinen Haupt-Blätterdachsensor auf **Höhe der obersten Blüten**, idealerweise mit einer kleinen weißen Kappe vor direkter LED-Strahlung geschützt (sonst zeigt er leicht `1–2 °C` zu warm an).
 
+## Umgang mit Warm-&-Trocken-Konflikten (Befeuchter am Limit)
+
+In beheizten Wohnräumen oder bei trockenem Sommerwetter entsteht im beleuchteten Zelt häufig ein Zielkonflikt: **Die Temperatur liegt leicht über dem Zielband, gleichzeitig ist die rF zu niedrig (hoher Blatt-VPD)** und der Luftbefeuchter läuft bereits am Anschlag. Dreht die Zelt-Abluft nun auf `100%`, zieht sie noch trockenere Raumluft nach und spült den Nebel schneller ab, als der Befeuchter nachliefern kann.
+
+**Bewährte Hebel gegen die Ursache:**
+
+- **Den Lung Room statt gegen die Abluft befeuchten:** Ein ausreichend dimensionierter Befeuchter im Umgebungsraum erhöht die absolute Feuchte (`g/m³`) der Zuluft, sodass jeder Luftwechsel das Zelt näher ans VPD-Ziel bringt.
+- **Wärmeeintrag im Zelt senken:** Abnehmbare LED-Netzteile außerhalb der Box montieren, die Lichtphase in kühlere Nachtstunden legen oder die maximale Lichtintensität in extrem trockenen Phasen minimal begrenzen.
+- **LED-Temperaturspielraum nutzen:** Unter modernen LEDs (kühlere Blattoberfläche als bei NDL) erlaubt ein um `+1,0 bis +1,5 °C` erhöhter **Tagtemperatur-Offset** oft eine ruhige Abluft und einen stabilen Blatt-VPD ohne Wachstumseinbußen.
+
 ## So hilft KrautControl
 
-- **Dynamischer Tag/Nacht-Blatt-VPD:** Führt den Blatt-Offset weich über 15 Minuten zwischen `-1,5 °C` (Tag) und `0,0 °C` (Nacht) — oder bindet ein echtes IR-Blattthermometer mit `±5 °C`-Sicherheitsbegrenzung ein.
-- **Gekoppelte 3-Zonen-Psychrometrie:** Vergleicht die absolute Feuchte (`g/m³`) zwischen **Zelt ↔ Lung Room ↔ Außenluft** und stoppt PI-Windup, sobald die Zuluft physikalisch nicht weiter kühlen oder trocknen kann.
+- **Dynamischer Tag/Nacht-Blatt-VPD:** Führt den Blatt-Offset weich über 15 Minuten zwischen `-1,5 °C` (Tag) und `0,0 °C` (Nacht) — oder bindet ein echtes IR-Blattthermometer mit `±5 °C`-Sicherheitsbegrenzung ein — und regelt die Dunkelphase nach rF und Taupunktabstand, sobald die Stomata schließen.
+- **Gekoppelte 3-Zonen-Psychrometrie & Konflikt-Balance:** Vergleicht die absolute Feuchte (`g/m³`) zwischen **Zelt ↔ Lung Room ↔ Außenluft**, stoppt PI-Windup an physikalischen Grenzen, balanciert `P3`-Abluft und Raumlüftung automatisch bei Kühl-/Feuchte-Konflikten (bei unbedingtem Vorrang von `P1`-Übertemperaturschutz und Schimmelgrenzen) und zeigt aktive Kompromisse direkt auf den Status-Karten an.
 - **Pre-Darkness-Purge & Schimmelwächter:** Spült Feuchte kurz vor Licht-Aus ab, schützt den AKF bei `68% rF` und warnt per `condensation_risk` und `lung_room_mold_risk` rechtzeitig vor Taupunkt-Kondensation.
 
 ## Wissenschaftliche Quellen

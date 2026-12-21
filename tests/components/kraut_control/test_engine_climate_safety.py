@@ -220,7 +220,7 @@ def test_overheating_cooling_override_bare_tent_status_and_overnight_dli_rollove
     )
     hot_cmds = {c.role: c for c in hot_res.commands}
     assert hot_cmds[ActuatorRole.EXHAUST_FAN].level_pct == 100.0
-    assert hot_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "passive_exhaust_modulation"
+    assert hot_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "passive_exhaust_cooling"
     assert hot_cmds[ActuatorRole.COOLER].turn_on is True
     assert hot_res.status is ControllerStatus.COOLING_ACTIVE
 
@@ -1404,19 +1404,21 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert no_sensors.status is ControllerStatus.OUT_OF_RANGE
     assert no_sensors.reason_key == "sensor_degraded"
 
-    # R1-03d: Cold+humid tent without heater throttles exhaust -> must not report DEHUMIDIFYING
-    cold_humid_bare = evaluate_tick(
+    # R1-03d: Cold+humid tent holding exhaust to retain heat (cooler lung room + room heater
+    # configured, no tent heater/dehum) must not falsely report passive DEHUMIDIFYING.
+    cold_humid_retaining = evaluate_tick(
         TickSnapshot(
             now_utc=now,
             local_time=time(12, 0),
             operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 66.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 17.5, 45.0),
+            config=ControllerConfig(lung_room_has_heater=True),
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         )
     )
-    assert cold_humid_bare.status is ControllerStatus.OUT_OF_RANGE
+    assert cold_humid_retaining.status is ControllerStatus.OUT_OF_RANGE
 
     # R1-04: Missing or excluded exhaust engages dehumidifier and cooler immediately
     no_exh_dehum = evaluate_tick(
@@ -1641,3 +1643,272 @@ def test_r2_simulator_curing_phase_step_guards_and_cli() -> None:
         run_simulation(hours=1, step_seconds=0)
     with pytest.raises(ValueError, match="hours"):
         run_simulation(hours=0, step_seconds=60)
+
+
+def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None:
+    """Verify P3 psychrometric balancing across all 4 quadrants, nighttime VPD, and counters."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    prev = now - timedelta(minutes=10)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
+
+    # Case A1: Warm & dry tent (26.5 C, 42% RH) with dry lung room (23.0 C, 30% RH)
+    # Must balance P3 exhaust, keep tent humidifier running at moderate exhaust, bleed PI when
+    # alpha < 0.35, and flag cooling_vs_humidifying + heat_humidity_conflict_hours.
+    case_a = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 42.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 30.0),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=6.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, True),
+            ),
+        )
+    )
+    a_cmds = {c.role: c for c in case_a.commands}
+    assert a_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "balanced_exhaust_cooling_vs_humidity"
+    assert 25.0 <= (a_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) < 55.0
+    # alpha < 0.35 bleeds PI integral rather than winding up to 100%
+    assert case_a.counters.pi_integral_error < 6.0
+    assert a_cmds[ActuatorRole.HUMIDIFIER].turn_on is True
+    assert case_a.climate_conflict == "cooling_vs_humidifying"
+    assert case_a.counters.unmet_demand.heat_humidity_conflict_hours > 0.0
+    assert case_a.counters.unmet_demand.saturated_humidify_hours > 0.0
+
+    # Case A2: Stronger heat pushes exhaust above humidifier hysteresis cutoff -> truthful pause
+    # reason "humidifier_suspended_for_exhaust" (never "idle") and cooler stages early.
+    case_a_hot = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.2, 56.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 30.0),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=10.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 70.0),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+                ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, True),
+            ),
+        )
+    )
+    a_hot_cmds = {c.role: c for c in case_a_hot.commands}
+    assert (a_hot_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 60.0
+    assert a_hot_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
+    assert a_hot_cmds[ActuatorRole.HUMIDIFIER].reason_key == "humidifier_suspended_for_exhaust"
+    assert a_hot_cmds[ActuatorRole.COOLER].turn_on is True
+    assert case_a_hot.counters.unmet_demand.saturated_cooling_hours > 0.0
+
+    # Case A3: Cool, moist basement intake is synergistic -> no conflict, full passive cooling!
+    case_a_synergy = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 55.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 70.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    syn_exh = next(c for c in case_a_synergy.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert syn_exh.reason_key == "passive_exhaust_cooling"
+    assert case_a_synergy.climate_conflict is None
+
+    # Case A4: P1 thermal override (> 31 C) breaks P3 compromise immediately while flagging conflict
+    case_a_p1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 32.5, 42.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 30.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
+        )
+    )
+    p1_exh = next(c for c in case_a_p1.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert p1_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert p1_exh.level_pct == 100.0
+    assert case_a_p1.climate_conflict == "cooling_vs_humidifying"
+
+    # Case B1: Cold & humid tent with cooler lung room + tent dehumidifier -> exhaust holds low
+    # without PI windup, compressor dehumidifier runs synergistically, conflict flagged.
+    case_b_dehum = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.5, 67.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 45.0),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=2.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+        )
+    )
+    b_cmds = {c.role: c for c in case_b_dehum.commands}
+    assert b_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "retain_heat_or_moisture"
+    assert case_b_dehum.counters.pi_integral_error == pytest.approx(2.0)
+    assert b_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+    assert case_b_dehum.climate_conflict == "heating_vs_dehumidifying"
+
+    # Case B2: Bare cold & humid tent (no heater/dehum) balances exhaust instead of deadlocking
+    case_b_bare = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 67.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 45.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    b_bare_exh = next(c for c in case_b_bare.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert b_bare_exh.reason_key == "balanced_exhaust_drying_vs_cold"
+    assert (b_bare_exh.level_pct or 0.0) > 25.0
+
+    # Case C1: Dehumidifier heat-trap guard emits dedicated reason_key + climate_conflict
+    case_c_trap = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+        )
+    )
+    c_dehum = next(c for c in case_c_trap.commands if c.role is ActuatorRole.DEHUMIDIFIER)
+    assert c_dehum.turn_on is False
+    assert c_dehum.reason_key == "dehumidifier_heat_trap_guard"
+    assert case_c_trap.climate_conflict == "dehumidifying_heat_trap"
+
+    # Case C2: Hot, dry attic intake (28.5 C / 35% RH) while tent is warm & humid -> balanced P3
+    case_c_hot_intake = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 67.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 28.5, 35.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    c_hot_exh = next(c for c in case_c_hot_intake.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert c_hot_exh.reason_key == "balanced_exhaust_drying_vs_heat"
+    assert case_c_hot_intake.climate_conflict == "drying_vs_hot_intake"
+
+    # Case C3: Cool & dry intake assisting both cooling and drying emits combined reason
+    case_c_both = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 67.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    c_both_exh = next(c for c in case_c_both.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert c_both_exh.reason_key == "passive_exhaust_cooling_and_drying"
+
+    # Case D: Nighttime stomatal VPD decoupling (Late Flower at 19 C / 45% RH is OPTIMAL, not wet!)
+    night_ok = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 45.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+        )
+    )
+    assert night_ok.status is ControllerStatus.OPTIMAL
+    assert night_ok.stability_breakdown is not None
+    assert night_ok.stability_breakdown.vpd_penalty == 0.0
+    assert night_ok.stability_breakdown.limiting_factor == "optimal"
+
+    # Nighttime too-dry still triggers RH humidification & scores via "humidity"
+    night_dry = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 32.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+            ),
+        )
+    )
+    assert next(c for c in night_dry.commands if c.role is ActuatorRole.HUMIDIFIER).turn_on is True
+    assert night_dry.stability_breakdown is not None
+    assert night_dry.stability_breakdown.limiting_factor == "humidity"
+
+    # Pre-dark purge truthfully labels paused humidifier with "pre_dark_purge"
+    purge_tick = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 44.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+            ),
+        )
+    )
+    purge_hum = next(c for c in purge_tick.commands if c.role is ActuatorRole.HUMIDIFIER)
+    assert purge_hum.turn_on is False
+    assert purge_hum.reason_key == "pre_dark_purge"
+
+    # Drying (0/24 dark) retains 24/7 surface-VPD control
+    dry_tick = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 48.0),
+            actuators=(ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),),
+        )
+    )
+    assert dry_tick.stability_breakdown is not None
+    assert dry_tick.stability_breakdown.limiting_factor == "vpd"
+
+    # Closed-loop 24h warm-dry & cold-humid simulator benchmarks remain conflict-free & stable
+    warm_dry_sim = run_simulation(
+        phase=GrowthPhase.EARLY_VEG, hours=24, step_seconds=120, lung_temp_c=23.0, lung_rh_pct=30.0
+    )
+    assert warm_dry_sim.simultaneous_heat_and_cool_ticks == 0
+    assert warm_dry_sim.simultaneous_hum_and_dehum_ticks == 0
+    assert warm_dry_sim.max_temp_c < 32.0
+
+    cold_humid_sim = run_simulation(
+        phase=GrowthPhase.EARLY_VEG, hours=24, step_seconds=120, lung_temp_c=16.5, lung_rh_pct=62.0
+    )
+    assert cold_humid_sim.simultaneous_heat_and_cool_ticks == 0
+    assert cold_humid_sim.simultaneous_hum_and_dehum_ticks == 0
+    assert cold_humid_sim.min_temp_c >= 16.0

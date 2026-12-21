@@ -7,6 +7,7 @@ import {
   formatRemainingCountdown,
   isRedundantSubtitle,
   resolveAlertMeta,
+  resolveClimateConflictChip,
   resolveEffectiveCardTone,
   resolveStatusPresentation,
   shouldShowResumeAction,
@@ -319,4 +320,47 @@ test("isRedundantSubtitle detects identical normalized title/subtitle pairs", ()
     false,
   );
   assert.equal(isRedundantSubtitle("", ""), false);
+});
+
+test("resolveClimateConflictChip maps known conflicts, icons, localized tooltips, and fallbacks", () => {
+  assert.equal(resolveClimateConflictChip(null, EN), null);
+  assert.equal(resolveClimateConflictChip(undefined, EN), null);
+  assert.equal(resolveClimateConflictChip("   ", EN), null);
+  assert.equal(resolveClimateConflictChip(42, EN), null);
+
+  const warmDryEn = resolveClimateConflictChip("cooling_vs_humidifying", EN);
+  assert.ok(warmDryEn);
+  assert.equal(warmDryEn.icon, "mdi:scale-balance");
+  assert.ok(warmDryEn.label.includes("Cooling"));
+  assert.ok(warmDryEn.detail.includes("Leaf VPD"));
+
+  const heatTrapDe = resolveClimateConflictChip("dehumidifying_heat_trap", DE);
+  assert.ok(heatTrapDe);
+  assert.equal(heatTrapDe.icon, "mdi:thermometer-alert");
+  assert.ok(heatTrapDe.label.includes("Wärmestauschutz"));
+
+  const sibling = resolveClimateConflictChip("shared_lung_room_priority", EN);
+  assert.ok(sibling);
+  assert.equal(sibling.icon, "mdi:home-switch-outline");
+
+  // Unknown future conflict key falls back cleanly to attribute label/detail or raw key
+  const customWithAttr = resolveClimateConflictChip(
+    "future_tradeoff",
+    EN,
+    "Custom Tradeoff",
+    "Custom explanation",
+  );
+  assert.deepEqual(customWithAttr, {
+    kind: "future_tradeoff",
+    icon: "mdi:scale-balance",
+    label: "Custom Tradeoff",
+    detail: "Custom explanation",
+  });
+  const customBare = resolveClimateConflictChip("future_tradeoff", EN);
+  assert.deepEqual(customBare, {
+    kind: "future_tradeoff",
+    icon: "mdi:scale-balance",
+    label: "future_tradeoff",
+    detail: "",
+  });
 });

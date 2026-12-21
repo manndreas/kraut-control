@@ -65,6 +65,7 @@ import {
   phaseAccentColor,
   type ResolvedOverviewTimer,
   resolveCameraPreviewUrl,
+  resolveClimateConflictChip,
   resolveConfigFormLang,
   resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
@@ -895,6 +896,7 @@ export class KrautControlOverviewCard extends LitElement {
     );
     const excludedCount = data.status.excluded_actuators_count ?? 0;
     const excludedNames = data.status.excluded_actuator_names ?? [];
+    const conflictChip = resolveClimateConflictChip(data.status.climate_conflict, statusLabels);
     const phaseColor = phaseAccentColor(data.phase);
     const growboxName = data.growbox || "";
     const phaseLabel = data.phase_label || data.phase || "";
@@ -984,8 +986,27 @@ export class KrautControlOverviewCard extends LitElement {
           </div>
 
           ${
-            timers.length > 0 || excludedCount > 0
+            timers.length > 0 || excludedCount > 0 || conflictChip !== null
               ? html`<div class="ov-override-chips">
+                  ${
+                    conflictChip
+                      ? html`<span
+                          class="kc-chip ov-chip kind-climate_conflict"
+                          data-climate-conflict=${conflictChip.kind}
+                        >
+                          <ha-icon icon=${conflictChip.icon} aria-hidden="true"></ha-icon>
+                          <span>${conflictChip.label}</span>
+                          ${
+                            conflictChip.detail
+                              ? html`<kc-tooltip
+                                  label=${conflictChip.label}
+                                  text=${conflictChip.detail}
+                                ></kc-tooltip>`
+                              : nothing
+                          }
+                        </span>`
+                      : nothing
+                  }
                   ${timers.map((timer) =>
                     timer.entityId
                       ? html`<button

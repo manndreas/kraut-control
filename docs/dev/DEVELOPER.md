@@ -18,6 +18,10 @@ under `archive/`):
 - [Technical Debt Register & Refactoring Roadmap](./plans/TECHNICAL_DEBT.md) —
   prioritized architectural cleanups (`TD-01`–`TD-35`) from the architecture
   review, with evidence, effort, risk, and a 6-phase order
+- [Coupled Climate Conflict Resolution Plan](./plans/2026-12-21_CLIMATE_CONFLICT_RESOLUTION_PLAN.md) —
+  active 4-slice action plan for `2 × 2` psychrometric climate conflict
+  balancing (`A`–`E`), nighttime stomatal VPD decoupling, Setup Advisor
+  saturation diagnostics, and dashboard conflict transparency
 - [Feature Ideas & Backlog](./IDEAS.md) — active prioritized backlog and open
   design decisions
 - [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)

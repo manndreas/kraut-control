@@ -633,6 +633,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             active_moisture_intervention=observed_moisture_on,
             curing_burp_container_ids=ctx.burp_ids,
             stability_breakdown=stability_breakdown,
+            climate_conflict=plan.climate_conflict,
         )
 
     return TickResult(
@@ -653,4 +654,5 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         active_moisture_intervention=observed_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
         stability_breakdown=stability_breakdown,
+        climate_conflict=plan.climate_conflict,
     )

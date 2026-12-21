@@ -355,13 +355,69 @@ def _apply_odor_negative_pressure(
     return supply_pct, extract_pct
 
 
+def _build_balanced_ventilation_command(
+    targets: SharedLungRoomTargets,
+    throttle_demands: Sequence[LungRoomDemand],
+    *,
+    effective_min_vent: float,
+    mid_vent_cap: float,
+    quiet_ceiling: float,
+    odor_neg_active: bool,
+    odor_offset: float,
+) -> tuple[list[ActuatorCommand], bool, bool] | None:
+    """Compute a smooth intermediate KWL command when cooling & humidifying compete without AC."""
+    if targets.ventilation_id is None:
+        return None
+    balanced_shares = [
+        d.cooling_vs_humidity_share
+        for d in throttle_demands
+        if d.cooling_vs_humidity_share is not None and d.cooling_vs_humidity_share >= 0.35
+    ]
+    if not balanced_shares:
+        return None
+    best_share = max(balanced_shares)
+    raw_balanced = effective_min_vent + ((best_share - 0.35) / 0.65) * (
+        mid_vent_cap - effective_min_vent
+    )
+    balanced_ceiling = min(quiet_ceiling, mid_vent_cap)
+    balanced_pct = round(max(effective_min_vent, min(balanced_ceiling, raw_balanced)), 1)
+    if balanced_pct <= round(effective_min_vent, 1):
+        return None
+    supply_pct = balanced_pct
+    extract_pct: float | None = None
+    if odor_neg_active and balanced_pct > 0.0:
+        supply_pct, extract_pct = _apply_odor_negative_pressure(
+            balanced_pct,
+            ceiling=balanced_ceiling,
+            offset=odor_offset,
+        )
+    is_active = (extract_pct if extract_pct is not None else supply_pct) > 0.0
+    return (
+        [
+            ActuatorCommand(
+                actuator_id=targets.ventilation_id,
+                role=ActuatorRole.ROOM_VENTILATION,
+                turn_on=is_active,
+                level_pct=supply_pct,
+                secondary_level_pct=extract_pct,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_balanced_cool_humidify",
+            )
+        ],
+        False,
+        is_active,
+    )
+
+
 def _build_ventilation_commands(
     targets: SharedLungRoomTargets,
     active: Sequence[LungRoomDemand],
     ranked: Sequence[LungRoomDemand],
     hum_demands: Sequence[LungRoomDemand],
     *,
+    run_dehum: bool,
     run_hum: bool,
+    run_cool: bool,
     moisture_prio: PriorityTier,
     quiet_active: bool = False,
     effective_quiet_max_vent: float | None = None,
@@ -372,6 +428,7 @@ def _build_ventilation_commands(
 
     effective_min_vent = max(d.min_room_ventilation_pct for d in active)
     effective_max_vent = max(effective_min_vent, min(d.max_room_ventilation_pct for d in active))
+    mid_vent_cap = effective_min_vent + 0.6 * (effective_max_vent - effective_min_vent)
     odor_offset = min(
         MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
         max(0.0, targets.odor_negative_pressure_offset_pct),
@@ -394,6 +451,21 @@ def _build_ventilation_commands(
         and d.desired_ventilation_pct is not None
         and d.desired_ventilation_pct > 0.0
     ]
+    # Defer cold outdoor drying boost when a closed-loop room dehumidifier is actively handling
+    # P3 drying alongside heating (avoids fighting room heating with cold unrecovered outdoor air).
+    if (
+        boost_demands
+        and run_dehum
+        and targets.dehumidifier_id is not None
+        and all(
+            d.heat_vs_dehum_cold_outdoor
+            and not d.room_mold_breach
+            and not d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            for d in boost_demands
+        )
+    ):
+        boost_demands = []
+
     throttle_demands = [d for d in hum_demands if d.throttle_ventilation]
     boost_outranks_throttle = bool(boost_demands) and (
         not (run_hum and throttle_demands)
@@ -415,18 +487,20 @@ def _build_ventilation_commands(
                         False,
                     )
                 )
-            elif quiet_active and effective_quiet_max_vent is not None:
-                unclamped = min(effective_max_vent, raw)
-                capped = max(effective_min_vent, min(quiet_ceiling, raw))
-                evaluated_boosts.append((capped, quiet_ceiling, quiet_ceiling < unclamped))
             else:
-                evaluated_boosts.append(
-                    (
-                        max(effective_min_vent, min(effective_max_vent, raw)),
-                        effective_max_vent,
-                        False,
+                p3_cap = mid_vent_cap if demand.heat_vs_dehum_cold_outdoor else effective_max_vent
+                if quiet_active and effective_quiet_max_vent is not None:
+                    unclamped = min(p3_cap, raw)
+                    capped = max(effective_min_vent, min(quiet_ceiling, unclamped))
+                    evaluated_boosts.append((capped, quiet_ceiling, quiet_ceiling < unclamped))
+                else:
+                    evaluated_boosts.append(
+                        (
+                            max(effective_min_vent, min(p3_cap, raw)),
+                            p3_cap,
+                            False,
+                        )
                     )
-                )
 
         # On equal speed, prefer higher authority ceiling and uncapped status over quiet-capped.
         best_pct, ceiling, best_quiet_capped = max(
@@ -473,6 +547,25 @@ def _build_ventilation_commands(
             is_active,
         )
     if run_hum and throttle_demands:
+        # When no closed-room AC is running and cooling urgency is significant (>= 35%), blend
+        # KWL smoothly toward a moderate middle ground instead of a binary min_vent -> P1 jump.
+        if (
+            not (run_cool and targets.cooler_id is not None)
+            and (
+                balanced := _build_balanced_ventilation_command(
+                    targets,
+                    throttle_demands,
+                    effective_min_vent=effective_min_vent,
+                    mid_vent_cap=mid_vent_cap,
+                    quiet_ceiling=quiet_ceiling,
+                    odor_neg_active=odor_neg_active,
+                    odor_offset=odor_offset,
+                )
+            )
+            is not None
+        ):
+            return balanced
+
         throttle_pct = round(effective_min_vent, 1)
         supply_pct = throttle_pct
         extract_pct = None
@@ -683,7 +776,9 @@ def arbitrate_lung_room(
         active,
         ranked,
         hum_demands,
+        run_dehum=run_dehum,
         run_hum=run_hum,
+        run_cool=run_cool,
         moisture_prio=moisture_prio,
         quiet_active=quiet_active,
         effective_quiet_max_vent=effective_quiet_max_vent,

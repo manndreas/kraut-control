@@ -114,6 +114,48 @@ Room**, KrautControl detects when exhaust airflow has physically reached the
 intake-air limit — freezing PI integral windup so the exhaust fan never screams
 at `100%` for zero additional cooling or drying benefit.
 
+### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
+
+Inside **`P3` (`Agronomic Optimization`)**, KrautControl resolves coupled
+temperature-vs-humidity trade-offs automatically using live psychrometrics
+while keeping **`P0` / `P1` safety tiers** (`>= 43 °C` shutoff, `> 31 °C`
+thermal light dimming, and mold / dew-point ceilings) unconditional:
+
+- **Warm & dry (`cooling_vs_humidifying`):** When a tent is warmer than its
+  target band while Leaf VPD is too high (too dry), KrautControl checks whether
+  mixing in Lung-Room intake air improves both temperature and Leaf VPD
+  (e.g. cool, moist basement air → full passive cooling) or strips moisture
+  (dry room air → balanced `P3` exhaust capped by the relative thermal vs. VPD
+  urgency share with PI anti-windup). In-tent humidifiers stay active up to
+  moderate exhaust (with a `5%` hysteresis band to leverage evaporative cooling)
+  before pausing with an explicit `humidifier_suspended_for_exhaust` reason. In
+  the Lung Room, closed-loop cooling (`room_climate` AC and `shading_covers`)
+  is requested early while keeping room ventilation throttled; without room AC,
+  KWL/HRV ventilation blends smoothly toward a balanced middle speed instead of
+  jumping directly from minimum to `P1` maximum.
+- **Cold & humid (`heating_vs_dehumidifying`):** When a cool tent needs heat
+  and dehumidification below `P1` mold ceilings, exhaust avoids locking out
+  warmer, drier Lung-Room air, freezes PI integral while retaining heat, and
+  allows an in-tent compressor dehumidifier to run synergistically (drying and
+  warming simultaneously). If RH is already at or below `target_rh_pct.high`,
+  low VPD caused purely by cold air does not trigger unnecessary drying.
+- **Warm & humid (`dehumidifying_heat_trap` / `drying_vs_hot_intake`):** When
+  compressor waste heat would overheat the tent, the in-tent dehumidifier
+  reports `dehumidifier_heat_trap_guard` explicitly and delegates drying to the
+  Lung Room; when Lung-Room intake is drier yet hotter than the tent in `P3`,
+  drying exhaust is balanced against heat gain until `P1` mold guard requires
+  full purging.
+- **Nighttime stomatal VPD decoupling:** During dark periods of vegetative and
+  flowering phases (when plant stomata close), moisture control and stability
+  scoring follow `target_rh_pct`, dew-point spread, and hard RH ceilings rather
+  than chasing daytime transpiration VPD bands (`DRYING` retains `24/7` surface
+  VPD).
+- **Dashboard & Setup Advisor transparency:** Active conflicts surface as a
+  discrete, Recorder-clean `climate_conflict` attribute and calm informational
+  chip on `kraut-control-status-card` and `kraut-control-overview-card`, while
+  Setup Advisor tracks saturated humidifier/cooler and conflict hours to detect
+  capacity bottlenecks even when appliances are already installed.
+
 ### Lung-Room Heat/Enthalpy Recovery (HRV / ERV) & Odor Negative Pressure
 
 For central room ventilation (such as Meltem M-WRG-II units), the Lung Room

@@ -45,8 +45,10 @@ import {
   collectActiveTimers,
   formatPriorityBadge,
   isRedundantSubtitle,
+  type ResolvedClimateConflict,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
+  resolveClimateConflictChip,
   resolveEffectiveCardTone,
   resolveStatusPresentation,
   type StatusAlertConfig,
@@ -59,6 +61,8 @@ import { STATUS_CARD_STYLES } from "./styles.ts";
 
 export {
   formatPriorityBadge,
+  type ResolvedClimateConflict,
+  resolveClimateConflictChip,
   resolveStatusPresentation,
   type StatusAlertConfig,
   type StatusPresentation,
@@ -221,6 +225,7 @@ export class KrautControlStatusCard extends LitElement {
       st?.state ?? "",
       String(attrs.status_reason ?? ""),
       String(attrs.active_priority ?? ""),
+      String(attrs.climate_conflict ?? ""),
       String(attrs.advisor_recommendation ?? ""),
       String(attrs.excluded_actuators_count ?? ""),
       Array.isArray(attrs.excluded_actuator_names) ? attrs.excluded_actuator_names.join(",") : "",
@@ -535,8 +540,15 @@ export class KrautControlStatusCard extends LitElement {
       : [];
     const activeTimers = collectActiveTimers(this._config, stateObj, states, this._nowMs, t);
     this._ensureCountdownTimer(activeTimers.length > 0);
+    const conflictChip = resolveClimateConflictChip(
+      attrs.climate_conflict,
+      t,
+      attrs.climate_conflict_label,
+      attrs.climate_conflict_detail,
+    );
     const showResume = shouldShowResumeAction(stateObj, this._config.resume_entity);
-    const showFooter = activeTimers.length > 0 || hasExcluded || showResume;
+    const hasChips = activeTimers.length > 0 || hasExcluded || conflictChip !== null;
+    const showFooter = hasChips || showResume;
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
 
     return html`
@@ -591,9 +603,30 @@ export class KrautControlStatusCard extends LitElement {
             ? html`
               <div class="kc-card-footer st-footer">
                 ${
-                  activeTimers.length > 0 || hasExcluded
+                  hasChips
                     ? html`
                       <div class="st-chips">
+                        ${
+                          conflictChip
+                            ? html`
+                              <span
+                                class="kc-chip st-chip st-conflict-chip"
+                                data-climate-conflict=${conflictChip.kind}
+                              >
+                                <ha-icon icon=${conflictChip.icon} aria-hidden="true"></ha-icon>
+                                <span>${conflictChip.label}</span>
+                                ${
+                                  conflictChip.detail
+                                    ? html`<kc-tooltip
+                                      label=${conflictChip.label}
+                                      text=${conflictChip.detail}
+                                    ></kc-tooltip>`
+                                    : nothing
+                                }
+                              </span>
+                            `
+                            : nothing
+                        }
                         ${activeTimers.map((timer) => this._renderTimerChip(timer, t))}
                         ${
                           hasExcluded

@@ -818,11 +818,14 @@ export interface OverviewTimerItem {
   entity_id?: string | null;
 }
 
+export type ClimateConflictKind = "cooling_vs_humidifying" | "heating_vs_dehumidifying" | "dehumidifying_heat_trap" | "drying_vs_hot_intake" | "shared_lung_room_priority";
+
 export interface OverviewStatusPayload {
   state: string;
   label: string;
   reason: string;
   priority?: string | null;
+  climate_conflict?: ClimateConflictKind | null;
   advisor_recommendation?: string | null;
   manual_override_names?: string[];
   excluded_actuators_count: number;

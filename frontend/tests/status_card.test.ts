@@ -1000,6 +1000,61 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     await settle(el);
     assert.ok(root.querySelector("ha-card.tone-green"));
     assert.equal(root.querySelector(".st-reason")?.textContent?.trim(), "Zelte: Flower Tent 1");
+
+    // Discrete climate_conflict renders a calm informational chip in Tier 3 and disappears when null
+    el.setConfig({ entity: "sensor.tent_status", language: "de" });
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "cooling_passive",
+          attributes: {
+            status_reason: "Abluft-Kompromiss (Kühlen vs. Feuchte halten)",
+            active_priority: "P3_AGRONOMIC_TARGET",
+            climate_conflict: "cooling_vs_humidifying",
+          },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    const conflictChip = root.querySelector(
+      '.st-conflict-chip[data-climate-conflict="cooling_vs_humidifying"]',
+    );
+    assert.ok(conflictChip);
+    assert.ok(conflictChip.textContent?.includes("Kompromiss"));
+    assert.ok(conflictChip.querySelector("kc-tooltip"));
+
+    // Custom conflict without detail omits tooltip cleanly; null removes Tier-3 footer completely
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "cooling_passive",
+          attributes: {
+            climate_conflict: "custom_conflict_no_detail",
+          },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    assert.ok(root.querySelector('[data-climate-conflict="custom_conflict_no_detail"]'));
+    assert.equal(root.querySelector(".st-conflict-chip kc-tooltip"), null);
+
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "optimal",
+          attributes: { climate_conflict: null },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    assert.equal(root.querySelector(".st-conflict-chip"), null);
+    assert.equal(root.querySelector(".st-footer"), null);
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     window.removeEventListener("location-changed", onNav);
