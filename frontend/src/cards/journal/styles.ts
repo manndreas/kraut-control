@@ -1109,25 +1109,13 @@ export const JOURNAL_CARD_STYLES = css`
   }
 
   .jr-confirm-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
     gap: 8px;
     margin-top: 6px;
     padding: 8px 10px;
     border-radius: var(--kc-radius-s);
     background: color-mix(in srgb, var(--error-color, #e53935) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--error-color, #e53935) 38%, transparent);
-    border-left: 3px solid var(--error-color, #e53935);
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 38%, transparent);
     font-size: var(--kc-font-xs);
-    color: var(--primary-text-color);
-  }
-
-  .jr-confirm-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
   }
 
   .jr-inline-photo {

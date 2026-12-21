@@ -19,6 +19,7 @@ import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CONFIRM_BAR_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -95,6 +96,7 @@ export class KrautControlRunCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_CONFIRM_BAR_STYLES,
     RUN_CARD_STYLES,
   ];
 
@@ -390,20 +392,20 @@ export class KrautControlRunCard extends LitElement {
 
     return html`
       <div
-        class="run-confirm-bar ${destructive ? "is-danger" : ""}"
+        class="kc-confirm-bar run-confirm-bar ${destructive ? "is-danger" : "is-warn"}"
         role="alertdialog"
         aria-modal="false"
         aria-label=${promptText}
         data-confirm-action=${action}
       >
-        <span class="run-confirm-text">
+        <span class="kc-confirm-text run-confirm-text">
           <ha-icon
             icon=${destructive ? "mdi:alert-octagon-outline" : "mdi:alert-outline"}
             aria-hidden="true"
           ></ha-icon>
           <span>${promptText}</span>
         </span>
-        <span class="run-confirm-actions">
+        <span class="kc-confirm-actions run-confirm-actions">
           <button
             type="button"
             class="kc-btn-secondary"

@@ -101,9 +101,9 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           ${
             isConfirmingSnap
               ? html`
-                <div class="jr-confirm-bar" data-confirm-delete-snapshot=${fp}>
+                <div class="kc-confirm-bar is-danger jr-confirm-bar" data-confirm-delete-snapshot=${fp}>
                   <span>${L.confirm_delete_snapshot}</span>
-                  <span class="jr-confirm-actions">
+                  <span class="kc-confirm-actions jr-confirm-actions">
                     <button
                       type="button"
                       class="kc-btn-secondary"
@@ -288,9 +288,9 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         ${
           isConfirmingDel
             ? html`
-              <div class="jr-confirm-bar" data-confirm-delete-entry=${entryId}>
+              <div class="kc-confirm-bar is-danger jr-confirm-bar" data-confirm-delete-entry=${entryId}>
                 <span>${L.confirm_delete_entry}</span>
-                <span class="jr-confirm-actions">
+                <span class="kc-confirm-actions jr-confirm-actions">
                   <button
                     type="button"
                     class="kc-btn-secondary"

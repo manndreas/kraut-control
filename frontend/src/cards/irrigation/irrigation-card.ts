@@ -26,8 +26,10 @@ import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../../generate
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
+  KC_BULLET_GAUGE_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CONFIRM_BAR_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -115,6 +117,8 @@ export class KrautControlIrrigationCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_CONFIRM_BAR_STYLES,
+    KC_BULLET_GAUGE_STYLES,
     IRRIGATION_CARD_STYLES,
   ];
 
@@ -455,14 +459,14 @@ export class KrautControlIrrigationCard extends LitElement {
     });
     const isUnavail = pillKey === "unavailable";
     const trackContent = html`
-      <div class="irr-gauge-track">
+      <div class="kc-gauge-track irr-gauge-track">
         ${
           gauge.lowPct > 0
             ? html`<span class="irr-gauge-zone is-dry" style="left:0%;width:${gauge.lowPct.toFixed(2)}%"></span>`
             : nothing
         }
         <span
-          class="irr-gauge-zone is-target"
+          class="kc-gauge-band irr-gauge-zone is-target"
           style="left:${gauge.lowPct.toFixed(2)}%;width:${gauge.widthPct.toFixed(2)}%"
         ></span>
         ${
@@ -473,7 +477,7 @@ export class KrautControlIrrigationCard extends LitElement {
       </div>
       ${
         gauge.needlePct !== null
-          ? html`<span class="irr-gauge-needle is-${pillKey}" style="left:clamp(6px, ${gauge.needlePct.toFixed(2)}%, calc(100% - 6px))"></span>`
+          ? html`<span class="kc-gauge-needle irr-gauge-needle is-${pillKey}" style="left:clamp(6px, ${gauge.needlePct.toFixed(2)}%, calc(100% - 6px))"></span>`
           : nothing
       }
     `;
@@ -843,16 +847,16 @@ export class KrautControlIrrigationCard extends LitElement {
           isConfirmingWater
             ? html`
               <div
-                class="irr-confirm-bar"
+                class="kc-confirm-bar irr-confirm-bar"
                 role="region"
                 aria-labelledby=${waterConfirmTextId}
                 data-confirm-water=${zone.zone_id}
               >
-                <span class="irr-confirm-text">
+                <span class="kc-confirm-text irr-confirm-text">
                   <ha-icon icon="mdi:water-plus-outline" aria-hidden="true"></ha-icon>
                   <span id=${waterConfirmTextId}>${waterConfirmText}</span>
                 </span>
-                <span class="irr-confirm-actions">
+                <span class="kc-confirm-actions irr-confirm-actions">
                   <button
                     type="button"
                     class="kc-btn-secondary"
@@ -920,16 +924,16 @@ export class KrautControlIrrigationCard extends LitElement {
           isConfirmingReset
             ? html`
               <div
-                class="irr-confirm-bar is-warn"
+                class="kc-confirm-bar irr-confirm-bar is-warn"
                 role="region"
                 aria-labelledby=${resetConfirmTextId}
                 data-confirm-reset=${zone.zone_id}
               >
-                <span class="irr-confirm-text">
+                <span class="kc-confirm-text irr-confirm-text">
                   <ha-icon icon="mdi:shield-alert-outline" aria-hidden="true"></ha-icon>
                   <span id=${resetConfirmTextId}>${resetConfirmText}</span>
                 </span>
-                <span class="irr-confirm-actions">
+                <span class="kc-confirm-actions irr-confirm-actions">
                   <button
                     type="button"
                     class="kc-btn-secondary"

@@ -705,16 +705,6 @@ export const CURING_CARD_STYLES = css`
     cursor: pointer;
   }
 
-  .cur-gauge-track {
-    position: relative;
-    width: 100%;
-    height: 8px;
-    border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
-    overflow: hidden;
-  }
-
   .cur-gauge-too-dry {
     position: absolute;
     top: 0;
@@ -731,16 +721,6 @@ export const CURING_CARD_STYLES = css`
     background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
   }
 
-  .cur-gauge-band {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    box-sizing: border-box;
-    background: color-mix(in srgb, var(--success-color, #10b981) 36%, transparent);
-    border-left: 1.5px solid var(--success-color, #10b981);
-    border-right: 1.5px solid var(--success-color, #10b981);
-  }
-
   .cur-gauge-burp-tick {
     position: absolute;
     top: 50%;
@@ -751,21 +731,6 @@ export const CURING_CARD_STYLES = css`
     background: color-mix(in srgb, var(--error-color, #e53935) 80%, transparent);
     pointer-events: none;
     z-index: 1;
-  }
-
-  .cur-gauge-needle {
-    position: absolute;
-    top: 50%;
-    width: 12px;
-    height: 12px;
-    box-sizing: border-box;
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
-    border: 2px solid var(--kc-surface-card);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
-    pointer-events: none;
-    z-index: 2;
-    transition: left 0.25s ease;
   }
 
   .cur-gauge-needle.is-ok {

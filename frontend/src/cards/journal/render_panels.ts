@@ -607,9 +607,9 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
           canDelete && props.confirmDelete
             ? html`
               <div class="jr-lightbox-confirm">
-                <div class="jr-confirm-bar" data-confirm-lightbox-delete="true">
+                <div class="kc-confirm-bar is-danger jr-confirm-bar" data-confirm-lightbox-delete="true">
                   <span>${L.confirm_delete_snapshot}</span>
-                  <span class="jr-confirm-actions">
+                  <span class="kc-confirm-actions jr-confirm-actions">
                     <button
                       type="button"
                       class="kc-btn-secondary"

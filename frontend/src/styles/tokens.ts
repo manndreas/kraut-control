@@ -638,3 +638,121 @@ export const KC_INPUT_STYLES = css`
     }
   }
 `;
+
+/**
+ * Shared inline confirmation bar primitive (`.kc-confirm-bar`) with `.is-warn`
+ * and `.is-danger` variants, icon+text block (`.kc-confirm-text`), and compact
+ * right-aligned action row (`.kc-confirm-actions`).
+ */
+export const KC_CONFIRM_BAR_STYLES = css`
+  .kc-confirm-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 9px 11px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 42%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent);
+    font-size: var(--kc-font-s);
+    line-height: var(--kc-lh-normal);
+    color: var(--primary-text-color);
+  }
+
+  .kc-confirm-bar.is-warn {
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 45%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 12%, transparent);
+  }
+
+  .kc-confirm-bar.is-danger {
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
+    border-left: 3px solid var(--error-color, #e53935);
+    background: color-mix(in srgb, var(--error-color, #e53935) 10%, var(--kc-surface-card));
+  }
+
+  .kc-confirm-text {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 7px;
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .kc-confirm-text ha-icon {
+    --mdc-icon-size: 17px;
+    color: var(--primary-color, #03a9f4);
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .kc-confirm-bar.is-warn .kc-confirm-text ha-icon {
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
+  }
+
+  .kc-confirm-bar.is-danger .kc-confirm-text ha-icon {
+    color: var(--error-color, #e53935);
+  }
+
+  .kc-confirm-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .kc-confirm-actions .kc-btn-tonal,
+  .kc-confirm-actions .kc-btn-secondary {
+    min-height: 32px;
+    padding: 5px 11px;
+    font-size: var(--kc-font-xs);
+  }
+`;
+
+/**
+ * Shared horizontal target-band bullet gauge primitive (`.kc-gauge-track`,
+ * `.kc-gauge-band`, `.kc-gauge-needle`) used by Curing RH and Irrigation VWC gauges.
+ */
+export const KC_BULLET_GAUGE_STYLES = css`
+  .kc-gauge-track {
+    position: relative;
+    width: 100%;
+    height: 8px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--kc-surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    overflow: hidden;
+  }
+
+  .kc-gauge-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--success-color, #10b981) 36%, transparent);
+    border-left: 1.5px solid var(--success-color, #10b981);
+    border-right: 1.5px solid var(--success-color, #10b981);
+  }
+
+  .kc-gauge-needle {
+    position: absolute;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    border: 2px solid var(--kc-surface-card);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
+    pointer-events: none;
+    z-index: 2;
+    transition: left 0.25s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-gauge-needle {
+      transition: none;
+    }
+  }
+`;

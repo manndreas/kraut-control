@@ -213,58 +213,9 @@ export const IRRIGATION_CARD_STYLES = css`
     cursor: default;
   }
 
-  /* ── Inline Confirmation Bar (Option A) ────────────────────────────────── */
-  .irr-confirm-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-    padding: 9px 11px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 42%, transparent);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent);
-    font-size: var(--kc-font-s);
-    line-height: var(--kc-lh-normal);
-    color: var(--primary-text-color);
-  }
-
-  .irr-confirm-bar.is-warn {
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 12%, transparent);
-  }
-
-  .irr-confirm-text {
-    display: inline-flex;
-    align-items: flex-start;
-    gap: 7px;
-    flex: 1 1 180px;
-    min-width: 0;
-  }
-
-  .irr-confirm-text ha-icon {
-    --mdc-icon-size: 17px;
-    color: var(--primary-color, #03a9f4);
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-
-  .irr-confirm-bar.is-warn .irr-confirm-text ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
-  }
-
-  .irr-confirm-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-    margin-left: auto;
-  }
-
+  /* ── Inline Confirmation Bar overrides (base primitive in KC_CONFIRM_BAR_STYLES) ── */
   .irr-confirm-actions .kc-btn-tonal {
-    min-height: 32px;
     padding: 5px 12px;
-    font-size: var(--kc-font-xs);
   }
 
   /* ── Integrated Safety Banners & Advisor Note ──────────────────────────── */
@@ -512,13 +463,6 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-gauge-track {
-    position: relative;
-    width: 100%;
-    height: 8px;
-    border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
-    overflow: hidden;
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
     transition: box-shadow 0.15s ease;
   }
 
@@ -532,31 +476,12 @@ export const IRRIGATION_CARD_STYLES = css`
     background: color-mix(in srgb, #f59e0b 18%, transparent);
   }
 
-  .irr-gauge-zone.is-target {
-    background: color-mix(in srgb, #10b981 36%, transparent);
-    border-left: 1.5px solid #10b981;
-    border-right: 1.5px solid #10b981;
-    box-sizing: border-box;
-  }
-
   .irr-gauge-zone.is-wet {
     background: color-mix(in srgb, #3b82f6 18%, transparent);
   }
 
   .irr-gauge-needle {
-    position: absolute;
-    top: 50%;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
     background: #10b981;
-    border: 2px solid var(--kc-surface-card);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
-    box-sizing: border-box;
-    pointer-events: none;
-    z-index: 2;
-    transition: left 0.25s ease;
   }
 
   .irr-gauge-needle.is-dry {

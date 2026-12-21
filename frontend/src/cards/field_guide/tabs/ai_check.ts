@@ -13,6 +13,9 @@ import type {
   TriageSymptom,
 } from "../../../types.ts";
 import { AI_MAX_PHOTOS, buildSymptomPromptText } from "../constants.ts";
+
+export { AI_CHECK_TAB_STYLES as TAB_STYLES } from "./styles_ai_check.ts";
+
 import { renderSafeMarkdownHtml } from "../markdown.ts";
 
 export { buildSymptomPromptText };
