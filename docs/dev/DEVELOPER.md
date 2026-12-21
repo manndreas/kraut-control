@@ -4,39 +4,29 @@ This repository contains **KrautControl** (`kraut_control`), a brand-agnostic
 Home Assistant custom integration for automated indoor growboxes, drying tents,
 and controlled-environment horticulture.
 
-## Architecture and Roadmap
+## Architecture and Backlogs
 
-Developer documentation under `docs/dev/` follows a clean 3-tier layout
-(living reference docs, active plans under `plans/`, and completed history
-under `archive/`):
+Developer documentation under `docs/dev/` is organized into living reference
+docs, temporary active plans under `plans/`, and compact completion logs under
+`archive/`:
 
+- [Architecture Decision Records (ADRs)](./ADRS.md) — durable architectural
+  decisions (`ADR-1`–`ADR-10`) and explicit non-goals
 - [UI & UX Style Guide](./UI_STYLE_GUIDE.md) — Home Assistant–first visual
   system, tokens, contrast/halo rules, card anatomy, accessibility, and review
   checklist for all Lovelace cards
-- [Master Plan & Roadmap](./plans/MASTER_PLAN.md) — product specification,
-  5-layer architecture, ADRs, and milestone checklist
-- [Technical Debt Register & Refactoring Roadmap](./plans/TECHNICAL_DEBT.md) —
-  prioritized architectural cleanups (`TD-01`–`TD-35`) from the architecture
-  review, with evidence, effort, risk, and a 6-phase order
-- [Coupled Climate Conflict Resolution Plan](./plans/2026-12-21_CLIMATE_CONFLICT_RESOLUTION_PLAN.md) —
-  active 4-slice action plan for `2 × 2` psychrometric climate conflict
-  balancing (`A`–`E`), nighttime stomatal VPD decoupling, Setup Advisor
-  saturation diagnostics, and dashboard conflict transparency
-- [Feature Ideas & Backlog](./IDEAS.md) — active prioritized backlog and open
-  design decisions
+- [Technical Debt, UX Defects & Control Logic Gaps](./TECHNICAL_DEBT.md) —
+  living register for open architectural/tooling debt (`TD-xx`), verified UX
+  defects (`UX-xx`), and control-engine gaps (`CG-xx`)
+- [Feature Ideas & Backlog](./IDEAS.md) — prioritized feature backlog and
+  deferred post-`v1.0` subsystems
+- [Active Implementation Plans](./plans/README.md) — temporary vertical-slice
+  plans for complex features and `P0` safety subsystems (deleted once shipped)
 - [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)
 - [Contributing & Validation Commands](../../CONTRIBUTING.md)
 - [Developer Archive](./archive/README.md) —
-  [Implemented Ideas](./archive/IDEAS_ARCHIVE.md),
-  [Q&A Log](./archive/qa/2026-12-10_QA_ROUNDS_1_2.md),
-  [Q&A Round 3](./archive/qa/2026-12-14_QA_ROUND3.md), and completed plans
-  ([Dogfooding & UX](./archive/plans/2026-12-10_DOGFOOD_UX_REFINEMENT_PLAN.md) `v0.6.0` ·
-  [Run Lifecycle & Export](./archive/plans/2026-12-10_RUN_LIFECYCLE_AND_EXPORT_PLAN.md) `v0.8.0` ·
-  [Q&A Action Plan](./archive/plans/2026-12-11_QA_ROUND1_ACTION_PLAN.md) `v0.9.0` ·
-  [Ideas Action Plan](./archive/plans/2026-12-12_QA_ROUND2_ACTION_PLAN.md) `v0.10.0` ·
-  [Q&A Round 3 Plan](./archive/plans/2026-12-15_QA_ROUND3_ACTION_PLAN.md) `v0.11.0` ·
-  [Dashboard UX v2](./archive/plans/2026-12-18_DASHBOARD_UX_V2_PLAN.md) `v0.12.0` ·
-  [Deep Review `R1`–`R16`](./archive/plans/2026-12-18_DEEP_REVIEW_ACTION_PLAN.md) `v0.12.0`)
+  [Implemented Ideas](./archive/IDEAS_ARCHIVE.md) and
+  [Completed & Parked Technical Debt](./archive/TECHNICAL_DEBT_ARCHIVE.md)
 
 ## Architectural Principles
 

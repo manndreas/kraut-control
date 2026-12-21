@@ -223,8 +223,9 @@ it can be used.
 ### Developing
 
 - [Developer Guide & Architecture](./docs/dev/DEVELOPER.md)
+- [Architecture Decision Records (ADRs)](./docs/dev/ADRS.md)
 - [UI & UX Style Guide](./docs/dev/UI_STYLE_GUIDE.md)
-- [Master Plan & Roadmap](./docs/dev/plans/MASTER_PLAN.md)
+- [Technical Debt, UX Defects & Control Gaps](./docs/dev/TECHNICAL_DEBT.md)
 - [Feature Ideas & Backlog](./docs/dev/IDEAS.md)
 - [Integration Quality Scale Assessment](./docs/dev/INTEGRATION_QUALITY_SCALE.md)
 

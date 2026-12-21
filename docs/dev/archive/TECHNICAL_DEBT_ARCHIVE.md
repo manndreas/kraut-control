@@ -1,0 +1,78 @@
+# Completed & Parked Technical Debt Archive
+
+Archive of resolved architectural cleanups moved out of
+[TECHNICAL_DEBT.md](../TECHNICAL_DEBT.md) so the active register stays focused
+on open debt, UX defects, and control-logic gaps. Original `TD-xx` IDs are
+preserved for traceability across git history and [CHANGELOG.md](../../../CHANGELOG.md).
+
+All items below (`TD-01`–`TD-35`) originated from the `v0.12.0+` architecture
+review (Dec 2026) and were completed and post-review hardened across Phases 1–6.
+Intentionally scoped or parked boundaries are explicitly noted so future
+contributors do not re-litigate them without new evidence.
+
+---
+
+## Phase 1 — Behavior Drift Between Layers
+
+| ID | Topic | Outcome |
+| --- | --- | --- |
+| **TD-01** | Light leak | Engine now emits `flowering_dark_period_light_on` (`P1`, 2 min grace); Overview card, `binary_sensor`, triggers, and Cockpit status card all read it consistently (no door sensor required). |
+| **TD-02** | Run selector | Added `JournalRunSummary.selector` (`"current"` = active) to eliminate duplicate `run_id` collisions after `finish_run`. |
+| **TD-03** | Camera guard | Unified manual, journal, scheduled, and AI capture checks onto a single rule: `coordinator.camera_capture_block_key()`. |
+| **TD-04** | Inspection light | Consolidated 3 diverging derivations into one pure engine function `is_manual_inspection_light_active()` (Standby allowed for curing; Advisor disallowed). |
+| **TD-05** | AI privacy | Replaced fail-open `.pop()` filtering with explicit `build_ai_export_view()` allowlist; Setup Advisor skipped for AI payloads. |
+
+## Phase 2 — Single Sources of Truth
+
+| ID | Topic | Outcome |
+| --- | --- | --- |
+| **TD-06** | Dual-truth run state | Made legacy `last_run_summary` / `current_run_name` read-only `@property` facades; introduced `runs/repository.py` (`RunRepository.resolve_selector()` & `resolve_search_order()`) shared across journal, snapshots, lifecycle, and export. |
+| **TD-07** | Run summary & journal serialization | Consolidated 3 diverging summary builders and 5 entry serializers into `runs/metrics.py` and `journal_entry_to_dict` (persistence codec retains its own clamping serializer). |
+| **TD-08** | Alerts, stability & overrides | Added `coordinator/read_models.py` (`evaluate_growbox_alerts`, `compute_carbon_filter_wear`, `resolve_stability_summary`, `assess_*_mold`, `collect_override_summary`, `compute_run_energy_projection`); aligned sensors/binary sensors/widgets and moved `drying_equilibrium_state`, DST-safe `next_eligible_interval_utc`, and `effective_pulse_seconds` into `engine/`. |
+| **TD-09** | Coercion & display names | Consolidated duplicated `opt_str`/`safe_*` helpers into `coercion.py` and `entry_display_name()` in `identifiers.py` (hardened against empty/`None` names). |
+| **TD-10** | Hardware capability inspection | Unified 4 diverging capability checks and wattage sums into `advisors/capabilities.py` (including `PRESET_MODE` and cold-boot registry fallback aligned with `adapters/`). |
+| **TD-11** | Binding rules & tuning bounds | Centralized all 40 domain bindings, collectors, and `TUNING_BOUNDS` in `bindings.py`, shared across `number.py`, `climate.py`, `coordinator/config.py`, `repairs/`, and flows; removed inverted `telemetry -> repairs` import. |
+| **TD-12** | Orphan entity cleanup | Derived orphan cleanup from `*_DESCRIPTIONS` with an explicit `cold_boot_dimmable_light` marker instead of hand-mirrored tuples (5 irrigation-zone subentry entities & 4 class-based entities stay explicit). |
+| **TD-13** | Shared Lung-Room sibling sync | Centralized sibling sync in `lung_room_siblings.py` and `LungRoomDomainCoordinator.write_shared_room_settings` with rollback-safe, `ConfigEntryState.LOADED`-checked reload suppression. |
+| **TD-14** | Availability & power helpers | Consolidated 6 conflicting `_is_entity_unavailable` variants and duplicated power readers into `entity_state.py` with explicit semantics. |
+| **TD-15** | Unloaded-entry run lifecycle | Extracted `runs/entry_runs.py` (`async_start_new_run_for_entry`, `async_finish_run_for_entry`, `async_clear_irrigation_lockout`) handling both loaded and unloaded entries consistently. |
+
+## Phase 3 — Coordinator & Lung Room
+
+| ID | Topic | Outcome |
+| --- | --- | --- |
+| **TD-16** | Slim `coordinator/__init__.py` | **Done (scoped):** Removed dead shims/twins, moved zone services to `coordinator/irrigation.py`, and split tick execution into `coordinator/tick.py` (`1,721 -> ~1,055 LOC`). **Decision:** Remaining public journal/lifecycle forwarding methods are intentionally kept as the stable coordinator facade. |
+| **TD-17** | `ActuatorActivityTracker` | Extracted `activity_log.ActuatorActivityTracker` shared by coordinator and Lung Room; renamed `coordinator/telemetry.py -> faults.py`; moved `emit_safety_and_hold_activities` to `activity.py`. |
+| **TD-18** | Slim `lung_room.py` | Moved room adapter creation to `adapters/factory.build_room_adapters`, added entity-guarded `RoomVentilationAdapter.adopt_transient_snapshot()`, and typed domain data in `models.KrautControlDomainData`. |
+
+## Phase 4 — TypeScript / Lit Frontend
+
+| ID | Topic | Outcome |
+| --- | --- | --- |
+| **TD-19** | Card controllers & base wiring | Added `WidgetDataController` (7 cards), `ConfirmActionController` (a11y/focus/busy guards across 4 cards), `IntervalController`, `EscapeKeyController`, `callHaService`, and `_fallbackSeq`/`_refreshSeq` race guards in `WsSubscriptionController`. |
+| **TD-20** | CSS primitives & lazy tab sheets | Split `field_guide/styles.ts` into shell + 6 lazy per-tab stylesheets (`-59%` initial chunk) with cascade-safe `<style>` fallback; consolidated shared card chrome, alerts, confirm bars, gauges, priority badges, chips, KPI tiles, and status tones into `styles/tokens.ts` across all 12 cards (`~1.15k` fewer duplicate CSS lines, `-10.7 KB` bundle, verified via 34-screenshot Light/Dark diff). |
+| **TD-21** | Monolith cards | Extracted `JournalLightboxController`, `JournalExportController`, `JournalComposerController`, and `render_header.ts` from `journal-card.ts`; extracted `FieldGuideLocaleController`, `FieldGuideAiController`, `FieldGuideCalcController`, `ScrollStripController`, and `session_state.ts` from `field-guide-card.ts`. |
+| **TD-22** | Card metadata | Made Lit-free `cards/meta.ts` the single source of truth for all 12 cards' picker registration, stub config, grid options, and bilingual EN/DE `getConfigForm` (enforced by `lazy_wrappers.test.ts`). |
+| **TD-23** | Frontend folder layout | Co-located modules as `cards/<feature>/{<name>-card,helpers,styles}.ts` and moved shared formatters into `shared/format.ts` (`overview` re-exports kept for test compatibility). |
+| **TD-24** | Custom Lit-template minifier | **Evaluated & kept (see [ADR-10](../ADRS.md)):** `esbuild-minify-templates` (`0.13.1`) increased total bundle size by `+2.3%` (`866 KB` vs. `847 KB`); kept the unit-tested custom minifier in `frontend/build.mjs`. |
+| **TD-25** | Pre-existing `tsc` test errors | Resolved in PR `#29`; `npm run typecheck` covers `frontend/tests/**` cleanly. |
+
+## Phase 5 — WebSocket Layer
+
+| ID | Topic | Outcome |
+| --- | --- | --- |
+| **TD-26** | Declarative WS command table | Added `WidgetCommandSpec` table in `frontend/ws_api.py` generating all 11 one-shot and 9 subscribe commands; split `frontend/__init__.py` (`768 -> 72 LOC`) into `panel.py` + `ws_api.py`. |
+| **TD-27** | Push subscription semantics | Added topic-scoped signals (`tick`/`journal`/`config`/`all`), semantic payload digest dedupe ignoring volatile clocks, one-time static `labels` delivery with client reattachment, and epoch-guarded `active_timelapse_exists` caching. |
+| **TD-28** | Typed widget contracts | Annotated all 9 `frontend/widgets/*.py` builders + `build_phase_tip_response` with `schemas.py` `TypedDict`s, enforced alongside `build_field_guide_payload` in `test_ws_contracts.py`. |
+
+## Phase 6 — Package Structure & Hygiene
+
+| ID | Topic | Outcome |
+| --- | --- | --- |
+| **TD-29** | Package layout | Grouped modules into `persistence/`, `advisors/`, `runs/`, `services/`, and `repairs/`, split runtime `activity_log.py` from HA `logbook.py`, reducing root `.py` files from `43 -> 28`. |
+| **TD-30** | Persistence codec | Split JSON dict codec into `persistence/codec.py`, added `@lru_cache(maxsize=128)` for frozen `LastRunSummary` serialization (returning isolated mutable copies), and moved first-boot seeding to `seed_initial_run_state`. |
+| **TD-31** | Engine type hygiene | **Done (scoped):** Unified `command_rank`, populated `SafetyEvent.target_id` across climate and all 11 irrigation events, made `TickContext.safety_events` immutable, introduced `UnmetDemandFlags` and `LightScheduleParams` + `evaluate_light_schedule`. **Decision:** `ControllerConfig`, `IrrigationZoneResult` builders, `arbiter._deduplicate_commands` idle guard, and `reason_key` strings were intentionally kept flat to avoid wide fixture churn. |
+| **TD-32** | `const.py` hygiene | Eliminated import-time `manifest.json` disk I/O via lazy `docs_git_ref()` / `docs_guide_base_url()` / `docs_hardware_recipes_url()` + `__getattr__`; moved `WS_TYPE_*`/`FRONTEND_*` to `frontend/const.py` and `AI_*` to `advisors/ai.py`. |
+| **TD-33** | Adapters | **Partial (remainder parked):** Extracted `adapters/climate.py` and added polymorphic `ui_capability_kind()` / `has_controller_mode_conflict()` / `mode_entity_id` on `HardwareAdapter`. **Decision:** Composing/splitting `RoomVentilationAdapter` (`833 LOC`) is intentionally parked to avoid unnecessary HRV/dual-fan hardware regression risk unless functional changes require touching it. |
+| **TD-34** | Flow duplication | Added `_SingleStepSubentryFlow` base class in `flows/subentry.py`, shared `_validate_step_one` in `config_flow.py`, and unified `flatten_sections` + public selector exports in `flows/selectors.py`. |
+| **TD-35** | Automation & platform tables | Generated `trigger.py` and `condition.py` from a single `AUTOMATION_SPECS` table in `automation.py`; unified `Config`/`LungRoom` bases in `number.py`/`switch.py`; converted subentry binary sensors and buttons to declarative descriptions; cached `KrautControlProjectedRunCostSensor` by immutable inputs. |

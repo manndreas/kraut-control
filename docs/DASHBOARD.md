@@ -24,7 +24,8 @@ hashed card chunks on demand):
   top-first inline-expandable P0/P1 alerts (including flowering dark-period
   light leaks, reservoir EC/pH/temp drift, offline leak sensors, and curing jar
   burp warnings with `+N more` overflow), compact controller status with
-  `P0`–`P4` tooltip, target-band colored canopy KPIs (Temperature / Humidity /
+  `P0`–`P4` tooltip and discrete `P3` climate-conflict balance chip (hidden when
+  healthy), target-band colored canopy KPIs (Temperature / Humidity /
   Leaf VPD), contextual light / `60/60` equilibrium / curing jars + stability
   footer, and an optional compact camera snapshot preview (pausing background
   proxy polling during guarded flowering nights) opening native live streaming
@@ -32,6 +33,7 @@ hashed card chunks on demand):
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
   with a calm, scannable cockpit using `custom:kraut-control-status-card` (with
   integrated active P0/P1 problem alerts, live pause/hold/inspection countdowns,
+  informational `P3` climate-conflict balance chip with tooltip when active,
   semantic accent bar, and inline **Resume** button), the interactive
   `custom:kraut-control-climate-chart-card` (selectable `Leaf VPD | Temp | RH`
   tabs, integrated live target gauge, green target band, dark-period shading,
@@ -190,9 +192,10 @@ automatically via WebSocket:
 - **KrautControl Controller Status (`custom:kraut-control-status-card`):**
   Home Assistant–aligned controller status card with integrated active P0/P1
   problem alerts, live pause/hold/inspection countdowns, semantic accent bar,
-  `P0`–`P4` priority tooltip, paused-device counter, and direct **Resume
-  Autopilot** button (`entity` or `growbox` optional when only 1 growbox is
-  configured).
+  `P0`–`P4` priority tooltip, discrete `P3` climate-conflict balance chip with
+  tooltip (`0 px` footprint when healthy), paused-device counter, and direct
+  **Resume Autopilot** button (`entity` or `growbox` optional when only 1
+  growbox is configured).
 
 - **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
   Compact cockpit jump card linking directly into the **Grow Journal** and
@@ -320,8 +323,9 @@ automatically via WebSocket:
   Compact Mission-Control summary for multi-tent setups or home dashboards with
   1-tap navigation into the growbox view, read-only phase + phase-day and
   operating-mode pills, top-first inline-expandable P0/P1 alerts with `+N more`
-  overflow counter, compact controller status with `P0`–`P4` tooltip and
-  clock-skew-safe live pause/hold timers, 3 target-band colored climate KPIs
+  overflow counter, compact controller status with `P0`–`P4` tooltip, discrete
+  `P3` climate-conflict balance chip when active, and clock-skew-safe live
+  pause/hold timers, 3 target-band colored climate KPIs
   (`Temp`, `Humidity`, `Leaf VPD`), a contextual light / `60/60` equilibrium /
   curing jars + stability footer, and an optional compact camera snapshot
   preview opening HA's native live camera dialog:
