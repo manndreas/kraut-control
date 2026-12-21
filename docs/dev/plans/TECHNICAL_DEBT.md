@@ -3,8 +3,8 @@
 > **Source:** Architecture review of `v0.12.0+` (Dec 2026), covering ~44k LOC
 > Python (`custom_components/kraut_control/`) and ~46k LOC TypeScript/Lit
 > (`frontend/src/`), tests excluded.
-> **Status:** Phases 1–3 done; Phase 4 partly done (TD-19 partly, TD-22–TD-25
-> done; TD-20/TD-21 open); Phases 5–6 open.
+> **Status:** Phases 1–3 and 5 done; Phase 4 partly done (TD-19 partly,
+> TD-22–TD-25 done; TD-20/TD-21 open); Phase 6 open.
 
 This is the single backlog for architectural cleanups. Feature ideas stay in
 [IDEAS.md](../IDEAS.md); finished work moves to [archive/](../archive/README.md).
@@ -102,7 +102,7 @@ Effort: `S` < 0.5 day · `M` 1–2 days · `L` > 2 days. Risk is the regression 
 | ID | Item | Evidence | Effort | Risk |
 | --- | --- | --- | --- | --- |
 | TD-26 | **(Done: `WidgetCommandSpec` table in `frontend/ws_api.py` generates all 11 one-shot and 9 subscribe widget commands; split `frontend/__init__.py` 768 → 67 LOC into `panel.py` + `ws_api.py`; `subscriptions.py` 588 → 195 LOC)** **Declarative command table.** 13 one-shot and 9 subscribe commands repeat the same schema and handler wrapper (~450 LOC across `frontend/__init__.py:154-323` and `subscriptions.py:251-588`). Use `WidgetCommandSpec(name, builder, extra_schema)` to generate both. Split `frontend/__init__.py` (768 LOC) into `panel.py` (dashboard/sidebar) and `ws_api.py`. | see left | M | Low |
-| TD-27 | **Push semantics.** Subscriptions only listen to `SIGNAL_FRONTEND_UPDATE` (per tick or critical event), while subscribed cards skip their own `hass.states` watch (`overview-card.ts:258-266`, `actuators-card.ts:337-342`). Live changes between ticks (paused actuators, wattage, BLE jar RH) can show up to one tick late. Every tick pushes the full payload incl. static `labels`; `subscribe_journal` runs an executor `stat()` each tick. Add topic-scoped signals (`tick`/`journal`/`config`), send labels once, compare payload hashes, cache `active_timelapse_exists`. *Needs a short design check: this is the least verified finding.* | see left | M | Medium |
+| TD-27 | **(Done: topic-scoped signals `tick`/`journal`/`config`/`all`, semantic payload digest dedupe ignoring `server_now_utc`, static `labels` sent once per subscription with transparent client reattachment in `WsSubscriptionController`, and cached `active_timelapse_exists` across routine ticks in `subscribe_journal`. Design check confirmed pauses & manual holds already trigger immediate refreshes, while passive sensors intentionally stay on the 30 s tick cadence.)** **Push semantics.** Subscriptions only listen to `SIGNAL_FRONTEND_UPDATE` (per tick or critical event), while subscribed cards skip their own `hass.states` watch (`overview-card.ts:258-266`, `actuators-card.ts:337-342`). Live changes between ticks (paused actuators, wattage, BLE jar RH) can show up to one tick late. Every tick pushes the full payload incl. static `labels`; `subscribe_journal` runs an executor `stat()` each tick. Add topic-scoped signals (`tick`/`journal`/`config`), send labels once, compare payload hashes, cache `active_timelapse_exists`. *Needs a short design check: this is the least verified finding.* | see left | M | Medium |
 | TD-28 | **(Done: all 9 `frontend/widgets/*.py` builders + `build_phase_tip_response` annotated with `schemas.py` `TypedDict`s; fixed `dark_intervals`/`NumberBand` tuples and `RunEnergyProjection.assumed_remaining_days: int`)** **Contract only half enforced.** Only `widgets/curing.py` annotates its return with the `TypedDict`; 8 builders return `dict[str, Any]`, so drift is caught only in tests (e.g. `dark_intervals` is `list[list[str]]` vs schema `list[tuple[str,str]]`). Annotate all builders. | `frontend/widgets/*.py`, `schemas.py` | S | Low |
 
 ## Phase 6 — Structure and hygiene (do last, mostly mechanical)

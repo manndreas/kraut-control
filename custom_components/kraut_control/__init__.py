@@ -184,7 +184,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         cleanup_orphaned_capability_entities(hass, entry, coordinator)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         await async_sync_sidebar_dashboard(hass)
-        async_notify_frontend_update(hass, entry_id=entry.entry_id)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
         # Register reload listener last so setup mutations cannot trigger a reload.
         entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     except BaseException:
@@ -224,7 +224,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
             runtime_data.override_tracker.async_stop()
         # Pass unloading_entry_id because HA has not yet transitioned this entry out of LOADED.
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
-        async_notify_frontend_update(hass, entry_id=entry.entry_id)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
         remaining_loaded = any(
             other.entry_id != entry.entry_id and other.state is ConfigEntryState.LOADED
             for other in hass.config_entries.async_entries(DOMAIN)
@@ -239,7 +239,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> No
     delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
     await async_sync_sidebar_dashboard(hass, removing_entry_id=entry.entry_id)
-    async_notify_frontend_update(hass, entry_id=entry.entry_id)
+    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> None:

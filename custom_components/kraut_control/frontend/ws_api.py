@@ -49,7 +49,14 @@ from .dashboard import (
     build_view_config,
 )
 from .schemas import JournalPayload
-from .subscriptions import _subscribe_async_widget_payload, _subscribe_widget_payload
+from .subscriptions import (
+    ALL_SUBSCRIPTION_TOPICS,
+    FRONTEND_TOPIC_JOURNAL,
+    FRONTEND_TOPIC_TICK,
+    FrontendUpdateTopic,
+    _subscribe_async_widget_payload,
+    _subscribe_widget_payload,
+)
 from .widgets import (
     build_actuator_overview_response,
     build_climate_targets_response,
@@ -62,10 +69,34 @@ from .widgets import (
     build_run_overview_response,
     resolve_active_timelapse_rel_path,
 )
+from .widgets.common import _resolve_entry_for_widget
+
+_TICK_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_TICK})
+_TICK_AND_JOURNAL_TOPICS: frozenset[FrontendUpdateTopic] = frozenset(
+    {FRONTEND_TOPIC_TICK, FRONTEND_TOPIC_JOURNAL}
+)
 
 
 def _file_exists(path: Path) -> bool:
     return path.is_file()
+
+
+def _active_timelapse_cache_key(
+    hass: HomeAssistant,
+    *,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+) -> tuple[str, int] | None:
+    rel_path = resolve_active_timelapse_rel_path(hass, growbox=growbox, entity_id=entity_id)
+    if rel_path is None:
+        return None
+    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
+    count = (
+        len(entry.runtime_data.coordinator.stored_state.current_run_snapshots)
+        if entry is not None
+        else 0
+    )
+    return rel_path, count
 
 
 async def _build_journal_async(
@@ -75,17 +106,34 @@ async def _build_journal_async(
     growbox: str | None = None,
     entity_id: str | None = None,
     run_id: str | None = None,
+    timelapse_cache: dict[str, Any] | None = None,
 ) -> JournalPayload:
     """Build a journal response while probing active timelapse existence off the event loop."""
     active_tl_exists = False
-    rel_path = resolve_active_timelapse_rel_path(
+    cache_key = _active_timelapse_cache_key(
         hass,
         growbox=growbox,
         entity_id=entity_id,
     )
-    if rel_path is not None:
-        tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
-        active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)
+    if cache_key is not None:
+        rel_path = cache_key[0]
+        if (
+            timelapse_cache is not None
+            and not timelapse_cache.get("dirty", True)
+            and timelapse_cache.get("key") == cache_key
+        ):
+            active_tl_exists = bool(timelapse_cache["exists"])
+        else:
+            tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
+            active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)
+            if timelapse_cache is not None:
+                timelapse_cache["key"] = cache_key
+                timelapse_cache["exists"] = active_tl_exists
+                timelapse_cache["dirty"] = False
+    elif timelapse_cache is not None:
+        timelapse_cache["key"] = None
+        timelapse_cache["exists"] = False
+        timelapse_cache["dirty"] = False
     return build_journal_response(
         hass,
         language=language,
@@ -106,6 +154,8 @@ class WidgetCommandSpec:
     async_builder: Callable[..., Awaitable[Mapping[str, Any]]] | None = None
     include_entity_id: bool = True
     extra_fields: tuple[tuple[str, str | None], ...] = ()
+    topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS
+    cache_timelapse: bool = False
 
 
 WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
@@ -122,48 +172,58 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         ws_type=WS_TYPE_LIGHT_CYCLE,
         subscribe_type=WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
         builder=build_light_cycle_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_ACTUATOR_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
         builder=build_actuator_overview_response,
         extra_fields=(("scope", "all"),),
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_JOURNAL,
         subscribe_type=WS_TYPE_SUBSCRIBE_JOURNAL,
         async_builder=_build_journal_async,
         extra_fields=(("run_id", None),),
+        topics=_TICK_AND_JOURNAL_TOPICS,
+        cache_timelapse=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_NAV_SUMMARY,
         subscribe_type=WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
         builder=build_nav_summary_response,
+        topics=_TICK_AND_JOURNAL_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_CLIMATE_TARGETS,
         subscribe_type=WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
         builder=build_climate_targets_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_IRRIGATION_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW,
         builder=build_irrigation_overview_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_CURING_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
         builder=build_curing_overview_response,
+        topics=_TICK_AND_JOURNAL_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_RUN_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
         builder=build_run_overview_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_GROWBOX_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
         builder=build_growbox_overview_response,
+        topics=_TICK_AND_JOURNAL_TOPICS,
     ),
 )
 
@@ -239,11 +299,22 @@ def _make_subscribe_handler(
             msg: dict[str, Any],
         ) -> None:
             kwargs = _extract_widget_kwargs(spec, msg)
+            on_non_tick: Callable[[], None] | None = None
+            if spec.cache_timelapse:
+                tl_cache: dict[str, Any] = {"dirty": True}
+                kwargs["timelapse_cache"] = tl_cache
+
+                def _mark_dirty() -> None:
+                    tl_cache["dirty"] = True
+
+                on_non_tick = _mark_dirty
             _subscribe_async_widget_payload(
                 hass,
                 connection,
                 msg["id"],
                 build_payload=lambda: async_builder(hass, **kwargs),
+                topics=spec.topics,
+                on_non_tick_signal=on_non_tick,
             )
 
         return _async_sub_handler
@@ -263,6 +334,7 @@ def _make_subscribe_handler(
             connection,
             msg["id"],
             build_payload=lambda: sync_builder(hass, **kwargs),
+            topics=spec.topics,
         )
 
     return _sync_sub_handler
