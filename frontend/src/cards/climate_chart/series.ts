@@ -5,6 +5,7 @@
  */
 
 import { extractHaErrorMessage } from "../../errors.ts";
+import { formatDecimal, isGermanLang } from "../../shared/format.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -15,7 +16,6 @@ import type {
   HassEntityState,
   NumberBand,
 } from "../../types.ts";
-import { isGermanLang } from "../shared.ts";
 
 export interface ClimateChartCardConfig {
   type?: string;
@@ -680,8 +680,7 @@ export function resolveYTickDecimals(metric: ClimateChartMetric, ticks: readonly
 }
 
 export function formatNum(value: number, lang: string, decimals: number): string {
-  const fixed = value.toFixed(decimals);
-  return isGermanLang(lang) ? fixed.replace(".", ",") : fixed;
+  return formatDecimal(value, decimals, lang);
 }
 
 export function formatMetricValue(

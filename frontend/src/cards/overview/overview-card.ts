@@ -206,7 +206,7 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { columns: "full", rows: "auto" };
+    return { ...cardMeta("kraut-control-overview-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -1035,10 +1035,4 @@ export class KrautControlOverviewCard extends LitElement {
 
 defineElementOnce("kraut-control-overview-card", KrautControlOverviewCard);
 
-registerCustomCard({
-  type: "kraut-control-overview-card",
-  name: "KrautControl Growbox Overview",
-  description:
-    "Mission-Control growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-overview-card").card);

@@ -229,6 +229,10 @@ export class KrautControlActuatorsCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._poll.stop();
+    this._clearPowerDebounce();
+  }
+
+  private _clearPowerDebounce(): void {
     if (this._powerDebounceTimer !== null) {
       clearTimeout(this._powerDebounceTimer);
       this._powerDebounceTimer = null;
@@ -242,6 +246,7 @@ export class KrautControlActuatorsCard extends LitElement {
     this._config = config || {};
     this._lastCoreWatchKey = "";
     this._lastPowerWatchKey = "";
+    this._clearPowerDebounce();
     const targetChanged =
       this._config.growbox !== prevGrowbox ||
       this._config.entity !== prevEntity ||
@@ -262,8 +267,8 @@ export class KrautControlActuatorsCard extends LitElement {
     return Math.max(3, Math.min(8, 1 + Math.ceil(count * 0.7)));
   }
 
-  getGridOptions(): { columns: string; rows: string } {
-    return { columns: "full", rows: "auto" };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-actuators-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -1044,10 +1049,4 @@ export class KrautControlActuatorsCard extends LitElement {
 
 defineElementOnce("kraut-control-actuators-card", KrautControlActuatorsCard);
 
-registerCustomCard({
-  type: "kraut-control-actuators-card",
-  name: "KrautControl Regulated Devices",
-  description:
-    "Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0–P4 priority, role grouping, and 1-click pause/extend controls.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-actuators-card").card);

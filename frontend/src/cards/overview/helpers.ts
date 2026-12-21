@@ -3,6 +3,12 @@
  * `custom:kraut-control-overview-card`.
  */
 
+import {
+  formatCompactDecimal,
+  formatDecimal,
+  formatPercent,
+  isGermanLang,
+} from "../../shared/format.ts";
 import type {
   HassEntityState,
   NumberBand,
@@ -12,7 +18,6 @@ import type {
   OverviewTimerKind,
 } from "../../types.ts";
 import { phaseAccentColor, type RunTone, stabilityTone } from "../run/helpers.ts";
-import { isGermanLang } from "../shared.ts";
 import {
   formatPriorityBadge,
   formatRemainingCountdown,
@@ -140,22 +145,12 @@ export function overviewStabilityIcon(tone: RunTone): string {
 
 /** Format a number with locale-appropriate decimal separator (`1.25` EN / `1,25` DE). */
 export function formatOverviewNumber(value: number, decimals: number, lang: string): string {
-  if (!Number.isFinite(value)) return "—";
-  const fixed = value.toFixed(decimals);
-  return isGermanLang(lang) ? fixed.replace(".", ",") : fixed;
+  return formatDecimal(value, decimals, lang);
 }
 
 /** Trim trailing `.0` / `,0` when a target-band bound is an integer so mobile tiles stay crisp. */
 export function formatCompactBound(value: number, maxDecimals: number, lang: string): string {
-  if (!Number.isFinite(value)) return "—";
-  const fixed = value.toFixed(maxDecimals);
-  const trimmed =
-    maxDecimals > 0 && Math.abs(value - Math.round(value)) < 1e-6
-      ? String(Math.round(value))
-      : maxDecimals === 2 && fixed.endsWith("0")
-        ? fixed.slice(0, -1)
-        : fixed;
-  return isGermanLang(lang) ? trimmed.replace(".", ",") : trimmed;
+  return formatCompactDecimal(value, maxDecimals, lang);
 }
 
 /** Format a live climate KPI reading (`25.4 °C`, `54.0%`, `1.25 kPa`). */
@@ -166,13 +161,12 @@ export function formatOverviewMetricValue(
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   if (metric === "temp") {
-    return `${formatOverviewNumber(value, 1, lang)} °C`;
+    return `${formatDecimal(value, 1, lang)} °C`;
   }
   if (metric === "rh") {
-    const num = formatOverviewNumber(value, 1, lang);
-    return isGermanLang(lang) ? `${num} %` : `${num}%`;
+    return formatPercent(value, 1, lang);
   }
-  return `${formatOverviewNumber(value, 2, lang)} kPa`;
+  return `${formatDecimal(value, 2, lang)} kPa`;
 }
 
 /** Split a target band into numeric range + unit so narrow 360px tiles can omit duplicate units. */
@@ -227,8 +221,7 @@ export function formatOverviewCuringRange(
 /** Format a percentage without unnecessary decimals (`89%` EN / `89 %` DE). */
 export function formatOverviewWholePct(value: number | null | undefined, lang: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  const rounded = String(Math.round(value));
-  return isGermanLang(lang) ? `${rounded} %` : `${rounded}%`;
+  return formatPercent(Math.round(value), 0, lang);
 }
 
 /** Format drying equilibrium hours compactly (`14` or `14.5`). */

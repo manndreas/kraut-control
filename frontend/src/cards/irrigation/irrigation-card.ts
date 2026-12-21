@@ -24,6 +24,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatPercent } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -43,7 +44,6 @@ import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   callHaService,
   dispatchMoreInfo,
-  isGermanLang,
   resolveCardLabels,
   resolveCardLang,
   tCard,
@@ -143,7 +143,6 @@ export class KrautControlIrrigationCard extends LitElement {
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
   private readonly _tickTimer = new IntervalController(this);
-  private _tickIntervalMs = 0;
   private readonly _confirm = new ConfirmActionController<PendingConfirm>(this, {
     isEqual: (a, b) => a.zoneId === b.zoneId && a.action === b.action,
     restoreFocusOnToggle: true,
@@ -209,7 +208,7 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { columns: "full", rows: "auto" };
+    return { ...cardMeta("kraut-control-irrigation-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -317,11 +316,6 @@ export class KrautControlIrrigationCard extends LitElement {
       this._stopCountdownTimer();
       return;
     }
-    if (this._tickTimer.running && this._tickIntervalMs === desiredMs) {
-      return;
-    }
-    this._stopCountdownTimer();
-    this._tickIntervalMs = desiredMs;
     this._tickTimer.ensure(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       this._nowMs = Date.now();
@@ -332,7 +326,6 @@ export class KrautControlIrrigationCard extends LitElement {
 
   private _stopCountdownTimer(): void {
     this._tickTimer.stop();
-    this._tickIntervalMs = 0;
   }
 
   private _reconcilePendingConfirm(): void {
@@ -427,11 +420,8 @@ export class KrautControlIrrigationCard extends LitElement {
     const gauge = computeVwcGauge(zone.vwc_pct, zone.target_vwc_band, zone.vwc_unavailable);
     if (!gauge) return nothing;
 
-    const pctSuffix = isGermanLang(lang) ? " %" : "%";
     const liveText =
-      zone.vwc_unavailable || zone.vwc_pct === null
-        ? "—"
-        : `${formatDecimal(zone.vwc_pct, 1, lang)}${pctSuffix}`;
+      zone.vwc_unavailable || zone.vwc_pct === null ? "—" : formatPercent(zone.vwc_pct, 1, lang);
     const lowStr = formatDecimal(gauge.targetLow, 0, lang);
     const highStr = formatDecimal(gauge.targetHigh, 0, lang);
     const targetText = this._t("vwc_target", { low: lowStr, high: highStr });
@@ -1172,10 +1162,4 @@ export class KrautControlIrrigationCard extends LitElement {
 }
 
 defineElementOnce("kraut-control-irrigation-card", KrautControlIrrigationCard);
-registerCustomCard({
-  type: "kraut-control-irrigation-card",
-  name: "KrautControl Irrigation & Root-Zone",
-  description:
-    "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-irrigation-card").card);

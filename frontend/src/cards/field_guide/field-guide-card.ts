@@ -531,8 +531,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     return 7;
   }
 
-  getGridOptions(): { columns: string; rows: string; min_columns: number } {
-    return { columns: "full", rows: "auto", min_columns: 6 };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-field-guide-card").gridOptions };
   }
 
   private _tentContexts(): TentContext[] {
@@ -1372,10 +1372,4 @@ export class KrautControlFieldGuideCard extends LitElement {
 
 defineElementOnce("kraut-control-field-guide-card", KrautControlFieldGuideCard);
 
-registerCustomCard({
-  type: "kraut-control-field-guide-card",
-  name: "KrautControl Field Guide",
-  description:
-    "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-field-guide-card").card);

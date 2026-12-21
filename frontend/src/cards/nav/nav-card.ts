@@ -442,8 +442,8 @@ export class KrautControlNavCard extends LitElement {
     return 2;
   }
 
-  getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: "full", rows: "auto" };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-nav-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -720,10 +720,4 @@ export class KrautControlNavCard extends LitElement {
 
 defineElementOnce("kraut-control-nav-card", KrautControlNavCard);
 
-registerCustomCard({
-  type: "kraut-control-nav-card",
-  name: "KrautControl Subview Navigation",
-  description:
-    "Reactive live navigation rows linking to a growbox's Run & Journal and Devices & Control subviews with live photo, note, filter wear, pause, and fault counters.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-nav-card").card);

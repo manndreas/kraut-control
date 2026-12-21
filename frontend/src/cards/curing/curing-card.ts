@@ -199,7 +199,7 @@ export class KrautControlCuringCard extends LitElement {
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { columns: "full", rows: "auto" };
+    return { ...cardMeta("kraut-control-curing-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -1222,10 +1222,4 @@ export class KrautControlCuringCard extends LitElement {
 
 defineElementOnce("kraut-control-curing-card", KrautControlCuringCard);
 
-registerCustomCard({
-  type: "kraut-control-curing-card",
-  name: "KrautControl Drying & Curing",
-  description:
-    "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-curing-card").card);

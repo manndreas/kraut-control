@@ -7,7 +7,10 @@
  */
 
 import type { CardI18nCatalog, CardLocale } from "../generated/card_i18n.ts";
+import { isGermanLang } from "../shared/format.ts";
 import type { HomeAssistant } from "../types.ts";
+
+export { isGermanLang };
 
 /** Resolve effective UI language from card config, HA locale, or fallback `"en"`. */
 export function resolveCardLang(
@@ -27,17 +30,7 @@ export function resolveCardLangKey(
 
 /** Normalize an arbitrary language tag (`de-AT`, `en_US`) to a supported `CardLocale`. */
 export function normalizeCardLocale(lang: string | null | undefined): CardLocale {
-  const base = String(lang || "")
-    .trim()
-    .toLowerCase()
-    .replace("_", "-")
-    .split("-")[0];
-  return base === "de" ? "de" : "en";
-}
-
-/** Return true when a resolved language code targets German (`de`, `de-DE`, `de_DE`). */
-export function isGermanLang(lang: string | null | undefined): boolean {
-  return normalizeCardLocale(lang) === "de";
+  return isGermanLang(lang) ? "de" : "en";
 }
 
 /**
