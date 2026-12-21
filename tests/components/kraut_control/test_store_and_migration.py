@@ -498,3 +498,51 @@ async def test_store_hardening_and_migration_repair_legacy_corrupt_entries(
     caplog.clear()
     assert await async_migrate_entry(hass, future_entry) is False
     assert "Cannot downgrade" in caplog.text
+
+
+def test_store_codec_caches_frozen_run_summaries_and_seeds_initial_state() -> None:
+    """TD-30: frozen run summaries hit the codec cache; seed_initial_run_state is idempotent."""
+    from dataclasses import replace
+    from datetime import timedelta
+
+    from custom_components.kraut_control import store_codec
+    from custom_components.kraut_control.store import (
+        LastRunSummary,
+        seed_initial_run_state,
+    )
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    archived = LastRunSummary(
+        finished_at=now,
+        total_days=70,
+        flower_days=45,
+        total_energy_kwh=123.4,
+        run_id="run-001",
+        run_number=1,
+        notes="Initial notes",
+    )
+    state = StoredGrowboxState(active_phase=GrowthPhase.EARLY_FLOWER, run_history=[archived])
+
+    # Seeding fills start timestamps, flower_started_at, and phase history once; second call no-ops
+    assert seed_initial_run_state(state, phase_day=5, now_utc=now) is True
+    assert state.flower_started_at == now - timedelta(days=4)
+    assert len(state.current_run_phase_history) == 1
+    assert seed_initial_run_state(state, phase_day=5, now_utc=now) is False
+
+    # Pre-history upgrade: existing counters without phase_history still gets seeded
+    state.current_run_phase_history = []
+    assert seed_initial_run_state(state, phase_day=5, now_utc=now) is True
+    assert len(state.current_run_phase_history) == 1
+
+    # Frozen archived run summary reuses cached dict across saves and refreshes on replace()
+    store_codec._run_summary_to_dict.cache_clear()
+    d1 = state.to_dict()
+    hits_after_first = store_codec._run_summary_to_dict.cache_info().hits
+    d2 = state.to_dict()
+    assert d2["run_history"][0] is d1["run_history"][0]
+    assert store_codec._run_summary_to_dict.cache_info().hits > hits_after_first
+
+    edited = replace(archived, notes="Updated notes")
+    state.update_archived_run(edited)
+    d3 = state.to_dict()
+    assert d3["run_history"][0]["notes"] == "Updated notes"

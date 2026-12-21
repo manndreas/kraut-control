@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import timedelta
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -40,7 +38,7 @@ from .models import KrautControlConfigEntry, KrautControlRuntimeData, async_get_
 from .number import cleanup_orphaned_capability_entities
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
-from .store import KrautControlStore, PhaseRecord
+from .store import KrautControlStore, seed_initial_run_state
 
 __all__ = [
     "CONFIG_SCHEMA",
@@ -86,37 +84,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
     state = await store.async_load(default_phase=default_phase, default_mode=default_mode)
 
     # Seed start timestamps and phase history on first boot or pre-history upgrade.
-    if state.counters.run_started_at is None or state.counters.phase_started_at is None:
-        phase_day = max(1, int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)))
-        now = dt_util.utcnow()
-        inferred_start = now - timedelta(days=phase_day - 1)
-        prev = state.counters
-        state.counters = replace(
-            prev,
-            run_started_at=prev.run_started_at or inferred_start,
-            phase_started_at=prev.phase_started_at or inferred_start,
-        )
-        if (
-            state.active_phase
-            in (GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER)
-            and state.flower_started_at is None
-        ):
-            state.flower_started_at = state.counters.phase_started_at
-        if not state.current_run_phase_history and state.counters.phase_started_at is not None:
-            state.current_run_phase_history = [
-                PhaseRecord(
-                    phase=state.active_phase.value,
-                    started_at=state.counters.phase_started_at,
-                )
-            ]
-        await store.async_save(state)
-    elif not state.current_run_phase_history and state.counters.phase_started_at is not None:
-        state.current_run_phase_history = [
-            PhaseRecord(
-                phase=state.active_phase.value,
-                started_at=state.counters.phase_started_at,
-            )
-        ]
+    if seed_initial_run_state(
+        state,
+        phase_day=int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)),
+        now_utc=dt_util.utcnow(),
+    ):
         await store.async_save(state)
 
     domain_data = async_get_domain_data(hass)
