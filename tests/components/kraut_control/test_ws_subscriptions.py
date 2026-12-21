@@ -117,19 +117,27 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     await asyncio.sleep(0.1)
     assert conn.messages == []
 
-    # 3) Burst of updates for Tent A coalesces into one push per subscription
+    # 3) Burst of journal updates for Tent A coalesces and pushes ONLY changed journal-scoped streams
     coord1 = entry1.runtime_data.coordinator
     await coord1.async_add_journal_entry(text="Push note", category="note")
-    async_notify_frontend_update(hass, entry_id=entry1.entry_id)
-    async_notify_frontend_update(hass, entry_id=entry1.entry_id)
-    await _wait_until(lambda: len(conn.messages) == 9)
+    async_notify_frontend_update(hass, entry_id=entry1.entry_id, topic="journal")
+    async_notify_frontend_update(hass, entry_id=entry1.entry_id, topic="journal")
+    await _wait_until(lambda: len(conn.messages) == 2)
     await hass.async_block_till_done(wait_background_tasks=True)
 
     pushed_by_id = {m["id"]: m["event"] for m in conn.messages}
-    assert set(pushed_by_id.keys()) == {1, 2, 3, 4, 5, 6, 7, 8, 9}
+    assert set(pushed_by_id.keys()) == {1, 3}
     assert pushed_by_id[1]["journal_count"] == 1
     assert pushed_by_id[3]["runs"][0]["journal_count"] == 1
+    # Static labels were sent on the initial push and omitted on subsequent changed pushes
+    assert "labels" not in pushed_by_id[1]
+    assert "labels" not in pushed_by_id[3]
     conn.messages.clear()
+
+    # 3b) Unchanged ticks are deduplicated across all 9 streams (ignoring server_now_utc)
+    async_notify_frontend_update(hass, entry_id=entry1.entry_id, topic="tick")
+    await asyncio.sleep(0.1)
+    assert conn.messages == []
 
     # 4) Unsubscribing while a debounced timer is pending cancels cleanly without leaks
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)
@@ -323,7 +331,7 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
         calls += 1
         if calls == 2:
             raise RuntimeError("transient error")
-        return {"found": True, "entry_id": entry2.entry_id, "language": "en"}
+        return {"found": True, "entry_id": entry2.entry_id, "language": "en", "seq": calls}
 
     err_conn = _FakeWsConnection()
     _subscribe_widget_payload(hass, err_conn, 99, build_payload=_flaky_builder)
@@ -360,11 +368,18 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
 
     # 1) Sync subscription catches send_message error during _flush
     sync_conn = _FailingSendConn(fail_after=1)
+    sync_seq = 0
+
+    def _sync_builder() -> dict[str, Any]:
+        nonlocal sync_seq
+        sync_seq += 1
+        return {"found": True, "entry_id": "e1", "language": "en", "seq": sync_seq}
+
     _subscribe_widget_payload(
         hass,
         sync_conn,  # type: ignore[arg-type]
         101,
-        build_payload=lambda: {"found": True, "entry_id": "e1", "language": "en"},
+        build_payload=_sync_builder,
     )
     assert len(sync_conn.messages) == 1
     async_notify_frontend_update(hass, entry_id="e1")
@@ -426,3 +441,149 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
     cancel_conn.subscriptions[103]()
     await hass.async_block_till_done()
     assert cancel_conn.messages == []
+
+
+async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
+    hass: HomeAssistant,
+) -> None:
+    """TD-27: routine ticks reuse cached active_timelapse_exists; journal/all re-probes."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from homeassistant.util import slugify
+
+    from custom_components.kraut_control.frontend import ws_api
+
+    entry = await create_tent(hass, "Cached Timelapse Tent")
+    run_id = entry.runtime_data.coordinator.stored_state.current_run_id
+    tl_file = Path(
+        hass.config.path(
+            EXPORT_DIR_NAME,
+            SNAPSHOTS_SUBDIR_NAME,
+            slugify(entry.title),
+            slugify(run_id),
+            "timelapse.gif",
+        )
+    )
+
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_JOURNAL]
+    conn = _FakeWsConnection()
+
+    stat_calls = 0
+    real_file_exists = ws_api._file_exists
+
+    def _counting_file_exists(path: Path) -> bool:
+        nonlocal stat_calls
+        stat_calls += 1
+        return real_file_exists(path)
+
+    def _cleanup_tl() -> None:
+        if tl_file.exists():
+            tl_file.unlink()
+
+    await hass.async_add_executor_job(_cleanup_tl)
+
+    with patch.object(ws_api, "_file_exists", side_effect=_counting_file_exists):
+        try:
+            # 1) Initial subscribe probes once
+            handler(
+                hass,
+                conn,
+                schema(
+                    {
+                        "id": 201,
+                        "type": WS_TYPE_SUBSCRIBE_JOURNAL,
+                        "growbox": entry.title,
+                        "language": "en",
+                    }
+                ),
+            )
+            await hass.async_block_till_done(wait_background_tasks=True)
+            await _wait_until(lambda: len(conn.messages) == 1)
+            assert stat_calls == 1
+            assert conn.messages[0]["event"]["runs"][0]["has_timelapse"] is False
+            assert "labels" in conn.messages[0]["event"]
+            conn.messages.clear()
+
+            # 2) Routine tick reuses cache (ZERO executor stat() calls) and deduplicates unchanged push
+            async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="tick")
+            await asyncio.sleep(0.1)
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert stat_calls == 1
+            assert conn.messages == []
+
+            # 3) Creating timelapse + journal topic invalidates cache, re-probes once, and pushes
+            def _write_tl() -> None:
+                tl_file.parent.mkdir(parents=True, exist_ok=True)
+                tl_file.write_bytes(b"GIF89a")
+
+            await hass.async_add_executor_job(_write_tl)
+            async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="journal")
+            await _wait_until(lambda: len(conn.messages) == 1)
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert stat_calls == 2
+            assert conn.messages[0]["event"]["runs"][0]["has_timelapse"] is True
+            assert "labels" not in conn.messages[0]["event"]
+
+            conn.subscriptions[201]()
+
+            # 4) Subscribing to a missing growbox does not stat and cleans up cleanly
+            missing_conn = _FakeWsConnection()
+            handler(
+                hass,
+                missing_conn,
+                schema(
+                    {
+                        "id": 202,
+                        "type": WS_TYPE_SUBSCRIBE_JOURNAL,
+                        "growbox": "Missing Journal Tent",
+                        "language": "en",
+                    }
+                ),
+            )
+            await hass.async_block_till_done(wait_background_tasks=True)
+            await _wait_until(lambda: len(missing_conn.messages) == 1)
+            assert stat_calls == 2
+            assert missing_conn.messages[0]["event"]["found"] is False
+            missing_conn.subscriptions[202]()
+        finally:
+            await hass.async_add_executor_job(_cleanup_tl)
+
+
+async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None:
+    """TD-27: async subscriptions ignore signals outside their subscribed topic set."""
+    from custom_components.kraut_control.frontend.subscriptions import (
+        FRONTEND_TOPIC_TICK,
+        _subscribe_async_widget_payload,
+    )
+
+    calls = 0
+
+    async def _builder() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        return {"found": True, "entry_id": "topic-e1", "seq": calls}
+
+    conn = _FakeWsConnection()
+    _subscribe_async_widget_payload(
+        hass,
+        conn,  # type: ignore[arg-type]
+        205,
+        build_payload=_builder,
+        topics=frozenset({FRONTEND_TOPIC_TICK}),
+    )
+    await _wait_until(lambda: len(conn.messages) == 1)
+    conn.messages.clear()
+
+    # Non-matching topic ("journal") must be ignored completely
+    async_notify_frontend_update(hass, entry_id="topic-e1", topic="journal")
+    await asyncio.sleep(0.1)
+    assert calls == 1
+    assert conn.messages == []
+
+    # Matching topic ("tick") pushes
+    async_notify_frontend_update(hass, entry_id="topic-e1", topic="tick")
+    await _wait_until(lambda: len(conn.messages) == 1)
+    assert calls == 2
+    conn.subscriptions[205]()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -93,25 +92,12 @@ def _format_hhmm(minutes_value: float) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
-def _not_found_payload(
-    *,
-    resolved_lang: str,
+def _not_found_empty_message(
     growbox: str | None,
     dash_labels: Mapping[str, str],
-    widget_labels: dict[str, str],
-    extra: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    empty_msg = (
+) -> str:
+    return (
         dash_labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
         if growbox and growbox.strip()
         else dash_labels["empty_md"]
     )
-    payload: dict[str, Any] = {
-        "found": False,
-        "language": resolved_lang,
-        "empty_message": empty_msg,
-        "labels": widget_labels,
-    }
-    if extra:
-        payload.update(extra)
-    return payload

@@ -213,7 +213,7 @@ async def async_capture_snapshot(
     if orphan_path is not None:
         await async_delete_snapshot_file(coordinator.hass, orphan_path)
         return None
-    coordinator.async_update_listeners()
+    coordinator.async_notify_journal_updated()
     return record
 
 
@@ -419,7 +419,7 @@ async def _async_add_archived_journal_entry(
         reason_key=safe_category,
         detail=clean_text[:120],
     )
-    coordinator.async_update_listeners()
+    coordinator.async_notify_journal_updated()
     return entry, snapshot_status, resolved_run_id
 
 
@@ -631,7 +631,7 @@ async def async_add_journal_entry(
         reason_key=safe_category,
         detail=clean_text[:120],
     )
-    coordinator.async_update_listeners()
+    coordinator.async_notify_journal_updated()
     return entry, snapshot_status, resolved_run_id
 
 
@@ -803,7 +803,7 @@ async def async_update_journal_entry(
             _recompute_curing_last_burped(coordinator.stored_state, updated.burped_container_ids)
         await coordinator.store.async_save(coordinator.stored_state)
 
-    coordinator.async_update_listeners()
+    coordinator.async_notify_journal_updated()
     return updated, resolved_run_id
 
 
@@ -831,7 +831,7 @@ async def async_delete_journal_entry(
             _recompute_curing_last_burped(coordinator.stored_state, deleted.burped_container_ids)
         await coordinator.store.async_save(coordinator.stored_state)
 
-    coordinator.async_update_listeners()
+    coordinator.async_notify_journal_updated()
     return resolved_run_id
 
 
@@ -988,7 +988,7 @@ async def async_delete_snapshot(
         existing_tl_path=existing_tl_path,
     )
 
-    coordinator.async_update_listeners()
+    coordinator.async_notify_journal_updated()
     return {
         "growbox": gb_name,
         "run_id": target_run_id,

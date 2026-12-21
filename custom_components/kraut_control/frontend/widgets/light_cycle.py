@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -21,11 +20,12 @@ from ...engine import (
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
+from ..schemas import LightCycleMode, LightCyclePayload, TransitionAction
 from .common import (
     _build_entry_entity_map,
     _format_hhmm,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 
@@ -86,7 +86,7 @@ def build_light_cycle_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> LightCyclePayload:
     """Build structured 24-hour light-cycle payload for ``kraut_control/light_cycle``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -94,12 +94,12 @@ def build_light_cycle_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=lc_labels,
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": lc_labels,
+        }
 
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
@@ -127,9 +127,11 @@ def build_light_cycle_response(
         local_dt=local_dt,
     )
 
+    mode: LightCycleMode
+    next_action: TransitionAction | None
     if targets.lock_light_off or targets.hours_on <= 0.0:
         mode = "continuous_dark"
-        next_action: str | None = None
+        next_action = None
     elif targets.hours_on >= 24.0:
         mode = "continuous_light"
         next_action = None

@@ -12,7 +12,6 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     EventStateChangedData,
     async_track_point_in_utc_time,
@@ -41,7 +40,6 @@ from ..const import (
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
-    SIGNAL_FRONTEND_UPDATE,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
@@ -58,7 +56,7 @@ from ..engine import (
     TickSnapshot,
     evaluate_photoperiod_window,
 )
-from ..frontend import async_sync_sidebar_dashboard
+from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
 from ..journal_service import (
     async_add_journal_entry as _async_add_journal_entry_impl,
@@ -976,9 +974,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     @callback
     def async_update_listeners(self) -> None:
-        """Notify entity listeners and subscribed KrautControl frontend WS clients."""
+        """Notify entity listeners and tick-subscribed KrautControl frontend WS clients."""
         super().async_update_listeners()
-        async_dispatcher_send(self.hass, SIGNAL_FRONTEND_UPDATE, self.entry.entry_id)
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="tick")
+
+    @callback
+    def async_notify_journal_updated(self) -> None:
+        """Notify entity listeners and journal-subscribed KrautControl frontend WS clients."""
+        super().async_update_listeners()
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="journal")
 
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""

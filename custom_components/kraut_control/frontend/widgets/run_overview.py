@@ -31,24 +31,29 @@ from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import safe_float
+from ..schemas import (
+    RunCarbonFilterPayload,
+    RunCarbonFilterStatus,
+    RunEnergyPayload,
+    RunLimitingFactor,
+    RunOverviewPayload,
+)
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 
-_VALID_LIMITING_FACTORS: frozenset[str] = frozenset(
-    {
-        "optimal",
-        "temperature",
-        "vpd",
-        "humidity",
-        "mold_risk",
-        "humidity_ceiling",
-        "sensor_unavailable",
-    }
-)
+_VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
+    "optimal": "optimal",
+    "temperature": "temperature",
+    "vpd": "vpd",
+    "humidity": "humidity",
+    "mold_risk": "mold_risk",
+    "humidity_ceiling": "humidity_ceiling",
+    "sensor_unavailable": "sensor_unavailable",
+}
 
 
 def _resolve_live_power(
@@ -66,7 +71,7 @@ def _resolve_live_power(
     return watts, live.clickable_entity_id, live.is_unavailable, live.configured_sensor_ids
 
 
-def _classify_akf_status(wear_pct: float) -> str:
+def _classify_akf_status(wear_pct: float) -> RunCarbonFilterStatus:
     if wear_pct >= 95.0:
         return "replace"
     if wear_pct >= 80.0:
@@ -87,7 +92,7 @@ def _build_energy_payload(
     phase_day: int,
     genetics: GeneticsType,
     data: Any,
-) -> dict[str, Any]:
+) -> RunEnergyPayload:
     """Serialize run/lifetime energy, costs, live wattage, and transparent forecast."""
     price = max(
         0.0,
@@ -157,7 +162,7 @@ def _build_energy_payload(
 def compute_carbon_filter_wear(
     entry: Any,
     counters: Any,
-) -> tuple[float, float, float, str] | None:
+) -> tuple[float, float, float, RunCarbonFilterStatus] | None:
     """Return ``(wear_hours, max_hours, wear_pct, status)`` when exhaust + AKF are enabled."""
     has_akf = bool(entry.data.get(CONF_EXHAUST_FAN)) and bool(
         entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
@@ -177,7 +182,7 @@ def _build_carbon_filter_payload(
     entity_map: dict[str, str],
     counters: Any,
     data: Any,
-) -> dict[str, Any] | None:
+) -> RunCarbonFilterPayload | None:
     """Serialize humidity-weighted carbon filter wear bar when exhaust + AKF are enabled."""
     wear = compute_carbon_filter_wear(entry, counters)
     if wear is None:
@@ -215,7 +220,7 @@ def build_run_overview_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> RunOverviewPayload:
     """Build live run, stability, energy/cost, and carbon-filter payload for ``run-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -223,12 +228,12 @@ def build_run_overview_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=run_labels,
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": run_labels,
+        }
 
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
@@ -260,7 +265,7 @@ def build_run_overview_response(
 
     breakdown = data.result.stability_breakdown if data is not None else None
     raw_limiting = breakdown.limiting_factor if breakdown is not None else "optimal"
-    limiting_factor = raw_limiting if raw_limiting in _VALID_LIMITING_FACTORS else "optimal"
+    limiting_factor: RunLimitingFactor = _VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
 
     stability = resolve_stability_summary(data.result if data is not None else None, counters)
     stability_current = stability.current_pct

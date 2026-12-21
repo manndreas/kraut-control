@@ -35,6 +35,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
   private _state: SubscriptionState = "idle";
   private _fallbackInFlight = false;
   private _retryAfterMs = 0;
+  private _cachedLabels: Record<string, string> | null = null;
   // Default true so `sync()` works before `connectedCallback` or in non-DOM test hosts;
   // `hostDisconnected()` flips it false to block late callbacks until re-attached.
   private _connected = true;
@@ -134,6 +135,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
     this._connection = null;
     this._fallbackInFlight = false;
     this._retryAfterMs = 0;
+    this._cachedLabels = null;
     const unsub = this._unsub;
     this._unsub = null;
     if (unsub) {
@@ -143,6 +145,19 @@ export class WsSubscriptionController<T> implements ReactiveController {
         // Ignore disconnect teardown races
       }
     }
+  }
+
+  private _hydrateLabels(payload: unknown): T {
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const record = payload as Record<string, unknown>;
+      if (record.labels && typeof record.labels === "object") {
+        this._cachedLabels = record.labels as Record<string, string>;
+      } else if (this._cachedLabels !== null && !("labels" in record)) {
+        // Backend sends static labels once per subscription; reattach them transparently.
+        return { ...record, labels: this._cachedLabels } as T;
+      }
+    }
+    return payload as T;
   }
 
   private async _start(hass: HomeAssistant, params: Record<string, unknown>): Promise<void> {
@@ -158,7 +173,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
           hass.connection,
           (payload: unknown) => {
             if (gen !== this._gen || !this._connected) return;
-            this._options.onData(payload as T);
+            this._options.onData(this._hydrateLabels(payload));
             this._host.requestUpdate();
           },
           { type: this._options.subscribeType, ...params },

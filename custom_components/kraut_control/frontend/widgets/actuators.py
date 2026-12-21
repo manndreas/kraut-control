@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final
+from typing import Final
 
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
@@ -36,11 +36,18 @@ from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...logbook import priority_code
+from ..schemas import (
+    ActuatorCapabilityKind,
+    ActuatorControlState,
+    ActuatorOverviewDevice,
+    ActuatorOverviewPayload,
+    ActuatorScope,
+)
 from .common import (
     _build_entry_entity_map,
     _friendly_name,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 
@@ -98,8 +105,8 @@ def _variable_if_feature(
     feature_flag: int,
     *,
     attr_fallback: str | None = None,
-    missing_default: str = "binary",
-) -> str:
+    missing_default: ActuatorCapabilityKind = "binary",
+) -> ActuatorCapabilityKind:
     state = hass.states.get(entity_id)
     if state is None:
         return missing_default
@@ -110,7 +117,9 @@ def _variable_if_feature(
     return "variable" if has_feature else "binary"
 
 
-def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> str:
+def _adapter_capability_kind(
+    hass: HomeAssistant, adapter: HardwareAdapter
+) -> ActuatorCapabilityKind:
     """Classify an adapter's honest UI readout capability (``binary``, ``variable``, ``humidity``, ``temperature``)."""
     if isinstance(adapter, SwitchActuatorAdapter):
         return "binary"
@@ -302,7 +311,7 @@ def _resolve_control_state(
     is_unavailable: bool,
     mode_conflict: bool,
     operating_mode: str,
-) -> str:
+) -> ActuatorControlState:
     # Precedence: user overrides (excluded/hold) > hardware faults > operating mode.
     if excluded:
         return "excluded"
@@ -312,8 +321,10 @@ def _resolve_control_state(
         return "unavailable"
     if mode_conflict:
         return "mode_conflict"
-    if operating_mode in ("standby", "advisor"):
-        return operating_mode
+    if operating_mode == "standby":
+        return "standby"
+    if operating_mode == "advisor":
+        return "advisor"
     return "active"
 
 
@@ -446,14 +457,14 @@ def _serialize_device_row(
     hass: HomeAssistant,
     adapter: HardwareAdapter,
     *,
-    scope: str,
+    scope: ActuatorScope,
     scope_label: str,
     cmd: ActuatorCommand | None,
     operating_mode: str,
     now_utc: datetime,
     lang: str,
     labels: dict[str, str],
-) -> dict[str, Any]:
+) -> ActuatorOverviewDevice:
     snap = adapter.read_snapshot(now_utc=now_utc)
     is_unavail = _is_adapter_unavailable(hass, adapter)
     mode_conflict = (
@@ -614,7 +625,7 @@ def build_actuator_overview_response(
     growbox: str | None = None,
     entity_id: str | None = None,
     scope: str = "all",
-) -> dict[str, Any]:
+) -> ActuatorOverviewPayload:
     """Build live regulated-device overview & exclusion state for ``kraut_control/actuator_overview``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -625,13 +636,13 @@ def build_actuator_overview_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=card_labels,
-            extra={"devices": []},
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": card_labels,
+            "devices": [],
+        }
 
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
@@ -657,13 +668,13 @@ def build_actuator_overview_response(
         if act_id:
             irr_zone_names[act_id] = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
 
-    devices: list[dict[str, Any]] = []
+    devices: list[ActuatorOverviewDevice] = []
     if clean_scope in ("all", "tent"):
         for act_id, adapter in coord.adapters.items():
             is_irrigation = (
                 adapter.role is ActuatorRole.IRRIGATION_VALVE or act_id in irr_zone_names
             )
-            dev_scope = "irrigation" if is_irrigation else "tent"
+            dev_scope: ActuatorScope = "irrigation" if is_irrigation else "tent"
             dev_scope_label = (
                 irr_zone_names.get(act_id, card_labels["scope_irrigation"])
                 if is_irrigation

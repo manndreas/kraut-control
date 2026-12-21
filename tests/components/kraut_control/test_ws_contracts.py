@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +76,7 @@ from ._helpers import create_tent
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _assert_matches_typeddict(payload: dict[str, Any], schema: type[Any], *, label: str) -> None:
+def _assert_matches_typeddict(payload: Mapping[str, Any], schema: type[Any], *, label: str) -> None:
     """Assert that every required key exists and no undeclared keys exist on a TypedDict."""
     required = set(getattr(schema, "__required_keys__", ()))
     optional = set(getattr(schema, "__optional_keys__", ()))
@@ -178,7 +179,7 @@ def _assert_field_guide_matches(guide: dict[str, Any]) -> None:
                 )
 
 
-def _assert_growbox_overview_matches(overview: dict[str, Any]) -> None:
+def _assert_growbox_overview_matches(overview: Mapping[str, Any]) -> None:
     """Assert ``GrowboxOverviewPayload`` and every nested sub-payload conform to ``schemas.py``."""
     _assert_matches_typeddict(overview, GrowboxOverviewPayload, label="growbox_overview")
     _assert_matches_typeddict(
@@ -255,8 +256,8 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     _assert_matches_typeddict(tip, PhaseTipPayload, label="phase_tip")
     for target in tip.get("targets", ()):
         _assert_matches_typeddict(target, PhaseTipTarget, label="phase_tip.target")
-    for dev in tip.get("deviations", ()):
-        _assert_matches_typeddict(dev, PhaseTipDeviation, label="phase_tip.deviation")
+    for deviation in tip.get("deviations", ()):
+        _assert_matches_typeddict(deviation, PhaseTipDeviation, label="phase_tip.deviation")
     for st in tip.get("substrate_tips", ()):
         _assert_matches_typeddict(st, PhaseTipSubstrateNote, label="phase_tip.substrate_tip")
 

@@ -44,6 +44,7 @@ from ..field_guide import (
     cockpit_guide_heading,
     compute_tent_guide_deviations,
 )
+from ..schemas import PhaseTipPayload
 from .common import (
     _language_for_hass,
     _loaded_entries,
@@ -434,7 +435,7 @@ def build_phase_tip_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> PhaseTipPayload:
     """Build structured + Markdown live phase tip response for ``kraut_control/phase_tip``."""
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
     labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -495,5 +496,20 @@ def build_phase_tip_response(
         "phase": coord.stored_state.active_phase.value,
         "phase_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase"),
         "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
-        **payload,
+        "language": payload["language"],
+        "heading": payload["heading"],
+        "phase_title": payload["phase_title"],
+        "custom_recipe_name": payload["custom_recipe_name"],
+        "targets_label": payload["targets_label"],
+        "targets_summary": payload["targets_summary"],
+        "targets": payload["targets"],
+        "deviates_label": payload["deviates_label"],
+        "rec_short": payload["rec_short"],
+        "deviations": payload["deviations"],
+        "tips": payload["tips"],
+        "substrate_tips": payload["substrate_tips"],
+        "chapter_label": payload["chapter_label"],
+        "chapter_url": payload["chapter_url"],
+        "field_guide_path": payload["field_guide_path"],
+        "markdown": payload["markdown"],
     }

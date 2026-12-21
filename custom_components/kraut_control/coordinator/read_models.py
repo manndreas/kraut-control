@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..coercion import days_since
 from ..engine import (
@@ -29,7 +29,7 @@ STABILITY_WARN_MIN = 70.0
 LIMITING_SENSOR_UNAVAILABLE = "sensor_unavailable"
 
 
-def classify_stability_level(score: float) -> str:
+def classify_stability_level(score: float) -> Literal["good", "warn", "poor"]:
     """Map a 0-100 stability score to ``good`` / ``warn`` / ``poor``."""
     if score >= STABILITY_GOOD_MIN:
         return "good"
@@ -44,7 +44,7 @@ class StabilitySummary:
 
     current_pct: float | None
     """EMA score (0-100, 1 decimal); ``None`` when no trustworthy value exists."""
-    level: str
+    level: Literal["good", "warn", "poor", "unknown"]
     """``unknown`` (no tick yet), ``poor`` (sensors unavailable) or good/warn/poor."""
     run_avg_pct: float | None
     """Run average (0-100, 1 decimal); ``None`` before any stability hours."""
@@ -196,7 +196,7 @@ class RunEnergyProjection:
     projection: ProjectedRunCost | None
     elapsed_hours: float
     phase_day: int
-    assumed_remaining_days: float
+    assumed_remaining_days: int
 
     @property
     def warmup_complete(self) -> bool:

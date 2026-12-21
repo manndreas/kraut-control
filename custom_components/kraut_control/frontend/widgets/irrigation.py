@@ -54,10 +54,18 @@ from ...telemetry import (
 )
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import safe_enum as _safe_enum
+from ..schemas import (
+    IrrigationMetricReading,
+    IrrigationMetricStatus,
+    IrrigationOverviewPayload,
+    IrrigationSeverity,
+    IrrigationVwcStatus,
+    IrrigationZonePayload,
+)
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 
@@ -72,7 +80,7 @@ _LOCKED_STATUSES = frozenset(
 )
 
 
-def _status_severity(status: IrrigationZoneStatus) -> str:
+def _status_severity(status: IrrigationZoneStatus) -> IrrigationSeverity:
     if status in _LOCKED_STATUSES:
         return "error"
     if status is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE:
@@ -95,12 +103,13 @@ def _build_metric_reading(
     max_val: float,
     unit: str,
     decimals: int,
-) -> dict[str, Any] | None:
+) -> IrrigationMetricReading | None:
     """Serialize one optional reservoir metric when a sensor is configured."""
     if configured_sensor is None:
         return None
     rounded_min = round(min_val, decimals)
     rounded_max = round(max_val, decimals)
+    status: IrrigationMetricStatus
     if value is None:
         status = "unavailable"
         rounded: float | None = None
@@ -129,7 +138,7 @@ def _classify_vwc_status(
     vwc_pct: float | None,
     low: float,
     high: float,
-) -> str:
+) -> IrrigationVwcStatus:
     if not has_vwc_sensor:
         return "none"
     if vwc_pct is None:
@@ -198,7 +207,7 @@ def _serialize_zone(
     stored_zone_state: IrrigationZonePersistentState,
     active_phase: Any,
     operating_mode: OperatingMode,
-) -> dict[str, Any]:
+) -> IrrigationZonePayload:
     sid = sub.subentry_id
     d = sub.data
 
@@ -471,7 +480,7 @@ def _serialize_zone(
         "has_vwc_sensor": has_vwc_sensor,
         "vwc_pct": rounded_vwc,
         "vwc_unavailable": has_vwc_sensor and rounded_vwc is None,
-        "target_vwc_band": [band_low, band_high],
+        "target_vwc_band": (band_low, band_high),
         "vwc_status": vwc_status,
         "daily_runtime_s": daily_runtime_s,
         "daily_max_s": safe_daily_max_s,
@@ -534,7 +543,7 @@ def build_irrigation_overview_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> IrrigationOverviewPayload:
     """Build live multi-zone irrigation & root-zone overview payload."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -542,13 +551,13 @@ def build_irrigation_overview_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=irr_labels,
-            extra={"zones": []},
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": irr_labels,
+            "zones": [],
+        }
 
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)

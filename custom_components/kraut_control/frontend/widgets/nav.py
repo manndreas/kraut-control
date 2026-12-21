@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -12,11 +10,12 @@ from ...adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
 from ...const import CONF_TENT_CAMERA
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
+from ..schemas import NavSummaryPayload
 from .actuators import _is_adapter_unavailable
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
-    _not_found_payload,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 from .run_overview import compute_carbon_filter_wear
@@ -28,7 +27,7 @@ def build_nav_summary_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> dict[str, Any]:
+) -> NavSummaryPayload:
     """Build compact live summary counters for ``custom:kraut-control-nav-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -36,12 +35,12 @@ def build_nav_summary_response(
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        return _not_found_payload(
-            resolved_lang=resolved_lang,
-            growbox=growbox,
-            dash_labels=dash_labels,
-            widget_labels=nav_labels,
-        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "labels": nav_labels,
+        }
 
     coord = entry.runtime_data.coordinator
     state = coord.stored_state

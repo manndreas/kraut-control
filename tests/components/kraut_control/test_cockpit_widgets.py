@@ -1751,6 +1751,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     # R10-07: journal survives None electricity_price_per_kwh without crashing
     jr = build_journal_response(hass, growbox="Switched UIS Tent", language="en")
     assert jr["found"] is True
+    assert jr["runs"][0]["estimated_cost"] is not None
     assert jr["runs"][0]["estimated_cost"] >= 0.0
 
     # R10-07: actuators numeric/finite guards
@@ -2221,7 +2222,7 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert len(res_en["zones"]) == 2
     z1, z2 = res_en["zones"]
     assert z1["name"] == "Coco Drip"
-    assert z1["target_vwc_band"] == [35.0, 62.0]
+    assert z1["target_vwc_band"] == (35.0, 62.0)
     assert z1["vwc_status"] == "in_band"
     assert z1["ec"]["status"] == "low"
     assert z1["ph"]["status"] == "high"
@@ -4046,6 +4047,7 @@ async def test_growbox_overview_widget_and_ws(
 
     dry_res = build_growbox_overview_response(hass, growbox="Overview", language="de")
     assert dry_res["found"] is True
+    assert dry_res["navigation_path"] is not None
     assert dry_res["navigation_path"].startswith("/kraut-control/overview-")
     assert dry_res["light"] is None
     assert dry_res["drying"] is not None

@@ -447,6 +447,49 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
   await noErrSub.refresh();
 });
 
+test("WsSubscriptionController reattaches initial static labels when subsequent push frames omit them", async () => {
+  const host = new FakeHost();
+  const received: Array<{ count: number; labels?: Record<string, string> }> = [];
+  const callbacks: Array<(msg: unknown) => void> = [];
+
+  const hass: HomeAssistant = {
+    connection: {
+      subscribeMessage: async (cb) => {
+        const push = cb as (msg: unknown) => void;
+        callbacks.push(push);
+        push({ count: 1, labels: { title: "Growbox" } });
+        return () => {};
+      },
+    },
+    callWS: async () => ({ count: 0 }) as never,
+  };
+
+  const sub = new WsSubscriptionController<{ count: number; labels?: Record<string, string> }>(
+    host,
+    {
+      subscribeType: "kraut_control/subscribe_nav_summary",
+      fallbackType: "kraut_control/nav_summary",
+      onData: (p) => received.push(p),
+    },
+  );
+  sub.sync(hass, "labels-k1", { growbox: "Tent 1" });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.deepEqual(received[0], { count: 1, labels: { title: "Growbox" } });
+
+  // Subsequent push omits unchanged labels; controller reattaches cached labels transparently
+  callbacks[0]?.({ count: 2 });
+  assert.deepEqual(received[1], { count: 2, labels: { title: "Growbox" } });
+
+  // Re-subscribing with new params clears cached labels so a new language starts fresh
+  sub.sync(hass, "labels-k2", { growbox: "Tent 1", language: "de" });
+  await Promise.resolve();
+  await Promise.resolve();
+  callbacks[1]?.({ count: 3 });
+  assert.deepEqual(received[received.length - 1], { count: 3, labels: { title: "Growbox" } });
+});
+
 test("WsSubscriptionController resubscribes on connection change, avoids in-flight livelock, and throttles fallback retries", async () => {
   const host = new FakeHost();
   const received: Array<{ v: number }> = [];

@@ -1,0 +1,203 @@
+"""Lovelace sidebar dashboard, HTTP views, and static asset registration for KrautControl."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, override
+
+from homeassistant.components import frontend
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
+from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.json import cached_json_fragment, json_fragment
+
+from ..const import (
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
+    DASHBOARD_URL_PATH,
+    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+    DOMAIN,
+    FRONTEND_CHUNKS_STATIC_URL,
+    FRONTEND_FIELD_GUIDE_LOCALE_URL,
+    FRONTEND_FIELD_GUIDE_STATIC_URL,
+    FRONTEND_STATIC_URL,
+)
+from .dashboard import build_dashboard_config
+from .export_zip_view import KrautControlExportZipView
+from .snapshots_view import KrautControlSnapshotView
+
+_FRONTEND_DIR = Path(__file__).resolve().parent
+_BUNDLE_DIR = _FRONTEND_DIR / "bundle"
+_JS_FILE = _BUNDLE_DIR / "kraut-control-strategy.js"
+_CHUNKS_DIR = _BUNDLE_DIR / "chunks"
+_FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
+
+
+def _read_manifest_version() -> str:
+    """Read integration version from ``manifest.json`` inside an executor thread."""
+    return str(
+        json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
+            "version", "0"
+        )
+    )
+
+
+class KrautControlLovelaceDashboard(LovelaceConfig):
+    """Auto-updating Python-backed Lovelace dashboard registered in the HA sidebar."""
+
+    @property
+    @override
+    def mode(self) -> str:
+        """Return Lovelace configuration mode."""
+        # MODE_YAML makes HA treat the Python-backed dashboard as read-only in the UI.
+        return MODE_YAML
+
+    @override
+    async def async_get_info(self) -> dict[str, Any]:
+        """Return dashboard metadata summary."""
+        config = build_dashboard_config(self.hass)
+        return {"mode": self.mode, "views": len(config.get("views", []))}
+
+    @override
+    async def async_load(self, force: bool) -> dict[str, Any]:
+        """Generate the latest multi-tent Lovelace configuration."""
+        del force
+        return build_dashboard_config(self.hass)
+
+    @override
+    async def async_json(self, force: bool) -> json_fragment:
+        """Return JSON-serialized Lovelace configuration fragment."""
+        del force
+        return cached_json_fragment(build_dashboard_config(self.hass))
+
+    @callback
+    def notify_updated(self) -> None:
+        """Broadcast Lovelace update event so open browser tabs refresh immediately."""
+        self._config_updated()
+
+
+async def async_register_static_assets(hass: HomeAssistant) -> None:
+    """Register HTTP views, static bundle paths, and the extra Lovelace JS module URL."""
+    if getattr(hass, "http", None) is not None:
+        hass.http.register_view(KrautControlSnapshotView())
+        hass.http.register_view(KrautControlExportZipView())
+        # Entrypoint JS and locales disable HTTP caching (cache-busted via ?v=); chunks are
+        # content-hashed so immutable caching is safe. Field-guide URL aliases the same bundle.
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(
+                    FRONTEND_STATIC_URL,
+                    str(_JS_FILE),
+                    cache_headers=False,
+                ),
+                StaticPathConfig(
+                    FRONTEND_FIELD_GUIDE_STATIC_URL,
+                    str(_JS_FILE),
+                    cache_headers=False,
+                ),
+                StaticPathConfig(
+                    FRONTEND_CHUNKS_STATIC_URL,
+                    str(_CHUNKS_DIR),
+                    cache_headers=True,
+                ),
+                StaticPathConfig(
+                    FRONTEND_FIELD_GUIDE_LOCALE_URL,
+                    str(_FIELD_GUIDE_LOCALE_DIR),
+                    cache_headers=False,
+                ),
+            ]
+        )
+
+    # Only present when HA's frontend component is loaded; ?v= busts the unhashed entry JS.
+    if DATA_EXTRA_MODULE_URL in hass.data:
+        manifest_version = await hass.async_add_executor_job(_read_manifest_version)
+        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={manifest_version}")
+
+
+async def async_sync_sidebar_dashboard(
+    hass: HomeAssistant,
+    *,
+    unloading_entry_id: str | None = None,
+    removing_entry_id: str | None = None,
+) -> None:
+    """Register, refresh, or remove the built-in KrautControl sidebar dashboard."""
+    if LOVELACE_DATA not in hass.data:
+        return
+
+    lovelace_data = hass.data[LOVELACE_DATA]
+    # Keep an enabled unloading entry while UNLOAD_IN_PROGRESS so config reloads do not
+    # tear down and flicker the sidebar panel; removals and disables still exclude it.
+    candidate_entries = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.entry_id != removing_entry_id
+        and entry.disabled_by is None
+        and (
+            (
+                entry.entry_id != unloading_entry_id
+                and getattr(entry, "runtime_data", None) is not None
+            )
+            or (
+                entry.entry_id == unloading_entry_id
+                and entry.state is ConfigEntryState.UNLOAD_IN_PROGRESS
+            )
+        )
+    ]
+    want_sidebar = any(
+        bool(
+            entry.options.get(
+                CONF_REGISTER_SIDEBAR_DASHBOARD,
+                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+            )
+        )
+        for entry in candidate_entries
+    )
+
+    existing = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
+    if want_sidebar:
+        # Never clobber a user-defined Lovelace dashboard or foreign panel at this URL path.
+        if existing is not None and not isinstance(existing, KrautControlLovelaceDashboard):
+            return
+        if existing is None and frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
+            return
+        if isinstance(existing, KrautControlLovelaceDashboard):
+
+            @callback
+            def _notify_if_still_registered() -> None:
+                current = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
+                if isinstance(current, KrautControlLovelaceDashboard):
+                    current.notify_updated()
+
+            # Defer until panel sync finishes; re-check in case teardown won the same turn.
+            hass.loop.call_soon(_notify_if_still_registered)
+        else:
+            lovelace_data.dashboards[DASHBOARD_URL_PATH] = KrautControlLovelaceDashboard(
+                hass,
+                DASHBOARD_URL_PATH,
+                {
+                    "title": "KrautControl",
+                    "icon": "mdi:sprout",
+                    "show_in_sidebar": True,
+                    "require_admin": False,
+                },
+            )
+        frontend.async_register_built_in_panel(
+            hass,
+            "lovelace",
+            sidebar_title="KrautControl",
+            sidebar_icon="mdi:sprout",
+            frontend_url_path=DASHBOARD_URL_PATH,
+            config={"mode": MODE_YAML},
+            require_admin=False,
+            show_in_sidebar=True,
+            update=frontend.async_panel_exists(hass, DASHBOARD_URL_PATH),
+        )
+        return
+
+    if isinstance(existing, KrautControlLovelaceDashboard):
+        lovelace_data.dashboards.pop(DASHBOARD_URL_PATH, None)
+        if frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
+            frontend.async_remove_panel(hass, DASHBOARD_URL_PATH)
