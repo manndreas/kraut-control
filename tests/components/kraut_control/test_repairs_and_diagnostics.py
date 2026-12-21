@@ -477,7 +477,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
 
     from custom_components.kraut_control.const import CONF_EXHAUST_POWER_SENSOR
     from custom_components.kraut_control.engine import OperatingMode
-    from custom_components.kraut_control.repairs import (
+    from custom_components.kraut_control.repairs.flows import (
         _replace_entity_in_mapping,
         _resolve_select_on_option,
     )
@@ -666,9 +666,9 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         IrrigationLockoutRepairFlow,
         RebindMissingEntityRepairFlow,
         _can_unbind_entity,
-        _localize_lockout_reason,
         _resolve_allowed_domains,
     )
+    from custom_components.kraut_control.repairs.issues import _localize_lockout_reason
 
     entry = MockConfigEntry(
         domain=DOMAIN,

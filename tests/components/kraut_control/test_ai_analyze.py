@@ -1325,7 +1325,6 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
 
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control import services as kc_services
     from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_ENERGY,
         AI_SECTION_JOURNAL,
@@ -1344,6 +1343,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     )
     from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
     from custom_components.kraut_control.persistence import RunJournalEntry
+    from custom_components.kraut_control.services import ai as kc_services
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")
