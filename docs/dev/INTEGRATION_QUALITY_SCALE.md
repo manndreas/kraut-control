@@ -1,6 +1,6 @@
 # Home Assistant Integration Quality Scale
 
-Repository review date: **December 18, 2026** (`v0.12.0`, post `R1`–`R16` deep review).
+Repository review date: **December 22, 2026** (`v0.13.0+`).
 
 This document records an internal assessment of **KrautControl** (`kraut_control`)
 against the official Home Assistant
@@ -20,7 +20,7 @@ Excluding the Core-only central `home-assistant/brands` pull request (`brands`),
 a pure clock-free `engine/`, unified `mypy --strict` typing across code, tests,
 and tools, TypeScript `strict` + Biome `noExplicitAny` frontend checks, `>= 98%`
 Python statement and branch coverage, Vitest V8 + real-Chromium Playwright
-Browser Mode tests, and `120` Syrupy snapshots.
+Browser Mode tests, and `122` Syrupy snapshots.
 
 ## Status Legend
 
@@ -36,14 +36,14 @@ Browser Mode tests, and `120` Syrupy snapshots.
 
 | Status | Rule | Evidence |
 | --- | --- | --- |
-| ✅ | `action-setup` | All 13 domain actions (`start_new_run`, `set_phase_day`, `finish_run`, `update_run_metadata`, `export_dashboard_config`, `export_run_data`, `capture_snapshot`, `delete_snapshot`, `analyze_growbox`, `set_actuator_exclusion`, `add_journal_entry`, `update_journal_entry`, `delete_journal_entry`) are registered in `async_setup`. [`__init__.py`](../../custom_components/kraut_control/__init__.py), [`services/__init__.py`](../../custom_components/kraut_control/services/__init__.py) |
+| ✅ | `action-setup` | All 14 domain actions (`start_new_run`, `set_phase_day`, `finish_run`, `update_run_metadata`, `export_dashboard_config`, `export_run_data`, `capture_snapshot`, `delete_snapshot`, `analyze_growbox`, `set_actuator_exclusion`, `add_journal_entry`, `update_journal_entry`, `delete_journal_entry`, `reset_carbon_filter_wear`) are registered in `async_setup`. [`__init__.py`](../../custom_components/kraut_control/__init__.py), [`services/__init__.py`](../../custom_components/kraut_control/services/__init__.py) |
 | ✅ | `appropriate-polling` | Evaluates a pure local state snapshot every `30 s` alongside event-driven binary-sensor listeners, exact UTC pulse timers, coalesced WebSocket push subscriptions (`kraut_control/subscribe_*`), and `30 s` adapter write coalescing. [`coordinator/`](../../custom_components/kraut_control/coordinator), [`adapters/base.py`](../../custom_components/kraut_control/adapters/base.py), [`frontend/subscriptions.py`](../../custom_components/kraut_control/frontend/subscriptions.py) |
 | ❌ | `brands` | Ships `256×256` and `512×512` (`@2x`) RGBA [`icon.png`](../../custom_components/kraut_control/brand/icon.png), [`icon@2x.png`](../../custom_components/kraut_control/brand/icon@2x.png), [`logo.png`](../../custom_components/kraut_control/brand/logo.png), and [`logo@2x.png`](../../custom_components/kraut_control/brand/logo@2x.png) locally for Marketplace / Home Assistant `2026.3+`; central `home-assistant/brands` registration would only be needed for Core inclusion. |
 | ✅ | `common-modules` | Cleanly separated into [`engine/`](../../custom_components/kraut_control/engine), [`adapters/`](../../custom_components/kraut_control/adapters), [`frontend/`](../../custom_components/kraut_control/frontend), [`coordinator/`](../../custom_components/kraut_control/coordinator), [`telemetry.py`](../../custom_components/kraut_control/telemetry.py), [`lung_room.py`](../../custom_components/kraut_control/lung_room.py), [`runs/lifecycle.py`](../../custom_components/kraut_control/runs/lifecycle.py), [`runs/snapshots.py`](../../custom_components/kraut_control/runs/snapshots.py), [`runs/export.py`](../../custom_components/kraut_control/runs/export.py), [`flows/`](../../custom_components/kraut_control/flows), and [`persistence/store.py`](../../custom_components/kraut_control/persistence/store.py). |
 | ✅ | `config-flow-test-coverage` | Full flow coverage across the 3-step `ConfigFlow`, `Reconfigure`, `OptionsFlow`, and all 4 `ConfigSubentryFlow`s, enforced by the `>= 98%` statement and branch coverage gate. [`test_config_flow.py`](../../tests/components/kraut_control/test_config_flow.py), [`test_options_flow.py`](../../tests/components/kraut_control/test_options_flow.py), [`test_subentry_flow.py`](../../tests/components/kraut_control/test_subentry_flow.py) |
 | ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and complete native English & German translations (`en`, `de`). [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
 | ✅ | `dependency-transparency` | Zero external PyPI runtime dependencies (`"requirements": []` in [`manifest.json`](../../custom_components/kraut_control/manifest.json)). |
-| ✅ | `docs-actions` | All 13 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-actions` | All 14 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `docs-conditions` | All 6 custom conditions (including `drying_equilibrium_ready`) are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `docs-high-level-description` | Clear architecture and capability summary in [`README.md`](../../README.md). |
 | ✅ | `docs-installation-instructions` | Home Assistant Marketplace and manual installation documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |

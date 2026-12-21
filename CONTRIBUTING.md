@@ -6,9 +6,8 @@ Thanks for helping improve **KrautControl**!
 
 - For larger changes, open an issue first so we can agree on the approach.
 - Read [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) for module boundaries
-  and safety invariants, and
-  [docs/dev/plans/MASTER_PLAN.md](./docs/dev/plans/MASTER_PLAN.md) for the
-  product architecture, UX rules, and roadmap.
+  and tooling, and [docs/dev/ADRS.md](./docs/dev/ADRS.md) for the core
+  architectural decisions behind KrautControl.
 - [AGENTS.md](./AGENTS.md) holds the actionable rules for humans and AI agents
   alike — especially the **Invariants** and the
   [Change Checklist](./AGENTS.md#change-checklist) of files that must move

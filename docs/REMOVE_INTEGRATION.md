@@ -56,5 +56,6 @@ need them:
   `<config>/kraut_control_exports/`.
 - **Imported Blueprints & Automations:** Remove
   `<config>/blueprints/automation/kraut_control/` (if you imported the Critical
-  Safety & Outage Alerts blueprint) and delete or update any automations that
-  reference `kraut_control.*` triggers, conditions, or actions.
+  Safety & Outage Alerts or optional AI Grow Check blueprints) and delete or
+  update any automations that reference `kraut_control.*` triggers, conditions,
+  or actions.

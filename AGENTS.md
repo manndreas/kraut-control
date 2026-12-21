@@ -2,8 +2,8 @@
 
 Guidance for AI agents and contributors working in this repository. Rationale
 and architecture details live in [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md),
-[docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md),
-and [docs/dev/plans/MASTER_PLAN.md](./docs/dev/plans/MASTER_PLAN.md); this file
+[docs/dev/ADRS.md](./docs/dev/ADRS.md), and
+[docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md); this file
 holds the actionable rules.
 
 ## Project
@@ -104,11 +104,11 @@ When you change… update all of these together:
 | --- | --- |
 | Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` and `locale/field_guide/{en,de}.json` (`test_i18n.py`) and run `make i18n-sync` (also regenerates `frontend/src/generated/card_i18n.ts`) + `npm run build` |
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard/`) if user-visible |
-| New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
+| New or changed service action | `services.yaml`, `services/`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
 | Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/cards/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync) + `npm run build`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
-| Persisted runtime state (`store.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
-| Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `migration.py` |
+| Persisted runtime state (`persistence/store.py`, `persistence/codec.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
+| Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `persistence/migration.py` |
 | Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
 | Visible dashboard or config-flow UI | Follow [docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md) (HA-native tokens, MDI icons, Light/Dark contrast, `360px` mobile zero-overflow, `more-info`, honest unavailable/skeleton/error states); update snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
 
@@ -159,7 +159,8 @@ Fence*), not narration:
   `## [Unreleased]` (Keep a Changelog sections `Added` / `Changed` / `Fixed`,
   written for users), `README.md`, and affected docs in `docs/` and `docs/dev/`
   before committing.
-- Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes current and park post-`v1.0`
+- Record durable architectural decisions in `docs/dev/ADRS.md`, track open
+  debt/defects/control gaps in `docs/dev/TECHNICAL_DEBT.md`, and park feature
   ideas in `docs/dev/IDEAS.md`.
 - **Standard PR flow (end-to-end):**
   1. Ensure `main` is up to date (`git checkout main && git pull --ff-only`)
