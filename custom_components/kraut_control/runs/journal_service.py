@@ -74,24 +74,6 @@ def _live_climate_context(
     return temp_c, rh_pct, vpd_kpa
 
 
-def _archived_run_candidates(
-    coordinator: KrautControlCoordinator,
-    *,
-    req_run: str | None,
-    raw_run_id: str | None,
-) -> list[LastRunSummary]:
-    if req_run is not None:
-        found = coordinator.find_archived_run(req_run)
-        if found is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="run_not_found",
-                translation_placeholders={"run_id": raw_run_id or ""},
-            )
-        return [found]
-    return list(reversed(runs_of(coordinator.stored_state).archived))
-
-
 def _normalize_container_ids(container_ids: Sequence[str] | None) -> tuple[str, ...]:
     """Return deduplicated, stripped non-empty curing container IDs."""
     if not container_ids:
@@ -123,7 +105,7 @@ def _recompute_curing_last_burped(
         return
     latest: dict[str, datetime] = {}
     all_entries: list[RunJournalEntry] = list(stored_state.current_run_journal)
-    for run in stored_state.run_history:
+    for run in runs_of(stored_state).archived:
         all_entries.extend(run.journal)
     for entry in all_entries:
         for cid in entry.burped_container_ids:
@@ -145,23 +127,23 @@ def locate_journal_entry(
     run_id: str | None = None,
 ) -> tuple[bool, LastRunSummary | None, int, RunJournalEntry]:
     """Locate ``entry_id`` in the active run or archived runs."""
-    req_run = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
-    cur_run_lower = coordinator.stored_state.current_run_id.lower()
-    if req_run is None or req_run in ("current", cur_run_lower):
+    try:
+        search_active, archived_candidates = runs_of(coordinator.stored_state).resolve_search_order(
+            run_id
+        )
+    except KeyError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="run_not_found",
+            translation_placeholders={"run_id": run_id or ""},
+        ) from err
+
+    if search_active:
         for idx, item in enumerate(coordinator.stored_state.current_run_journal):
             if item.entry_id == entry_id:
                 return True, None, idx, item
-        # After harvest, current_run_id can match an archived run until a new run starts.
-        if req_run == "current" or (
-            req_run == cur_run_lower and coordinator.find_archived_run(req_run) is None
-        ):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="journal_entry_not_found",
-                translation_placeholders={"entry_id": entry_id},
-            )
 
-    for arch in _archived_run_candidates(coordinator, req_run=req_run, raw_run_id=run_id):
+    for arch in archived_candidates:
         for idx, item in enumerate(arch.journal):
             if item.entry_id == entry_id:
                 return False, arch, idx, item

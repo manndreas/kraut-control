@@ -139,17 +139,13 @@ def _select_runs_for_export(
             return archived_dicts
         return [*archived_dicts, current_run_dict]
 
-    matched = [
-        _archived_run_to_dict(run, currency=currency)
-        for run in archived_runs
-        if run.run_id.lower() == selection
-    ]
-    if not matched and state.current_run_id.lower() == selection:
-        matched = [current_run_dict]
-    if not matched:
+    resolved = runs_of(state).resolve_selector(selection, prefer_archived_on_id=True)
+    if resolved is None:
         msg = f"Unknown run_id '{raw_selection}' for growbox '{growbox_name}'"
         raise KeyError(msg)
-    return matched
+    if resolved.is_active or resolved.archived is None:
+        return [current_run_dict]
+    return [_archived_run_to_dict(resolved.archived, currency=currency)]
 
 
 async def _async_attach_export_timelapses(

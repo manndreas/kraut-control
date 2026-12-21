@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .bindings import TUNING_BOUNDS
 from .const import DOMAIN, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C
 from .coordinator import KrautControlCoordinator
 from .engine import ActuatorRole, ControllerStatus, OperatingMode
@@ -218,7 +219,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         else:
             return
 
-        # Clamp/snap to match day_temp_offset and night_temp_offset bounds/step in number.py.
-        clamped_delta = min(5.0, max(-5.0, desired_mid - base_mid))
+        offset_bound = TUNING_BOUNDS[opt_key]
+        clamped_delta = min(offset_bound.maximum, max(offset_bound.minimum, desired_mid - base_mid))
         snapped_offset = round(round(clamped_delta * 2.0) / 2.0, 2)
         await self.coordinator.async_update_option_value(opt_key, snapped_offset)

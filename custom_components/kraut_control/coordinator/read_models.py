@@ -9,8 +9,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-from ..coercion import days_since
+from ..coercion import days_since, safe_float
+from ..const import (
+    CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CONTAINER_NAME,
+    CONF_EXHAUST_FAN,
+    CONF_ZONE_NAME,
+    DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+)
 from ..engine import (
+    LIGHT_LEAK_EVENT_CODES,
     GeneticsType,
     GrowthPhase,
     PersistentCounters,
@@ -268,3 +279,187 @@ def reservoir_drift_state(runtime: Any) -> bool | None:
     if tel.ec_ms_cm is None and tel.ph is None and tel.water_temp_c is None:
         return None
     return bool(runtime.result.nutrient_drift_detected)
+
+
+def light_leak_codes(data: GrowboxCoordinatorData | None) -> frozenset[str]:
+    """Return active dark-period light-leak safety event codes for one tick."""
+    if data is None:
+        return frozenset()
+    return frozenset(
+        ev.code for ev in data.result.safety_events if ev.code in LIGHT_LEAK_EVENT_CODES
+    )
+
+
+type CarbonFilterStatus = Literal["ok", "warning", "replace"]
+
+
+@dataclass(frozen=True, slots=True)
+class CarbonFilterWear:
+    """Computed humidity-weighted carbon filter wear summary."""
+
+    wear_hours: float
+    max_hours: float
+    wear_pct: float
+    status: CarbonFilterStatus
+
+
+def _classify_akf_status(wear_pct: float) -> CarbonFilterStatus:
+    if wear_pct >= 95.0:
+        return "replace"
+    if wear_pct >= 80.0:
+        return "warning"
+    return "ok"
+
+
+def compute_carbon_filter_wear(
+    entry: Any,
+    counters: Any,
+) -> CarbonFilterWear | None:
+    """Return wear summary when exhaust + activated-carbon filter are enabled."""
+    has_akf = bool(entry.data.get(CONF_EXHAUST_FAN)) and bool(
+        entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+    )
+    if not has_akf:
+        return None
+    wear_hours = round(max(0.0, counters.carbon_filter_wear_hours), 1)
+    max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
+    wear_pct = round((wear_hours / max_hours) * 100.0, 1) if max_hours > 0.0 else 0.0
+    return CarbonFilterWear(
+        wear_hours=wear_hours,
+        max_hours=max_hours,
+        wear_pct=wear_pct,
+        status=_classify_akf_status(wear_pct),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationLockoutAlert:
+    """Active latched irrigation lockout for one zone."""
+
+    subentry_id: str
+    zone_name: str
+    lockout_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationZoneAlertRef:
+    """Zone reference for grouped irrigation warnings (offline leak sensor / nutrient drift)."""
+
+    subentry_id: str
+    zone_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class CuringBurpAlertJar:
+    """Single curing jar currently above its burp RH threshold."""
+
+    subentry_id: str
+    jar_name: str
+    rh_pct: float | None
+    threshold_rh_pct: float
+
+
+@dataclass(frozen=True, slots=True)
+class GrowboxAlertSnapshot:
+    """Single domain evaluation of all active growbox P0/P1/maintenance alerts."""
+
+    light_leak_codes: frozenset[str] = frozenset()
+    device_fault_reasons: tuple[str, ...] = ()
+    growbox_mold: MoldAssessment | None = None
+    lung_room_mold: MoldAssessment | None = None
+    lung_room_subentry_id: str | None = None
+    irrigation_lockouts: tuple[IrrigationLockoutAlert, ...] = ()
+    leak_sensor_unavailable_zones: tuple[IrrigationZoneAlertRef, ...] = ()
+    reservoir_drift_zones: tuple[IrrigationZoneAlertRef, ...] = ()
+    sensor_degraded: bool = False
+    curing_burp_jars: tuple[CuringBurpAlertJar, ...] = ()
+    carbon_filter_replace: CarbonFilterWear | None = None
+
+    @property
+    def lamp_on_in_guarded_dark(self) -> bool:
+        """True when the grow light itself is reported ON during a guarded dark period."""
+        return "flowering_dark_period_light_on" in self.light_leak_codes
+
+
+def evaluate_growbox_alerts(
+    coord: Any,
+    data: GrowboxCoordinatorData | None,
+) -> GrowboxAlertSnapshot:
+    """Evaluate all growbox P0/P1/advisory alerts once as a pure domain read model (TD-08)."""
+    leaks = light_leak_codes(data)
+    if data is None:
+        return GrowboxAlertSnapshot(light_leak_codes=leaks)
+
+    fault_reasons = tuple(data.device_fault_reasons) if device_fault_active(data) else ()
+
+    mold = assess_growbox_mold(data)
+    active_mold = mold if mold is not None and mold.at_risk else None
+
+    lung_sub = coord.lung_room_subentry
+    room_mold = assess_lung_room_mold(data) if lung_sub is not None else None
+    active_room_mold = room_mold if room_mold is not None and room_mold.at_risk else None
+    lung_sub_id = (
+        lung_sub.subentry_id if active_room_mold is not None and lung_sub is not None else None
+    )
+
+    lockouts: list[IrrigationLockoutAlert] = []
+    leak_unavail: list[IrrigationZoneAlertRef] = []
+    drift_zones: list[IrrigationZoneAlertRef] = []
+    for irr_sub in coord.irrigation_zone_subentries:
+        sid = irr_sub.subentry_id
+        rt = data.irrigation_zones.get(sid)
+        if rt is None:
+            continue
+        zone_name = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
+        if rt.result.state.locked_status is not None:
+            lockouts.append(
+                IrrigationLockoutAlert(
+                    subentry_id=sid,
+                    zone_name=zone_name,
+                    lockout_key=rt.result.state.locked_status.value,
+                )
+            )
+        elif rt.telemetry.leak_sensor_unavailable:
+            leak_unavail.append(IrrigationZoneAlertRef(subentry_id=sid, zone_name=zone_name))
+        if reservoir_drift_state(rt):
+            drift_zones.append(IrrigationZoneAlertRef(subentry_id=sid, zone_name=zone_name))
+
+    burp_jars: list[CuringBurpAlertJar] = []
+    burp_ids = set(data.result.curing_burp_container_ids)
+    if burp_ids:
+        jar_by_id = {jar.container_id: jar for jar in data.snapshot.curing_containers}
+        for jar_sub in coord.curing_container_subentries:
+            sid = jar_sub.subentry_id
+            if sid not in burp_ids:
+                continue
+            jar_name = str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)).strip()
+            jar_snap = jar_by_id.get(sid)
+            threshold = safe_float(
+                jar_sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT),
+                DEFAULT_CURING_JAR_BURP_RH_PCT,
+            )
+            burp_jars.append(
+                CuringBurpAlertJar(
+                    subentry_id=sid,
+                    jar_name=jar_name,
+                    rh_pct=jar_snap.humidity_pct if jar_snap is not None else None,
+                    threshold_rh_pct=threshold,
+                )
+            )
+
+    wear = compute_carbon_filter_wear(coord.entry, data.result.counters)
+    filter_replace = wear if wear is not None and wear.status == "replace" else None
+
+    return GrowboxAlertSnapshot(
+        light_leak_codes=leaks,
+        device_fault_reasons=fault_reasons,
+        growbox_mold=active_mold,
+        lung_room_mold=active_room_mold,
+        lung_room_subentry_id=lung_sub_id,
+        irrigation_lockouts=tuple(lockouts),
+        leak_sensor_unavailable_zones=tuple(leak_unavail),
+        reservoir_drift_zones=tuple(drift_zones),
+        sensor_degraded=sensor_degraded_active(data),
+        curing_burp_jars=tuple(burp_jars),
+        carbon_filter_replace=filter_replace,
+    )

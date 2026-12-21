@@ -3224,6 +3224,7 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         DOMAIN,
         SERVICE_RESET_CARBON_FILTER_WEAR,
     )
+    from custom_components.kraut_control.coordinator.read_models import _classify_akf_status
     from custom_components.kraut_control.coordinator.read_models import (
         classify_stability_level as _classify_stability_level,
     )
@@ -3237,7 +3238,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     from custom_components.kraut_control.frontend import build_run_overview_response
     from custom_components.kraut_control.frontend.const import WS_TYPE_RUN_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.run_overview import (
-        _classify_akf_status,
         _resolve_live_power,
     )
     from custom_components.kraut_control.persistence import RunMetadata

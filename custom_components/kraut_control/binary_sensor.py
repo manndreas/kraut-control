@@ -28,10 +28,10 @@ from .coordinator.read_models import (
     assess_growbox_mold,
     assess_lung_room_mold,
     device_fault_active,
+    light_leak_codes,
     reservoir_drift_state,
     sensor_degraded_active,
 )
-from .engine import LIGHT_LEAK_EVENT_CODES
 from .entity import KrautControlEntity
 from .i18n import format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
@@ -41,25 +41,22 @@ _format_mold_alert_detail = format_mold_alert_detail
 
 
 def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    data = coord.data
-    m = data.result.growbox_metrics
-    if m is None:
+    mold = assess_growbox_mold(coord.data)
+    if mold is None:
         return {}
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
-    max_rh = data.snapshot.targets.effective_max_rh_pct
-    min_spread = data.snapshot.targets.min_dew_point_spread_c
     return {
         "detail": _format_mold_alert_detail(
             lang=lang,
-            rh_pct=m.relative_humidity_pct,
-            max_rh_pct=max_rh,
-            condensation_risk=m.condensation_risk,
-            dew_point_spread_c=m.leaf_dew_point_spread_c,
-            min_dew_point_spread_c=min_spread,
+            rh_pct=mold.rh_pct,
+            max_rh_pct=mold.max_rh_pct,
+            condensation_risk=mold.condensation_risk,
+            dew_point_spread_c=mold.dew_point_spread_c,
+            min_dew_point_spread_c=mold.min_dew_point_spread_c,
         ),
-        "relative_humidity_pct": round(m.relative_humidity_pct, 1),
-        "max_rh_pct": round(max_rh, 1),
-        "dew_point_spread_c": round(m.leaf_dew_point_spread_c, 1),
+        "relative_humidity_pct": round(mold.rh_pct, 1),
+        "max_rh_pct": round(mold.max_rh_pct, 1),
+        "dew_point_spread_c": round(mold.dew_point_spread_c, 1),
     }
 
 
@@ -78,27 +75,21 @@ def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
 def _lung_room_mold_risk_attributes(
     coord: KrautControlCoordinator, _subentry_id: str
 ) -> Mapping[str, Any]:
-    d = coord.data
-    m = d.result.lung_room_metrics
-    if m is None:
+    mold = assess_lung_room_mold(coord.data)
+    if mold is None:
         return {}
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
-    max_rh = (
-        d.room_arbitration.effective_max_room_rh_pct
-        if d.room_arbitration is not None
-        else d.snapshot.config.lung_room_max_rh_pct
-    )
     return {
         "detail": _format_mold_alert_detail(
             lang=lang,
-            rh_pct=m.relative_humidity_pct,
-            max_rh_pct=max_rh,
-            condensation_risk=m.condensation_risk,
-            dew_point_spread_c=m.leaf_dew_point_spread_c,
-            min_dew_point_spread_c=d.snapshot.targets.min_dew_point_spread_c,
+            rh_pct=mold.rh_pct,
+            max_rh_pct=mold.max_rh_pct,
+            condensation_risk=mold.condensation_risk,
+            dew_point_spread_c=mold.dew_point_spread_c,
+            min_dew_point_spread_c=mold.min_dew_point_spread_c,
         ),
-        "relative_humidity_pct": round(m.relative_humidity_pct, 1),
-        "max_rh_pct": round(max_rh, 1),
+        "relative_humidity_pct": round(mold.rh_pct, 1),
+        "max_rh_pct": round(mold.max_rh_pct, 1),
     }
 
 
@@ -167,7 +158,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         capability_fn=lambda c: bool(
             c.entry.options.get(CONF_TENT_DOOR_SENSOR) or c.entry.data.get(CONF_GROW_LIGHT)
         ),
-        is_on_fn=lambda d: any(ev.code in LIGHT_LEAK_EVENT_CODES for ev in d.result.safety_events),
+        is_on_fn=lambda d: bool(light_leak_codes(d)),
     ),
     KrautControlBinarySensorDescription(
         key="sensor_degraded",

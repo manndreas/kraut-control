@@ -342,22 +342,31 @@ def compute_clamped_option_update(
 ) -> dict[str, Any]:
     """Return updated options dict keeping paired min/max fan sliders ordered."""
     new_opts = {**options, key: value}
-    # (partner_key, partner_default, is_min, partner_min_floor): floors match
-    # max_exhaust_speed (20%) and max_circulation_speed (10%) slider minimums in number.py.
+    # (partner_key, partner_default, is_min, partner_min_floor) derived from TUNING_BOUNDS.
     pair_rules: dict[str, tuple[str, float, bool, float]] = {
-        OPT_MIN_EXHAUST_PCT: (OPT_MAX_EXHAUST_PCT, DEFAULT_MAX_EXHAUST_PCT, True, 20.0),
-        OPT_MAX_EXHAUST_PCT: (OPT_MIN_EXHAUST_PCT, DEFAULT_MIN_ODOR_EXHAUST_PCT, False, 0.0),
+        OPT_MIN_EXHAUST_PCT: (
+            OPT_MAX_EXHAUST_PCT,
+            DEFAULT_MAX_EXHAUST_PCT,
+            True,
+            TUNING_BOUNDS[OPT_MAX_EXHAUST_PCT].minimum,
+        ),
+        OPT_MAX_EXHAUST_PCT: (
+            OPT_MIN_EXHAUST_PCT,
+            DEFAULT_MIN_ODOR_EXHAUST_PCT,
+            False,
+            TUNING_BOUNDS[OPT_MIN_EXHAUST_PCT].minimum,
+        ),
         OPT_MIN_CIRCULATION_PCT: (
             OPT_MAX_CIRCULATION_PCT,
             DEFAULT_MAX_CIRCULATION_PCT,
             True,
-            10.0,
+            TUNING_BOUNDS[OPT_MAX_CIRCULATION_PCT].minimum,
         ),
         OPT_MAX_CIRCULATION_PCT: (
             OPT_MIN_CIRCULATION_PCT,
             DEFAULT_MIN_CIRCULATION_PCT,
             False,
-            0.0,
+            TUNING_BOUNDS[OPT_MIN_CIRCULATION_PCT].minimum,
         ),
     }
     rule = pair_rules.get(key)
