@@ -88,7 +88,7 @@ default 10-day purge window.
 
 **Files:** `export.py`, `services.py`, `services.yaml`, `const.py`
 
-- Implement `custom_components/kraut_control/export.py`:
+- Implement `custom_components/kraut_control/runs/export.py`:
   - Resolves requested runs (`"latest"`, `"current"`, `"all"`, or a specific
     `run_id` such as `"run-001"`).
   - Queries Home Assistant Long-Term Statistics (`statistics_during_period`,

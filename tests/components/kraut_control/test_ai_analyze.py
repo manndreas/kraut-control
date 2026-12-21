@@ -283,7 +283,7 @@ async def test_ephemeral_ai_photo_media_source_validation_and_ttl(hass: HomeAssi
     from homeassistant.components.media_player import BrowseError
     from homeassistant.components.media_source import MediaSourceItem, Unresolvable
 
-    from custom_components.kraut_control.ai_advisor import AI_UPLOAD_MAX_BYTES
+    from custom_components.kraut_control.advisors.ai import AI_UPLOAD_MAX_BYTES
     from custom_components.kraut_control.media_source import (
         KrautControlMediaSource,
         async_get_media_source,
@@ -465,7 +465,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
 
     from homeassistant.components.media_source import MediaSourceItem
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_CAMERA,
         AI_SECTION_ENERGY,
         AI_SECTION_HARDWARE,
@@ -649,7 +649,7 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
 
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_CAMERA,
         AI_SECTION_LIVE_CLIMATE,
         build_live_context_markdown,
@@ -767,7 +767,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_ENERGY,
         AI_SECTION_HARDWARE,
         AI_SECTION_IRRIGATION,
@@ -814,7 +814,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         ZoneKind,
     )
     from custom_components.kraut_control.engine.profiles import resolve_effective_targets
-    from custom_components.kraut_control.store import StoredGrowboxState
+    from custom_components.kraut_control.persistence import StoredGrowboxState
 
     assert days_since(None, None) == 1
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
@@ -1043,7 +1043,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
 
     from homeassistant.core import Context
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_FOCUS_MAX_LENGTH,
         AI_SECTION_ENERGY,
         AI_SECTION_LIVE_CLIMATE,
@@ -1060,7 +1060,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
         clear_ephemeral_ai_photos,
         store_ephemeral_ai_photo,
     )
-    from custom_components.kraut_control.store import RunJournalEntry, RunSnapshotRecord
+    from custom_components.kraut_control.persistence import RunJournalEntry, RunSnapshotRecord
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")
@@ -1252,7 +1252,7 @@ async def test_analyze_growbox_translates_max_output_tokens_error(
     """Verify max-output-tokens errors raise a localized, actionable HomeAssistantError."""
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.ai_advisor import is_ai_max_tokens_error
+    from custom_components.kraut_control.advisors.ai import is_ai_max_tokens_error
 
     assert is_ai_max_tokens_error(
         HomeAssistantError("OpenAI response incomplete: max output tokens reached")
@@ -1325,8 +1325,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
 
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control import services as kc_services
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_ENERGY,
         AI_SECTION_JOURNAL,
         AI_SECTION_LIVE_CLIMATE,
@@ -1343,7 +1342,8 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
         OPT_DAY_TEMP_OFFSET_C,
     )
     from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
-    from custom_components.kraut_control.store import RunJournalEntry
+    from custom_components.kraut_control.persistence import RunJournalEntry
+    from custom_components.kraut_control.services import ai as kc_services
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")
@@ -1523,7 +1523,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
 
 def test_ai_export_view_is_allowlist_based_and_section_gated() -> None:
     """Fields not explicitly allowlisted (new, tariff, local paths) never reach the AI prompt."""
-    from custom_components.kraut_control.export import build_ai_export_view
+    from custom_components.kraut_control.runs.export import build_ai_export_view
 
     payload = {
         "exported_at": "2026-01-01T00:00:00+00:00",

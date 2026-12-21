@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...capabilities import is_grow_light_dimmable
+from ...advisors.capabilities import is_grow_light_dimmable
 from ...coercion import days_since as _days_since
 from ...const import (
     CONF_BURP_ALERT_RH_PCT,

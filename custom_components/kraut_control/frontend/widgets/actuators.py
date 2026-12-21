@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ...activity_log import priority_code
 from ...adapters import (
     AcInfinityUisAdapter,
     ClimateActuatorAdapter,
@@ -25,7 +26,6 @@ from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, command_rank
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...logbook import priority_code
 from ..schemas import (
     ActuatorCapabilityKind,
     ActuatorControlState,

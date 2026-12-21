@@ -48,10 +48,12 @@ git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 | --- | --- |
 | `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller, lung-room arbiter, irrigation state machine |
 | `custom_components/kraut_control/adapters/` | Entity-domain and composite hardware adapters, `event.context` manual-override tracking |
-| `coordinator/`, `telemetry.py`, `lung_room.py`, `run_lifecycle.py`, `snapshots.py`, `export.py` | Home Assistant runtime glue (`coordinator/{__init__,activity,config,dispatch,irrigation,telemetry}.py`), state/zone telemetry readers, run history, camera snapshots, report export |
+| `coordinator/`, `telemetry.py`, `lung_room.py`, `activity_log.py` | Home Assistant runtime glue (`coordinator/{__init__,activity,config,dispatch,faults,irrigation,read_models,tick}.py`), state/zone telemetry readers, shared Lung Room arbiter, runtime activity/command event debouncing |
+| `persistence/` | Versioned runtime `Store` (`store.py`), JSON dict codec with frozen run-history cache (`codec.py`), and config-entry migrations (`migration.py`) |
+| `runs/` | Run lifecycle (`lifecycle.py`, `entry_runs.py`, `metrics.py`, `repository.py`), grow journal (`journal.py`, `journal_service.py`), camera snapshots & timelapse (`snapshots.py`, `snapshot_service.py`), report export (`export.py`) |
+| `advisors/` | Hardware capability inspection (`capabilities.py`), Setup Advisor (`setup.py`), and read-only AI Grow Check (`ai.py`) |
 | `config_flow.py`, `flows/` | Setup wizard (`<= 3` steps), options, subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and selector schemas |
-| `store.py`, `migration.py` | Versioned runtime `Store` and config-entry migrations |
-| `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
+| `services/` + `services.yaml`, `repairs/`, `automation.py`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions (`services/{__init__,targeting,ai}.py`), interactive repair flows (`repairs/{__init__,issues,flows}.py`), table-driven automation triggers and conditions |
 | `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
 | `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
 | `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) code-split via `esbuild` into `bundle/kraut-control-strategy.js` + immutable `bundle/chunks/`, plus Python Lovelace builders, `schemas.py` WS contracts, and `subscriptions.py` push handlers |

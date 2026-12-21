@@ -650,7 +650,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     assert no_arch["growboxes"][0]["runs"][0]["statistics"] == {}
 
     # Also test legacy state where last_run_summary is populated while run_history is empty
-    from custom_components.kraut_control.store import LastRunSummary
+    from custom_components.kraut_control.persistence import LastRunSummary
 
     coord.stored_state.run_history.append(
         LastRunSummary(
@@ -672,7 +672,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
 
     # Auto-export OSError must not abort finish_run; curing->curing appends notes
     with patch(
-        "custom_components.kraut_control.run_lifecycle.async_save_export_file",
+        "custom_components.kraut_control.runs.lifecycle.async_save_export_file",
         side_effect=OSError("disk full"),
     ):
         await coord.async_finish_run(
@@ -1491,18 +1491,18 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
     from custom_components.kraut_control.engine import GrowthPhase
-    from custom_components.kraut_control.export import (
+    from custom_components.kraut_control.persistence import RunJournalEntry, RunSnapshotRecord
+    from custom_components.kraut_control.runs.export import (
         _async_query_period_statistics,
         _discover_metric_entities,
         _write_unique_text_file,
         async_build_growbox_export,
         format_export_markdown,
     )
-    from custom_components.kraut_control.run_lifecycle import (
+    from custom_components.kraut_control.runs.lifecycle import (
         clean_optional_positive_float,
         clean_optional_positive_int,
     )
-    from custom_components.kraut_control.store import RunJournalEntry, RunSnapshotRecord
 
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.r8_lc_t", "24.0")
@@ -1665,7 +1665,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
 
     # R8-09: Timelapse failure during export_run_data is logged and non-fatal
     with patch(
-        "custom_components.kraut_control.export.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.export.async_generate_run_timelapse",
         new=AsyncMock(side_effect=RuntimeError("pil boom")),
     ):
         tl_payload = await async_build_growbox_export(

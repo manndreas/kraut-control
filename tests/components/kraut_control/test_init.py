@@ -192,7 +192,7 @@ async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
         SUBENTRY_TYPE_LUNG_ROOM,
     )
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
-    from custom_components.kraut_control.store import KrautControlStore
+    from custom_components.kraut_control.persistence import KrautControlStore
 
     # R4-04: Failed first refresh must clean up Lung-Room registration & room tracker!
     bad_entry = MockConfigEntry(

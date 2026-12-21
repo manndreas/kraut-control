@@ -29,7 +29,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .capabilities import has_configured_power_telemetry as _has_power_telemetry
+from .advisors.capabilities import has_configured_power_telemetry as _has_power_telemetry
 from .coercion import days_since as _days_since
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -70,7 +70,7 @@ from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
-from .run_repository import runs_of
+from .runs.repository import runs_of
 from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0

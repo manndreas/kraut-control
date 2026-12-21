@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from .adapters import HardwareAdapter, ManualOverrideTracker, StartupGraceTracker
 from .const import DOMAIN
-from .store import KrautControlStore, StoredGrowboxState
+from .persistence import KrautControlStore, StoredGrowboxState
 
 if TYPE_CHECKING:
     from .coordinator import KrautControlCoordinator

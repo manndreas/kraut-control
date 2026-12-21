@@ -16,7 +16,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .const import (
+from ..const import (
     CONF_CIRCULATION_FANS,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EXHAUST_FAN,
@@ -26,8 +26,8 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
 )
-from .entity_state import is_state_unavailable
-from .telemetry import read_power_watts
+from ..entity_state import is_state_unavailable
+from ..telemetry import read_power_watts
 
 TIER_NONE: Final = "none"
 TIER_PASSIVE: Final = "passive"

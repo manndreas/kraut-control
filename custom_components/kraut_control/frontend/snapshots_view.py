@@ -18,7 +18,7 @@ from ..const import (
 )
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
-from ..run_repository import runs_of
+from ..runs.repository import runs_of
 from .const import API_SNAPSHOTS_BASE_URL
 
 _ALLOWED_MIME_BY_SUFFIX: Final[dict[str, str]] = {

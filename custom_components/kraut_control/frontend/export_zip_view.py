@@ -22,9 +22,9 @@ from ..const import (
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
-from ..export import async_build_growbox_export, format_export_markdown
 from ..identifiers import entry_display_name
-from ..snapshots import timelapse_rel_path_for_run
+from ..runs.export import async_build_growbox_export, format_export_markdown
+from ..runs.snapshots import timelapse_rel_path_for_run
 from .const import API_EXPORT_ZIP_BASE_URL
 from .snapshots_view import (
     _find_loaded_entry,

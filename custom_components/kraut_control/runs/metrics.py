@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from .engine import GrowthPhase, PersistentCounters
+from ..engine import GrowthPhase, PersistentCounters
 
 FLOWER_PHASES = frozenset(
     {

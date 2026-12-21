@@ -9,7 +9,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import HardwareAdapter
-from ...capabilities import is_grow_light_dimmable
+from ...advisors.capabilities import is_grow_light_dimmable
 from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT
 from ...engine import (
     compute_next_light_transition_utc,

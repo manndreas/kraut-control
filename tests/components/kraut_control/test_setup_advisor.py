@@ -13,12 +13,17 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.kraut_control.capabilities import (
+from custom_components.kraut_control.advisors.capabilities import (
     TIER_NONE,
     TIER_ON_OFF,
     TIER_PASSIVE,
     TIER_STEPPED,
     TIER_VARIABLE,
+)
+from custom_components.kraut_control.advisors.setup import (
+    build_capability_matrix,
+    evaluate_setup_advisor,
+    format_setup_advisor_markdown,
 )
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -79,16 +84,11 @@ from custom_components.kraut_control.engine import (
     evaluate_tick,
     resolve_effective_targets,
 )
-from custom_components.kraut_control.export import (
+from custom_components.kraut_control.persistence import StoredGrowboxState
+from custom_components.kraut_control.runs.export import (
     async_build_growbox_export,
     format_export_markdown,
 )
-from custom_components.kraut_control.setup_advisor import (
-    build_capability_matrix,
-    evaluate_setup_advisor,
-    format_setup_advisor_markdown,
-)
-from custom_components.kraut_control.store import StoredGrowboxState
 
 
 def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
@@ -536,7 +536,7 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
         EXPORT_FORMAT_MARKDOWN,
     )
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.export import async_save_export_file
+    from custom_components.kraut_control.runs.export import async_save_export_file
 
     hass.config.config_dir = str(tmp_path)
 
@@ -742,7 +742,7 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     hass: HomeAssistant,
 ) -> None:
     """Verify T0-T4 tiers, 10-step UIS classification, drying-tent importance, stages & 72h status."""
-    from custom_components.kraut_control.setup_advisor import (
+    from custom_components.kraut_control.advisors.setup import (
         ADVISOR_STATUS_BOTTLENECK,
         ADVISOR_STATUS_NOT_NEEDED,
         ADVISOR_STATUS_ROOM_OK,
@@ -910,14 +910,14 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
 
-    from custom_components.kraut_control.const import (
-        CONF_PUMP_POWER_SENSOR,
-        CONF_ROOM_EXTRACT_FAN,
-    )
-    from custom_components.kraut_control.setup_advisor import (
+    from custom_components.kraut_control.advisors.setup import (
         ADVISOR_STATUS_BOTTLENECK,
         ADVISOR_STATUS_NONE,
         ADVISOR_STATUS_ROOM_OK,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_PUMP_POWER_SENSOR,
+        CONF_ROOM_EXTRACT_FAN,
     )
 
     # R9-02: Fan with supported_features=None or invalid string & bad number attrs must NOT crash

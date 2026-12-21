@@ -1380,7 +1380,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     from homeassistant.components.sensor import SensorExtraStoredData
     from pytest_homeassistant.common import MockConfigEntry
 
-    from custom_components.kraut_control.capabilities import (
+    from custom_components.kraut_control.advisors.capabilities import (
         circulation_fans_variable_status,
         fan_variable_speed_status,
     )

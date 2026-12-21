@@ -13,9 +13,9 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
-from .identifiers import entity_unique_id
-from .store import RunJournalEntry
+from ..const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
+from ..identifiers import entity_unique_id
+from ..persistence import RunJournalEntry
 
 _LOGGER = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
-from .const import (
+from ..const import (
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
     MAX_JOURNAL_ENTRIES_PER_RUN,
@@ -18,8 +18,8 @@ from .const import (
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
 )
-from .engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
-from .engine.models import (
+from ..engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
+from ..engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,

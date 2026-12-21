@@ -20,6 +20,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from ..activity_log import ActuatorActivityTracker
 from ..adapters import (
     HardwareAdapter,
     ManualOverrideTracker,
@@ -58,24 +59,25 @@ from ..engine import (
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
-from ..journal_service import (
+from ..lung_room import LungRoomDomainCoordinator
+from ..persistence import (
+    KrautControlStore,
+    LastRunSummary,
+    RunJournalEntry,
+    RunMetadata,
+    RunSnapshotRecord,
+    StoredGrowboxState,
+)
+from ..runs.journal_service import (
     async_add_journal_entry as _async_add_journal_entry_impl,
 )
-from ..journal_service import (
-    async_capture_snapshot as _async_capture_snapshot_impl,
-)
-from ..journal_service import (
+from ..runs.journal_service import (
     async_delete_journal_entry as _async_delete_journal_entry_impl,
 )
-from ..journal_service import (
-    async_delete_snapshot as _async_delete_snapshot_impl,
-)
-from ..journal_service import (
+from ..runs.journal_service import (
     async_update_journal_entry as _async_update_journal_entry_impl,
 )
-from ..logbook import ActuatorActivityTracker
-from ..lung_room import LungRoomDomainCoordinator
-from ..run_lifecycle import (
+from ..runs.lifecycle import (
     UNSET,
     apply_finish_run,
     apply_phase_change,
@@ -85,14 +87,12 @@ from ..run_lifecycle import (
     apply_update_run_metadata,
     async_maybe_auto_export,
 )
-from ..run_repository import runs_of
-from ..store import (
-    KrautControlStore,
-    LastRunSummary,
-    RunJournalEntry,
-    RunMetadata,
-    RunSnapshotRecord,
-    StoredGrowboxState,
+from ..runs.repository import runs_of
+from ..runs.snapshot_service import (
+    async_capture_snapshot as _async_capture_snapshot_impl,
+)
+from ..runs.snapshot_service import (
+    async_delete_snapshot as _async_delete_snapshot_impl,
 )
 from ..telemetry import (
     opt_str as _opt_str,
@@ -880,7 +880,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             total_kwh = self.stored_state.counters.energy_kwh_current_run
         else:
             total_kwh = matched_archived.total_energy_kwh if matched_archived is not None else 0.0
-        from ..store import compute_yield_grams_per_kwh
+        from ..persistence import compute_yield_grams_per_kwh
 
         g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
         return target_run_id, updated_meta, g_per_kwh

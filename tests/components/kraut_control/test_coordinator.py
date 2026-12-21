@@ -1208,7 +1208,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     """Verify cold-boot dimmable entity cleanup, heat-only TRV typing, and Lung-Room assist status."""
     from pytest_homeassistant.common import MockConfigEntry
 
-    from custom_components.kraut_control.capabilities import grow_light_dimmable_status
+    from custom_components.kraut_control.advisors.capabilities import grow_light_dimmable_status
     from custom_components.kraut_control.const import (
         CONFIG_ENTRY_MINOR_VERSION,
         CONFIG_ENTRY_VERSION,

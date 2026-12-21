@@ -962,11 +962,11 @@ async def test_reconfigure_phase_revert_and_flower_day_clamping(
     from datetime import UTC, datetime, timedelta
 
     from custom_components.kraut_control.engine import GrowthPhase
-    from custom_components.kraut_control.run_lifecycle import (
+    from custom_components.kraut_control.persistence import StoredGrowboxState
+    from custom_components.kraut_control.runs.lifecycle import (
         apply_phase_change,
         apply_set_phase_day,
     )
-    from custom_components.kraut_control.store import StoredGrowboxState
 
     af_entry = await _create_autoflower_tent(hass)
 

@@ -86,7 +86,7 @@ Bezug: [QA_ROUNDS_1_2.md #4](../qa/2026-12-10_QA_ROUNDS_1_2.md#4-die-kamerainteg
 - [x] In [`const.py`](../../../../custom_components/kraut_control/const.py), [`flow_helpers.py`](../../../../custom_components/kraut_control/flows/helpers.py) und [`options_flow.py`](../../../../custom_components/kraut_control/flows/options.py) eine Kamera-Option `camera_view` (`auto` / `live`, Standard `auto`) ergänzen und in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) in der Zelt-Detailansicht anwenden (damit HA Core's natives WebRTC sofort greift).
 - [x] Optionalen Karten-Typ `camera_card_type` (`picture_entity` Standard vs. `webrtc_camera`) + optionales Feld `camera_stream_url` (RTSP-URL oder `go2rtc`-Streamname) ergänzen; bei Wahl von `webrtc_camera` in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) eine `custom:webrtc-camera`-Karte rendern (mit Hinweis in den Übersetzungen, dass `AlexxIT/WebRTC` installiert sein muss).
 - [x] In [`docs/SETUP.md`](../../../SETUP.md) und [`docs/DIAGNOSTICS.md`](../../../DIAGNOSTICS.md) das `go2rtc`-Rezept (*Generic Camera* mit `/api/frame.jpeg?src=<stream>` als Still-Image-URL für Snapshots/Timelapse + RTSP-Stream-URL) dokumentieren.
-- [x] Alle 10 Sprachdateien ([`strings.json`](../../../../custom_components/kraut_control/strings.json), [`translations/*.json`](../../../../custom_components/kraut_control/translations)), `CONFIG_ENTRY_MINOR_VERSION` / [`migration.py`](../../../../custom_components/kraut_control/migration.py) (falls nötig) sowie Flow- und Dashboard-Tests aktualisieren.
+- [x] Alle 10 Sprachdateien ([`strings.json`](../../../../custom_components/kraut_control/strings.json), [`translations/*.json`](../../../../custom_components/kraut_control/translations)), `CONFIG_ENTRY_MINOR_VERSION` / [`migration.py`](../../../../custom_components/kraut_control/persistence/migration.py) (falls nötig) sowie Flow- und Dashboard-Tests aktualisieren.
 
 ---
 
@@ -191,7 +191,7 @@ Bezug: [QA_ROUNDS_1_2.md #10](../qa/2026-12-10_QA_ROUNDS_1_2.md#10-no-ai-used-du
 
 Bezug: [QA_ROUNDS_1_2.md #11](../qa/2026-12-10_QA_ROUNDS_1_2.md#11-wie-funktioniert-das-aktuell-mit-mehreren-pflanzen-in-einem-zelt-die-unterschiedliche-bewässerungsbedürfnisse-haben)
 
-- **Aufwand:** `S` für Doku & Validierungs-Schutz · `M` für optionale Custom-VWC-Grenzen pro Zone · `L` für eine gemeinsame Master-Pumpe + sequenzielle Zonen-Queue (Engine-State-Machine, Persistenz in [`store.py`](../../../../custom_components/kraut_control/store.py), Coordinator-Dispatch, Schema-Migration, 10 Übersetzungen, umfangreiche Edge-Case-Tests).
+- **Aufwand:** `S` für Doku & Validierungs-Schutz · `M` für optionale Custom-VWC-Grenzen pro Zone · `L` für eine gemeinsame Master-Pumpe + sequenzielle Zonen-Queue (Engine-State-Machine, Persistenz in [`store.py`](../../../../custom_components/kraut_control/persistence/store.py), Coordinator-Dispatch, Schema-Migration, 10 Übersetzungen, umfangreiche Edge-Case-Tests).
 - **Risiko:** `Mittel`–`Hoch` — Bewässerung ist ein `P0`-Hochwassersicherheitsbereich! Bei Master-Pumpe + Ventil-Sequenzierung müssen Leck-Lockout, Leer-Tank-Erkennung, Ventil-Vorlauf/Nachlauf, Neustart-Persistenz und `ΔVWC`-Watchdog in jeder Teilphase absolut wasserdicht bleiben.
 
 ### Doings (#11)
