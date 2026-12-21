@@ -18,6 +18,7 @@ import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Page, sync_playwright
 
@@ -26,6 +27,13 @@ DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
 OUTPUT_DIR = REPO_ROOT / "docs" / "images" / "screenshots"
 BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
+
+# Fixed daytime anchor inside Flower Tent 1's 06:00-18:00 window (10:00 CET = 09:00 UTC)
+# so light-cycle markers, 24h climate charts, journal dates, and activity logs stay
+# deterministic across runs, dates, and developer timezones.
+DEMO_TIMEZONE = "Europe/Berlin"
+DEMO_FIXED_NOW = datetime(2026, 12, 19, 10, 0, 0, tzinfo=ZoneInfo(DEMO_TIMEZONE))
+DEMO_FIXED_NOW_UTC = DEMO_FIXED_NOW.astimezone(UTC)
 
 VIEWPORT_MAIN = {"width": 1200, "height": 760}
 VIEWPORT_OVERVIEW = {"width": 1200, "height": 620}
@@ -283,7 +291,7 @@ def _seed_recorder_history() -> None:
     if not db_path.exists():
         return
 
-    now_ts = time.time()
+    now_ts = DEMO_FIXED_NOW_UTC.timestamp()
     steps = 49
     step_s = 1800  # 30 minutes across 48 intervals -> full 24h window
 
@@ -413,12 +421,8 @@ def _create_demo_ai_task(token: str) -> str:
 
 
 def _demo_lights_on_time() -> str:
-    """Keep Flower Tent 1 inside its 12h daytime window regardless of capture hour."""
-    hour = time.localtime().tm_hour
-    # Stay >=1h clear of 06:00/18:00 transitions to avoid pre-dark purge or dark-hour lockouts.
-    if 7 <= hour < 17:
-        return "06:00:00"
-    return f"{(hour - 4) % 24:02d}:00:00"
+    """Return Flower Tent 1's fixed 12/12 lights-on time (DEMO_FIXED_NOW is 10:00 CET)."""
+    return "06:00:00"
 
 
 def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -446,6 +450,21 @@ def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
     """Seed a realistic 6-phase, 85-day run history into Flower Tent 1's store and reload."""
+    # Read the steady-state instant stability score before disabling so the seeded EMA stays
+    # invariant across 30s ticks instead of drifting between Light and Dark captures.
+    steady_stability = 69.8
+    try:
+        stab_state = _http_json(
+            "GET",
+            "/api/states/sensor.flower_tent_1_stability_score",
+            token=token,
+        )
+        instant = stab_state.get("attributes", {}).get("instant_score")
+        if isinstance(instant, int | float):
+            steady_stability = round(float(instant), 2)
+    except RuntimeError:
+        pass
+
     # Disable the entry first so HA unloads & flushes cleanly before we patch storage on disk.
     _ws_command(
         token,
@@ -458,7 +477,7 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
     raw = json.loads(store_path.read_text(encoding="utf-8"))
     data = raw["data"]
 
-    now_utc = datetime.now(UTC)
+    now_utc = DEMO_FIXED_NOW_UTC
     phase_segments: tuple[tuple[str, int], ...] = (
         ("seedling", 10),
         ("early_veg", 14),
@@ -513,6 +532,8 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
     data["lifetime_energy_kwh"] = 612.4
     data["carbon_filter_wear_hours"] = 1240.0
     data["accumulated_dli_mol_m2_d"] = 21.4
+    # Pin EMA to steady-state instant_score so 30s ticks do not drift between screenshots.
+    data["stability_score_ema"] = steady_stability
     # run_stability_sum_hours stores sum(score_pct * hours), so 181356 / 2040 = 88.9% run avg.
     data["run_stability_sum_hours"] = 181356.0
     data["run_stability_hours"] = 2040.0
@@ -920,7 +941,7 @@ def _inject_auth(page: Page, tokens: dict[str, Any], *, dark: bool = False) -> N
         {
             "hassUrl": BASE_URL,
             "clientId": CLIENT_ID,
-            "expires": int(time.time() * 1000) + 1800_000,
+            "expires": int(DEMO_FIXED_NOW_UTC.timestamp() * 1000) + 1800_000,
             "access_token": tokens["access_token"],
             "refresh_token": tokens["refresh_token"],
             "token_type": "Bearer",
@@ -963,14 +984,14 @@ def _capture_theme(
     page.goto(f"{BASE_URL}/kraut-control/overview")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _dismiss_http_confirm_if_present(page)
-    _settle_ui(page, 1800)
+    _settle_ui(page, 1400)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
 
     # 2) Dashboard: Flower Tent 1 Cockpit (clean 1-screen tab with Climate Chart & Light Cycle)
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    _settle_ui(page, 1800)
+    _settle_ui(page, 1400)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
 
     # 2a) Dashboard: Irrigation & Root-Zone Card (cleanly framed single-column section crop)
@@ -1007,7 +1028,7 @@ def _capture_theme(
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/drying_tent_60_60")
     page.locator("kraut-control-curing-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1800)
+    _settle_ui(page, 1400)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-drying-{mode}.png"))
 
     # 2c) Subview: Grow Journal & Interactive Timeline (plus complete Run & Maintenance sidebar)
@@ -1015,20 +1036,20 @@ def _capture_theme(
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
     page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
     page.locator("kraut-control-run-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1800)
+    _settle_ui(page, 1400)
     page.screenshot(path=str(OUTPUT_DIR / f"subview-journal-{mode}.png"))
 
     # 2d) Subview: Regulated Devices & Fine Offsets
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
     page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1800)
+    _settle_ui(page, 1400)
     page.screenshot(path=str(OUTPUT_DIR / f"subview-devices-{mode}.png"))
 
     # 3) Dashboard: Dedicated Lung Room Tab
     page.goto(f"{BASE_URL}/kraut-control/lung-rooms")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    _settle_ui(page, 1800)
+    _settle_ui(page, 1400)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-lung-room-{mode}.png"))
 
     # 4-8) Interactive Field Guide Tabs (with SVG charts, AI tab & Setup Advisor)
@@ -1061,7 +1082,15 @@ def _capture_theme(
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
     page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-    _settle_ui(page, 1500)
+    # Wait for HA's async config_subentries translations ("+ Add Lung Room" labels);
+    # reload once if HA mounted the page before its translation bundle resolved.
+    try:
+        page.get_by_text("Add Lung Room").first.wait_for(timeout=4000)
+    except Exception:  # noqa: BLE001
+        page.reload()
+        page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
+        page.get_by_text("Add Lung Room").first.wait_for(timeout=15000)
+    _settle_ui(page, 1200)
     page.screenshot(path=str(OUTPUT_DIR / f"integration-overview-{mode}.png"))
 
     # Area/Device registries are WebSocket-only, so resolve & assign them once on the first pass.
@@ -1196,8 +1225,12 @@ def _capture_all(tokens: dict[str, Any]) -> None:
                 viewport=VIEWPORT_MAIN,
                 device_scale_factor=1,
                 color_scheme="dark" if dark else "light",
+                timezone_id=DEMO_TIMEZONE,
+                locale="en-US",
             )
             page = ctx.new_page()
+            # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
+            page.clock.set_fixed_time(DEMO_FIXED_NOW)
             _inject_auth(page, tokens, dark=dark)
             device_map = _capture_theme(page, mode=mode, device_map=device_map)
             ctx.close()
@@ -1207,10 +1240,39 @@ def _capture_all(tokens: dict[str, Any]) -> None:
     _optimize_screenshots(OUTPUT_DIR)
 
 
+def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
+    """Launch Home Assistant with its wall clock anchored to ``iso_timestamp``."""
+    try:
+        import time_machine
+    except ImportError:
+        print(
+            "ERROR: time-machine is required for deterministic screenshots. "
+            "Install it in .venv-screenshots via: .venv-screenshots/bin/pip install time-machine",
+            file=sys.stderr,
+        )
+        return 1
+
+    from homeassistant.__main__ import main as ha_main
+
+    # Remove REPO_ROOT from sys.path so Home Assistant resolves `custom_components`
+    # from `config_dir` (which holds both the kraut_control symlink and demo_ai_task).
+    repo_str = str(REPO_ROOT)
+    sys.path[:] = [p for p in sys.path if p not in ("", repo_str)]
+
+    # tick=True preserves asyncio, OAuth tokens, Recorder flushes, and coordinator ticks while
+    # anchoring wall-clock time to DEMO_FIXED_NOW; monotonic clocks remain untouched.
+    with time_machine.travel(iso_timestamp, tick=True):
+        sys.argv = ["hass", "-c", config_dir]
+        return int(ha_main() or 0)
+
+
 def main() -> int:
     if "--optimize-only" in sys.argv[1:]:
         _optimize_screenshots(OUTPUT_DIR)
         return 0
+
+    if len(sys.argv) >= 4 and sys.argv[1] == "--run-demo-hass":
+        return _run_demo_hass(sys.argv[2], sys.argv[3])
 
     hass_bin = Path(sys.executable).parent / "hass"
     if not hass_bin.exists():
@@ -1220,9 +1282,17 @@ def main() -> int:
     _prepare_demo_dir()
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    env["TZ"] = DEMO_TIMEZONE
 
     proc = subprocess.Popen(
-        [str(hass_bin), "-c", str(DEMO_CONFIG_DIR)],
+        [
+            sys.executable,
+            "-m",
+            "tools.capture_screenshots",
+            "--run-demo-hass",
+            str(DEMO_CONFIG_DIR),
+            DEMO_FIXED_NOW.isoformat(),
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -1352,7 +1422,7 @@ def main() -> int:
             },
             token=token,
         )
-        now_utc = datetime.now(UTC)
+        now_utc = DEMO_FIXED_NOW_UTC
         seeded_entries: tuple[tuple[str, str, timedelta | None, bool], ...] = (
             (
                 "training",
