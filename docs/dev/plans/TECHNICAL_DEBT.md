@@ -3,8 +3,8 @@
 > **Source:** Architecture review of `v0.12.0+` (Dec 2026), covering ~44k LOC
 > Python (`custom_components/kraut_control/`) and ~46k LOC TypeScript/Lit
 > (`frontend/src/`), tests excluded.
-> **Status:** Phase 1 done on branch `refactor/consistency-single-source`;
-> Phases 2 and 3 done; Phases 4–6 open.
+> **Status:** Phases 1–3 done; Phase 4 partly done (TD-19 partly, TD-22–TD-25
+> done; TD-20/TD-21 open); Phases 5–6 open.
 
 This is the single backlog for architectural cleanups. Feature ideas stay in
 [IDEAS.md](../IDEAS.md); finished work moves to [archive/](../archive/README.md).

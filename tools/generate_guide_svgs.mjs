@@ -9,9 +9,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../frontend/src/cards/field_guide/fallbacks.ts";
+import {
+  FALLBACK_PHASES,
+  FALLBACK_SUBSTRATES,
+} from "../frontend/src/cards/field_guide/fallbacks.ts";
 import { svpKpa } from "../frontend/src/cards/field_guide/physics.ts";
-import { renderBotanicalLeafEmblem, renderSymptomSvg } from "../frontend/src/cards/field_guide/svgs.ts";
+import {
+  renderBotanicalLeafEmblem,
+  renderSymptomSvg,
+} from "../frontend/src/cards/field_guide/svgs.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(repoRoot, "docs/images/guide");
