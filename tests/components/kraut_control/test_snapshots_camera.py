@@ -981,7 +981,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         ZoneEnvironment,
         ZoneKind,
     )
-    from custom_components.kraut_control.runs.journal_service import (
+    from custom_components.kraut_control.runs.snapshot_service import (
         _async_sync_timelapse_after_delete,
         async_capture_snapshot,
         async_maybe_capture_scheduled_snapshot,
@@ -1204,7 +1204,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
                 new=AsyncMock(return_value=valid_png),
             ),
             patch(
-                "custom_components.kraut_control.runs.journal_service.async_capture_run_snapshot",
+                "custom_components.kraut_control.runs.snapshot_service.async_capture_run_snapshot",
                 side_effect=_capture_during_run_change,
             ),
         ):
