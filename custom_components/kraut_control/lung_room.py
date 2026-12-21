@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigSubentry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -176,14 +176,28 @@ class LungRoomDomainCoordinator:
     ) -> list[KrautControlCoordinator]:
         """Persist a Lung-Room setting on ``origin`` and mirror it to sharing growboxes.
 
-        Owns reload suppression: it is armed before every subentry update and rolled back
-        when Home Assistant treats the update as a no-op. Returns sibling coordinators the
-        caller must refresh.
+        Owns reload suppression: it is armed only for loaded entries with registered update
+        listeners and rolled back on no-op or exception so tokens never leak. Returns sibling
+        coordinators the caller must refresh.
         """
-        origin.suppress_next_reload()
-        if not self._hass.config_entries.async_update_subentry(
-            origin.entry, lung_sub, data=dict(new_data)
-        ):
+        if not changed_keys:
+            return []
+
+        def _should_suppress(entry: ConfigEntry[Any]) -> bool:
+            return entry.state is ConfigEntryState.LOADED and bool(entry.update_listeners)
+
+        origin_armed = _should_suppress(origin.entry)
+        if origin_armed:
+            origin.suppress_next_reload()
+        try:
+            origin_updated = self._hass.config_entries.async_update_subentry(
+                origin.entry, lung_sub, data=dict(new_data)
+            )
+        except Exception:
+            if origin_armed:
+                origin.consume_reload_suppression()
+            raise
+        if origin_armed and not origin_updated:
             origin.consume_reload_suppression()
 
         room_key = origin.room_key or lung_room_key(lung_sub)
@@ -191,17 +205,27 @@ class LungRoomDomainCoordinator:
         for other_entry, other_sub in iter_lung_room_siblings(
             self._hass, exclude_entry_id=origin.entry.entry_id, room_keys={room_key}
         ):
-            runtime = getattr(other_entry, "runtime_data", None)
+            runtime = (
+                getattr(other_entry, "runtime_data", None)
+                if other_entry.state is ConfigEntryState.LOADED
+                else None
+            )
             other_coord: KrautControlCoordinator | None = (
                 runtime.coordinator if runtime is not None else None
             )
-            if other_coord is not None:
+            sibling_armed = other_coord is not None and _should_suppress(other_entry)
+            if sibling_armed and other_coord is not None:
                 other_coord.suppress_next_reload()
-            updated = self._hass.config_entries.async_update_subentry(
-                other_entry, other_sub, data={**other_sub.data, **changed_keys}
-            )
+            try:
+                updated = self._hass.config_entries.async_update_subentry(
+                    other_entry, other_sub, data={**other_sub.data, **changed_keys}
+                )
+            except Exception:
+                if sibling_armed and other_coord is not None:
+                    other_coord.consume_reload_suppression()
+                raise
             if other_coord is not None:
-                if not updated:
+                if sibling_armed and not updated:
                     other_coord.consume_reload_suppression()
                 siblings.append(other_coord)
         return siblings

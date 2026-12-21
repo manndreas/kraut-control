@@ -435,7 +435,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
-        value_fn=lambda d: d.result.counters.stability_score_ema,
+        value_fn=lambda d: resolve_stability_summary(d.result, d.result.counters).current_pct,
         extra_attrs_fn=_stability_score_attributes,
     ),
     KrautControlSensorDescription(
@@ -841,7 +841,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
-        self._cached_key: tuple[int, str, float, str] | None = None
+        self._cached_key: tuple[datetime, float, datetime | None, str, float, str] | None = None
         self._cached_forecast: RunEnergyProjection | None = None
 
     def _compute_projection(self) -> RunEnergyProjection:
@@ -857,11 +857,20 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         )
         active_phase = self.coordinator.stored_state.active_phase
         genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
-        cache_key = (id(data), active_phase.value, price, genetics.value)
+        counters = data.result.counters
+        # Key on immutable forecast inputs instead of id(data), which CPython can recycle after GC.
+        cache_key = (
+            data.snapshot.now_utc,
+            counters.energy_kwh_current_run,
+            counters.run_started_at,
+            active_phase.value,
+            price,
+            genetics.value,
+        )
         if self._cached_key == cache_key and self._cached_forecast is not None:
             return self._cached_forecast
         forecast = compute_run_energy_projection(
-            counters=data.result.counters,
+            counters=counters,
             now_utc=data.snapshot.now_utc,
             active_phase=active_phase,
             genetics=genetics,

@@ -113,7 +113,7 @@ def is_time_in_window(current: time, start: time, end: time) -> bool:
     return cur_m >= start_m or cur_m < end_m
 
 
-def _resolve_local_cycle_anchors(
+def resolve_local_cycle_anchors(
     local_dt: datetime,
     lights_on_time: time,
 ) -> tuple[datetime, datetime, datetime, str]:
@@ -170,7 +170,7 @@ def evaluate_photoperiod_window(
     dark_duration_m = _MINUTES_PER_DAY - on_duration_m
 
     if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
-        now_utc, anchor_utc, next_on_utc, cycle_start_date = _resolve_local_cycle_anchors(
+        now_utc, anchor_utc, next_on_utc, cycle_start_date = resolve_local_cycle_anchors(
             local_dt, lights_on_time
         )
         elapsed_since_on = max(0.0, (now_utc - anchor_utc).total_seconds() / 60.0)
@@ -248,7 +248,7 @@ def compute_next_light_transition_utc(
 
     on_duration_m = hours_on * 60.0
     if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
-        cur_utc, anchor_utc, next_on_utc, _ = _resolve_local_cycle_anchors(local_dt, lights_on_time)
+        cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(local_dt, lights_on_time)
         off_utc = anchor_utc + timedelta(minutes=on_duration_m)
         if off_utc >= next_on_utc:
             return next_on_utc + timedelta(minutes=on_duration_m)

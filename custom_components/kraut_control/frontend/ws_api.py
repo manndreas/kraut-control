@@ -117,23 +117,25 @@ async def _build_journal_async(
     )
     if cache_key is not None:
         rel_path = cache_key[0]
+        start_epoch = int(timelapse_cache.get("epoch", 0)) if timelapse_cache is not None else 0
         if (
             timelapse_cache is not None
-            and not timelapse_cache.get("dirty", True)
+            and timelapse_cache.get("cached_epoch") == start_epoch
             and timelapse_cache.get("key") == cache_key
         ):
             active_tl_exists = bool(timelapse_cache["exists"])
         else:
             tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
             active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)
-            if timelapse_cache is not None:
+            # Only populate cache if no concurrent non-tick signal bumped epoch while stat() ran.
+            if timelapse_cache is not None and int(timelapse_cache.get("epoch", 0)) == start_epoch:
                 timelapse_cache["key"] = cache_key
                 timelapse_cache["exists"] = active_tl_exists
-                timelapse_cache["dirty"] = False
+                timelapse_cache["cached_epoch"] = start_epoch
     elif timelapse_cache is not None:
         timelapse_cache["key"] = None
         timelapse_cache["exists"] = False
-        timelapse_cache["dirty"] = False
+        timelapse_cache["cached_epoch"] = int(timelapse_cache.get("epoch", 0))
     return build_journal_response(
         hass,
         language=language,
@@ -301,11 +303,11 @@ def _make_subscribe_handler(
             kwargs = _extract_widget_kwargs(spec, msg)
             on_non_tick: Callable[[], None] | None = None
             if spec.cache_timelapse:
-                tl_cache: dict[str, Any] = {"dirty": True}
+                tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
                 kwargs["timelapse_cache"] = tl_cache
 
                 def _mark_dirty() -> None:
-                    tl_cache["dirty"] = True
+                    tl_cache["epoch"] = int(tl_cache.get("epoch", 0)) + 1
 
                 on_non_tick = _mark_dirty
             _subscribe_async_widget_payload(

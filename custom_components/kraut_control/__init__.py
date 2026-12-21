@@ -164,6 +164,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         domain_arbiter.set_member_refresh_callback(coordinator.room_key, entry.entry_id, None)
         override_tracker.async_stop()
         await coordinator.async_shutdown_entry()
+        if hasattr(entry, "runtime_data"):
+            delattr(entry, "runtime_data")
         raise
     return True
 

@@ -246,7 +246,7 @@ def _build_active_run_summary(
         "substrate_note": cur_meta.substrate_note,
         "dry_yield_grams": cur_meta.dry_yield_grams,
         "yield_grams_per_kwh": compute_yield_grams_per_kwh(
-            cur_meta.dry_yield_grams, counters.energy_kwh_current_run
+            cur_meta.dry_yield_grams, view.energy_kwh
         ),
         "started_at": (
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
@@ -255,9 +255,9 @@ def _build_active_run_summary(
         "total_days": view.total_days,
         "flower_days": view.flower_days,
         "total_energy_kwh": active_kwh,
-        "estimated_cost": round(active_kwh * price, 2),
+        "estimated_cost": round(view.energy_kwh * price, 2),
         "currency": currency,
-        "average_stability_score": round(view.average_stability_score, 1),
+        "average_stability_score": view.average_stability_score,
         "journal_count": len(state.current_run_journal),
         "snapshot_count": len(state.current_run_snapshots),
         "has_timelapse": cur_has_tl,

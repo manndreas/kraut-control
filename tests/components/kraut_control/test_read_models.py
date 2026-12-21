@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -55,3 +56,281 @@ def test_stability_ok_and_climate_sensor_override() -> None:
         climate_sensors_unavailable=True,
     )
     assert hidden.current_pct is None
+
+
+def test_stability_sensor_uses_read_model_and_hides_stale_ema() -> None:
+    """TD-08: sensor.*_stability_score matches cards and returns None when sensors fail."""
+    from custom_components.kraut_control.sensor import GROWBOX_SENSOR_DESCRIPTIONS
+
+    desc = next(d for d in GROWBOX_SENSOR_DESCRIPTIONS if d.key == "stability_score")
+    assert desc.value_fn is not None
+
+    offline_data = SimpleNamespace(
+        result=SimpleNamespace(
+            counters=PersistentCounters(stability_score_ema=99.0),
+            stability_breakdown=SimpleNamespace(
+                limiting_factor="sensor_unavailable", instant_score=0.0
+            ),
+            growbox_metrics=None,
+        )
+    )
+    assert desc.value_fn(offline_data) is None  # type: ignore[arg-type]
+
+    online_data = SimpleNamespace(
+        result=SimpleNamespace(
+            counters=PersistentCounters(stability_score_ema=93.14),
+            stability_breakdown=SimpleNamespace(limiting_factor="optimal", instant_score=95.0),
+            growbox_metrics=object(),
+        )
+    )
+    assert desc.value_fn(online_data) == 93.1  # type: ignore[arg-type]
+
+
+def test_projected_run_cost_sensor_cache_keys_on_values_not_object_id() -> None:
+    """TD-35: Mutating inputs on the same coordinator.data object invalidates forecast cache."""
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.kraut_control.const import CONF_GENETICS_TYPE
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.sensor import KrautControlProjectedRunCostSensor
+
+    start = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
+    now = start + timedelta(hours=48)
+    counters = PersistentCounters(run_started_at=start, energy_kwh_current_run=10.0)
+    data = SimpleNamespace(
+        snapshot=SimpleNamespace(now_utc=now),
+        result=SimpleNamespace(counters=counters),
+    )
+    coord = SimpleNamespace(
+        entry=SimpleNamespace(
+            entry_id="e1",
+            title="Tent",
+            data={CONF_GENETICS_TYPE: "photoperiod"},
+            options={"electricity_price_per_kwh": 0.30},
+        ),
+        stored_state=SimpleNamespace(active_phase=GrowthPhase.EARLY_VEG),
+        data=data,
+    )
+    sensor = KrautControlProjectedRunCostSensor(coord)  # type: ignore[arg-type]
+    first = sensor._compute_projection()
+    assert first.projection is not None
+    # Same object id(data) with updated energy MUST recompute instead of hitting stale id(data) cache
+    data.result.counters = replace(counters, energy_kwh_current_run=20.0)
+    second = sensor._compute_projection()
+    assert second.projection is not None
+    assert second.projection.projected_total_kwh > first.projection.projected_total_kwh
+
+
+def test_entry_display_name_handles_empty_whitespace_and_none() -> None:
+    """TD-09: Empty, whitespace, or None CONF_NAME falls back to title then DEFAULT_NAME."""
+    from homeassistant.const import CONF_NAME
+
+    from custom_components.kraut_control.const import DEFAULT_NAME
+    from custom_components.kraut_control.identifiers import entry_display_name
+
+    assert entry_display_name(SimpleNamespace(data={CONF_NAME: ""}, title="Tent A")) == "Tent A"  # type: ignore[arg-type]
+    assert entry_display_name(SimpleNamespace(data={CONF_NAME: "   "}, title="Tent B")) == "Tent B"  # type: ignore[arg-type]
+    assert entry_display_name(SimpleNamespace(data={CONF_NAME: None}, title="")) == DEFAULT_NAME  # type: ignore[arg-type]
+    assert entry_display_name(SimpleNamespace(data={CONF_NAME: " My Box "}, title="X")) == "My Box"  # type: ignore[arg-type]
+
+
+def test_compute_clamped_lung_room_update_respects_tuning_bounds() -> None:
+    """TD-11: Lung room clamping matches TUNING_BOUNDS instead of wider hardcoded limits."""
+    from custom_components.kraut_control.bindings import TUNING_BOUNDS
+    from custom_components.kraut_control.const import CONF_MAX_ROOM_TEMP_C, CONF_MIN_ROOM_TEMP_C
+    from custom_components.kraut_control.coordinator.config import compute_clamped_lung_room_update
+
+    new_min, changed_min = compute_clamped_lung_room_update(
+        {CONF_MIN_ROOM_TEMP_C: 18.0, CONF_MAX_ROOM_TEMP_C: 24.0},
+        CONF_MIN_ROOM_TEMP_C,
+        30.0,
+    )
+    assert new_min[CONF_MIN_ROOM_TEMP_C] == TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C].maximum == 26.0
+    assert new_min[CONF_MAX_ROOM_TEMP_C] == 26.5
+    assert changed_min == {CONF_MIN_ROOM_TEMP_C: 26.0, CONF_MAX_ROOM_TEMP_C: 26.5}
+
+    new_max, changed_max = compute_clamped_lung_room_update(
+        {CONF_MIN_ROOM_TEMP_C: 18.0, CONF_MAX_ROOM_TEMP_C: 24.0},
+        CONF_MAX_ROOM_TEMP_C,
+        13.0,
+    )
+    assert new_max[CONF_MAX_ROOM_TEMP_C] == TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C].minimum == 16.0
+    assert new_max[CONF_MIN_ROOM_TEMP_C] == 15.5
+    assert changed_max == {CONF_MAX_ROOM_TEMP_C: 16.0, CONF_MIN_ROOM_TEMP_C: 15.5}
+
+
+async def test_write_shared_room_settings_suppression_safety(hass: Any) -> None:
+    """TD-13: No-op, exception rollback, and non-LOADED sibling never leak suppression tokens."""
+    from unittest.mock import MagicMock
+
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_MAX_ROOM_RH_PCT,
+        CONF_ROOM_NAME,
+        DOMAIN,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+
+    origin_entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"name": "Origin"},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement",
+                "unique_id": "lung_room_basement",
+                "data": {CONF_ROOM_NAME: "Basement", CONF_MAX_ROOM_RH_PCT: 55.0},
+            }
+        ],
+    )
+    origin_entry.add_to_hass(hass)
+    origin_entry.mock_state(hass, ConfigEntryState.LOADED)
+    origin_entry.add_update_listener(MagicMock())
+
+    sibling_entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"name": "Sibling"},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement",
+                "unique_id": "lung_room_basement",
+                "data": {CONF_ROOM_NAME: "Basement", CONF_MAX_ROOM_RH_PCT: 55.0},
+            }
+        ],
+    )
+    sibling_entry.add_to_hass(hass)
+    # Mid-setup sibling: runtime_data present, NOT LOADED yet and no update_listeners
+    sibling_coord = SimpleNamespace(
+        entry=sibling_entry,
+        _count=0,
+        suppress_next_reload=MagicMock(),
+        consume_reload_suppression=MagicMock(),
+    )
+    sibling_entry.runtime_data = SimpleNamespace(coordinator=sibling_coord)
+
+    origin_suppress = 0
+
+    def _sup() -> None:
+        nonlocal origin_suppress
+        origin_suppress += 1
+
+    def _consume() -> bool:
+        nonlocal origin_suppress
+        if origin_suppress > 0:
+            origin_suppress -= 1
+            return True
+        return False
+
+    origin_coord = SimpleNamespace(
+        entry=origin_entry,
+        room_key="basement",
+        suppress_next_reload=_sup,
+        consume_reload_suppression=_consume,
+    )
+    origin_sub = next(iter(origin_entry.subentries.values()))
+    arbiter = LungRoomDomainCoordinator.async_get(hass)
+
+    # 1) Empty changed_keys returns early without arming suppression or touching siblings
+    assert arbiter.write_shared_room_settings(origin_coord, origin_sub, origin_sub.data, {}) == []  # type: ignore[arg-type]
+    assert origin_suppress == 0
+
+    # 2) Exception during async_update_subentry rolls back suppression cleanly
+    orig_update = hass.config_entries.async_update_subentry
+    hass.config_entries.async_update_subentry = MagicMock(side_effect=RuntimeError("boom"))
+    try:
+        with pytest.raises(RuntimeError, match="boom"):
+            arbiter.write_shared_room_settings(
+                origin_coord,  # type: ignore[arg-type]
+                origin_sub,
+                {**origin_sub.data, CONF_MAX_ROOM_RH_PCT: 60.0},
+                {CONF_MAX_ROOM_RH_PCT: 60.0},
+            )
+        assert origin_suppress == 0
+    finally:
+        hass.config_entries.async_update_subentry = orig_update
+
+    # 3) Mid-setup sibling does NOT get suppress_next_reload() armed
+    siblings = arbiter.write_shared_room_settings(
+        origin_coord,  # type: ignore[arg-type]
+        origin_sub,
+        {**origin_sub.data, CONF_MAX_ROOM_RH_PCT: 60.0},
+        {CONF_MAX_ROOM_RH_PCT: 60.0},
+    )
+    assert siblings == []
+    sibling_coord.suppress_next_reload.assert_not_called()
+
+
+async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
+    """TD-15: Ignore stale runtime_data unless LOADED, sanitize genetics, keep entry defaults."""
+    from unittest.mock import AsyncMock
+
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_GENETICS_TYPE,
+        CONF_INITIAL_PHASE,
+        CONF_OPERATING_MODE,
+        DOMAIN,
+    )
+    from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
+    from custom_components.kraut_control.persistence import KrautControlStore
+    from custom_components.kraut_control.runs.entry_runs import (
+        async_clear_irrigation_lockout,
+        async_start_new_run_for_entry,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "name": "Unloaded Box",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
+            CONF_OPERATING_MODE: OperatingMode.ADVISOR.value,
+        },
+    )
+    entry.add_to_hass(hass)
+    # Stale runtime_data while NOT LOADED must NOT be invoked
+    dead_coord = SimpleNamespace(
+        async_start_new_run=AsyncMock(),
+        async_clear_zone_lockout=AsyncMock(),
+    )
+    entry.runtime_data = SimpleNamespace(coordinator=dead_coord)
+    assert entry.state is not ConfigEntryState.LOADED
+
+    # 1) Unloaded clear_lockout with no store yet preserves configured phase & mode defaults
+    assert await async_clear_irrigation_lockout(hass, entry, "zone_1") is True
+    dead_coord.async_clear_zone_lockout.assert_not_awaited()
+    loaded_state = await KrautControlStore(hass, entry.entry_id).async_load()
+    assert loaded_state.active_phase is GrowthPhase.LATE_FLOWER
+    assert loaded_state.operating_mode is OperatingMode.ADVISOR
+
+    # 2) Unloaded start_new_run writes sanitized genetics_type, not invalid raw strings
+    await async_start_new_run_for_entry(
+        hass,
+        entry,
+        initial_phase=GrowthPhase.EARLY_VEG,
+        run_name="Run 2",
+        phase_day=1,
+        operating_mode=OperatingMode.AUTOPILOT,
+        genetics_type="  AUTOFLOWER  ",
+    )
+    dead_coord.async_start_new_run.assert_not_awaited()
+    assert entry.data[CONF_GENETICS_TYPE] == "autoflower"
+
+    await async_start_new_run_for_entry(
+        hass,
+        entry,
+        initial_phase=GrowthPhase.EARLY_VEG,
+        run_name="Run 3",
+        phase_day=1,
+        operating_mode=OperatingMode.AUTOPILOT,
+        genetics_type="not_a_real_genetics",
+    )
+    # Invalid genetics must NOT overwrite entry.data with an unvalidated string
+    assert entry.data[CONF_GENETICS_TYPE] == "autoflower"

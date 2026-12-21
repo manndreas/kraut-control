@@ -425,9 +425,9 @@ def _run_metadata_from_dict(raw: Any) -> RunMetadata:
     )
 
 
-@lru_cache(maxsize=64)
-def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
-    """Serialize an immutable archived run summary (cached across routine tick saves)."""
+@lru_cache(maxsize=128)
+def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
+    """Serialize an immutable archived run summary once for reuse across routine tick saves."""
     return {
         "run_id": summary.run_id,
         "run_number": max(1, int(summary.run_number)),
@@ -459,6 +459,24 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
         "timelapse_path": summary.timelapse_path,
         "journal": [
             _journal_entry_to_dict(item) for item in summary.journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+        ],
+    }
+
+
+def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
+    """Return a fresh mutable copy of the cached summary dict so callers cannot poison the cache."""
+    cached = _build_cached_run_summary_dict(summary)
+    return {
+        **cached,
+        "phase_history": [dict(rec) for rec in cached["phase_history"]],
+        "snapshots": [dict(rec) for rec in cached["snapshots"]],
+        "journal": [
+            (
+                {**item, "burped_container_ids": list(item["burped_container_ids"])}
+                if "burped_container_ids" in item
+                else dict(item)
+            )
+            for item in cached["journal"]
         ],
     }
 

@@ -589,3 +589,60 @@ async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None
     await _wait_until(lambda: len(conn.messages) == 1)
     assert calls == 2
     conn.subscriptions[205]()
+
+
+async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: HomeAssistant) -> None:
+    """TD-27: A concurrent epoch bump during executor stat() must not be clobbered."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.frontend.ws_api import _build_journal_async
+
+    entry = await create_tent(hass, "Epoch Tent")
+    tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
+    stat_calls = 0
+
+    def _racing_file_exists(path: Path) -> bool:
+        nonlocal stat_calls
+        stat_calls += 1
+        if stat_calls == 1:
+            # Simulate a concurrent journal/config signal bumping epoch while stat() runs
+            tl_cache["epoch"] += 1
+            return False
+        return True
+
+    with patch(
+        "custom_components.kraut_control.frontend.ws_api._file_exists",
+        side_effect=_racing_file_exists,
+    ):
+        first = await _build_journal_async(
+            hass,
+            language="en",
+            growbox=entry.title,
+            timelapse_cache=tl_cache,
+        )
+        assert stat_calls == 1
+        assert first["runs"][0]["has_timelapse"] is False
+        # Because epoch bumped mid-flight, cached_epoch MUST NOT match the new epoch
+        assert tl_cache["cached_epoch"] != tl_cache["epoch"]
+
+        # Next call re-stats and observes True, then caches cleanly at the settled epoch
+        second = await _build_journal_async(
+            hass,
+            language="en",
+            growbox=entry.title,
+            timelapse_cache=tl_cache,
+        )
+        assert stat_calls == 2
+        assert second["runs"][0]["has_timelapse"] is True
+        assert tl_cache["cached_epoch"] == tl_cache["epoch"]
+
+        # Subsequent call at same epoch reuses cache without calling stat()
+        third = await _build_journal_async(
+            hass,
+            language="en",
+            growbox=entry.title,
+            timelapse_cache=tl_cache,
+        )
+        assert stat_calls == 2
+        assert third["runs"][0]["has_timelapse"] is True

@@ -644,23 +644,37 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if str(self.entry.data.get(CONF_GENETICS_TYPE, "")) == genetics_type:
             return
         # Increment before async_update_entry (HA fires listeners synchronously) and roll back
-        # if unchanged so a leftover token never swallows a later real reload.
-        self.suppress_next_reload()
-        changed = self.hass.config_entries.async_update_entry(
-            self.entry,
-            data={**self.entry.data, CONF_GENETICS_TYPE: genetics_type},
-        )
-        if not changed:
-            self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
+        # on no-op or exception so a leftover token never swallows a later real reload.
+        armed = bool(self.entry.update_listeners)
+        if armed:
+            self.suppress_next_reload()
+        try:
+            changed = self.hass.config_entries.async_update_entry(
+                self.entry,
+                data={**self.entry.data, CONF_GENETICS_TYPE: genetics_type},
+            )
+        except Exception:
+            if armed:
+                self.consume_reload_suppression()
+            raise
+        if armed and not changed:
+            self.consume_reload_suppression()
 
     async def async_update_option_value(self, key: str, value: Any) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
-        # Same pre-increment / no-op rollback pattern as _sync_active_entry_genetics.
-        self._suppress_reload_count += 1
+        # Compute clamped options before arming suppression so errors cannot leak a token.
         new_opts = compute_clamped_option_update(self.entry.options, key, value)
-        changed = self.hass.config_entries.async_update_entry(self.entry, options=new_opts)
-        if not changed:
-            self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
+        armed = bool(self.entry.update_listeners)
+        if armed:
+            self.suppress_next_reload()
+        try:
+            changed = self.hass.config_entries.async_update_entry(self.entry, options=new_opts)
+        except Exception:
+            if armed:
+                self.consume_reload_suppression()
+            raise
+        if armed and not changed:
+            self.consume_reload_suppression()
         await self.async_refresh()
         # Sidebar dashboard charts embed VPD and temperature target bands derived from offsets.
         if key in (OPT_VPD_OFFSET_KPA, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C):
@@ -826,6 +840,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 to_state=next_phase.value,
             )
             await self.store.async_save(self.stored_state)
+        self.async_notify_journal_updated()
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
         return runs_of(self.stored_state).latest_archived

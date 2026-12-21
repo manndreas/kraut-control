@@ -12,6 +12,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
+from ..bindings import TUNING_BOUNDS
 from ..const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
@@ -388,20 +389,26 @@ def compute_clamped_lung_room_update(
     new_data: dict[str, Any] = {**lung_data, key: val_f}
     changed_keys: dict[str, float | bool] = {key: val_f}
 
-    # Keep room temp within 12.0..32.0 C with >=0.5 C separation so min/max never collide.
+    # Keep room temp within TUNING_BOUNDS with >=0.5 C separation so min/max never collide.
+    min_temp_bound = TUNING_BOUNDS[CONF_MIN_ROOM_TEMP_C]
+    max_temp_bound = TUNING_BOUNDS[CONF_MAX_ROOM_TEMP_C]
     if key == CONF_MIN_ROOM_TEMP_C:
-        val_f = round(min(31.5, max(12.0, val_f)), 1)
+        val_f = round(min(min_temp_bound.maximum, max(min_temp_bound.minimum, val_f)), 1)
         new_data[key] = changed_keys[key] = val_f
         cur_max = float(new_data.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
         if val_f >= cur_max:
-            clamped = min(32.0, round(val_f + 0.5, 1))
+            clamped = min(
+                max_temp_bound.maximum, max(max_temp_bound.minimum, round(val_f + 0.5, 1))
+            )
             new_data[CONF_MAX_ROOM_TEMP_C] = changed_keys[CONF_MAX_ROOM_TEMP_C] = clamped
     elif key == CONF_MAX_ROOM_TEMP_C:
-        val_f = round(min(32.0, max(12.5, val_f)), 1)
+        val_f = round(min(max_temp_bound.maximum, max(max_temp_bound.minimum, val_f)), 1)
         new_data[key] = changed_keys[key] = val_f
         cur_min = float(new_data.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
         if val_f <= cur_min:
-            clamped = max(12.0, round(val_f - 0.5, 1))
+            clamped = min(
+                min_temp_bound.maximum, max(min_temp_bound.minimum, round(val_f - 0.5, 1))
+            )
             new_data[CONF_MIN_ROOM_TEMP_C] = changed_keys[CONF_MIN_ROOM_TEMP_C] = clamped
     elif key == CONF_MIN_ROOM_VENTILATION_PCT:
         val_f = min(100.0, max(0.0, val_f))

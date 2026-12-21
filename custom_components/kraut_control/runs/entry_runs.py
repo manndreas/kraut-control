@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -34,6 +34,13 @@ from .lifecycle import (
     apply_start_new_run,
     async_maybe_auto_export,
 )
+
+
+def _loaded_runtime(entry: ConfigEntry[Any]) -> Any | None:
+    """Return runtime_data only when the entry is actively loaded."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
+    return getattr(entry, "runtime_data", None)
 
 
 def _entry_defaults(entry: ConfigEntry[Any]) -> tuple[GrowthPhase, OperatingMode]:
@@ -64,7 +71,7 @@ async def async_start_new_run_for_entry(
     genetics_type: str | None,
 ) -> None:
     """Archive the active run and start a new one (loaded or unloaded entry)."""
-    runtime = getattr(entry, "runtime_data", None)
+    runtime = _loaded_runtime(entry)
     if runtime is not None:
         await runtime.coordinator.async_start_new_run(
             initial_phase=initial_phase,
@@ -91,9 +98,10 @@ async def async_start_new_run_for_entry(
         operating_mode=operating_mode,
         genetics_type=genetics_type,
     )
-    if genetics_type is not None and genetics_type != entry.data.get(CONF_GENETICS_TYPE):
+    sanitized_genetics = state.current_run_metadata.genetics_type
+    if sanitized_genetics is not None and sanitized_genetics != entry.data.get(CONF_GENETICS_TYPE):
         hass.config_entries.async_update_entry(
-            entry, data={**entry.data, CONF_GENETICS_TYPE: genetics_type}
+            entry, data={**entry.data, CONF_GENETICS_TYPE: sanitized_genetics}
         )
     if archived_summary is not None:
         await async_maybe_auto_export(
@@ -119,7 +127,7 @@ async def async_finish_run_for_entry(
     dry_yield_grams: float | None,
 ) -> None:
     """Archive the active run and move to Drying/Curing (loaded or unloaded entry)."""
-    runtime = getattr(entry, "runtime_data", None)
+    runtime = _loaded_runtime(entry)
     if runtime is not None:
         await runtime.coordinator.async_finish_run(
             next_phase=next_phase,
@@ -182,7 +190,7 @@ async def async_clear_irrigation_lockout(
     Loaded entries delegate to the coordinator. Unloaded entries re-check the live safety
     sensors, then clear persisted state (zeroing the daily runtime only for the daily cap).
     """
-    runtime = getattr(entry, "runtime_data", None)
+    runtime = _loaded_runtime(entry)
     if runtime is not None:
         try:
             await runtime.coordinator.async_clear_zone_lockout(zone_id)
@@ -190,7 +198,7 @@ async def async_clear_irrigation_lockout(
             return False
         return True
     store = KrautControlStore(hass, entry.entry_id)
-    state = await store.async_load()
+    state = await async_load_entry_state(entry, hass)
     prev = state.irrigation_zones.get(zone_id, IrrigationZonePersistentState())
     if _is_unloaded_lockout_condition_active(hass, entry, zone_id, prev.locked_status):
         return False
@@ -207,7 +215,7 @@ async def async_load_live_entry_state(
     hass: HomeAssistant, entry: ConfigEntry[Any]
 ) -> StoredGrowboxState:
     """Return the in-memory state of a loaded entry or the persisted state of an unloaded one."""
-    runtime = getattr(entry, "runtime_data", None)
+    runtime = _loaded_runtime(entry)
     if runtime is not None:
         live: StoredGrowboxState = runtime.state
         return live
@@ -224,7 +232,7 @@ async def async_sync_reconfigured_state_for_entry(
     baseline: tuple[str, str, int] | None,
 ) -> bool:
     """Apply reconfigured mode/phase/phase_day to the runtime state (loaded or unloaded)."""
-    runtime = getattr(entry, "runtime_data", None)
+    runtime = _loaded_runtime(entry)
     if runtime is not None:
         return bool(
             await runtime.coordinator.async_sync_reconfigured_state(
