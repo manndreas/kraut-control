@@ -47,7 +47,7 @@ from .options_schemas import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
-from .selectors import _opt_entities, _opt_entity, _req_entities
+from .selectors import opt_entities, opt_entity, req_entities, section_defaults
 from .subentry_schemas import (
     build_curing_container_schema,
     build_irrigation_zone_schema,
@@ -83,13 +83,13 @@ def build_step_user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields.update(
         dict(
             [
-                _req_entities(
+                req_entities(
                     CONF_TEMP_SENSORS,
                     defaults,
                     domain="sensor",
                     device_class=SensorDeviceClass.TEMPERATURE,
                 ),
-                _req_entities(
+                req_entities(
                     CONF_HUMIDITY_SENSORS,
                     defaults,
                     domain="sensor",
@@ -142,24 +142,20 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Step 2 of 3: Core tent actuators and mid-run photoperiod anchor."""
     fields: dict[Any, Any] = dict(
         [
-            _opt_entity(
+            opt_entity(
                 CONF_GROW_LIGHT,
                 defaults,
                 domain=binding_domains(CONF_GROW_LIGHT),
             ),
         ]
     )
-    # Accept both nested section dicts (re-render) and flat stored entry.data.
-    raw_adv_light = defaults.get(SECTION_ADVANCED_LIGHT)
-    adv_light_defaults: Mapping[str, Any] = (
-        raw_adv_light if isinstance(raw_adv_light, Mapping) else defaults
-    )
+    adv_light_defaults = section_defaults(defaults, SECTION_ADVANCED_LIGHT)
     has_adv_light = bool(adv_light_defaults.get(CONF_GROW_LIGHT_POWER_SWITCH))
     fields[vol.Optional(SECTION_ADVANCED_LIGHT)] = section(
         vol.Schema(
             dict(
                 [
-                    _opt_entity(
+                    opt_entity(
                         CONF_GROW_LIGHT_POWER_SWITCH,
                         adv_light_defaults,
                         domain="switch",
@@ -178,7 +174,7 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields.update(
         dict(
             [
-                _opt_entity(
+                opt_entity(
                     CONF_EXHAUST_FAN,
                     defaults,
                     domain=binding_domains(CONF_EXHAUST_FAN),
@@ -197,7 +193,7 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields.update(
         dict(
             [
-                _opt_entities(
+                opt_entities(
                     CONF_CIRCULATION_FANS,
                     defaults,
                     domain=binding_domains(CONF_CIRCULATION_FANS),
@@ -205,15 +201,14 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ]
         )
     )
-    raw_adv = defaults.get(SECTION_ADVANCED_EXHAUST)
-    adv_defaults: Mapping[str, Any] = raw_adv if isinstance(raw_adv, Mapping) else defaults
+    adv_defaults = section_defaults(defaults, SECTION_ADVANCED_EXHAUST)
     has_advanced = bool(
         adv_defaults.get(CONF_EXHAUST_MODE_SELECT) or adv_defaults.get(CONF_EXHAUST_POWER_SENSOR)
     )
     advanced_fields: dict[Any, Any] = dict(
         [
-            _opt_entity(CONF_EXHAUST_MODE_SELECT, adv_defaults, domain="select"),
-            _opt_entity(
+            opt_entity(CONF_EXHAUST_MODE_SELECT, adv_defaults, domain="select"),
+            opt_entity(
                 CONF_EXHAUST_POWER_SENSOR,
                 adv_defaults,
                 domain="sensor",
@@ -232,14 +227,14 @@ def build_step_climate_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Step 3 of 3: Optional climate appliances and initial operating mode."""
     fields: dict[Any, Any] = dict(
         [
-            _opt_entity(CONF_HUMIDIFIER, defaults, domain=binding_domains(CONF_HUMIDIFIER)),
-            _opt_entity(
+            opt_entity(CONF_HUMIDIFIER, defaults, domain=binding_domains(CONF_HUMIDIFIER)),
+            opt_entity(
                 CONF_DEHUMIDIFIER,
                 defaults,
                 domain=binding_domains(CONF_DEHUMIDIFIER),
             ),
-            _opt_entity(CONF_HEATER, defaults, domain=binding_domains(CONF_HEATER)),
-            _opt_entity(CONF_COOLER, defaults, domain=binding_domains(CONF_COOLER)),
+            opt_entity(CONF_HEATER, defaults, domain=binding_domains(CONF_HEATER)),
+            opt_entity(CONF_COOLER, defaults, domain=binding_domains(CONF_COOLER)),
         ]
     )
     fields[

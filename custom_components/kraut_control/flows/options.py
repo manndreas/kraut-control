@@ -55,6 +55,7 @@ from .helpers import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
+from .selectors import flatten_sections
 
 _TUNING_SECTIONS = (
     SECTION_QUIET_HOURS,
@@ -85,19 +86,6 @@ _LEGACY_CAMERA_OPTION_KEYS = (
 )
 
 
-def _flatten_sections(
-    user_input: dict[str, Any],
-    section_keys: tuple[str, ...],
-) -> dict[str, Any]:
-    """Flatten collapsible HA section dicts into flat option keys."""
-    flat = {k: v for k, v in user_input.items() if k not in section_keys}
-    for sec_key in section_keys:
-        sec_val = user_input.get(sec_key)
-        if isinstance(sec_val, dict):
-            flat.update(sec_val)
-    return flat
-
-
 class KrautControlOptionsFlow(OptionsFlow):
     """Progressive-disclosure OptionsFlow split into tuning, sensors, camera, and run lifecycle."""
 
@@ -115,7 +103,7 @@ class KrautControlOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Configure sensor fusion, quiet hours, expert offsets, and dashboard/auto-export."""
         if user_input is not None:
-            flat = _flatten_sections(user_input, _TUNING_SECTIONS)
+            flat = flatten_sections(user_input, _TUNING_SECTIONS)
             merged = {**self.config_entry.options, **flat}
             return self.async_create_entry(title="", data=merged)
 
@@ -134,7 +122,7 @@ class KrautControlOptionsFlow(OptionsFlow):
         """Configure optional IR leaf, door, leak, PPFD, CO2, outdoor, and power sensors."""
         if user_input is not None:
             cleaned = dict(self.config_entry.options)
-            flat = _flatten_sections(user_input, (SECTION_POWER_AND_LUX,))
+            flat = flatten_sections(user_input, (SECTION_POWER_AND_LUX,))
             # Cleared optional selectors are omitted by HA; prune absent keys.
             for key in (*_AUX_TOP_ENTITY_KEYS, *_AUX_POWER_ENTITY_KEYS):
                 if key in flat and flat[key]:
