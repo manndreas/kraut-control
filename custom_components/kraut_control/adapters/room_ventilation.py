@@ -29,7 +29,7 @@ from ..const import (
     DEFAULT_STANDBY_BASELINE_PRESET,
 )
 from ..engine.models import ActuatorCommand, StandbyReleasePolicy
-from .base import AdapterWriteResult, HardwareAdapter
+from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, variable_if_feature
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,6 +87,17 @@ class RoomVentilationAdapter(HardwareAdapter):
         if self._extract_entity_id is not None:
             return (self._primary_entity_id, self._extract_entity_id)
         return (self._primary_entity_id,)
+
+    def ui_capability_kind(self) -> UiCapabilityKind:
+        if self._primary_entity_id.startswith(("select.", "number.")):
+            return "variable"
+        return variable_if_feature(
+            self._hass,
+            self._primary_entity_id,
+            FanEntityFeature.SET_SPEED,
+            attr_fallback="percentage",
+            missing_default="variable",
+        )
 
     @property
     def has_transient_snapshot(self) -> bool:

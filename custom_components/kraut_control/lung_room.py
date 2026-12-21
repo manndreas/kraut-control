@@ -635,7 +635,7 @@ class LungRoomDomainCoordinator:
         )
         faulted: list[str] = []
         for ev in events:
-            _, _, act_id = ev.code.partition(":")
+            act_id = ev.resolved_target_id
             if act_id and act_id not in faulted:
                 faulted.append(act_id)
         return tuple(faulted)

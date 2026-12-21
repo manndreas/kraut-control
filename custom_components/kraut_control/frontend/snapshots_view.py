@@ -12,7 +12,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
 
 from ..const import (
-    API_SNAPSHOTS_BASE_URL,
     DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
@@ -20,6 +19,7 @@ from ..const import (
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
 from ..run_repository import runs_of
+from .const import API_SNAPSHOTS_BASE_URL
 
 _ALLOWED_MIME_BY_SUFFIX: Final[dict[str, str]] = {
     ".jpg": "image/jpeg",

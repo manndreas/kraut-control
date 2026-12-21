@@ -11,7 +11,10 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, TypedDict
+
+if TYPE_CHECKING:
+    DOCS_GUIDE_BASE_URL: str
 
 from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -19,12 +22,8 @@ from ..const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    DOCS_HARDWARE_RECIPES_URL,
-    FIELD_GUIDE_VIEW_PATH,
-    FRONTEND_FIELD_GUIDE_LOCALE_URL,
-)
-from ..const import (
-    DOCS_GUIDE_BASE_URL as DOCS_GUIDE_BASE_URL,
+    docs_guide_base_url,
+    docs_hardware_recipes_url,
 )
 from ..engine.models import EffectivePhaseTargets, GeneticsType, GrowthPhase, SubstrateType
 from ..engine.profiles import (
@@ -41,6 +40,7 @@ from ..i18n import (
     t,
     t_list,
 )
+from .const import FIELD_GUIDE_VIEW_PATH, FRONTEND_FIELD_GUIDE_LOCALE_URL
 from .schemas import (
     PhaseTipDeviation,
     PhaseTipSubstrateNote,
@@ -111,7 +111,7 @@ def chapter_title(chapter_key: str, language: str) -> str:
 def chapter_url(chapter_key: str, language: str) -> str:
     """Return the GitHub Markdown URL for ``chapter_key`` in ``language``."""
     lang = normalize_language(language)
-    return f"{DOCS_GUIDE_BASE_URL}/{lang}/{chapter_file(chapter_key, lang)}"
+    return f"{docs_guide_base_url()}/{lang}/{chapter_file(chapter_key, lang)}"
 
 
 def serialize_phase_reference(
@@ -705,7 +705,7 @@ def build_field_guide_card_config(
         "language": lang,
         "available_locales": list(available_locales()),
         "locale_base_url": FRONTEND_FIELD_GUIDE_LOCALE_URL,
-        "docs_base_url": DOCS_GUIDE_BASE_URL,
+        "docs_base_url": docs_guide_base_url(),
         "phases": serialize_phase_reference(
             autoflower_hours_on=autoflower_hours_on,
             carbon_filter_installed=carbon_filter_installed,
@@ -730,7 +730,7 @@ def build_field_guide_card_config(
         card["tent_contexts"] = list(tent_contexts)
     if setup_advisor:
         card["setup_advisor"] = list(setup_advisor)
-        card["hardware_recipes_url"] = DOCS_HARDWARE_RECIPES_URL
+        card["hardware_recipes_url"] = docs_hardware_recipes_url()
     return card
 
 
@@ -780,6 +780,15 @@ def build_field_guide_view(
         "max_columns": 2,
         "sections": sections,
     }
+
+
+if not TYPE_CHECKING:
+
+    def __getattr__(name: str) -> str:
+        """Lazily expose release-pinned docs URL constant without import-time disk I/O."""
+        if name == "DOCS_GUIDE_BASE_URL":
+            return docs_guide_base_url()
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def cockpit_guide_heading(language: str) -> str:

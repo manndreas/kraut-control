@@ -321,6 +321,60 @@ def _compute_ppfd_closed_loop_ceiling(
     return round(max(floor, min(hard_ceiling, base + delta)), 2), False
 
 
+@dataclass(frozen=True, slots=True)
+class LightScheduleParams:
+    """Grouped parameters for :func:`evaluate_light_schedule`."""
+
+    hours_on: float
+    lock_light_off: bool = False
+    canopy_temp_c: float | None = None
+    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT
+    max_dim_percent: float = DEFAULT_MAX_LIGHT_INTENSITY_PCT
+    intensity_mode: LightIntensityMode = LightIntensityMode.MANUAL_PERCENT
+    phase_default_pct: float = 100.0
+    measured_ppfd_umol: float | None = None
+    target_ppfd_band: RangeBand | None = None
+    current_light_pct: float | None = None
+    ppfd_target_dim_pct: float | None = None
+    freeze_ppfd_loop: bool = False
+    sunrise_ramp_minutes: float = DEFAULT_SUNRISE_RAMP_MINUTES
+    sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES
+    thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
+    thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
+    thermal_shutoff_latched: bool = False
+    thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+    inspection_dim_pct: float | None = None
+
+
+def evaluate_light_schedule(
+    window: PhotoperiodWindow,
+    params: LightScheduleParams,
+) -> LightScheduleDecision:
+    """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
+    return compute_light_schedule_decision(
+        window,
+        hours_on=params.hours_on,
+        lock_light_off=params.lock_light_off,
+        canopy_temp_c=params.canopy_temp_c,
+        min_dim_percent=params.min_dim_percent,
+        max_dim_percent=params.max_dim_percent,
+        intensity_mode=params.intensity_mode,
+        phase_default_pct=params.phase_default_pct,
+        measured_ppfd_umol=params.measured_ppfd_umol,
+        target_ppfd_band=params.target_ppfd_band,
+        current_light_pct=params.current_light_pct,
+        ppfd_target_dim_pct=params.ppfd_target_dim_pct,
+        freeze_ppfd_loop=params.freeze_ppfd_loop,
+        sunrise_ramp_minutes=params.sunrise_ramp_minutes,
+        sunset_ramp_minutes=params.sunset_ramp_minutes,
+        thermal_dim_start_c=params.thermal_dim_start_c,
+        thermal_critical_shutoff_c=params.thermal_critical_shutoff_c,
+        thermal_shutoff_latched=params.thermal_shutoff_latched,
+        thermal_shutoff_recovery_hysteresis_c=params.thermal_shutoff_recovery_hysteresis_c,
+        inspection_dim_pct=params.inspection_dim_pct,
+    )
+
+
 def compute_light_schedule_decision(
     window: PhotoperiodWindow,
     *,

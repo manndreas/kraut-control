@@ -15,20 +15,13 @@ from ..engine import (
     PriorityTier,
     TickResult,
     TickSnapshot,
+    command_rank,
 )
 from .activity import build_command_before_dispatch
 from .irrigation import IrrigationZoneRuntime
 
 if TYPE_CHECKING:
     from . import KrautControlCoordinator
-
-
-def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
-    """Return comparison key where lower wins on a shared entity (P0/P1 safety, then ON > OFF)."""
-    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    # Collapse P2-P4 to bucket 10 so active ON demand beats idle OFF on a shared multi-role
-    # entity, while P0/P1 safety cutoffs (buckets 0/1) always outrank normal ON commands.
-    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
 
 def select_winning_tent_commands(

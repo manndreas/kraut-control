@@ -135,41 +135,48 @@ class KrautControlConfigSwitch(KrautControlEntity, SwitchEntity):
         self,
         coordinator: KrautControlCoordinator,
         description: KrautControlSwitchDescription,
+        *,
+        subentry: ConfigSubentry | None = None,
+        subentry_model: str = "Modular Subsystem",
     ) -> None:
-        super().__init__(coordinator, description.key)
+        super().__init__(
+            coordinator,
+            description.key,
+            subentry=subentry,
+            subentry_model=subentry_model,
+        )
         self.entity_description = description
+
+    def _read_raw_value(self) -> Any:
+        return self.coordinator.entry.options.get(
+            self.entity_description.option_key,
+            self.entity_description.default_value,
+        )
+
+    async def _async_write_value(self, enabled: bool) -> None:
+        await self.coordinator.async_update_option_value(
+            self.entity_description.option_key,
+            enabled,
+        )
 
     @property
     def is_on(self) -> bool:
         """Return True if the option toggle is enabled."""
-        return bool(
-            self.coordinator.entry.options.get(
-                self.entity_description.option_key,
-                self.entity_description.default_value,
-            )
-        )
+        return bool(self._read_raw_value())
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable the toggle."""
         del kwargs
-        await self.coordinator.async_update_option_value(
-            self.entity_description.option_key,
-            True,
-        )
+        await self._async_write_value(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable the toggle."""
         del kwargs
-        await self.coordinator.async_update_option_value(
-            self.entity_description.option_key,
-            False,
-        )
+        await self._async_write_value(False)
 
 
-class KrautControlLungRoomSwitch(KrautControlEntity, SwitchEntity):
+class KrautControlLungRoomSwitch(KrautControlConfigSwitch):
     """Switch entity persisting Lung-Room boolean toggles onto the shared Lung-Room subentry."""
-
-    entity_description: KrautControlSwitchDescription
 
     def __init__(
         self,
@@ -179,37 +186,22 @@ class KrautControlLungRoomSwitch(KrautControlEntity, SwitchEntity):
     ) -> None:
         super().__init__(
             coordinator,
-            description.key,
+            description,
             subentry=subentry,
             subentry_model="Coupled Lung Room",
         )
-        self.entity_description = description
 
-    @property
-    def is_on(self) -> bool:
-        """Return True if the Lung-Room toggle is enabled."""
+    def _read_raw_value(self) -> Any:
         sub = self.coordinator.lung_room_subentry
         if sub is None:
             return self.entity_description.default_value
-        return bool(
-            sub.data.get(
-                self.entity_description.option_key,
-                self.entity_description.default_value,
-            )
+        return sub.data.get(
+            self.entity_description.option_key,
+            self.entity_description.default_value,
         )
 
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Enable the Lung-Room toggle and sync sharing sibling growboxes."""
-        del kwargs
+    async def _async_write_value(self, enabled: bool) -> None:
         await self.coordinator.async_update_lung_room_setting(
             self.entity_description.option_key,
-            True,
-        )
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Disable the Lung-Room toggle and sync sharing sibling growboxes."""
-        del kwargs
-        await self.coordinator.async_update_lung_room_setting(
-            self.entity_description.option_key,
-            False,
+            enabled,
         )

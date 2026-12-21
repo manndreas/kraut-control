@@ -28,6 +28,22 @@ class KrautControlButtonDescription(ButtonEntityDescription):
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
 
 
+@dataclass(frozen=True, kw_only=True)
+class KrautControlSubentryButtonDescription(ButtonEntityDescription):
+    """Declarative subentry-scoped action button description."""
+
+    subentry_model: str
+    press_fn: Callable[[KrautControlCoordinator, str], Coroutine[Any, Any, None]]
+    available_fn: Callable[[KrautControlCoordinator, str], bool] | None = None
+
+
+def _is_irrigation_zone_locked(coordinator: KrautControlCoordinator, subentry_id: str) -> bool:
+    if coordinator.data is None:
+        return False
+    rt = coordinator.data.irrigation_zones.get(subentry_id)
+    return rt is not None and rt.result.state.locked_status is not None
+
+
 BUTTON_DESCRIPTIONS: tuple[KrautControlButtonDescription, ...] = (
     KrautControlButtonDescription(
         key="maintenance_pause",
@@ -44,6 +60,23 @@ BUTTON_DESCRIPTIONS: tuple[KrautControlButtonDescription, ...] = (
         translation_key="inspection_light",
         capability_fn=lambda c: bool(c.entry.data.get(CONF_GROW_LIGHT)),
         press_fn=lambda c: c.async_trigger_inspection_light(),
+    ),
+)
+
+IRRIGATION_BUTTON_DESCRIPTIONS: tuple[KrautControlSubentryButtonDescription, ...] = (
+    KrautControlSubentryButtonDescription(
+        key="water_now",
+        translation_key="water_now",
+        subentry_model="Modular Irrigation Zone",
+        press_fn=lambda c, sid: c.async_water_zone_now(sid),
+    ),
+    KrautControlSubentryButtonDescription(
+        key="reset_irrigation_lockout",
+        translation_key="reset_irrigation_lockout",
+        entity_category=EntityCategory.CONFIG,
+        subentry_model="Modular Irrigation Zone",
+        press_fn=lambda c, sid: c.async_clear_zone_lockout(sid),
+        available_fn=_is_irrigation_zone_locked,
     ),
 )
 
@@ -67,8 +100,8 @@ async def async_setup_entry(
     for irr_sub in coordinator.irrigation_zone_subentries:
         async_add_entities(
             [
-                KrautControlWaterNowButton(coordinator, irr_sub),
-                KrautControlResetIrrigationLockoutButton(coordinator, irr_sub),
+                KrautControlSubentryButton(coordinator, desc, irr_sub)
+                for desc in IRRIGATION_BUTTON_DESCRIPTIONS
             ],
             config_subentry_id=irr_sub.subentry_id,
         )
@@ -92,48 +125,35 @@ class KrautControlButton(KrautControlEntity, ButtonEntity):
         await self.entity_description.press_fn(self.coordinator)
 
 
-class KrautControlWaterNowButton(KrautControlEntity, ButtonEntity):
-    """Primary manual bounded 'Water Now' pulse button for an irrigation zone."""
+class KrautControlSubentryButton(KrautControlEntity, ButtonEntity):
+    """Subentry-scoped action button driven by ``KrautControlSubentryButtonDescription``."""
 
-    _attr_translation_key = "water_now"
+    entity_description: KrautControlSubentryButtonDescription
 
-    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        description: KrautControlSubentryButtonDescription,
+        subentry: ConfigSubentry,
+    ) -> None:
         super().__init__(
             coordinator,
-            "water_now",
+            description.key,
             subentry=subentry,
-            subentry_model="Modular Irrigation Zone",
+            subentry_model=description.subentry_model,
         )
-        self._subentry_id = subentry.subentry_id
-
-    async def async_press(self) -> None:
-        """Trigger a single watchdog-bounded watering pulse."""
-        await self.coordinator.async_water_zone_now(self._subentry_id)
-
-
-class KrautControlResetIrrigationLockoutButton(KrautControlEntity, ButtonEntity):
-    """Configuration button resetting a latched irrigation zone safety lockout."""
-
-    _attr_translation_key = "reset_irrigation_lockout"
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
-        super().__init__(
-            coordinator,
-            "reset_irrigation_lockout",
-            subentry=subentry,
-            subentry_model="Modular Irrigation Zone",
-        )
+        self.entity_description = description
         self._subentry_id = subentry.subentry_id
 
     @property
     def available(self) -> bool:
-        """Enable lockout reset only while this irrigation zone has an active safety lockout."""
-        if not super().available or self.coordinator.data is None:
+        """Return availability, honoring optional per-subentry predicates."""
+        if not super().available:
             return False
-        rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
-        return rt is not None and rt.result.state.locked_status is not None
+        if self.entity_description.available_fn is not None:
+            return self.entity_description.available_fn(self.coordinator, self._subentry_id)
+        return True
 
     async def async_press(self) -> None:
-        """Clear latched irrigation lockout after grower inspection."""
-        await self.coordinator.async_clear_zone_lockout(self._subentry_id)
+        """Execute the subentry button action."""
+        await self.entity_description.press_fn(self.coordinator, self._subentry_id)

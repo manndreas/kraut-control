@@ -10,9 +10,9 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Final, Literal
 
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..const import (
@@ -33,6 +33,29 @@ _LOGGER = logging.getLogger(__name__)
 
 _DISPATCH_BACKOFF_BASE_SECONDS: Final = 30.0
 _DISPATCH_BACKOFF_MAX_SECONDS: Final = 120.0
+
+type UiCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
+
+
+def variable_if_feature(
+    hass: HomeAssistant,
+    entity_id: str,
+    feature_flag: int,
+    *,
+    attr_fallback: str | None = None,
+    missing_default: UiCapabilityKind = "binary",
+) -> UiCapabilityKind:
+    """Classify an entity as ``variable`` when ``feature_flag`` or ``attr_fallback`` is present."""
+    state: State | None = hass.states.get(entity_id)
+    if state is None:
+        return missing_default
+    raw = state.attributes.get("supported_features", 0)
+    features = int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0
+    has_feature = bool(features & feature_flag)
+    # Some integrations omit supported_features flags while still reporting position/percentage.
+    if attr_fallback is not None:
+        has_feature = has_feature or (state.attributes.get(attr_fallback) is not None)
+    return "variable" if has_feature else "binary"
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +149,19 @@ class HardwareAdapter(ABC):
     def last_dispatch_failed(self) -> bool:
         """Return True if the most recent service dispatch to this actuator failed."""
         return self._last_dispatch_failed
+
+    @property
+    def mode_entity_id(self) -> str | None:
+        """Return optional external controller mode select entity ID (e.g. AC Infinity UIS)."""
+        return None
+
+    def has_controller_mode_conflict(self) -> bool:
+        """Return True when an external controller mode blocks KrautControl speed writes."""
+        return False
+
+    def ui_capability_kind(self) -> UiCapabilityKind:
+        """Return honest UI readout capability (``binary``, ``variable``, ``humidity``, ``temperature``)."""
+        return "variable"
 
     @property
     @abstractmethod

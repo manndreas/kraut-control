@@ -427,6 +427,24 @@ class ActuatorCommand:
     reason_key: str = "optimal"
 
 
+def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
+    """Return comparison key where lower wins on a shared entity (P0/P1 safety, then ON > OFF)."""
+    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    # Collapse P2-P4 to bucket 10 so active ON demand beats idle OFF on a shared multi-role
+    # entity, while P0/P1 safety cutoffs (buckets 0/1) always outrank normal ON commands.
+    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
+
+
+@dataclass(frozen=True, slots=True)
+class UnmetDemandFlags:
+    """Named per-channel unmet-demand flags passed from climate planning to counter updates."""
+
+    dehum: bool = False
+    hum: bool = False
+    heat: bool = False
+    cool: bool = False
+
+
 @dataclass(frozen=True, slots=True)
 class SafetyEvent:
     """Structured safety or hardware-health event raised during a tick."""
@@ -435,6 +453,19 @@ class SafetyEvent:
     priority: PriorityTier
     message_key: str
     zone: ZoneKind = ZoneKind.GROWBOX
+    target_id: str | None = None
+
+    @property
+    def base_code(self) -> str:
+        """Return the safety event code without any ``:<target_id>`` suffix."""
+        return self.code.partition(":")[0]
+
+    @property
+    def resolved_target_id(self) -> str:
+        """Return explicit ``target_id`` or fall back to legacy ``<code>:<target>`` suffix."""
+        if self.target_id:
+            return self.target_id
+        return self.code.partition(":")[2]
 
 
 @dataclass(frozen=True, slots=True)

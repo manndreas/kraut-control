@@ -116,10 +116,10 @@ from ..engine.models import (
     VentilationRecoveryType,
 )
 from .selectors import (
-    _opt_entities,
-    _opt_entity,
-    _req_entities,
-    _section_defaults,
+    opt_entities,
+    opt_entity,
+    req_entities,
+    section_defaults,
 )
 
 
@@ -134,13 +134,13 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields.update(
         dict(
             [
-                _req_entities(
+                req_entities(
                     CONF_ROOM_TEMP_SENSORS,
                     defaults,
                     domain="sensor",
                     device_class=SensorDeviceClass.TEMPERATURE,
                 ),
-                _req_entities(
+                req_entities(
                     CONF_ROOM_HUMIDITY_SENSORS,
                     defaults,
                     domain="sensor",
@@ -150,7 +150,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         )
     )
 
-    vent_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_VENTILATION)
+    vent_defaults = section_defaults(defaults, SECTION_LUNG_ROOM_VENTILATION)
     vent_recovery = str(
         vent_defaults.get(CONF_VENTILATION_RECOVERY_TYPE) or DEFAULT_VENTILATION_RECOVERY_TYPE
     )
@@ -178,13 +178,13 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
     vent_fields: dict[Any, Any] = dict(
         [
-            _opt_entity(
+            opt_entity(
                 CONF_ROOM_VENTILATION_ENTITY,
                 vent_defaults,
                 domain=binding_domains(CONF_ROOM_VENTILATION_ENTITY),
             ),
-            _opt_entity(CONF_ROOM_EXTRACT_FAN, vent_defaults, domain="fan"),
-            _opt_entities(CONF_WINDOW_SENSORS, vent_defaults, domain="binary_sensor"),
+            opt_entity(CONF_ROOM_EXTRACT_FAN, vent_defaults, domain="fan"),
+            opt_entities(CONF_WINDOW_SENSORS, vent_defaults, domain="binary_sensor"),
         ]
     )
     vent_fields[
@@ -238,7 +238,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         {"collapsed": not has_vent},
     )
 
-    appliances_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_APPLIANCES)
+    appliances_defaults = section_defaults(defaults, SECTION_LUNG_ROOM_APPLIANCES)
     has_appliances = bool(
         appliances_defaults.get(CONF_ROOM_DEHUMIDIFIER)
         or appliances_defaults.get(CONF_ROOM_HUMIDIFIER)
@@ -247,18 +247,18 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
     appliances_fields: dict[Any, Any] = dict(
         [
-            _opt_entity(
+            opt_entity(
                 CONF_ROOM_DEHUMIDIFIER,
                 appliances_defaults,
                 domain=binding_domains(CONF_ROOM_DEHUMIDIFIER),
             ),
-            _opt_entity(
+            opt_entity(
                 CONF_ROOM_HUMIDIFIER,
                 appliances_defaults,
                 domain=binding_domains(CONF_ROOM_HUMIDIFIER),
             ),
-            _opt_entity(CONF_ROOM_CLIMATE, appliances_defaults, domain="climate"),
-            _opt_entities(CONF_SHADING_COVERS, appliances_defaults, domain="cover"),
+            opt_entity(CONF_ROOM_CLIMATE, appliances_defaults, domain="climate"),
+            opt_entities(CONF_SHADING_COVERS, appliances_defaults, domain="cover"),
         ]
     )
     fields[vol.Optional(SECTION_LUNG_ROOM_APPLIANCES)] = section(
@@ -266,7 +266,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         {"collapsed": not has_appliances},
     )
 
-    limits_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_LIMITS)
+    limits_defaults = section_defaults(defaults, SECTION_LUNG_ROOM_LIMITS)
     max_room_rh = _safe_float(
         limits_defaults.get(CONF_MAX_ROOM_RH_PCT), DEFAULT_LUNG_ROOM_MAX_RH_PCT
     )
@@ -352,7 +352,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         {"collapsed": not has_custom_limits},
     )
 
-    room_quiet_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_QUIET_HOURS)
+    room_quiet_defaults = section_defaults(defaults, SECTION_LUNG_ROOM_QUIET_HOURS)
     room_quiet_enabled = bool(room_quiet_defaults.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED, False))
     fields[vol.Optional(SECTION_LUNG_ROOM_QUIET_HOURS)] = section(
         vol.Schema(
@@ -520,9 +520,9 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             )
         ),
     }
-    fields.update(dict([_opt_entity(CONF_SOIL_MOISTURE_SENSOR, defaults, domain="sensor")]))
+    fields.update(dict([opt_entity(CONF_SOIL_MOISTURE_SENSOR, defaults, domain="sensor")]))
 
-    schedule_defaults = _section_defaults(defaults, SECTION_IRRIGATION_SCHEDULE)
+    schedule_defaults = section_defaults(defaults, SECTION_IRRIGATION_SCHEDULE)
     interval_hours = _safe_int(schedule_defaults.get(CONF_INTERVAL_HOURS), DEFAULT_INTERVAL_HOURS)
     pulse_seconds = _safe_int(schedule_defaults.get(CONF_PULSE_SECONDS), DEFAULT_PULSE_SECONDS)
     max_watchdog_seconds = _safe_int(
@@ -588,7 +588,7 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         {"collapsed": not has_custom_schedule},
     )
 
-    sensors_defaults = _section_defaults(defaults, SECTION_IRRIGATION_SENSORS)
+    sensors_defaults = section_defaults(defaults, SECTION_IRRIGATION_SENSORS)
     has_sensors = bool(
         sensors_defaults.get(CONF_RESERVOIR_EMPTY_SENSOR)
         or sensors_defaults.get(CONF_PUMP_POWER_SENSOR)
@@ -598,16 +598,16 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
     sensor_fields: dict[Any, Any] = dict(
         [
-            _opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, sensors_defaults, domain="binary_sensor"),
-            _opt_entity(
+            opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, sensors_defaults, domain="binary_sensor"),
+            opt_entity(
                 CONF_PUMP_POWER_SENSOR,
                 sensors_defaults,
                 domain="sensor",
                 device_class=SensorDeviceClass.POWER,
             ),
-            _opt_entity(CONF_EC_SENSOR, sensors_defaults, domain="sensor"),
-            _opt_entity(CONF_PH_SENSOR, sensors_defaults, domain="sensor"),
-            _opt_entity(
+            opt_entity(CONF_EC_SENSOR, sensors_defaults, domain="sensor"),
+            opt_entity(CONF_PH_SENSOR, sensors_defaults, domain="sensor"),
+            opt_entity(
                 CONF_WATER_TEMP_SENSOR,
                 sensors_defaults,
                 domain="sensor",
@@ -624,8 +624,8 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
 
 def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Schema for adding or editing a Custom Phase Recipe subentry."""
-    temp_defaults = _section_defaults(defaults, SECTION_RECIPE_TEMPERATURES)
-    rh_vpd_defaults = _section_defaults(defaults, SECTION_RECIPE_HUMIDITY_VPD)
+    temp_defaults = section_defaults(defaults, SECTION_RECIPE_TEMPERATURES)
+    rh_vpd_defaults = section_defaults(defaults, SECTION_RECIPE_HUMIDITY_VPD)
     return vol.Schema(
         {
             vol.Required(
@@ -805,7 +805,7 @@ def build_curing_container_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields.update(
         dict(
             [
-                _opt_entity(
+                opt_entity(
                     CONF_CONTAINER_TEMP_SENSOR,
                     defaults,
                     domain="sensor",

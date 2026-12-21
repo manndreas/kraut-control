@@ -14,7 +14,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
-from .adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
 from .bindings import (
     ENTITY_BINDING_DOMAINS,
     collect_referenced_actuator_entities,
@@ -98,7 +97,8 @@ def _collect_power_fault_entities(
             if light_eid and light_eid not in power_fault_eids:
                 power_fault_eids.append(light_eid)
             continue
-        base_code, _, target_id = ev.code.partition(":")
+        base_code = ev.base_code
+        target_id = ev.resolved_target_id
         resolved_target = strip_actuator_role_prefix(target_id) if target_id else ""
         if (
             base_code
@@ -204,10 +204,7 @@ def sync_coordinator_repairs(
 
     # 2) AC Infinity UIS autonomous mode conflict (exhaust, circulation, or any UIS port)
     for act_id, adapter in coordinator.adapters.items():
-        if (
-            isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
-            and adapter.has_controller_mode_conflict()
-        ):
+        if adapter.has_controller_mode_conflict():
             issue_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_{act_id}"
             active_issue_ids.add(issue_id)
             mode_entity = adapter.mode_entity_id or ""

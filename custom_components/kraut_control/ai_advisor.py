@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import HomeAssistant
 
@@ -13,16 +13,6 @@ from .capabilities import compute_live_growbox_power_watts, has_energy_data
 from .coercion import days_since as _days_since
 from .coercion import opt_str as _opt_str
 from .const import (
-    AI_FOCUS_MAX_LENGTH,
-    AI_SECTION_CAMERA,
-    AI_SECTION_ENERGY,
-    AI_SECTION_HARDWARE,
-    AI_SECTION_IRRIGATION,
-    AI_SECTION_JOURNAL,
-    AI_SECTION_LIVE_CLIMATE,
-    AI_SECTION_LUNG_ROOM,
-    AI_SECTION_STATISTICS,
-    ALL_AI_SECTIONS,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
@@ -37,6 +27,7 @@ from .const import (
     CONF_TENT_CAMERA,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+    DOMAIN,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
@@ -53,6 +44,34 @@ if TYPE_CHECKING:
     from .coordinator import KrautControlCoordinator
     from .models import KrautControlConfigEntry
     from .store import RunJournalEntry
+
+# AI Grow Check data-source sections & ephemeral photo upload bounds
+AI_SECTION_LIVE_CLIMATE: Final = "live_climate"
+AI_SECTION_STATISTICS: Final = "statistics"
+AI_SECTION_HARDWARE: Final = "hardware"
+AI_SECTION_LUNG_ROOM: Final = "lung_room"
+AI_SECTION_IRRIGATION: Final = "irrigation"
+AI_SECTION_ENERGY: Final = "energy"
+AI_SECTION_CAMERA: Final = "camera"
+AI_SECTION_JOURNAL: Final = "journal"
+ALL_AI_SECTIONS: Final[tuple[str, ...]] = (
+    AI_SECTION_LIVE_CLIMATE,
+    AI_SECTION_STATISTICS,
+    AI_SECTION_HARDWARE,
+    AI_SECTION_LUNG_ROOM,
+    AI_SECTION_IRRIGATION,
+    AI_SECTION_ENERGY,
+    AI_SECTION_CAMERA,
+    AI_SECTION_JOURNAL,
+)
+AI_UPLOAD_MAX_BYTES: Final = 2 * 1024 * 1024
+AI_UPLOAD_MAX_PHOTOS: Final = 3
+AI_UPLOAD_MAX_TOTAL_PHOTOS: Final = 16
+AI_UPLOAD_MAX_TOTAL_BYTES: Final = 32 * 1024 * 1024
+AI_UPLOAD_MAX_PER_USER: Final = 6
+AI_UPLOAD_TTL_SECONDS: Final = 300.0
+AI_UPLOAD_MEDIA_SOURCE_PREFIX: Final = f"media-source://{DOMAIN}/ai_upload/"
+AI_FOCUS_MAX_LENGTH: Final = 1000
 
 # Keep in sync with XML wrapper tags emitted for untrusted user text below (injection guard).
 _PROMPT_WRAPPER_TAG_RE = re.compile(

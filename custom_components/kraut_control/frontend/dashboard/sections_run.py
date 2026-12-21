@@ -9,10 +9,10 @@ from homeassistant.helpers import entity_registry as er
 from ...const import (
     CONF_POWER_SENSOR,
     CONF_ROOM_NAME,
-    FIELD_GUIDE_VIEW_PATH,
 )
 from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
+from ..const import FIELD_GUIDE_VIEW_PATH
 from ..field_guide import cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,

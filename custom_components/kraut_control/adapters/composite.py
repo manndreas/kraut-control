@@ -312,9 +312,7 @@ class SwitchedDimmerAdapter(HardwareAdapter):
 
     def has_controller_mode_conflict(self) -> bool:
         """Delegate UIS autonomous-mode conflict detection to the inner dimmer adapter."""
-        if isinstance(self._dimmer_adapter, AcInfinityUisAdapter):
-            return self._dimmer_adapter.has_controller_mode_conflict()
-        return False
+        return self._dimmer_adapter.has_controller_mode_conflict()
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         sw_state = self._hass.states.get(self._power_switch_entity_id)

@@ -8,9 +8,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
-from homeassistant.components.cover import CoverEntityFeature
-from homeassistant.components.fan import FanEntityFeature
-from homeassistant.components.valve import ValveEntityFeature
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
@@ -19,19 +16,12 @@ from homeassistant.util import dt as dt_util
 from ...adapters import (
     AcInfinityUisAdapter,
     ClimateActuatorAdapter,
-    CoverActuatorAdapter,
-    FanActuatorAdapter,
     HardwareAdapter,
-    HumidifierActuatorAdapter,
-    LightActuatorAdapter,
     RoomVentilationAdapter,
-    SwitchActuatorAdapter,
     SwitchedDimmerAdapter,
-    ValveActuatorAdapter,
 )
-from ...capabilities import is_grow_light_dimmable
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
-from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
+from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, command_rank
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -99,58 +89,12 @@ def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
     return None
 
 
-def _variable_if_feature(
-    hass: HomeAssistant,
-    entity_id: str,
-    feature_flag: int,
-    *,
-    attr_fallback: str | None = None,
-    missing_default: ActuatorCapabilityKind = "binary",
-) -> ActuatorCapabilityKind:
-    state = hass.states.get(entity_id)
-    if state is None:
-        return missing_default
-    has_feature = bool(_entity_features(state) & feature_flag)
-    # Some integrations omit supported_features flags while still reporting position/percentage.
-    if attr_fallback is not None:
-        has_feature = has_feature or (state.attributes.get(attr_fallback) is not None)
-    return "variable" if has_feature else "binary"
-
-
 def _adapter_capability_kind(
     hass: HomeAssistant, adapter: HardwareAdapter
 ) -> ActuatorCapabilityKind:
     """Classify an adapter's honest UI readout capability (``binary``, ``variable``, ``humidity``, ``temperature``)."""
-    if isinstance(adapter, SwitchActuatorAdapter):
-        return "binary"
-    if isinstance(adapter, HumidifierActuatorAdapter):
-        return "humidity"
-    if isinstance(adapter, ClimateActuatorAdapter):
-        return "temperature"
-    if isinstance(adapter, LightActuatorAdapter):
-        return "variable" if is_grow_light_dimmable(hass, adapter.actuator_id) else "binary"
-    if isinstance(adapter, FanActuatorAdapter):
-        return _variable_if_feature(hass, adapter.actuator_id, FanEntityFeature.SET_SPEED)
-    if isinstance(adapter, ValveActuatorAdapter):
-        return _variable_if_feature(hass, adapter.actuator_id, ValveEntityFeature.SET_POSITION)
-    if isinstance(adapter, CoverActuatorAdapter):
-        return _variable_if_feature(
-            hass,
-            adapter.actuator_id,
-            CoverEntityFeature.SET_POSITION,
-            attr_fallback="current_position",
-        )
-    if isinstance(adapter, RoomVentilationAdapter):
-        if adapter.primary_entity_id.startswith(("select.", "number.")):
-            return "variable"
-        return _variable_if_feature(
-            hass,
-            adapter.primary_entity_id,
-            FanEntityFeature.SET_SPEED,
-            attr_fallback="percentage",
-            missing_default="variable",
-        )
-    return "variable"
+    del hass
+    return adapter.ui_capability_kind()
 
 
 def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, float | None]:
@@ -281,13 +225,6 @@ def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bo
         if st is None or is_state_unavailable(st):
             return True
     return False
-
-
-def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
-    # P0/P1 safety commands always win; otherwise prefer active ON over idle OFF
-    # on shared/dual-mode actuators, breaking ties by priority tier.
-    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
 
 def _format_composite_vent_target(
@@ -467,10 +404,7 @@ def _serialize_device_row(
 ) -> ActuatorOverviewDevice:
     snap = adapter.read_snapshot(now_utc=now_utc)
     is_unavail = _is_adapter_unavailable(hass, adapter)
-    mode_conflict = (
-        isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
-        and adapter.has_controller_mode_conflict()
-    )
+    mode_conflict = adapter.has_controller_mode_conflict()
     hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
 
     control_state = _resolve_control_state(
@@ -613,7 +547,7 @@ def _collect_ranked_commands(
     ranked: dict[str, ActuatorCommand] = target if target is not None else {}
     for cmd in commands:
         prev = ranked.get(cmd.actuator_id)
-        if prev is None or _command_rank(cmd) < _command_rank(prev):
+        if prev is None or command_rank(cmd) < command_rank(prev):
             ranked[cmd.actuator_id] = cmd
     return ranked
 

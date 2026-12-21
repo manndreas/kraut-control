@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Any
 
@@ -85,6 +86,7 @@ from .helpers import (
     build_lung_room_standby_schema,
     build_phase_recipe_schema,
 )
+from .selectors import flatten_sections
 
 
 def _discover_shareable_lung_rooms(
@@ -145,19 +147,6 @@ _PHASE_RECIPE_NUMERIC_DEFAULTS: dict[str, float] = {
     CONF_TARGET_VPD_LOW_KPA: 1.1,
     CONF_TARGET_VPD_HIGH_KPA: 1.4,
 }
-
-
-def _flatten_subentry_sections(
-    user_input: Mapping[str, Any],
-    section_keys: tuple[str, ...],
-) -> dict[str, Any]:
-    """Flatten collapsible HA section dicts into flat subentry.data keys."""
-    flat = {k: v for k, v in user_input.items() if k not in section_keys}
-    for sec_key in section_keys:
-        sec_val = user_input.get(sec_key)
-        if isinstance(sec_val, Mapping):
-            flat.update(sec_val)
-    return flat
 
 
 class LungRoomSubentryFlow(ConfigSubentryFlow):
@@ -239,7 +228,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         form_defaults: Mapping[str, Any] = self._draft
         if user_input is not None:
-            flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
+            flat_input = flatten_sections(user_input, _LUNG_ROOM_SECTIONS)
             room_name, errors = _validate_lung_room_input(
                 self.hass,
                 flat_input,
@@ -278,7 +267,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
 
         form_defaults: Mapping[str, Any] = subentry.data
         if user_input is not None:
-            flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
+            flat_input = flatten_sections(user_input, _LUNG_ROOM_SECTIONS)
             raw_room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
             candidate = self._merge_lung_room_input(subentry.data, flat_input, raw_room_name)
             old_room_key = config_entry_unique_id(
@@ -403,236 +392,161 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         return cleaned
 
 
-class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
-    """Add or reconfigure one of ``1..N`` modular Irrigation Zones."""
+class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
+    """Shared ``user`` / ``reconfigure`` scaffold for single-step ConfigSubentryFlows."""
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Configure a new Irrigation Zone with mandatory flood watchdogs."""
-        entry = self._get_entry()
-        flat_input = (
-            _merge_irrigation_zone_input({}, user_input) if user_input is not None else None
-        )
-        errors = _validate_irrigation_zone(flat_input) if flat_input is not None else {}
-        if flat_input is not None and not errors:
-            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
-            if _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name):
-                errors[CONF_ZONE_NAME] = "name_already_exists"
-        if flat_input is not None and not errors:
-            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
-            cleaned = {k: v for k, v in flat_input.items() if v not in ("", None)}
-            cleaned[CONF_ZONE_NAME] = zone_name
-            return self.async_create_entry(
-                title=zone_name,
-                data=cleaned,
-                unique_id=_subentry_unique_id(SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name),
-            )
+    subentry_type: str
+    name_key: str
+    default_name_prefix: str | None = None
+    strip_empty_values: bool = True
 
-        defaults: dict[str, Any] = (
-            dict(user_input)
-            if user_input is not None
-            else {
-                CONF_ZONE_NAME: _next_default_subentry_name(
-                    entry, SUBENTRY_TYPE_IRRIGATION_ZONE, "Zone"
-                )
-            }
-        )
-        return self.async_show_form(
-            step_id="user",
-            data_schema=build_irrigation_zone_schema(defaults),
-            errors=errors,
-        )
-
-    async def async_step_reconfigure(
+    def _merge_input(
         self,
-        user_input: dict[str, Any] | None = None,
+        existing: Mapping[str, Any],
+        user_input: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        del existing
+        return dict(user_input)
+
+    @abstractmethod
+    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]: ...
+
+    @abstractmethod
+    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema: ...
+
+    async def _async_handle_step(
+        self,
+        *,
+        step_id: str,
+        user_input: dict[str, Any] | None,
+        subentry: ConfigSubentry | None,
     ) -> SubentryFlowResult:
-        """Edit an existing Irrigation Zone."""
         entry = self._get_entry()
-        subentry = self._get_reconfigure_subentry()
-        flat_input = (
-            _merge_irrigation_zone_input(subentry.data, user_input)
-            if user_input is not None
-            else None
-        )
-        errors = _validate_irrigation_zone(flat_input) if flat_input is not None else {}
+        existing = subentry.data if subentry is not None else {}
+        flat_input = self._merge_input(existing, user_input) if user_input is not None else None
+        errors = self._validate(flat_input) if flat_input is not None else {}
         if flat_input is not None and not errors:
-            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
+            name = str(flat_input[self.name_key]).strip()
             if _has_duplicate_subentry_name(
                 entry,
-                SUBENTRY_TYPE_IRRIGATION_ZONE,
-                zone_name,
-                exclude_subentry_id=subentry.subentry_id,
-            ):
-                errors[CONF_ZONE_NAME] = "name_already_exists"
-
-        if flat_input is not None and not errors:
-            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
-            cleaned = {k: v for k, v in flat_input.items() if v not in ("", None)}
-            cleaned[CONF_ZONE_NAME] = zone_name
-            return _finish_subentry_reconfigure(
-                self,
-                entry,
-                subentry,
-                title=zone_name,
-                data=cleaned,
-                unique_id=_subentry_unique_id(SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name),
-            )
-
-        defaults = flat_input if flat_input is not None else subentry.data
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=build_irrigation_zone_schema(defaults),
-            errors=errors,
-        )
-
-
-class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
-    """Add or edit a Custom Phase Recipe subentry."""
-
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Create a custom lifecycle phase recipe."""
-        entry = self._get_entry()
-        flat_input = _merge_phase_recipe_input({}, user_input) if user_input is not None else None
-        errors = _validate_phase_recipe(flat_input) if flat_input is not None else {}
-        if flat_input is not None and not errors:
-            name = str(flat_input[CONF_RECIPE_NAME]).strip()
-            if _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_PHASE_RECIPE, name):
-                errors[CONF_RECIPE_NAME] = "name_already_exists"
-        if flat_input is not None and not errors:
-            name = str(flat_input[CONF_RECIPE_NAME]).strip()
-            cleaned = {**flat_input, CONF_RECIPE_NAME: name}
-            return self.async_create_entry(
-                title=name,
-                data=cleaned,
-                unique_id=_subentry_unique_id(SUBENTRY_TYPE_PHASE_RECIPE, name),
-            )
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=build_phase_recipe_schema(user_input or {}),
-            errors=errors,
-        )
-
-    async def async_step_reconfigure(
-        self,
-        user_input: dict[str, Any] | None = None,
-    ) -> SubentryFlowResult:
-        """Edit an existing custom phase recipe."""
-        entry = self._get_entry()
-        subentry = self._get_reconfigure_subentry()
-        flat_input = (
-            _merge_phase_recipe_input(subentry.data, user_input) if user_input is not None else None
-        )
-        errors = _validate_phase_recipe(flat_input) if flat_input is not None else {}
-        if flat_input is not None and not errors:
-            name = str(flat_input[CONF_RECIPE_NAME]).strip()
-            if _has_duplicate_subentry_name(
-                entry,
-                SUBENTRY_TYPE_PHASE_RECIPE,
+                self.subentry_type,
                 name,
-                exclude_subentry_id=subentry.subentry_id,
+                exclude_subentry_id=subentry.subentry_id if subentry is not None else None,
             ):
-                errors[CONF_RECIPE_NAME] = "name_already_exists"
-
+                errors[self.name_key] = "name_already_exists"
         if flat_input is not None and not errors:
-            name = str(flat_input[CONF_RECIPE_NAME]).strip()
-            cleaned = {**flat_input, CONF_RECIPE_NAME: name}
-            return _finish_subentry_reconfigure(
-                self,
-                entry,
-                subentry,
-                title=name,
-                data=cleaned,
-                unique_id=_subentry_unique_id(SUBENTRY_TYPE_PHASE_RECIPE, name),
+            name = str(flat_input[self.name_key]).strip()
+            cleaned = (
+                {k: v for k, v in flat_input.items() if v not in ("", None)}
+                if self.strip_empty_values
+                else dict(flat_input)
             )
-
-        defaults = flat_input if flat_input is not None else subentry.data
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=build_phase_recipe_schema(defaults),
-            errors=errors,
-        )
-
-
-class CuringContainerSubentryFlow(ConfigSubentryFlow):
-    """Add or edit a BLE curing jar / Grove-Bag hygrometer monitor."""
-
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Create a curing container monitor."""
-        entry = self._get_entry()
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            name = str(user_input.get(CONF_CONTAINER_NAME, "")).strip()
-            if not name:
-                errors[CONF_CONTAINER_NAME] = "invalid_name"
-            elif _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_CURING_CONTAINER, name):
-                errors[CONF_CONTAINER_NAME] = "name_already_exists"
-            if not str(user_input.get(CONF_CONTAINER_HUMIDITY_SENSOR, "")).strip():
-                errors[CONF_CONTAINER_HUMIDITY_SENSOR] = "sensor_required"
-            if not errors:
-                cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
-                cleaned[CONF_CONTAINER_NAME] = name
-                return self.async_create_entry(
-                    title=name,
-                    data=cleaned,
-                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_CURING_CONTAINER, name),
-                )
-
-        defaults: dict[str, Any] = (
-            dict(user_input)
-            if user_input is not None
-            else {
-                CONF_CONTAINER_NAME: _next_default_subentry_name(
-                    entry, SUBENTRY_TYPE_CURING_CONTAINER, "Jar"
-                )
-            }
-        )
-        return self.async_show_form(
-            step_id="user",
-            data_schema=build_curing_container_schema(defaults),
-            errors=errors,
-        )
-
-    async def async_step_reconfigure(
-        self,
-        user_input: dict[str, Any] | None = None,
-    ) -> SubentryFlowResult:
-        """Edit an existing curing container monitor."""
-        entry = self._get_entry()
-        subentry = self._get_reconfigure_subentry()
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            name = str(user_input.get(CONF_CONTAINER_NAME, "")).strip()
-            if not name:
-                errors[CONF_CONTAINER_NAME] = "invalid_name"
-            elif _has_duplicate_subentry_name(
-                entry,
-                SUBENTRY_TYPE_CURING_CONTAINER,
-                name,
-                exclude_subentry_id=subentry.subentry_id,
-            ):
-                errors[CONF_CONTAINER_NAME] = "name_already_exists"
-            if not str(user_input.get(CONF_CONTAINER_HUMIDITY_SENSOR, "")).strip():
-                errors[CONF_CONTAINER_HUMIDITY_SENSOR] = "sensor_required"
-            if not errors:
-                cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
-                cleaned[CONF_CONTAINER_NAME] = name
+            cleaned[self.name_key] = name
+            uid = _subentry_unique_id(self.subentry_type, name)
+            if subentry is not None:
                 return _finish_subentry_reconfigure(
                     self,
                     entry,
                     subentry,
                     title=name,
                     data=cleaned,
-                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_CURING_CONTAINER, name),
+                    unique_id=uid,
                 )
+            return self.async_create_entry(title=name, data=cleaned, unique_id=uid)
 
-        defaults = user_input if user_input is not None else subentry.data
+        if subentry is not None:
+            defaults: Mapping[str, Any] = flat_input if flat_input is not None else subentry.data
+        elif user_input is not None:
+            defaults = dict(user_input)
+        elif self.default_name_prefix is not None:
+            defaults = {
+                self.name_key: _next_default_subentry_name(
+                    entry, self.subentry_type, self.default_name_prefix
+                )
+            }
+        else:
+            defaults = {}
         return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=build_curing_container_schema(defaults),
+            step_id=step_id,
+            data_schema=self._build_schema(defaults),
             errors=errors,
         )
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Create a new subentry."""
+        return await self._async_handle_step(step_id="user", user_input=user_input, subentry=None)
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Edit an existing subentry."""
+        return await self._async_handle_step(
+            step_id="reconfigure",
+            user_input=user_input,
+            subentry=self._get_reconfigure_subentry(),
+        )
+
+
+class IrrigationZoneSubentryFlow(_SingleStepSubentryFlow):
+    """Add or reconfigure one of ``1..N`` modular Irrigation Zones."""
+
+    subentry_type = SUBENTRY_TYPE_IRRIGATION_ZONE
+    name_key = CONF_ZONE_NAME
+    default_name_prefix = "Zone"
+
+    def _merge_input(
+        self,
+        existing: Mapping[str, Any],
+        user_input: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        return _merge_irrigation_zone_input(existing, user_input)
+
+    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
+        return _validate_irrigation_zone(flat_input)
+
+    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
+        return build_irrigation_zone_schema(defaults)
+
+
+class PhaseRecipeSubentryFlow(_SingleStepSubentryFlow):
+    """Add or edit a Custom Phase Recipe subentry."""
+
+    subentry_type = SUBENTRY_TYPE_PHASE_RECIPE
+    name_key = CONF_RECIPE_NAME
+    strip_empty_values = False
+
+    def _merge_input(
+        self,
+        existing: Mapping[str, Any],
+        user_input: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        return _merge_phase_recipe_input(existing, user_input)
+
+    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
+        return _validate_phase_recipe(flat_input)
+
+    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
+        return build_phase_recipe_schema(defaults)
+
+
+class CuringContainerSubentryFlow(_SingleStepSubentryFlow):
+    """Add or edit a BLE curing jar / Grove-Bag hygrometer monitor."""
+
+    subentry_type = SUBENTRY_TYPE_CURING_CONTAINER
+    name_key = CONF_CONTAINER_NAME
+    default_name_prefix = "Jar"
+
+    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
+        errors: dict[str, str] = {}
+        if not str(flat_input.get(CONF_CONTAINER_NAME, "")).strip():
+            errors[CONF_CONTAINER_NAME] = "invalid_name"
+        if not str(flat_input.get(CONF_CONTAINER_HUMIDITY_SENSOR, "")).strip():
+            errors[CONF_CONTAINER_HUMIDITY_SENSOR] = "sensor_required"
+        return errors
+
+    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
+        return build_curing_container_schema(defaults)
 
 
 def _subentry_unique_id(subentry_type: str, name: str) -> str:
@@ -805,7 +719,7 @@ def _merge_irrigation_zone_input(
     user_input: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Flatten irrigation zone sections while preserving schedule defaults when omitted."""
-    flat = _flatten_subentry_sections(user_input, _IRRIGATION_ZONE_SECTIONS)
+    flat = flatten_sections(user_input, _IRRIGATION_ZONE_SECTIONS)
     # HA omits untouched collapsed sections; seed from existing values before applying flat.
     merged: dict[str, Any] = {
         key: _safe_int(existing.get(key), default)
@@ -820,7 +734,7 @@ def _merge_phase_recipe_input(
     user_input: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Flatten phase recipe sections while preserving target defaults when omitted."""
-    flat = _flatten_subentry_sections(user_input, _PHASE_RECIPE_SECTIONS)
+    flat = flatten_sections(user_input, _PHASE_RECIPE_SECTIONS)
     # HA omits untouched collapsed sections; seed from existing values before applying flat.
     merged: dict[str, Any] = {
         key: _safe_float(existing.get(key), default)
@@ -830,7 +744,7 @@ def _merge_phase_recipe_input(
     return merged
 
 
-def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:
+def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_ZONE_NAME, "")).strip():
         errors[CONF_ZONE_NAME] = "invalid_name"
@@ -853,7 +767,7 @@ def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
-def _validate_phase_recipe(user_input: dict[str, Any]) -> dict[str, str]:
+def _validate_phase_recipe(user_input: Mapping[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_RECIPE_NAME, "")).strip():
         errors[CONF_RECIPE_NAME] = "invalid_name"

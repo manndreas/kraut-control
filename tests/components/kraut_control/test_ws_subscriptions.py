@@ -18,6 +18,9 @@ from custom_components.kraut_control.const import (
     DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
+)
+from custom_components.kraut_control.frontend import async_notify_frontend_update
+from custom_components.kraut_control.frontend.const import (
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
     WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
@@ -28,7 +31,6 @@ from custom_components.kraut_control.const import (
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
 )
-from custom_components.kraut_control.frontend import async_notify_frontend_update
 from custom_components.kraut_control.frontend.subscriptions import _subscribe_widget_payload
 
 from ._helpers import create_tent

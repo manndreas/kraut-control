@@ -59,12 +59,12 @@ from .const import (
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
-    DOCS_GUIDE_BASE_URL,
-    DOCS_HARDWARE_RECIPES_URL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SETUP_ADVISOR_WARMUP_HOURS,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
+    docs_guide_base_url,
+    docs_hardware_recipes_url,
 )
 from .engine.models import GrowthPhase, UnmetDemandCounters
 from .i18n import format_number, normalize_language, t
@@ -831,7 +831,7 @@ def format_setup_advisor_markdown(
     """Render capability matrices and hardware recommendations as clean Markdown."""
     lang = normalize_language(language)
     ch00_file = t(lang, "guide.chapters.planning.file")
-    ch00_url = f"{DOCS_GUIDE_BASE_URL}/{lang}/{ch00_file}"
+    ch00_url = f"{docs_guide_base_url()}/{lang}/{ch00_file}"
     lines: list[str] = []
 
     for rep in reports:
@@ -895,7 +895,7 @@ def format_setup_advisor_markdown(
             lines.append("")
 
     lines.append(
-        f"[{t(lang, 'advisor.ui.recipes_link')}]({DOCS_HARDWARE_RECIPES_URL}) · "
+        f"[{t(lang, 'advisor.ui.recipes_link')}]({docs_hardware_recipes_url()}) · "
         f"[{t(lang, 'advisor.ui.ch00_link')}]({ch00_url})"
     )
     return "\n".join(lines).strip()

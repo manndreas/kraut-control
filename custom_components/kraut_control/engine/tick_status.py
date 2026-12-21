@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
 from typing import Final, Literal
@@ -33,6 +33,7 @@ from .models import (
     StabilityBreakdown,
     TickSnapshot,
     UnmetDemandCounters,
+    UnmetDemandFlags,
     ZoneEnvironment,
     ZoneKind,
 )
@@ -75,7 +76,7 @@ class TickContext:
     burp_ids: tuple[str, ...]
     next_wakeup: datetime
     next_light_transition_utc: datetime | None
-    safety_events: list[SafetyEvent]
+    safety_events: tuple[SafetyEvent, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,8 +124,7 @@ class CounterUpdateInput:
     last_door_open: datetime | None
     ppfd_target_dim_pct: float | None
     thermal_shutoff_latched: bool
-    # Positional order: (dehum, hum, heat, cool), produced by climate_plan.
-    unmet_flags: tuple[bool, bool, bool, bool] = (False, False, False, False)
+    unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
 # (zone, role) -> (min_watts, settle_s, code_base, message_key). Growbox lights and
@@ -283,6 +283,7 @@ def evaluate_actuator_power_faults(
                     priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                     message_key=message_key,
                     zone=zone,
+                    target_id=act.actuator_id,
                 )
             )
     return tuple(events)
@@ -316,6 +317,7 @@ def check_empty_tank_wattage(
                     code=f"{act.role.value}_tank_empty_or_idle",
                     priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                     message_key="appliance_low_wattage_check_tank",
+                    target_id=act.actuator_id,
                 )
             )
     return frozenset(fault_ids)
@@ -335,6 +337,7 @@ def evaluate_curing_containers(
                     code=f"curing_burp_needed:{jar.container_id}",
                     priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                     message_key="curing_jar_humidity_high_burp_needed",
+                    target_id=jar.container_id,
                 )
             )
     return tuple(burp)
@@ -708,20 +711,20 @@ def update_counters(
         run_stab_sum = round(run_stab_sum + breakdown.instant_score * dt_hours, 4)
         run_stab_hours = round(run_stab_hours + dt_hours, 4)
         if snapshot.targets.phase is not GrowthPhase.CURING:
-            u_dehum, u_hum, u_heat, u_cool = inp.unmet_flags
+            flags = inp.unmet_flags
             unmet = UnmetDemandCounters(
                 observed_hours=round(unmet.observed_hours + dt_hours, 4),
                 unmet_dehumidify_hours=round(
-                    unmet.unmet_dehumidify_hours + (dt_hours if u_dehum else 0.0), 4
+                    unmet.unmet_dehumidify_hours + (dt_hours if flags.dehum else 0.0), 4
                 ),
                 unmet_humidify_hours=round(
-                    unmet.unmet_humidify_hours + (dt_hours if u_hum else 0.0), 4
+                    unmet.unmet_humidify_hours + (dt_hours if flags.hum else 0.0), 4
                 ),
                 unmet_heating_hours=round(
-                    unmet.unmet_heating_hours + (dt_hours if u_heat else 0.0), 4
+                    unmet.unmet_heating_hours + (dt_hours if flags.heat else 0.0), 4
                 ),
                 unmet_cooling_hours=round(
-                    unmet.unmet_cooling_hours + (dt_hours if u_cool else 0.0), 4
+                    unmet.unmet_cooling_hours + (dt_hours if flags.cool else 0.0), 4
                 ),
             )
 

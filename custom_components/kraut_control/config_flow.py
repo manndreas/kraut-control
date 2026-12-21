@@ -44,6 +44,7 @@ from .flows import (
     build_step_climate_schema,
     build_step_user_schema,
 )
+from .flows.selectors import flatten_sections
 from .identifiers import config_entry_unique_id
 from .store import StoredGrowboxState
 from .telemetry import safe_enum as _safe_enum
@@ -82,18 +83,23 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             SUBENTRY_TYPE_CURING_CONTAINER: CuringContainerSubentryFlow,
         }
 
+    @staticmethod
+    def _validate_step_one(user_input: dict[str, Any]) -> tuple[str, dict[str, str]]:
+        errors: dict[str, str] = {}
+        name = str(user_input.get(CONF_NAME, "")).strip()
+        if not name:
+            errors[CONF_NAME] = "invalid_name"
+        if not user_input.get(CONF_TEMP_SENSORS):
+            errors[CONF_TEMP_SENSORS] = "sensors_required"
+        if not user_input.get(CONF_HUMIDITY_SENSORS):
+            errors[CONF_HUMIDITY_SENSORS] = "sensors_required"
+        return name, errors
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 1 of 3: Tent name, primary environmental sensors, genetics, and phase."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            name = str(user_input.get(CONF_NAME, "")).strip()
-            if not name:
-                errors[CONF_NAME] = "invalid_name"
-            if not user_input.get(CONF_TEMP_SENSORS):
-                errors[CONF_TEMP_SENSORS] = "sensors_required"
-            if not user_input.get(CONF_HUMIDITY_SENSORS):
-                errors[CONF_HUMIDITY_SENSORS] = "sensors_required"
-
+            name, errors = self._validate_step_one(user_input)
             if not errors:
                 await self.async_set_unique_id(config_entry_unique_id(name))
                 self._abort_if_unique_id_configured()
@@ -149,14 +155,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            name = str(user_input.get(CONF_NAME, "")).strip()
-            if not name:
-                errors[CONF_NAME] = "invalid_name"
-            if not user_input.get(CONF_TEMP_SENSORS):
-                errors[CONF_TEMP_SENSORS] = "sensors_required"
-            if not user_input.get(CONF_HUMIDITY_SENSORS):
-                errors[CONF_HUMIDITY_SENSORS] = "sensors_required"
-
+            name, errors = self._validate_step_one(user_input)
             if not errors:
                 new_uid = config_entry_unique_id(name)
                 if new_uid != entry.unique_id:
@@ -188,15 +187,10 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 "exhaust_power_sensor",
             ):
                 self._draft.pop(opt_key, None)
-            flat_input = {
-                k: v
-                for k, v in user_input.items()
-                if k not in (SECTION_ADVANCED_EXHAUST, SECTION_ADVANCED_LIGHT)
-            }
-            for sec_key in (SECTION_ADVANCED_LIGHT, SECTION_ADVANCED_EXHAUST):
-                raw_sec = user_input.get(sec_key)
-                if isinstance(raw_sec, dict):
-                    flat_input.update(raw_sec)
+            flat_input = flatten_sections(
+                user_input,
+                (SECTION_ADVANCED_LIGHT, SECTION_ADVANCED_EXHAUST),
+            )
             self._draft.update({k: v for k, v in flat_input.items() if v not in ("", None)})
             return await self.async_step_climate()
 

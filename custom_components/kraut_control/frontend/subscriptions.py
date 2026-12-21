@@ -13,7 +13,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
-from ..const import SIGNAL_FRONTEND_UPDATE
+from .const import SIGNAL_FRONTEND_UPDATE
 
 _LOGGER = logging.getLogger(__name__)
 # Coalesce rapid multi-entity dispatcher bursts into one WS payload build/push.

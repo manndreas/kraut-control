@@ -62,7 +62,6 @@ from .engine import (
     IrrigationZoneStatus,
     LungRoomStatus,
     ZoneKind,
-    estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
@@ -842,6 +841,8 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
+        self._cached_key: tuple[int, str, float, str] | None = None
+        self._cached_forecast: RunEnergyProjection | None = None
 
     def _compute_projection(self) -> RunEnergyProjection:
         data = self.coordinator.data
@@ -854,13 +855,21 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
             ),
         )
-        return compute_run_energy_projection(
+        active_phase = self.coordinator.stored_state.active_phase
+        genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
+        cache_key = (id(data), active_phase.value, price, genetics.value)
+        if self._cached_key == cache_key and self._cached_forecast is not None:
+            return self._cached_forecast
+        forecast = compute_run_energy_projection(
             counters=data.result.counters,
             now_utc=data.snapshot.now_utc,
-            active_phase=self.coordinator.stored_state.active_phase,
-            genetics=entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE)),
+            active_phase=active_phase,
+            genetics=genetics,
             price_per_kwh=price,
         )
+        self._cached_key = cache_key
+        self._cached_forecast = forecast
+        return forecast
 
     @property
     def native_unit_of_measurement(self) -> str:
@@ -879,18 +888,12 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         phase = self.coordinator.stored_state.active_phase
         forecast = self._compute_projection()
         genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
-        projection, elapsed_hours, phase_day = (
-            forecast.projection,
-            forecast.elapsed_hours,
-            forecast.phase_day,
-        )
+        projection = forecast.projection
         if projection is None:
             return {
                 "warmup_complete": False,
-                "elapsed_hours": round(elapsed_hours, 1),
-                "assumed_remaining_days": estimate_remaining_run_days(
-                    phase, genetics, phase_day=phase_day
-                ),
+                "elapsed_hours": round(forecast.elapsed_hours, 1),
+                "assumed_remaining_days": forecast.assumed_remaining_days,
                 "phase": phase.value,
                 "genetics": genetics.value,
             }

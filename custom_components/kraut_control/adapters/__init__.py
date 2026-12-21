@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from .base import AdapterWriteResult, HardwareAdapter, WriteGuardConfig
+from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, WriteGuardConfig
+from .climate import ClimateActuatorAdapter
 from .composite import (
     AcInfinityUisAdapter,
     RoomVentilationAdapter,
@@ -10,7 +11,6 @@ from .composite import (
     SwitchedDimmerAdapter,
 )
 from .entities import (
-    ClimateActuatorAdapter,
     CoverActuatorAdapter,
     FanActuatorAdapter,
     HumidifierActuatorAdapter,
@@ -47,6 +47,7 @@ __all__ = [
     "StartupGraceTracker",
     "SwitchActuatorAdapter",
     "SwitchedDimmerAdapter",
+    "UiCapabilityKind",
     "ValveActuatorAdapter",
     "WriteGuardConfig",
     "apply_min_dim_floor",

@@ -10,11 +10,11 @@ from homeassistant.util import slugify
 from ...const import (
     CONF_ROOM_NAME,
     CONF_WINDOW_SENSORS,
-    LUNG_ROOMS_VIEW_PATH,
 )
 from ...engine.models import OperatingMode
 from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
+from ..const import LUNG_ROOMS_VIEW_PATH
 from .common import (
     _LOGBOOK_ROWS,
     _NUMERIC_INPUT_FEATURE,

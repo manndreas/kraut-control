@@ -22,13 +22,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import VolDictType
 
 from .ai_advisor import (
-    available_ai_sections,
-    build_ai_grow_check_instructions,
-    build_live_context_markdown,
-    is_ai_max_tokens_error,
-    resolve_selected_ai_sections,
-)
-from .const import (
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
     AI_SECTION_IRRIGATION,
@@ -37,6 +30,13 @@ from .const import (
     AI_UPLOAD_MAX_PHOTOS,
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
     ALL_AI_SECTIONS,
+    available_ai_sections,
+    build_ai_grow_check_instructions,
+    build_live_context_markdown,
+    is_ai_max_tokens_error,
+    resolve_selected_ai_sections,
+)
+from .const import (
     CONF_AI_TASK_ENTITY,
     CONF_BREEDER,
     CONF_CULTIVAR,

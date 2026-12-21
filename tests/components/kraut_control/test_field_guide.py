@@ -64,7 +64,6 @@ from custom_components.kraut_control.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
-    FIELD_GUIDE_VIEW_PATH,
     IRRIGATION_MODE_INTERVAL,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
@@ -73,9 +72,6 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
-    WS_TYPE_DASHBOARD_CONFIG,
-    WS_TYPE_FIELD_GUIDE_CONFIG,
-    WS_TYPE_PHASE_TIP,
 )
 from custom_components.kraut_control.engine.models import (
     GeneticsType,
@@ -95,6 +91,12 @@ from custom_components.kraut_control.frontend import (
     build_phase_tip_response,
     build_section_config,
     build_view_config,
+)
+from custom_components.kraut_control.frontend.const import (
+    FIELD_GUIDE_VIEW_PATH,
+    WS_TYPE_DASHBOARD_CONFIG,
+    WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_PHASE_TIP,
 )
 from custom_components.kraut_control.frontend.field_guide import (
     CHAPTERS,
@@ -1392,3 +1394,13 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     ok_json = tmp_path / "ok.json"
     ok_json.write_text('{"version": "2.3.4"}', encoding="utf-8")
     assert _read_manifest_version(ok_json) == "2.3.4"
+
+    import pytest
+
+    import custom_components.kraut_control.const as kc_const
+    import custom_components.kraut_control.frontend.field_guide as kc_fg
+
+    with pytest.raises(AttributeError):
+        getattr(kc_const, "NONEXISTENT_CONST")
+    with pytest.raises(AttributeError):
+        getattr(kc_fg, "NONEXISTENT_FG_CONST")
