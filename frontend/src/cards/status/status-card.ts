@@ -25,6 +25,9 @@ import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
+  KC_PRIO_BADGE_STYLES,
+  KC_STATUS_TONE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -81,9 +84,12 @@ const _TIMER_TICK_MS = 30_000;
 export class KrautControlStatusCard extends LitElement {
   static override styles = [
     KC_TOKENS,
-    KC_ALERT_STYLES,
     KC_CARD_CHROME_STYLES,
+    KC_STATUS_TONE_STYLES,
+    KC_ALERT_STYLES,
     KC_BUTTON_STYLES,
+    KC_PRIO_BADGE_STYLES,
+    KC_CHIP_STYLES,
     STATUS_CARD_STYLES,
   ];
 
@@ -390,7 +396,7 @@ export class KrautControlStatusCard extends LitElement {
     if (alerts.length === 0) return nothing;
     return html`
       <div
-        class="st-alerts-stack"
+        class="kc-alert-stack st-alerts-stack"
         role="status"
         aria-live="polite"
         aria-label=${t.alerts_region_label}
@@ -399,26 +405,26 @@ export class KrautControlStatusCard extends LitElement {
           (alert) => html`
             <button
               type="button"
-              class="st-alert-item sev-${alert.severity}"
+              class="kc-alert-row st-alert-item sev-${alert.severity}"
               data-alert-entity=${alert.entity}
               title=${alert.navigationPath ? t.open_lung_rooms : t.open_details}
               @click=${() => this._onAlertClick(alert)}
             >
               <ha-icon
-                class="st-alert-icon"
+                class="kc-alert-row-icon st-alert-icon"
                 icon=${alert.icon}
                 aria-hidden="true"
               ></ha-icon>
-              <span class="st-alert-text">
-                <span class="st-alert-title">${alert.title}</span>
+              <span class="kc-alert-row-text st-alert-text">
+                <span class="kc-alert-row-title st-alert-title">${alert.title}</span>
                 ${
                   alert.detail
-                    ? html`<span class="st-alert-detail">${alert.detail}</span>`
+                    ? html`<span class="kc-alert-row-detail st-alert-detail">${alert.detail}</span>`
                     : nothing
                 }
               </span>
               <ha-icon
-                class="st-alert-affordance"
+                class="kc-alert-row-affordance st-alert-affordance"
                 icon=${alert.navigationPath ? "mdi:arrow-right" : "mdi:open-in-new"}
                 aria-hidden="true"
               ></ha-icon>
@@ -440,7 +446,7 @@ export class KrautControlStatusCard extends LitElement {
       return html`
         <button
           type="button"
-          class="st-chip st-timer-chip kind-${timer.kind}"
+          class="kc-chip st-chip st-timer-chip kind-${timer.kind}"
           data-timer-kind=${timer.kind}
           title=${t.open_details}
           @click=${() => this._openMoreInfo(timer.entity)}
@@ -450,7 +456,7 @@ export class KrautControlStatusCard extends LitElement {
       `;
     }
     return html`
-      <span class="st-chip st-timer-chip kind-${timer.kind}" data-timer-kind=${timer.kind}>
+      <span class="kc-chip st-chip st-timer-chip kind-${timer.kind}" data-timer-kind=${timer.kind}>
         ${content}
       </span>
     `;
@@ -461,8 +467,8 @@ export class KrautControlStatusCard extends LitElement {
       return html`
         <ha-card class="tone-grey is-chrome-state" aria-busy="true" aria-label=${t.waiting}>
           <div class="st-skel-wrap">
-            <div class="kc-skel-box st-skel-circle"></div>
-            <div class="st-skel-lines">
+            <div class="kc-skel-box kc-skel-circle"></div>
+            <div class="kc-skel-lines">
               <div class="kc-skel-box" style="width: 44%; height: 15px;"></div>
               <div class="kc-skel-box" style="width: 78%; height: 13px;"></div>
             </div>
@@ -552,7 +558,7 @@ export class KrautControlStatusCard extends LitElement {
               <span class="st-title-line">
                 <span class="st-state-title">${titleText}</span>
                 <ha-icon
-                  class="st-drill-icon"
+                  class="kc-drill-icon st-drill-icon"
                   icon="mdi:open-in-new"
                   aria-hidden="true"
                 ></ha-icon>
@@ -565,8 +571,8 @@ export class KrautControlStatusCard extends LitElement {
             prio
               ? html`
                 <span class="st-meta-badges">
-                  <span class="st-prio prio-${prio.toLowerCase()}">
-                    <span class="st-prio-dot" aria-hidden="true"></span>
+                  <span class="kc-prio st-prio prio-${prio.toLowerCase()}">
+                    <span class="kc-prio-dot st-prio-dot" aria-hidden="true"></span>
                     <span>${prio}</span>
                     ${
                       prioTip
@@ -583,7 +589,7 @@ export class KrautControlStatusCard extends LitElement {
         ${
           showFooter
             ? html`
-              <div class="st-footer">
+              <div class="kc-card-footer st-footer">
                 ${
                   activeTimers.length > 0 || hasExcluded
                     ? html`
@@ -592,7 +598,7 @@ export class KrautControlStatusCard extends LitElement {
                         ${
                           hasExcluded
                             ? html`
-                              <span class="st-chip st-paused-chip">
+                              <span class="kc-chip st-chip st-paused-chip">
                                 <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
                                 <span>${t.paused_devices.replace("{count}", String(excludedCount))}</span>
                                 ${
@@ -638,7 +644,7 @@ export class KrautControlStatusCard extends LitElement {
           this._error
             ? html`
               <div class="kc-alert is-error" role="alert">
-                <span class="st-error-body">
+                <span class="kc-alert-body">
                   <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
                   <span>${this._error}</span>
                 </span>

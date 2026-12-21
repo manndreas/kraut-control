@@ -613,21 +613,21 @@ export class KrautControlJournalCard extends LitElement {
           <div class="kc-skel-box" style="width:100%;height:10px;border-radius:999px;margin-top:4px;"></div>
           <div class="jr-skel-rows">
             <div class="jr-skel-entry">
-              <div class="kc-skel-box jr-skel-circle"></div>
+              <div class="kc-skel-box kc-skel-circle"></div>
               <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
                 <div class="kc-skel-box" style="width:48%;height:13px;"></div>
                 <div class="kc-skel-box" style="width:86%;height:14px;"></div>
               </div>
             </div>
             <div class="jr-skel-entry">
-              <div class="kc-skel-box jr-skel-circle"></div>
+              <div class="kc-skel-box kc-skel-circle"></div>
               <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
                 <div class="kc-skel-box" style="width:40%;height:13px;"></div>
                 <div class="kc-skel-box" style="width:74%;height:14px;"></div>
               </div>
             </div>
             <div class="jr-skel-entry">
-              <div class="kc-skel-box jr-skel-circle"></div>
+              <div class="kc-skel-box kc-skel-circle"></div>
               <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
                 <div class="kc-skel-box" style="width:44%;height:13px;"></div>
                 <div class="kc-skel-box" style="width:80%;height:14px;"></div>
@@ -1091,7 +1091,7 @@ export class KrautControlJournalCard extends LitElement {
               class="jr-feedback kc-alert ${this._feedbackKind}"
               role=${this._feedbackKind === "is-error" ? "alert" : "status"}
             >
-              <span class="jr-alert-content">
+              <span class="kc-alert-body">
                 ${
                   this._feedbackKind === "is-error" || this._feedbackKind === "is-warn"
                     ? html`<ha-icon

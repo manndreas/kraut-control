@@ -101,13 +101,8 @@ export class KrautControlNavCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     css`
       ha-card {
-        display: block;
-        container-type: inline-size;
-        position: relative;
         overflow: hidden;
         padding: 0;
-        background: var(--kc-surface-card);
-        color: var(--primary-text-color);
       }
 
       .nav-list {

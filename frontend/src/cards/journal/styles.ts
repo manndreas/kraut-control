@@ -10,24 +10,13 @@ import { css } from "lit";
 
 export const JOURNAL_CARD_STYLES = css`
   ha-card {
-    display: block;
-    box-sizing: border-box;
-    container-type: inline-size;
     container-name: jr-card;
-    position: relative;
-    overflow: visible;
     padding: 14px 16px 13px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
   }
 
   ha-icon {
     --mdc-icon-size: 16px;
     flex-shrink: 0;
-  }
-
-  .jr-tabular {
-    font-variant-numeric: tabular-nums;
   }
 
   .jr-spin {
@@ -547,30 +536,10 @@ export const JOURNAL_CARD_STYLES = css`
     padding: 0 13px;
   }
 
-  /* Feedback Alert & Closing Notes */
+  /* Feedback Alert & Closing Notes (alert body uses KC_ALERT_STYLES .kc-alert-body) */
   .jr-feedback {
     margin-top: 0;
     margin-bottom: 12px;
-  }
-
-  .jr-alert-content {
-    display: inline-flex;
-    align-items: flex-start;
-    gap: 7px;
-    min-width: 0;
-  }
-
-  .jr-alert-content ha-icon {
-    --mdc-icon-size: 17px;
-    margin-top: 1px;
-  }
-
-  .kc-alert.is-error .jr-alert-content ha-icon {
-    color: var(--error-color, #e53935);
-  }
-
-  .kc-alert.is-warn .jr-alert-content ha-icon {
-    color: var(--warning-color, #ff9800);
   }
 
   .jr-run-notes {
@@ -1207,13 +1176,6 @@ export const JOURNAL_CARD_STYLES = css`
     display: flex;
     align-items: center;
     gap: 12px;
-  }
-
-  .jr-skel-circle {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    flex-shrink: 0;
   }
 
   /* Full-Screen Lightbox Dialog */

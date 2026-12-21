@@ -28,7 +28,12 @@ import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CLIMATE_CHART_I18N, type ClimateChartI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { KC_CARD_CHROME_STYLES, KC_SEGMENTED_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_SEGMENTED_STYLES,
+  KC_TOKENS,
+} from "../../styles/tokens.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -108,6 +113,7 @@ export class KrautControlClimateChartCard extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
+    KC_ALERT_STYLES,
     KC_SEGMENTED_STYLES,
     CLIMATE_CHART_STYLES,
   ];
@@ -649,10 +655,10 @@ export class KrautControlClimateChartCard extends LitElement {
 
     if (alerts.length === 0) return nothing;
     return html`
-      <div class="cc-alerts" role="status" aria-live="polite">
+      <div class="kc-alerts cc-alerts" role="status" aria-live="polite">
         ${alerts.map(
           (a) => html`
-            <div class="cc-alert-banner is-${a.tone}">
+            <div class="kc-alert-banner cc-alert-banner is-${a.tone}">
               <ha-icon icon=${a.icon} aria-hidden="true"></ha-icon>
               <span>${a.text}</span>
             </div>
@@ -791,7 +797,7 @@ export class KrautControlClimateChartCard extends LitElement {
 
     if (this._recorderUnavailable) {
       return html`
-        <div class="cc-empty-box" data-state="recorder-unavailable">
+        <div class="kc-empty-box cc-empty-box" data-state="recorder-unavailable">
           <ha-icon icon="mdi:database-off-outline" aria-hidden="true"></ha-icon>
           <span>${this._lbl("recorder_unavailable")}</span>
         </div>
@@ -816,7 +822,7 @@ export class KrautControlClimateChartCard extends LitElement {
         return nothing;
       }
       return html`
-        <div class="cc-empty-box" data-state="empty">
+        <div class="kc-empty-box cc-empty-box" data-state="empty">
           <ha-icon icon="mdi:chart-timeline-variant" aria-hidden="true"></ha-icon>
           <span>${this._lbl("no_history")}</span>
         </div>

@@ -42,6 +42,8 @@ import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
+  KC_PRIO_BADGE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -87,6 +89,8 @@ export class KrautControlActuatorsCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_PRIO_BADGE_STYLES,
+    KC_CHIP_STYLES,
     ACTUATORS_CARD_STYLES,
   ];
 
@@ -470,8 +474,8 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _renderPriorityBadge(priority: string): TemplateResult {
     return html`
-      <span class="ac-prio ${priorityClass(priority)}">
-        <span class="ac-prio-dot" aria-hidden="true"></span>
+      <span class="kc-prio ac-prio ${priorityClass(priority)}">
+        <span class="kc-prio-dot ac-prio-dot" aria-hidden="true"></span>
         <span>${priority}</span>
       </span>
     `;
@@ -644,7 +648,7 @@ export class KrautControlActuatorsCard extends LitElement {
           <span class="ac-ident-text">
             <span class="ac-name-line">
               <span class="ac-name">${dev.name}</span>
-              <ha-icon class="ac-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+              <ha-icon class="kc-drill-icon ac-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
             </span>
             ${!isSubrow ? html`<span class="ac-sub">${dev.role_label}</span>` : nothing}
           </span>
@@ -791,8 +795,8 @@ export class KrautControlActuatorsCard extends LitElement {
           ${[0, 1, 2].map(
             (i) => html`
               <div class="ac-skel-row">
-                <div class="kc-skel-box ac-skel-circle"></div>
-                <div class="ac-skel-lines">
+                <div class="kc-skel-box kc-skel-circle ac-skel-circle"></div>
+                <div class="kc-skel-lines ac-skel-lines">
                   <div class="kc-skel-box" style="width: ${i === 1 ? "46%" : "58%"}; height: 14px;"></div>
                   <div class="kc-skel-box" style="width: ${i === 2 ? "62%" : "38%"}; height: 12px;"></div>
                 </div>
@@ -895,7 +899,7 @@ export class KrautControlActuatorsCard extends LitElement {
                       ${
                         faultCount > 0
                           ? html`
-                            <span class="ac-status-chip is-fault">
+                            <span class="kc-chip ac-status-chip is-fault">
                               <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
                               <span>
                                 ${this._lbl(
@@ -912,7 +916,7 @@ export class KrautControlActuatorsCard extends LitElement {
                       ${
                         excludedCount > 0
                           ? html`
-                            <span class="ac-status-chip is-amber">
+                            <span class="kc-chip ac-status-chip is-amber">
                               <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
                               <span>${this._lbl("summary_excluded", { count: excludedCount })}</span>
                             </span>
@@ -922,7 +926,7 @@ export class KrautControlActuatorsCard extends LitElement {
                       ${
                         holdCount > 0
                           ? html`
-                            <span class="ac-status-chip is-amber">
+                            <span class="kc-chip ac-status-chip is-amber">
                               <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
                               <span>${this._lbl("summary_holds", { count: holdCount })}</span>
                             </span>
@@ -965,7 +969,7 @@ export class KrautControlActuatorsCard extends LitElement {
             this._actionError
               ? html`
                 <div class="kc-alert is-error ac-action-alert" role="alert">
-                  <span class="ac-alert-body">
+                  <span class="kc-alert-body ac-alert-body">
                     <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
                     <span>${this._actionError}</span>
                   </span>

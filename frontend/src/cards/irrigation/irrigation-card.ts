@@ -30,6 +30,7 @@ import {
   KC_BULLET_GAUGE_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
   KC_CONFIRM_BAR_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
@@ -118,6 +119,7 @@ export class KrautControlIrrigationCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
+    KC_CHIP_STYLES,
     KC_CONFIRM_BAR_STYLES,
     KC_BULLET_GAUGE_STYLES,
     IRRIGATION_CARD_STYLES,
@@ -486,10 +488,10 @@ export class KrautControlIrrigationCard extends LitElement {
               @click=${() => soilEid && dispatchMoreInfo(this, soilEid)}
             >
               <span class="irr-vwc-lbl">${this._t("vwc_label")}</span>
-              <span class="irr-vwc-val irr-tabular">${liveText}</span>
+              <span class="irr-vwc-val kc-tabular">${liveText}</span>
               ${
                 soilEid
-                  ? html`<ha-icon class="irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                  ? html`<ha-icon class="kc-drill-icon irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                   : nothing
               }
             </button>
@@ -499,7 +501,7 @@ export class KrautControlIrrigationCard extends LitElement {
             </span>
           </div>
           <span class="irr-vwc-target-wrap">
-            <span class="irr-vwc-target irr-tabular">${targetText}</span>
+            <span class="irr-vwc-target kc-tabular">${targetText}</span>
             <kc-tooltip
               .label=${this._t("vwc_tooltip_label")}
               .text=${vwcTooltip}
@@ -575,7 +577,7 @@ export class KrautControlIrrigationCard extends LitElement {
     return html`
       <button
         type="button"
-        class="irr-chip ${isDrift ? "is-drift" : ""} ${isUnavail ? "is-unavailable" : ""}"
+        class="kc-chip irr-chip ${isDrift ? "is-drift" : ""} ${isUnavail ? "is-unavailable" : ""}"
         data-chip=${kind}
         ?disabled=${!chipEid}
         title="${rangeHint}${driftLabel}"
@@ -584,16 +586,16 @@ export class KrautControlIrrigationCard extends LitElement {
       >
         <ha-icon icon=${isDrift ? "mdi:alert-outline" : meta.icon} aria-hidden="true"></ha-icon>
         <span class="irr-chip-lbl">${meta.label}</span>
-        <span class="irr-chip-val irr-tabular">${valStr}</span>
+        <span class="irr-chip-val kc-tabular">${valStr}</span>
         ${arrow ? html`<span class="irr-chip-arrow" aria-hidden="true">${arrow}</span>` : nothing}
         ${
           isDrift
-            ? html`<span class="irr-chip-range irr-tabular">(${minStr}–${maxStr})</span>`
+            ? html`<span class="irr-chip-range kc-tabular">(${minStr}–${maxStr})</span>`
             : nothing
         }
         ${
           chipEid
-            ? html`<ha-icon class="irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+            ? html`<ha-icon class="kc-drill-icon irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
             : nothing
         }
       </button>
@@ -629,7 +631,7 @@ export class KrautControlIrrigationCard extends LitElement {
           hasLeakOffline
             ? html`
               <div class="kc-alert is-warn irr-banner" data-leak-offline="true">
-                <span class="irr-banner-body">
+                <span class="kc-alert-body irr-banner-body">
                   <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
                   <span>${this._t("leak_unavailable_banner")}</span>
                 </span>
@@ -801,7 +803,7 @@ export class KrautControlIrrigationCard extends LitElement {
                 <span class="irr-zone-name">${zone.name}</span>
                 ${
                   statusEid
-                    ? html`<ha-icon class="irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                    ? html`<ha-icon class="kc-drill-icon irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                     : nothing
                 }
               </span>
@@ -826,10 +828,10 @@ export class KrautControlIrrigationCard extends LitElement {
               icon=${zone.is_pulsing ? "mdi:water" : "mdi:water-plus-outline"}
               aria-hidden="true"
             ></ha-icon>
-            <span class="irr-tabular">${waterBtnLabel}</span>
+            <span class="kc-tabular">${waterBtnLabel}</span>
             ${
               isRunningClickable
-                ? html`<ha-icon class="irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                ? html`<ha-icon class="kc-drill-icon irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                 : nothing
             }
           </button>
@@ -877,7 +879,7 @@ export class KrautControlIrrigationCard extends LitElement {
           zone.is_locked
             ? html`
               <div class="kc-alert is-error irr-banner" role="alert" data-lockout-banner=${zone.zone_id}>
-                <span class="irr-banner-body">
+                <span class="kc-alert-body irr-banner-body">
                   <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
                   <span>
                     <strong>${this._t("lockout_banner_prefix")}:</strong>
@@ -956,7 +958,7 @@ export class KrautControlIrrigationCard extends LitElement {
           hasActuatorBanner
             ? html`
               <div class="kc-alert is-warn irr-banner" role="status" data-actuator-issue=${zone.zone_id}>
-                <span class="irr-banner-body">
+                <span class="kc-alert-body irr-banner-body">
                   <ha-icon icon=${actuatorUnavailable ? "mdi:pump-off" : "mdi:pause-circle-outline"} aria-hidden="true"></ha-icon>
                   <span>${this._t(actuatorUnavailable ? "actuator_unavailable_banner" : "actuator_excluded_banner")}</span>
                 </span>
@@ -1005,28 +1007,28 @@ export class KrautControlIrrigationCard extends LitElement {
             }
             ${
               !zone.is_pulsing && countdown
-                ? html`<span class="irr-countdown irr-tabular">· ${this._t("remaining_suffix", { time: countdown })}</span>`
+                ? html`<span class="irr-countdown kc-tabular">· ${this._t("remaining_suffix", { time: countdown })}</span>`
                 : nothing
             }
             ${
               cyclePulseNum > 0
-                ? html`<span class="irr-tabular" data-cycle-pulse=${zone.zone_id}>· ${this._t("cycle_pulse_count", { count: cyclePulseNum })}</span>`
+                ? html`<span class="kc-tabular" data-cycle-pulse=${zone.zone_id}>· ${this._t("cycle_pulse_count", { count: cyclePulseNum })}</span>`
                 : nothing
             }
             ${
               !zone.is_pulsing && !zone.is_soaking
                 ? html`
-                  <span class="irr-tabular">· ${lastWateredText}</span>
+                  <span class="kc-tabular">· ${lastWateredText}</span>
                 `
                 : nothing
             }
             ${
               nextIntervalRemaining === "soon"
-                ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_soon")}</span>`
+                ? html`<span class="kc-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_soon")}</span>`
                 : nextIntervalRemaining
-                  ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_in", { time: nextIntervalRemaining })}</span>`
+                  ? html`<span class="kc-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_in", { time: nextIntervalRemaining })}</span>`
                   : nextIntervalIso && zone.status !== "dark_window_blocked"
-                    ? html`<span class="irr-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_due")}</span>`
+                    ? html`<span class="kc-tabular" data-next-interval=${zone.zone_id}>· ${this._t("next_interval_due")}</span>`
                     : nothing
             }
           </span>
@@ -1038,7 +1040,7 @@ export class KrautControlIrrigationCard extends LitElement {
             title=${budgetTip}
             @click=${() => dailyEid && dispatchMoreInfo(this, dailyEid)}
           >
-            <span class="irr-budget-text irr-tabular">
+            <span class="irr-budget-text kc-tabular">
               ${this._t("daily_budget_label")}: <strong>${usedStr}</strong> / ${maxStr}
             </span>
             <span class="irr-budget-bar" aria-hidden="true">
@@ -1049,7 +1051,7 @@ export class KrautControlIrrigationCard extends LitElement {
             </span>
             ${
               dailyEid
-                ? html`<ha-icon class="irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+                ? html`<ha-icon class="kc-drill-icon irr-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
                 : nothing
             }
           </button>

@@ -22,12 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `const.py`, generated WebSocket widget commands declaratively with topic-scoped
   push signals (`tick`, `journal`, `config`) and static `labels` deduplication,
   and enforced `TypedDict` contracts across widget builders.
-- **Frontend controller & lazy CSS architecture:** Extracted shared Lit
+- **Frontend controller & CSS architecture:** Extracted shared Lit
   controllers (`WidgetDataController`, `ConfirmActionController`,
   `IntervalController`, `EscapeKeyController`) and focused Journal / Field Guide
   controllers, unified card picker metadata and bilingual EN/DE config forms in
-  `cards/meta.ts`, co-located card modules, and split Field Guide tab CSS into
-  lazy per-tab stylesheets (reducing the initial Field Guide chunk by ~59%).
+  `cards/meta.ts`, co-located card modules, split Field Guide tab CSS into
+  lazy per-tab stylesheets (reducing the initial Field Guide chunk by ~59%), and
+  consolidated duplicated cross-card CSS primitives (card shell, alerts/banners,
+  priority badges, pill chips, KPI tiles, status tones, footers, drill-down
+  icons, skeletons, and tabular/stack utilities) into `styles/tokens.ts` across
+  all 12 cards.
 - **Accessible Grow Journal inline confirmations:** Upgraded Grow Journal
   entry/snapshot delete confirmation bars to `ConfirmActionController` with
   `role="region"`, `Escape` dismissal (blocked while saving), Cancel auto-focus,

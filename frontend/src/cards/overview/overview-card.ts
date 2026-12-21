@@ -25,7 +25,15 @@ import {
   STATUS_CARD_I18N,
 } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
+  KC_KPI_TILE_STYLES,
+  KC_PRIO_BADGE_STYLES,
+  KC_STATUS_TONE_STYLES,
+  KC_TOKENS,
+} from "../../styles/tokens.ts";
 import type {
   GrowboxOverviewPayload,
   HomeAssistant,
@@ -92,7 +100,16 @@ export {
 const _TIMER_TICK_MS = 30_000;
 
 export class KrautControlOverviewCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, OVERVIEW_CARD_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_STATUS_TONE_STYLES,
+    KC_ALERT_STYLES,
+    KC_PRIO_BADGE_STYLES,
+    KC_CHIP_STYLES,
+    KC_KPI_TILE_STYLES,
+    OVERVIEW_CARD_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -377,7 +394,7 @@ export class KrautControlOverviewCard extends LitElement {
           </div>
           <div class="kc-skel-box" style="width: 72%; height: 22px;"></div>
           <div class="kc-skel-box" style="width: 100%; height: 42px;"></div>
-          <div class="ov-kpi-grid">
+          <div class="kc-kpi-grid ov-kpi-grid">
             <div class="kc-skel-box" style="height: 64px;"></div>
             <div class="kc-skel-box" style="height: 64px;"></div>
             <div class="kc-skel-box" style="height: 64px;"></div>
@@ -427,7 +444,7 @@ export class KrautControlOverviewCard extends LitElement {
 
     return html`
       <div
-        class="ov-alert-wrap sev-${alert.severity}"
+        class="kc-alert-row ov-alert-wrap sev-${alert.severity}"
         data-alert-primary=${isPrimary ? alert.kind : nothing}
         data-alert-item=${alert.kind}
       >
@@ -437,15 +454,15 @@ export class KrautControlOverviewCard extends LitElement {
           title=${alertTitleAttr}
           @click=${() => this._handleAlertClick(alert)}
         >
-          <ha-icon class="ov-alert-icon" icon=${icon} aria-hidden="true"></ha-icon>
-          <span class="ov-alert-text">
-            <span class="ov-alert-title">${alert.title}</span>
-            ${alert.detail ? html`<span class="ov-alert-detail">${alert.detail}</span>` : nothing}
+          <ha-icon class="kc-alert-row-icon ov-alert-icon" icon=${icon} aria-hidden="true"></ha-icon>
+          <span class="kc-alert-row-text ov-alert-text">
+            <span class="kc-alert-row-title ov-alert-title">${alert.title}</span>
+            ${alert.detail ? html`<span class="kc-alert-row-detail ov-alert-detail">${alert.detail}</span>` : nothing}
           </span>
           ${
             !isPrimary || extraCount === 0
               ? html`<ha-icon
-                  class="ov-alert-affordance"
+                  class="kc-alert-row-affordance ov-alert-affordance"
                   icon=${routesToView ? "mdi:arrow-right" : "mdi:open-in-new"}
                   aria-hidden="true"
                 ></ha-icon>`
@@ -456,7 +473,7 @@ export class KrautControlOverviewCard extends LitElement {
           isPrimary && extraCount > 0
             ? html`<button
                 type="button"
-                class="ov-alert-more ${hasHiddenError ? "has-error" : ""} ov-tabular"
+                class="ov-alert-more ${hasHiddenError ? "has-error" : ""} kc-tabular"
                 data-alerts-more=${String(extraCount)}
                 aria-expanded=${this._alertsExpanded ? "true" : "false"}
                 aria-controls="ov-alert-overflow"
@@ -479,7 +496,7 @@ export class KrautControlOverviewCard extends LitElement {
 
     return html`
       <div
-        class="ov-alert-stack"
+        class="kc-alert-stack ov-alert-stack"
         role="status"
         aria-live="polite"
         aria-label=${this._t("alerts_region_label")}
@@ -487,7 +504,7 @@ export class KrautControlOverviewCard extends LitElement {
         ${this._renderAlertItem(primary, true, extra)}
         ${
           this._alertsExpanded && extra.length > 0
-            ? html`<div id="ov-alert-overflow" class="ov-alert-overflow">
+            ? html`<div id="ov-alert-overflow" class="kc-alert-stack ov-alert-overflow">
                 ${extra.map((item) => this._renderAlertItem(item, false, []))}
               </div>`
             : nothing
@@ -540,7 +557,7 @@ export class KrautControlOverviewCard extends LitElement {
     return html`
       <button
         type="button"
-        class="ov-kpi is-${item.status}"
+        class="kc-kpi-tile ov-kpi is-${item.status}"
         data-kpi=${metric}
         data-kpi-status=${item.status}
         ?disabled=${!item.entity_id}
@@ -548,7 +565,7 @@ export class KrautControlOverviewCard extends LitElement {
         aria-label=${`${metricLabel} ${valStr}, ${statusLabel}, ${targetAria}`}
         @click=${() => this._handleMoreInfo(item.entity_id)}
       >
-        <span class="ov-kpi-top">
+        <span class="kc-kpi-top ov-kpi-top">
           <span class="ov-kpi-label">${metricLabel}</span>
           ${
             statusIcon
@@ -560,8 +577,8 @@ export class KrautControlOverviewCard extends LitElement {
               : nothing
           }
         </span>
-        <span class="ov-kpi-val ov-tabular">${valStr}</span>
-        <span class="ov-kpi-target ov-tabular">${targetContent}</span>
+        <span class="kc-kpi-val ov-kpi-val">${valStr}</span>
+        <span class="ov-kpi-target kc-tabular">${targetContent}</span>
       </button>
     `;
   }
@@ -581,7 +598,7 @@ export class KrautControlOverviewCard extends LitElement {
     return html`
       <button
         type="button"
-        class="ov-meta-btn ov-meta-curing ${toneCls} ov-tabular"
+        class="ov-meta-btn ov-meta-curing ${toneCls} kc-tabular"
         data-meta="curing"
         ?disabled=${!cur.entity_id}
         title=${cur.entity_id ? this._t("open_details") : ""}
@@ -591,7 +608,7 @@ export class KrautControlOverviewCard extends LitElement {
         <span>${curingText}</span>
         ${
           cur.entity_id
-            ? html`<ha-icon class="ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+            ? html`<ha-icon class="kc-drill-icon ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
             : nothing
         }
       </button>
@@ -618,7 +635,7 @@ export class KrautControlOverviewCard extends LitElement {
       leftSlot = html`
         <button
           type="button"
-          class="ov-meta-btn ov-meta-drying ${isReady ? "is-ready" : "is-holding"} ov-tabular"
+          class="ov-meta-btn ov-meta-drying ${isReady ? "is-ready" : "is-holding"} kc-tabular"
           data-meta="drying"
           ?disabled=${!dry.entity_id}
           title=${dry.entity_id ? this._t("open_details") : ""}
@@ -631,7 +648,7 @@ export class KrautControlOverviewCard extends LitElement {
           <span>${dryText}</span>
           ${
             dry.entity_id
-              ? html`<ha-icon class="ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+              ? html`<ha-icon class="kc-drill-icon ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
               : nothing
           }
         </button>
@@ -667,7 +684,7 @@ export class KrautControlOverviewCard extends LitElement {
       leftSlot = html`
         <button
           type="button"
-          class="ov-meta-btn ov-meta-light ${stateCls} ov-tabular"
+          class="ov-meta-btn ov-meta-light ${stateCls} kc-tabular"
           data-meta="light"
           ?disabled=${!lt.entity_id}
           title=${lt.entity_id ? this._t("open_details") : ""}
@@ -677,7 +694,7 @@ export class KrautControlOverviewCard extends LitElement {
           <span>${text}</span>
           ${
             lt.entity_id
-              ? html`<ha-icon class="ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+              ? html`<ha-icon class="kc-drill-icon ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
               : nothing
           }
         </button>
@@ -696,7 +713,7 @@ export class KrautControlOverviewCard extends LitElement {
         ${leftSlot}
         <button
           type="button"
-          class="ov-meta-btn ov-meta-stability ov-tabular"
+          class="ov-meta-btn ov-meta-stability kc-tabular"
           data-meta="stability"
           ?disabled=${!stabEid}
           title=${stabEid ? this._t("open_details") : ""}
@@ -706,7 +723,7 @@ export class KrautControlOverviewCard extends LitElement {
           <span>${this._t("stability_label", { pct: stabPct })}</span>
           ${
             stabEid
-              ? html`<ha-icon class="ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
+              ? html`<ha-icon class="kc-drill-icon ov-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>`
               : nothing
           }
         </button>
@@ -889,7 +906,7 @@ export class KrautControlOverviewCard extends LitElement {
         class="tone-${effectiveTone} state-tone-${pres.tone}"
         style="--ov-phase-color: ${phaseColor};"
       >
-        <div class="ov-stack">
+        <div class="kc-stack ov-stack">
           <div class="ov-head-block">
             <button
               type="button"
@@ -907,7 +924,7 @@ export class KrautControlOverviewCard extends LitElement {
                   <span class="ov-phase-pill" data-phase=${data.phase || ""} title=${phaseLabel}>
                     <span class="ov-phase-dot" aria-hidden="true"></span>
                     <span class="ov-phase-text">${phaseLabel}</span>
-                    <span class="ov-phase-day ov-tabular"
+                    <span class="ov-phase-day kc-tabular"
                       >· ${this._t("day_short", { day: data.phase_day ?? 1 })}</span
                     >
                   </span>
@@ -941,7 +958,7 @@ export class KrautControlOverviewCard extends LitElement {
                   ${
                     statusEid
                       ? html`<ha-icon
-                          class="ov-drill-icon"
+                          class="kc-drill-icon ov-drill-icon"
                           icon="mdi:open-in-new"
                           aria-hidden="true"
                         ></ha-icon>`
@@ -953,8 +970,8 @@ export class KrautControlOverviewCard extends LitElement {
             </button>
             ${
               prio
-                ? html`<span class="ov-prio prio-${prio.toLowerCase()} ov-tabular">
-                    <span class="ov-prio-dot" aria-hidden="true"></span>
+                ? html`<span class="kc-prio ov-prio prio-${prio.toLowerCase()}">
+                    <span class="kc-prio-dot ov-prio-dot" aria-hidden="true"></span>
                     <span>${prio}</span>
                     ${
                       prioTip
@@ -973,7 +990,7 @@ export class KrautControlOverviewCard extends LitElement {
                     timer.entityId
                       ? html`<button
                           type="button"
-                          class="ov-chip kind-${timer.kind} ov-tabular"
+                          class="kc-chip ov-chip kind-${timer.kind}"
                           data-timer-kind=${timer.kind}
                           title=${this._t("open_details")}
                           @click=${() => this._handleMoreInfo(timer.entityId)}
@@ -981,13 +998,13 @@ export class KrautControlOverviewCard extends LitElement {
                           <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
                           <span>${timer.label} · ${timer.remainingLabel}</span>
                           <ha-icon
-                            class="ov-drill-icon"
+                            class="kc-drill-icon ov-drill-icon"
                             icon="mdi:open-in-new"
                             aria-hidden="true"
                           ></ha-icon>
                         </button>`
                       : html`<span
-                          class="ov-chip kind-${timer.kind} ov-tabular"
+                          class="kc-chip ov-chip kind-${timer.kind}"
                           data-timer-kind=${timer.kind}
                         >
                           <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
@@ -996,7 +1013,7 @@ export class KrautControlOverviewCard extends LitElement {
                   )}
                   ${
                     excludedCount > 0
-                      ? html`<span class="ov-chip ov-tabular" data-paused-count=${String(excludedCount)}>
+                      ? html`<span class="kc-chip ov-chip" data-paused-count=${String(excludedCount)}>
                           <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
                           <span
                             >${statusLabels.paused_devices.replace(
@@ -1019,7 +1036,7 @@ export class KrautControlOverviewCard extends LitElement {
               : nothing
           }
 
-          <div class="ov-kpi-grid">
+          <div class="kc-kpi-grid ov-kpi-grid">
             ${this._renderMetricTile("temp", data.metrics.temp, lang)}
             ${this._renderMetricTile("rh", data.metrics.rh, lang)}
             ${this._renderMetricTile("vpd", data.metrics.vpd, lang)}

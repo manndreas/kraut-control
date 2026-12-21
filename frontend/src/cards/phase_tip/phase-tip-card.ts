@@ -12,7 +12,13 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { PHASE_TIP_CARD_I18N } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { KC_BUTTON_STYLES, KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
+import {
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
+  KC_KPI_TILE_STYLES,
+  KC_TOKENS,
+} from "../../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
 import { dispatchMoreInfo, navigateToLovelacePath, resolveCardLang, tCard } from "../shared.ts";
@@ -51,7 +57,14 @@ function renderInlineMd(raw: string): Array<TemplateResult | string> {
 }
 
 export class KrautControlPhaseTipCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, KC_BUTTON_STYLES, PHASE_TIP_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    KC_CHIP_STYLES,
+    KC_KPI_TILE_STYLES,
+    PHASE_TIP_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -196,12 +209,12 @@ export class KrautControlPhaseTipCard extends LitElement {
         <div class="pt-targets-grid ${colClass}">
           ${targets.map(
             (item) => html`
-              <div class="pt-target-tile is-${item.key}">
+              <div class="kc-kpi-tile pt-target-tile is-${item.key}">
                 <div class="pt-target-head">
                   <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
                   <span>${item.label}</span>
                 </div>
-                <div class="pt-target-val">${item.value}</div>
+                <div class="kc-kpi-val pt-target-val">${item.value}</div>
                 ${item.detail ? html`<div class="pt-target-detail">${item.detail}</div>` : nothing}
               </div>
             `,
@@ -349,7 +362,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                         ></ha-icon>
                         <span class="pt-phase-title">${displayPhaseTitle}</span>
                         <ha-icon
-                          class="pt-phase-drill"
+                          class="kc-drill-icon pt-phase-drill"
                           icon="mdi:open-in-new"
                           aria-hidden="true"
                         ></ha-icon>
@@ -371,7 +384,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                 ${
                   recipeName
                     ? html`
-                      <span class="pt-recipe-badge">
+                      <span class="kc-chip pt-recipe-badge">
                         <ha-icon icon="mdi:flask-outline" aria-hidden="true"></ha-icon>
                         <span>${recipeName}</span>
                       </span>
@@ -470,7 +483,7 @@ export class KrautControlPhaseTipCard extends LitElement {
         ${
           showFooter
             ? html`
-              <div class="pt-footer">
+              <div class="kc-card-footer pt-footer">
                 ${
                   guidePath
                     ? html`

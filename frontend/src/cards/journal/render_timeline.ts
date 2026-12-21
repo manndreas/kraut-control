@@ -67,7 +67,7 @@ export function renderPhaseProgress(props: PhaseProgressProps): TemplateResult |
             >
               <span class="jr-dot" style="--cat-color:${seg.color}" aria-hidden="true"></span>
               <span class="jr-phase-legend-name">${seg.phaseLabel}</span>
-              <span class="jr-phase-legend-dur jr-tabular">${seg.durationDays} ${daysUnit}</span>
+              <span class="jr-phase-legend-dur kc-tabular">${seg.durationDays} ${daysUnit}</span>
             </button>
           `;
         })}
@@ -240,7 +240,7 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
         </button>
       </div>
 
-      <div class="jr-day-climate-grid jr-tabular">
+      <div class="jr-day-climate-grid kc-tabular">
         <span>
           <strong>${L.day_photos_count.replace("{count}", String(bucket.photoCount))}</strong>
           ·
@@ -274,7 +274,7 @@ export function renderPaginationFooter(props: PaginationProps): TemplateResult |
   const L = props.labels;
   return html`
     <div class="jr-pagination" data-journal-pagination="true">
-      <span class="jr-pagination-info jr-tabular">
+      <span class="jr-pagination-info kc-tabular">
         ${L.showing_count.replace("{shown}", String(props.shown)).replace("{total}", String(props.total))}
       </span>
       <div class="jr-pagination-actions">
@@ -331,7 +331,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
               ${
                 isFiltered
                   ? html`
-                    <span class="jr-gallery-count jr-tabular">
+                    <span class="jr-gallery-count kc-tabular">
                       ${props.totalMatchingCount} / ${props.totalSnapshotCount} ${L.photos_unit}
                     </span>
                   `
@@ -388,12 +388,12 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                       }
                     </span>
                     <span class="jr-photo-meta">
-                      <span class="jr-photo-title jr-tabular">
+                      <span class="jr-photo-title kc-tabular">
                         <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
                       </span>
                       ${
                         climate
-                          ? html`<span class="jr-photo-climate jr-tabular">${climate}</span>`
+                          ? html`<span class="jr-photo-climate kc-tabular">${climate}</span>`
                           : nothing
                       }
                     </span>

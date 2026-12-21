@@ -68,7 +68,7 @@ export function renderRunSummaryBlock(
   }
   if (typeof run.plant_count === "number" && run.plant_count > 0) {
     identityItems.push(
-      html`<span class="jr-meta-inline jr-tabular">
+      html`<span class="jr-meta-inline kc-tabular">
         <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
         <span>${run.plant_count} ${L.plants_unit}</span>
       </span>`,
@@ -127,7 +127,7 @@ export function renderRunSummaryBlock(
       <div class="jr-run-identity" data-run-meta-line="true">
         ${identityItems}
       </div>
-      <div class="jr-run-facts jr-tabular">
+      <div class="jr-run-facts kc-tabular">
         ${factItems}
       </div>
       ${phaseProgressTpl}

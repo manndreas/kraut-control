@@ -17,12 +17,9 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   ha-card {
-    display: block;
-    position: relative;
-    overflow: visible;
+    container-type: normal;
     padding: 12px 14px 13px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
+    --kc-accent-inset: 10px;
     /* Theme-adaptive WCAG 2.1 AA tokens: darken accents on light cards, brighten on dark cards. */
     --ov-text-secondary: color-mix(in srgb, var(--secondary-text-color) 72%, var(--primary-text-color));
     --ov-surface-kpi: color-mix(in srgb, var(--kc-surface-subtle) 48%, var(--kc-surface-card));
@@ -32,74 +29,8 @@ export const OVERVIEW_CARD_STYLES = css`
     --ov-accent-error: color-mix(in srgb, var(--error-color, #db4437) 85%, var(--primary-text-color));
   }
 
-  ha-card::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 10px;
-    bottom: 10px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--kc-status-accent, var(--kc-divider));
-    pointer-events: none;
-  }
-
-  ha-card.is-chrome-state::before {
-    display: none;
-  }
-
-  ha-card.tone-green {
-    --kc-status-accent: var(--success-color, #4caf50);
-  }
-  ha-card.tone-blue {
-    --kc-status-accent: var(--info-color, #039be5);
-  }
-  ha-card.tone-amber {
-    --kc-status-accent: var(--warning-color, #f59e0b);
-  }
-  ha-card.tone-orange {
-    --kc-status-accent: #fb8c00;
-  }
-  ha-card.tone-red {
-    --kc-status-accent: var(--error-color, #e53935);
-  }
-  ha-card.tone-cyan {
-    --kc-status-accent: #00acc1;
-  }
-  ha-card.tone-grey {
-    --kc-status-accent: var(--disabled-text-color, #9e9e9e);
-  }
-
-  ha-card.state-tone-green {
-    --kc-state-accent: var(--success-color, #4caf50);
-  }
-  ha-card.state-tone-blue {
-    --kc-state-accent: var(--info-color, #039be5);
-  }
-  ha-card.state-tone-amber {
-    --kc-state-accent: var(--warning-color, #f59e0b);
-  }
-  ha-card.state-tone-orange {
-    --kc-state-accent: #fb8c00;
-  }
-  ha-card.state-tone-red {
-    --kc-state-accent: var(--error-color, #e53935);
-  }
-  ha-card.state-tone-cyan {
-    --kc-state-accent: #00acc1;
-  }
-  ha-card.state-tone-grey {
-    --kc-state-accent: var(--disabled-text-color, #9e9e9e);
-  }
-
   .ov-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .ov-tabular {
-    font-variant-numeric: tabular-nums;
+    --kc-stack-gap: 10px;
   }
 
   /* ── Tier 0: Unified Clickable Growbox Header + Read-Only Context Pills ── */
@@ -239,48 +170,29 @@ export const OVERVIEW_CARD_STYLES = css`
     color: var(--ov-text-secondary);
   }
 
-  /* ── Tier 1: Compact Expandable Alert Strip (0px when healthy) ─────────── */
-  .ov-alert-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .ov-alert-overflow {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
+  /* ── Tier 1: Compact Expandable Alert Strip (builds on KC_ALERT_STYLES .kc-alert-stack / .kc-alert-row) ── */
   .ov-alert-wrap {
     display: flex;
     align-items: stretch;
     gap: 6px;
-    border-radius: var(--kc-radius-s);
-    border: 1px solid color-mix(in srgb, var(--ov-alert-color) 40%, transparent);
-    background: color-mix(in srgb, var(--ov-alert-color) 11%, transparent);
     padding: 7px 9px;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
 
   .ov-alert-wrap:has(.ov-alert-main:hover) {
-    background: color-mix(in srgb, var(--ov-alert-color) 17%, transparent);
-    border-color: color-mix(in srgb, var(--ov-alert-color) 54%, transparent);
+    background: color-mix(in srgb, var(--kc-alert-color) 17%, transparent);
+    border-color: color-mix(in srgb, var(--kc-alert-color) 54%, transparent);
   }
 
   .ov-alert-wrap.sev-error {
-    --ov-alert-color: var(--error-color, #e53935);
-    --ov-alert-icon-color: var(--ov-accent-error);
+    --kc-alert-icon-color: var(--ov-accent-error);
   }
 
   .ov-alert-wrap.sev-warning {
-    --ov-alert-color: var(--warning-color, #f59e0b);
-    --ov-alert-icon-color: var(--ov-accent-warn);
+    --kc-alert-icon-color: var(--ov-accent-warn);
   }
 
   .ov-alert-wrap.sev-info {
-    --ov-alert-color: var(--info-color, #039be5);
-    --ov-alert-icon-color: var(--ov-accent-info);
+    --kc-alert-icon-color: var(--ov-accent-info);
   }
 
   .ov-alert-main {
@@ -299,43 +211,14 @@ export const OVERVIEW_CARD_STYLES = css`
     cursor: pointer;
   }
 
-  .ov-alert-icon {
-    --mdc-icon-size: 17px;
-    color: var(--ov-alert-icon-color, var(--ov-alert-color));
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-
-  .ov-alert-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .ov-alert-title {
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
-    overflow-wrap: anywhere;
-  }
-
   .ov-alert-detail {
-    font-size: var(--kc-font-xs);
     line-height: 1.32;
     color: var(--ov-text-secondary);
-    overflow-wrap: anywhere;
   }
 
   .ov-alert-affordance {
-    --mdc-icon-size: 14px;
     color: var(--ov-text-secondary);
     opacity: 0.72;
-    flex-shrink: 0;
-    margin-top: 2px;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   .ov-alert-main:hover .ov-alert-affordance {
@@ -353,7 +236,7 @@ export const OVERVIEW_CARD_STYLES = css`
     min-height: 28px;
     padding: 4px 10px;
     border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--ov-alert-color) 46%, transparent);
+    border: 1px solid color-mix(in srgb, var(--kc-alert-color) 46%, transparent);
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
     font-family: inherit;
@@ -370,8 +253,8 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-alert-more:hover {
-    border-color: var(--ov-alert-color);
-    background: color-mix(in srgb, var(--ov-alert-color) 14%, var(--kc-surface-card));
+    border-color: var(--kc-alert-color);
+    background: color-mix(in srgb, var(--kc-alert-color) 14%, var(--kc-surface-card));
   }
 
   /* ── Tier 2: Compact Controller Status Row + Override Chips ────────────── */
@@ -473,8 +356,6 @@ export const OVERVIEW_CARD_STYLES = css`
     --mdc-icon-size: 11px;
     color: var(--ov-text-secondary);
     opacity: 0.55;
-    flex-shrink: 0;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   .ov-status-btn:hover:not(:disabled) .ov-drill-icon,
@@ -491,64 +372,11 @@ export const OVERVIEW_CARD_STYLES = css`
     overflow-wrap: anywhere;
   }
 
+  /* Priority badge builds on KC_PRIO_BADGE_STYLES (.kc-prio, .kc-prio-dot) */
   .ov-prio {
     flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     margin-top: 3px;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-  }
-
-  .ov-prio-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--ov-prio-accent, var(--secondary-text-color));
-  }
-
-  .ov-prio.prio-p0 {
-    --ov-prio-accent: var(--error-color, #e53935);
-    font-weight: 700;
-    background: color-mix(in srgb, var(--ov-prio-accent) 12%, transparent);
-    border-color: color-mix(in srgb, var(--ov-prio-accent) 42%, transparent);
-  }
-
-  .ov-prio.prio-p1 {
-    --ov-prio-accent: #f4511e;
-    font-weight: 700;
-    background: color-mix(in srgb, var(--ov-prio-accent) 12%, transparent);
-    border-color: color-mix(in srgb, var(--ov-prio-accent) 42%, transparent);
-  }
-
-  .ov-prio.prio-p2 {
-    --ov-prio-accent: var(--warning-color, #f59e0b);
-    background: color-mix(in srgb, var(--ov-prio-accent) 11%, transparent);
-    border-color: color-mix(in srgb, var(--ov-prio-accent) 38%, transparent);
-  }
-
-  .ov-prio.prio-p3 {
-    --ov-prio-accent: #10b981;
-  }
-
-  .ov-prio.prio-p4 {
-    --ov-prio-accent: #5c6bc0;
-  }
-
-  .ov-prio kc-tooltip,
-  .ov-chip kc-tooltip {
-    --kc-tip-size: 15px;
-    --kc-tip-font-size: 10px;
-    --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
+    letter-spacing: normal;
   }
 
   .ov-override-chips {
@@ -558,21 +386,10 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-chip {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     min-height: 26px;
     padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
     background: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 28%, transparent);
-    --mdc-icon-size: 14px;
-    max-width: 100%;
+    border-color: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 28%, transparent);
   }
 
   .ov-chip ha-icon:not(.ov-drill-icon) {
@@ -581,7 +398,6 @@ export const OVERVIEW_CARD_STYLES = css`
       var(--ov-chip-accent, var(--warning-color, #f59e0b)) 66%,
       var(--primary-text-color)
     );
-    flex-shrink: 0;
   }
 
   .ov-chip.kind-manual_hold {
@@ -593,13 +409,9 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   button.ov-chip {
-    appearance: none;
     min-height: 28px;
     padding: 4px 10px;
-    font-family: inherit;
     border-color: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 42%, transparent);
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
 
   button.ov-chip:hover {
@@ -607,38 +419,15 @@ export const OVERVIEW_CARD_STYLES = css`
     border-color: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 58%, transparent);
   }
 
-  /* ── Tier 3: Target-Band Colored Climate KPI Grid ──────────────────────── */
+  /* ── Tier 3: Target-Band Colored Climate KPI Grid (builds on KC_KPI_TILE_STYLES) ── */
   .ov-kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 7px;
+    --kc-kpi-cols: 3;
+    --kc-kpi-gap: 7px;
   }
 
   .ov-kpi {
-    appearance: none;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
+    --kc-kpi-bg: var(--ov-surface-kpi);
     padding: 8px 9px 7px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--ov-surface-kpi);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-
-  .ov-kpi:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
-  }
-
-  .ov-kpi:disabled {
-    cursor: default;
   }
 
   .ov-kpi.is-below {
@@ -657,11 +446,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-kpi-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 4px;
-    min-width: 0;
   }
 
   .ov-kpi-label {
@@ -701,9 +486,6 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-kpi-val {
     font-size: 0.96rem;
-    font-weight: 700;
-    line-height: 1.25;
-    color: var(--primary-text-color);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -959,13 +741,8 @@ export const OVERVIEW_CARD_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     .ov-head-btn,
     .ov-chevron,
-    .ov-alert-wrap,
-    .ov-alert-affordance,
     .ov-alert-more,
     .ov-status-btn,
-    .ov-drill-icon,
-    button.ov-chip,
-    .ov-kpi,
     .ov-meta-btn,
     .ov-camera-btn,
     .ov-camera-img,

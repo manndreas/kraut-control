@@ -15,17 +15,6 @@
 import { css } from "lit";
 
 export const CLIMATE_CHART_STYLES = css`
-  ha-card {
-    display: block;
-    container-type: inline-size;
-    position: relative;
-    /* Keep visible so <kc-tooltip> popovers are never clipped by card bounds. */
-    overflow: visible;
-    padding: 14px 16px;
-    color: var(--primary-text-color);
-    background: var(--kc-surface-card);
-  }
-
   /* ── Tier 0: Header Phase Badge (paired with KC_CARD_CHROME_STYLES) ─────── */
   .kc-card-header {
     margin-bottom: 12px;
@@ -55,46 +44,9 @@ export const CLIMATE_CHART_STYLES = css`
     color: var(--primary-color, #03a9f4);
   }
 
-  /* ── Tier 1: Active Alerts Stack ────────────────────────────────────────── */
+  /* ── Tier 1: Active Alerts Stack (builds on KC_ALERT_STYLES .kc-alerts / .kc-alert-banner) ── */
   .cc-alerts {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
     margin-bottom: 12px;
-  }
-  .cc-alert-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
-    border-radius: var(--kc-radius-s, 6px);
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: 1.35;
-    border: 1px solid var(--kc-divider);
-    border-left-width: 3px;
-    color: var(--primary-text-color);
-    font-variant-numeric: tabular-nums;
-  }
-  .cc-alert-banner ha-icon {
-    --mdc-icon-size: 17px;
-    flex-shrink: 0;
-  }
-  .cc-alert-banner.is-danger {
-    background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
-    border-left-color: var(--error-color, #e53935);
-  }
-  .cc-alert-banner.is-danger ha-icon {
-    color: var(--error-color, #e53935);
-  }
-  .cc-alert-banner.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 12%, transparent);
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
-    border-left-color: var(--warning-color, #f59e0b);
-  }
-  .cc-alert-banner.is-warn ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 80%, var(--primary-text-color));
   }
 
   /* ── Tier 2a: Interactive Metric Tabs ───────────────────────────────────── */
@@ -607,24 +559,7 @@ export const CLIMATE_CHART_STYLES = css`
     border-top: 2px dashed var(--error-color, #e53935);
   }
 
-  /* ── Calm Plot-Area Fallback States & Card Skeleton ─────────────────────── */
-  .cc-empty-box {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 120px;
-    padding: 16px 14px;
-    border-radius: var(--kc-radius-m, 10px);
-    background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
-    border: 1px dashed var(--kc-divider, rgba(127, 127, 127, 0.3));
-    font-size: var(--kc-font-s, 0.8125rem);
-    color: var(--secondary-text-color);
-    line-height: 1.45;
-  }
-  .cc-empty-box ha-icon {
-    --mdc-icon-size: 18px;
-    flex-shrink: 0;
-  }
+  /* ── Calm Plot-Area Fallback States & Card Skeleton (uses KC_CARD_CHROME_STYLES .kc-empty-box) ── */
   .cc-skel-tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
