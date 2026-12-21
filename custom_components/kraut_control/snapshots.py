@@ -24,7 +24,7 @@ from .const import (
 )
 from .engine.models import GrowthPhase
 from .engine.photoperiod import PhotoperiodWindow, time_to_minutes
-from .store import RunSnapshotRecord
+from .persistence import RunSnapshotRecord
 
 _LOGGER = logging.getLogger(__name__)
 

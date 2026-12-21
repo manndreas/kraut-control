@@ -46,7 +46,7 @@ from ..const import (
 from ..engine.models import GrowthPhase, OperatingMode
 from ..entry_runs import async_finish_run_for_entry, async_start_new_run_for_entry
 from ..models import KrautControlRuntimeData
-from ..store import KrautControlStore
+from ..persistence import KrautControlStore
 from ..telemetry import safe_enum as _safe_enum
 from .helpers import (
     build_options_auxiliary_sensors_schema,

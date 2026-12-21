@@ -650,7 +650,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     assert no_arch["growboxes"][0]["runs"][0]["statistics"] == {}
 
     # Also test legacy state where last_run_summary is populated while run_history is empty
-    from custom_components.kraut_control.store import LastRunSummary
+    from custom_components.kraut_control.persistence import LastRunSummary
 
     coord.stored_state.run_history.append(
         LastRunSummary(
@@ -1498,11 +1498,11 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
         async_build_growbox_export,
         format_export_markdown,
     )
+    from custom_components.kraut_control.persistence import RunJournalEntry, RunSnapshotRecord
     from custom_components.kraut_control.run_lifecycle import (
         clean_optional_positive_float,
         clean_optional_positive_int,
     )
-    from custom_components.kraut_control.store import RunJournalEntry, RunSnapshotRecord
 
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.r8_lc_t", "24.0")

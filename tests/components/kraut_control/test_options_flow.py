@@ -429,7 +429,7 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     assert sub_b.data[CONF_ROOM_TEMP_SENSORS] == ["sensor.room_t_new"]
 
     assert await hass.config_entries.async_unload(tent_a.entry_id)
-    from custom_components.kraut_control.store import KrautControlStore
+    from custom_components.kraut_control.persistence import KrautControlStore
 
     store = KrautControlStore(hass, tent_a.entry_id)
     st = await store.async_load()
@@ -484,7 +484,7 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
         build_options_camera_schema,
         build_options_tuning_schema,
     )
-    from custom_components.kraut_control.store import KrautControlStore
+    from custom_components.kraut_control.persistence import KrautControlStore
 
     hass.config.config_dir = str(tmp_path)
     entry = await create_growbox_entry(hass, "Unloaded Advisor Tent")

@@ -658,6 +658,7 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
+    from custom_components.kraut_control.persistence import KrautControlStore
     from custom_components.kraut_control.repairs import (
         CONF_REMOVE_ENTITY,
         CONF_REPLACEMENT_ENTITY,
@@ -668,7 +669,6 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         _localize_lockout_reason,
         _resolve_allowed_domains,
     )
-    from custom_components.kraut_control.store import KrautControlStore
 
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -880,16 +880,16 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
+    from custom_components.kraut_control.persistence import (
+        KrautControlStore,
+        LastRunSummary,
+        RunJournalEntry,
+    )
     from custom_components.kraut_control.repairs import (
         CONF_REMOVE_ENTITY,
         _can_unbind_entity,
         _resolve_allowed_domains,
         sync_coordinator_repairs,
-    )
-    from custom_components.kraut_control.store import (
-        KrautControlStore,
-        LastRunSummary,
-        RunJournalEntry,
     )
 
     # 1) R7-05: _resolve_allowed_domains ignores unknown keys without KeyError

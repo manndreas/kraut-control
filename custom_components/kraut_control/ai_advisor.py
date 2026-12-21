@@ -43,7 +43,7 @@ from .telemetry import safe_float
 if TYPE_CHECKING:
     from .coordinator import KrautControlCoordinator
     from .models import KrautControlConfigEntry
-    from .store import RunJournalEntry
+    from .persistence import RunJournalEntry
 
 # AI Grow Check data-source sections & ephemeral photo upload bounds
 AI_SECTION_LIVE_CLIMATE: Final = "live_climate"

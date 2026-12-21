@@ -10,7 +10,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import (
+from ..const import (
     DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
     MAX_JOURNAL_ENTRIES_PER_RUN,
@@ -19,8 +19,8 @@ from .const import (
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
-from .engine.irrigation import IrrigationZonePersistentState
-from .engine.models import (
+from ..engine.irrigation import IrrigationZonePersistentState
+from ..engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
@@ -227,7 +227,7 @@ class StoredGrowboxState:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize runtime state into a JSON-compatible dictionary."""
-        from .store_codec import serialize_stored_state
+        from .codec import serialize_stored_state
 
         return serialize_stored_state(self)
 
@@ -240,7 +240,7 @@ class StoredGrowboxState:
         default_mode: OperatingMode = OperatingMode.AUTOPILOT,
     ) -> StoredGrowboxState:
         """Deserialize persisted state safely, falling back on invalid or missing fields."""
-        from .store_codec import deserialize_stored_state
+        from .codec import deserialize_stored_state
 
         return deserialize_stored_state(
             cls,

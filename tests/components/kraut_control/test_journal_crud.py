@@ -77,7 +77,15 @@ from custom_components.kraut_control.journal import (
     parse_journal_timestamp,
     sort_and_bound_journal,
 )
-from custom_components.kraut_control.migration import async_migrate_entry
+from custom_components.kraut_control.persistence import (
+    LastRunSummary,
+    PhaseRecord,
+    RunJournalEntry,
+    RunMetadata,
+    StoredGrowboxState,
+    async_migrate_entry,
+    compute_yield_grams_per_kwh,
+)
 from custom_components.kraut_control.run_lifecycle import (
     async_maybe_auto_export,
     resolve_run_context_for_timestamp,
@@ -87,14 +95,6 @@ from custom_components.kraut_control.snapshots import (
     delete_snapshot_file_safe,
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
-)
-from custom_components.kraut_control.store import (
-    LastRunSummary,
-    PhaseRecord,
-    RunJournalEntry,
-    RunMetadata,
-    StoredGrowboxState,
-    compute_yield_grams_per_kwh,
 )
 
 
@@ -1568,7 +1568,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         KrautControlExportZipView,
     )
     from custom_components.kraut_control.frontend.snapshots_view import _etag_matches
-    from custom_components.kraut_control.store import RunSnapshotRecord
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
 
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="R8 Sec Tent", with_camera=True)

@@ -61,7 +61,7 @@ from custom_components.kraut_control.frontend.const import (
 from custom_components.kraut_control.frontend.snapshots_view import _normalize_relative_path
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
-from custom_components.kraut_control.store import (
+from custom_components.kraut_control.persistence import (
     LastRunSummary,
     RunJournalEntry,
     StoredGrowboxState,
@@ -792,7 +792,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
     from custom_components.kraut_control.export import _md_table_cell
     from custom_components.kraut_control.frontend.widgets import _timeline_sort_key
-    from custom_components.kraut_control.store import RunSnapshotRecord
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
 
     # 1) Markdown table escaping and timeline sort safety
     assert _md_table_cell("Recipe | A\nLine 2") == "Recipe \\| A Line 2"

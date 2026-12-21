@@ -814,7 +814,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         ZoneKind,
     )
     from custom_components.kraut_control.engine.profiles import resolve_effective_targets
-    from custom_components.kraut_control.store import StoredGrowboxState
+    from custom_components.kraut_control.persistence import StoredGrowboxState
 
     assert days_since(None, None) == 1
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
@@ -1060,7 +1060,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
         clear_ephemeral_ai_photos,
         store_ephemeral_ai_photo,
     )
-    from custom_components.kraut_control.store import RunJournalEntry, RunSnapshotRecord
+    from custom_components.kraut_control.persistence import RunJournalEntry, RunSnapshotRecord
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")
@@ -1343,7 +1343,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
         OPT_DAY_TEMP_OFFSET_C,
     )
     from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
-    from custom_components.kraut_control.store import RunJournalEntry
+    from custom_components.kraut_control.persistence import RunJournalEntry
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")

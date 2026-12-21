@@ -46,7 +46,7 @@ from .flows import (
 )
 from .flows.selectors import flatten_sections
 from .identifiers import config_entry_unique_id
-from .store import StoredGrowboxState
+from .persistence import StoredGrowboxState
 from .telemetry import safe_enum as _safe_enum
 
 

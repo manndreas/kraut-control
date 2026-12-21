@@ -28,7 +28,7 @@ from ...engine import (
 from ...engine.tick_status import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...store import RunJournalEntry
+from ...persistence import RunJournalEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH

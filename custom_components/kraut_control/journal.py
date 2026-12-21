@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
 from .identifiers import entity_unique_id
-from .store import RunJournalEntry
+from .persistence import RunJournalEntry
 
 _LOGGER = logging.getLogger(__name__)
 

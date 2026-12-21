@@ -98,7 +98,7 @@ from ..engine import (
 )
 from ..identifiers import strip_actuator_role_prefix
 from ..logbook import async_fire_activity_event, resolve_device_and_status_entity
-from ..store import StoredGrowboxState
+from ..persistence import StoredGrowboxState
 from ..telemetry import safe_enum as _safe_enum
 from ..telemetry import safe_float as _safe_float
 

@@ -37,6 +37,7 @@ from .journal import (
     sort_and_bound_journal,
     validate_timestamp_in_run_bounds,
 )
+from .persistence import LastRunSummary, RunJournalEntry, RunSnapshotRecord, StoredGrowboxState
 from .run_lifecycle import UNSET, resolve_run_context_for_timestamp
 from .run_repository import runs_of
 from .snapshots import (
@@ -47,7 +48,6 @@ from .snapshots import (
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
 )
-from .store import LastRunSummary, RunJournalEntry, RunSnapshotRecord, StoredGrowboxState
 from .telemetry import opt_str as _opt_str
 
 if TYPE_CHECKING:

@@ -83,12 +83,12 @@ from custom_components.kraut_control.export import (
     async_build_growbox_export,
     format_export_markdown,
 )
+from custom_components.kraut_control.persistence import StoredGrowboxState
 from custom_components.kraut_control.setup_advisor import (
     build_capability_matrix,
     evaluate_setup_advisor,
     format_setup_advisor_markdown,
 )
-from custom_components.kraut_control.store import StoredGrowboxState
 
 
 def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:

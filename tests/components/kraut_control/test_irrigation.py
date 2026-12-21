@@ -55,7 +55,7 @@ from custom_components.kraut_control.engine import (
     evaluate_irrigation_zone,
     resolve_zone_vwc_band,
 )
-from custom_components.kraut_control.store import StoredGrowboxState
+from custom_components.kraut_control.persistence import StoredGrowboxState
 
 
 def _midday_window() -> PhotoperiodWindow:

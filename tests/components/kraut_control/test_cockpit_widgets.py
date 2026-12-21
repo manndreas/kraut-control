@@ -89,7 +89,7 @@ from custom_components.kraut_control.frontend.const import (
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
-from custom_components.kraut_control.store import StoredGrowboxState
+from custom_components.kraut_control.persistence import StoredGrowboxState
 
 
 def test_compute_next_light_transition_utc_dst_wrap_and_continuous_modes() -> None:
@@ -2676,7 +2676,7 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         _classify_jar_rh_status,
         _find_last_burped_by_container,
     )
-    from custom_components.kraut_control.store import RunJournalEntry
+    from custom_components.kraut_control.persistence import RunJournalEntry
 
     # Pure helper branch coverage
     now_utc = dt_util.utcnow()
@@ -3108,7 +3108,7 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     )
     from custom_components.kraut_control.frontend.widgets.curing import _resolve_journal_path
     from custom_components.kraut_control.journal_service import _recompute_curing_last_burped
-    from custom_components.kraut_control.store import LastRunSummary
+    from custom_components.kraut_control.persistence import LastRunSummary
 
     # Unknown entry_id falls back to root dashboard path -> _resolve_journal_path returns None
     assert _resolve_journal_path(hass, "nonexistent_entry_id") is None
@@ -3238,7 +3238,7 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         _classify_akf_status,
         _resolve_live_power,
     )
-    from custom_components.kraut_control.store import RunMetadata
+    from custom_components.kraut_control.persistence import RunMetadata
 
     # Pure helper branch coverage
     assert days_since(None, dt_util.utcnow()) == 1

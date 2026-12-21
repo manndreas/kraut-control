@@ -75,6 +75,14 @@ from ..journal_service import (
 )
 from ..logbook import ActuatorActivityTracker
 from ..lung_room import LungRoomDomainCoordinator
+from ..persistence import (
+    KrautControlStore,
+    LastRunSummary,
+    RunJournalEntry,
+    RunMetadata,
+    RunSnapshotRecord,
+    StoredGrowboxState,
+)
 from ..run_lifecycle import (
     UNSET,
     apply_finish_run,
@@ -86,14 +94,6 @@ from ..run_lifecycle import (
     async_maybe_auto_export,
 )
 from ..run_repository import runs_of
-from ..store import (
-    KrautControlStore,
-    LastRunSummary,
-    RunJournalEntry,
-    RunMetadata,
-    RunSnapshotRecord,
-    StoredGrowboxState,
-)
 from ..telemetry import (
     opt_str as _opt_str,
 )
@@ -880,7 +880,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             total_kwh = self.stored_state.counters.energy_kwh_current_run
         else:
             total_kwh = matched_archived.total_energy_kwh if matched_archived is not None else 0.0
-        from ..store import compute_yield_grams_per_kwh
+        from ..persistence import compute_yield_grams_per_kwh
 
         g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
         return target_run_id, updated_meta, g_per_kwh

@@ -30,14 +30,14 @@ from custom_components.kraut_control.identifiers import (
     growbox_device_identifier,
     subentry_device_identifier,
 )
-from custom_components.kraut_control.migration import async_migrate_entry
-from custom_components.kraut_control.store import (
+from custom_components.kraut_control.persistence import (
     KrautControlStore,
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
     RunMetadata,
     StoredGrowboxState,
+    async_migrate_entry,
 )
 
 
@@ -367,7 +367,7 @@ async def test_store_hardening_and_migration_repair_legacy_corrupt_entries(
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
-    from custom_components.kraut_control.store import (
+    from custom_components.kraut_control.persistence import (
         RunJournalEntry,
         RunMetadata,
         RunSnapshotRecord,
@@ -505,11 +505,11 @@ def test_store_codec_caches_frozen_run_summaries_and_seeds_initial_state() -> No
     from dataclasses import replace
     from datetime import timedelta
 
-    from custom_components.kraut_control import store_codec
-    from custom_components.kraut_control.store import (
+    from custom_components.kraut_control.persistence import (
         LastRunSummary,
         seed_initial_run_state,
     )
+    from custom_components.kraut_control.persistence import codec as store_codec
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     archived = LastRunSummary(

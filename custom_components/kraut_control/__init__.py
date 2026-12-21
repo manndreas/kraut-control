@@ -33,12 +33,11 @@ from .frontend import (
     async_sync_sidebar_dashboard,
 )
 from .media_source import clear_ephemeral_ai_photos
-from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData, async_get_domain_data
 from .number import cleanup_orphaned_capability_entities
+from .persistence import KrautControlStore, async_migrate_entry, seed_initial_run_state
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
-from .store import KrautControlStore, seed_initial_run_state
 
 __all__ = [
     "CONFIG_SCHEMA",
