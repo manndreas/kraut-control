@@ -52,10 +52,6 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.engine.models import GeneticsType, GrowthPhase, OperatingMode
 from custom_components.kraut_control.engine.photoperiod import evaluate_photoperiod_window
-from custom_components.kraut_control.export import (
-    async_build_growbox_export,
-    format_export_markdown,
-)
 from custom_components.kraut_control.flows import build_options_tuning_schema
 from custom_components.kraut_control.frontend import (
     KrautControlExportZipView,
@@ -70,13 +66,6 @@ from custom_components.kraut_control.frontend.snapshots_view import (
     collect_entry_allowed_snapshot_paths,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
-from custom_components.kraut_control.journal import (
-    _pick_closest_history_value,
-    _pick_closest_stat_mean,
-    async_backfill_climate_context,
-    parse_journal_timestamp,
-    sort_and_bound_journal,
-)
 from custom_components.kraut_control.persistence import (
     LastRunSummary,
     PhaseRecord,
@@ -86,11 +75,22 @@ from custom_components.kraut_control.persistence import (
     async_migrate_entry,
     compute_yield_grams_per_kwh,
 )
-from custom_components.kraut_control.run_lifecycle import (
+from custom_components.kraut_control.runs.export import (
+    async_build_growbox_export,
+    format_export_markdown,
+)
+from custom_components.kraut_control.runs.journal import (
+    _pick_closest_history_value,
+    _pick_closest_stat_mean,
+    async_backfill_climate_context,
+    parse_journal_timestamp,
+    sort_and_bound_journal,
+)
+from custom_components.kraut_control.runs.lifecycle import (
     async_maybe_auto_export,
     resolve_run_context_for_timestamp,
 )
-from custom_components.kraut_control.snapshots import (
+from custom_components.kraut_control.runs.snapshots import (
     async_generate_run_timelapse,
     delete_snapshot_file_safe,
     select_due_snapshot_slot,
@@ -1064,7 +1064,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_ts),
         patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_ts),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             side_effect=[
                 _jpeg_bytes((20, 120, 30)),
                 _jpeg_bytes((30, 140, 40)),
@@ -1104,7 +1104,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
 
     # 1) Streaming ZIP endpoint for active run (never triggers PIL timelapse generation!)
     with patch(
-        "custom_components.kraut_control.export.async_generate_run_timelapse"
+        "custom_components.kraut_control.runs.export.async_generate_run_timelapse"
     ) as mock_tl_gen:
         status, headers, zip_bytes = await _invoke_zip_view(
             hass, entry.entry_id, coord.stored_state.current_run_id
@@ -1251,8 +1251,8 @@ async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
     tmp_path: Path,
 ) -> None:
     """Cover journal parsing, Recorder fallbacks, LTS short-circuits, and solo metadata."""
-    from custom_components.kraut_control.journal import _parse_numeric_state
-    from custom_components.kraut_control.run_lifecycle import apply_update_run_metadata
+    from custom_components.kraut_control.runs.journal import _parse_numeric_state
+    from custom_components.kraut_control.runs.lifecycle import apply_update_run_metadata
 
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Backfill Edge Tent", with_camera=True)
@@ -1393,7 +1393,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_ts),
         patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_ts),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             side_effect=[
                 _jpeg_bytes((10, 80, 20)),
                 _jpeg_bytes((20, 90, 30)),
@@ -1617,7 +1617,9 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     coord.stored_state.current_run_snapshots = [snap1, snap2]
 
     # R8-01: update_journal_entry rejects cross-growbox, traversal & markdown-injection paths
-    with patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now):
+    with patch(
+        "custom_components.kraut_control.runs.journal_service.dt_util.utcnow", return_value=now
+    ):
         j1, _, _ = await coord.async_add_journal_entry(
             text="Flower note",
             use_latest_snapshot=True,
@@ -1658,9 +1660,11 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         return 24.5, 52.0, 1.15
 
     with (
-        patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
         patch(
-            "custom_components.kraut_control.journal_service.async_backfill_climate_context",
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow", return_value=now
+        ),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
             side_effect=_backfill_with_concurrent_unlink,
         ),
     ):
@@ -1689,10 +1693,12 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         return orphan_rec
 
     with (
-        patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow", return_value=now
+        ),
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch(
-            "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+            "custom_components.kraut_control.runs.journal_service.async_capture_run_snapshot",
             side_effect=_capture_and_advance_run,
         ),
     ):
@@ -1727,11 +1733,11 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     back_ts = run_start + timedelta(days=3)
     with (
         patch(
-            "custom_components.kraut_control.journal_service.dt_util.utcnow",
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
             return_value=now + timedelta(days=1),
         ),
         patch(
-            "custom_components.kraut_control.journal_service.async_backfill_climate_context",
+            "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
             new=AsyncMock(return_value=(None, None, None)),
         ),
     ):

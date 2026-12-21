@@ -36,7 +36,6 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine import ControllerStatus
-from .entry_runs import async_clear_irrigation_lockout
 from .i18n import t
 from .identifiers import (
     entry_display_name,
@@ -45,6 +44,7 @@ from .identifiers import (
 )
 from .logbook import async_fire_command_event
 from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
+from .runs.entry_runs import async_clear_irrigation_lockout
 
 if TYPE_CHECKING:
     from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator

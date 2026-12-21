@@ -14,8 +14,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from .advisors.setup import evaluate_setup_advisor
-from .const import (
+from ..advisors.setup import evaluate_setup_advisor
+from ..const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
@@ -27,19 +27,19 @@ from .const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from .engine.models import GrowthPhase, UnmetDemandCounters
-from .identifiers import entity_unique_id, entry_display_name
-from .journal import journal_entry_to_dict
-from .models import KrautControlConfigEntry
-from .persistence import (
+from ..engine.models import GrowthPhase, UnmetDemandCounters
+from ..identifiers import entity_unique_id, entry_display_name
+from ..models import KrautControlConfigEntry
+from ..persistence import (
     LastRunSummary,
     PhaseRecord,
     RunSnapshotRecord,
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
 )
-from .run_metrics import compute_run_summary_view
-from .run_repository import runs_of
+from .journal import journal_entry_to_dict
+from .metrics import compute_run_summary_view
+from .repository import runs_of
 from .snapshots import async_generate_run_timelapse
 
 _LOGGER = logging.getLogger(__name__)

@@ -52,7 +52,7 @@ from custom_components.kraut_control.persistence import (
     RunSnapshotRecord,
     StoredGrowboxState,
 )
-from custom_components.kraut_control.snapshots import (
+from custom_components.kraut_control.runs.snapshots import (
     async_capture_run_snapshot,
     async_fetch_camera_bytes,
     build_timelapse_gif,
@@ -602,7 +602,7 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
 
     # Duplicate-second captures auto-suffix _2.jpg; corrupt bytes fail cleanly
     with patch(
-        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=png_bytes),
     ):
         same_ts = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
@@ -631,7 +631,7 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
         assert rec_b.file_path.endswith("_2.jpg")
 
     with patch(
-        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=b"corrupt-bytes"),
     ):
         assert (
@@ -759,7 +759,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     png2 = _make_image_bytes(mode="RGB", size=(120, 90), color=(70, 210, 90), fmt="PNG")
 
     with patch(
-        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=png1),
     ) as mock_fetch:
         saved_opt = await hass.config_entries.options.async_configure(
@@ -789,7 +789,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     # 3) On-demand capture_snapshot adds a second JPEG frame
     freezer.move_to("2026-12-10T13:00:00+00:00")
     with patch(
-        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=png2),
     ):
         cap_resp = await hass.services.async_call(
@@ -810,7 +810,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     # 4) Failed camera fetch during service raises snapshot_capture_failed
     with (
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             new=AsyncMock(return_value=None),
         ),
         pytest.raises(ServiceValidationError) as fail_err,
@@ -865,7 +865,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert veg_dark_err.value.translation_key == "dark_period_snapshot_blocked"
 
     with patch(
-        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=png2),
     ):
         dark_ok = await hass.services.async_call(
@@ -887,7 +887,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     # 6) Failure cooldown prevents hammering an offline camera on every 30s tick
     freezer.move_to("2026-12-11T12:30:00+00:00")
     with patch(
-        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=None),
     ) as offline_fetch:
         await coord.async_refresh()
@@ -959,7 +959,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
     coord.stored_state.current_run_snapshots = list(archived.snapshots)
     with patch(
-        "custom_components.kraut_control.run_lifecycle.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.lifecycle.async_generate_run_timelapse",
         new=AsyncMock(side_effect=OSError("gif failed")),
     ):
         await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
@@ -981,12 +981,12 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         ZoneEnvironment,
         ZoneKind,
     )
-    from custom_components.kraut_control.journal_service import (
+    from custom_components.kraut_control.runs.journal_service import (
         _async_sync_timelapse_after_delete,
         async_capture_snapshot,
         async_maybe_capture_scheduled_snapshot,
     )
-    from custom_components.kraut_control.snapshots import (
+    from custom_components.kraut_control.runs.snapshots import (
         MAX_CAMERA_SNAPSHOT_BYTES,
         _encode_and_write_unique_jpeg,
         delete_snapshot_file_safe,
@@ -1171,7 +1171,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         with (
             patch.object(coord, "camera_capture_block_key", return_value=None),
             patch(
-                "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+                "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
                 new=AsyncMock(return_value=valid_png),
             ),
         ):
@@ -1200,11 +1200,11 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         with (
             patch.object(coord, "camera_capture_block_key", return_value=None),
             patch(
-                "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+                "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
                 new=AsyncMock(return_value=valid_png),
             ),
             patch(
-                "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+                "custom_components.kraut_control.runs.journal_service.async_capture_run_snapshot",
                 side_effect=_capture_during_run_change,
             ),
         ):

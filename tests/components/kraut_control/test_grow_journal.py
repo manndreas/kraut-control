@@ -44,11 +44,6 @@ from custom_components.kraut_control.const import (
     SNAPSHOTS_SUBDIR_NAME,
 )
 from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
-from custom_components.kraut_control.export import (
-    RUN_SELECTION_CURRENT,
-    async_build_growbox_export,
-    format_export_markdown,
-)
 from custom_components.kraut_control.frontend import (
     KrautControlSnapshotView,
     build_journal_response,
@@ -65,6 +60,11 @@ from custom_components.kraut_control.persistence import (
     LastRunSummary,
     RunJournalEntry,
     StoredGrowboxState,
+)
+from custom_components.kraut_control.runs.export import (
+    RUN_SELECTION_CURRENT,
+    async_build_growbox_export,
+    format_export_markdown,
 )
 
 
@@ -235,7 +235,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
             return_value=day_now,
         ),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             return_value=_sample_jpeg_bytes(),
         ) as mock_cam,
     ):
@@ -270,7 +270,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
             return_value=night_now,
         ),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             return_value=_sample_jpeg_bytes(),
         ) as mock_cam_dark,
     ):
@@ -343,7 +343,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
             return_value=day_now,
         ),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             return_value=None,
         ),
     ):
@@ -419,7 +419,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
         patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_now),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             return_value=_sample_jpeg_bytes(),
         ),
     ):
@@ -591,7 +591,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
         patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_now),
         patch(
-            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
             return_value=_sample_jpeg_bytes(),
         ),
     ):
@@ -790,9 +790,9 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     """Verify MD table escaping, read-only export, & legacy URL redaction."""
     from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.export import _md_table_cell
     from custom_components.kraut_control.frontend.widgets import _timeline_sort_key
     from custom_components.kraut_control.persistence import RunSnapshotRecord
+    from custom_components.kraut_control.runs.export import _md_table_cell
 
     # 1) Markdown table escaping and timeline sort safety
     assert _md_table_cell("Recipe | A\nLine 2") == "Recipe \\| A Line 2"
@@ -837,7 +837,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         ),
     ]
     with patch(
-        "custom_components.kraut_control.export.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.export.async_generate_run_timelapse",
         return_value="snapshots/legacy_cam_tent/run_001/timelapse.gif",
     ) as mock_gen_tl:
         resp = await hass.services.async_call(
@@ -887,7 +887,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
 
     with (
         patch(
-            "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+            "custom_components.kraut_control.runs.journal_service.async_capture_run_snapshot",
             side_effect=_snap_while_run_switches,
         ),
         patch.object(coord, "camera_capture_block_key", return_value=None),

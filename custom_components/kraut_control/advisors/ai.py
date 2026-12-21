@@ -35,7 +35,7 @@ from ..engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
 from ..engine.psychrometrics import evaluate_ventilation_feasibility
 from ..i18n import t
 from ..identifiers import entry_display_name, friendly_entity_name
-from ..run_repository import runs_of
+from ..runs.repository import runs_of
 from ..telemetry import safe_float
 from .capabilities import compute_live_growbox_power_watts, has_energy_data
 from .setup import evaluate_setup_advisor

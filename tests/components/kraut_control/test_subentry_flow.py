@@ -963,7 +963,7 @@ async def test_reconfigure_phase_revert_and_flower_day_clamping(
 
     from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.persistence import StoredGrowboxState
-    from custom_components.kraut_control.run_lifecycle import (
+    from custom_components.kraut_control.runs.lifecycle import (
         apply_phase_change,
         apply_set_phase_day,
     )

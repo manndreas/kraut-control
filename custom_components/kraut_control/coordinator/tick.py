@@ -23,8 +23,8 @@ from ..engine import (
     evaluate_tick,
     reconcile_lung_room_assist,
 )
-from ..journal_service import async_maybe_capture_scheduled_snapshot
 from ..repairs import sync_coordinator_repairs
+from ..runs.journal_service import async_maybe_capture_scheduled_snapshot
 from ..telemetry import (
     read_curing_containers,
     read_growbox_zone,

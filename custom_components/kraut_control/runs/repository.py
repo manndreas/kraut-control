@@ -7,7 +7,7 @@ re-implementing ``last_run_summary or run_history[-1]`` fallbacks.
 
 from __future__ import annotations
 
-from .persistence import LastRunSummary, StoredGrowboxState
+from ..persistence import LastRunSummary, StoredGrowboxState
 
 
 class RunRepository:

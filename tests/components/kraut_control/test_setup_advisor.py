@@ -84,11 +84,11 @@ from custom_components.kraut_control.engine import (
     evaluate_tick,
     resolve_effective_targets,
 )
-from custom_components.kraut_control.export import (
+from custom_components.kraut_control.persistence import StoredGrowboxState
+from custom_components.kraut_control.runs.export import (
     async_build_growbox_export,
     format_export_markdown,
 )
-from custom_components.kraut_control.persistence import StoredGrowboxState
 
 
 def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
@@ -536,7 +536,7 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
         EXPORT_FORMAT_MARKDOWN,
     )
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.export import async_save_export_file
+    from custom_components.kraut_control.runs.export import async_save_export_file
 
     hass.config.config_dir = str(tmp_path)
 

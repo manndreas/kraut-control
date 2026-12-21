@@ -58,21 +58,6 @@ from ..engine import (
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
-from ..journal_service import (
-    async_add_journal_entry as _async_add_journal_entry_impl,
-)
-from ..journal_service import (
-    async_capture_snapshot as _async_capture_snapshot_impl,
-)
-from ..journal_service import (
-    async_delete_journal_entry as _async_delete_journal_entry_impl,
-)
-from ..journal_service import (
-    async_delete_snapshot as _async_delete_snapshot_impl,
-)
-from ..journal_service import (
-    async_update_journal_entry as _async_update_journal_entry_impl,
-)
 from ..logbook import ActuatorActivityTracker
 from ..lung_room import LungRoomDomainCoordinator
 from ..persistence import (
@@ -83,7 +68,22 @@ from ..persistence import (
     RunSnapshotRecord,
     StoredGrowboxState,
 )
-from ..run_lifecycle import (
+from ..runs.journal_service import (
+    async_add_journal_entry as _async_add_journal_entry_impl,
+)
+from ..runs.journal_service import (
+    async_capture_snapshot as _async_capture_snapshot_impl,
+)
+from ..runs.journal_service import (
+    async_delete_journal_entry as _async_delete_journal_entry_impl,
+)
+from ..runs.journal_service import (
+    async_delete_snapshot as _async_delete_snapshot_impl,
+)
+from ..runs.journal_service import (
+    async_update_journal_entry as _async_update_journal_entry_impl,
+)
+from ..runs.lifecycle import (
     UNSET,
     apply_finish_run,
     apply_phase_change,
@@ -93,7 +93,7 @@ from ..run_lifecycle import (
     apply_update_run_metadata,
     async_maybe_auto_export,
 )
-from ..run_repository import runs_of
+from ..runs.repository import runs_of
 from ..telemetry import (
     opt_str as _opt_str,
 )

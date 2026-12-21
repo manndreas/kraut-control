@@ -516,7 +516,7 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
         str(m4["flow_id"]), {"next_step_id": "finish_run"}
     )
     with patch(
-        "custom_components.kraut_control.entry_runs.async_maybe_auto_export",
+        "custom_components.kraut_control.runs.entry_runs.async_maybe_auto_export",
         new_callable=AsyncMock,
     ) as mock_export:
         await hass.config_entries.options.async_configure(

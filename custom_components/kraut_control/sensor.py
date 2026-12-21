@@ -70,7 +70,7 @@ from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
-from .run_repository import runs_of
+from .runs.repository import runs_of
 from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0

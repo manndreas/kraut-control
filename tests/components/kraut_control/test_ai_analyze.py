@@ -1523,7 +1523,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
 
 def test_ai_export_view_is_allowlist_based_and_section_gated() -> None:
     """Fields not explicitly allowlisted (new, tariff, local paths) never reach the AI prompt."""
-    from custom_components.kraut_control.export import build_ai_export_view
+    from custom_components.kraut_control.runs.export import build_ai_export_view
 
     payload = {
         "exported_at": "2026-01-01T00:00:00+00:00",
