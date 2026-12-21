@@ -45,7 +45,6 @@ from .const import (
     CONF_MIN_ROOM_TEMP_C,
     CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-    CONF_NOMINAL_PPFD_UMOL,
     CONF_PH_SENSOR,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SOIL_MOISTURE_SENSOR,
@@ -128,16 +127,6 @@ def _remove_registered_entity(
     return 0
 
 
-def _has_calibrated_nominal_ppfd(entry: KrautControlConfigEntry) -> bool:
-    raw = entry.options.get(CONF_NOMINAL_PPFD_UMOL)
-    return (
-        isinstance(raw, (int, float))
-        and not isinstance(raw, bool)
-        and math.isfinite(float(raw))
-        and float(raw) > 0.0
-    )
-
-
 def _cleanup_subentry_orphans(
     ent_reg: er.EntityRegistry,
     entry_id: str,
@@ -195,12 +184,8 @@ def cleanup_orphaned_dimmable_light_entities(
         return 0
     ent_reg = er.async_get(hass)
     specs: list[tuple[str, str]] = [("select", "light_intensity_mode")]
-    specs += [
-        ("number", d.key) for d in NUMBER_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
-    ]
-    specs += [
-        ("switch", d.key) for d in SWITCH_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
-    ]
+    specs += [("number", d.key) for d in NUMBER_DESCRIPTIONS if d.cold_boot_dimmable_light]
+    specs += [("switch", d.key) for d in SWITCH_DESCRIPTIONS if d.cold_boot_dimmable_light]
     return sum(
         _remove_registered_entity(ent_reg, entry.entry_id, domain_name, key)
         for domain_name, key in specs
@@ -224,7 +209,7 @@ def _remove_unsupported_descriptions(
     """Remove registered entities whose description ``capability_fn`` is currently False.
 
     Single source of truth: the same ``capability_fn`` that gates entity creation. Entities
-    gated on grow-light dimmability are only removed when the light is demonstrably
+    marked ``cold_boot_dimmable_light`` are only removed when the light is demonstrably
     non-dimmable (``False``), never while the capability is unknown (cold boot).
     """
     removed = 0
@@ -232,7 +217,7 @@ def _remove_unsupported_descriptions(
         for desc in descriptions:
             if desc.capability_fn(coordinator):
                 continue
-            if desc.capability_fn is has_dimmable_grow_light:
+            if getattr(desc, "cold_boot_dimmable_light", False):
                 continue  # handled by cleanup_orphaned_dimmable_light_entities
             removed += _remove_registered_entity(
                 ent_reg, entry_id, domain_name, desc.key, subentry_id=subentry_id
@@ -251,7 +236,6 @@ def cleanup_orphaned_capability_entities(
     cannot drift from entity creation. Only entities created by dedicated classes (not
     descriptions) are listed explicitly below.
     """
-    # Deferred imports: the other platforms import helpers from this module.
     from .binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
     from .button import BUTTON_DESCRIPTIONS
     from .sensor import GROWBOX_SENSOR_DESCRIPTIONS
@@ -299,6 +283,7 @@ class KrautControlNumberDescription(NumberEntityDescription):
     option_key: str
     default_value: float
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+    cold_boot_dimmable_light: bool = False
 
 
 NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
@@ -432,6 +417,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
         capability_fn=has_dimmable_grow_light,
+        cold_boot_dimmable_light=True,
     ),
     KrautControlNumberDescription(
         key="sunrise_ramp_duration",
@@ -446,6 +432,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         entity_registry_enabled_default=False,
         capability_fn=has_dimmable_grow_light,
+        cold_boot_dimmable_light=True,
     ),
 )
 

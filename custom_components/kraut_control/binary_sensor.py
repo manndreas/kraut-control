@@ -336,8 +336,3 @@ class KrautControlLungRoomMoldRiskBinarySensor(KrautControlSubentryBinarySensor)
 
     def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
         super().__init__(coordinator, LUNG_ROOM_MOLD_RISK_DESCRIPTION, subentry)
-
-    @property
-    def extra_state_attributes(self) -> Mapping[str, Any]:
-        """Expose concise RH / dew-point margin detail for status-card alerts."""
-        return _lung_room_mold_risk_attributes(self.coordinator, self._subentry_id)

@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Final
 
 from homeassistant.const import STATE_ON
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -69,13 +69,6 @@ class _CompositeVentilationInfo:
     extract_level_pct: float | None
     target_supply_pct: float | None
     target_extract_pct: float | None
-
-
-def _entity_features(state: State | None) -> int:
-    if state is None:
-        return 0
-    raw = state.attributes.get("supported_features", 0)
-    return int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
 def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:

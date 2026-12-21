@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
@@ -21,9 +21,6 @@ from ..entity_state import is_missing_or_unavailable
 from ..identifiers import strip_actuator_role_prefix
 from ..lung_room import LungRoomDomainCoordinator
 from ..telemetry import opt_str as _opt_str
-
-if TYPE_CHECKING:
-    pass
 
 _TARGETED_SAFETY_FAULT_CODES: frozenset[str] = frozenset(
     {

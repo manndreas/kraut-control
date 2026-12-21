@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ..advisors.setup import evaluate_setup_advisor
+from ..coercion import safe_float
 from ..const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -193,11 +194,12 @@ async def async_build_growbox_export(
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
     growbox_name = entry_display_name(entry)
-    price = float(
+    price = safe_float(
         entry.options.get(
             CONF_ELECTRICITY_PRICE_PER_KWH,
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-        )
+        ),
+        DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     )
     currency = hass.config.currency
 

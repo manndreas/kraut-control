@@ -19,26 +19,21 @@ from ..const import (
     CONF_CO2_SENSOR,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
-    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
-    CONF_PUMP_POWER_SENSOR,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
@@ -64,6 +59,7 @@ from .capabilities import (
     TIER_PASSIVE,
     TIER_STEPPED,
     TIER_VARIABLE,
+    has_configured_power_sensors,
 )
 from .capabilities import inspect_entity_control_tier as _entity_control_tier
 from .capabilities import (
@@ -373,13 +369,8 @@ def _build_safety_sensor_details(
     ):
         if _opt_str(opts.get(opt_key)):
             sec_details.append(DetailSpec(spec_key))
-    if (
-        _opt_str(opts.get(CONF_POWER_SENSOR))
-        or _opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
-        or _opt_str(opts.get(CONF_HUMIDIFIER_POWER_SENSOR))
-        or _opt_str(opts.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
-        or any(_opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR)) for sub in irr_subs)
-        or any(discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates)
+    if has_configured_power_sensors(data, opts, irr_subs) or any(
+        discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates
     ):
         sec_details.append(DetailSpec("power_kwh"))
     for opt_key, spec_key in (

@@ -334,3 +334,143 @@ async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
     )
     # Invalid genetics must NOT overwrite entry.data with an unvalidated string
     assert entry.data[CONF_GENETICS_TYPE] == "autoflower"
+
+
+def test_coercion_and_entity_state_helpers(hass: Any) -> None:
+    """TD-09 & TD-14: Direct unit coverage for coercion.py and entity_state.py edge cases."""
+    import math
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.kraut_control.coercion import (
+        days_since,
+        opt_str,
+        safe_enum,
+        safe_float,
+        safe_int,
+    )
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.entity_state import (
+        is_missing_or_unavailable,
+        is_present_but_unavailable,
+        is_state_unavailable,
+        power_watts_from_state,
+    )
+
+    assert opt_str("  hello  ") == "hello"
+    assert opt_str("   ") is None
+    assert opt_str(123) is None
+    assert safe_float(True, 1.5) == 1.5
+    assert safe_float(math.nan, 1.5) == 1.5
+    assert safe_float(math.inf, 1.5) == 1.5
+    assert safe_float("2.25", 1.5) == 2.25
+    assert safe_int(True, 7) == 7
+    assert safe_int("bad", 7) == 7
+    assert safe_int("24.0", 7) == 24
+    assert safe_enum(GrowthPhase, "late_flower", GrowthPhase.EARLY_VEG) is GrowthPhase.LATE_FLOWER
+    assert safe_enum(GrowthPhase, "bogus", GrowthPhase.EARLY_VEG) is GrowthPhase.EARLY_VEG
+    t0 = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+    assert days_since(t0, t0 - timedelta(hours=5)) == 1
+    assert days_since(t0, t0 + timedelta(days=3, hours=2)) == 4
+
+    # Missing entity has opposite semantics for is_missing_or_unavailable vs is_present_but_unavailable
+    assert is_state_unavailable(None) is True
+    assert is_missing_or_unavailable(hass, "sensor.does_not_exist") is True
+    assert is_present_but_unavailable(hass, "sensor.does_not_exist") is False
+
+    hass.states.async_set("sensor.offline", "unavailable")
+    assert is_missing_or_unavailable(hass, "sensor.offline") is True
+    assert is_present_but_unavailable(hass, "sensor.offline") is True
+
+    hass.states.async_set("sensor.power_kw", "1.2", {"unit_of_measurement": "kW"})
+    assert power_watts_from_state(hass.states.get("sensor.power_kw")) == pytest.approx(1200.0)
+    hass.states.async_set("sensor.power_mw", "500", {"unit_of_measurement": "mW"})
+    assert power_watts_from_state(hass.states.get("sensor.power_mw")) == pytest.approx(0.5)
+    hass.states.async_set("sensor.power_neg", "-10", {"unit_of_measurement": "W"})
+    assert power_watts_from_state(hass.states.get("sensor.power_neg")) is None
+
+
+def test_capabilities_preset_mode_and_cold_boot_registry_parity(hass: Any) -> None:
+    """TD-10: PRESET_MODE fans and cold-boot registry features agree across capabilities & adapters."""
+    from homeassistant.components.fan import FanEntityFeature
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.adapters.entities import FanActuatorAdapter
+    from custom_components.kraut_control.advisors.capabilities import (
+        TIER_STEPPED,
+        fan_variable_speed_status,
+        inspect_entity_control_tier,
+    )
+    from custom_components.kraut_control.engine import ActuatorRole
+
+    # Online fan supporting only PRESET_MODE (no SET_SPEED) is stepped/variable everywhere
+    hass.states.async_set(
+        "fan.preset_only",
+        "on",
+        {"supported_features": int(FanEntityFeature.PRESET_MODE)},
+    )
+    assert inspect_entity_control_tier(hass, "fan.preset_only") == TIER_STEPPED
+    assert fan_variable_speed_status(hass, "fan.preset_only") is True
+    adapter = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.preset_only",
+        entity_id="fan.preset_only",
+        role=ActuatorRole.EXHAUST_FAN,
+    )
+    assert adapter.ui_capability_kind() == "variable"
+
+    # Cold-boot fan (state=None) falls back to entity-registry supported_features in adapter too
+    reg = er.async_get(hass)
+    reg.async_get_or_create(
+        "fan",
+        "test",
+        "cold_boot_var_fan",
+        suggested_object_id="cold_boot_var",
+        supported_features=int(FanEntityFeature.SET_SPEED),
+    )
+    cold_adapter = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.cold_boot_var",
+        entity_id="fan.cold_boot_var",
+        role=ActuatorRole.EXHAUST_FAN,
+    )
+    assert hass.states.get("fan.cold_boot_var") is None
+    assert cold_adapter.ui_capability_kind() == "variable"
+
+
+def test_adopt_transient_snapshot_guards_primary_entity_id(hass: Any) -> None:
+    """TD-18: adopt_transient_snapshot only transfers snapshots for the same primary entity."""
+    from custom_components.kraut_control.adapters.room_ventilation import (
+        RoomVentilationAdapter,
+        RoomVentilationSnapshot,
+    )
+    from custom_components.kraut_control.engine import ActuatorRole
+
+    old_adapter = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.vent_a",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.vent_a",
+    )
+    old_adapter._transient_snapshot = RoomVentilationSnapshot(
+        primary_entity_id="fan.vent_a",
+        primary_state="on",
+        primary_percentage=50.0,
+    )
+
+    same_adapter = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.vent_a",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.vent_a",
+    )
+    same_adapter.adopt_transient_snapshot(old_adapter)
+    assert same_adapter.has_transient_snapshot is True
+
+    different_adapter = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.vent_b",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.vent_b",
+    )
+    different_adapter.adopt_transient_snapshot(old_adapter)
+    assert different_adapter.has_transient_snapshot is False

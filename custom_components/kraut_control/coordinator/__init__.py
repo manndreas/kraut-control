@@ -486,8 +486,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 reason_key="optimal",
             )
             await self.store.async_save(self.stored_state)
-        siblings_to_refresh = await self._async_sync_room_exclusions_to_siblings(
-            cleared_all_room=True
+        siblings_to_refresh = await _async_sync_room_exclusions_impl(
+            self,
+            cleared_all_room=True,
         )
         await self.async_refresh()
         for sibling_coord in siblings_to_refresh:
@@ -528,23 +529,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             excluded=excluded,
             duration_minutes=duration_minutes,
             extend=extend,
-        )
-
-    async def _async_sync_room_exclusions_to_siblings(
-        self,
-        *,
-        actuator_id: str | None = None,
-        excluded: bool = False,
-        until_utc: datetime | None = None,
-        cleared_all_room: bool = False,
-    ) -> list[KrautControlCoordinator]:
-        """Mirror shared Lung-Room actuator exclusions into sibling growbox stores."""
-        return await _async_sync_room_exclusions_impl(
-            self,
-            actuator_id=actuator_id,
-            excluded=excluded,
-            until_utc=until_utc,
-            cleared_all_room=cleared_all_room,
         )
 
     def is_currently_lights_on(self) -> bool:

@@ -41,6 +41,7 @@ class KrautControlSwitchDescription(SwitchEntityDescription):
     option_key: str
     default_value: bool
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+    cold_boot_dimmable_light: bool = False
 
 
 SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
@@ -69,6 +70,7 @@ SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
         default_value=True,
         entity_category=EntityCategory.CONFIG,
         capability_fn=has_dimmable_grow_light,
+        cold_boot_dimmable_light=True,
     ),
 )
 

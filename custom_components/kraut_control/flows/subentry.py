@@ -597,23 +597,16 @@ def _sync_shared_lung_room_siblings(
 ) -> None:
     """Propagate Lung Room reconfigure changes to sibling growboxes sharing the same room."""
     new_uid = _subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name)
-    for other_entry in hass.config_entries.async_entries(DOMAIN):
-        if other_entry.entry_id == source_entry_id:
-            continue
-        for other_sub in list(other_entry.subentries.values()):
-            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
-                continue
-            other_key = config_entry_unique_id(
-                str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
-            )
-            if other_key == old_room_key:
-                hass.config_entries.async_update_subentry(
-                    other_entry,
-                    other_sub,
-                    title=room_name,
-                    data=dict(data),
-                    unique_id=new_uid,
-                )
+    for other_entry, other_sub in iter_lung_room_siblings(
+        hass, exclude_entry_id=source_entry_id, room_keys={old_room_key}
+    ):
+        hass.config_entries.async_update_subentry(
+            other_entry,
+            other_sub,
+            title=room_name,
+            data=dict(data),
+            unique_id=new_uid,
+        )
 
 
 def _finish_subentry_reconfigure(

@@ -202,7 +202,7 @@ async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str)
             translation_placeholders={"growbox": growbox_name, "zone": subentry_id},
         )
     zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
-    async with coord._tick_lock:
+    async with coord.tick_lock:
         prev = coord.stored_state.irrigation_zones.get(
             subentry_id,
             IrrigationZonePersistentState(),
@@ -264,7 +264,7 @@ async def async_clear_zone_lockout(coord: KrautControlCoordinator, subentry_id: 
     growbox_name = coord.growbox_display_name()
     sub = coord.entry.subentries.get(subentry_id)
     zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title)) if sub is not None else subentry_id
-    async with coord._tick_lock:
+    async with coord.tick_lock:
         prev = coord.stored_state.irrigation_zones.get(
             subentry_id,
             IrrigationZonePersistentState(),

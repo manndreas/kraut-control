@@ -1613,8 +1613,10 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     """R10-03/R10-05/R10-07: SwitchedDimmer+UIS in light_cycle/actuators/nav & finite guards."""
     from dataclasses import replace
 
+    from homeassistant.components.fan import FanEntityFeature
     from homeassistant.helpers import device_registry as dr
 
+    from custom_components.kraut_control.adapters.base import variable_if_feature
     from custom_components.kraut_control.const import (
         CONF_ELECTRICITY_PRICE_PER_KWH,
         CONF_GROW_LIGHT_POWER_SWITCH,
@@ -1624,7 +1626,6 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
         build_nav_summary_response,
     )
     from custom_components.kraut_control.frontend.widgets.actuators import (
-        _entity_features,
         _format_actual_state,
         _read_vent_channel_pct,
     )
@@ -1758,7 +1759,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
 
     # R10-07: actuators numeric/finite guards
     hass.states.async_set("fan.bool_feat", "on", {"supported_features": True})
-    assert _entity_features(hass.states.get("fan.bool_feat")) == 0
+    assert variable_if_feature(hass, "fan.bool_feat", FanEntityFeature.SET_SPEED) == "binary"
 
     hass.states.async_set("number.bad_minmax", "5", {"min": float("nan"), "max": True})
     assert _read_vent_channel_pct(hass, "number.bad_minmax") == (True, 5.0)
@@ -2022,7 +2023,8 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     assert "detail" in cond_attrs and cond_attrs["relative_humidity_pct"] == 58.0
 
     lung_mold_sensor = KrautControlLungRoomMoldRiskBinarySensor(coord, lung_sub)
-    assert "detail" in lung_mold_sensor.extra_state_attributes
+    mold_attrs = lung_mold_sensor.extra_state_attributes
+    assert mold_attrs is not None and "detail" in mold_attrs
 
     orig_data = coord.data
     coord.data = replace(

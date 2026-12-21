@@ -64,7 +64,6 @@ from .engine import (
     arbitrate_lung_room,
     evaluate_actuator_power_faults,
 )
-from .identifiers import config_entry_unique_id
 from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
 
 if TYPE_CHECKING:
@@ -385,7 +384,7 @@ class LungRoomDomainCoordinator:
         override_tracker: ManualOverrideTracker,
     ) -> str:
         """Register or refresh a shared Lung Room runtime from ``subentry``."""
-        room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
+        room_key = lung_room_key(subentry)
         existing = self._rooms.get(room_key)
         new_sig, targets, clim_id, clim_role, clim_dual_mode = self._parse_room_config_signature(
             room_key, subentry
