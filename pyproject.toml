@@ -60,7 +60,7 @@ namespace_packages = true
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["playwright.*", "PIL.*", "pytest_homeassistant.*"]
+module = ["playwright.*", "PIL.*", "pytest_homeassistant.*", "time_machine.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
