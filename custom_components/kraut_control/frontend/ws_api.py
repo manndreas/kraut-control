@@ -1,0 +1,415 @@
+"""Declarative Home Assistant WebSocket API command registration for KrautControl."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import probatio as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+
+from ..coercion import opt_str
+from ..const import (
+    AI_UPLOAD_MAX_BYTES,
+    EXPORT_DIR_NAME,
+    WS_TYPE_ACTUATOR_OVERVIEW,
+    WS_TYPE_AI_UPLOAD_PHOTO,
+    WS_TYPE_CLIMATE_TARGETS,
+    WS_TYPE_CURING_OVERVIEW,
+    WS_TYPE_DASHBOARD_CONFIG,
+    WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_GROWBOX_OVERVIEW,
+    WS_TYPE_IRRIGATION_OVERVIEW,
+    WS_TYPE_JOURNAL,
+    WS_TYPE_LIGHT_CYCLE,
+    WS_TYPE_NAV_SUMMARY,
+    WS_TYPE_PHASE_TIP,
+    WS_TYPE_RUN_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
+    WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_JOURNAL,
+    WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
+    WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+    WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
+)
+from ..media_source import store_ephemeral_ai_photo
+from .dashboard import (
+    build_dashboard_config,
+    build_field_guide_payload,
+    build_phase_tip_response,
+    build_section_config,
+    build_view_config,
+)
+from .schemas import JournalPayload
+from .subscriptions import _subscribe_async_widget_payload, _subscribe_widget_payload
+from .widgets import (
+    build_actuator_overview_response,
+    build_climate_targets_response,
+    build_curing_overview_response,
+    build_growbox_overview_response,
+    build_irrigation_overview_response,
+    build_journal_response,
+    build_light_cycle_response,
+    build_nav_summary_response,
+    build_run_overview_response,
+    resolve_active_timelapse_rel_path,
+)
+
+
+def _file_exists(path: Path) -> bool:
+    return path.is_file()
+
+
+async def _build_journal_async(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+    run_id: str | None = None,
+) -> JournalPayload:
+    """Build a journal response while probing active timelapse existence off the event loop."""
+    active_tl_exists = False
+    rel_path = resolve_active_timelapse_rel_path(
+        hass,
+        growbox=growbox,
+        entity_id=entity_id,
+    )
+    if rel_path is not None:
+        tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
+        active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)
+    return build_journal_response(
+        hass,
+        language=language,
+        growbox=growbox,
+        entity_id=entity_id,
+        run_id=run_id,
+        active_timelapse_exists=active_tl_exists,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetCommandSpec:
+    """Declarative specification generating both one-shot and push-subscription WS commands."""
+
+    ws_type: str
+    subscribe_type: str | None = None
+    builder: Callable[..., Mapping[str, Any]] | None = None
+    async_builder: Callable[..., Awaitable[Mapping[str, Any]]] | None = None
+    include_entity_id: bool = True
+    extra_fields: tuple[tuple[str, str | None], ...] = ()
+
+
+WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_FIELD_GUIDE_CONFIG,
+        builder=build_field_guide_payload,
+        include_entity_id=False,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_PHASE_TIP,
+        builder=build_phase_tip_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_LIGHT_CYCLE,
+        subscribe_type=WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
+        builder=build_light_cycle_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_ACTUATOR_OVERVIEW,
+        subscribe_type=WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
+        builder=build_actuator_overview_response,
+        extra_fields=(("scope", "all"),),
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_JOURNAL,
+        subscribe_type=WS_TYPE_SUBSCRIBE_JOURNAL,
+        async_builder=_build_journal_async,
+        extra_fields=(("run_id", None),),
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_NAV_SUMMARY,
+        subscribe_type=WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+        builder=build_nav_summary_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_CLIMATE_TARGETS,
+        subscribe_type=WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
+        builder=build_climate_targets_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_IRRIGATION_OVERVIEW,
+        subscribe_type=WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW,
+        builder=build_irrigation_overview_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_CURING_OVERVIEW,
+        subscribe_type=WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
+        builder=build_curing_overview_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_RUN_OVERVIEW,
+        subscribe_type=WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
+        builder=build_run_overview_response,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_GROWBOX_OVERVIEW,
+        subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
+        builder=build_growbox_overview_response,
+    ),
+)
+
+
+def _widget_command_schema(ws_type: str, spec: WidgetCommandSpec) -> vol.Schema:
+    fields: dict[Any, Any] = {
+        vol.Required("type"): ws_type,
+        vol.Optional("language"): str,
+        vol.Optional("growbox"): str,
+    }
+    if spec.include_entity_id:
+        fields[vol.Optional("entity_id")] = str
+    for field_name, _default in spec.extra_fields:
+        fields[vol.Optional(field_name)] = str
+    return websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(fields)
+
+
+def _extract_widget_kwargs(spec: WidgetCommandSpec, msg: Mapping[str, Any]) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "language": opt_str(msg.get("language")),
+        "growbox": opt_str(msg.get("growbox")),
+    }
+    if spec.include_entity_id:
+        kwargs["entity_id"] = opt_str(msg.get("entity_id"))
+    for field_name, default in spec.extra_fields:
+        cleaned = opt_str(msg.get(field_name))
+        kwargs[field_name] = cleaned if cleaned is not None else default
+    return kwargs
+
+
+def _make_oneshot_handler(
+    spec: WidgetCommandSpec,
+) -> websocket_api.WebSocketCommandHandler:
+    if spec.async_builder is not None:
+        async_builder = spec.async_builder
+
+        @websocket_api.async_response
+        async def _async_handler(
+            hass: HomeAssistant,
+            connection: websocket_api.ActiveConnection,
+            msg: dict[str, Any],
+        ) -> None:
+            kwargs = _extract_widget_kwargs(spec, msg)
+            connection.send_result(msg["id"], await async_builder(hass, **kwargs))
+
+        return _async_handler
+
+    assert spec.builder is not None
+    sync_builder = spec.builder
+
+    @callback
+    def _sync_handler(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        kwargs = _extract_widget_kwargs(spec, msg)
+        connection.send_result(msg["id"], sync_builder(hass, **kwargs))
+
+    return _sync_handler
+
+
+def _make_subscribe_handler(
+    spec: WidgetCommandSpec,
+) -> websocket_api.WebSocketCommandHandler:
+    if spec.async_builder is not None:
+        async_builder = spec.async_builder
+
+        @callback
+        def _async_sub_handler(
+            hass: HomeAssistant,
+            connection: websocket_api.ActiveConnection,
+            msg: dict[str, Any],
+        ) -> None:
+            kwargs = _extract_widget_kwargs(spec, msg)
+            _subscribe_async_widget_payload(
+                hass,
+                connection,
+                msg["id"],
+                build_payload=lambda: async_builder(hass, **kwargs),
+            )
+
+        return _async_sub_handler
+
+    assert spec.builder is not None
+    sync_builder = spec.builder
+
+    @callback
+    def _sync_sub_handler(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        kwargs = _extract_widget_kwargs(spec, msg)
+        _subscribe_widget_payload(
+            hass,
+            connection,
+            msg["id"],
+            build_payload=lambda: sync_builder(hass, **kwargs),
+        )
+
+    return _sync_sub_handler
+
+
+@callback
+def _ws_handle_dashboard_config(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve full dashboard, single view, or single section Lovelace configuration."""
+    language = opt_str(msg.get("language"))
+    growbox = opt_str(msg.get("growbox"))
+    if (section := opt_str(msg.get("section"))) is not None:
+        room = opt_str(msg.get("room"))
+        connection.send_result(
+            msg["id"],
+            build_section_config(
+                hass,
+                section=section,
+                growbox=growbox,
+                room=room,
+                language=language,
+            ),
+        )
+        return
+    if (view := opt_str(msg.get("view"))) is not None:
+        connection.send_result(
+            msg["id"],
+            build_view_config(
+                hass,
+                view=view,
+                growbox=growbox,
+                language=language,
+            ),
+        )
+        return
+    connection.send_result(msg["id"], build_dashboard_config(hass, language=language))
+
+
+def _decode_base64_payload(raw_payload: str) -> bytes:
+    return base64.b64decode(raw_payload, validate=True)
+
+
+@websocket_api.async_response
+async def _ws_handle_ai_upload_photo(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
+    # Reject oversized base64 / data-URI payloads before allocating or decoding in executor
+    # (+16 for base64 padding/whitespace, +128 for an optional data:<mime>;base64, prefix).
+    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
+    raw_in = msg.get("data")
+    if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
+        connection.send_error(
+            msg["id"],
+            "photo_size_exceeded",
+            "Image exceeds the 2 MB upload limit.",
+        )
+        return
+    raw_payload = raw_in.strip()
+    if raw_payload.startswith("data:") and ";base64," in raw_payload:
+        raw_payload = raw_payload.split(";base64,", 1)[1].strip()
+    if not raw_payload or len(raw_payload) > max_encoded:
+        connection.send_error(
+            msg["id"],
+            "photo_size_exceeded",
+            "Image exceeds the 2 MB upload limit.",
+        )
+        return
+    try:
+        raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
+    except ValueError, binascii.Error:
+        connection.send_error(
+            msg["id"],
+            "invalid_base64",
+            "Invalid base64 image payload.",
+        )
+        return
+    # Bind the ephemeral photo to the uploading HA user so other users cannot reference it.
+    ws_user = getattr(connection, "user", None)
+    owner_id = str(ws_user.id) if ws_user is not None and getattr(ws_user, "id", None) else None
+    try:
+        media_content_id, mime_type = store_ephemeral_ai_photo(
+            hass,
+            raw_bytes,
+            owner_id=owner_id,
+        )
+    except ValueError as err:
+        connection.send_error(
+            msg["id"],
+            str(err),
+            "Unsupported or oversized image (must be JPEG, PNG, or WebP <= 2 MB).",
+        )
+        return
+    connection.send_result(
+        msg["id"],
+        {
+            "media_content_id": media_content_id,
+            "media_content_type": mime_type,
+            "bytes": len(raw_bytes),
+        },
+    )
+
+
+def register_ws_commands(hass: HomeAssistant) -> None:
+    """Register all one-shot and push-subscription KrautControl WebSocket commands."""
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_DASHBOARD_CONFIG,
+        _ws_handle_dashboard_config,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_DASHBOARD_CONFIG,
+                vol.Optional("language"): str,
+                vol.Optional("view"): str,
+                vol.Optional("section"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("room"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_AI_UPLOAD_PHOTO,
+        _ws_handle_ai_upload_photo,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
+                vol.Required("data"): str,
+            }
+        ),
+    )
+    for spec in WIDGET_COMMAND_SPECS:
+        websocket_api.async_register_command(
+            hass,
+            spec.ws_type,
+            _make_oneshot_handler(spec),
+            _widget_command_schema(spec.ws_type, spec),
+        )
+        if spec.subscribe_type is not None:
+            websocket_api.async_register_command(
+                hass,
+                spec.subscribe_type,
+                _make_subscribe_handler(spec),
+                _widget_command_schema(spec.subscribe_type, spec),
+            )
