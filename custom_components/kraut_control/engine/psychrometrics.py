@@ -350,6 +350,45 @@ def would_dehumidifier_breach_temp_ceiling(
     return (current_temp_c + max(0.0, estimated_temp_rise_c)) > max_allowed_temp_c
 
 
+def does_intake_worsen_dryness(
+    *,
+    tent_temp_c: float,
+    tent_rh_pct: float,
+    tent_leaf_temp_c: float,
+    source_temp_c: float,
+    source_rh_pct: float,
+    vpd_active: bool,
+    target_vpd_high_kpa: float | None = None,
+    mix_fraction: float = 0.25,
+) -> bool:
+    """Return True when pulling ``source`` air into a warm, dry tent hurts RH/VPD balance.
+
+    Uses a constant-``AH``/``T`` air-mixing step so a cool, moist basement intake that lowers
+    both canopy temperature and Leaf VPD is recognized as synergistic rather than conflicting.
+    """
+    tent_ah = absolute_humidity_g_m3(tent_temp_c, tent_rh_pct)
+    source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
+    if source_ah >= tent_ah - DEFAULT_VENT_AH_DEADBAND_G_M3:
+        return False
+
+    frac = min(1.0, max(0.05, mix_fraction))
+    mix_temp = tent_temp_c + frac * (source_temp_c - tent_temp_c)
+    mix_ah = tent_ah + frac * (source_ah - tent_ah)
+    mix_ea = (mix_ah * (mix_temp + _KELVIN_OFFSET)) / _WATER_VAPOR_DENSITY_FACTOR
+    mix_es = saturation_vapor_pressure_kpa(mix_temp)
+    mix_rh = clamp_rh_pct((mix_ea / mix_es) * 100.0)
+
+    if not vpd_active:
+        return mix_rh < tent_rh_pct - 0.5
+
+    leaf_offset = tent_leaf_temp_c - tent_temp_c
+    tent_vpd = leaf_vpd_kpa(tent_temp_c, tent_rh_pct, tent_leaf_temp_c)
+    mix_vpd = leaf_vpd_kpa(mix_temp, mix_rh, mix_temp + leaf_offset)
+    if target_vpd_high_kpa is not None and mix_vpd <= target_vpd_high_kpa:
+        return False
+    return not (mix_vpd < tent_vpd - 0.05 and mix_rh >= tent_rh_pct - 0.5)
+
+
 def carbon_filter_wear_multiplier(rh_pct: float) -> float:
     """Compute humidity-accelerated activated-carbon wear factor (>= 1.0).
 

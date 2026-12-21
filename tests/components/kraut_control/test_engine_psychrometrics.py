@@ -171,3 +171,73 @@ def test_psychrometrics_non_finite_rh_clamps_safely() -> None:
     assert clamp_rh_pct(math.nan) == 1.0
     assert clamp_rh_pct(math.inf) == 100.0
     assert clamp_rh_pct(-math.inf) == 1.0
+
+
+def test_does_intake_worsen_dryness_distinguishes_dry_vs_synergistic_intake() -> None:
+    """Distinguish dry-air cooling conflicts from cool/moist basement cooling synergy."""
+    from custom_components.kraut_control.engine import does_intake_worsen_dryness
+
+    # Warm & dry tent (27.5 C / 45% RH) with dry room (23.5 C / 32% RH) -> worsens dryness
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=27.5,
+            tent_rh_pct=45.0,
+            tent_leaf_temp_c=26.0,
+            source_temp_c=23.5,
+            source_rh_pct=32.0,
+            vpd_active=True,
+            target_vpd_high_kpa=1.0,
+        )
+        is True
+    )
+    # Cool, moist basement (20 C / 70% RH) lowers both canopy temp and Leaf VPD -> synergistic!
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=27.0,
+            tent_rh_pct=55.0,
+            tent_leaf_temp_c=25.5,
+            source_temp_c=20.0,
+            source_rh_pct=70.0,
+            vpd_active=True,
+            target_vpd_high_kpa=1.0,
+        )
+        is False
+    )
+    # Source air with >= tent absolute humidity never dries the tent
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=27.0,
+            tent_rh_pct=40.0,
+            tent_leaf_temp_c=25.5,
+            source_temp_c=24.0,
+            source_rh_pct=65.0,
+            vpd_active=True,
+            target_vpd_high_kpa=1.0,
+        )
+        is False
+    )
+    # Mixing brings Leaf VPD directly into target band -> no conflict
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=26.2,
+            tent_rh_pct=58.0,
+            tent_leaf_temp_c=24.7,
+            source_temp_c=20.0,
+            source_rh_pct=62.0,
+            vpd_active=True,
+            target_vpd_high_kpa=1.2,
+        )
+        is False
+    )
+    # Nighttime RH-only mode (vpd_active=False): dry room drops RH -> True
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=23.0,
+            tent_rh_pct=50.0,
+            tent_leaf_temp_c=23.0,
+            source_temp_c=20.0,
+            source_rh_pct=30.0,
+            vpd_active=False,
+        )
+        is True
+    )

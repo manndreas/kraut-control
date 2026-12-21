@@ -556,3 +556,34 @@ def test_store_codec_caches_frozen_run_summaries_and_seeds_initial_state() -> No
     state.update_archived_run(edited)
     d3 = state.to_dict()
     assert d3["run_history"][0]["notes"] == "Updated notes"
+
+
+def test_store_unmet_demand_saturation_counters_roundtrip_and_v9_upgrade() -> None:
+    """Verify v10 saturation/conflict counters roundtrip and legacy v9 payloads default to 0.0."""
+    from custom_components.kraut_control.engine import UnmetDemandCounters
+
+    state = StoredGrowboxState(
+        counters=PersistentCounters(
+            unmet_demand=UnmetDemandCounters(
+                observed_hours=96.0,
+                unmet_humidify_hours=4.5,
+                saturated_humidify_hours=14.25,
+                saturated_cooling_hours=9.5,
+                heat_humidity_conflict_hours=18.75,
+            )
+        )
+    )
+    dumped = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(dumped)
+    assert reloaded.counters.unmet_demand.saturated_humidify_hours == pytest.approx(14.25)
+    assert reloaded.counters.unmet_demand.saturated_cooling_hours == pytest.approx(9.5)
+    assert reloaded.counters.unmet_demand.heat_humidity_conflict_hours == pytest.approx(18.75)
+
+    # Simulate legacy v9 persisted payload missing the three new fields
+    legacy = dict(dumped)
+    legacy["unmet_demand"] = {"observed_hours": 80.0, "unmet_humidify_hours": 12.0}
+    upgraded = StoredGrowboxState.from_dict(legacy)
+    assert upgraded.counters.unmet_demand.observed_hours == pytest.approx(80.0)
+    assert upgraded.counters.unmet_demand.saturated_humidify_hours == 0.0
+    assert upgraded.counters.unmet_demand.saturated_cooling_hours == 0.0
+    assert upgraded.counters.unmet_demand.heat_humidity_conflict_hours == 0.0

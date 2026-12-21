@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import IntEnum, StrEnum
+from typing import Literal
 
 from ..const import (
     DEFAULT_AUTO_TENDING_LINGER_SECONDS,
@@ -435,14 +436,36 @@ def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
     return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
 
+type ClimateConflict = Literal[
+    "cooling_vs_humidifying",
+    "heating_vs_dehumidifying",
+    "dehumidifying_heat_trap",
+    "drying_vs_hot_intake",
+    "shared_lung_room_priority",
+]
+
+
+def is_vpd_control_active(
+    *,
+    is_lights_on: bool,
+    phase: GrowthPhase,
+    target_vpd: RangeBand | None,
+) -> bool:
+    """Return True when Leaf-VPD actively governs moisture (daytime transpiration or 24/7 Drying)."""
+    return target_vpd is not None and (is_lights_on or phase is GrowthPhase.DRYING)
+
+
 @dataclass(frozen=True, slots=True)
 class UnmetDemandFlags:
-    """Named per-channel unmet-demand flags passed from climate planning to counter updates."""
+    """Named per-channel unmet-demand and saturation flags passed to counter updates."""
 
     dehum: bool = False
     hum: bool = False
     heat: bool = False
     cool: bool = False
+    saturated_hum: bool = False
+    saturated_cool: bool = False
+    heat_humidity_conflict: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -554,18 +577,23 @@ class LungRoomDemand:
     quiet_pause_appliances: bool = False
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
+    cooling_vs_humidity_share: float | None = None
+    heat_vs_dehum_cold_outdoor: bool = False
     reason_key: str = "optimal"
 
 
 @dataclass(frozen=True, slots=True)
 class UnmetDemandCounters:
-    """Compact per-run hours of unmet climate demand (excluding tending/door-open)."""
+    """Compact per-run hours of unmet climate demand & capacity saturation (excl. tending)."""
 
     observed_hours: float = 0.0
     unmet_dehumidify_hours: float = 0.0
     unmet_humidify_hours: float = 0.0
     unmet_heating_hours: float = 0.0
     unmet_cooling_hours: float = 0.0
+    saturated_humidify_hours: float = 0.0
+    saturated_cooling_hours: float = 0.0
+    heat_humidity_conflict_hours: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -644,3 +672,4 @@ class TickResult:
     active_moisture_intervention: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
+    climate_conflict: ClimateConflict | None = None

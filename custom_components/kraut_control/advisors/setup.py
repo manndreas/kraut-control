@@ -103,10 +103,12 @@ _RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
     "add_dehumidifier": "dehumidification",
     "add_dome_or_humidifier": "humidification",
     "add_humidifier": "humidification",
+    "humidifier_at_capacity_or_heat_conflict": "humidification",
     "add_heater": "heating",
     "upgrade_dimmable_light": "light",
     "upgrade_ec_exhaust": "exhaust",
     "add_cooling_or_shading": "cooling",
+    "cooling_at_capacity": "cooling",
     "add_lung_room_sensors": "lung_room",
 }
 
@@ -652,6 +654,9 @@ def _collect_climate_recommendations(
     hum_pct = _bounded_pct(unmet_demand.unmet_humidify_hours, observed)
     heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
     cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
+    sat_hum_pct = _bounded_pct(unmet_demand.saturated_humidify_hours, observed)
+    sat_cool_pct = _bounded_pct(unmet_demand.saturated_cooling_hours, observed)
+    conflict_pct = _bounded_pct(unmet_demand.heat_humidity_conflict_hours, observed)
     is_post_harvest = active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING)
 
     if dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
@@ -678,6 +683,18 @@ def _collect_climate_recommendations(
                 observed_hours=observed,
             )
         )
+    elif cap_by_key["humidification"].tier != TIER_NONE:
+        hum_bottleneck_pct = max(hum_pct, sat_hum_pct, conflict_pct)
+        if hum_bottleneck_pct >= 10.0:
+            suppressed_room_ok.add("lung_room")
+            recs.append(
+                HardwareRecommendation(
+                    code="humidifier_at_capacity_or_heat_conflict",
+                    priority="P3",
+                    observed_pct=hum_bottleneck_pct,
+                    observed_hours=observed,
+                )
+            )
     if heat_pct >= 10.0 and cap_by_key["heating"].tier == TIER_NONE:
         recs.append(
             HardwareRecommendation(
@@ -720,9 +737,31 @@ def _collect_climate_recommendations(
                     observed_hours=observed,
                 )
             )
-    if max(dehum_pct, hum_pct, heat_pct) >= 10.0:
+        elif sat_cool_pct >= 10.0:
+            recs.append(
+                HardwareRecommendation(
+                    code="cooling_at_capacity",
+                    priority="P3",
+                    observed_pct=sat_cool_pct,
+                    observed_hours=observed,
+                )
+            )
+    elif cap_by_key["cooling"].tier != TIER_NONE and sat_cool_pct >= 10.0:
         suppressed_room_ok.add("lung_room")
-    if cap_by_key["lung_room"].tier == TIER_NONE and max(dehum_pct, hum_pct, cool_pct) >= 10.0:
+        recs.append(
+            HardwareRecommendation(
+                code="cooling_at_capacity",
+                priority="P3",
+                observed_pct=sat_cool_pct,
+                observed_hours=observed,
+            )
+        )
+    if max(dehum_pct, hum_pct, heat_pct, sat_hum_pct, conflict_pct) >= 10.0:
+        suppressed_room_ok.add("lung_room")
+    if (
+        cap_by_key["lung_room"].tier == TIER_NONE
+        and max(dehum_pct, hum_pct, cool_pct, sat_hum_pct, conflict_pct) >= 10.0
+    ):
         recs.append(HardwareRecommendation(code="add_lung_room_sensors", priority="P3"))
     return recs, suppressed_room_ok
 

@@ -36,6 +36,7 @@ from .models import (
     UnmetDemandFlags,
     ZoneEnvironment,
     ZoneKind,
+    is_vpd_control_active,
 )
 from .photoperiod import LightScheduleDecision, PhotoperiodWindow, integrate_dli_step
 from .psychrometrics import (
@@ -503,7 +504,12 @@ def compute_stability_breakdown(
 
     temp_band = snapshot.targets.day_temp_c if photo_is_day else snapshot.targets.night_temp_c
     temp_penalty = abs(temp_band.signed_error(grow_metrics.air_temp_c)) * 18.0
-    if snapshot.targets.target_leaf_vpd_kpa is not None:
+    vpd_active = is_vpd_control_active(
+        is_lights_on=photo_is_day,
+        phase=snapshot.targets.phase,
+        target_vpd=snapshot.targets.target_leaf_vpd_kpa,
+    )
+    if vpd_active and snapshot.targets.target_leaf_vpd_kpa is not None:
         vpd_dev = abs(snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa))
         vpd_penalty = vpd_dev * 120.0
     else:
@@ -526,7 +532,7 @@ def compute_stability_breakdown(
     elif mold_penalty >= temp_penalty and mold_penalty >= vpd_penalty:
         limiting_factor = "mold_risk" if grow_metrics.condensation_risk else "humidity_ceiling"
     elif vpd_penalty >= temp_penalty:
-        limiting_factor = "vpd" if snapshot.targets.target_leaf_vpd_kpa is not None else "humidity"
+        limiting_factor = "vpd" if vpd_active else "humidity"
     else:
         limiting_factor = "temperature"
 
@@ -725,6 +731,17 @@ def update_counters(
                 ),
                 unmet_cooling_hours=round(
                     unmet.unmet_cooling_hours + (dt_hours if flags.cool else 0.0), 4
+                ),
+                saturated_humidify_hours=round(
+                    unmet.saturated_humidify_hours + (dt_hours if flags.saturated_hum else 0.0), 4
+                ),
+                saturated_cooling_hours=round(
+                    unmet.saturated_cooling_hours + (dt_hours if flags.saturated_cool else 0.0), 4
+                ),
+                heat_humidity_conflict_hours=round(
+                    unmet.heat_humidity_conflict_hours
+                    + (dt_hours if flags.heat_humidity_conflict else 0.0),
+                    4,
                 ),
             )
 

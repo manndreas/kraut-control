@@ -5,7 +5,7 @@
 > [PHASES_AND_VPD.md](../../PHASES_AND_VPD.md) ·
 > [AGENTS.md](../../../AGENTS.md)
 > **Working branch:** `feat/climate-conflict-resolution`
-> **Status:** `Planned` — awaiting explicit user approval before implementation
+> **Status:** `Implemented` — all 4 slices implemented and validated on `feat/climate-conflict-resolution`
 > **Design decision:** **Option 1 (Zero-Config Automatic Psychrometric Balance)** —
 > no extra `select` entity clutter; existing `day_temp_offset`, `night_temp_offset`,
 > `vpd_offset`, and custom `phase_recipe` target bands naturally bias the `P3`
@@ -123,10 +123,10 @@ multi-tent Lung Rooms identified five coupled issues (`A`–`E`):
 
 | Slice | Work Package | Status | Target Files |
 | --- | --- | --- | --- |
-| **Slice 1** | Pure Engine Conflict Matrix (`A`–`E`), Nighttime VPD & Lung-Room Coupling | `[ ] Planned` | `engine/{models,psychrometrics,climate_plan,lung_demand,arbiter,tick_status}.py`, `tests/components/kraut_control/test_engine_*.py` |
-| **Slice 2** | Saturated-Hardware & Conflict Counters + Setup Advisor Bottlenecks | `[ ] Planned` | `const.py`, `engine/{models,tick_status}.py`, `persistence/{codec,store}.py`, `advisors/setup.py`, `tests/components/kraut_control/test_{setup_advisor,store_and_migration}.py` |
-| **Slice 3** | Truthful Reason Keys, Discrete Conflict Status & Dashboard UX | `[ ] Planned` | `sensor.py`, `coordinator/read_models.py`, `frontend/schemas.py`, `frontend/widgets/{overview,actuators}.py`, `frontend/src/cards/{status,overview}/`, `locale/{en,de}.json`, `strings.json`, `translations/{en,de}.json` |
-| **Slice 4** | Field Guide EN/DE Sync, Docs, 24h Simulator Benchmarks & Full Check Gate | `[ ] Planned` | `docs/PHASES_AND_VPD.md`, `docs/CONTROLS.md`, `docs/guide/{en,de}/`, `locale/field_guide/{en,de}.json`, `tools/simulate_climate.py`, `CHANGELOG.md` |
+| **Slice 1** | Pure Engine Conflict Matrix (`A`–`E`), Nighttime VPD & Lung-Room Coupling | `[x] Done` | `engine/{models,psychrometrics,climate_plan,lung_demand,arbiter,tick_status}.py`, `tests/components/kraut_control/test_engine_*.py` |
+| **Slice 2** | Saturated-Hardware & Conflict Counters + Setup Advisor Bottlenecks | `[x] Done` | `const.py`, `engine/{models,tick_status}.py`, `persistence/{codec,store}.py`, `advisors/setup.py`, `tests/components/kraut_control/test_{setup_advisor,store_and_migration}.py` |
+| **Slice 3** | Truthful Reason Keys, Discrete Conflict Status & Dashboard UX | `[x] Done` | `sensor.py`, `coordinator/read_models.py`, `frontend/schemas.py`, `frontend/widgets/{overview,actuators}.py`, `frontend/src/cards/{status,overview}/`, `locale/{en,de}.json`, `strings.json`, `translations/{en,de}.json` |
+| **Slice 4** | Field Guide EN/DE Sync, Docs, 24h Simulator Benchmarks & Full Check Gate | `[x] Done` | `docs/PHASES_AND_VPD.md`, `docs/CONTROLS.md`, `docs/guide/{en,de}/`, `locale/field_guide/{en,de}.json`, `tools/simulate_climate.py`, `CHANGELOG.md` |
 
 ---
 

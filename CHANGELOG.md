@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Coupled `P3` climate conflict balancing & UI transparency:** Added
+  automatic psychrometric conflict balancing across all four temperature ×
+  humidity quadrants (`cooling_vs_humidifying`, `heating_vs_dehumidifying`,
+  `dehumidifying_heat_trap`, `drying_vs_hot_intake`, and multi-tent
+  `shared_lung_room_priority`) while preserving unconditional `P0` / `P1`
+  safety tiers. Exposed a discrete, Recorder-clean `climate_conflict` attribute
+  on `sensor.<growbox>_status`, calm informational balance chips with tooltips
+  on `kraut-control-status-card` and `kraut-control-overview-card` (`0 px`
+  footprint when healthy), and truthful per-actuator reasons
+  (`balanced_exhaust_cooling_vs_humidity`, `humidifier_suspended_for_exhaust`,
+  `dehumidifier_heat_trap_guard`, `arbiter_balanced_cool_humidify`,
+  `out_of_range_lung_room_sibling_priority`).
+- **Setup Advisor capacity-saturation diagnostics (`STORAGE_MINOR_VERSION` 10):**
+  Tracked `saturated_humidify_hours`, `saturated_cooling_hours`, and
+  `heat_humidity_conflict_hours` so Setup Advisor detects humidifiers or
+  coolers running at capacity after the 72 h warmup instead of reporting no
+  bottleneck.
+
 ### Changed
 
 - **Unified domain read models & run resolution:** Consolidated growbox alert
@@ -39,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Fixed nighttime stomatal VPD decoupling & cold/humid deadlocks:** Stopped
+  enforcing daytime Leaf-VPD transpiration targets during dark periods (keeping
+  `24/7` surface VPD for `DRYING`), preventing unnecessary overnight
+  dehumidification; eliminated silent PI windup during `retain_heat_or_moisture`,
+  unblocked warm/dry Lung-Room intake and compressor-dehumidifier heat synergy
+  in cool tents, avoided stripping moisture when low VPD is purely caused by
+  cold air, and widened the in-tent humidifier exhaust interlock with a `5%`
+  hysteresis band.
 - **Field Guide direct-tab styling & fallback CSS cascade:** Moved shared
   `.diag-live-chip*` rules to the Field Guide shell stylesheet and `.status-row`
   / `.result-footer` to their owning Calculators and Setup tab stylesheets so

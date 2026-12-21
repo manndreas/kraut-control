@@ -404,7 +404,8 @@ export const OVERVIEW_CARD_STYLES = css`
     --ov-chip-accent: #fb8c00;
   }
 
-  .ov-chip.kind-inspection_light {
+  .ov-chip.kind-inspection_light,
+  .ov-chip.kind-climate_conflict {
     --ov-chip-accent: var(--info-color, #039be5);
   }
 

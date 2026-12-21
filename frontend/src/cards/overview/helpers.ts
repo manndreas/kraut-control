@@ -22,6 +22,7 @@ import {
   formatPriorityBadge,
   formatRemainingCountdown,
   isRedundantSubtitle,
+  resolveClimateConflictChip,
   resolveStatusPresentation,
   type StatusLocaleStrings,
   type StatusTone,
@@ -32,6 +33,7 @@ export {
   formatRemainingCountdown,
   isRedundantSubtitle,
   phaseAccentColor,
+  resolveClimateConflictChip,
   resolveStatusPresentation,
   stabilityTone,
 };

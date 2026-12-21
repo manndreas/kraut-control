@@ -956,6 +956,15 @@ class OverviewTimerItem(TypedDict):
     entity_id: NotRequired[str | None]
 
 
+type ClimateConflictKind = Literal[
+    "cooling_vs_humidifying",
+    "heating_vs_dehumidifying",
+    "dehumidifying_heat_trap",
+    "drying_vs_hot_intake",
+    "shared_lung_room_priority",
+]
+
+
 class OverviewStatusPayload(TypedDict):
     """Controller status, priority tier, and active overrides inside ``GrowboxOverviewPayload``."""
 
@@ -963,6 +972,7 @@ class OverviewStatusPayload(TypedDict):
     label: str
     reason: str
     priority: NotRequired[str | None]
+    climate_conflict: NotRequired[ClimateConflictKind | None]
     advisor_recommendation: NotRequired[str | None]
     manual_override_names: NotRequired[list[str]]
     excluded_actuators_count: int

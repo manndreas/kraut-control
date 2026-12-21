@@ -78,6 +78,46 @@ const _SEVERITY_ORDER: Readonly<Record<StatusAlertSeverity, number>> = {
 
 const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
 
+export interface ResolvedClimateConflict {
+  kind: string;
+  icon: string;
+  label: string;
+  detail: string;
+}
+
+const _CONFLICT_ICONS: Readonly<Record<string, string>> = {
+  cooling_vs_humidifying: "mdi:scale-balance",
+  heating_vs_dehumidifying: "mdi:scale-balance",
+  dehumidifying_heat_trap: "mdi:thermometer-alert",
+  drying_vs_hot_intake: "mdi:scale-balance",
+  shared_lung_room_priority: "mdi:home-switch-outline",
+};
+
+/** Resolve localized label, detail tooltip, and icon for a discrete `climate_conflict` key. */
+export function resolveClimateConflictChip(
+  rawConflict: unknown,
+  labels: StatusLocaleStrings,
+  fallbackLabel?: unknown,
+  fallbackDetail?: unknown,
+): ResolvedClimateConflict | null {
+  if (typeof rawConflict !== "string") return null;
+  const kind = rawConflict.trim();
+  if (!kind) return null;
+  const dict = labels as Readonly<Record<string, string>>;
+  const label =
+    dict[`conflict_${kind}`] ||
+    (typeof fallbackLabel === "string" && fallbackLabel.trim() ? fallbackLabel.trim() : kind);
+  const detail =
+    dict[`conflict_${kind}_detail`] ||
+    (typeof fallbackDetail === "string" && fallbackDetail.trim() ? fallbackDetail.trim() : "");
+  return {
+    kind,
+    icon: _CONFLICT_ICONS[kind] ?? "mdi:scale-balance",
+    label,
+    detail,
+  };
+}
+
 /** Map every `ControllerStatus` state value to its semantic accent tone and MDI icon. */
 export function resolveStatusPresentation(state: string | null | undefined): StatusPresentation {
   switch (state) {

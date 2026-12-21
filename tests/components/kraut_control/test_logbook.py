@@ -1010,8 +1010,8 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
         for srv in srvs:
             hass.services.async_register(dom, srv, _apply_state)
 
-    hass.states.async_set("sensor.ctx_t", "26.0")
-    hass.states.async_set("sensor.ctx_h", "60.0")
+    hass.states.async_set("sensor.ctx_t", "26.8")
+    hass.states.async_set("sensor.ctx_h", "65.0")
     hass.states.async_set("fan.ctx_exh", "on", {"percentage": 30, "supported_features": 1})
     hass.states.async_set("light.ctx_led", "off", {"supported_color_modes": ["brightness"]})
 

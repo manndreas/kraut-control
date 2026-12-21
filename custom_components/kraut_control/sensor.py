@@ -200,10 +200,18 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
             excluded_actuators.append(room_act_id)
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
     reason_key = data.result.reason_key
+    conflict = data.result.climate_conflict
     return {
         "reason_key": reason_key,
         "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
         "active_priority": data.result.active_priority.name,
+        "climate_conflict": conflict,
+        "climate_conflict_label": (
+            t_or(lang, f"status_card.conflict_{conflict}", conflict) if conflict else None
+        ),
+        "climate_conflict_detail": (
+            t_or(lang, f"status_card.conflict_{conflict}_detail", "") if conflict else None
+        ),
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,

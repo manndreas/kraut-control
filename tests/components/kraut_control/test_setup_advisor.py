@@ -1160,3 +1160,71 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
         language="en",
     )
     assert "### HW Tent —" in md_two
+
+
+def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlenecks(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Setup Advisor flags configured humidifiers/coolers running at capacity."""
+    from custom_components.kraut_control.advisors.setup import ADVISOR_STATUS_BOTTLENECK
+
+    hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("fan.ec_exh", "on", {"supported_features": 1, "percentage": 40})
+    hass.states.async_set("humidifier.tent_hum", "on")
+    hass.states.async_set("climate.tent_ac", "cool", {"hvac_modes": ["off", "cool"]})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Equipped Tent",
+        data={
+            CONF_NAME: "Equipped Tent",
+            CONF_GROW_LIGHT: "light.dim_led",
+            CONF_EXHAUST_FAN: "fan.ec_exh",
+            CONF_HUMIDIFIER: "humidifier.tent_hum",
+            CONF_COOLER: "climate.tent_ac",
+        },
+    )
+
+    # 1) Configured humidifier saturated or in warm/dry conflict >= 10% -> bottleneck (not all_good)
+    rep_hum_sat = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            saturated_humidify_hours=18.0,
+            heat_humidity_conflict_hours=24.0,
+        ),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    hum_codes = {r.code for r in rep_hum_sat.recommendations}
+    assert "humidifier_at_capacity_or_heat_conflict" in hum_codes
+    assert "add_humidifier" not in hum_codes
+    hum_cap = next(c for c in rep_hum_sat.capabilities if c.key == "humidification")
+    assert hum_cap.advisor_status == ADVISOR_STATUS_BOTTLENECK
+
+    # 2) Configured cooler saturated >= 10% (both with and without >= 8% unmet_cooling_hours)
+    rep_cool_sat_only = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            saturated_cooling_hours=15.0,
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert "cooling_at_capacity" in {r.code for r in rep_cool_sat_only.recommendations}
+
+    rep_cool_both = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            unmet_cooling_hours=12.0,
+            saturated_cooling_hours=14.0,
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert "cooling_at_capacity" in {r.code for r in rep_cool_both.recommendations}
+    cool_cap = next(c for c in rep_cool_both.capabilities if c.key == "cooling")
+    assert cool_cap.advisor_status == ADVISOR_STATUS_BOTTLENECK
+    md_de = format_setup_advisor_markdown([rep_hum_sat], language="de")
+    assert "Befeuchter am Limit" in md_de

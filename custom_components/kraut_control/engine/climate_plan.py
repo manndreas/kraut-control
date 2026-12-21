@@ -16,6 +16,7 @@ from .models import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateConflict,
     ControllerStatus,
     GrowthPhase,
     LungRoomDemand,
@@ -25,6 +26,7 @@ from .models import (
     TickSnapshot,
     UnmetDemandFlags,
     ZoneKind,
+    is_vpd_control_active,
 )
 from .photoperiod import (
     LightScheduleDecision,
@@ -33,6 +35,7 @@ from .photoperiod import (
     is_time_in_window,
 )
 from .psychrometrics import (
+    does_intake_worsen_dryness,
     evaluate_ventilation_feasibility,
     would_dehumidifier_breach_temp_ceiling,
 )
@@ -44,6 +47,14 @@ _KP_TEMP: Final = 16.0
 _KP_VPD_LOW: Final = 90.0
 _KI_EXHAUST: Final = 2.0
 _MAX_PI_INTEGRAL: Final = 20.0
+# Penalty weights match compute_stability_breakdown so P3 trade-offs agree with stability scoring.
+_TEMP_URGENCY_WEIGHT: Final = 18.0
+_VPD_URGENCY_WEIGHT: Final = 120.0
+_RH_URGENCY_WEIGHT: Final = 4.0
+_HUMIDIFIER_EXHAUST_HYSTERESIS_PCT: Final = 5.0
+_SATURATED_HUM_VPD_ERR_KPA: Final = 0.20
+_SATURATED_HUM_RH_DEFICIT_PCT: Final = 6.0
+_SATURATED_COOL_TEMP_ERR_C: Final = 1.2
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +70,7 @@ class ClimatePlanResult:
     active_moisture_intervention: bool
     unmet_flags: UnmetDemandFlags
     safety_events: tuple[SafetyEvent, ...] = ()
+    climate_conflict: ClimateConflict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +82,8 @@ class _ClimateNeeds:
     rh_tent: float | None
     temp_err: float
     vpd_err: float
+    vpd_control_active: bool
+    rh_deficit: float
     mold_risk: bool
     high_temp_override: bool
     need_cooling: bool
@@ -77,9 +91,13 @@ class _ClimateNeeds:
     need_drying: bool
     need_humidifying: bool
     can_vent_cool: bool
+    can_vent_heat: bool
     can_vent_dry: bool
     cooling_saturated: bool
     drying_saturated: bool
+    intake_worsens_dryness: bool
+    cooling_vs_humidity_share: float | None
+    drying_vs_thermal_share: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +116,8 @@ class _MutuallyExclusiveSpec:
     empty_tank_ids: frozenset[str] = frozenset()
     primary_empty_reason: str | None = None
     secondary_empty_reason: str | None = None
+    primary_blocked_reason: str | None = None
+    secondary_blocked_reason: str | None = None
 
 
 def append_light_power_and_dark_guards(
@@ -390,16 +410,33 @@ def _evaluate_climate_needs(
     )
 
     temp_err = temp_band.signed_error(t_tent) if t_tent is not None else 0.0
+    vpd_active = is_vpd_control_active(
+        is_lights_on=ctx.photo_win.is_lights_on,
+        phase=targets.phase,
+        target_vpd=targets.target_leaf_vpd_kpa,
+    )
     vpd_err = (
         targets.target_leaf_vpd_kpa.signed_error(ctx.grow_metrics.leaf_vpd_kpa)
-        if (ctx.grow_metrics is not None and targets.target_leaf_vpd_kpa is not None)
+        if (ctx.grow_metrics is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
         else 0.0
     )
+    rh_deficit = max(0.0, targets.target_rh_pct.low - rh_tent) if rh_tent is not None else 0.0
+    rh_excess = max(0.0, rh_tent - targets.target_rh_pct.high) if rh_tent is not None else 0.0
 
     need_cooling = temp_err > 0.0
     need_heating = temp_err < 0.0
+    # When the tent is too cold and RH is at or below target_rh.high, low VPD is a purely thermal
+    # artifact — heating back to target temperature raises VPD without stripping moisture.
+    cold_low_vpd_only = (
+        need_heating
+        and not mold_risk
+        and rh_tent is not None
+        and rh_tent <= targets.target_rh_pct.high
+    )
     need_drying = (
-        mold_risk or vpd_err < 0.0 or (rh_tent is not None and rh_tent > targets.target_rh_pct.high)
+        mold_risk
+        or (vpd_active and vpd_err < 0.0 and not cold_low_vpd_only)
+        or (rh_tent is not None and rh_tent > targets.target_rh_pct.high)
     )
     need_humidifying = (
         not mold_risk
@@ -407,12 +444,8 @@ def _evaluate_climate_needs(
         and not ctx.photo_win.in_pre_dark_purge
         and not need_drying
         and (
-            vpd_err > 0.0
-            or (
-                targets.target_leaf_vpd_kpa is None
-                and rh_tent is not None
-                and rh_tent < targets.target_rh_pct.low
-            )
+            (vpd_active and vpd_err > 0.0)
+            or (not vpd_active and rh_tent is not None and rh_tent < targets.target_rh_pct.low)
         )
     )
 
@@ -426,6 +459,7 @@ def _evaluate_climate_needs(
             else (feasibility.can_cool_target and not feasibility.cooling_authority_exhausted)
         )
     )
+    can_vent_heat = has_exhaust and feasibility is not None and feasibility.can_heat_target
     can_vent_dry = (
         False
         if not has_exhaust
@@ -435,12 +469,58 @@ def _evaluate_climate_needs(
             else (feasibility.can_dehumidify_target and not feasibility.drying_authority_exhausted)
         )
     )
+    intake_worsens_dryness = False
+    if need_cooling and need_humidifying:
+        if ctx.grow_metrics is not None and ctx.lung_metrics is not None:
+            intake_worsens_dryness = does_intake_worsen_dryness(
+                tent_temp_c=ctx.grow_metrics.air_temp_c,
+                tent_rh_pct=ctx.grow_metrics.relative_humidity_pct,
+                tent_leaf_temp_c=ctx.grow_metrics.leaf_temp_c,
+                source_temp_c=ctx.lung_metrics.air_temp_c,
+                source_rh_pct=ctx.lung_metrics.relative_humidity_pct,
+                vpd_active=vpd_active,
+                target_vpd_high_kpa=(
+                    targets.target_leaf_vpd_kpa.high
+                    if targets.target_leaf_vpd_kpa is not None
+                    else None
+                ),
+            )
+        else:
+            intake_worsens_dryness = True
+
+    cooling_vs_humidity_share: float | None = None
+    if (
+        need_cooling
+        and need_humidifying
+        and not high_temp_override
+        and not ctx.light_decision.thermal_shutoff_active
+    ):
+        cool_urgency = temp_err * _TEMP_URGENCY_WEIGHT
+        dry_urgency = max(
+            vpd_err * _VPD_URGENCY_WEIGHT if vpd_active else 0.0,
+            rh_deficit * _RH_URGENCY_WEIGHT,
+        )
+        if cool_urgency + dry_urgency > 0.0:
+            cooling_vs_humidity_share = round(cool_urgency / (cool_urgency + dry_urgency), 4)
+
+    drying_vs_thermal_share: float | None = None
+    if need_drying and not mold_risk and (need_heating or (need_cooling and can_vent_heat)):
+        humid_urgency = max(
+            abs(min(0.0, vpd_err)) * _VPD_URGENCY_WEIGHT if vpd_active else 0.0,
+            rh_excess * _RH_URGENCY_WEIGHT,
+        )
+        thermal_urgency = abs(temp_err) * _TEMP_URGENCY_WEIGHT
+        if humid_urgency + thermal_urgency > 0.0:
+            drying_vs_thermal_share = round(humid_urgency / (humid_urgency + thermal_urgency), 4)
+
     return _ClimateNeeds(
         temp_band=temp_band,
         t_tent=t_tent,
         rh_tent=rh_tent,
         temp_err=temp_err,
         vpd_err=vpd_err,
+        vpd_control_active=vpd_active,
+        rh_deficit=rh_deficit,
         mold_risk=mold_risk,
         high_temp_override=high_temp_override,
         need_cooling=need_cooling,
@@ -448,10 +528,24 @@ def _evaluate_climate_needs(
         need_drying=need_drying,
         need_humidifying=need_humidifying,
         can_vent_cool=can_vent_cool,
+        can_vent_heat=can_vent_heat,
         can_vent_dry=can_vent_dry,
         cooling_saturated=need_cooling and not can_vent_cool,
         drying_saturated=need_drying and not can_vent_dry,
+        intake_worsens_dryness=intake_worsens_dryness,
+        cooling_vs_humidity_share=cooling_vs_humidity_share,
+        drying_vs_thermal_share=drying_vs_thermal_share,
     )
+
+
+def _passive_exhaust_reason(needs: _ClimateNeeds) -> str:
+    cooling_active = needs.need_cooling and needs.can_vent_cool
+    drying_active = needs.need_drying and needs.can_vent_dry
+    if cooling_active and drying_active:
+        return "passive_exhaust_cooling_and_drying"
+    if cooling_active:
+        return "passive_exhaust_cooling"
+    return "passive_exhaust_dehumidifying"
 
 
 def _compute_exhaust_plan(
@@ -461,8 +555,9 @@ def _compute_exhaust_plan(
     min_exhaust: float,
     max_exhaust: float,
     comfort_max_exhaust: float,
-) -> tuple[list[ActuatorCommand], float, float, float, str]:
-    """Compute PI-modulated exhaust fan commands with asymptotic anti-windup freeze."""
+    has_heating_or_dehum: bool,
+) -> tuple[list[ActuatorCommand], float, float, float, str, bool, bool]:
+    """Compute PI-modulated exhaust fan commands with conflict balancing and anti-windup."""
     snapshot = ctx.snapshot
     targets = snapshot.targets
     now = snapshot.now_utc
@@ -479,8 +574,77 @@ def _compute_exhaust_plan(
         vpd_deficit = abs(min(0.0, needs.vpd_err))
         proportional = max(proportional, vpd_deficit * _KP_VPD_LOW, rh_excess * 4.0)
 
-    can_integrate = (needs.need_cooling and needs.can_vent_cool) or (
-        needs.need_drying and needs.can_vent_dry
+    is_safety_override = (
+        ctx.light_decision.thermal_shutoff_active or needs.high_temp_override or needs.mold_risk
+    )
+    effective_fan_cap = max_exhaust if is_safety_override else comfort_max_exhaust
+
+    # Determine P3 conflict-balancing regimes before advancing PI integral to prevent windup.
+    dry_cooling_balance = (
+        not is_safety_override
+        and not ctx.photo_win.in_pre_dark_purge
+        and needs.need_cooling
+        and needs.can_vent_cool
+        and needs.need_humidifying
+        and needs.intake_worsens_dryness
+        and needs.cooling_vs_humidity_share is not None
+    )
+    hot_intake_drying_balance = (
+        not is_safety_override
+        and not ctx.photo_win.in_pre_dark_purge
+        and needs.need_drying
+        and needs.can_vent_dry
+        and needs.need_cooling
+        and needs.can_vent_heat
+        and needs.drying_vs_thermal_share is not None
+    )
+    cold_drying_bare_balance = (
+        not is_safety_override
+        and not ctx.photo_win.in_pre_dark_purge
+        and needs.need_heating
+        and not needs.can_vent_heat
+        and needs.need_drying
+        and needs.can_vent_dry
+        and not has_heating_or_dehum
+        and needs.drying_vs_thermal_share is not None
+    )
+    retain_for_heating = (
+        not is_safety_override
+        and not ctx.photo_win.in_pre_dark_purge
+        and needs.need_heating
+        and not needs.can_vent_heat
+        and not cold_drying_bare_balance
+    )
+    retain_for_humidifying = (
+        not is_safety_override
+        and not ctx.photo_win.in_pre_dark_purge
+        and needs.need_humidifying
+        and not needs.need_cooling
+        and not needs.need_drying
+    )
+
+    balance_share: float | None = None
+    balance_reason: str | None = None
+    if dry_cooling_balance:
+        balance_share = needs.cooling_vs_humidity_share
+        balance_reason = "balanced_exhaust_cooling_vs_humidity"
+    elif hot_intake_drying_balance:
+        balance_share = needs.drying_vs_thermal_share
+        balance_reason = "balanced_exhaust_drying_vs_heat"
+    elif cold_drying_bare_balance:
+        balance_share = needs.drying_vs_thermal_share
+        balance_reason = "balanced_exhaust_drying_vs_cold"
+
+    balance_cap = (
+        min_exhaust + balance_share * (effective_fan_cap - min_exhaust)
+        if balance_share is not None
+        else effective_fan_cap
+    )
+
+    can_integrate = (
+        ((needs.need_cooling and needs.can_vent_cool) or (needs.need_drying and needs.can_vent_dry))
+        and not retain_for_heating
+        and not retain_for_humidifying
     )
     exhaust_held = any(
         a.excluded or (a.manual_hold_until is not None and a.manual_hold_until > now)
@@ -491,26 +655,35 @@ def _compute_exhaust_plan(
         if ctx.dt_seconds > 0.0
         else 1.0
     )
-    # Freeze integral when ventilation lacks authority or exhaust is held (anti-windup);
-    # decay exponentially plus linear tail drain once cooling/drying demand clears.
-    if proportional > 0.0 and can_integrate and not exhaust_held:
+
+    scaled_proportional = (
+        proportional * balance_share if balance_share is not None else proportional
+    )
+    pre_step_target = min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST
+    clamped_by_balance = balance_share is not None and (
+        balance_share < 0.35 or pre_step_target >= balance_cap - 0.1
+    )
+
+    # Freeze integral when ventilation lacks authority, is held, retains heat, or hits conflict cap;
+    # gently bleed integral when conflict strongly favors preserving moisture/temp.
+    if balance_share is not None and balance_share < 0.35:
+        pi_integral = max(0.0, pi_integral * (0.8**dt_scale))
+    elif proportional > 0.0 and can_integrate and not exhaust_held and not clamped_by_balance:
         raw_err = max(
             needs.temp_err if needs.can_vent_cool else 0.0,
             abs(min(0.0, needs.vpd_err)) * 3.0 if needs.can_vent_dry else 0.0,
             rh_excess * 0.2 if needs.can_vent_dry else 0.0,
         )
+        if balance_share is not None:
+            raw_err *= balance_share
         pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25 * dt_scale)
     elif not needs.need_cooling and not needs.need_drying:
         pi_integral = max(0.0, pi_integral * (0.6**dt_scale) - 0.5 * dt_scale)
 
-    is_safety_override = (
-        ctx.light_decision.thermal_shutoff_active or needs.high_temp_override or needs.mold_risk
-    )
-    effective_fan_cap = max_exhaust if is_safety_override else comfort_max_exhaust
     proportional_exhaust = (
         min(
-            effective_fan_cap,
-            max(min_exhaust, min_exhaust + proportional + pi_integral * _KI_EXHAUST),
+            balance_cap,
+            max(min_exhaust, min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST),
         )
         if proportional > 0.0
         else min_exhaust
@@ -524,6 +697,8 @@ def _compute_exhaust_plan(
         effective_fan_cap=effective_fan_cap,
         proportional=proportional,
         proportional_exhaust=proportional_exhaust,
+        retain_heat_or_moisture=retain_for_heating or retain_for_humidifying,
+        balance_reason=balance_reason,
     )
     desired_exhaust = round(desired_exhaust, 1)
     exhaust_cmds = [
@@ -537,7 +712,15 @@ def _compute_exhaust_plan(
         )
         for exh in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
     ]
-    return exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral, exhaust_reason
+    return (
+        exhaust_cmds,
+        desired_exhaust,
+        effective_fan_cap,
+        pi_integral,
+        exhaust_reason,
+        dry_cooling_balance,
+        hot_intake_drying_balance,
+    )
 
 
 def _select_exhaust_setpoint(
@@ -549,6 +732,8 @@ def _select_exhaust_setpoint(
     effective_fan_cap: float,
     proportional: float,
     proportional_exhaust: float,
+    retain_heat_or_moisture: bool,
+    balance_reason: str | None,
 ) -> tuple[float, PriorityTier, str]:
     if ctx.light_decision.thermal_shutoff_active:
         return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge"
@@ -558,7 +743,7 @@ def _select_exhaust_setpoint(
         return (
             proportional_exhaust,
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            "passive_exhaust_modulation",
+            _passive_exhaust_reason(needs),
         )
     if ctx.photo_win.in_pre_dark_purge and needs.can_vent_dry:
         # Preventive pre-dark purge intentionally respects quiet-hours comfort_max_exhaust
@@ -569,13 +754,14 @@ def _select_exhaust_setpoint(
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
             "pre_dark_purge",
         )
-    # Retain heat/moisture at odor baseline before P3 venting so exhaust does not fight heating.
-    if (needs.need_heating and not needs.mold_risk) or (
-        needs.need_humidifying and not needs.need_cooling and not needs.need_drying
-    ):
+    if retain_heat_or_moisture:
         return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "retain_heat_or_moisture"
     if proportional > 0.0:
-        return proportional_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "passive_exhaust_modulation"
+        return (
+            proportional_exhaust,
+            PriorityTier.P3_AGRONOMIC_TARGET,
+            balance_reason or _passive_exhaust_reason(needs),
+        )
     return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline"
 
 
@@ -684,7 +870,7 @@ def _compute_mutually_exclusive_pair(
                 min_on_s=cfg.min_cycle_on_seconds,
                 min_off_s=cfg.min_cycle_off_seconds,
                 priority=spec.secondary_prio,
-                reason_key="idle",
+                reason_key=spec.secondary_blocked_reason or "idle",
                 target_level=spec.target_level,
                 empty_tank_ids=spec.empty_tank_ids,
                 empty_tank_reason=spec.secondary_empty_reason,
@@ -719,7 +905,7 @@ def _compute_mutually_exclusive_pair(
             min_on_s=cfg.min_cycle_on_seconds,
             min_off_s=cfg.min_cycle_off_seconds,
             priority=spec.primary_prio,
-            reason_key="idle",
+            reason_key=spec.primary_blocked_reason or "idle",
             target_level=spec.target_level,
             empty_tank_ids=spec.empty_tank_ids,
             empty_tank_reason=spec.primary_empty_reason,
@@ -740,7 +926,11 @@ def _compute_mutually_exclusive_pair(
             reason_key=(
                 spec.secondary_active_reason
                 if eff_secondary
-                else ("mutual_exclusion_guard" if spec.want_secondary else "idle")
+                else (
+                    "mutual_exclusion_guard"
+                    if spec.want_secondary
+                    else (spec.secondary_blocked_reason or "idle")
+                )
             ),
             target_level=spec.target_level,
             empty_tank_ids=spec.empty_tank_ids,
@@ -801,16 +991,29 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         return _build_tending_plan(ctx, base_commands=commands, min_exhaust=min_exhaust)
 
     has_exhaust = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
+    has_cooler = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.COOLER))
+    has_heater = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HEATER))
+    has_dehum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
+    has_hum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
+    has_heating_or_dehum = has_heater or has_dehum or cfg.lung_room_has_heater
+
     plan_safety_events: list[SafetyEvent] = []
     needs = _evaluate_climate_needs(ctx, has_exhaust=has_exhaust, safety_events=plan_safety_events)
-    exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral, exhaust_reason = (
-        _compute_exhaust_plan(
-            ctx,
-            needs,
-            min_exhaust=min_exhaust,
-            max_exhaust=max_exhaust,
-            comfort_max_exhaust=comfort_max_exhaust,
-        )
+    (
+        exhaust_cmds,
+        desired_exhaust,
+        effective_fan_cap,
+        pi_integral,
+        exhaust_reason,
+        dry_cooling_constrained,
+        hot_intake_drying_constrained,
+    ) = _compute_exhaust_plan(
+        ctx,
+        needs,
+        min_exhaust=min_exhaust,
+        max_exhaust=max_exhaust,
+        comfort_max_exhaust=comfort_max_exhaust,
+        has_heating_or_dehum=has_heating_or_dehum,
     )
     commands.extend(exhaust_cmds)
     commands.extend(
@@ -822,10 +1025,16 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         )
     )
 
-    # Stage passive exhaust first; engage cooler (>=85% cap) or dehum (>=75% cap) only when
-    # venting is unavailable or near saturation (mold_risk bypasses dehum staging).
+    # Do not report passive cooling/drying when exhaust is held at baseline to retain heat/RH.
+    exhaust_retaining = exhaust_reason == "retain_heat_or_moisture"
+
+    # Stage passive exhaust first; engage cooler when venting is unavailable, constrained by a
+    # dry-humidity conflict, or near saturation (>=85% cap). Engage dehum when venting is
+    # unavailable, intentionally held low to retain heat (compressor waste heat helps), or >=75%.
     want_cooler = needs.need_cooling and (
-        not needs.can_vent_cool or desired_exhaust >= effective_fan_cap * 0.85
+        not needs.can_vent_cool
+        or dry_cooling_constrained
+        or desired_exhaust >= effective_fan_cap * 0.85
     )
     want_heater = needs.need_heating and not want_cooler
     # Block non-emergency dehumidification if compressor waste heat would breach ceiling + 0.8 °C.
@@ -837,19 +1046,54 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     want_dehum = (
         needs.need_drying
         and (
-            needs.mold_risk or not needs.can_vent_dry or desired_exhaust >= effective_fan_cap * 0.75
+            needs.mold_risk
+            or not needs.can_vent_dry
+            or exhaust_retaining
+            or hot_intake_drying_constrained
+            or desired_exhaust >= effective_fan_cap * 0.75
         )
         and not dehum_heat_blocked
         and not ctx.light_decision.thermal_shutoff_active
     )
-    # Suspend misting and CO2 dosing (>15% above baseline exhaust) so airflow does not waste them.
-    want_hum = needs.need_humidifying and not want_dehum and desired_exhaust <= (min_exhaust + 15.0)
+
+    # Allow in-tent humidification up to moderate exhaust (leveraging evaporative cooling) with a
+    # 5% hysteresis band; suspend only during high-throughput exhaust or purge so mist isn't wasted.
+    any_hum_currently_on = any(
+        a.is_on and not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER)
+    )
+    hum_off_cap = max(min_exhaust + 35.0, effective_fan_cap * 0.65)
+    hum_exhaust_cap = (
+        hum_off_cap
+        if any_hum_currently_on
+        else max(min_exhaust + 15.0, hum_off_cap - _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT)
+    )
+    hum_exhaust_blocked = (
+        needs.need_humidifying
+        and not want_dehum
+        and not ctx.light_decision.thermal_shutoff_active
+        and desired_exhaust > hum_exhaust_cap
+    )
+    want_hum = (
+        needs.need_humidifying
+        and not want_dehum
+        and not ctx.light_decision.thermal_shutoff_active
+        and not hum_exhaust_blocked
+    )
     want_co2 = (
         ctx.light_decision.turn_on
         and not snapshot.growbox.contact_open
         and snapshot.growbox.co2_ppm is not None
         and snapshot.growbox.co2_ppm < 800.0
         and desired_exhaust <= (min_exhaust + 15.0)
+    )
+
+    hum_blocked_reason: str | None = (
+        "pre_dark_purge"
+        if ctx.photo_win.in_pre_dark_purge
+        else ("humidifier_suspended_for_exhaust" if hum_exhaust_blocked else None)
+    )
+    dehum_blocked_reason: str | None = (
+        "dehumidifier_heat_trap_guard" if (needs.need_drying and dehum_heat_blocked) else None
     )
 
     # Elevate OFF commands to P0/P1 during safety events so _guarded_binary_command bypasses
@@ -881,6 +1125,8 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             empty_tank_ids=ctx.empty_tank_actuator_ids,
             primary_empty_reason="humidifier_tank_empty_or_idle",
             secondary_empty_reason="dehumidifier_tank_empty_or_idle",
+            primary_blocked_reason=hum_blocked_reason,
+            secondary_blocked_reason=dehum_blocked_reason,
         ),
     )
     commands.extend(hum_cmds)
@@ -945,21 +1191,39 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             high_temp_override=(
                 needs.high_temp_override or ctx.light_decision.thermal_shutoff_active
             ),
+            dry_cooling_constrained=dry_cooling_constrained,
+            cooling_vs_humidity_share=needs.cooling_vs_humidity_share,
         ),
         plan_safety_events,
     )
-
-    has_cooler = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.COOLER))
-    has_heater = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HEATER))
-    has_dehum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
-    has_hum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
 
     actual_cooler_on = any(c.turn_on for c in cooler_cmds)
     actual_heater_on = any(c.turn_on for c in heater_cmds)
     actual_dehum_on = any(c.turn_on for c in dehum_cmds)
     actual_hum_on = any(c.turn_on for c in hum_cmds)
-    # Do not report passive cooling/drying when exhaust is held at baseline to retain heat/RH.
-    exhaust_retaining = exhaust_reason == "retain_heat_or_moisture"
+
+    climate_conflict: ClimateConflict | None
+    if has_dehum and needs.need_drying and dehum_heat_blocked:
+        climate_conflict = "dehumidifying_heat_trap"
+    elif dry_cooling_constrained or (
+        needs.need_cooling
+        and needs.need_humidifying
+        and needs.intake_worsens_dryness
+        and (needs.high_temp_override or ctx.light_decision.thermal_shutoff_active)
+    ):
+        climate_conflict = "cooling_vs_humidifying"
+    elif hot_intake_drying_constrained:
+        climate_conflict = "drying_vs_hot_intake"
+    elif (
+        needs.need_heating and needs.need_drying and not needs.mold_risk and not needs.can_vent_heat
+    ):
+        climate_conflict = "heating_vs_dehumidifying"
+    else:
+        climate_conflict = None
+
+    severe_hum_deficit = (
+        needs.vpd_control_active and needs.vpd_err >= _SATURATED_HUM_VPD_ERR_KPA
+    ) or (not needs.vpd_control_active and needs.rh_deficit >= _SATURATED_HUM_RH_DEFICIT_PCT)
 
     status, reason, prio = resolve_headline_status(
         HeadlineSignals(
@@ -1001,6 +1265,14 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
                 or needs.high_temp_override
                 or ctx.light_decision.thermal_shutoff_active
             ),
+            saturated_hum=needs.need_humidifying
+            and severe_hum_deficit
+            and (actual_hum_on or hum_exhaust_blocked),
+            saturated_cool=needs.need_cooling
+            and needs.temp_err >= _SATURATED_COOL_TEMP_ERR_C
+            and actual_cooler_on,
+            heat_humidity_conflict=climate_conflict == "cooling_vs_humidifying",
         ),
         safety_events=tuple(plan_safety_events),
+        climate_conflict=climate_conflict,
     )
