@@ -419,7 +419,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
     YAML/JSON export action for custom tweaking.
 - **First-Class Home Assistant Ecosystem Integration:**
   Device triggers (`triggers.yaml`), conditions (`conditions.yaml`), service
-  actions (`services.yaml`), interactive Repair flows (`repairs.py`), redacted
+  actions (`services.yaml`), interactive Repair flows (`repairs/`), redacted
   `diagnostics.py`, and `system_health.py`.
 
 ---
@@ -485,7 +485,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] Thin-JS / Fat-Python Lovelace Dashboard Strategy (`custom:kraut-control`) with Multi-Tent Overview + per-growbox capability tabs + YAML/JSON export service
 - [x] Run lifecycle actions (`start_new_run`, `set_phase_day`, `finish_run`) + per-run energy/cost `RestoreSensor` & last-run archive
 - [x] Custom device triggers (`triggers.yaml`), conditions (`conditions.yaml`), and service actions (`services.yaml`)
-- [x] Interactive Repair flows (`repairs.py`) for renamed/missing entities, AC Infinity mode conflicts, and irrigation `ΔVWC`/lockout resets, plus auto-clearing empty-tank warning notices (`is_fixable=False`)
+- [x] Interactive Repair flows (`repairs/`) for renamed/missing entities, AC Infinity mode conflicts, and irrigation `ΔVWC`/lockout resets, plus auto-clearing empty-tank warning notices (`is_fixable=False`)
 - [x] Redacted `diagnostics.py`, `system_health.py`, and Syrupy entity/dashboard/diagnostics snapshots (`test_snapshots.py`)
 
 ### Phase 6 — Live Burn-In, Documentation & Marketplace Release (`v1.0.0`)
@@ -498,7 +498,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] `v0.8.0` bugfix, UX & reliability hardening: `dark_period_light_leak` binary sensor/trigger/condition/blueprint, full-range `ppfd_target` with occlusion guard, direct thermostat-to-offset sync, localized live-refreshing dashboard, persisted manual holds, shared Lung-Room reconfigure sync, TRV setback fallback, dropdown-drying archive protection, and bilingual 10-chapter **Kraut Field Guide** (`docs/guide/{en,de}/`, `frontend/field_guide.py`, `custom:kraut-control-field-guide-card`)
 - [x] `v0.8.1` Field Guide accuracy review (EN/DE guide, dashboard card & phase tips), inspection-light flowering dark-period guard, and root README overhaul
 - [x] `v0.9.0` Q&A refinement waves ([archive/2026-12-11_QA_ROUND1_ACTION_PLAN.md](../archive/plans/2026-12-11_QA_ROUND1_ACTION_PLAN.md)): Hardware Recipes guide, WebRTC camera card option, switched-dimmer `0 W` dark-period adapter, Chapter 10 physics & formulas, and active tent target override callouts
-- [x] `v0.10.0` Ideas & safety hardening ([archive/2026-12-12_QA_ROUND2_ACTION_PLAN.md](../archive/plans/2026-12-12_QA_ROUND2_ACTION_PLAN.md)): dedicated Lung Room dashboard tab & live room controls, native HA Activity Log (`logbook.py`), My Setup & Hardware Advisor (`setup_advisor.py`), live Field Guide tent comparisons, 27 illustrated triage symptoms, 4 live calculators, 54-term bilingual glossary, opt-in read-only `kraut_control.analyze_growbox` + AI Grow Check blueprint, centralized EN/DE `i18n.py` + `locale/` catalogs, interactive Field Guide card, and irrigation/dark-period safety hardening
+- [x] `v0.10.0` Ideas & safety hardening ([archive/2026-12-12_QA_ROUND2_ACTION_PLAN.md](../archive/plans/2026-12-12_QA_ROUND2_ACTION_PLAN.md)): dedicated Lung Room dashboard tab & live room controls, native HA Activity Log (`logbook.py`), My Setup & Hardware Advisor (`advisors/setup.py`), live Field Guide tent comparisons, 27 illustrated triage symptoms, 4 live calculators, 54-term bilingual glossary, opt-in read-only `kraut_control.analyze_growbox` + AI Grow Check blueprint, centralized EN/DE `i18n.py` + `locale/` catalogs, interactive Field Guide card, and irrigation/dark-period safety hardening
 - [x] `v0.11.0` Q&A Round 3 & interactive dashboard cards ([archive/2026-12-15_QA_ROUND3_ACTION_PLAN.md](../archive/plans/2026-12-15_QA_ROUND3_ACTION_PLAN.md)): modular View & Section strategies, standalone self-hydrating cards, 24h Light Cycle card, Regulated Devices exclusion card, Grow Journal & photo timeline, and collapsible subentry forms
 - [x] `v0.12.0` Wishlist UX overhaul & deep review (`R1`–`R16`): TypeScript + Lit code-split frontend with Vitest + real-Chromium browser tests, per-tent **Grow Journal** and **Devices & Control** subviews, Climate History chart with WebSocket push subscriptions, Grow Journal 2.0 + ZIP bundles, HRV/ERV & odor negative pressure, standalone AI Check tab, and 80-term glossary
 - [x] Home Assistant–first UI & UX redesign across all 9 Lovelace cards ([UI_STYLE_GUIDE.md](../UI_STYLE_GUIDE.md)): unified design tokens, integrated Cockpit alerts/timers and Climate target gauge, decluttered Grow Journal with Photos gallery & Export drawer, live Phase Tip section, and complete 6-tab Field Guide overhaul

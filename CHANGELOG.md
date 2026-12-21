@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Unified domain read models & run resolution:** Consolidated growbox alert
+  evaluation (`evaluate_growbox_alerts`), carbon-filter wear calculation,
+  stability scoring, mold assessments, run-summary metrics, and active /
+  post-harvest / archived run-selector resolution (`RunRepository`) into single
+  backend sources of truth shared across sensors, binary sensors, services,
+  exports, and dashboard cards.
+- **Modular backend & WebSocket push architecture:** Grouped integration
+  modules into `persistence/`, `runs/`, `advisors/`, `services/`, and
+  `repairs/`, split runtime activity tracking (`activity_log.py`) from the HA
+  `logbook` platform, eliminated import-time `manifest.json` disk I/O in
+  `const.py`, generated WebSocket widget commands declaratively with topic-scoped
+  push signals (`tick`, `journal`, `config`) and static `labels` deduplication,
+  and enforced `TypedDict` contracts across widget builders.
+- **Frontend controller & lazy CSS architecture:** Extracted shared Lit
+  controllers (`WidgetDataController`, `ConfirmActionController`,
+  `IntervalController`, `EscapeKeyController`) and focused Journal / Field Guide
+  controllers, unified card picker metadata and bilingual EN/DE config forms in
+  `cards/meta.ts`, co-located card modules, and split Field Guide tab CSS into
+  lazy per-tab stylesheets (reducing the initial Field Guide chunk by ~59%).
+- **Accessible Grow Journal inline confirmations:** Upgraded Grow Journal
+  entry/snapshot delete confirmation bars to `ConfirmActionController` with
+  `role="region"`, `Escape` dismissal (blocked while saving), Cancel auto-focus,
+  and trigger focus restoration.
+
+### Fixed
+
+- **Field Guide direct-tab styling & fallback CSS cascade:** Moved shared
+  `.diag-live-chip*` rules to the Field Guide shell stylesheet and `.status-row`
+  / `.result-footer` to their owning Calculators and Setup tab stylesheets so
+  opening or reloading directly into Targets, Calculators, or Setup renders
+  fully styled; fixed the `<style>` fallback path for browsers without
+  `adoptedStyleSheets` to append after static stylesheets instead of inverting
+  the cascade; resolved confirm-bar specificity collisions in Run and Journal
+  cards.
+- **Frontend subscription, backoff, and controller lifecycle edge cases:**
+  Prevented `WsSubscriptionController._fallbackInFlight` from getting stuck when
+  a manual refresh overlaps a fallback fetch, eliminated redundant subscribed-mode
+  watch-key scans in `WidgetDataController`, allowed immediate reconnect and
+  language-switch recovery during error backoff, guarded `ConfirmActionController`
+  against `Escape` dismissal while busy, ensured foreground Journal Lightbox
+  handles `Escape` ahead of sibling confirm bars, fixed `FieldGuideLocaleController`
+  update ordering and disconnect recovery, restored `ScrollStripController`
+  `ResizeObserver` on reconnect, and added disconnect/target guards to async
+  Journal export and Field Guide AI requests.
+- **Backend caching, reload suppression, unloaded lifecycle, and DST accuracy:**
+  Replaced the `id(data)` cache key in `KrautControlProjectedRunCostSensor` with
+  immutable forecast inputs, isolated mutable copies returned from the LRU-cached
+  archived run summary serializer, hardened shared Lung-Room reload suppression
+  with `try/except` rollback and `ConfigEntryState.LOADED` checks (plus
+  `runtime_data` cleanup on setup failure), fixed unloaded run-lifecycle
+  genetics validation and default-phase preservation, closed the async TOCTOU
+  race and export invalidation gap in `subscribe_journal` timelapse caching,
+  aligned `sensor.*_stability_score` with the shared stability read model, fixed
+  ±1 h DST drift in `next_eligible_interval_utc`, aligned Lung-Room temperature
+  clamping with `TUNING_BOUNDS`, populated `SafetyEvent.target_id` on all
+  irrigation events, and guarded `entry_display_name` against empty/`None` names.
+
 ## [0.13.0] - 2026-12-19
 
 ### Added
