@@ -10,7 +10,8 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { RUN_CARD_I18N, type RunCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -28,7 +29,13 @@ import type {
   RunOverviewPayload,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
-import { dispatchMoreInfo, quantizePowerState, resolveCardLang, tCard } from "../shared.ts";
+import {
+  callHaService,
+  dispatchMoreInfo,
+  quantizePowerState,
+  resolveCardLang,
+  tCard,
+} from "../shared.ts";
 import {
   akfDisplayPercent,
   akfStatusLabelKey,
@@ -93,10 +100,6 @@ export class KrautControlRunCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
-    _pendingConfirm: { state: true },
     _busyAction: { state: true },
     _actionError: { state: true },
   };
@@ -109,45 +112,34 @@ export class KrautControlRunCard extends LitElement {
     return cardConfigForm("kraut-control-run-card");
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _lastWatchKey = "";
-  private _retryAfterMs = 0;
-  private _escapeAttached = false;
   private _pendingConfirmRunId: string | null = null;
-  private _wsSub: WsSubscriptionController<RunOverviewPayload>;
+  private readonly _confirm = new ConfirmActionController<RunConfirmAction>(this, {
+    requireConnected: false,
+    onCancel: () => {
+      this._actionError = null;
+    },
+    onClose: () => {
+      this._pendingConfirmRunId = null;
+    },
+  });
+  private readonly _widget: WidgetDataController<RunOverviewPayload>;
 
   declare private _config: RunCardConfig;
-  declare private _data: RunOverviewPayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
-  declare private _pendingConfirm: RunConfirmAction | null;
   declare private _busyAction: RunConfirmAction | null;
   declare private _actionError: ScopedActionError | null;
 
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
-    this._pendingConfirm = null;
     this._busyAction = null;
     this._actionError = null;
-    this._wsSub = new WsSubscriptionController<RunOverviewPayload>(this, {
+    this._widget = new WidgetDataController<RunOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_run_overview",
       fallbackType: "kraut_control/run_overview",
-      onData: (payload) => {
-        this._data = payload;
-        this._loading = false;
-        this._error = null;
-        this._retryAfterMs = 0;
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
+      onData: () => {
         this._reconcilePendingConfirm();
-        this._lastWatchKey = this._computeWatchKey();
-      },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 30_000;
       },
     });
   }
@@ -159,53 +151,26 @@ export class KrautControlRunCard extends LitElement {
     this._config = { ...(config || {}) };
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    if (targetChanged) {
-      // Clear stale growbox telemetry so errors aren't masked and actions never target the old box.
-      this._data = null;
-    }
-    this._lastWatchKey = "";
-    this._error = null;
     this._actionError = null;
-    this._closeConfirm(false);
-    this._retryAfterMs = 0;
-    if (this._hass && (targetChanged || this._config.language !== prevLanguage || !this._data)) {
-      this._syncSubscription(false);
-    }
+    this._confirm.close(false);
+    this._widget.resetForConfig(targetChanged, false, {
+      resync: targetChanged || this._config.language !== prevLanguage || !this._widget.data,
+    });
   }
 
   set hass(hass: HomeAssistant | undefined) {
-    this._hass = hass || null;
-    if (!this._hass) {
-      this._wsSub.sync(null, "", {});
-      return;
-    }
-    const params = this._wsParams();
-    const key = JSON.stringify(params);
-    if (!this._data && !this._loading && Date.now() >= this._retryAfterMs) {
-      this._syncSubscription(false);
-      return;
-    }
-    // Always sync so HA WebSocket reconnects and runtime UI language switches re-subscribe.
-    this._wsSub.sync(this._hass, key, params);
-    const watchKey = this._computeWatchKey();
-    if (watchKey !== this._lastWatchKey) {
-      this._lastWatchKey = watchKey;
-      if (!this._wsSub.isSubscribed) {
-        void this._wsSub.refresh();
-      } else {
-        this.requestUpdate();
-      }
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
+    const data = this._widget.data;
     let rows = 3;
-    if (this._data?.energy) rows += 2;
-    if (this._data?.carbon_filter) rows += 1;
+    if (data?.energy) rows += 2;
+    if (data?.carbon_filter) rows += 1;
     return rows;
   }
 
@@ -213,27 +178,15 @@ export class KrautControlRunCard extends LitElement {
     return { columns: "full", rows: "auto" };
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    if (this._hass) {
-      this._syncSubscription(false);
-    }
-    this._syncEscapeListener();
-  }
-
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this._detachEscapeListener();
-  }
-
   private _lang(): string {
     if (this._config.language) return this._config.language;
-    const hassLang = this._hass?.locale?.language || this._hass?.language;
-    return resolveCardLang(this._hass, hassLang ? undefined : this._data?.language);
+    const hass = this._widget.hass;
+    const hassLang = hass?.locale?.language || hass?.language;
+    return resolveCardLang(hass, hassLang ? undefined : this._widget.data?.language);
   }
 
   private _t(key: RunCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(RUN_CARD_I18N, this._lang(), key, this._data?.labels, params);
+    return tCard(RUN_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -243,43 +196,31 @@ export class KrautControlRunCard extends LitElement {
     return params;
   }
 
-  private _syncSubscription(forceRefresh: boolean): void {
-    if (!this._hass) return;
-    const params = this._wsParams();
-    const key = JSON.stringify(params);
-    if (!this._data) {
-      this._loading = true;
-    }
-    this._wsSub.sync(this._hass, key, params);
-    if (forceRefresh) {
-      void this._wsSub.refresh();
-    }
-  }
-
   private _computeWatchKey(): string {
-    const states = this._hass?.states;
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
     const parts: string[] = [this._lang(), this._config.growbox || "", this._config.entity || ""];
-    if (states && this._data) {
+    if (states && data) {
       const watchIds: (string | null | undefined)[] = [
-        this._data.entities?.growth_phase,
-        this._data.entities?.phase_day,
-        this._data.entities?.run_day,
-        this._data.entities?.stability_score,
-        this._data.energy?.run_energy_entity_id,
-        this._data.energy?.lifetime_energy_entity_id,
-        this._data.energy?.run_cost_entity_id,
-        this._data.energy?.projected_cost_entity_id,
-        this._data.carbon_filter?.entity_id,
+        data.entities?.growth_phase,
+        data.entities?.phase_day,
+        data.entities?.run_day,
+        data.entities?.stability_score,
+        data.energy?.run_energy_entity_id,
+        data.energy?.lifetime_energy_entity_id,
+        data.energy?.run_cost_entity_id,
+        data.energy?.projected_cost_entity_id,
+        data.carbon_filter?.entity_id,
       ];
       for (const eid of watchIds) {
         if (!eid) continue;
         parts.push(`${eid}:${states[eid]?.state ?? ""}`);
       }
       const powerIds = new Set<string>();
-      if (this._data.energy?.live_power_entity_id) {
-        powerIds.add(this._data.energy.live_power_entity_id);
+      if (data.energy?.live_power_entity_id) {
+        powerIds.add(data.energy.live_power_entity_id);
       }
-      for (const pid of this._data.energy?.power_sensor_entity_ids ?? []) {
+      for (const pid of data.energy?.power_sensor_entity_ids ?? []) {
         if (pid) powerIds.add(pid);
       }
       for (const pid of powerIds) {
@@ -289,66 +230,32 @@ export class KrautControlRunCard extends LitElement {
     return parts.join("|");
   }
 
-  private _syncEscapeListener(): void {
-    if (typeof document === "undefined") return;
-    const shouldAttach = this._pendingConfirm !== null;
-    if (shouldAttach && !this._escapeAttached) {
-      document.addEventListener("keydown", this._handleDocumentKeydown);
-      this._escapeAttached = true;
-    } else if (!shouldAttach && this._escapeAttached) {
-      this._detachEscapeListener();
-    }
-  }
-
-  private _detachEscapeListener(): void {
-    if (this._escapeAttached && typeof document !== "undefined") {
-      document.removeEventListener("keydown", this._handleDocumentKeydown);
-    }
-    this._escapeAttached = false;
-  }
-
-  private _handleDocumentKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._pendingConfirm) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this._cancelConfirm();
-    }
-  };
-
   private _reconcilePendingConfirm(): void {
-    if (!this._pendingConfirm) return;
-    const data = this._data;
-    const hasTargetEntity = Boolean(data?.entities?.growth_phase || data?.entities?.status);
-    if (!data?.found || !hasTargetEntity) {
-      this._closeConfirm(false);
-      return;
-    }
-    const phase = data.phase;
-    if (this._pendingConfirm === "finish_drying" && (phase === "drying" || phase === "curing")) {
-      this._closeConfirm(false);
-    } else if (this._pendingConfirm === "finish_curing" && phase !== "drying") {
-      this._closeConfirm(false);
-    } else if (
-      this._pendingConfirm === "start_new" &&
-      this._pendingConfirmRunId &&
-      data.run_id &&
-      data.run_id !== this._pendingConfirmRunId
-    ) {
-      // Guard multi-client race: another client already started a new run.
-      this._closeConfirm(false);
-    } else if (
-      this._pendingConfirm === "reset_akf" &&
-      (!data.carbon_filter || data.carbon_filter.wear_hours <= 0)
-    ) {
-      this._closeConfirm(false);
-    }
-  }
-
-  private _handleRetry(): void {
-    this._error = null;
-    this._retryAfterMs = 0;
-    this._wsSub.sync(null, "", {});
-    this._syncSubscription(false);
+    this._confirm.reconcile((pending) => {
+      const data = this._widget.data;
+      const hasTargetEntity = Boolean(data?.entities?.growth_phase || data?.entities?.status);
+      if (!data?.found || !hasTargetEntity) return false;
+      const phase = data.phase;
+      if (pending === "finish_drying" && (phase === "drying" || phase === "curing")) {
+        return false;
+      }
+      if (pending === "finish_curing" && phase !== "drying") {
+        return false;
+      }
+      if (
+        pending === "start_new" &&
+        this._pendingConfirmRunId &&
+        data.run_id &&
+        data.run_id !== this._pendingConfirmRunId
+      ) {
+        // Guard multi-client race: another client already started a new run.
+        return false;
+      }
+      if (pending === "reset_akf" && (!data.carbon_filter || data.carbon_filter.wear_hours <= 0)) {
+        return false;
+      }
+      return true;
+    });
   }
 
   private _openMoreInfo(entityId: string | null | undefined): void {
@@ -361,53 +268,22 @@ export class KrautControlRunCard extends LitElement {
     this._actionError = null;
   };
 
-  private _focusElement(selector: string): void {
-    void this.updateComplete.then(() => {
-      const el = this.shadowRoot?.querySelector<HTMLElement>(selector);
-      el?.focus();
-    });
-  }
-
-  private _closeConfirm(restoreFocus: boolean): void {
-    const prevAction = this._pendingConfirm;
-    this._pendingConfirm = null;
-    this._pendingConfirmRunId = null;
-    this._syncEscapeListener();
-    if (restoreFocus && prevAction) {
-      this._focusElement(`[data-lifecycle-action="${prevAction}"]`);
-    }
-  }
-
   private _requestConfirm(action: RunConfirmAction): void {
     this._actionError = null;
-    if (this._pendingConfirm === action) {
-      this._closeConfirm(false);
-      return;
-    }
-    this._pendingConfirm = action;
-    this._pendingConfirmRunId = action === "start_new" ? (this._data?.run_id ?? null) : null;
-    this._syncEscapeListener();
     // Focus Cancel by default so accidental Enter never confirms an irreversible reset.
-    this._focusElement('[data-confirm-cancel="true"]');
+    const opened = this._confirm.open(action, {
+      open: '[data-confirm-cancel="true"]',
+      returnPrimary: `[data-lifecycle-action="${action}"]`,
+    });
+    this._pendingConfirmRunId =
+      opened && action === "start_new" ? (this._widget.data?.run_id ?? null) : null;
   }
 
-  private _cancelConfirm = (): void => {
-    this._actionError = null;
-    this._closeConfirm(true);
-  };
-
-  private _handleKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._pendingConfirm) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this._cancelConfirm();
-    }
-  };
-
   private async _executeConfirmedAction(action: RunConfirmAction): Promise<void> {
-    const data = this._data;
+    const hass = this._widget.hass;
+    const data = this._widget.data;
     const targetEid = data?.entities?.growth_phase || data?.entities?.status;
-    if (!this._hass || !data || !targetEid || this._busyAction) return;
+    if (!hass || !data || !targetEid || this._busyAction) return;
 
     const growboxName = data.growbox || this._config.growbox || "";
     let service = "";
@@ -441,23 +317,11 @@ export class KrautControlRunCard extends LitElement {
     this._busyAction = action;
     this._actionError = null;
     try {
-      if (typeof this._hass.callService === "function") {
-        await this._hass.callService("kraut_control", service, serviceData, {
-          entity_id: targetEid,
-        });
-      } else {
-        await this._hass.callWS({
-          type: "call_service",
-          domain: "kraut_control",
-          service,
-          target: { entity_id: targetEid },
-          service_data: serviceData,
-        });
-      }
-      this._closeConfirm(false);
+      await callHaService(hass, "kraut_control", service, serviceData, { entity_id: targetEid });
+      this._confirm.close(false);
       showToast(toastMsg, { host: this, kind: "success" });
-      if (!this._wsSub.isSubscribed) {
-        await this._wsSub.refresh();
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
       }
     } catch (err) {
       this._actionError = {
@@ -491,7 +355,7 @@ export class KrautControlRunCard extends LitElement {
     data: RunOverviewPayload,
     scope: "akf" | "lifecycle",
   ): TemplateResult | typeof nothing {
-    const action = this._pendingConfirm;
+    const action = this._confirm.pending;
     if (!action) return nothing;
     if (scope === "akf" && action !== "reset_akf") return nothing;
     if (scope === "lifecycle" && action === "reset_akf") return nothing;
@@ -545,7 +409,7 @@ export class KrautControlRunCard extends LitElement {
             class="kc-btn-secondary"
             data-confirm-cancel="true"
             ?disabled=${busy}
-            @click=${this._cancelConfirm}
+            @click=${this._confirm.cancel}
           >
             ${this._t("cancel_btn")}
           </button>
@@ -815,7 +679,7 @@ export class KrautControlRunCard extends LitElement {
       pct: displayPct,
     });
     const showMultiplier = akf.current_multiplier > 1.05 && akf.canopy_rh_pct !== null;
-    const isConfirmingReset = this._pendingConfirm === "reset_akf";
+    const isConfirmingReset = this._confirm.is("reset_akf");
     const resetBtnClass =
       akf.status === "replace"
         ? `kc-btn-tonal run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`
@@ -993,8 +857,9 @@ export class KrautControlRunCard extends LitElement {
 
   override render(): TemplateResult {
     const lang = this._lang();
+    const data = this._widget.data;
 
-    if (this._loading && !this._data) {
+    if (this._widget.loading && !data) {
       return html`
         <ha-card aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
@@ -1003,20 +868,20 @@ export class KrautControlRunCard extends LitElement {
       `;
     }
 
-    if (this._error && !this._data) {
+    if (this._widget.error && !data) {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._t("load_error")} ${this._error}</span>
+              <span>${this._t("load_error")} ${this._widget.error}</span>
             </span>
             <button
               type="button"
               class="kc-retry-btn"
               data-retry="true"
-              @click=${this._handleRetry}
+              @click=${this._widget.retry}
             >
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
               <span>${this._t("retry")}</span>
@@ -1026,7 +891,6 @@ export class KrautControlRunCard extends LitElement {
       `;
     }
 
-    const data = this._data;
     if (!data?.found) {
       return html`
         <ha-card>
@@ -1052,9 +916,9 @@ export class KrautControlRunCard extends LitElement {
     const akfReplaceDue = data.carbon_filter?.status === "replace";
     const stabClickable = Boolean(data.entities?.stability_score);
 
-    const finishDryingClass = `${isPrimaryLifecycleAction(data.phase, "finish_drying") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._pendingConfirm === "finish_drying" ? "is-confirming" : ""}`;
-    const finishCuringClass = `${isPrimaryLifecycleAction(data.phase, "finish_curing") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._pendingConfirm === "finish_curing" ? "is-confirming" : ""}`;
-    const startNewClass = `${isPrimaryLifecycleAction(data.phase, "start_new") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._pendingConfirm === "start_new" ? "is-confirming" : ""}`;
+    const finishDryingClass = `${isPrimaryLifecycleAction(data.phase, "finish_drying") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._confirm.is("finish_drying") ? "is-confirming" : ""}`;
+    const finishCuringClass = `${isPrimaryLifecycleAction(data.phase, "finish_curing") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._confirm.is("finish_curing") ? "is-confirming" : ""}`;
+    const startNewClass = `${isPrimaryLifecycleAction(data.phase, "start_new") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._confirm.is("start_new") ? "is-confirming" : ""}`;
 
     const hasCurrentStability =
       data.stability_current_pct !== null &&
@@ -1096,7 +960,7 @@ export class KrautControlRunCard extends LitElement {
     return html`
       <ha-card
         style="--run-phase-color: ${phaseColor}"
-        @keydown=${this._handleKeyDown}
+        @keydown=${this._confirm.handleKeydown}
       >
         ${this._renderHeader(data.growbox)}
         <div class="run-stack">
@@ -1217,7 +1081,7 @@ export class KrautControlRunCard extends LitElement {
                                 type="button"
                                 class=${finishDryingClass}
                                 data-lifecycle-action="finish_drying"
-                                aria-expanded=${this._pendingConfirm === "finish_drying" ? "true" : "false"}
+                                aria-expanded=${this._confirm.is("finish_drying") ? "true" : "false"}
                                 ?disabled=${this._busyAction !== null}
                                 @click=${() => this._requestConfirm("finish_drying")}
                               >
@@ -1234,7 +1098,7 @@ export class KrautControlRunCard extends LitElement {
                                 type="button"
                                 class=${finishCuringClass}
                                 data-lifecycle-action="finish_curing"
-                                aria-expanded=${this._pendingConfirm === "finish_curing" ? "true" : "false"}
+                                aria-expanded=${this._confirm.is("finish_curing") ? "true" : "false"}
                                 ?disabled=${this._busyAction !== null}
                                 @click=${() => this._requestConfirm("finish_curing")}
                               >
@@ -1251,7 +1115,7 @@ export class KrautControlRunCard extends LitElement {
                         type="button"
                         class=${startNewClass}
                         data-lifecycle-action="start_new"
-                        aria-expanded=${this._pendingConfirm === "start_new" ? "true" : "false"}
+                        aria-expanded=${this._confirm.is("start_new") ? "true" : "false"}
                         ?disabled=${this._busyAction !== null}
                         @click=${() => this._requestConfirm("start_new")}
                       >

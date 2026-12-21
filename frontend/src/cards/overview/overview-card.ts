@@ -18,8 +18,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
-import { extractHaErrorMessage } from "../../errors.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import {
   OVERVIEW_CARD_I18N,
   type OverviewCardI18nKey,
@@ -97,9 +96,6 @@ export class KrautControlOverviewCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
     _nowMs: { state: true },
     _camTick: { state: true },
     _camErrorUrl: { state: true },
@@ -117,15 +113,10 @@ export class KrautControlOverviewCard extends LitElement {
     return cardConfigForm("kraut-control-overview-card");
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _lastWatchKey = "";
   private _lastCamWatchKey = "";
-  private _lastSubKey = "";
-  private _retryAfterMs = 0;
-  private _clockOffsetMs = 0;
   private readonly _tickInterval = new IntervalController(this);
   private _visibilityAttached = false;
-  private _wsSub: WsSubscriptionController<GrowboxOverviewPayload>;
+  private readonly _widget: WidgetDataController<GrowboxOverviewPayload>;
 
   private readonly _onVisibilityChange = (): void => {
     if (typeof document === "undefined" || document.hidden || !this.isConnected) return;
@@ -136,9 +127,6 @@ export class KrautControlOverviewCard extends LitElement {
   };
 
   declare private _config: OverviewCardConfig;
-  declare private _data: GrowboxOverviewPayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
   declare private _nowMs: number;
   declare private _camTick: number;
   declare private _camErrorUrl: string | null;
@@ -150,9 +138,6 @@ export class KrautControlOverviewCard extends LitElement {
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
     this._nowMs = Date.now();
     this._camTick = 0;
     this._camErrorUrl = null;
@@ -160,18 +145,13 @@ export class KrautControlOverviewCard extends LitElement {
     this._camLoadedEntityId = null;
     this._camStale = false;
     this._alertsExpanded = false;
-    this._wsSub = new WsSubscriptionController<GrowboxOverviewPayload>(this, {
+    this._widget = new WidgetDataController<GrowboxOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_growbox_overview",
       fallbackType: "kraut_control/growbox_overview",
-      onData: (payload) => {
-        const nowClient = Date.now();
-        const serverMs = payload.server_now_utc ? Date.parse(payload.server_now_utc) : Number.NaN;
-        this._clockOffsetMs = Number.isFinite(serverMs) ? serverMs - nowClient : 0;
-        this._data = payload;
-        this._loading = false;
-        this._error = null;
-        this._retryAfterMs = 0;
-        this._nowMs = nowClient;
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
+      onData: (payload, receivedAtMs) => {
+        this._nowMs = receivedAtMs;
         if ((payload.alerts?.length ?? 0) <= 1) {
           this._alertsExpanded = false;
         }
@@ -181,14 +161,16 @@ export class KrautControlOverviewCard extends LitElement {
           this._camErrorUrl = null;
           this._camStale = false;
         }
-        this._lastWatchKey = this._computeWatchKey();
         this._lastCamWatchKey = this._computeCameraWatchKey();
         this._syncTickTimer();
       },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 30_000;
+      onSubscribedHass: () => {
+        // Subscribed mode receives live data pushes; only camera state/picture needs local re-render.
+        const camWatchKey = this._computeCameraWatchKey();
+        if (camWatchKey !== this._lastCamWatchKey) {
+          this._lastCamWatchKey = camWatchKey;
+          this.requestUpdate();
+        }
       },
     });
   }
@@ -197,61 +179,26 @@ export class KrautControlOverviewCard extends LitElement {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
     this._config = { ...(config || {}) };
-    if (this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity) {
-      this._data = null;
-      this._clockOffsetMs = 0;
+    const targetChanged =
+      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
+    if (targetChanged) {
       this._alertsExpanded = false;
       this._camLoadedUrl = null;
       this._camLoadedEntityId = null;
       this._camStale = false;
     }
-    this._lastWatchKey = "";
     this._lastCamWatchKey = "";
-    this._error = null;
-    this._retryAfterMs = 0;
     this._camErrorUrl = null;
-    if (this._hass) {
-      this._syncSubscription(true);
-    }
+    this._widget.resetForConfig(targetChanged, true);
     this._syncTickTimer();
   }
 
   set hass(hass: HomeAssistant | undefined) {
-    this._hass = hass || null;
-    if (!this._hass) {
-      this._lastSubKey = "";
-      this._wsSub.sync(null, "", {});
-      return;
-    }
-    if (!this._data && !this._loading) {
-      if (Date.now() < this._retryAfterMs) {
-        return;
-      }
-      this._syncSubscription(false);
-      return;
-    }
-    const syncStarted = this._syncSubscription(false);
-    if (syncStarted) {
-      return;
-    }
-    if (this._wsSub.isSubscribed) {
-      // Subscribed mode receives live data pushes; only camera state/picture needs local re-render.
-      const camWatchKey = this._computeCameraWatchKey();
-      if (camWatchKey !== this._lastCamWatchKey) {
-        this._lastCamWatchKey = camWatchKey;
-        this.requestUpdate();
-      }
-      return;
-    }
-    const watchKey = this._computeWatchKey();
-    if (watchKey !== this._lastWatchKey) {
-      this._lastWatchKey = watchKey;
-      void this._wsSub.refresh();
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
@@ -265,9 +212,6 @@ export class KrautControlOverviewCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this._nowMs = Date.now();
-    if (this._hass) {
-      this._syncSubscription(false);
-    }
     this._syncTickTimer();
   }
 
@@ -277,18 +221,19 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   private _lang(): string {
-    if (this._config.language || this._hass?.locale?.language || this._hass?.language) {
-      return resolveCardLang(this._hass, this._config.language);
+    const hass = this._widget.hass;
+    if (this._config.language || hass?.locale?.language || hass?.language) {
+      return resolveCardLang(hass, this._config.language);
     }
-    return this._data?.language || "en";
+    return this._widget.data?.language || "en";
   }
 
   private _serverNowMs(): number {
-    return this._nowMs + this._clockOffsetMs;
+    return this._widget.serverNowMs(this._nowMs);
   }
 
   private _t(key: OverviewCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(OVERVIEW_CARD_I18N, this._lang(), key, this._data?.labels, params);
+    return tCard(OVERVIEW_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -298,37 +243,19 @@ export class KrautControlOverviewCard extends LitElement {
     return params;
   }
 
-  private _syncSubscription(forceRefresh: boolean): boolean {
-    if (!this._hass) return false;
-    const params = this._wsParams();
-    const key = JSON.stringify(params);
-    const keyChanged = key !== this._lastSubKey;
-    this._lastSubKey = key;
-    if (!this._data) {
-      this._loading = true;
-    }
-    this._wsSub.sync(this._hass, key, params);
-    // Avoid double-fetching when sync() just initiated a new subscription/fallback for keyChanged.
-    if (forceRefresh && !keyChanged && !this._wsSub.isSubscribed) {
-      void this._wsSub.refresh();
-    }
-    return keyChanged;
-  }
-
   private _showsCamera(): boolean {
-    return this._config.show_camera !== false && Boolean(this._data?.camera_entity_id);
+    return this._config.show_camera !== false && Boolean(this._widget.data?.camera_entity_id);
   }
 
   private _shouldPollCamera(): boolean {
     if (!this._showsCamera()) return false;
-    const isDarkGuarded = Boolean(
-      this._data?.is_dark_period && this._data?.dark_period_light_leak_guard,
-    );
-    return shouldPollCameraPreview(this._data?.camera_entity_id, isDarkGuarded);
+    const data = this._widget.data;
+    const isDarkGuarded = Boolean(data?.is_dark_period && data?.dark_period_light_leak_guard);
+    return shouldPollCameraPreview(data?.camera_entity_id, isDarkGuarded);
   }
 
   private _syncTickTimer(): void {
-    const hasTimers = Boolean(this._data?.status?.timers?.length);
+    const hasTimers = Boolean(this._widget.data?.status?.timers?.length);
     const needsTick = this.isConnected && (hasTimers || this._shouldPollCamera());
     if (needsTick && !this._tickInterval.running) {
       this._tickInterval.ensure(() => {
@@ -357,16 +284,17 @@ export class KrautControlOverviewCard extends LitElement {
 
   private _computeCameraWatchKey(): string {
     if (!this._showsCamera()) return "";
-    const camEid = this._data?.camera_entity_id;
-    const camSt = camEid ? this._hass?.states?.[camEid] : undefined;
+    const camEid = this._widget.data?.camera_entity_id;
+    const camSt = camEid ? this._widget.hass?.states?.[camEid] : undefined;
     return `${camEid ?? ""}:${camSt?.state ?? ""}:${String(camSt?.attributes?.entity_picture ?? "")}`;
   }
 
   private _computeWatchKey(): string {
-    const states = this._hass?.states;
-    if (!states || !this._data?.found) return this._lang();
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
+    if (!states || !data?.found) return this._lang();
     const parts: string[] = [this._lang()];
-    const e = this._data.entities;
+    const e = data.entities;
     const watchIds = [
       e?.status,
       e?.temp,
@@ -375,22 +303,22 @@ export class KrautControlOverviewCard extends LitElement {
       e?.operating_mode,
       e?.growth_phase,
       e?.stability_score,
-      this._data.light?.entity_id,
-      this._data.drying?.entity_id,
-      this._data.curing?.entity_id,
+      data.light?.entity_id,
+      data.drying?.entity_id,
+      data.curing?.entity_id,
     ];
     for (const eid of watchIds) {
       if (eid) parts.push(`${eid}:${states[eid]?.state ?? ""}`);
     }
-    if (this._data.alerts) {
-      for (const alert of this._data.alerts) {
+    if (data.alerts) {
+      for (const alert of data.alerts) {
         if (alert.entity_id) {
           parts.push(`a:${alert.entity_id}:${states[alert.entity_id]?.state ?? ""}`);
         }
       }
     }
-    if (this._data.status?.timers) {
-      for (const timer of this._data.status.timers) {
+    if (data.status?.timers) {
+      for (const timer of data.status.timers) {
         if (timer.entity_id) {
           parts.push(`t:${timer.entity_id}:${states[timer.entity_id]?.state ?? ""}`);
         }
@@ -405,7 +333,7 @@ export class KrautControlOverviewCard extends LitElement {
   private _navigationPath(): string | undefined {
     const cfgPath = this._config.navigation_path?.trim();
     if (cfgPath) return cfgPath;
-    const dataPath = this._data?.navigation_path?.trim();
+    const dataPath = this._widget.data?.navigation_path?.trim();
     return dataPath || undefined;
   }
 
@@ -415,7 +343,7 @@ export class KrautControlOverviewCard extends LitElement {
       navigateToLovelacePath(target);
       return;
     }
-    const statusEid = this._data?.entities?.status;
+    const statusEid = this._widget.data?.entities?.status;
     if (statusEid) {
       dispatchMoreInfo(this, statusEid);
     }
@@ -437,15 +365,6 @@ export class KrautControlOverviewCard extends LitElement {
       return;
     }
     this._handleOpenGrowbox();
-  }
-
-  private _handleRetry(): void {
-    this._error = null;
-    this._retryAfterMs = 0;
-    this._lastSubKey = "";
-    this._loading = true;
-    this._wsSub.sync(null, "", {});
-    this._syncSubscription(false);
   }
 
   private _renderSkeleton(): TemplateResult {
@@ -480,12 +399,12 @@ export class KrautControlOverviewCard extends LitElement {
       return this._t("open_run_journal");
     }
     if (navPath) {
-      return this._t("open_growbox", { growbox: this._data?.growbox || "" });
+      return this._t("open_growbox", { growbox: this._widget.data?.growbox || "" });
     }
     if (alert.entity_id) {
       return this._t("open_details");
     }
-    return this._t("open_growbox", { growbox: this._data?.growbox || "" });
+    return this._t("open_growbox", { growbox: this._widget.data?.growbox || "" });
   }
 
   private _renderAlertItem(
@@ -799,7 +718,7 @@ export class KrautControlOverviewCard extends LitElement {
     if (this._config.show_camera === false) return nothing;
     const camEid = data.camera_entity_id;
     if (!camEid) return nothing;
-    const camState = this._hass?.states?.[camEid];
+    const camState = this._widget.hass?.states?.[camEid];
     const isDarkGuarded = Boolean(data.is_dark_period && data.dark_period_light_leak_guard);
     const refreshTick = shouldPollCameraPreview(camEid, isDarkGuarded) ? this._camTick : 0;
     const url = resolveCameraPreviewUrl(camState, refreshTick);
@@ -894,23 +813,24 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    if (this._loading && !this._data) {
+    const data = this._widget.data;
+    if (this._widget.loading && !data) {
       return this._renderSkeleton();
     }
 
-    if (this._error && !this._data) {
+    if (this._widget.error && !data) {
       return html`
         <ha-card class="is-chrome-state">
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._t("load_error")} ${this._error}</span>
+              <span>${this._t("load_error")} ${this._widget.error}</span>
             </span>
             <button
               type="button"
               class="kc-retry-btn"
               data-action="retry"
-              @click=${this._handleRetry}
+              @click=${this._widget.retry}
             >
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
               ${this._t("retry")}
@@ -920,7 +840,6 @@ export class KrautControlOverviewCard extends LitElement {
       `;
     }
 
-    const data = this._data;
     if (!data?.found || !data.status || !data.metrics) {
       return html`
         <ha-card class="is-chrome-state">

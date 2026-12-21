@@ -15,8 +15,7 @@ import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
-import { extractHaErrorMessage } from "../../errors.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
@@ -86,9 +85,6 @@ export class KrautControlLightCycleCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
     _nowMs: { state: true },
     _scrubMin: { state: true },
   };
@@ -99,47 +95,30 @@ export class KrautControlLightCycleCard extends LitElement {
     ).stubConfig() as unknown as LightCycleCardConfig;
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _lastFetchKey = "";
-  private _fetchSeq = 0;
-  private _retryAfterMs = 0;
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
   private _fetchedAtMs: number | null = null;
   private readonly _poll = new IntervalController(this);
-  private _wsSub: WsSubscriptionController<LightCyclePayload>;
+  private readonly _widget: WidgetDataController<LightCyclePayload>;
 
   declare private _config: LightCycleCardConfig;
-  declare private _data: LightCyclePayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
   declare private _nowMs: number;
   declare private _scrubMin: number | null;
 
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
     this._nowMs = Date.now();
     this._scrubMin = null;
-    this._wsSub = new WsSubscriptionController<LightCyclePayload>(this, {
+    this._widget = new WidgetDataController<LightCyclePayload>(this, {
       subscribeType: "kraut_control/subscribe_light_cycle",
       fallbackType: "kraut_control/light_cycle",
-      onData: (payload) => {
-        this._data = payload;
-        this._loading = false;
-        this._error = null;
-        this._retryAfterMs = 0;
-        this._fetchedAtMs = Date.now();
-        this._nowMs = this._fetchedAtMs;
-        this._lastFetchKey = this._computeWatchKey();
-      },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 30000;
+      retryCooldownMs: 15_000,
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
+      onData: (_payload, receivedAtMs) => {
+        this._fetchedAtMs = receivedAtMs;
+        this._nowMs = receivedAtMs;
       },
     });
   }
@@ -151,10 +130,10 @@ export class KrautControlLightCycleCard extends LitElement {
         this._nowMs = Date.now();
         // Force a refresh once past the scheduled switch (+2s grace for backend tick);
         // 60s same-target cooldown prevents hammering if next_transition_utc lags behind.
-        const nextUtc = this._data?.next_transition_utc;
+        const nextUtc = this._widget.data?.next_transition_utc;
         if (
           nextUtc &&
-          this._nowMs >= this._retryAfterMs &&
+          this._nowMs >= this._widget.retryAfterMs &&
           (typeof document === "undefined" || !document.hidden)
         ) {
           const targetMs = Date.parse(nextUtc);
@@ -164,7 +143,7 @@ export class KrautControlLightCycleCard extends LitElement {
           if (Number.isFinite(targetMs) && this._nowMs >= targetMs + 2000 && !sameTargetCooldown) {
             this._lastBoundaryRefreshKey = nextUtc;
             this._lastBoundaryRefreshAtMs = this._nowMs;
-            void this._maybeRefresh(true);
+            void this._widget.refresh();
           }
         }
       }, 30000);
@@ -173,31 +152,24 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Invalidate any in-flight fallback callWS response after disconnect.
-    this._fetchSeq += 1;
     this._poll.stop();
   }
 
   setConfig(config: LightCycleCardConfig): void {
+    const prevGrowbox = this._config.growbox;
+    const prevEntity = this._config.entity;
     this._config = config || {};
-    this._lastFetchKey = "";
-    this._retryAfterMs = 0;
-    if (this._hass) {
-      void this._maybeRefresh();
-    }
+    const targetChanged =
+      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
+    this._widget.resetForConfig(targetChanged, true);
   }
 
   set hass(hass: HomeAssistant | null) {
-    this._hass = hass;
-    if (hass) {
-      void this._maybeRefresh();
-    } else {
-      this._wsSub.sync(null, "", {});
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
@@ -209,20 +181,28 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return resolveCardLang(this._hass, this._config.language);
+    return resolveCardLang(this._widget.hass, this._config.language);
+  }
+
+  private _wsParams(): Record<string, unknown> {
+    const params: Record<string, unknown> = { language: this._resolvedLang() };
+    if (this._config.growbox) params.growbox = this._config.growbox;
+    if (this._config.entity) params.entity_id = this._config.entity;
+    return params;
   }
 
   private _computeWatchKey(): string {
     const lang = this._resolvedLang();
     const growbox = this._config.growbox || "";
     const cfgEntity = this._config.entity || "";
-    const states = this._hass?.states;
-    const phaseEid = this._data?.phase_entity_id || "";
-    const statusEid = this._data?.status_entity_id || cfgEntity;
-    const transEid = this._data?.next_transition_entity_id || "";
-    const quietEid = this._data?.quiet_hours_entity_id || "";
-    const lightEid = this._data?.grow_light_entity_id || "";
-    const powerEid = this._data?.light_power_sensor_entity_id || "";
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
+    const phaseEid = data?.phase_entity_id || "";
+    const statusEid = data?.status_entity_id || cfgEntity;
+    const transEid = data?.next_transition_entity_id || "";
+    const quietEid = data?.quiet_hours_entity_id || "";
+    const lightEid = data?.grow_light_entity_id || "";
+    const powerEid = data?.light_power_sensor_entity_id || "";
     const stPhase = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
     const stStatus = statusEid && states ? (states[statusEid]?.state ?? "") : "";
     const stLights =
@@ -239,79 +219,8 @@ export class KrautControlLightCycleCard extends LitElement {
     return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
   }
 
-  private _syncPushSubscription(force = false): boolean {
-    if (!this._hass?.connection?.subscribeMessage) return false;
-    if (!this._data && !this._error) {
-      this._loading = true;
-    }
-    const lang = this._resolvedLang();
-    const params: Record<string, unknown> = { language: lang };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}`;
-    this._wsSub.sync(this._hass, key, params);
-    if (force && this._wsSub.isSubscribed) {
-      void this._wsSub.refresh();
-    }
-    return true;
-  }
-
-  private async _maybeRefresh(force = false): Promise<void> {
-    if (this._syncPushSubscription(force)) return;
-    if (!this._hass || typeof this._hass.callWS !== "function") return;
-    const nextKey = this._computeWatchKey();
-    if (
-      !force &&
-      nextKey === this._lastFetchKey &&
-      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
-    ) {
-      return;
-    }
-    this._lastFetchKey = nextKey;
-
-    const seq = ++this._fetchSeq;
-    this._loading = true;
-    this._error = null;
-    try {
-      const wsMsg: Record<string, unknown> = {
-        type: "kraut_control/light_cycle",
-        language: this._resolvedLang(),
-      };
-      if (this._config.growbox) {
-        wsMsg.growbox = this._config.growbox;
-      }
-      if (this._config.entity) {
-        wsMsg.entity_id = this._config.entity;
-      }
-      const payload = await this._hass.callWS<LightCyclePayload>(wsMsg);
-      if (seq !== this._fetchSeq) return;
-      this._data = payload;
-      const arrivedMs = Date.now();
-      this._fetchedAtMs = arrivedMs;
-      this._nowMs = arrivedMs;
-      this._retryAfterMs = 0;
-      // Recompute after _data arrives: the initial fetch didn't yet know entity IDs
-      // from the payload, so keeping the pre-fetch key would trigger a redundant call.
-      this._lastFetchKey = this._computeWatchKey();
-    } catch (err) {
-      if (seq !== this._fetchSeq) return;
-      this._error = extractHaErrorMessage(err);
-      this._retryAfterMs = Date.now() + 15000;
-    } finally {
-      if (seq === this._fetchSeq) {
-        this._loading = false;
-      }
-    }
-  }
-
   private _lbl(key: LightCycleI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, this._data?.labels, params);
-  }
-
-  private _onRetryClick(): void {
-    this._retryAfterMs = 0;
-    this._error = null;
-    void this._maybeRefresh(true);
+    return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, this._widget.data?.labels, params);
   }
 
   private _openEntityMoreInfo(entityId: string | null | undefined): void {
@@ -596,18 +505,19 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    if (this._error) {
+    const data = this._widget.data;
+    if (this._widget.error) {
       return html`
         <ha-card>
           <div class="kc-error-box lc-error" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._error}</span>
+              <span>${this._widget.error}</span>
             </span>
             <button
               type="button"
               class="kc-retry-btn lc-retry-btn"
-              @click=${this._onRetryClick}
+              @click=${this._widget.retry}
             >
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
               ${this._lbl("retry_btn")}
@@ -616,8 +526,8 @@ export class KrautControlLightCycleCard extends LitElement {
         </ha-card>
       `;
     }
-    if (!this._data) {
-      if (this._loading) {
+    if (!data) {
+      if (this._widget.loading) {
         return html`
           <ha-card>
             <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
@@ -643,18 +553,18 @@ export class KrautControlLightCycleCard extends LitElement {
         </ha-card>
       `;
     }
-    if (!this._data.found) {
+    if (!data.found) {
       return html`
         <ha-card>
           <div class="kc-empty-state">
             <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
-            <span>${this._data.empty_message || this._lbl("empty_growbox")}</span>
+            <span>${data.empty_message || this._lbl("empty_growbox")}</span>
           </div>
         </ha-card>
       `;
     }
 
-    const d = this._data;
+    const d = data;
     const lang = this._resolvedLang();
     const showHeader = this._config.show_header !== false;
     const mode = d.mode ?? "normal";
