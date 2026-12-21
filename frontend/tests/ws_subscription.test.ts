@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { test, vi } from "vitest";
 
-import { KrautControlActuatorsCard } from "../src/cards/actuators-card.ts";
-import { KrautControlJournalCard } from "../src/cards/journal-card.ts";
-import { KrautControlLightCycleCard } from "../src/cards/light-cycle-card.ts";
-import { KrautControlNavCard } from "../src/cards/nav-card.ts";
+import { KrautControlActuatorsCard } from "../src/cards/actuators/actuators-card.ts";
+import { KrautControlJournalCard } from "../src/cards/journal/journal-card.ts";
+import { KrautControlLightCycleCard } from "../src/cards/light_cycle/light-cycle-card.ts";
+import { KrautControlNavCard } from "../src/cards/nav/nav-card.ts";
 import { WsSubscriptionController } from "../src/controllers/ws_subscription.ts";
 import type { HomeAssistant } from "../src/types.ts";
 import { settle } from "./dom_helper.ts";

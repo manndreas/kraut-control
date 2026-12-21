@@ -8,7 +8,7 @@ import {
   readLiveTent,
   renderDiagLiveTemplate,
   renderTargetsExtraLiveBar,
-} from "../src/field_guide/live.ts";
+} from "../src/cards/field_guide/live.ts";
 import type { HomeAssistant, LiveTentReading, TentContext } from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
 

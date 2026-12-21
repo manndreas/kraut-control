@@ -6,7 +6,7 @@ import {
   priorityClass,
   roleAccentColor,
   shouldShowPriorityBadge,
-} from "../src/actuators/helpers.ts";
+} from "../src/cards/actuators/helpers.ts";
 import type { ActuatorOverviewDevice } from "../src/types.ts";
 
 function makeDevice(overrides: Partial<ActuatorOverviewDevice> = {}): ActuatorOverviewDevice {

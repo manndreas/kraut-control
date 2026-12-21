@@ -20,7 +20,7 @@ import {
   waterNowDisabledReason,
   zoneStatusIcon,
   zoneStatusTone,
-} from "../src/cards/irrigation-card.ts";
+} from "../src/cards/irrigation/irrigation-card.ts";
 import { IRRIGATION_CARD_I18N } from "../src/generated/card_i18n.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
 import type {
@@ -187,8 +187,8 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
   assert.equal(zoneStatusTone("ok", "idle"), "ok");
 
   // Formatting (including >= 5m minute rollover and German localization)
-  assert.equal(formatDecimal(1.85, "en", 2), "1.85");
-  assert.equal(formatDecimal(1.85, "de", 2), "1,85");
+  assert.equal(formatDecimal(1.85, 2, "en"), "1.85");
+  assert.equal(formatDecimal(1.85, 2, "de"), "1,85");
   assert.equal(formatSecondsShort(36, "en"), "36 s");
   assert.equal(formatSecondsShort(6.5, "de"), "6,5 s");
   assert.equal(formatSecondsShort(300, "en"), "5m");

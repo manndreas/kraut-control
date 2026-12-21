@@ -6,7 +6,7 @@ import { setupDom } from "./dom_helper.ts";
 setupDom();
 
 const { computeScaledDimensions, resizeImageFileToJpegBase64 } = await import(
-  "../src/field_guide/image_resize.ts"
+  "../src/cards/field_guide/image_resize.ts"
 );
 
 const origFileReader = globalThis.FileReader;

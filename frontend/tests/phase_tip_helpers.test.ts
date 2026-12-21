@@ -9,7 +9,7 @@ import {
   splitAdvanceTip,
   splitTrailingWord,
   stripRecipeFromPhaseTitle,
-} from "../src/phase_tip/helpers.ts";
+} from "../src/cards/phase_tip/helpers.ts";
 
 test("parseInlineMarkdown handles empty, plain text, code, bold, italic, and preserves backtick literals", () => {
   assert.deepEqual(parseInlineMarkdown(""), []);

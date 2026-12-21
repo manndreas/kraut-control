@@ -17,7 +17,7 @@ help:
 	@echo "  make frontend-build  Compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks"
 	@echo "  make js-check        Verify ws_types/card_i18n sync, Biome, tsc, bundle build, JS syntax, and Vitest coverage"
 	@echo "  make docs-lint       Run pinned local markdownlint-cli2 on all tracked Markdown files"
-	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg from frontend/src/field_guide/svgs.ts"
+	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg from frontend/src/cards/field_guide/svgs.ts"
 	@echo "  make brand-assets    Regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs"
 	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py"
 	@echo "  make i18n-sync       Sync translations/en.json & card_i18n.ts and validate locale parity"

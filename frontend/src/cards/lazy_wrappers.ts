@@ -10,6 +10,7 @@
 
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import type { CustomCardRegistration, HomeAssistant } from "../types.ts";
+import { CARD_METAS } from "./meta.ts";
 
 export interface LovelaceCardElement extends HTMLElement {
   hass?: HomeAssistant;
@@ -187,296 +188,37 @@ export function registerLazyCard(spec: LazyCardSpec): void {
   registerCustomCard(spec.card);
 }
 
-// Keep `card`, `stubConfig`, `cardSize`, and `gridOptions` in sync with each card module's
-// static definitions so Lovelace's Card Picker and Sections grid work before chunks load.
+// Heavy card chunks are loaded on demand; metadata lives in `meta.ts`.
+const _LOADERS: Readonly<Record<string, () => Promise<CustomElementConstructor>>> = {
+  "kraut-control-status-card": async () =>
+    (await import("./status/status-card.ts")).KrautControlStatusCard,
+  "kraut-control-nav-card": async () => (await import("./nav/nav-card.ts")).KrautControlNavCard,
+  "kraut-control-climate-chart-card": async () =>
+    (await import("./climate_chart/climate-chart-card.ts")).KrautControlClimateChartCard,
+  "kraut-control-field-guide-card": async () =>
+    (await import("./field_guide/field-guide-card.ts")).KrautControlFieldGuideCard,
+  "kraut-control-phase-tip-card": async () =>
+    (await import("./phase_tip/phase-tip-card.ts")).KrautControlPhaseTipCard,
+  "kraut-control-light-cycle-card": async () =>
+    (await import("./light_cycle/light-cycle-card.ts")).KrautControlLightCycleCard,
+  "kraut-control-actuators-card": async () =>
+    (await import("./actuators/actuators-card.ts")).KrautControlActuatorsCard,
+  "kraut-control-journal-card": async () =>
+    (await import("./journal/journal-card.ts")).KrautControlJournalCard,
+  "kraut-control-irrigation-card": async () =>
+    (await import("./irrigation/irrigation-card.ts")).KrautControlIrrigationCard,
+  "kraut-control-curing-card": async () =>
+    (await import("./curing/curing-card.ts")).KrautControlCuringCard,
+  "kraut-control-run-card": async () => (await import("./run/run-card.ts")).KrautControlRunCard,
+  "kraut-control-overview-card": async () =>
+    (await import("./overview/overview-card.ts")).KrautControlOverviewCard,
+};
+
 export function registerAllLazyCards(): void {
-  registerLazyCard({
-    tagName: "kraut-control-status-card",
-    card: {
-      type: "kraut-control-status-card",
-      name: "KrautControl Controller Status",
-      description:
-        "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, and direct Resume Autopilot action.",
-      preview: true,
-    },
-    stubConfig: () => ({ type: "custom:kraut-control-status-card" }),
-    cardSize: 2,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./status-card.ts")).KrautControlStatusCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-nav-card",
-    card: {
-      type: "kraut-control-nav-card",
-      name: "KrautControl Subview Navigation",
-      description:
-        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, pause, and fault counters.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-nav-card",
-      journal_path: "growbox-journal",
-      devices_path: "growbox-devices",
-    }),
-    cardSize: 2,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./nav-card.ts")).KrautControlNavCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-climate-chart-card",
-    card: {
-      type: "kraut-control-climate-chart-card",
-      name: "KrautControl Climate History",
-      description:
-        "Interactive Leaf VPD, Temperature, and Humidity trend chart with horizontal target bullet-gauge, green target bands, and dark-period shading.",
-      preview: true,
-      documentationURL: "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-climate-chart-card",
-      default_metric: "vpd",
-      default_range: "24h",
-      show_header: true,
-    }),
-    cardSize: 4,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./climate-chart-card.ts")).KrautControlClimateChartCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-field-guide-card",
-    card: {
-      type: "kraut-control-field-guide-card",
-      name: "KrautControl Field Guide",
-      description:
-        "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-field-guide-card",
-      initial_tab: "diagnostics",
-    }),
-    cardSize: 7,
-    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
-    load: async () => (await import("./field-guide-card.ts")).KrautControlFieldGuideCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-phase-tip-card",
-    card: {
-      type: "kraut-control-phase-tip-card",
-      name: "KrautControl Phase Tip",
-      description:
-        "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-phase-tip-card",
-      show_header: true,
-    }),
-    cardSize: 4,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./phase-tip-card.ts")).KrautControlPhaseTipCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-light-cycle-card",
-    card: {
-      type: "kraut-control-light-cycle-card",
-      name: "KrautControl 24h Light Cycle",
-      description:
-        "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-light-cycle-card",
-      show_header: true,
-    }),
-    cardSize: 2,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./light-cycle-card.ts")).KrautControlLightCycleCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-actuators-card",
-    card: {
-      type: "kraut-control-actuators-card",
-      name: "KrautControl Regulated Devices",
-      description:
-        "Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0–P4 priority, role grouping, and 1-click pause/extend controls.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-actuators-card",
-      show_header: true,
-    }),
-    cardSize: 3,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./actuators-card.ts")).KrautControlActuatorsCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-journal-card",
-    card: {
-      type: "kraut-control-journal-card",
-      name: "KrautControl Grow Journal & Photo Timeline",
-      description:
-        "Run switcher, editable run metadata, backdatable grow notes with MDI categories & automatic climate context, sleek phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
-      preview: true,
-    },
-    stubConfig: () => ({ type: "custom:kraut-control-journal-card" }),
-    cardSize: 6,
-    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
-    load: async () => (await import("./journal-card.ts")).KrautControlJournalCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-irrigation-card",
-    card: {
-      type: "kraut-control-irrigation-card",
-      name: "KrautControl Irrigation & Root-Zone",
-      description:
-        "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-irrigation-card",
-      show_header: true,
-    }),
-    configForm: () => ({
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_header", selector: { boolean: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_header: "Show card header",
-          entity: "Growbox entity (optional)",
-        };
-        return labels[schema.name] ?? schema.name;
-      },
-    }),
-    cardSize: 3,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./irrigation-card.ts")).KrautControlIrrigationCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-curing-card",
-    card: {
-      type: "kraut-control-curing-card",
-      name: "KrautControl Drying & Curing",
-      description:
-        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-curing-card",
-      show_header: true,
-    }),
-    configForm: () => ({
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_header", selector: { boolean: {} } },
-        { name: "journal_path", selector: { text: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_header: "Show card header",
-          journal_path: "Journal navigation path (optional)",
-          entity: "Growbox entity (optional)",
-        };
-        return labels[schema.name] ?? schema.name;
-      },
-    }),
-    cardSize: 3,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./curing-card.ts")).KrautControlCuringCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-run-card",
-    card: {
-      type: "kraut-control-run-card",
-      name: "KrautControl Run, Energy & Maintenance",
-      description:
-        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-run-card",
-      show_header: true,
-    }),
-    configForm: () => ({
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_header", selector: { boolean: {} } },
-        { name: "entity", selector: { entity: { domain: ["sensor"] } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_header: "Show card header",
-          entity: "Growbox entity (optional)",
-        };
-        return labels[schema.name] ?? schema.name;
-      },
-    }),
-    cardSize: 4,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./run-card.ts")).KrautControlRunCard,
-  });
-
-  registerLazyCard({
-    tagName: "kraut-control-overview-card",
-    card: {
-      type: "kraut-control-overview-card",
-      name: "KrautControl Growbox Overview",
-      description:
-        "Mission-Control growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
-      preview: true,
-    },
-    stubConfig: () => ({
-      type: "custom:kraut-control-overview-card",
-      show_camera: true,
-    }),
-    configForm: () => ({
-      schema: [
-        { name: "growbox", selector: { text: {} } },
-        { name: "show_camera", selector: { boolean: {} } },
-        { name: "navigation_path", selector: { text: {} } },
-        { name: "entity", selector: { entity: { integration: "kraut_control" } } },
-      ],
-      computeLabel: (schema: { name: string }) => {
-        const isDe =
-          typeof document !== "undefined" &&
-          String(document.documentElement?.lang || "")
-            .toLowerCase()
-            .startsWith("de");
-        const labels: Readonly<Record<string, string>> = isDe
-          ? {
-              growbox: "Growbox-Name (optional)",
-              show_camera: "Kamera-Vorschau anzeigen",
-              navigation_path: "Navigationspfad (optional)",
-              entity: "Growbox-Entität (optional)",
-            }
-          : {
-              growbox: "Growbox name (optional)",
-              show_camera: "Show camera preview",
-              navigation_path: "Navigation path (optional)",
-              entity: "Growbox entity (optional)",
-            };
-        return labels[schema.name] ?? schema.name;
-      },
-    }),
-    cardSize: 5,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => (await import("./overview-card.ts")).KrautControlOverviewCard,
-  });
+  for (const meta of CARD_METAS) {
+    registerLazyCard({
+      ...meta,
+      load: _LOADERS[meta.tagName] as () => Promise<CustomElementConstructor>,
+    });
+  }
 }

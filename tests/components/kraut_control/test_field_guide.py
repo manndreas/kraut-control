@@ -165,11 +165,15 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert bundle_js.is_file() and 2_000 < bundle_js.stat().st_size < 50_000
     assert len(chunk_files) >= 5
     assert sum(p.stat().st_size for p in chunk_files) > 100_000
-    ts_card = (frontend_src / "cards" / "field-guide-card.ts").read_text(encoding="utf-8")
-    ts_calc = (frontend_src / "field_guide" / "tabs" / "calculators.ts").read_text(encoding="utf-8")
-    ts_svgs = (frontend_src / "field_guide" / "svgs.ts").read_text(encoding="utf-8")
-    ts_physics = (frontend_src / "field_guide" / "physics.ts").read_text(encoding="utf-8")
-    assert "field_guide/tabs/diagnostics.ts" in ts_card
+    ts_card = (frontend_src / "cards" / "field_guide" / "field-guide-card.ts").read_text(
+        encoding="utf-8"
+    )
+    ts_calc = (frontend_src / "cards" / "field_guide" / "tabs" / "calculators.ts").read_text(
+        encoding="utf-8"
+    )
+    ts_svgs = (frontend_src / "cards" / "field_guide" / "svgs.ts").read_text(encoding="utf-8")
+    ts_physics = (frontend_src / "cards" / "field_guide" / "physics.ts").read_text(encoding="utf-8")
+    assert "./tabs/diagnostics.ts" in ts_card
     fg_locale_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "locale" / "field_guide"
     en_fg = json.loads((fg_locale_dir / "en.json").read_text(encoding="utf-8"))
     de_fg = json.loads((fg_locale_dir / "de.json").read_text(encoding="utf-8"))
@@ -575,12 +579,12 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
     entry.runtime_data.coordinator.data = orig_data
 
-    ts_source = (_REPO_ROOT / "frontend" / "src" / "cards" / "field-guide-card.ts").read_text(
-        encoding="utf-8"
-    )
-    live_ts_source = (_REPO_ROOT / "frontend" / "src" / "field_guide" / "live.ts").read_text(
-        encoding="utf-8"
-    )
+    ts_source = (
+        _REPO_ROOT / "frontend" / "src" / "cards" / "field_guide" / "field-guide-card.ts"
+    ).read_text(encoding="utf-8")
+    live_ts_source = (
+        _REPO_ROOT / "frontend" / "src" / "cards" / "field_guide" / "live.ts"
+    ).read_text(encoding="utf-8")
     assert "tgt.night_temp_c" in live_ts_source
     assert "_aiStateByTent" in ts_source
 
@@ -644,9 +648,9 @@ def _parse_js_fallback_array(source: str, const_name: str) -> list[dict[str, obj
 def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     """Keep the TS card's offline fallback tables in sync with PHASE/SUBSTRATE_PROFILES."""
     frontend_src = _REPO_ROOT / "frontend/src"
-    card_ts = (frontend_src / "cards/field-guide-card.ts").read_text(encoding="utf-8")
-    targets_ts = (frontend_src / "field_guide/tabs/targets.ts").read_text(encoding="utf-8")
-    fallbacks_ts = (frontend_src / "field_guide/fallbacks.ts").read_text(encoding="utf-8")
+    card_ts = (frontend_src / "cards/field_guide/field-guide-card.ts").read_text(encoding="utf-8")
+    targets_ts = (frontend_src / "cards/field_guide/tabs/targets.ts").read_text(encoding="utf-8")
+    fallbacks_ts = (frontend_src / "cards/field_guide/fallbacks.ts").read_text(encoding="utf-8")
 
     expected_phases = {row["phase"]: row for row in serialize_phase_reference()}
     fallback_phases = _parse_js_fallback_array(fallbacks_ts, "FALLBACK_PHASES")

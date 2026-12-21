@@ -12,7 +12,7 @@ const {
   MAX_CONCURRENT_MEDIA_FETCHES,
   formatClimateContext,
   formatJournalTimestamp,
-} = await import("../src/cards/journal-card.ts");
+} = await import("../src/cards/journal/journal-card.ts");
 const { dismissFallbackToast } = await import("../src/toast.ts");
 
 function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPayload {
@@ -671,7 +671,7 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
     toLocalDateKey,
     isoToDatetimeLocal,
     datetimeLocalToIso,
-  } = await import("../src/journal/timeline.ts");
+  } = await import("../src/cards/journal/timeline.ts");
   const { parseContentDispositionFilename } = await import("../src/export_client.ts");
 
   assert.equal(toLocalDateKey(null), "");

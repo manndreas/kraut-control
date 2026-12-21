@@ -24,7 +24,7 @@ import {
   minToX,
   splitIntervalSegments,
   splitWindowSegments,
-} from "../src/light_cycle/geometry.ts";
+} from "../src/cards/light_cycle/geometry.ts";
 import type { LightCyclePayload } from "../src/types.ts";
 
 function makePayload(overrides: Partial<LightCyclePayload> = {}): LightCyclePayload {

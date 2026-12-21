@@ -1,0 +1,141 @@
+/**
+ * Typed Home Assistant service action helpers for `custom:kraut-control-journal-card`.
+ */
+
+import type { HomeAssistant } from "../../types.ts";
+import type { EntryEditDraft, PhotoAttachMode, RunMetadataDraft } from "./formatters.ts";
+import { datetimeLocalToIso } from "./timeline.ts";
+
+async function callKrautService(
+  hass: HomeAssistant,
+  service: string,
+  entityId: string,
+  serviceData: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  return (await hass.callWS({
+    type: "call_service",
+    domain: "kraut_control",
+    service,
+    target: { entity_id: entityId },
+    service_data: serviceData,
+    return_response: true,
+  })) as Record<string, unknown> | undefined;
+}
+
+function parseClampedNumber(
+  raw: string,
+  opts: { min: number; max: number; integer?: boolean },
+): number {
+  // Accept European decimal commas (e.g. "120,5"); blank/invalid inputs clear to 0.
+  const cleaned = raw.trim().replace(",", ".");
+  if (!cleaned) return 0;
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed)) return 0;
+  const normalized = opts.integer ? Math.round(parsed) : parsed;
+  return Math.min(opts.max, Math.max(opts.min, normalized));
+}
+
+export async function saveRunMetadataService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  draft: RunMetadataDraft,
+): Promise<void> {
+  await callKrautService(hass, "update_run_metadata", entityId, {
+    run_id: runId,
+    run_name: draft.runName.trim(),
+    cultivar: draft.cultivar.trim(),
+    breeder: draft.breeder.trim(),
+    genetics_type: draft.geneticsType || "photoperiod",
+    substrate_note: draft.substrateNote.trim(),
+    plant_count: parseClampedNumber(draft.plantCount, { min: 0, max: 500, integer: true }),
+    dry_yield_grams: parseClampedNumber(draft.dryYieldGrams, { min: 0, max: 10_000 }),
+  });
+}
+
+export async function addJournalEntryService(
+  hass: HomeAssistant,
+  entityId: string,
+  opts: {
+    runId: string;
+    isArchivedRun: boolean;
+    text: string;
+    category: string;
+    noteTimestamp: string;
+    photoMode: PhotoAttachMode;
+  },
+): Promise<{ snapshotStatus: string; isoTimestamp: string | null }> {
+  const isoTs = datetimeLocalToIso(opts.noteTimestamp);
+  // Never attach live camera snapshots to backdated or archived entries; omit run_id for
+  // active runs so the backend resolves the current run automatically.
+  const isBackdatedOrArchived = opts.isArchivedRun || Boolean(isoTs);
+  const serviceData: Record<string, unknown> = {
+    text: opts.text,
+    category: opts.category,
+    attach_snapshot: !isBackdatedOrArchived && opts.photoMode === "capture",
+    use_latest_snapshot: !isBackdatedOrArchived && opts.photoMode === "latest",
+  };
+  if (isoTs) {
+    serviceData.timestamp = isoTs;
+  }
+  if (opts.isArchivedRun) {
+    serviceData.run_id = opts.runId;
+  }
+  const resp = await callKrautService(hass, "add_journal_entry", entityId, serviceData);
+  // HA WS call_service wraps return_response payloads under `.response`; mocks may return flat.
+  const inner = (resp?.response ?? resp ?? {}) as Record<string, unknown>;
+  const entryObj = (inner.entry ?? {}) as Record<string, unknown>;
+  return {
+    snapshotStatus: String(entryObj.snapshot_status || ""),
+    isoTimestamp: isoTs,
+  };
+}
+
+export async function updateJournalEntryService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  draft: EntryEditDraft,
+  trimmedText: string,
+): Promise<void> {
+  const serviceData: Record<string, unknown> = {
+    entry_id: draft.entryId,
+    run_id: runId,
+    text: trimmedText,
+    category: draft.category,
+  };
+  const isoTs = datetimeLocalToIso(draft.timestampLocal);
+  if (isoTs) {
+    serviceData.timestamp = isoTs;
+  }
+  await callKrautService(hass, "update_journal_entry", entityId, serviceData);
+}
+
+export async function deleteJournalEntryService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  entryId: string,
+): Promise<void> {
+  await callKrautService(hass, "delete_journal_entry", entityId, {
+    entry_id: entryId,
+    run_id: runId,
+  });
+}
+
+export async function captureSnapshotService(hass: HomeAssistant, entityId: string): Promise<void> {
+  // Invariant #4: manual UI captures must never bypass the flowering dark-period guard.
+  await callKrautService(hass, "capture_snapshot", entityId, { allow_dark: false });
+}
+
+export async function deleteSnapshotService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  filePath: string,
+): Promise<void> {
+  await callKrautService(hass, "delete_snapshot", entityId, {
+    file_path: filePath,
+    run_id: runId,
+  });
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { NavCardConfig } from "../src/cards/nav-card.ts";
+import type { NavCardConfig } from "../src/cards/nav/nav-card.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
@@ -13,7 +13,7 @@ const {
   formatFaultBadgeLabel,
   formatJournalNavSubtitle,
   resolveNavigationPath,
-} = await import("../src/cards/nav-card.ts");
+} = await import("../src/cards/nav/nav-card.ts");
 
 test("resolveNavigationPath resolves relative and absolute Lovelace subview paths", () => {
   assert.equal(

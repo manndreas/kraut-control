@@ -186,7 +186,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 #### W-08 — Stellt der Balken die Übergangsphase (Sonnenauf-/untergang) als Farbverlauf dar?
 
 - **Befund (Code-Prüfung):** **Ja, das ist bereits vollständig implementiert!**
-  - In `frontend/src/cards/light-cycle-card.ts` (Z. 124–131 & 581–620) werden `lc-sunrise-grad` und `lc-sunset-grad` als sanfte Farbverläufe über die Balken-Enden gerendert — **aber nur, wenn `is_dimmable === true`** und `sunrise_ramp_minutes` / `sunset_ramp_minutes > 0`.
+  - In `frontend/src/cards/light_cycle/light-cycle-card.ts` (Z. 124–131 & 581–620) werden `lc-sunrise-grad` und `lc-sunset-grad` als sanfte Farbverläufe über die Balken-Enden gerendert — **aber nur, wenn `is_dimmable === true`** und `sunrise_ramp_minutes` / `sunset_ramp_minutes > 0`.
   - In deinem Live-Setup ist `light.andi_growbox_growlight` eine **Schaltsteckdose** (`is_dimmable: false` im Live-WS-Payload!), daher liefert das Backend `sunrise_ramp_minutes: 0` und `sunset_ramp_minutes: 0`, weshalb der Verlauf bei dir korrekt ausgeblendet ist.
 - **UX-Verbesserung:**
   - Bei 20 Min. Rampe auf einer 24h-Skala (1440 Min.) ist das Segment nur `~1,4 %` der Balkenbreite (~8 px breit!) — optisch kaum erkennbar. Vorschlag: Eine visuelle Mindestbreite (z. B. 14–16 px im SVG) plus klarerer Orange-Violett-Verlauf und ein Tooltip mit exakter Rampen-Zeit (`06:00–06:20`, `17:40–18:00`) machen die Rampe sofort sichtbar.
@@ -210,7 +210,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 #### W-10 — Karte aktualisiert sich nicht automatisch (v. a. Wattzahl), nur nach F5
 
 - **Befund (Root Cause 100 % bestätigt!):**
-  - In `frontend/src/cards/actuators-card.ts` (Z. 484–516) entscheidet `_computeWatchKey()`, ob ein neuer WebSocket-Fetch (`kraut_control/actuator_overview`) ausgelöst wird.
+  - In `frontend/src/cards/actuators/actuators-card.ts` (Z. 484–516) entscheidet `_computeWatchKey()`, ob ein neuer WebSocket-Fetch (`kraut_control/actuator_overview`) ausgelöst wird.
   - `_computeWatchKey()` prüft **nur** `status`, `lung_room_status` und `dev.actuator_id` (`state` + `percentage`/`brightness`).
   - **Was komplett fehlt:**
     1. Die verknüpften **Power-Sensoren** (`power_sensor_entity_id`)! Ändert sich die Wattzahl an einer Steckdose (z. B. `sensor.andi_growbox_plug_growlight_power`), bleibt `_computeWatchKey()` identisch → die Wattzahl friert bis zum nächsten F5 ein!
@@ -460,7 +460,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 
 #### W-34 — Schriftgrößen im gesamten Kraut-Guide prüfen & anheben
 
-- **Befund:** In `frontend/src/field_guide/styles.ts` liegen viele Texte bei `0.70rem–0.78rem` (11–12,5 px): `.eyebrow` (`0.74rem`), `.metric-label` (`0.74rem`), `.badge` (`0.76rem`), `.tier-legend` (`0.76rem`), `.hint` (`0.8rem`), `.chart-legend` (`0.74rem`), `.symptom-svg-caption` (`0.7rem`). Das strengt bei normaler Desktop-Auflösung unnötig an.
+- **Befund:** In `frontend/src/cards/field_guide/styles.ts` liegen viele Texte bei `0.70rem–0.78rem` (11–12,5 px): `.eyebrow` (`0.74rem`), `.metric-label` (`0.74rem`), `.badge` (`0.76rem`), `.tier-legend` (`0.76rem`), `.hint` (`0.8rem`), `.chart-legend` (`0.74rem`), `.symptom-svg-caption` (`0.7rem`). Das strengt bei normaler Desktop-Auflösung unnötig an.
 - **Lösung:** Einheitliche Typografie-Skala in `tokens.ts`, die sich direkt an den **HA-nativen Schriftgrößen & Design-Tokens** (`--ha-font-size-*`, `--ha-card-header-font-size`, `--ha-line-height-*`) orientiert — sodass Custom Cards nahtlos zu nativen HA-Tiles & Themes passen und Theme-Skalierungen automatisch übernehmen (mit lesbarer Untergrenze, nichts unter `12–13 px`):
   - `--kc-font-xs: var(--ha-font-size-s, 0.8125rem)` (Sekundärtexte, Badges, Legenden, Hints — angelehnt an HA-Tile-Secondary, nie kleiner!)
   - `--kc-font-sm: var(--ha-font-size-m, 0.875rem)` (`14 px` — Standard-HA-Body: Tabellen, Chips, Buttons, Labels, Tile-Primary)
@@ -537,7 +537,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 #### W-41 — „Grow-Bericht herunterladen“ aus „Mein Setup“ entfernen
 
 - **Befund:** Der Grow-Bericht-Download existiert aktuell an **3 verschiedenen Stellen** (Durchgang & Energie, Grow-Tagebuch, Mein Setup). Im Tab „Mein Setup“ (Hardware-Inventar & Kaufberatung) passt er thematisch am wenigsten.
-- **Lösung:** Den `setup-download-bar`-Block aus `frontend/src/field_guide/tabs/setup.ts` (Z. 282–360) und die zugehörigen Hilfsfunktionen aus `field-guide-card.ts` entfernen. Downloads leben künftig an **einer einzigen klaren Stelle**: im **Grow-Tagebuch & Verlauf** (siehe W-49)!
+- **Lösung:** Den `setup-download-bar`-Block aus `frontend/src/cards/field_guide/tabs/setup.ts` (Z. 282–360) und die zugehörigen Hilfsfunktionen aus `field-guide-card.ts` entfernen. Downloads leben künftig an **einer einzigen klaren Stelle**: im **Grow-Tagebuch & Verlauf** (siehe W-49)!
 - **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P7` · **Umgesetzt:** Nein
 
 #### W-42 — Kapitelübersicht im Handbuch einspaltig (1 breite Karte pro Zeile)
@@ -707,7 +707,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   1. **`401` auf `day006_*.jpg` + HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log!):**
      - **Beweis aus deinem HA-Log (`homeassistant.components.http.ban`, 23 Vorkommen):**
        `Login attempt or request with invalid authentication from <client> (<LAN-IP>). Requested URL: '/api/kraut_control/snapshots/.../day006_20261214_230014.jpg?authSig=eyJ...'`
-     - **Exakte Root Cause in `frontend/src/cards/journal-card.ts`:**
+     - **Exakte Root Cause in `frontend/src/cards/journal/journal-card.ts`:**
        - Die Card signiert beim Laden der Dashboard-Ansicht **sofort** alle Snapshot-URLs mit `auth/sign_path` und einer Gültigkeit von nur **300 Sekunden (5 Minuten)** (`_SIGNED_URL_TTL_SECONDS = 300`, Z. 44).
        - Die `<img>`-Tags haben aber **`loading="lazy"`** (Z. 1197, 1271, 1310)!
        - Weil die Journal-Card weit unten auf dem Dashboard liegt (oder der Browser-Tab > 5 Minuten offen/im Hintergrund ist), lädt der Browser das Bild erst, **nachdem die 5-Minuten-`authSig` längst abgelaufen ist**!

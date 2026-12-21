@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-
-import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
 import {
   collectActiveAlerts,
   collectActiveTimers,
@@ -12,7 +10,8 @@ import {
   resolveEffectiveCardTone,
   resolveStatusPresentation,
   shouldShowResumeAction,
-} from "../src/status/helpers.ts";
+} from "../src/cards/status/helpers.ts";
+import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
 
 const EN = STATUS_CARD_I18N.en;
 const DE = STATUS_CARD_I18N.de;

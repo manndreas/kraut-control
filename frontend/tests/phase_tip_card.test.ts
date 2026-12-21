@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { PhaseTipCardConfig } from "../src/cards/phase-tip-card.ts";
+import type { PhaseTipCardConfig } from "../src/cards/phase_tip/phase-tip-card.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const { KrautControlPhaseTipCard } = await import("../src/cards/phase-tip-card.ts");
+const { KrautControlPhaseTipCard } = await import("../src/cards/phase_tip/phase-tip-card.ts");
 
 test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, and refreshes live on growth_phase changes", async () => {
   assert.ok(customElements.get("kraut-control-phase-tip-card"));

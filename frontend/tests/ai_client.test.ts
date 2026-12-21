@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 
-import { runGrowboxAiAnalysis } from "../src/field_guide/ai_client.ts";
+import { runGrowboxAiAnalysis } from "../src/cards/field_guide/ai_client.ts";
 import type { AiAnalysisResult, AiPhotoDraft, HomeAssistant } from "../src/types.ts";
 
 function makePhoto(overrides: Partial<AiPhotoDraft> = {}): AiPhotoDraft {

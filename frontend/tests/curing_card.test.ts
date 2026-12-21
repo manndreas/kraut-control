@@ -19,7 +19,7 @@ import {
   jarStatusLabelKey,
   jarStatusTone,
   KrautControlCuringCard,
-} from "../src/cards/curing-card.ts";
+} from "../src/cards/curing/curing-card.ts";
 import { CURING_CARD_I18N } from "../src/generated/card_i18n.ts";
 import type {
   CuringContainerPayload,

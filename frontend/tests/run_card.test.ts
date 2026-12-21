@@ -21,7 +21,7 @@ import {
   resolveStabilityPresentation,
   stabilityTone,
   statusToneIcon,
-} from "../src/cards/run-card.ts";
+} from "../src/cards/run/run-card.ts";
 import type {
   HassConnection,
   HomeAssistant,

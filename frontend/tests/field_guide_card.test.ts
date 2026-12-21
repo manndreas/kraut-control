@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/field_guide/fallbacks.ts";
+import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
 import type {
   FieldGuideConfig,
   FieldGuideLocale,
@@ -12,7 +12,7 @@ import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const { KrautControlFieldGuideCard } = await import("../src/cards/field-guide-card.ts");
+const { KrautControlFieldGuideCard } = await import("../src/cards/field_guide/field-guide-card.ts");
 
 function mustEl<T extends Node>(el: Node | null | undefined, desc: string): T {
   assert.ok(el, `Expected node: ${desc}`);
@@ -3042,15 +3042,16 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
     });
     return { promise, resolve };
   };
-  const calcDeferred = makeDeferred<typeof import("../src/field_guide/tabs/calculators.ts")>();
-  const aiDeferred = makeDeferred<typeof import("../src/field_guide/tabs/ai_check.ts")>();
+  const calcDeferred =
+    makeDeferred<typeof import("../src/cards/field_guide/tabs/calculators.ts")>();
+  const aiDeferred = makeDeferred<typeof import("../src/cards/field_guide/tabs/ai_check.ts")>();
   let calcCalls = 0;
   let chaptersCalls = 0;
   let chaptersShouldFail = true;
 
-  const realCalcMod = await import("../src/field_guide/tabs/calculators.ts");
-  const realChaptersMod = await import("../src/field_guide/tabs/chapters.ts");
-  const realAiMod = await import("../src/field_guide/tabs/ai_check.ts");
+  const realCalcMod = await import("../src/cards/field_guide/tabs/calculators.ts");
+  const realChaptersMod = await import("../src/cards/field_guide/tabs/chapters.ts");
+  const realAiMod = await import("../src/cards/field_guide/tabs/ai_check.ts");
 
   KrautControlFieldGuideCard._tabLoaders = {
     ...origLoaders,

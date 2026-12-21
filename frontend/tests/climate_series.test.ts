@@ -29,7 +29,7 @@ import {
   STATUS_ICONS,
   splitLightAndDarkSegments,
   toEpochMs,
-} from "../src/climate_chart/series.ts";
+} from "../src/cards/climate_chart/series.ts";
 import type {
   ClimateChartPoint,
   ClimateTargetsBandConfig,

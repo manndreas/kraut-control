@@ -6,8 +6,8 @@ all KrautControl Lovelace cards (`frontend/src/cards/`), shared UI components
 (`custom_components/kraut_control/frontend/dashboard/`).
 
 Reference implementation:
-[light-cycle-card.ts](../../frontend/src/cards/light-cycle-card.ts) and
-[light_cycle/styles.ts](../../frontend/src/light_cycle/styles.ts).
+[light-cycle-card.ts](../../frontend/src/cards/light_cycle/light-cycle-card.ts) and
+[light_cycle/styles.ts](../../frontend/src/cards/light_cycle/styles.ts).
 
 ---
 
