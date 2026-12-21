@@ -26,14 +26,14 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .bindings import TUNING_BOUNDS
-from .capabilities import (
+from .advisors.capabilities import (
     grow_light_dimmable_status,
     has_configured_power_telemetry,
     has_dimmable_grow_light,
     has_variable_circulation_fan,
     has_variable_exhaust_fan,
 )
+from .bindings import TUNING_BOUNDS
 from .const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EC_SENSOR,

@@ -283,7 +283,7 @@ async def test_ephemeral_ai_photo_media_source_validation_and_ttl(hass: HomeAssi
     from homeassistant.components.media_player import BrowseError
     from homeassistant.components.media_source import MediaSourceItem, Unresolvable
 
-    from custom_components.kraut_control.ai_advisor import AI_UPLOAD_MAX_BYTES
+    from custom_components.kraut_control.advisors.ai import AI_UPLOAD_MAX_BYTES
     from custom_components.kraut_control.media_source import (
         KrautControlMediaSource,
         async_get_media_source,
@@ -465,7 +465,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
 
     from homeassistant.components.media_source import MediaSourceItem
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_CAMERA,
         AI_SECTION_ENERGY,
         AI_SECTION_HARDWARE,
@@ -649,7 +649,7 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
 
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_CAMERA,
         AI_SECTION_LIVE_CLIMATE,
         build_live_context_markdown,
@@ -767,7 +767,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_ENERGY,
         AI_SECTION_HARDWARE,
         AI_SECTION_IRRIGATION,
@@ -1043,7 +1043,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
 
     from homeassistant.core import Context
 
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_FOCUS_MAX_LENGTH,
         AI_SECTION_ENERGY,
         AI_SECTION_LIVE_CLIMATE,
@@ -1252,7 +1252,7 @@ async def test_analyze_growbox_translates_max_output_tokens_error(
     """Verify max-output-tokens errors raise a localized, actionable HomeAssistantError."""
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.ai_advisor import is_ai_max_tokens_error
+    from custom_components.kraut_control.advisors.ai import is_ai_max_tokens_error
 
     assert is_ai_max_tokens_error(
         HomeAssistantError("OpenAI response incomplete: max output tokens reached")
@@ -1326,7 +1326,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     from homeassistant.exceptions import HomeAssistantError
 
     from custom_components.kraut_control import services as kc_services
-    from custom_components.kraut_control.ai_advisor import (
+    from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_ENERGY,
         AI_SECTION_JOURNAL,
         AI_SECTION_LIVE_CLIMATE,

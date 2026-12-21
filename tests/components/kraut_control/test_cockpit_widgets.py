@@ -20,7 +20,7 @@ from custom_components.kraut_control.adapters import (
     ManualOverrideTracker,
     SwitchActuatorAdapter,
 )
-from custom_components.kraut_control.ai_advisor import build_live_context_markdown
+from custom_components.kraut_control.advisors.ai import build_live_context_markdown
 from custom_components.kraut_control.coercion import days_since
 from custom_components.kraut_control.const import (
     CONF_AUTOFLOWER_HOURS_ON,

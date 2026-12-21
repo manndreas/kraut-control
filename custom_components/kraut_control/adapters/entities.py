@@ -30,7 +30,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, State
 
-from ..capabilities import is_grow_light_dimmable
+from ..advisors.capabilities import is_grow_light_dimmable
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand
 from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, variable_if_feature

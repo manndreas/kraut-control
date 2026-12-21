@@ -19,7 +19,7 @@ from homeassistant.components.media_source import (
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
-from .ai_advisor import (
+from .advisors.ai import (
     AI_UPLOAD_MAX_BYTES,
     AI_UPLOAD_MAX_PER_USER,
     AI_UPLOAD_MAX_TOTAL_BYTES,

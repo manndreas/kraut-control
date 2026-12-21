@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...capabilities import is_grow_light_dimmable as _is_grow_light_dimmable
+from ...advisors.capabilities import is_grow_light_dimmable as _is_grow_light_dimmable
 from .actuators import (
     _adapter_capability_kind,
     _format_actual_state,

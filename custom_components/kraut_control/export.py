@@ -14,6 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from .advisors.setup import evaluate_setup_advisor
 from .const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -39,7 +40,6 @@ from .persistence import (
 )
 from .run_metrics import compute_run_summary_view
 from .run_repository import runs_of
-from .setup_advisor import evaluate_setup_advisor
 from .snapshots import async_generate_run_timelapse
 
 _LOGGER = logging.getLogger(__name__)

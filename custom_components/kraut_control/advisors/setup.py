@@ -11,20 +11,9 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
-from .adapters import discover_device_power_sensor, discover_uis_mode_select
-from .capabilities import (
-    TIER_NONE,
-    TIER_ON_OFF,
-    TIER_PASSIVE,
-    TIER_STEPPED,
-    TIER_VARIABLE,
-)
-from .capabilities import inspect_entity_control_tier as _entity_control_tier
-from .capabilities import (
-    registry_capability as _registry_capability,
-)
-from .coercion import opt_str as _opt_str
-from .const import (
+from ..adapters import discover_device_power_sensor, discover_uis_mode_select
+from ..coercion import opt_str as _opt_str
+from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
@@ -66,9 +55,20 @@ from .const import (
     docs_guide_base_url,
     docs_hardware_recipes_url,
 )
-from .engine.models import GrowthPhase, UnmetDemandCounters
-from .i18n import format_number, normalize_language, t
-from .identifiers import entry_display_name
+from ..engine.models import GrowthPhase, UnmetDemandCounters
+from ..i18n import format_number, normalize_language, t
+from ..identifiers import entry_display_name
+from .capabilities import (
+    TIER_NONE,
+    TIER_ON_OFF,
+    TIER_PASSIVE,
+    TIER_STEPPED,
+    TIER_VARIABLE,
+)
+from .capabilities import inspect_entity_control_tier as _entity_control_tier
+from .capabilities import (
+    registry_capability as _registry_capability,
+)
 
 TIER_CODES: Final[dict[str, str]] = {
     TIER_NONE: "T0",

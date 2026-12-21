@@ -29,7 +29,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .capabilities import has_configured_power_telemetry as _has_power_telemetry
+from .advisors.capabilities import has_configured_power_telemetry as _has_power_telemetry
 from .coercion import days_since as _days_since
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,

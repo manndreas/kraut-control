@@ -18,7 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from PIL import Image
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.kraut_control.ai_advisor import (
+from custom_components.kraut_control.advisors.ai import (
     AI_SECTION_JOURNAL,
     available_ai_sections,
     build_live_context_markdown,

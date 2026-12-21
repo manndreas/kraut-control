@@ -9,10 +9,9 @@ from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import HomeAssistant
 
-from .capabilities import compute_live_growbox_power_watts, has_energy_data
-from .coercion import days_since as _days_since
-from .coercion import opt_str as _opt_str
-from .const import (
+from ..coercion import days_since as _days_since
+from ..coercion import opt_str as _opt_str
+from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
@@ -32,18 +31,19 @@ from .const import (
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
 )
-from .engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
-from .engine.psychrometrics import evaluate_ventilation_feasibility
-from .i18n import t
-from .identifiers import entry_display_name, friendly_entity_name
-from .run_repository import runs_of
-from .setup_advisor import evaluate_setup_advisor
-from .telemetry import safe_float
+from ..engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
+from ..engine.psychrometrics import evaluate_ventilation_feasibility
+from ..i18n import t
+from ..identifiers import entry_display_name, friendly_entity_name
+from ..run_repository import runs_of
+from ..telemetry import safe_float
+from .capabilities import compute_live_growbox_power_watts, has_energy_data
+from .setup import evaluate_setup_advisor
 
 if TYPE_CHECKING:
-    from .coordinator import KrautControlCoordinator
-    from .models import KrautControlConfigEntry
-    from .persistence import RunJournalEntry
+    from ..coordinator import KrautControlCoordinator
+    from ..models import KrautControlConfigEntry
+    from ..persistence import RunJournalEntry
 
 # AI Grow Check data-source sections & ephemeral photo upload bounds
 AI_SECTION_LIVE_CLIMATE: Final = "live_climate"

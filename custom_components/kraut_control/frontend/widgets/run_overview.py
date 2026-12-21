@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...capabilities import compute_live_growbox_power_watts, has_energy_data
+from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
 from ...coercion import days_since as _days_since
 from ...const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,

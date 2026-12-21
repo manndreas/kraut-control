@@ -21,7 +21,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import VolDictType
 
-from .ai_advisor import (
+from .advisors.ai import (
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
     AI_SECTION_IRRIGATION,

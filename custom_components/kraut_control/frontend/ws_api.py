@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from ..ai_advisor import AI_UPLOAD_MAX_BYTES
+from ..advisors.ai import AI_UPLOAD_MAX_BYTES
 from ..coercion import opt_str
 from ..const import EXPORT_DIR_NAME
 from ..media_source import store_ephemeral_ai_photo
