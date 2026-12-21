@@ -15,6 +15,14 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from .activity_log import (
+    ActuatorActivityTracker,
+    async_fire_activity_event,
+    async_fire_command_event,
+    command_state_transition,
+    priority_code,
+    resolve_device_and_status_entity,
+)
 from .adapters import (
     ClimateActuatorAdapter,
     HardwareAdapter,
@@ -57,14 +65,6 @@ from .engine import (
     evaluate_actuator_power_faults,
 )
 from .identifiers import config_entry_unique_id
-from .logbook import (
-    ActuatorActivityTracker,
-    async_fire_activity_event,
-    async_fire_command_event,
-    command_state_transition,
-    priority_code,
-    resolve_device_and_status_entity,
-)
 from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
 
 if TYPE_CHECKING:

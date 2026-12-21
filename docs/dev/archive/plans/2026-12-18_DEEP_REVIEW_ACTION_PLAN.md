@@ -180,7 +180,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 - **Dateien:**
   - [config_flow.py](../../../../custom_components/kraut_control/config_flow.py)
   - `flows/`: [\_\_init\_\_.py](../../../../custom_components/kraut_control/flows/__init__.py), [helpers.py](../../../../custom_components/kraut_control/flows/helpers.py), [options.py](../../../../custom_components/kraut_control/flows/options.py), [options_schemas.py](../../../../custom_components/kraut_control/flows/options_schemas.py), [selectors.py](../../../../custom_components/kraut_control/flows/selectors.py), [subentry.py](../../../../custom_components/kraut_control/flows/subentry.py), [subentry_schemas.py](../../../../custom_components/kraut_control/flows/subentry_schemas.py)
-  - [store.py](../../../../custom_components/kraut_control/store.py), [migration.py](../../../../custom_components/kraut_control/migration.py)
+  - [store.py](../../../../custom_components/kraut_control/persistence/store.py), [migration.py](../../../../custom_components/kraut_control/persistence/migration.py)
 - **Zugehörige Tests:** `test_config_flow.py`, `test_options_flow.py`, `test_subentry_flow.py`, `test_store_and_migration.py`
 - **Spezifische Prüfpunkte:**
   - **Progressive Disclosure:** Initialer Setup-Flow `<= 3` Schritte, mid-run-safe, saubere Validierungen (z. B. Min <= Max, Unterdruck nur mit separatem Abluftlüfter, Reconfigure-Pfade).
@@ -200,10 +200,10 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R7 — Services, Automationen, Blueprints, Repairs, Logbook & Diagnostics
 
 - **Dateien:**
-  - [services.py](../../../../custom_components/kraut_control/services.py), [services.yaml](../../../../custom_components/kraut_control/services.yaml)
+  - [services.py](../../../../custom_components/kraut_control/services/__init__.py), [services.yaml](../../../../custom_components/kraut_control/services.yaml)
   - [automation.py](../../../../custom_components/kraut_control/automation.py), [trigger.py](../../../../custom_components/kraut_control/trigger.py), [triggers.yaml](../../../../custom_components/kraut_control/triggers.yaml), [condition.py](../../../../custom_components/kraut_control/condition.py), [conditions.yaml](../../../../custom_components/kraut_control/conditions.yaml)
   - [critical_safety_alerts.yaml](../../../../blueprints/automation/kraut_control/critical_safety_alerts.yaml), [ai_grow_check.yaml](../../../../blueprints/automation/kraut_control/ai_grow_check.yaml)
-  - [repairs.py](../../../../custom_components/kraut_control/repairs.py), [logbook.py](../../../../custom_components/kraut_control/logbook.py), [diagnostics.py](../../../../custom_components/kraut_control/diagnostics.py), [system_health.py](../../../../custom_components/kraut_control/system_health.py)
+  - [repairs.py](../../../../custom_components/kraut_control/repairs/__init__.py), [logbook.py](../../../../custom_components/kraut_control/logbook.py), [diagnostics.py](../../../../custom_components/kraut_control/diagnostics.py), [system_health.py](../../../../custom_components/kraut_control/system_health.py)
 - **Zugehörige Tests:** `test_logbook.py`, `test_repairs_and_diagnostics.py`, `test_run_lifecycle_and_alerts.py`
 - **Spezifische Prüfpunkte:**
   - **Service-Validierung & Hassfest:** Übersetzte `ServiceValidationError`s, korrekte `supports_response`-Verträge, keine `device`-Filter in `services.yaml`-Target-Blöcken.
@@ -218,8 +218,8 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R8 — Run-Lifecycle, Grow-Journal, Kamera/Snapshots/Media & Export (inkl. Security)
 
 - **Dateien:**
-  - [run_lifecycle.py](../../../../custom_components/kraut_control/run_lifecycle.py), [journal.py](../../../../custom_components/kraut_control/journal.py), [journal_service.py](../../../../custom_components/kraut_control/journal_service.py)
-  - [snapshots.py](../../../../custom_components/kraut_control/snapshots.py), [media_source.py](../../../../custom_components/kraut_control/media_source.py), [export.py](../../../../custom_components/kraut_control/export.py)
+  - [run_lifecycle.py](../../../../custom_components/kraut_control/runs/lifecycle.py), [journal.py](../../../../custom_components/kraut_control/runs/journal.py), [journal_service.py](../../../../custom_components/kraut_control/runs/journal_service.py)
+  - [snapshots.py](../../../../custom_components/kraut_control/runs/snapshots.py), [media_source.py](../../../../custom_components/kraut_control/media_source.py), [export.py](../../../../custom_components/kraut_control/runs/export.py)
   - [export_zip_view.py](../../../../custom_components/kraut_control/frontend/export_zip_view.py), [snapshots_view.py](../../../../custom_components/kraut_control/frontend/snapshots_view.py)
 - **Zugehörige Tests:** `test_grow_journal.py`, `test_journal_crud.py`, `test_snapshots_camera.py`, `test_run_lifecycle_and_alerts.py`
 - **Spezifische Prüfpunkte:**
@@ -230,7 +230,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 #### R9 — AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend
 
 - **Dateien:**
-  - [ai_advisor.py](../../../../custom_components/kraut_control/ai_advisor.py), [setup_advisor.py](../../../../custom_components/kraut_control/setup_advisor.py), [field_guide.py](../../../../custom_components/kraut_control/frontend/field_guide.py)
+  - [ai_advisor.py](../../../../custom_components/kraut_control/advisors/ai.py), [setup_advisor.py](../../../../custom_components/kraut_control/advisors/setup.py), [field_guide.py](../../../../custom_components/kraut_control/frontend/field_guide.py)
 - **Zugehörige Tests:** `test_ai_analyze.py`, `test_setup_advisor.py`, `test_field_guide.py`
 - **Spezifische Prüfpunkte:**
   - **AI-Sicherheit (Read-Only):** Prompt-Aufbau, keine unkontrollierte Daten-Exfiltration, robuster Umgang mit Timeouts/Fehlern von `ai_task`, Validierung hochgeladener/angehängter Bilder (Größe, MIME-Type, Temp-File-Cleanup), Prompt-Injection-Härtung durch Nutzer-Freitexte.

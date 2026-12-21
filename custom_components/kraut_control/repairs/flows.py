@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
+from ..activity_log import async_fire_command_event
 from ..bindings import (
     ENTITY_BINDING_DOMAINS,
     collect_referenced_actuator_entities,
@@ -34,7 +35,6 @@ from ..const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from ..logbook import async_fire_command_event
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
 from ..runs.entry_runs import async_clear_irrigation_lockout
 from .issues import (

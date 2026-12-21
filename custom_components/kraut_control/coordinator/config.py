@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
 from ..const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
@@ -97,7 +98,6 @@ from ..engine import (
     resolve_effective_targets,
 )
 from ..identifiers import strip_actuator_role_prefix
-from ..logbook import async_fire_activity_event, resolve_device_and_status_entity
 from ..persistence import StoredGrowboxState
 from ..telemetry import safe_enum as _safe_enum
 from ..telemetry import safe_float as _safe_float

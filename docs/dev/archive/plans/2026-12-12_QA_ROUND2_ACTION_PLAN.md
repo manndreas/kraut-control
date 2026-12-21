@@ -69,7 +69,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 
 - **Aufwand / Risiko:** `S` / `Mittel` · **Bezug:** [IDEAS.md #2](../../IDEAS.md#2-dynamic-electricity-tariff-entity-conf_electricity_price_entity)
 - [ ] Optionale Entity `CONF_ELECTRICITY_PRICE_ENTITY` (`sensor.*` / `input_number.*`) mit Fallback auf statisches `electricity_price_per_kwh` ergänzen.
-- [ ] Inkrementelle Kostenintegration pro Tick (`run_cost += delta_kwh * max(0.0, current_price)`) in `StoredGrowboxState` & `LastRunSummary` persistieren (`STORAGE_MINOR_VERSION` erhöhen + Migration in [`store.py`](../../../../custom_components/kraut_control/store.py)).
+- [ ] Inkrementelle Kostenintegration pro Tick (`run_cost += delta_kwh * max(0.0, current_price)`) in `StoredGrowboxState` & `LastRunSummary` persistieren (`STORAGE_MINOR_VERSION` erhöhen + Migration in [`store.py`](../../../../custom_components/kraut_control/persistence/store.py)).
 - [ ] Tests für schwankende Spotpreise, Fallback bei `unavailable` und Store-Migration schreiben.
 
 ---
@@ -94,8 +94,8 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA_ROUNDS_1_2.md #24](../qa/2026-12-10_QA_ROUNDS_1_2.md#24-fähigkeiten-übersicht-der-konfigurierten-geräte--datengetriebene-anschaffungs-empfehlungen--gute-idee)
 - [x] Deterministische Fähigkeiten-Matrix pro Growbox ableiten (*Licht, Abluft, Umluft, Entfeuchtung, Befeuchtung, Kühlung, Heizung, Bewässerung, Lung Room, Sicherheit* → `Nicht vorhanden` / `Passiv` / `An/Aus` / `Stufen` / `Dimmbar`).
-- [x] Kompakte Sättigungs-/Bedarfs-Stundenzähler in `PersistentCounters` ([`store.py`](../../../../custom_components/kraut_control/store.py), `STORAGE_MINOR_VERSION`-Bump) mitführen (Warmup `>= 48–72 h`, Tending ausgeschlossen).
-- [x] Markenneutralen *Setup-Advisor* (inkl. positivem „Alles gut abgedeckt ✓“-Status) im Kraut-Guide und als Abschluss-Abschnitt im Run-Report ([`export.py`](../../../../custom_components/kraut_control/export.py)) anzeigen.
+- [x] Kompakte Sättigungs-/Bedarfs-Stundenzähler in `PersistentCounters` ([`store.py`](../../../../custom_components/kraut_control/persistence/store.py), `STORAGE_MINOR_VERSION`-Bump) mitführen (Warmup `>= 48–72 h`, Tending ausgeschlossen).
+- [x] Markenneutralen *Setup-Advisor* (inkl. positivem „Alles gut abgedeckt ✓“-Status) im Kraut-Guide und als Abschluss-Abschnitt im Run-Report ([`export.py`](../../../../custom_components/kraut_control/runs/export.py)) anzeigen.
 
 ### 2.4 CO₂-Sichtbarkeit & KWL-Depletion-Boost (`#8` Stufe 1)
 

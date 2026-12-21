@@ -20,6 +20,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from ..activity_log import ActuatorActivityTracker
 from ..adapters import (
     HardwareAdapter,
     ManualOverrideTracker,
@@ -58,7 +59,6 @@ from ..engine import (
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
-from ..logbook import ActuatorActivityTracker
 from ..lung_room import LungRoomDomainCoordinator
 from ..persistence import (
     KrautControlStore,

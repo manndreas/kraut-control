@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import Context
 
-from ..engine import ActuatorCommand, ActuatorStateSnapshot, PriorityTier, TickResult
-from ..logbook import (
+from ..activity_log import (
     async_fire_activity_event,
     async_fire_command_event,
     command_state_transition,
@@ -17,6 +16,7 @@ from ..logbook import (
     priority_code,
     resolve_device_and_status_entity,
 )
+from ..engine import ActuatorCommand, ActuatorStateSnapshot, PriorityTier, TickResult
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
