@@ -4,7 +4,8 @@
 > Python (`custom_components/kraut_control/`) and ~46k LOC TypeScript/Lit
 > (`frontend/src/`), tests excluded.
 > **Status:** Phases 1–3 and 5 done; Phase 4 partly done (TD-19 partly,
-> TD-22–TD-25 done; TD-20/TD-21 open); Phase 6 open.
+> TD-22–TD-25 done; TD-20/TD-21 open); Phase 6 nearly done (TD-30–TD-35 done;
+> TD-29 package layout open).
 
 This is the single backlog for architectural cleanups. Feature ideas stay in
 [IDEAS.md](../IDEAS.md); finished work moves to [archive/](../archive/README.md).
