@@ -1,0 +1,264 @@
+/**
+ * Lit `ReactiveController` managing the Grow Journal Lightbox dialog:
+ * snapshot/photo/timelapse opening, keyboard navigation (Escape, Tab focus
+ * trap, ArrowLeft/ArrowRight), delete-confirmation sub-state, trigger focus
+ * restoration, and live push reconciliation when snapshots shift or vanish.
+ */
+
+import type { ReactiveController, ReactiveControllerHost } from "lit";
+
+import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type {
+  JournalPayload,
+  JournalRunSummary,
+  JournalSnapshotItem,
+  JournalTimelineItem,
+} from "../../types.ts";
+import { formatClimateContext, formatJournalTimestamp, type LightboxMedia } from "./formatters.ts";
+
+export type JournalLightboxHost = ReactiveControllerHost & {
+  isConnected: boolean;
+  shadowRoot: ShadowRoot | null;
+};
+
+export interface JournalLightboxOptions {
+  getPayload: () => JournalPayload | null;
+  getLang: () => string;
+  getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
+  enqueueMediaFetch: (path: string, opts?: { priority?: boolean }) => void;
+}
+
+export class JournalLightboxController implements ReactiveController {
+  private readonly _host: JournalLightboxHost;
+  private readonly _options: JournalLightboxOptions;
+  private _media: LightboxMedia | null = null;
+  private _confirmDelete = false;
+  private _trigger: HTMLElement | null = null;
+
+  private readonly _onKeyDown = (ev: KeyboardEvent): void => {
+    if (!this._media) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      // First Escape cancels delete confirmation instead of dismissing the entire Lightbox.
+      if (this._confirmDelete) {
+        this._confirmDelete = false;
+        this._host.requestUpdate();
+        return;
+      }
+      this.close();
+      return;
+    }
+    if (ev.key === "Tab") {
+      this._trapFocus(ev);
+      return;
+    }
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.key === "ArrowLeft" && this._media.snapshotIndex != null) {
+      ev.preventDefault();
+      this.step(-1);
+    } else if (ev.key === "ArrowRight" && this._media.snapshotIndex != null) {
+      ev.preventDefault();
+      this.step(1);
+    }
+  };
+
+  constructor(host: JournalLightboxHost, options: JournalLightboxOptions) {
+    this._host = host;
+    this._options = options;
+    host.addController(this);
+  }
+
+  get media(): LightboxMedia | null {
+    return this._media;
+  }
+
+  get confirmDelete(): boolean {
+    return this._confirmDelete;
+  }
+
+  hostConnected(): void {
+    if (typeof window !== "undefined") {
+      window.addEventListener("keydown", this._onKeyDown);
+    }
+  }
+
+  hostDisconnected(): void {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("keydown", this._onKeyDown);
+    }
+  }
+
+  toggleConfirmDelete(): void {
+    this._confirmDelete = !this._confirmDelete;
+    this._host.requestUpdate();
+  }
+
+  cancelConfirmDelete(): void {
+    if (!this._confirmDelete) return;
+    this._confirmDelete = false;
+    this._host.requestUpdate();
+  }
+
+  /** Reset state silently without focus restoration (e.g. on run switch). */
+  reset(): void {
+    this._media = null;
+    this._confirmDelete = false;
+    this._trigger = null;
+    this._host.requestUpdate();
+  }
+
+  openSnapshot(index: number): void {
+    const snaps = this._options.getPayload()?.snapshots || [];
+    const snap = snaps[index];
+    if (!snap?.image_url) return;
+    this._options.enqueueMediaFetch(snap.image_url, { priority: true });
+    const L = this._options.getLabels();
+    const climate = formatClimateContext(snap);
+    const ts = formatJournalTimestamp(snap.captured_at, this._options.getLang());
+    this._setMedia({
+      path: snap.image_url,
+      filePath: snap.file_path || null,
+      title: `${L.day_prefix} ${snap.run_day} · ${snap.phase_label}`,
+      subtitle: [ts, climate].filter(Boolean).join(" · "),
+      snapshotIndex: index,
+    });
+  }
+
+  openPhotoUrl(item: JournalTimelineItem): void {
+    if (!item.image_url) return;
+    const snaps = this._options.getPayload()?.snapshots || [];
+    const matchIdx = snaps.findIndex((s) => s.image_url === item.image_url);
+    if (matchIdx >= 0) {
+      this.openSnapshot(matchIdx);
+      return;
+    }
+    this._options.enqueueMediaFetch(item.image_url, { priority: true });
+    const L = this._options.getLabels();
+    const climate = formatClimateContext(item);
+    const ts = formatJournalTimestamp(item.timestamp_utc, this._options.getLang());
+    this._setMedia({
+      path: item.image_url,
+      filePath: item.file_path || item.snapshot_path || null,
+      title: `${L.day_prefix} ${item.run_day ?? 1} · ${item.phase_label}`,
+      subtitle: [ts, climate].filter(Boolean).join(" · "),
+      snapshotIndex: null,
+    });
+  }
+
+  openTimelapse(run: JournalRunSummary): void {
+    if (!run.timelapse_url) return;
+    this._options.enqueueMediaFetch(run.timelapse_url, { priority: true });
+    const L = this._options.getLabels();
+    this._setMedia({
+      path: run.timelapse_url,
+      filePath: null,
+      title: `${L.timelapse_title} · ${run.run_name || run.run_id}`,
+      subtitle: `${run.snapshot_count} ${L.photos_unit}`,
+      snapshotIndex: null,
+    });
+  }
+
+  step(delta: number): void {
+    const cur = this._media;
+    const snaps = this._options.getPayload()?.snapshots || [];
+    if (!cur || cur.snapshotIndex == null || snaps.length < 2) return;
+    const nextIdx = (cur.snapshotIndex + delta + snaps.length) % snaps.length;
+    this.openSnapshot(nextIdx);
+  }
+
+  close(): void {
+    this._media = null;
+    this._confirmDelete = false;
+    const prev = this._trigger;
+    this._trigger = null;
+    this._host.requestUpdate();
+    // Restore focus after dialog unmount, falling back if the original trigger was deleted.
+    void this._host.updateComplete.then(() => {
+      if (prev?.isConnected && typeof prev.focus === "function") {
+        prev.focus();
+        return;
+      }
+      const fallback = this._host.shadowRoot?.querySelector<HTMLElement>(
+        '[data-capture-snapshot="true"], #jr-run-select, [data-toggle-composer="true"]',
+      );
+      fallback?.focus?.();
+    });
+  }
+
+  /** Re-index or close open Lightbox after a live payload update shifts/removes snapshots. */
+  reconcile(
+    snapshots: readonly JournalSnapshotItem[],
+    timeline: readonly JournalTimelineItem[],
+  ): void {
+    if (!this._media) return;
+    const lb = this._media;
+    if (lb.snapshotIndex != null) {
+      const nextIdx = snapshots.findIndex(
+        (snap) =>
+          (lb.filePath && snap.file_path === lb.filePath) ||
+          (snap.image_url && snap.image_url === lb.path),
+      );
+      if (nextIdx < 0) {
+        this.close();
+      } else if (nextIdx !== lb.snapshotIndex) {
+        this._media = { ...lb, snapshotIndex: nextIdx };
+        this._host.requestUpdate();
+      }
+    } else if (lb.filePath) {
+      const stillExists =
+        snapshots.some((snap) => snap.file_path === lb.filePath) ||
+        timeline.some(
+          (item) => item.file_path === lb.filePath || item.snapshot_path === lb.filePath,
+        );
+      if (!stillExists) {
+        this.close();
+      }
+    }
+  }
+
+  private _setMedia(media: LightboxMedia): void {
+    // Save trigger only on initial open; check shadowRoot first due to Shadow DOM retargeting.
+    if (!this._media) {
+      const active =
+        (this._host.shadowRoot?.activeElement as HTMLElement | null) ||
+        (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
+      this._trigger = active;
+    }
+    this._confirmDelete = false;
+    this._media = media;
+    this._host.requestUpdate();
+    void this._host.updateComplete.then(() => {
+      const closeBtn = this._host.shadowRoot?.querySelector<HTMLElement>(
+        '[data-close-lightbox="true"]',
+      );
+      closeBtn?.focus?.();
+    });
+  }
+
+  private _trapFocus(ev: KeyboardEvent): void {
+    const dialog = this._host.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
+    if (!dialog) return;
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    if (!focusables.length) {
+      ev.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    // Must read shadowRoot.activeElement; document.activeElement stops at the custom element host.
+    const active = this._host.shadowRoot?.activeElement as HTMLElement | null;
+    if (ev.shiftKey) {
+      if (!active || active === first || !dialog.contains(active)) {
+        ev.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      ev.preventDefault();
+      first.focus();
+    }
+  }
+}

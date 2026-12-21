@@ -1,0 +1,132 @@
+/**
+ * Lit `ReactiveController` managing the Grow Journal Export drawer
+ * (open/close state, single-run vs all-runs scope, Markdown/JSON/ZIP download,
+ * and busy/toast/error feedback).
+ */
+
+import type { ReactiveControllerHost } from "lit";
+
+import { extractHaErrorMessage } from "../../errors.ts";
+import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
+import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { showToast } from "../../toast.ts";
+import type { HomeAssistant, JournalPayload, ReportFormat } from "../../types.ts";
+
+export type ExportScope = "run" | "all";
+
+export interface JournalExportOptions {
+  getHass: () => HomeAssistant | null;
+  getPayload: () => JournalPayload | null;
+  getFallbackEntity: () => string | undefined;
+  getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
+  onOpen?: () => void;
+  setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
+}
+
+export class JournalExportController {
+  private readonly _host: ReactiveControllerHost & HTMLElement;
+  private readonly _options: JournalExportOptions;
+  private _open = false;
+  private _scope: ExportScope = "run";
+  private _downloading = false;
+  private _downloadingFormat: ReportFormat | "zip" | null = null;
+
+  constructor(host: ReactiveControllerHost & HTMLElement, options: JournalExportOptions) {
+    this._host = host;
+    this._options = options;
+  }
+
+  get open(): boolean {
+    return this._open;
+  }
+
+  get scope(): ExportScope {
+    return this._scope;
+  }
+
+  get downloading(): boolean {
+    return this._downloading;
+  }
+
+  get downloadingFormat(): ReportFormat | "zip" | null {
+    return this._downloadingFormat;
+  }
+
+  toggle(): void {
+    this._open = !this._open;
+    if (this._open) {
+      this._options.onOpen?.();
+    }
+    this._host.requestUpdate();
+  }
+
+  close(): void {
+    if (!this._open) return;
+    this._open = false;
+    this._host.requestUpdate();
+  }
+
+  setScope(scope: ExportScope): void {
+    this._scope = scope;
+    this._host.requestUpdate();
+  }
+
+  reset(): void {
+    this._open = false;
+    this._host.requestUpdate();
+  }
+
+  async download(format: ReportFormat | "zip"): Promise<void> {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const run = payload?.selected_run;
+    const L = this._options.getLabels();
+    if (!hass || !run || this._downloading) return;
+
+    this._downloading = true;
+    this._downloadingFormat = format;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      // "all" only applies with multiple runs; backend expects "current" for an active single run.
+      const isAll = this._scope === "all" && (payload?.runs?.length ?? 0) > 1;
+      const scope = isAll ? "all" : run.status === "active" ? "current" : run.run_id;
+      let filename: string;
+      if (format === "zip") {
+        const zipUrl = isAll
+          ? payload?.export_zip_all_url ||
+            (payload?.entry_id ? `/api/kraut_control/export_zip/${payload.entry_id}/all` : "")
+          : run.export_zip_url ||
+            payload?.export_zip_url ||
+            (payload?.entry_id
+              ? `/api/kraut_control/export_zip/${payload.entry_id}/${run.run_id}`
+              : "");
+        const res = await downloadGrowZip(hass, {
+          url: zipUrl,
+          growboxName: payload.growbox || "Growbox",
+          runSelection: scope,
+        });
+        filename = res.filename;
+      } else {
+        if (!entityId) return;
+        const res = await downloadGrowReport(hass, {
+          entityId,
+          growboxName: payload.growbox || "Growbox",
+          runSelection: scope,
+          format,
+        });
+        filename = res.filename;
+      }
+      const doneMsg = L.downloaded.replace("{filename}", filename);
+      showToast(doneMsg, { host: this._host, kind: "success" });
+    } catch (err) {
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.download_error} ${msg}`, "is-error");
+    } finally {
+      this._downloading = false;
+      this._downloadingFormat = null;
+      this._host.requestUpdate();
+    }
+  }
+}

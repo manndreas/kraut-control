@@ -581,14 +581,14 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
     entry.runtime_data.coordinator.data = orig_data
 
-    ts_source = (
-        _REPO_ROOT / "frontend" / "src" / "cards" / "field_guide" / "field-guide-card.ts"
+    ai_ctrl_source = (
+        _REPO_ROOT / "frontend" / "src" / "cards" / "field_guide" / "ai_controller.ts"
     ).read_text(encoding="utf-8")
     live_ts_source = (
         _REPO_ROOT / "frontend" / "src" / "cards" / "field_guide" / "live.ts"
     ).read_text(encoding="utf-8")
     assert "tgt.night_temp_c" in live_ts_source
-    assert "_aiStateByTent" in ts_source
+    assert "_stateByTent" in ai_ctrl_source
 
     await hass.config_entries.async_unload(entry2.entry_id)
     await hass.config_entries.async_remove(entry2.entry_id)
