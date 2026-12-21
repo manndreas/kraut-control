@@ -9,7 +9,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...adapters import SwitchedDimmerAdapter
 from ...capabilities import is_grow_light_dimmable
 from ...coercion import days_since as _days_since
 from ...const import (
@@ -672,8 +671,10 @@ def _build_light_summary(
         return None
 
     light_adapter = coord.adapters.get(grow_light_eid)
-    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or is_grow_light_dimmable(
-        hass, grow_light_eid
+    is_dimmable = (
+        light_adapter.ui_capability_kind() == "variable"
+        if light_adapter is not None
+        else is_grow_light_dimmable(hass, grow_light_eid)
     )
     actual_is_on, is_unavailable, level_pct, _, _ = _read_light_telemetry(
         hass, coord.adapters, grow_light_eid, now_utc

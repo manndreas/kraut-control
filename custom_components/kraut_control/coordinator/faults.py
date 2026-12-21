@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 
-from ..adapters import AcInfinityUisAdapter, HardwareAdapter, SwitchedDimmerAdapter
+from ..adapters import HardwareAdapter
 from ..bindings import collect_referenced_sensor_entities
 from ..const import (
     CONF_GROW_LIGHT,
@@ -83,10 +83,7 @@ def _collect_sensor_and_adapter_faults(
             acc.add_reason("actuator_command_failed")
             for eid in adapter.watched_entity_ids:
                 acc.add_entity(eid)
-        if (
-            isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
-            and adapter.has_controller_mode_conflict()
-        ):
+        if adapter.has_controller_mode_conflict():
             acc.add("controller_mode_conflict", adapter.mode_entity_id or act_id)
 
 

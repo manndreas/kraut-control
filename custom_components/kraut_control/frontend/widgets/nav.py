@@ -6,7 +6,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
 from ...const import CONF_TENT_CAMERA
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
@@ -69,10 +68,7 @@ def build_nav_summary_response(
                 actuator_entity_ids.append(eid)
         snap = adapter.read_snapshot(now_utc=now_utc)
         is_unavail = _is_adapter_unavailable(hass, adapter)
-        mode_conflict = (
-            isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
-            and adapter.has_controller_mode_conflict()
-        )
+        mode_conflict = adapter.has_controller_mode_conflict()
         hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
         # Paused counts independently of fault/active (a held device can still be on or faulted);
         # faults suppress devices_active so unavailable devices are not counted as running.

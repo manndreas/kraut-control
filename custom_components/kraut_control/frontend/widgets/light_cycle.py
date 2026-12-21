@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...adapters import HardwareAdapter, SwitchedDimmerAdapter
+from ...adapters import HardwareAdapter
 from ...capabilities import is_grow_light_dimmable
 from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT
 from ...engine import (
@@ -146,10 +146,10 @@ def build_light_cycle_response(
         else None
     )
     light_adapter = coord.adapters.get(grow_light_eid) if grow_light_eid is not None else None
-    # SwitchedDimmerAdapter keys on the relay switch.* entity, which _is_grow_light_dimmable
-    # classifies as non-dimmable on its own.
-    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or is_grow_light_dimmable(
-        hass, grow_light_eid
+    is_dimmable = (
+        light_adapter.ui_capability_kind() == "variable"
+        if light_adapter is not None
+        else is_grow_light_dimmable(hass, grow_light_eid)
     )
     (
         actual_light_is_on,
