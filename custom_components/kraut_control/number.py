@@ -575,18 +575,34 @@ class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
         self,
         coordinator: KrautControlCoordinator,
         description: KrautControlNumberDescription,
+        *,
+        subentry: ConfigSubentry | None = None,
+        subentry_model: str = "Modular Subsystem",
     ) -> None:
-        super().__init__(coordinator, description.key)
+        super().__init__(
+            coordinator,
+            description.key,
+            subentry=subentry,
+            subentry_model=subentry_model,
+        )
         self.entity_description = description
+
+    def _read_raw_value(self) -> Any:
+        return self.coordinator.entry.options.get(
+            self.entity_description.option_key,
+            self.entity_description.default_value,
+        )
+
+    async def _async_write_value(self, clamped: float) -> None:
+        await self.coordinator.async_update_option_value(
+            self.entity_description.option_key,
+            clamped,
+        )
 
     @property
     def native_value(self) -> float:
         """Return the current configured value."""
-        raw = self.coordinator.entry.options.get(
-            self.entity_description.option_key,
-            self.entity_description.default_value,
-        )
-        return _safe_float(raw, self.entity_description.default_value)
+        return _safe_float(self._read_raw_value(), self.entity_description.default_value)
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist the updated tuning value and trigger an evaluation tick."""
@@ -596,16 +612,11 @@ class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
             min_value=self.entity_description.native_min_value,
             max_value=self.entity_description.native_max_value,
         )
-        await self.coordinator.async_update_option_value(
-            self.entity_description.option_key,
-            clamped,
-        )
+        await self._async_write_value(clamped)
 
 
-class KrautControlLungRoomNumber(KrautControlEntity, NumberEntity):
+class KrautControlLungRoomNumber(KrautControlConfigNumber):
     """Number entity persisting Lung-Room limits onto the shared Lung-Room subentry."""
-
-    entity_description: KrautControlNumberDescription
 
     def __init__(
         self,
@@ -615,34 +626,21 @@ class KrautControlLungRoomNumber(KrautControlEntity, NumberEntity):
     ) -> None:
         super().__init__(
             coordinator,
-            description.key,
+            description,
             subentry=subentry,
             subentry_model="Coupled Lung Room",
         )
-        self.entity_description = description
 
-    @property
-    def native_value(self) -> float:
-        """Return the current configured Lung-Room threshold."""
+    def _read_raw_value(self) -> Any:
         sub = self.coordinator.lung_room_subentry
-        raw = (
-            sub.data.get(
-                self.entity_description.option_key,
-                self.entity_description.default_value,
-            )
-            if sub is not None
-            else self.entity_description.default_value
+        if sub is None:
+            return self.entity_description.default_value
+        return sub.data.get(
+            self.entity_description.option_key,
+            self.entity_description.default_value,
         )
-        return _safe_float(raw, self.entity_description.default_value)
 
-    async def async_set_native_value(self, value: float) -> None:
-        """Persist the updated Lung-Room threshold and sync sharing sibling growboxes."""
-        clamped = _validate_and_clamp_number(
-            value,
-            entity_key=self.entity_description.key,
-            min_value=self.entity_description.native_min_value,
-            max_value=self.entity_description.native_max_value,
-        )
+    async def _async_write_value(self, clamped: float) -> None:
         await self.coordinator.async_update_lung_room_setting(
             self.entity_description.option_key,
             clamped,

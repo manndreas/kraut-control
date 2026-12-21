@@ -1,6 +1,9 @@
-"""Shared entity-matching helpers for KrautControl triggers and conditions."""
+"""Shared declarative specs and entity-matching helpers for triggers and conditions."""
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final
 
 from homeassistant.components.binary_sensor.const import (
     DOMAIN as BINARY_SENSOR_DOMAIN,
@@ -21,6 +24,50 @@ PROBLEM_DOMAIN_SPECS: dict[str, DomainSpec] = {
 ANY_BINARY_SENSOR_SPECS: dict[str, DomainSpec] = {
     BINARY_SENSOR_DOMAIN: DomainSpec(),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class BinaryAutomationSpec:
+    """Single source of truth for a paired KrautControl trigger and condition."""
+
+    key: str
+    unique_id_suffix: str | tuple[str, ...]
+    # Readiness indicators without device_class=PROBLEM match any binary_sensor.
+    problem_only: bool = True
+
+    @property
+    def domain_specs(self) -> dict[str, DomainSpec]:
+        """Return HA ``DomainSpec`` filter matching this binary sensor's device class."""
+        return PROBLEM_DOMAIN_SPECS if self.problem_only else ANY_BINARY_SENSOR_SPECS
+
+
+AUTOMATION_SPECS: Final[tuple[BinaryAutomationSpec, ...]] = (
+    BinaryAutomationSpec(
+        key="condensation_risk",
+        unique_id_suffix=("_condensation_risk", "_lung_room_mold_risk"),
+    ),
+    BinaryAutomationSpec(
+        key="dark_period_light_leak",
+        unique_id_suffix="_dark_period_light_leak",
+    ),
+    BinaryAutomationSpec(
+        key="device_fault",
+        unique_id_suffix="_device_fault",
+    ),
+    BinaryAutomationSpec(
+        key="irrigation_lockout",
+        unique_id_suffix="_irrigation_lockout",
+    ),
+    BinaryAutomationSpec(
+        key="curing_burp_needed",
+        unique_id_suffix="_curing_burp_needed",
+    ),
+    BinaryAutomationSpec(
+        key="drying_equilibrium_ready",
+        unique_id_suffix="_drying_equilibrium_ready",
+        problem_only=False,
+    ),
+)
 
 
 def filter_kraut_binary_entities(

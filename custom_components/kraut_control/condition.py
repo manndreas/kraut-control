@@ -7,113 +7,44 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.condition import Condition, EntityStateConditionBase
 
 from .automation import (
-    ANY_BINARY_SENSOR_SPECS,
-    PROBLEM_DOMAIN_SPECS,
+    AUTOMATION_SPECS,
+    BinaryAutomationSpec,
     filter_kraut_binary_entities,
 )
 
 
-# All conditions set _primary_entities_only = False because HA's default (True) excludes
-# EntityCategory.DIAGNOSTIC binary sensors used by KrautControl.
-class CondensationRiskCondition(EntityStateConditionBase):
-    """Check whether a growbox or lung room currently reports condensation / mold risk."""
+def _build_condition_class(spec: BinaryAutomationSpec) -> type[EntityStateConditionBase]:
+    """Build a KrautControl ``EntityStateConditionBase`` subclass from ``spec``."""
+    suffix = spec.unique_id_suffix
 
-    _domain_specs = PROBLEM_DOMAIN_SPECS
-    _states = {STATE_ON}
-    _primary_entities_only = False
+    # _primary_entities_only = False because HA's default excludes DIAGNOSTIC binary sensors.
+    class _KrautBinaryCondition(EntityStateConditionBase):
+        _domain_specs = spec.domain_specs
+        _states = {STATE_ON}
+        _primary_entities_only = False
 
-    def entity_filter(self, entities: set[str]) -> set[str]:
-        return filter_kraut_binary_entities(
-            self._hass,
-            super().entity_filter(entities),
-            unique_id_suffix=("_condensation_risk", "_lung_room_mold_risk"),
-        )
+        def entity_filter(self, entities: set[str]) -> set[str]:
+            return filter_kraut_binary_entities(
+                self._hass,
+                super().entity_filter(entities),
+                unique_id_suffix=suffix,
+            )
 
-
-class DarkPeriodLightLeakCondition(EntityStateConditionBase):
-    """Check whether a growbox currently reports a flowering dark-period light leak."""
-
-    _domain_specs = PROBLEM_DOMAIN_SPECS
-    _states = {STATE_ON}
-    _primary_entities_only = False
-
-    def entity_filter(self, entities: set[str]) -> set[str]:
-        return filter_kraut_binary_entities(
-            self._hass,
-            super().entity_filter(entities),
-            unique_id_suffix="_dark_period_light_leak",
-        )
+    _KrautBinaryCondition.__name__ = f"{spec.key.title().replace('_', '')}Condition"
+    return _KrautBinaryCondition
 
 
-class DeviceFaultCondition(EntityStateConditionBase):
-    """Check whether a growbox currently reports a sensor, actuator, or hardware fault."""
-
-    _domain_specs = PROBLEM_DOMAIN_SPECS
-    _states = {STATE_ON}
-    _primary_entities_only = False
-
-    def entity_filter(self, entities: set[str]) -> set[str]:
-        return filter_kraut_binary_entities(
-            self._hass,
-            super().entity_filter(entities),
-            unique_id_suffix="_device_fault",
-        )
-
-
-class IrrigationLockoutCondition(EntityStateConditionBase):
-    """Check whether an irrigation zone is currently locked out by a watchdog."""
-
-    _domain_specs = PROBLEM_DOMAIN_SPECS
-    _states = {STATE_ON}
-    _primary_entities_only = False
-
-    def entity_filter(self, entities: set[str]) -> set[str]:
-        return filter_kraut_binary_entities(
-            self._hass,
-            super().entity_filter(entities),
-            unique_id_suffix="_irrigation_lockout",
-        )
-
-
-class CuringBurpNeededCondition(EntityStateConditionBase):
-    """Check whether a curing jar currently requires burping."""
-
-    _domain_specs = PROBLEM_DOMAIN_SPECS
-    _states = {STATE_ON}
-    _primary_entities_only = False
-
-    def entity_filter(self, entities: set[str]) -> set[str]:
-        return filter_kraut_binary_entities(
-            self._hass,
-            super().entity_filter(entities),
-            unique_id_suffix="_curing_burp_needed",
-        )
-
-
-class DryingEquilibriumCondition(EntityStateConditionBase):
-    """Check whether a drying tent currently reports 24h steady-state jar readiness."""
-
-    # Readiness indicator without device_class=PROBLEM, so match any binary_sensor.
-    _domain_specs = ANY_BINARY_SENSOR_SPECS
-    _states = {STATE_ON}
-    _primary_entities_only = False
-
-    def entity_filter(self, entities: set[str]) -> set[str]:
-        return filter_kraut_binary_entities(
-            self._hass,
-            super().entity_filter(entities),
-            unique_id_suffix="_drying_equilibrium_ready",
-        )
-
-
-CONDITIONS: dict[str, type[Condition]] = {
-    "condensation_risk": CondensationRiskCondition,
-    "dark_period_light_leak": DarkPeriodLightLeakCondition,
-    "device_fault": DeviceFaultCondition,
-    "irrigation_lockout": IrrigationLockoutCondition,
-    "curing_burp_needed": CuringBurpNeededCondition,
-    "drying_equilibrium_ready": DryingEquilibriumCondition,
+_CONDITION_CLASSES: dict[str, type[EntityStateConditionBase]] = {
+    spec.key: _build_condition_class(spec) for spec in AUTOMATION_SPECS
 }
+CONDITIONS: dict[str, type[Condition]] = dict(_CONDITION_CLASSES)
+
+CondensationRiskCondition = _CONDITION_CLASSES["condensation_risk"]
+DarkPeriodLightLeakCondition = _CONDITION_CLASSES["dark_period_light_leak"]
+DeviceFaultCondition = _CONDITION_CLASSES["device_fault"]
+IrrigationLockoutCondition = _CONDITION_CLASSES["irrigation_lockout"]
+CuringBurpNeededCondition = _CONDITION_CLASSES["curing_burp_needed"]
+DryingEquilibriumCondition = _CONDITION_CLASSES["drying_equilibrium_ready"]
 
 
 async def async_get_conditions(hass: HomeAssistant) -> dict[str, type[Condition]]:
