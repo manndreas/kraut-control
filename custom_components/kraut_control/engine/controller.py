@@ -33,8 +33,9 @@ from .models import (
     ZoneKind,
 )
 from .photoperiod import (
-    compute_light_schedule_decision,
+    LightScheduleParams,
     compute_next_light_transition_utc,
+    evaluate_light_schedule,
     evaluate_photoperiod_window,
     time_to_minutes,
 )
@@ -227,28 +228,30 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     light_actuators = by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
     current_light_pct = _observed_light_level_pct(light_actuators)
 
-    light_decision = compute_light_schedule_decision(
+    light_decision = evaluate_light_schedule(
         photo_win,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        canopy_temp_c=snapshot.growbox.temperature_c,
-        min_dim_percent=cfg.min_dim_percent,
-        max_dim_percent=cfg.max_light_intensity_pct,
-        intensity_mode=cfg.light_intensity_mode,
-        phase_default_pct=targets.default_light_intensity_pct,
-        measured_ppfd_umol=snapshot.growbox.ppfd_umol,
-        target_ppfd_band=targets.target_ppfd_umol,
-        current_light_pct=current_light_pct,
-        ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
-        # Freeze closed-loop PPFD on raw door contact; shadows/room light skew readings at once.
-        freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
-        sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
-        sunset_ramp_minutes=cfg.sunset_ramp_minutes,
-        thermal_dim_start_c=cfg.thermal_dim_start_c,
-        thermal_critical_shutoff_c=cfg.thermal_critical_shutoff_c,
-        thermal_shutoff_latched=snapshot.counters.thermal_shutoff_latched,
-        thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
-        inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
+        LightScheduleParams(
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+            canopy_temp_c=snapshot.growbox.temperature_c,
+            min_dim_percent=cfg.min_dim_percent,
+            max_dim_percent=cfg.max_light_intensity_pct,
+            intensity_mode=cfg.light_intensity_mode,
+            phase_default_pct=targets.default_light_intensity_pct,
+            measured_ppfd_umol=snapshot.growbox.ppfd_umol,
+            target_ppfd_band=targets.target_ppfd_umol,
+            current_light_pct=current_light_pct,
+            ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
+            # Freeze closed-loop PPFD on raw door contact; shadows/room light skew readings at once.
+            freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
+            sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
+            sunset_ramp_minutes=cfg.sunset_ramp_minutes,
+            thermal_dim_start_c=cfg.thermal_dim_start_c,
+            thermal_critical_shutoff_c=cfg.thermal_critical_shutoff_c,
+            thermal_shutoff_latched=snapshot.counters.thermal_shutoff_latched,
+            thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
+            inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
+        ),
     )
     if light_decision.thermal_shutoff_active:
         safety_events.append(
@@ -327,7 +330,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         burp_ids=burp_ids,
         next_wakeup=next_wakeup,
         next_light_transition_utc=next_light_transition_utc,
-        safety_events=safety_events,
+        safety_events=tuple(safety_events),
     )
 
 
@@ -549,15 +552,17 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
 
     plan = compute_climate_and_fan_plan(ctx)
     # Skip power-fault checks in Advisor mode since planned commands are not dispatched.
-    if snapshot.operating_mode is not OperatingMode.ADVISOR:
-        ctx.safety_events.extend(
-            evaluate_actuator_power_faults(
-                snapshot.actuators,
-                plan.commands,
-                snapshot.now_utc,
-                zone=ZoneKind.GROWBOX,
-            )
+    power_fault_events = (
+        evaluate_actuator_power_faults(
+            snapshot.actuators,
+            plan.commands,
+            snapshot.now_utc,
+            zone=ZoneKind.GROWBOX,
         )
+        if snapshot.operating_mode is not OperatingMode.ADVISOR
+        else ()
+    )
+    all_safety_events = (*ctx.safety_events, *plan.safety_events, *power_fault_events)
 
     observed_light_on, observed_light_level, observed_exhaust_on, observed_moisture_on = (
         _resolve_observed_operating_state(ctx, plan)
@@ -614,7 +619,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             reason_key=plan.headline_reason,
             active_priority=plan.active_priority,
             commands=p0_cutoffs,
-            safety_events=tuple(ctx.safety_events),
+            safety_events=all_safety_events,
             next_wakeup_utc=ctx.next_wakeup,
             counters=updated_counters,
             advisor_recommendation=recommendation,
@@ -635,7 +640,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         reason_key=plan.headline_reason,
         active_priority=plan.active_priority,
         commands=plan.commands,
-        safety_events=tuple(ctx.safety_events),
+        safety_events=all_safety_events,
         next_wakeup_utc=ctx.next_wakeup,
         counters=updated_counters,
         growbox_metrics=ctx.grow_metrics,

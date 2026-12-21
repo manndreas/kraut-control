@@ -23,6 +23,7 @@ from .models import (
     RangeBand,
     SafetyEvent,
     TickSnapshot,
+    UnmetDemandFlags,
     ZoneKind,
 )
 from .photoperiod import (
@@ -56,7 +57,8 @@ class ClimatePlanResult:
     pi_integral: float
     lung_demand: LungRoomDemand | None
     active_moisture_intervention: bool
-    unmet_flags: tuple[bool, bool, bool, bool]
+    unmet_flags: UnmetDemandFlags
+    safety_events: tuple[SafetyEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,12 +330,16 @@ def _build_tending_plan(
             window_open=ctx.debounced_lung_window_open,
         ),
         active_moisture_intervention=False,
-        # Positional order (dehum, hum, heat, cool) is unpacked in tick_status.update_counters.
-        unmet_flags=(False, False, False, False),
+        unmet_flags=UnmetDemandFlags(),
     )
 
 
-def _evaluate_climate_needs(ctx: TickContext, *, has_exhaust: bool) -> _ClimateNeeds:
+def _evaluate_climate_needs(
+    ctx: TickContext,
+    *,
+    has_exhaust: bool,
+    safety_events: list[SafetyEvent],
+) -> _ClimateNeeds:
     snapshot = ctx.snapshot
     cfg = snapshot.config
     targets = snapshot.targets
@@ -366,7 +372,7 @@ def _evaluate_climate_needs(ctx: TickContext, *, has_exhaust: bool) -> _ClimateN
             and ctx.grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
         )
         if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
-            ctx.safety_events.append(
+            safety_events.append(
                 SafetyEvent(
                     code="botrytis_mold_ceiling",
                     priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
@@ -795,7 +801,8 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         return _build_tending_plan(ctx, base_commands=commands, min_exhaust=min_exhaust)
 
     has_exhaust = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
-    needs = _evaluate_climate_needs(ctx, has_exhaust=has_exhaust)
+    plan_safety_events: list[SafetyEvent] = []
+    needs = _evaluate_climate_needs(ctx, has_exhaust=has_exhaust, safety_events=plan_safety_events)
     exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral, exhaust_reason = (
         _compute_exhaust_plan(
             ctx,
@@ -939,7 +946,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
                 needs.high_temp_override or ctx.light_decision.thermal_shutoff_active
             ),
         ),
-        ctx.safety_events,
+        plan_safety_events,
     )
 
     has_cooler = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.COOLER))
@@ -985,15 +992,15 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         pi_integral=round(pi_integral, 4),
         lung_demand=lung_demand,
         active_moisture_intervention=actual_hum_on or actual_dehum_on,
-        # Positional order (dehum, hum, heat, cool) is unpacked in tick_status.update_counters.
-        unmet_flags=(
-            (needs.drying_saturated or needs.mold_risk) and not actual_dehum_on,
-            needs.need_humidifying and not actual_hum_on,
-            needs.need_heating and not actual_heater_on,
-            (
+        unmet_flags=UnmetDemandFlags(
+            dehum=(needs.drying_saturated or needs.mold_risk) and not actual_dehum_on,
+            hum=needs.need_humidifying and not actual_hum_on,
+            heat=needs.need_heating and not actual_heater_on,
+            cool=(
                 (needs.cooling_saturated and not actual_cooler_on)
                 or needs.high_temp_override
                 or ctx.light_decision.thermal_shutoff_active
             ),
         ),
+        safety_events=tuple(plan_safety_events),
     )

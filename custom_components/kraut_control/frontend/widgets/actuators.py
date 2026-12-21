@@ -31,7 +31,7 @@ from ...adapters import (
 )
 from ...capabilities import is_grow_light_dimmable
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
-from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
+from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, command_rank
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -281,13 +281,6 @@ def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bo
         if st is None or is_state_unavailable(st):
             return True
     return False
-
-
-def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
-    # P0/P1 safety commands always win; otherwise prefer active ON over idle OFF
-    # on shared/dual-mode actuators, breaking ties by priority tier.
-    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
 
 def _format_composite_vent_target(
@@ -613,7 +606,7 @@ def _collect_ranked_commands(
     ranked: dict[str, ActuatorCommand] = target if target is not None else {}
     for cmd in commands:
         prev = ranked.get(cmd.actuator_id)
-        if prev is None or _command_rank(cmd) < _command_rank(prev):
+        if prev is None or command_rank(cmd) < command_rank(prev):
             ranked[cmd.actuator_id] = cmd
     return ranked
 

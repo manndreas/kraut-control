@@ -98,7 +98,8 @@ def _collect_power_fault_entities(
             if light_eid and light_eid not in power_fault_eids:
                 power_fault_eids.append(light_eid)
             continue
-        base_code, _, target_id = ev.code.partition(":")
+        base_code = ev.base_code
+        target_id = ev.resolved_target_id
         resolved_target = strip_actuator_role_prefix(target_id) if target_id else ""
         if (
             base_code

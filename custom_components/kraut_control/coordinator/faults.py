@@ -147,9 +147,8 @@ def _collect_safety_event_faults(
             if (ppfd_eid := _opt_str(entry.options.get(CONF_PPFD_SENSOR))) is not None:
                 acc.add_entity(ppfd_eid)
             continue
-        # Targeted power/failure events use "<code>:<actuator_id>"; partition on the first ":"
-        # because target_id may itself carry a role prefix (e.g. "heater:climate.x").
-        base_code, _, target_id = ev.code.partition(":")
+        base_code = ev.base_code
+        target_id = ev.resolved_target_id
         if base_code in _TARGETED_SAFETY_FAULT_CODES:
             acc.add_reason(base_code)
             if target_id:
