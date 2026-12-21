@@ -1,0 +1,482 @@
+/**
+ * Lit `ReactiveController` managing Grow Journal mutations and editor forms:
+ * - Add-note composer (category, text, backdate timestamp, photo attach mode)
+ * - Run-metadata editor drawer
+ * - Inline entry edit and entry/snapshot delete confirmation states
+ * - Immediate camera snapshot capture
+ */
+
+import type { ReactiveControllerHost } from "lit";
+
+import { extractHaErrorMessage } from "../../errors.ts";
+import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { showToast } from "../../toast.ts";
+import type {
+  HomeAssistant,
+  JournalPayload,
+  JournalRunSummary,
+  JournalSnapshotItem,
+  JournalTimelineItem,
+} from "../../types.ts";
+import {
+  addJournalEntryService,
+  captureSnapshotService,
+  deleteJournalEntryService,
+  deleteSnapshotService,
+  saveRunMetadataService,
+  updateJournalEntryService,
+} from "./actions.ts";
+import type { EntryEditDraft, PhotoAttachMode, RunMetadataDraft } from "./formatters.ts";
+import { isoToDatetimeLocal } from "./timeline.ts";
+
+export interface JournalComposerOptions {
+  getHass: () => HomeAssistant | null;
+  getPayload: () => JournalPayload | null;
+  getFallbackEntity: () => string | undefined;
+  getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
+  isActiveMutationTarget: (runSelector: string) => boolean;
+  reloadRun: (runSelector: string) => Promise<void>;
+  setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
+  onPanelOpen: () => void;
+  onSnapshotDeleted: (filePath: string) => void;
+}
+
+export class JournalComposerController {
+  private readonly _host: ReactiveControllerHost & HTMLElement;
+  private readonly _options: JournalComposerOptions;
+
+  public composerOpen = false;
+  public backdateOpen = false;
+  public category = "note";
+  public noteText = "";
+  public noteTimestamp = "";
+  public photoMode: PhotoAttachMode = "none";
+
+  public editRunOpen = false;
+  public runDraft: RunMetadataDraft | null = null;
+  public savingRun = false;
+
+  public editingEntry: EntryEditDraft | null = null;
+  public confirmDeleteEntryId: string | null = null;
+  public confirmDeleteSnapshotPath: string | null = null;
+  public capturingSnapshot = false;
+  public submitting = false;
+
+  constructor(host: ReactiveControllerHost & HTMLElement, options: JournalComposerOptions) {
+    this._host = host;
+    this._options = options;
+  }
+
+  closePanels(): void {
+    if (!this.composerOpen && !this.editRunOpen) return;
+    this.composerOpen = false;
+    this.editRunOpen = false;
+    this._host.requestUpdate();
+  }
+
+  reset(): void {
+    this.composerOpen = false;
+    this.backdateOpen = false;
+    this.noteText = "";
+    this.noteTimestamp = "";
+    this.photoMode = "none";
+    this.editRunOpen = false;
+    this.runDraft = null;
+    this.editingEntry = null;
+    this.confirmDeleteEntryId = null;
+    this.confirmDeleteSnapshotPath = null;
+    this._host.requestUpdate();
+  }
+
+  reconcilePhotoMode(payload: JournalPayload): void {
+    let changed = false;
+    if (!payload.can_capture_snapshot_now && this.photoMode === "capture") {
+      this.photoMode = "none";
+      changed = true;
+    }
+    if (!payload.has_latest_snapshot && this.photoMode === "latest") {
+      this.photoMode = "none";
+      changed = true;
+    }
+    if (changed) this._host.requestUpdate();
+  }
+
+  reconcile(
+    snapshots: readonly JournalSnapshotItem[],
+    timeline: readonly JournalTimelineItem[],
+  ): void {
+    let changed = false;
+    if (
+      this.editingEntry &&
+      !timeline.some(
+        (item) => item.kind === "journal" && item.entry_id === this.editingEntry?.entryId,
+      )
+    ) {
+      this.editingEntry = null;
+      changed = true;
+    }
+    if (
+      this.confirmDeleteEntryId &&
+      !timeline.some(
+        (item) => item.kind === "journal" && item.entry_id === this.confirmDeleteEntryId,
+      )
+    ) {
+      this.confirmDeleteEntryId = null;
+      changed = true;
+    }
+    if (
+      this.confirmDeleteSnapshotPath &&
+      !snapshots.some((snap) => snap.file_path === this.confirmDeleteSnapshotPath) &&
+      !timeline.some((item) => item.file_path === this.confirmDeleteSnapshotPath)
+    ) {
+      this.confirmDeleteSnapshotPath = null;
+      changed = true;
+    }
+    if (changed) this._host.requestUpdate();
+  }
+
+  toggleComposer(run: JournalRunSummary): void {
+    this.composerOpen = !this.composerOpen;
+    if (this.composerOpen) {
+      this.editRunOpen = false;
+      this._options.onPanelOpen();
+      this.backdateOpen = false;
+      this.noteTimestamp =
+        run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
+      if (run.status === "completed") {
+        this.photoMode = "none";
+      }
+    }
+    this._host.requestUpdate();
+  }
+
+  toggleEditRun(run: JournalRunSummary): void {
+    this.editRunOpen = !this.editRunOpen;
+    if (this.editRunOpen) {
+      this.composerOpen = false;
+      this._options.onPanelOpen();
+      this.runDraft = {
+        runName: run.run_name || "",
+        cultivar: run.cultivar || "",
+        breeder: run.breeder || "",
+        geneticsType: run.genetics_type || "photoperiod",
+        plantCount: run.plant_count != null ? String(run.plant_count) : "",
+        substrateNote: run.substrate_note || "",
+        dryYieldGrams: run.dry_yield_grams != null ? String(run.dry_yield_grams) : "",
+      };
+    }
+    this._host.requestUpdate();
+  }
+
+  updateRunDraft(patch: Partial<RunMetadataDraft>): void {
+    if (!this.runDraft) return;
+    this.runDraft = { ...this.runDraft, ...patch };
+    this._host.requestUpdate();
+  }
+
+  cancelEditRun(): void {
+    this.editRunOpen = false;
+    this.runDraft = null;
+    this._host.requestUpdate();
+  }
+
+  setCategory(value: string): void {
+    this.category = value;
+    this._host.requestUpdate();
+  }
+
+  setNoteText(value: string): void {
+    this.noteText = value;
+    this._host.requestUpdate();
+  }
+
+  setNoteTimestamp(value: string): void {
+    this.noteTimestamp = value;
+    this._host.requestUpdate();
+  }
+
+  toggleBackdate(clearTimestampOnClose: boolean): void {
+    this.backdateOpen = !this.backdateOpen;
+    if (!this.backdateOpen && clearTimestampOnClose) {
+      this.noteTimestamp = "";
+    }
+    this._host.requestUpdate();
+  }
+
+  setPhotoMode(mode: PhotoAttachMode): void {
+    this.photoMode = mode;
+    this._host.requestUpdate();
+  }
+
+  startEditEntry(item: JournalTimelineItem): void {
+    if (!item.entry_id) return;
+    this.confirmDeleteEntryId = null;
+    this.editingEntry = {
+      entryId: item.entry_id,
+      category: item.category || "note",
+      text: item.text || "",
+      timestampLocal: isoToDatetimeLocal(item.timestamp_utc),
+    };
+    this._host.requestUpdate();
+  }
+
+  updateEditingEntry(patch: Partial<EntryEditDraft>): void {
+    if (!this.editingEntry) return;
+    this.editingEntry = { ...this.editingEntry, ...patch };
+    this._host.requestUpdate();
+  }
+
+  cancelEditEntry(): void {
+    this.editingEntry = null;
+    this._host.requestUpdate();
+  }
+
+  toggleConfirmDeleteEntry(entryId: string): void {
+    this.editingEntry = null;
+    this.confirmDeleteEntryId = this.confirmDeleteEntryId === entryId ? null : entryId;
+    this._host.requestUpdate();
+  }
+
+  cancelConfirmDeleteEntry(): void {
+    this.confirmDeleteEntryId = null;
+    this._host.requestUpdate();
+  }
+
+  toggleConfirmDeleteSnapshot(filePath: string): void {
+    this.confirmDeleteSnapshotPath = this.confirmDeleteSnapshotPath === filePath ? null : filePath;
+    this._host.requestUpdate();
+  }
+
+  cancelConfirmDeleteSnapshot(): void {
+    this.confirmDeleteSnapshotPath = null;
+    this._host.requestUpdate();
+  }
+
+  async saveRunMetadata(ev: Event): Promise<void> {
+    ev.preventDefault();
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const draft = this.runDraft;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || !draft || this.savingRun) return;
+
+    this.savingRun = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      await saveRunMetadataService(hass, entityId, run.run_id, draft);
+      if (!this._host.isConnected) return;
+      showToast(L.run_updated, { host: this._host, kind: "success" });
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      this.editRunOpen = false;
+      this.runDraft = null;
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
+    } finally {
+      this.savingRun = false;
+      this._host.requestUpdate();
+    }
+  }
+
+  async submitEntry(ev: Event): Promise<void> {
+    ev.preventDefault();
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const text = this.noteText.trim();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || !text || this.submitting) return;
+
+    this.submitting = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      const { snapshotStatus: snapStatus, isoTimestamp: isoTs } = await addJournalEntryService(
+        hass,
+        entityId,
+        {
+          runId: run.run_id,
+          isArchivedRun: run.status === "completed",
+          text,
+          category: this.category,
+          noteTimestamp: this.noteTimestamp,
+          photoMode: this.photoMode,
+        },
+      );
+
+      if (!this._host.isConnected) return;
+      const stillActiveRun = this._options.isActiveMutationTarget(run.selector);
+      if (stillActiveRun) {
+        this.noteText = "";
+        this.noteTimestamp = "";
+        this.backdateOpen = false;
+        this.photoMode = "none";
+        this.composerOpen = false;
+      }
+
+      if (snapStatus === "dark_period_flowering_guard") {
+        const warnMsg = L.saved_photo_blocked_flower;
+        if (stillActiveRun) {
+          this._options.setFeedback(warnMsg, "is-warn");
+        }
+        showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
+      } else if (snapStatus === "dark_period_guard") {
+        const warnMsg = L.saved_photo_blocked_dark;
+        if (stillActiveRun) {
+          this._options.setFeedback(warnMsg, "is-warn");
+        }
+        showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
+      } else if (snapStatus === "captured") {
+        showToast(L.saved_with_photo, { host: this._host, kind: "success" });
+      } else if (snapStatus === "skipped_backdated" || isoTs) {
+        showToast(L.saved_backdated, { host: this._host, kind: "success" });
+      } else {
+        showToast(L.saved_ok, { host: this._host, kind: "success" });
+      }
+
+      if (stillActiveRun) {
+        await this._options.reloadRun(run.selector);
+      }
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
+    } finally {
+      this.submitting = false;
+      this._host.requestUpdate();
+    }
+  }
+
+  async saveEntryEdit(ev: Event): Promise<void> {
+    ev.preventDefault();
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const draft = this.editingEntry;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || !draft || this.submitting) return;
+    const trimmed = draft.text.trim();
+    if (!trimmed) return;
+
+    this.submitting = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      await updateJournalEntryService(hass, entityId, run.run_id, draft, trimmed);
+      if (!this._host.isConnected) return;
+      showToast(L.entry_updated, { host: this._host, kind: "success" });
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      this.editingEntry = null;
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
+    } finally {
+      this.submitting = false;
+      this._host.requestUpdate();
+    }
+  }
+
+  async deleteEntry(entryId: string): Promise<void> {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || this.submitting) return;
+
+    this.submitting = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      await deleteJournalEntryService(hass, entityId, run.run_id, entryId);
+      if (!this._host.isConnected) return;
+      showToast(L.entry_deleted, { host: this._host, kind: "success" });
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      this.confirmDeleteEntryId = null;
+      if (this.editingEntry?.entryId === entryId) {
+        this.editingEntry = null;
+      }
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
+    } finally {
+      this.submitting = false;
+      this._host.requestUpdate();
+    }
+  }
+
+  async captureSnapshotNow(): Promise<void> {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (
+      !hass ||
+      !entityId ||
+      !run ||
+      !payload?.can_capture_snapshot_now ||
+      this.capturingSnapshot
+    ) {
+      return;
+    }
+
+    this.capturingSnapshot = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      await captureSnapshotService(hass, entityId);
+      if (!this._host.isConnected) return;
+      showToast(L.snapshot_captured, { host: this._host, kind: "success" });
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
+    } finally {
+      this.capturingSnapshot = false;
+      this._host.requestUpdate();
+    }
+  }
+
+  async deleteSnapshot(filePath: string): Promise<void> {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || !filePath || this.submitting) return;
+
+    this.submitting = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      await deleteSnapshotService(hass, entityId, run.run_id, filePath);
+      if (!this._host.isConnected) return;
+      showToast(L.snapshot_deleted, { host: this._host, kind: "success" });
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      this.confirmDeleteSnapshotPath = null;
+      this._options.onSnapshotDeleted(filePath);
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
+    } finally {
+      this.submitting = false;
+      this._host.requestUpdate();
+    }
+  }
+}

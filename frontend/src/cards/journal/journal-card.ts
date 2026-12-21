@@ -19,7 +19,6 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import "../../components/tooltip.ts";
 import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -32,43 +31,32 @@ import {
   KC_SELECT_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
-import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
   JournalPayload,
   JournalRunSummary,
   JournalSnapshotItem,
   JournalTimelineItem,
-  ReportFormat,
 } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
 import { resolveCardLabels, resolveCardLang } from "../shared.ts";
+import { JournalComposerController } from "./composer_controller.ts";
+import { JournalExportController } from "./export_controller.ts";
 import {
-  addJournalEntryService,
-  captureSnapshotService,
-  deleteJournalEntryService,
-  deleteSnapshotService,
-  saveRunMetadataService,
-  updateJournalEntryService,
-} from "./actions.ts";
-import {
-  CAT_COLORS,
-  categoryIcon,
-  type EntryEditDraft,
   type ExportScope,
   formatClimateContext,
   formatJournalTimestamp,
   type JournalCardConfig,
-  type LightboxMedia,
   type PhotoAttachMode,
-  type RunMetadataDraft,
   type TimelineFilter,
 } from "./formatters.ts";
+import { JournalLightboxController } from "./lightbox_controller.ts";
 import {
   JournalMediaLoader,
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
 } from "./media_loader.ts";
+import { renderActiveFilters, renderRunSummaryBlock, renderSearchBar } from "./render_header.ts";
 import { renderTimelineItem } from "./render_items.ts";
 import {
   renderComposer,
@@ -87,7 +75,6 @@ import { JOURNAL_CARD_STYLES } from "./styles.ts";
 import {
   buildMacroTimeline,
   type GrowDayBucket,
-  isoToDatetimeLocal,
   type MacroTimelineModel,
   toLocalDateKey,
 } from "./timeline.ts";
@@ -120,12 +107,6 @@ export class KrautControlJournalCard extends LitElement {
     _config: { state: true },
     _payload: { state: true },
     _selectedRunId: { state: true },
-    _composerOpen: { state: true },
-    _backdateOpen: { state: true },
-    _category: { state: true },
-    _noteText: { state: true },
-    _noteTimestamp: { state: true },
-    _photoMode: { state: true },
     _filter: { state: true },
     _newestFirst: { state: true },
     _selectedDateKey: { state: true },
@@ -138,24 +119,10 @@ export class KrautControlJournalCard extends LitElement {
     _calendarMonth0: { state: true },
     _visibleTimelineCount: { state: true },
     _visiblePhotosCount: { state: true },
-    _exportOpen: { state: true },
-    _exportScope: { state: true },
-    _editRunOpen: { state: true },
-    _runDraft: { state: true },
-    _savingRun: { state: true },
-    _editingEntry: { state: true },
-    _confirmDeleteEntryId: { state: true },
-    _confirmDeleteSnapshotPath: { state: true },
-    _confirmLightboxDelete: { state: true },
-    _capturingSnapshot: { state: true },
-    _submitting: { state: true },
-    _downloading: { state: true },
-    _downloadingFormat: { state: true },
     _feedbackText: { state: true },
     _feedbackKind: { state: true },
     _error: { state: true },
     _mediaUrls: { state: true },
-    _lightbox: { state: true },
   };
 
   static getStubConfig(): JournalCardConfig {
@@ -172,53 +139,24 @@ export class KrautControlJournalCard extends LitElement {
   private _macroCachePayload: JournalPayload | null = null;
   private _macroCacheModel: MacroTimelineModel | null = null;
   private _wsSub: WsSubscriptionController<JournalPayload>;
+  private readonly _lightboxCtrl: JournalLightboxController;
+  private readonly _exportCtrl: JournalExportController;
+  private readonly _composerCtrl: JournalComposerController;
   private readonly _mediaLoader: JournalMediaLoader = new JournalMediaLoader({
     getHass: () => this._hass,
     isConnected: () => this.isConnected,
     getShadowRoot: () => this.shadowRoot,
     // Pin the currently open Lightbox image against LRU Blob-URL eviction.
-    getProtectedPath: () => this._lightbox?.path ?? null,
+    getProtectedPath: () => this._lightboxCtrl.media?.path ?? null,
     getMediaUrls: () => this._mediaUrls,
     setMediaUrls: (urls) => {
       this._mediaUrls = urls;
     },
   });
-  private _lightboxTrigger: HTMLElement | null = null;
-  private _onKeyDownBound = (ev: KeyboardEvent): void => {
-    if (!this._lightbox) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      // First Escape cancels delete confirmation instead of dismissing the entire Lightbox.
-      if (this._confirmLightboxDelete) {
-        this._confirmLightboxDelete = false;
-        return;
-      }
-      this._closeLightbox();
-      return;
-    }
-    if (ev.key === "Tab") {
-      this._trapLightboxFocus(ev);
-      return;
-    }
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    if (ev.key === "ArrowLeft" && this._lightbox.snapshotIndex != null) {
-      ev.preventDefault();
-      this._stepLightbox(-1);
-    } else if (ev.key === "ArrowRight" && this._lightbox.snapshotIndex != null) {
-      ev.preventDefault();
-      this._stepLightbox(1);
-    }
-  };
 
   declare private _config: JournalCardConfig;
   declare private _payload: JournalPayload | null;
   declare private _selectedRunId: string | null;
-  declare private _composerOpen: boolean;
-  declare private _backdateOpen: boolean;
-  declare private _category: string;
-  declare private _noteText: string;
-  declare private _noteTimestamp: string;
-  declare private _photoMode: PhotoAttachMode;
   declare private _filter: TimelineFilter;
   declare private _newestFirst: boolean;
   declare private _selectedDateKey: string | null;
@@ -231,24 +169,10 @@ export class KrautControlJournalCard extends LitElement {
   declare private _calendarMonth0: number;
   declare private _visibleTimelineCount: number;
   declare private _visiblePhotosCount: number;
-  declare private _exportOpen: boolean;
-  declare private _exportScope: ExportScope;
-  declare private _editRunOpen: boolean;
-  declare private _runDraft: RunMetadataDraft | null;
-  declare private _savingRun: boolean;
-  declare private _editingEntry: EntryEditDraft | null;
-  declare private _confirmDeleteEntryId: string | null;
-  declare private _confirmDeleteSnapshotPath: string | null;
-  declare private _confirmLightboxDelete: boolean;
-  declare private _capturingSnapshot: boolean;
-  declare private _submitting: boolean;
-  declare private _downloading: boolean;
-  declare private _downloadingFormat: ReportFormat | "zip" | null;
   declare private _feedbackText: string;
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
   declare private _error: string | null;
   declare private _mediaUrls: Record<string, string>;
-  declare private _lightbox: LightboxMedia | null;
 
   constructor() {
     super();
@@ -256,12 +180,6 @@ export class KrautControlJournalCard extends LitElement {
     this._config = {};
     this._payload = null;
     this._selectedRunId = null;
-    this._composerOpen = false;
-    this._backdateOpen = false;
-    this._category = "note";
-    this._noteText = "";
-    this._noteTimestamp = "";
-    this._photoMode = "none";
     this._filter = "all";
     this._newestFirst = true;
     this._selectedDateKey = null;
@@ -274,24 +192,46 @@ export class KrautControlJournalCard extends LitElement {
     this._calendarMonth0 = now.getMonth();
     this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
-    this._exportOpen = false;
-    this._exportScope = "run";
-    this._editRunOpen = false;
-    this._runDraft = null;
-    this._savingRun = false;
-    this._editingEntry = null;
-    this._confirmDeleteEntryId = null;
-    this._confirmDeleteSnapshotPath = null;
-    this._confirmLightboxDelete = false;
-    this._capturingSnapshot = false;
-    this._submitting = false;
-    this._downloading = false;
-    this._downloadingFormat = null;
     this._feedbackText = "";
     this._feedbackKind = "";
     this._error = null;
     this._mediaUrls = {};
-    this._lightbox = null;
+    this._lightboxCtrl = new JournalLightboxController(this, {
+      getPayload: () => this._payload,
+      getLang: () => this._resolvedLang(),
+      getLabels: () => this._labels(),
+      enqueueMediaFetch: (path, opts) => this._enqueueMediaFetch(path, opts),
+    });
+    this._exportCtrl = new JournalExportController(this, {
+      getHass: () => this._hass,
+      getPayload: () => this._payload,
+      getFallbackEntity: () => this._config.entity,
+      getLabels: () => this._labels(),
+      onOpen: () => this._composerCtrl.closePanels(),
+      setFeedback: (text, kind) => {
+        this._feedbackText = text;
+        this._feedbackKind = kind;
+      },
+    });
+    this._composerCtrl = new JournalComposerController(this, {
+      getHass: () => this._hass,
+      getPayload: () => this._payload,
+      getFallbackEntity: () => this._config.entity,
+      getLabels: () => this._labels(),
+      isActiveMutationTarget: (runSelector) => this._isActiveMutationTarget(runSelector),
+      reloadRun: (runSelector) => this._loadJournal(runSelector, true),
+      setFeedback: (text, kind) => {
+        this._feedbackText = text;
+        this._feedbackKind = kind;
+      },
+      onPanelOpen: () => this._exportCtrl.close(),
+      onSnapshotDeleted: (filePath) => {
+        this._lightboxCtrl.cancelConfirmDelete();
+        if (this._lightboxCtrl.media?.filePath === filePath) {
+          this._lightboxCtrl.close();
+        }
+      },
+    });
     this._wsSub = new WsSubscriptionController<JournalPayload>(this, {
       subscribeType: "kraut_control/subscribe_journal",
       fallbackType: "kraut_control/journal",
@@ -309,9 +249,6 @@ export class KrautControlJournalCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (typeof window !== "undefined") {
-      window.addEventListener("keydown", this._onKeyDownBound);
-    }
     // HA view switches detach/re-attach existing card instances; re-attach media observers.
     if (this._payload?.found) {
       void this.updateComplete.then(() => {
@@ -330,9 +267,6 @@ export class KrautControlJournalCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    if (typeof window !== "undefined") {
-      window.removeEventListener("keydown", this._onKeyDownBound);
-    }
     // Cancel in-flight fetches, clear push state, and revoke Blob URLs on detach.
     this._fetchSeq += 1;
     this._loading = false;
@@ -449,14 +383,9 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _resetRunScopedState(): void {
-    this._composerOpen = false;
-    this._backdateOpen = false;
-    this._noteText = "";
-    this._noteTimestamp = "";
-    this._photoMode = "none";
-    this._editRunOpen = false;
-    this._exportOpen = false;
-    this._runDraft = null;
+    this._composerCtrl.reset();
+    this._exportCtrl.reset();
+    this._lightboxCtrl.reset();
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
     this._selectedCategoryFilter = null;
@@ -464,12 +393,6 @@ export class KrautControlJournalCard extends LitElement {
     this._searchQuery = "";
     this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
-    this._editingEntry = null;
-    this._confirmDeleteEntryId = null;
-    this._confirmDeleteSnapshotPath = null;
-    this._lightbox = null;
-    this._confirmLightboxDelete = false;
-    this._lightboxTrigger = null;
   }
 
   // Reconcile local UI state against fresh push payloads (e.g. deletions from another client).
@@ -488,54 +411,8 @@ export class KrautControlJournalCard extends LitElement {
     ) {
       this._selectedPhaseFilter = null;
     }
-    if (
-      this._editingEntry &&
-      !timeline.some(
-        (item) => item.kind === "journal" && item.entry_id === this._editingEntry?.entryId,
-      )
-    ) {
-      this._editingEntry = null;
-    }
-    if (
-      this._confirmDeleteEntryId &&
-      !timeline.some(
-        (item) => item.kind === "journal" && item.entry_id === this._confirmDeleteEntryId,
-      )
-    ) {
-      this._confirmDeleteEntryId = null;
-    }
-    if (
-      this._confirmDeleteSnapshotPath &&
-      !snapshots.some((snap) => snap.file_path === this._confirmDeleteSnapshotPath) &&
-      !timeline.some((item) => item.file_path === this._confirmDeleteSnapshotPath)
-    ) {
-      this._confirmDeleteSnapshotPath = null;
-    }
-    if (this._lightbox) {
-      const lb = this._lightbox;
-      // Re-index open Lightbox when snapshots shift so ArrowLeft/ArrowRight stay anchored.
-      if (lb.snapshotIndex != null) {
-        const nextIdx = snapshots.findIndex(
-          (snap) =>
-            (lb.filePath && snap.file_path === lb.filePath) ||
-            (snap.image_url && snap.image_url === lb.path),
-        );
-        if (nextIdx < 0) {
-          this._closeLightbox();
-        } else if (nextIdx !== lb.snapshotIndex) {
-          this._lightbox = { ...lb, snapshotIndex: nextIdx };
-        }
-      } else if (lb.filePath) {
-        const stillExists =
-          snapshots.some((snap) => snap.file_path === lb.filePath) ||
-          timeline.some(
-            (item) => item.file_path === lb.filePath || item.snapshot_path === lb.filePath,
-          );
-        if (!stillExists) {
-          this._closeLightbox();
-        }
-      }
-    }
+    this._composerCtrl.reconcile(snapshots, timeline);
+    this._lightboxCtrl.reconcile(snapshots, timeline);
   }
 
   private _applyJournalPayload(payload: JournalPayload): void {
@@ -558,12 +435,7 @@ export class KrautControlJournalCard extends LitElement {
       if (!prevRunId || prevRunId !== nextRunId) {
         this._syncCalendarAnchor(payload.selected_run, macro);
       }
-      if (!payload.can_capture_snapshot_now && this._photoMode === "capture") {
-        this._photoMode = "none";
-      }
-      if (!payload.has_latest_snapshot && this._photoMode === "latest") {
-        this._photoMode = "none";
-      }
+      this._composerCtrl.reconcilePhotoMode(payload);
       this._reconcileUiState(payload, payload.selected_run);
       // Eager fallback without IntersectionObserver; otherwise updated() hooks lazy loading.
       if (typeof IntersectionObserver !== "function") {
@@ -685,484 +557,6 @@ export class KrautControlJournalCard extends LitElement {
     void this._loadJournal(nextRun, true);
   }
 
-  private _toggleComposer(run: JournalRunSummary): void {
-    this._composerOpen = !this._composerOpen;
-    if (this._composerOpen) {
-      this._editRunOpen = false;
-      this._exportOpen = false;
-      this._backdateOpen = false;
-      this._noteTimestamp =
-        run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
-      if (run.status === "completed") {
-        this._photoMode = "none";
-      }
-    }
-  }
-
-  private _toggleEditRun(run: JournalRunSummary): void {
-    this._editRunOpen = !this._editRunOpen;
-    if (this._editRunOpen) {
-      this._composerOpen = false;
-      this._exportOpen = false;
-      this._runDraft = {
-        runName: run.run_name || "",
-        cultivar: run.cultivar || "",
-        breeder: run.breeder || "",
-        geneticsType: run.genetics_type || "photoperiod",
-        plantCount: run.plant_count != null ? String(run.plant_count) : "",
-        substrateNote: run.substrate_note || "",
-        dryYieldGrams: run.dry_yield_grams != null ? String(run.dry_yield_grams) : "",
-      };
-    }
-  }
-
-  private _toggleExportPanel(): void {
-    this._exportOpen = !this._exportOpen;
-    if (this._exportOpen) {
-      this._composerOpen = false;
-      this._editRunOpen = false;
-    }
-  }
-
-  private async _onSaveRunMetadata(ev: Event): Promise<void> {
-    ev.preventDefault();
-    const payload = this._payload;
-    const run = payload?.selected_run;
-    const draft = this._runDraft;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const L = this._labels();
-    if (!this._hass || !entityId || !run || !draft || this._savingRun) return;
-
-    this._savingRun = true;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      await saveRunMetadataService(this._hass, entityId, run.run_id, draft);
-      if (!this.isConnected) return;
-      showToast(L.run_updated, {
-        host: this,
-        kind: "success",
-      });
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      this._editRunOpen = false;
-      this._runDraft = null;
-      await this._loadJournal(run.selector, true);
-    } catch (err) {
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.save_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._savingRun = false;
-    }
-  }
-
-  private async _onSubmitEntry(ev: Event): Promise<void> {
-    ev.preventDefault();
-    const payload = this._payload;
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const text = this._noteText.trim();
-    const L = this._labels();
-    if (!this._hass || !entityId || !run || !text || this._submitting) return;
-
-    this._submitting = true;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      const { snapshotStatus: snapStatus, isoTimestamp: isoTs } = await addJournalEntryService(
-        this._hass,
-        entityId,
-        {
-          runId: run.run_id,
-          isArchivedRun: run.status === "completed",
-          text,
-          category: this._category,
-          noteTimestamp: this._noteTimestamp,
-          photoMode: this._photoMode,
-        },
-      );
-
-      if (!this.isConnected) return;
-      const stillActiveRun = this._isActiveMutationTarget(run.selector);
-      if (stillActiveRun) {
-        this._noteText = "";
-        this._noteTimestamp = "";
-        this._backdateOpen = false;
-        this._photoMode = "none";
-        this._composerOpen = false;
-      }
-
-      if (snapStatus === "dark_period_flowering_guard") {
-        const warnMsg = L.saved_photo_blocked_flower;
-        if (stillActiveRun) {
-          this._feedbackText = warnMsg;
-          this._feedbackKind = "is-warn";
-        }
-        showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
-      } else if (snapStatus === "dark_period_guard") {
-        const warnMsg = L.saved_photo_blocked_dark;
-        if (stillActiveRun) {
-          this._feedbackText = warnMsg;
-          this._feedbackKind = "is-warn";
-        }
-        showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
-      } else if (snapStatus === "captured") {
-        showToast(L.saved_with_photo, {
-          host: this,
-          kind: "success",
-        });
-      } else if (snapStatus === "skipped_backdated" || isoTs) {
-        showToast(L.saved_backdated, {
-          host: this,
-          kind: "success",
-        });
-      } else {
-        showToast(L.saved_ok, {
-          host: this,
-          kind: "success",
-        });
-      }
-
-      if (stillActiveRun) {
-        await this._loadJournal(run.selector, true);
-      }
-    } catch (err) {
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.save_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._submitting = false;
-    }
-  }
-
-  private _startEditEntry(item: JournalTimelineItem): void {
-    if (!item.entry_id) return;
-    this._confirmDeleteEntryId = null;
-    this._editingEntry = {
-      entryId: item.entry_id,
-      category: item.category || "note",
-      text: item.text || "",
-      timestampLocal: isoToDatetimeLocal(item.timestamp_utc),
-    };
-  }
-
-  private async _onSaveEntryEdit(ev: Event): Promise<void> {
-    ev.preventDefault();
-    const payload = this._payload;
-    const run = payload?.selected_run;
-    const draft = this._editingEntry;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const L = this._labels();
-    if (!this._hass || !entityId || !run || !draft || this._submitting) return;
-    const trimmed = draft.text.trim();
-    if (!trimmed) return;
-
-    this._submitting = true;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      await updateJournalEntryService(this._hass, entityId, run.run_id, draft, trimmed);
-      if (!this.isConnected) return;
-      showToast(L.entry_updated, {
-        host: this,
-        kind: "success",
-      });
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      this._editingEntry = null;
-      await this._loadJournal(run.selector, true);
-    } catch (err) {
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.save_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._submitting = false;
-    }
-  }
-
-  private async _onDeleteEntry(entryId: string): Promise<void> {
-    const payload = this._payload;
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const L = this._labels();
-    if (!this._hass || !entityId || !run || this._submitting) return;
-
-    this._submitting = true;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      await deleteJournalEntryService(this._hass, entityId, run.run_id, entryId);
-      if (!this.isConnected) return;
-      showToast(L.entry_deleted, {
-        host: this,
-        kind: "success",
-      });
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      this._confirmDeleteEntryId = null;
-      if (this._editingEntry?.entryId === entryId) {
-        this._editingEntry = null;
-      }
-      await this._loadJournal(run.selector, true);
-    } catch (err) {
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.delete_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._submitting = false;
-    }
-  }
-
-  private async _onCaptureSnapshotNow(): Promise<void> {
-    const payload = this._payload;
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const L = this._labels();
-    if (
-      !this._hass ||
-      !entityId ||
-      !run ||
-      !payload?.can_capture_snapshot_now ||
-      this._capturingSnapshot
-    ) {
-      return;
-    }
-
-    this._capturingSnapshot = true;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      await captureSnapshotService(this._hass, entityId);
-      if (!this.isConnected) return;
-      showToast(L.snapshot_captured, {
-        host: this,
-        kind: "success",
-      });
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      await this._loadJournal(run.selector, true);
-    } catch (err) {
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.snapshot_capture_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._capturingSnapshot = false;
-    }
-  }
-
-  private async _onDeleteSnapshot(filePath: string): Promise<void> {
-    const payload = this._payload;
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const L = this._labels();
-    if (!this._hass || !entityId || !run || !filePath || this._submitting) return;
-
-    this._submitting = true;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      await deleteSnapshotService(this._hass, entityId, run.run_id, filePath);
-      if (!this.isConnected) return;
-      showToast(L.snapshot_deleted, {
-        host: this,
-        kind: "success",
-      });
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      this._confirmDeleteSnapshotPath = null;
-      this._confirmLightboxDelete = false;
-      if (this._lightbox?.filePath === filePath) {
-        this._closeLightbox();
-      }
-      await this._loadJournal(run.selector, true);
-    } catch (err) {
-      if (!this._isActiveMutationTarget(run.selector)) return;
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.delete_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._submitting = false;
-    }
-  }
-
-  private async _onDownloadReport(format: ReportFormat | "zip"): Promise<void> {
-    const payload = this._payload;
-    const entityId = payload?.status_entity_id || this._config.entity;
-    const run = payload?.selected_run;
-    const L = this._labels();
-    if (!this._hass || !run || this._downloading) return;
-
-    this._downloading = true;
-    this._downloadingFormat = format;
-    this._feedbackText = "";
-    this._feedbackKind = "";
-    try {
-      // "all" only applies with multiple runs; backend expects "current" for an active single run.
-      const isAll = this._exportScope === "all" && (payload?.runs?.length ?? 0) > 1;
-      const scope = isAll ? "all" : run.status === "active" ? "current" : run.run_id;
-      let filename: string;
-      if (format === "zip") {
-        const zipUrl = isAll
-          ? payload?.export_zip_all_url ||
-            (payload?.entry_id ? `/api/kraut_control/export_zip/${payload.entry_id}/all` : "")
-          : run.export_zip_url ||
-            payload?.export_zip_url ||
-            (payload?.entry_id
-              ? `/api/kraut_control/export_zip/${payload.entry_id}/${run.run_id}`
-              : "");
-        const res = await downloadGrowZip(this._hass, {
-          url: zipUrl,
-          growboxName: payload.growbox || "Growbox",
-          runSelection: scope,
-        });
-        filename = res.filename;
-      } else {
-        if (!entityId) return;
-        const res = await downloadGrowReport(this._hass, {
-          entityId,
-          growboxName: payload.growbox || "Growbox",
-          runSelection: scope,
-          format,
-        });
-        filename = res.filename;
-      }
-      const doneMsg = L.downloaded.replace("{filename}", filename);
-      showToast(doneMsg, { host: this, kind: "success" });
-    } catch (err) {
-      const msg = extractHaErrorMessage(err);
-      this._feedbackText = `${L.download_error} ${msg}`;
-      this._feedbackKind = "is-error";
-    } finally {
-      this._downloading = false;
-      this._downloadingFormat = null;
-    }
-  }
-
-  private _setLightbox(media: LightboxMedia): void {
-    // Save trigger only on initial open; check shadowRoot first due to Shadow DOM retargeting.
-    if (!this._lightbox) {
-      const active =
-        (this.shadowRoot?.activeElement as HTMLElement | null) ||
-        (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
-      this._lightboxTrigger = active;
-    }
-    this._confirmLightboxDelete = false;
-    this._lightbox = media;
-    void this.updateComplete.then(() => {
-      const closeBtn = this.shadowRoot?.querySelector(
-        '[data-close-lightbox="true"]',
-      ) as HTMLElement | null;
-      closeBtn?.focus?.();
-    });
-  }
-
-  private _trapLightboxFocus(ev: KeyboardEvent): void {
-    const dialog = this.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
-    if (!dialog) return;
-    const focusables = Array.from(
-      dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    if (!focusables.length) {
-      ev.preventDefault();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    // Must read shadowRoot.activeElement; document.activeElement stops at the custom element host.
-    const active = this.shadowRoot?.activeElement as HTMLElement | null;
-    if (ev.shiftKey) {
-      if (!active || active === first || !dialog.contains(active)) {
-        ev.preventDefault();
-        last.focus();
-      }
-    } else if (!active || active === last || !dialog.contains(active)) {
-      ev.preventDefault();
-      first.focus();
-    }
-  }
-
-  private _closeLightbox(): void {
-    this._lightbox = null;
-    this._confirmLightboxDelete = false;
-    const prev = this._lightboxTrigger;
-    this._lightboxTrigger = null;
-    // Restore focus after dialog unmount, falling back if the original trigger was deleted.
-    void this.updateComplete.then(() => {
-      if (prev?.isConnected && typeof prev.focus === "function") {
-        prev.focus();
-        return;
-      }
-      const fallback = this.shadowRoot?.querySelector<HTMLElement>(
-        '[data-capture-snapshot="true"], #jr-run-select, [data-toggle-composer="true"]',
-      );
-      fallback?.focus?.();
-    });
-  }
-
-  private _openSnapshotLightbox(index: number): void {
-    const snaps = this._payload?.snapshots || [];
-    const snap = snaps[index];
-    if (!snap?.image_url) return;
-    this._enqueueMediaFetch(snap.image_url, { priority: true });
-    const L = this._labels();
-    const dayPrefix = L.day_prefix;
-    const climate = formatClimateContext(snap);
-    const ts = formatJournalTimestamp(snap.captured_at, this._resolvedLang());
-    this._setLightbox({
-      path: snap.image_url,
-      filePath: snap.file_path || null,
-      title: `${dayPrefix} ${snap.run_day} · ${snap.phase_label}`,
-      subtitle: [ts, climate].filter(Boolean).join(" · "),
-      snapshotIndex: index,
-    });
-  }
-
-  private _openPhotoUrlLightbox(item: JournalTimelineItem): void {
-    if (!item.image_url) return;
-    const snaps = this._payload?.snapshots || [];
-    const matchIdx = snaps.findIndex((s) => s.image_url === item.image_url);
-    if (matchIdx >= 0) {
-      this._openSnapshotLightbox(matchIdx);
-      return;
-    }
-    this._enqueueMediaFetch(item.image_url, { priority: true });
-    const L = this._labels();
-    const dayPrefix = L.day_prefix;
-    const climate = formatClimateContext(item);
-    const ts = formatJournalTimestamp(item.timestamp_utc, this._resolvedLang());
-    this._setLightbox({
-      path: item.image_url,
-      filePath: item.file_path || item.snapshot_path || null,
-      title: `${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}`,
-      subtitle: [ts, climate].filter(Boolean).join(" · "),
-      snapshotIndex: null,
-    });
-  }
-
-  private _openTimelapseLightbox(run: JournalRunSummary): void {
-    if (!run.timelapse_url) return;
-    this._enqueueMediaFetch(run.timelapse_url, { priority: true });
-    const L = this._labels();
-    this._setLightbox({
-      path: run.timelapse_url,
-      filePath: null,
-      title: `${L.timelapse_title} · ${run.run_name || run.run_id}`,
-      subtitle: `${run.snapshot_count} ${L.photos_unit}`,
-      snapshotIndex: null,
-    });
-  }
-
-  private _stepLightbox(delta: number): void {
-    const cur = this._lightbox;
-    const snaps = this._payload?.snapshots || [];
-    if (!cur || cur.snapshotIndex == null || snaps.length < 2) return;
-    const nextIdx = (cur.snapshotIndex + delta + snaps.length) % snaps.length;
-    this._openSnapshotLightbox(nextIdx);
-  }
-
   private _runOptionLabel(
     run: JournalRunSummary,
     L: Readonly<Record<JournalCardI18nKey, string>>,
@@ -1170,19 +564,6 @@ export class KrautControlJournalCard extends LitElement {
     const statusText = run.status === "active" ? L.status_active : L.status_completed;
     const primary = run.run_name ? run.run_name : run.run_id;
     return `${primary} · ${statusText} (${run.total_days} ${L.days_unit})`;
-  }
-
-  private _geneticsLabel(
-    genetics: string | null | undefined,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): string | null {
-    const norm = String(genetics || "")
-      .trim()
-      .toLowerCase();
-    if (!norm) return null;
-    if (norm === "autoflower") return L.genetics_autoflower;
-    if (norm === "photoperiod") return L.genetics_photoperiod;
-    return genetics || null;
   }
 
   private _shiftCalendarMonth(delta: number): void {
@@ -1259,21 +640,21 @@ export class KrautControlJournalCard extends LitElement {
     run: JournalRunSummary,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
+    const c = this._composerCtrl;
     return renderEditRunPanel({
-      open: this._editRunOpen,
-      draft: this._runDraft,
-      saving: this._savingRun,
+      open: c.editRunOpen,
+      draft: c.runDraft,
+      saving: c.savingRun,
       run,
       labels: L,
       onClose: () => {
-        this._editRunOpen = false;
+        c.cancelEditRun();
       },
       onUpdateField: (key, value) => {
-        if (!this._runDraft) return;
-        this._runDraft = { ...this._runDraft, [key]: value };
+        c.updateRunDraft({ [key]: value });
       },
       onSubmit: (ev) => {
-        void this._onSaveRunMetadata(ev);
+        void c.saveRunMetadata(ev);
       },
     });
   }
@@ -1283,41 +664,42 @@ export class KrautControlJournalCard extends LitElement {
     run: JournalRunSummary,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
+    const c = this._composerCtrl;
     return renderComposer({
-      open: this._composerOpen,
+      open: c.composerOpen,
       payload,
       run,
       entityId: payload.status_entity_id || this._config.entity,
-      category: this._category,
-      noteText: this._noteText,
-      noteTimestamp: this._noteTimestamp,
-      backdateOpen: this._backdateOpen,
-      photoMode: this._photoMode,
-      submitting: this._submitting,
+      category: c.category,
+      noteText: c.noteText,
+      noteTimestamp: c.noteTimestamp,
+      backdateOpen: c.backdateOpen,
+      photoMode: c.photoMode,
+      submitting: c.submitting,
       labels: L,
       onClose: () => {
-        this._composerOpen = false;
+        c.closePanels();
       },
       onCategoryChange: (catId) => {
-        this._category = catId;
+        c.setCategory(catId);
       },
       onNoteTextChange: (text) => {
-        this._noteText = text;
+        c.setNoteText(text);
       },
       onToggleBackdate: () => {
-        this._backdateOpen = !this._backdateOpen;
+        c.toggleBackdate(false);
       },
       onNoteTimestampChange: (ts) => {
-        this._noteTimestamp = ts;
+        c.setNoteTimestamp(ts);
         if (ts.trim()) {
-          this._photoMode = "none";
+          c.setPhotoMode("none");
         }
       },
       onPhotoModeToggle: (mode) => {
-        this._photoMode = this._photoMode === mode ? "none" : mode;
+        c.setPhotoMode(c.photoMode === mode ? "none" : mode);
       },
       onSubmit: (ev) => {
-        void this._onSubmitEntry(ev);
+        void c.submitEntry(ev);
       },
     });
   }
@@ -1370,54 +752,41 @@ export class KrautControlJournalCard extends LitElement {
     payload: JournalPayload,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult {
+    const c = this._composerCtrl;
     return renderTimelineItem({
       item,
       payload,
       lang: this._resolvedLang(),
       labels: L,
       mediaUrls: this._mediaUrls,
-      editingEntry: this._editingEntry,
-      confirmDeleteEntryId: this._confirmDeleteEntryId,
-      confirmDeleteSnapshotPath: this._confirmDeleteSnapshotPath,
-      submitting: this._submitting,
-      onToggleConfirmDeleteSnapshot: (fp) => {
-        this._confirmDeleteSnapshotPath = this._confirmDeleteSnapshotPath === fp ? null : fp;
-      },
-      onCancelDeleteSnapshot: () => {
-        this._confirmDeleteSnapshotPath = null;
-      },
+      editingEntry: c.editingEntry,
+      confirmDeleteEntryId: c.confirmDeleteEntryId,
+      confirmDeleteSnapshotPath: c.confirmDeleteSnapshotPath,
+      submitting: c.submitting,
+      onToggleConfirmDeleteSnapshot: (fp) => c.toggleConfirmDeleteSnapshot(fp),
+      onCancelDeleteSnapshot: () => c.cancelConfirmDeleteSnapshot(),
       onConfirmDeleteSnapshot: (fp) => {
-        void this._onDeleteSnapshot(fp);
+        void c.deleteSnapshot(fp);
       },
       onToggleEditEntry: (targetItem) => {
         const entryId = targetItem.entry_id || "";
-        if (entryId && this._editingEntry?.entryId === entryId) {
-          this._editingEntry = null;
+        if (entryId && c.editingEntry?.entryId === entryId) {
+          c.cancelEditEntry();
         } else {
-          this._startEditEntry(targetItem);
+          c.startEditEntry(targetItem);
         }
       },
-      onCancelEditEntry: () => {
-        this._editingEntry = null;
-      },
-      onUpdateEditField: (key, value) => {
-        if (!this._editingEntry) return;
-        this._editingEntry = { ...this._editingEntry, [key]: value };
-      },
+      onCancelEditEntry: () => c.cancelEditEntry(),
+      onUpdateEditField: (key, value) => c.updateEditingEntry({ [key]: value }),
       onSubmitEditEntry: (ev) => {
-        void this._onSaveEntryEdit(ev);
+        void c.saveEntryEdit(ev);
       },
-      onToggleConfirmDeleteEntry: (entryId) => {
-        this._editingEntry = null;
-        this._confirmDeleteEntryId = this._confirmDeleteEntryId === entryId ? null : entryId;
-      },
-      onCancelDeleteEntry: () => {
-        this._confirmDeleteEntryId = null;
-      },
+      onToggleConfirmDeleteEntry: (entryId) => c.toggleConfirmDeleteEntry(entryId),
+      onCancelDeleteEntry: () => c.cancelConfirmDeleteEntry(),
       onConfirmDeleteEntry: (entryId) => {
-        void this._onDeleteEntry(entryId);
+        void c.deleteEntry(entryId);
       },
-      onOpenPhotoLightbox: (targetItem) => this._openPhotoUrlLightbox(targetItem),
+      onOpenPhotoLightbox: (targetItem) => this._lightboxCtrl.openPhotoUrl(targetItem),
       onImageError: (path) => this._onImageError(path),
     });
   }
@@ -1426,23 +795,19 @@ export class KrautControlJournalCard extends LitElement {
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderLightbox({
-      lightbox: this._lightbox,
+      lightbox: this._lightboxCtrl.media,
       snapshots: this._payload?.snapshots || [],
       mediaUrls: this._mediaUrls,
-      confirmDelete: this._confirmLightboxDelete,
-      submitting: this._submitting,
+      confirmDelete: this._lightboxCtrl.confirmDelete,
+      submitting: this._composerCtrl.submitting,
       labels: L,
-      onClose: () => this._closeLightbox(),
-      onToggleConfirmDelete: () => {
-        this._confirmLightboxDelete = !this._confirmLightboxDelete;
-      },
-      onCancelDelete: () => {
-        this._confirmLightboxDelete = false;
-      },
+      onClose: () => this._lightboxCtrl.close(),
+      onToggleConfirmDelete: () => this._lightboxCtrl.toggleConfirmDelete(),
+      onCancelDelete: () => this._lightboxCtrl.cancelConfirmDelete(),
       onConfirmDelete: (filePath) => {
-        void this._onDeleteSnapshot(filePath);
+        void this._composerCtrl.deleteSnapshot(filePath);
       },
-      onStep: (delta) => this._stepLightbox(delta),
+      onStep: (delta) => this._lightboxCtrl.step(delta),
       onImageError: (path) => this._onImageError(path),
     });
   }
@@ -1560,110 +925,14 @@ export class KrautControlJournalCard extends LitElement {
     const orderedSnapshots = this._newestFirst ? [...indexedSnapshots].reverse() : indexedSnapshots;
     const visibleSnapshots = orderedSnapshots.slice(0, this._visiblePhotosCount);
 
-    const exportDisabled = this._downloading || !(payload.status_entity_id || this._config.entity);
+    const exportDisabled =
+      this._exportCtrl.downloading || !(payload.status_entity_id || this._config.entity);
     const zipAvailable = Boolean(run.export_zip_url || payload.export_zip_url || payload.entry_id);
     const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
     const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
     const guardTip = payload.dark_period_light_leak_guard
       ? L.dark_guard_flowering
       : L.dark_guard_night;
-
-    const geneticsLabel = this._geneticsLabel(run.genetics_type, L);
-    const isAuto =
-      String(run.genetics_type || "")
-        .trim()
-        .toLowerCase() === "autoflower";
-
-    const identityItems: TemplateResult[] = [
-      html`<span class="jr-status-inline">
-        <span class="jr-status-dot ${run.status === "active" ? "is-active" : ""}" aria-hidden="true"></span>
-        <span>${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}</span>
-      </span>`,
-    ];
-    if (geneticsLabel) {
-      identityItems.push(html`
-        <span
-          class="jr-meta-inline jr-genetics-inline ${isAuto ? "is-auto" : ""}"
-          data-genetics-badge="true"
-          data-genetics-type=${String(run.genetics_type || "")}
-        >
-          <ha-icon icon=${isAuto ? "mdi:sprout" : "mdi:sun-clock-outline"} aria-hidden="true"></ha-icon>
-          <span>${geneticsLabel}</span>
-        </span>
-      `);
-    }
-    if (run.cultivar) {
-      identityItems.push(
-        html`<span class="jr-meta-inline">
-          <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
-          <span><strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}</span>
-        </span>`,
-      );
-    } else if (run.breeder) {
-      identityItems.push(
-        html`<span class="jr-meta-inline">
-          <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
-          <span>${run.breeder}</span>
-        </span>`,
-      );
-    }
-    if (typeof run.plant_count === "number" && run.plant_count > 0) {
-      identityItems.push(
-        html`<span class="jr-meta-inline jr-tabular">
-          <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-          <span>${run.plant_count} ${L.plants_unit}</span>
-        </span>`,
-      );
-    }
-    if (run.substrate_note) {
-      identityItems.push(
-        html`<span class="jr-meta-inline">
-          <ha-icon icon="mdi:pot-outline" aria-hidden="true"></ha-icon>
-          <span>${run.substrate_note}</span>
-        </span>`,
-      );
-    }
-
-    const dayFactLabel =
-      run.flower_days > 0
-        ? `${L.day_prefix} ${run.total_days} (${L.flower_days_short.replace("{count}", String(run.flower_days))})`
-        : `${L.day_prefix} ${run.total_days}`;
-    const factItems: TemplateResult[] = [
-      html`<span class="jr-fact">
-        <ha-icon icon="mdi:calendar-range" aria-hidden="true"></ha-icon>
-        <span>${dayFactLabel}</span>
-      </span>`,
-    ];
-    factItems.push(html`
-      <span class="jr-fact">
-        <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
-        <span>${run.total_energy_kwh} kWh</span>
-      </span>
-    `);
-    if (run.average_stability_score != null) {
-      factItems.push(html`
-        <span class="jr-fact">
-          <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-          <span>${L.stability_short.replace("{score}", String(run.average_stability_score))}</span>
-        </span>
-      `);
-    }
-    if (typeof run.dry_yield_grams === "number" && run.dry_yield_grams > 0) {
-      factItems.push(html`
-        <span class="jr-fact" data-yield-badge="true">
-          <ha-icon icon="mdi:scale-balance" aria-hidden="true"></ha-icon>
-          <span>${run.dry_yield_grams} ${L.yield_unit}</span>
-        </span>
-      `);
-    }
-    if (typeof run.yield_grams_per_kwh === "number" && Number.isFinite(run.yield_grams_per_kwh)) {
-      factItems.push(html`
-        <span class="jr-fact is-efficiency" data-efficiency-badge="true">
-          <ha-icon icon="mdi:leaf" aria-hidden="true"></ha-icon>
-          <span>${run.yield_grams_per_kwh.toFixed(2)} g/kWh</span>
-        </span>
-      `);
-    }
 
     const selectedPhaseLabel = this._selectedPhaseFilter
       ? macro.segments.find((s) => s.phase === this._selectedPhaseFilter)?.phaseLabel ||
@@ -1726,10 +995,10 @@ export class KrautControlJournalCard extends LitElement {
               type="button"
               class="kc-btn-tonal jr-new-entry-btn"
               data-toggle-composer="true"
-              aria-expanded=${this._composerOpen ? "true" : "false"}
-              @click=${() => this._toggleComposer(run)}
+              aria-expanded=${this._composerCtrl.composerOpen ? "true" : "false"}
+              @click=${() => this._composerCtrl.toggleComposer(run)}
             >
-              <ha-icon icon=${this._composerOpen ? "mdi:minus" : "mdi:plus"} aria-hidden="true"></ha-icon>
+              <ha-icon icon=${this._composerCtrl.composerOpen ? "mdi:minus" : "mdi:plus"} aria-hidden="true"></ha-icon>
               <span>${L.new_entry_btn}</span>
             </button>
 
@@ -1741,14 +1010,14 @@ export class KrautControlJournalCard extends LitElement {
                       type="button"
                       class="kc-icon-btn"
                       data-capture-snapshot="true"
-                      aria-label=${this._capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
-                      title=${this._capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
-                      ?disabled=${!canCaptureNow || this._capturingSnapshot}
-                      @click=${this._onCaptureSnapshotNow}
+                      aria-label=${this._composerCtrl.capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
+                      title=${this._composerCtrl.capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
+                      ?disabled=${!canCaptureNow || this._composerCtrl.capturingSnapshot}
+                      @click=${() => void this._composerCtrl.captureSnapshotNow()}
                     >
                       <ha-icon
-                        class=${this._capturingSnapshot ? "jr-spin" : ""}
-                        icon=${this._capturingSnapshot ? "mdi:loading" : "mdi:camera-outline"}
+                        class=${this._composerCtrl.capturingSnapshot ? "jr-spin" : ""}
+                        icon=${this._composerCtrl.capturingSnapshot ? "mdi:loading" : "mdi:camera-outline"}
                         aria-hidden="true"
                       ></ha-icon>
                     </button>
@@ -1769,59 +1038,47 @@ export class KrautControlJournalCard extends LitElement {
 
             <button
               type="button"
-              class="kc-icon-btn ${this._editRunOpen ? "is-active" : ""}"
+              class="kc-icon-btn ${this._composerCtrl.editRunOpen ? "is-active" : ""}"
               data-toggle-edit-run="true"
               aria-label=${L.edit_run_btn}
               title=${L.edit_run_btn}
-              aria-expanded=${this._editRunOpen ? "true" : "false"}
-              @click=${() => this._toggleEditRun(run)}
+              aria-expanded=${this._composerCtrl.editRunOpen ? "true" : "false"}
+              @click=${() => this._composerCtrl.toggleEditRun(run)}
             >
               <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
             </button>
 
             <button
               type="button"
-              class="kc-icon-btn ${this._exportOpen ? "is-active" : ""}"
+              class="kc-icon-btn ${this._exportCtrl.open ? "is-active" : ""}"
               data-toggle-export="true"
               aria-label=${L.export_btn}
               title=${L.export_btn}
-              aria-expanded=${this._exportOpen ? "true" : "false"}
-              @click=${this._toggleExportPanel}
+              aria-expanded=${this._exportCtrl.open ? "true" : "false"}
+              @click=${() => this._exportCtrl.toggle()}
             >
               <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
             </button>
           </div>
         </div>
 
-        <div class="jr-run-summary">
-          <div class="jr-run-identity" data-run-meta-line="true">
-            ${identityItems}
-          </div>
-          <div class="jr-run-facts jr-tabular">
-            ${factItems}
-          </div>
-          ${this._renderPhaseProgress(macro, L)}
-        </div>
+        ${renderRunSummaryBlock(run, L, this._renderPhaseProgress(macro, L))}
 
         ${this._renderEditRunPanel(run, L)}
         ${this._renderComposer(payload, run, L)}
         ${renderExportPanel({
-          open: this._exportOpen,
+          open: this._exportCtrl.open,
           runsCount: runs.length,
-          exportScope: this._exportScope,
+          exportScope: this._exportCtrl.scope,
           exportDisabled,
           zipAvailable,
-          downloading: this._downloading,
-          downloadingFormat: this._downloadingFormat,
+          downloading: this._exportCtrl.downloading,
+          downloadingFormat: this._exportCtrl.downloadingFormat,
           labels: L,
-          onClose: () => {
-            this._exportOpen = false;
-          },
-          onScopeChange: (scope) => {
-            this._exportScope = scope;
-          },
+          onClose: () => this._exportCtrl.close(),
+          onScopeChange: (scope) => this._exportCtrl.setScope(scope),
           onDownload: (fmt) => {
-            void this._onDownloadReport(fmt);
+            void this._exportCtrl.download(fmt);
           },
         })}
 
@@ -1964,159 +1221,50 @@ export class KrautControlJournalCard extends LitElement {
 
         ${this._renderCalendarDrawer(macro, L)}
 
-        ${
-          this._searchOpen
-            ? html`
-              <div class="jr-search-bar" data-search-panel="true">
-                <div class="jr-search-input-wrap">
-                  <ha-icon class="jr-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
-                  <input
-                    type="search"
-                    class="kc-input"
-                    data-journal-search="true"
-                    aria-label=${L.search_placeholder}
-                    placeholder=${L.search_placeholder}
-                    .value=${this._searchQuery}
-                    @input=${(ev: Event) => {
-                      this._searchQuery = (ev.target as HTMLInputElement)?.value || "";
-                      this._resetPagination();
-                    }}
-                  />
-                  ${
-                    this._searchQuery
-                      ? html`
-                        <button
-                          type="button"
-                          class="kc-icon-btn jr-search-clear"
-                          data-clear-search="true"
-                          aria-label=${L.search_clear}
-                          @click=${() => {
-                            this._searchQuery = "";
-                            this._resetPagination();
-                          }}
-                        >
-                          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                        </button>
-                      `
-                      : nothing
-                  }
-                </div>
-                ${
-                  showCategoryFilters && (payload.categories || []).length > 0
-                    ? html`
-                      <div class="jr-cat-pills" role="group" aria-label=${L.category_label}>
-                        ${(payload.categories || []).map((cat) => {
-                          const color = CAT_COLORS[cat.id] || "#607d8b";
-                          const icon = categoryIcon(cat.id, cat.icon);
-                          const selected = this._selectedCategoryFilter === cat.id;
-                          return html`
-                            <button
-                              type="button"
-                              class="jr-cat-pill ${selected ? "is-selected" : ""}"
-                              style="--cat-color: ${color}"
-                              data-filter-cat=${cat.id}
-                              aria-pressed=${selected ? "true" : "false"}
-                              @click=${() => {
-                                this._selectedCategoryFilter = selected ? null : cat.id;
-                                this._resetPagination();
-                              }}
-                            >
-                              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-                              <span>${cat.label}</span>
-                            </button>
-                          `;
-                        })}
-                      </div>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
+        ${renderSearchBar({
+          open: this._searchOpen,
+          searchQuery: this._searchQuery,
+          showCategoryFilters,
+          categories: payload.categories || [],
+          selectedCategoryFilter: this._selectedCategoryFilter,
+          labels: L,
+          onQueryChange: (val) => {
+            this._searchQuery = val;
+            this._resetPagination();
+          },
+          onClearQuery: () => {
+            this._searchQuery = "";
+            this._resetPagination();
+          },
+          onToggleCategory: (catId) => {
+            this._selectedCategoryFilter = this._selectedCategoryFilter === catId ? null : catId;
+            this._resetPagination();
+          },
+        })}
 
         ${this._renderDaySummary(activeDayBucket, L)}
 
-        ${
-          selectedPhaseLabel || selectedCategoryObj || queryLower
-            ? html`
-              <div class="jr-active-filters" data-active-filters="true">
-                ${
-                  selectedPhaseLabel
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary jr-filter-chip"
-                        data-clear-phase-filter="true"
-                        @click=${() => {
-                          this._selectedPhaseFilter = null;
-                          this._resetPagination();
-                        }}
-                      >
-                        <span>${selectedPhaseLabel}</span>
-                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-                ${
-                  selectedCategoryObj
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary jr-filter-chip"
-                        data-clear-category-filter="true"
-                        @click=${() => {
-                          this._selectedCategoryFilter = null;
-                          this._resetPagination();
-                        }}
-                      >
-                        <ha-icon
-                          icon=${categoryIcon(selectedCategoryObj.id, selectedCategoryObj.icon)}
-                          aria-hidden="true"
-                        ></ha-icon>
-                        <span>${selectedCategoryObj.label}</span>
-                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-                ${
-                  queryLower
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary jr-filter-chip"
-                        data-clear-query-chip="true"
-                        @click=${() => {
-                          this._searchQuery = "";
-                          this._resetPagination();
-                        }}
-                      >
-                        <span>“${this._searchQuery.trim()}”</span>
-                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-                ${
-                  activeFilterCount > 1
-                    ? html`
-                      <button
-                        type="button"
-                        class="jr-link-btn"
-                        data-clear-all-filters="true"
-                        @click=${this._clearAllFilters}
-                      >
-                        ${L.clear_filters}
-                      </button>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
+        ${renderActiveFilters({
+          selectedPhaseLabel,
+          selectedCategory: selectedCategoryObj,
+          queryLower,
+          searchQueryTrimmed: this._searchQuery.trim(),
+          activeFilterCount,
+          labels: L,
+          onClearPhase: () => {
+            this._selectedPhaseFilter = null;
+            this._resetPagination();
+          },
+          onClearCategory: () => {
+            this._selectedCategoryFilter = null;
+            this._resetPagination();
+          },
+          onClearQuery: () => {
+            this._searchQuery = "";
+            this._resetPagination();
+          },
+          onClearAll: () => this._clearAllFilters(),
+        })}
 
         ${
           this._filter === "snapshot"
@@ -2128,8 +1276,8 @@ export class KrautControlJournalCard extends LitElement {
                 hasActiveFilters: activeFilterCount > 0,
                 mediaUrls: this._mediaUrls,
                 labels: L,
-                onOpenTimelapse: (r) => this._openTimelapseLightbox(r),
-                onOpenSnapshot: (idx) => this._openSnapshotLightbox(idx),
+                onOpenTimelapse: (r) => this._lightboxCtrl.openTimelapse(r),
+                onOpenSnapshot: (idx) => this._lightboxCtrl.openSnapshot(idx),
                 onClearFilters: () => this._clearAllFilters(),
                 onLoadMore: () => {
                   this._visiblePhotosCount += PHOTOS_PAGE_SIZE;
@@ -2176,7 +1324,7 @@ export class KrautControlJournalCard extends LitElement {
                           type="button"
                           class="kc-btn-tonal"
                           data-empty-new-entry="true"
-                          @click=${() => this._toggleComposer(run)}
+                          @click=${() => this._composerCtrl.toggleComposer(run)}
                         >
                           <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
                           <span>${L.first_entry_btn}</span>

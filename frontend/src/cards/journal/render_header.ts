@@ -1,0 +1,299 @@
+/**
+ * Pure Lit template helpers for the Grow Journal run-summary metadata strip,
+ * search + category filter drawer, and active filter chips.
+ */
+
+import { html, nothing, type TemplateResult } from "lit";
+
+import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type { JournalCategoryMeta, JournalRunSummary } from "../../types.ts";
+import { CAT_COLORS, categoryIcon } from "./formatters.ts";
+
+export function formatGeneticsLabel(
+  genetics: string | null | undefined,
+  L: Readonly<Record<JournalCardI18nKey, string>>,
+): string | null {
+  const norm = String(genetics || "")
+    .trim()
+    .toLowerCase();
+  if (!norm) return null;
+  if (norm === "autoflower") return L.genetics_autoflower;
+  if (norm === "photoperiod") return L.genetics_photoperiod;
+  return genetics || null;
+}
+
+export function renderRunSummaryBlock(
+  run: JournalRunSummary,
+  L: Readonly<Record<JournalCardI18nKey, string>>,
+  phaseProgressTpl: TemplateResult | typeof nothing,
+): TemplateResult {
+  const geneticsLabel = formatGeneticsLabel(run.genetics_type, L);
+  const isAuto =
+    String(run.genetics_type || "")
+      .trim()
+      .toLowerCase() === "autoflower";
+
+  const identityItems: TemplateResult[] = [
+    html`<span class="jr-status-inline">
+      <span class="jr-status-dot ${run.status === "active" ? "is-active" : ""}" aria-hidden="true"></span>
+      <span>${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}</span>
+    </span>`,
+  ];
+  if (geneticsLabel) {
+    identityItems.push(html`
+      <span
+        class="jr-meta-inline jr-genetics-inline ${isAuto ? "is-auto" : ""}"
+        data-genetics-badge="true"
+        data-genetics-type=${String(run.genetics_type || "")}
+      >
+        <ha-icon icon=${isAuto ? "mdi:sprout" : "mdi:sun-clock-outline"} aria-hidden="true"></ha-icon>
+        <span>${geneticsLabel}</span>
+      </span>
+    `);
+  }
+  if (run.cultivar) {
+    identityItems.push(
+      html`<span class="jr-meta-inline">
+        <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
+        <span><strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}</span>
+      </span>`,
+    );
+  } else if (run.breeder) {
+    identityItems.push(
+      html`<span class="jr-meta-inline">
+        <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
+        <span>${run.breeder}</span>
+      </span>`,
+    );
+  }
+  if (typeof run.plant_count === "number" && run.plant_count > 0) {
+    identityItems.push(
+      html`<span class="jr-meta-inline jr-tabular">
+        <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
+        <span>${run.plant_count} ${L.plants_unit}</span>
+      </span>`,
+    );
+  }
+  if (run.substrate_note) {
+    identityItems.push(
+      html`<span class="jr-meta-inline">
+        <ha-icon icon="mdi:pot-outline" aria-hidden="true"></ha-icon>
+        <span>${run.substrate_note}</span>
+      </span>`,
+    );
+  }
+
+  const dayFactLabel =
+    run.flower_days > 0
+      ? `${L.day_prefix} ${run.total_days} (${L.flower_days_short.replace("{count}", String(run.flower_days))})`
+      : `${L.day_prefix} ${run.total_days}`;
+  const factItems: TemplateResult[] = [
+    html`<span class="jr-fact">
+      <ha-icon icon="mdi:calendar-range" aria-hidden="true"></ha-icon>
+      <span>${dayFactLabel}</span>
+    </span>`,
+    html`<span class="jr-fact">
+      <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
+      <span>${run.total_energy_kwh} kWh</span>
+    </span>`,
+  ];
+  if (run.average_stability_score != null) {
+    factItems.push(html`
+      <span class="jr-fact">
+        <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
+        <span>${L.stability_short.replace("{score}", String(run.average_stability_score))}</span>
+      </span>
+    `);
+  }
+  if (typeof run.dry_yield_grams === "number" && run.dry_yield_grams > 0) {
+    factItems.push(html`
+      <span class="jr-fact" data-yield-badge="true">
+        <ha-icon icon="mdi:scale-balance" aria-hidden="true"></ha-icon>
+        <span>${run.dry_yield_grams} ${L.yield_unit}</span>
+      </span>
+    `);
+  }
+  if (typeof run.yield_grams_per_kwh === "number" && Number.isFinite(run.yield_grams_per_kwh)) {
+    factItems.push(html`
+      <span class="jr-fact is-efficiency" data-efficiency-badge="true">
+        <ha-icon icon="mdi:leaf" aria-hidden="true"></ha-icon>
+        <span>${run.yield_grams_per_kwh.toFixed(2)} g/kWh</span>
+      </span>
+    `);
+  }
+
+  return html`
+    <div class="jr-run-summary">
+      <div class="jr-run-identity" data-run-meta-line="true">
+        ${identityItems}
+      </div>
+      <div class="jr-run-facts jr-tabular">
+        ${factItems}
+      </div>
+      ${phaseProgressTpl}
+    </div>
+  `;
+}
+
+export interface JournalSearchBarProps {
+  open: boolean;
+  searchQuery: string;
+  showCategoryFilters: boolean;
+  categories: readonly JournalCategoryMeta[];
+  selectedCategoryFilter: string | null;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  onQueryChange: (value: string) => void;
+  onClearQuery: () => void;
+  onToggleCategory: (catId: string) => void;
+}
+
+export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | typeof nothing {
+  if (!props.open) return nothing;
+  const L = props.labels;
+  return html`
+    <div class="jr-search-bar" data-search-panel="true">
+      <div class="jr-search-input-wrap">
+        <ha-icon class="jr-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
+        <input
+          type="search"
+          class="kc-input"
+          data-journal-search="true"
+          aria-label=${L.search_placeholder}
+          placeholder=${L.search_placeholder}
+          .value=${props.searchQuery}
+          @input=${(ev: Event) => {
+            props.onQueryChange((ev.target as HTMLInputElement)?.value || "");
+          }}
+        />
+        ${
+          props.searchQuery
+            ? html`
+              <button
+                type="button"
+                class="kc-icon-btn jr-search-clear"
+                data-clear-search="true"
+                aria-label=${L.search_clear}
+                @click=${props.onClearQuery}
+              >
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+              </button>
+            `
+            : nothing
+        }
+      </div>
+      ${
+        props.showCategoryFilters && props.categories.length > 0
+          ? html`
+            <div class="jr-cat-pills" role="group" aria-label=${L.category_label}>
+              ${props.categories.map((cat) => {
+                const color = CAT_COLORS[cat.id] || "#607d8b";
+                const icon = categoryIcon(cat.id, cat.icon);
+                const selected = props.selectedCategoryFilter === cat.id;
+                return html`
+                  <button
+                    type="button"
+                    class="jr-cat-pill ${selected ? "is-selected" : ""}"
+                    style="--cat-color: ${color}"
+                    data-filter-cat=${cat.id}
+                    aria-pressed=${selected ? "true" : "false"}
+                    @click=${() => props.onToggleCategory(cat.id)}
+                  >
+                    <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                    <span>${cat.label}</span>
+                  </button>
+                `;
+              })}
+            </div>
+          `
+          : nothing
+      }
+    </div>
+  `;
+}
+
+export interface ActiveFiltersProps {
+  selectedPhaseLabel: string | null;
+  selectedCategory: JournalCategoryMeta | null;
+  queryLower: string;
+  searchQueryTrimmed: string;
+  activeFilterCount: number;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  onClearPhase: () => void;
+  onClearCategory: () => void;
+  onClearQuery: () => void;
+  onClearAll: () => void;
+}
+
+export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult | typeof nothing {
+  if (!props.selectedPhaseLabel && !props.selectedCategory && !props.queryLower) {
+    return nothing;
+  }
+  const L = props.labels;
+  return html`
+    <div class="jr-active-filters" data-active-filters="true">
+      ${
+        props.selectedPhaseLabel
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-filter-chip"
+              data-clear-phase-filter="true"
+              @click=${props.onClearPhase}
+            >
+              <span>${props.selectedPhaseLabel}</span>
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
+      ${
+        props.selectedCategory
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-filter-chip"
+              data-clear-category-filter="true"
+              @click=${props.onClearCategory}
+            >
+              <ha-icon
+                icon=${categoryIcon(props.selectedCategory.id, props.selectedCategory.icon)}
+                aria-hidden="true"
+              ></ha-icon>
+              <span>${props.selectedCategory.label}</span>
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
+      ${
+        props.queryLower
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-filter-chip"
+              data-clear-query-chip="true"
+              @click=${props.onClearQuery}
+            >
+              <span>“${props.searchQueryTrimmed}”</span>
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
+      ${
+        props.activeFilterCount > 1
+          ? html`
+            <button
+              type="button"
+              class="jr-link-btn"
+              data-clear-all-filters="true"
+              @click=${props.onClearAll}
+            >
+              ${L.clear_filters}
+            </button>
+          `
+          : nothing
+      }
+    </div>
+  `;
+}
