@@ -1863,10 +1863,11 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    # Now resolve the background future as if the executor thread just finished
+    # Now resolve the background future as if the executor thread just finished.
+    # done_callback runs outside any Task, so HA tracks _unlink_file in _background_tasks.
     cancelled_fut.set_result((orphan_zip, orphan_zip.stat().st_size))
     await asyncio.sleep(0)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert not orphan_zip.exists()
 
     # R8-09: journal._pick_closest_* ignore bool and non-finite numeric timestamps
