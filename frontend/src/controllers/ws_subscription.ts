@@ -33,6 +33,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
   private _unsub: (() => void) | null = null;
   private _gen = 0;
   private _refreshSeq = 0;
+  private _fallbackSeq = 0;
   private _state: SubscriptionState = "idle";
   private _fallbackInFlight = false;
   private _retryAfterMs = 0;
@@ -216,6 +217,9 @@ export class WsSubscriptionController<T> implements ReactiveController {
       return;
     }
     this._fallbackInFlight = true;
+    // Track fallback completion independently from manual refresh() so an overlapping refresh
+    // cannot prevent clearing _fallbackInFlight and permanently block future subscribe retries.
+    const fallbackSeq = ++this._fallbackSeq;
     const refreshSeq = ++this._refreshSeq;
     try {
       const data = await hass.callWS<T>({
@@ -233,7 +237,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
         this._options.onError?.(err);
       }
     } finally {
-      if (gen === this._gen && refreshSeq === this._refreshSeq) {
+      if (gen === this._gen && fallbackSeq === this._fallbackSeq) {
         this._fallbackInFlight = false;
       }
     }

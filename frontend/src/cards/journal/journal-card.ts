@@ -209,6 +209,7 @@ export class KrautControlJournalCard extends LitElement {
       getPayload: () => this._payload,
       getFallbackEntity: () => this._config.entity,
       getLabels: () => this._labels(),
+      isActiveMutationTarget: (runSelector) => this._isActiveMutationTarget(runSelector),
       onOpen: () => this._composerCtrl.closePanels(),
       setFeedback: (text, kind) => {
         this._feedbackText = text;

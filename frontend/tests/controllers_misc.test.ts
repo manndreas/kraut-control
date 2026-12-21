@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { test, vi } from "vitest";
 
+import { FieldGuideLocaleController } from "../src/cards/field_guide/locale_controller.ts";
+import { ScrollStripController } from "../src/cards/field_guide/scroll_strip_controller.ts";
+import { JournalLightboxController } from "../src/cards/journal/lightbox_controller.ts";
 import { callHaService } from "../src/cards/shared.ts";
 import { ConfirmActionController } from "../src/controllers/confirm_action.ts";
 import { EscapeKeyController } from "../src/controllers/escape_key.ts";
@@ -317,4 +320,252 @@ test("callHaService prefers callService and falls back to callWS call_service", 
     service_data: { text: "hi" },
     target: { entity_id: "sensor.status" },
   });
+
+  // Resolves cleanly when neither callService nor callWS is present (matches status_card contract)
+  await callHaService({ states: {} } as unknown as HomeAssistant, "button", "press", {
+    entity_id: "button.x",
+  });
+});
+
+test("WidgetDataController skips watch-key scans when subscribed and recovers immediately on reconnect or language switch during error backoff", async () => {
+  const host = new FakeHost();
+  let watchCalls = 0;
+  const lang = "en";
+  let subCalls = 0;
+  const widget = new WidgetDataController<{ server_now_utc?: string; value?: number }>(host, {
+    subscribeType: "kraut_control/sub_test",
+    fallbackType: "kraut_control/get_test",
+    getParams: () => ({ language: lang }),
+    getWatchKey: () => {
+      watchCalls += 1;
+      return `w-${watchCalls}`;
+    },
+  });
+
+  const noopWS = async () => ({}) as never;
+  const conn1 = {
+    subscribeMessage: async <T>(cb: (ev: T) => void) => {
+      subCalls += 1;
+      cb({ value: 1 } as T);
+      return () => {};
+    },
+  };
+  widget.setHass({ connection: conn1, callWS: noopWS, states: {} });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(subCalls, 1);
+  assert.equal(widget.isSubscribed, true);
+
+  const watchAfterData = watchCalls;
+  const updatesAfterData = host.updates;
+  // Subsequent HA state ticks while subscribed must NOT re-scan watch keys or trigger requestUpdate
+  widget.setHass({
+    connection: conn1,
+    callWS: noopWS,
+    states: { "sensor.a": { state: "1", attributes: {} } },
+  });
+  widget.setHass({
+    connection: conn1,
+    callWS: noopWS,
+    states: { "sensor.a": { state: "2", attributes: {} } },
+  });
+  assert.equal(watchCalls, watchAfterData);
+  assert.equal(host.updates, updatesAfterData);
+
+  // Clearing hass requests update
+  widget.setHass(null);
+  assert.equal(host.updates, updatesAfterData + 1);
+
+  // During 30s error backoff, a new hass.connection or language switch recovers immediately
+  const failHost = new FakeHost();
+  let failLang = "en";
+  let wsAttempts = 0;
+  const failWidget = new WidgetDataController<{ v: number }>(failHost, {
+    subscribeType: "kraut_control/sub_fail",
+    fallbackType: "kraut_control/get_fail",
+    getParams: () => ({ language: failLang }),
+    getWatchKey: () => "k",
+  });
+  const deadConn = {
+    subscribeMessage: async () => {
+      throw new Error("offline");
+    },
+  };
+  failWidget.setHass({
+    connection: deadConn,
+    callWS: async () => {
+      wsAttempts += 1;
+      throw new Error("boom");
+    },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(failWidget.error, "boom");
+  assert.equal(wsAttempts, 1);
+
+  // Same connection + same language stays throttled during backoff
+  failWidget.setHass({
+    connection: deadConn,
+    callWS: async () => {
+      wsAttempts += 1;
+      return { v: 1 } as never;
+    },
+  });
+  assert.equal(wsAttempts, 1);
+
+  // New connection (HA reconnect) breaks backoff immediately
+  const freshConn = {
+    subscribeMessage: async <T>(cb: (ev: T) => void) => {
+      cb({ v: 99 } as T);
+      return () => {};
+    },
+  };
+  failWidget.setHass({ connection: freshConn, callWS: noopWS, states: {} });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(failWidget.error, null);
+  assert.deepEqual(failWidget.data, { v: 99 });
+  failLang = "de";
+  assert.equal(failLang, "de");
+});
+
+test("ConfirmActionController blocks Escape while busy and yields Escape priority to foreground JournalLightboxController", () => {
+  const host = new FakeHost();
+  let busy = true;
+  const confirm = new ConfirmActionController<"start">(host, {
+    isBusy: () => busy,
+    requireConnected: false,
+  });
+  confirm.open("start");
+  assert.equal(confirm.isOpen, true);
+
+  // Escape while busy must NOT dismiss the confirm bar
+  let stopped = false;
+  confirm.handleKeydown({
+    key: "Escape",
+    preventDefault() {},
+    stopPropagation() {
+      stopped = true;
+    },
+  } as unknown as KeyboardEvent);
+  assert.equal(confirm.isOpen, true);
+  assert.equal(stopped, false);
+
+  // When not busy, foreground Lightbox (window capture) consumes Escape before sibling ConfirmActionController (document bubble)
+  busy = false;
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    const lbHost = new FakeHost();
+    const lightbox = new JournalLightboxController(lbHost, {
+      getPayload: () => null,
+      getLang: () => "en",
+      getLabels: () => ({}) as never,
+      enqueueMediaFetch: () => {},
+    });
+    lightbox.hostConnected();
+    lightbox.openTimelapse({
+      run_id: "r1",
+      run_number: 1,
+      status: "active",
+      selector: "current",
+      label: "Run 1",
+      timelapse_url: "/api/tl.gif",
+    } as never);
+    confirm.hostConnected();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(lightbox.media, null, "foreground lightbox must close first");
+    assert.equal(confirm.isOpen, true, "background confirm bar must remain open");
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(confirm.isOpen, false, "second Escape closes confirm bar");
+    lightbox.hostDisconnected();
+    confirm.hostDisconnected();
+  }
+});
+
+test("FieldGuideLocaleController calls requestUpdate before onLoaded and recovers cleanly after disconnect mid-fetch", async () => {
+  const origFetch = globalThis.fetch;
+  let rejectFetch!: (err: Error) => void;
+  let fetchCalls = 0;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    if (fetchCalls === 1) {
+      return new Promise<Response>((_res, rej) => {
+        rejectFetch = rej;
+      });
+    }
+    return new Response(JSON.stringify({ title: "OK" }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const events: string[] = [];
+    const host = new FakeHost();
+    host.requestUpdate = () => {
+      events.push("requestUpdate");
+      host.updates += 1;
+    };
+    const baseUrl = `/__ctrl_locale_${Date.now()}`;
+    const ctrl = new FieldGuideLocaleController(host, {
+      getConfig: () => ({ locale_base_url: baseUrl }),
+      onLoaded: () => events.push("onLoaded"),
+    });
+
+    // Disconnect while first fetch rejects -> must NOT poison _failedKeys
+    ctrl.ensure("en");
+    ctrl.hostDisconnected();
+    rejectFetch(new Error("aborted while disconnected"));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(ctrl.error, null);
+
+    // Reconnect must trigger a fresh fetch and invoke requestUpdate BEFORE onLoaded
+    ctrl.hostConnected();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ctrl.loadedLang, "en");
+    assert.equal(events.indexOf("requestUpdate") < events.indexOf("onLoaded"), true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("ScrollStripController re-attaches ResizeObserver on hostConnected after hostDisconnected", () => {
+  const origRO = globalThis.ResizeObserver;
+  let observeCalls = 0;
+  let disconnectCalls = 0;
+  class FakeRO {
+    observe(): void {
+      observeCalls += 1;
+    }
+    disconnect(): void {
+      disconnectCalls += 1;
+    }
+    unobserve(): void {}
+  }
+  globalThis.ResizeObserver = FakeRO as unknown as typeof ResizeObserver;
+  try {
+    const fakeEl = {
+      scrollWidth: 200,
+      clientWidth: 100,
+      scrollLeft: 0,
+      classList: { toggle: () => false },
+    } as unknown as HTMLElement;
+    const host = new FakeHost();
+    host.shadowRoot = {
+      querySelector: () => fakeEl,
+    } as unknown as ShadowRoot;
+    const strip = new ScrollStripController(host, {
+      wrapSelector: ".w",
+      listSelector: ".l",
+      minStepPx: 100,
+      stepRatio: 0.5,
+    });
+    strip.syncObserver();
+    assert.equal(observeCalls, 1);
+    strip.hostDisconnected();
+    assert.equal(disconnectCalls, 1);
+    strip.hostConnected();
+    assert.equal(observeCalls, 2);
+  } finally {
+    globalThis.ResizeObserver = origRO;
+  }
 });

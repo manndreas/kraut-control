@@ -183,7 +183,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _hydrateSeq = 0;
   private _disconnected = false;
   private _tabErrors = new Map<FieldGuideTabKey, string>();
-  private _adoptedTabStyles = new Set<FieldGuideTabKey>();
+  private _adoptedTabStyles = new Map<FieldGuideTabKey, CSSResult>();
   private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly _localeCtrl: FieldGuideLocaleController;
   private readonly _aiCtrl: FieldGuideAiController;
@@ -442,6 +442,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._rawConfig = config || {};
     if (String(this._rawConfig.growbox || "").trim() !== prevScope) {
       this._restoredTabFromSession = false;
+      this._aiCtrl.resetScope();
       this._restoreSessionState();
     }
     this._hydrateSeq += 1;
@@ -780,25 +781,36 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   /**
    * Adopt a lazy-loaded tab's `CSSResult` onto `shadowRoot.adoptedStyleSheets` (zero DOM overhead,
-   * shared parsed sheet across instances). Returns `false` when constructable stylesheets are
-   * unavailable so `render()` falls back to an inline `<style>` tag.
+   * shared parsed sheet across instances), or append a `<style>` element at the end of `shadowRoot`
+   * when constructable stylesheets are unavailable so tab rules stay *after* static sheets in the
+   * cascade (unlike Lit template `<style>` nodes, which insert before `renderBefore`).
    */
-  private _ensureTabStyleAdopted(tab: FieldGuideTabKey): boolean {
+  private _ensureTabStyleAdopted(tab: FieldGuideTabKey): void {
     const styles = _TAB_MODULE_CACHE[tab]?.TAB_STYLES;
-    if (!styles) return true;
+    if (!styles) return;
     const root = this.shadowRoot;
-    if (!root) return false;
+    if (!root) return;
+    if (this._adoptedTabStyles.get(tab) === styles) return;
     const sheet = styles.styleSheet;
     if (sheet && Array.isArray(root.adoptedStyleSheets)) {
-      if (!this._adoptedTabStyles.has(tab)) {
-        if (!root.adoptedStyleSheets.includes(sheet)) {
-          root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-        }
-        this._adoptedTabStyles.add(tab);
+      if (!root.adoptedStyleSheets.includes(sheet)) {
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
       }
-      return true;
+      this._adoptedTabStyles.set(tab, styles);
+      return;
     }
-    return false;
+    let styleEl = root.querySelector<HTMLStyleElement>(`style[data-fg-tab-style="${tab}"]`);
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.dataset.fgTabStyle = tab;
+      const nonce = (globalThis as { litNonce?: string }).litNonce;
+      if (nonce !== undefined) {
+        styleEl.setAttribute("nonce", nonce);
+      }
+      root.appendChild(styleEl);
+    }
+    styleEl.textContent = styles.cssText;
+    this._adoptedTabStyles.set(tab, styles);
   }
 
   protected override updated(changed: Map<string, unknown>): void {
@@ -1237,14 +1249,9 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
 
     const contexts = this._tentContexts();
-    const activeTabStyles = _TAB_MODULE_CACHE[activeTab]?.TAB_STYLES;
-    const fallbackTabStyle =
-      activeTabStyles && !this._ensureTabStyleAdopted(activeTab)
-        ? html`<style data-fg-tab-style=${activeTab}>${activeTabStyles.cssText}</style>`
-        : nothing;
+    this._ensureTabStyleAdopted(activeTab);
 
     return html`
-      ${fallbackTabStyle}
       <ha-card>
         <div class="fg-header">
           <div class="kc-card-title fg-title">

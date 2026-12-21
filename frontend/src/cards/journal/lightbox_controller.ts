@@ -34,11 +34,14 @@ export class JournalLightboxController implements ReactiveController {
   private _media: LightboxMedia | null = null;
   private _confirmDelete = false;
   private _trigger: HTMLElement | null = null;
+  private _focusSeq = 0;
 
   private readonly _onKeyDown = (ev: KeyboardEvent): void => {
     if (!this._media) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
+      // Capture-phase window handler stops Escape before document-level confirm bars on sibling cards.
+      ev.stopPropagation();
       // First Escape cancels delete confirmation instead of dismissing the entire Lightbox.
       if (this._confirmDelete) {
         this._confirmDelete = false;
@@ -78,13 +81,14 @@ export class JournalLightboxController implements ReactiveController {
 
   hostConnected(): void {
     if (typeof window !== "undefined") {
-      window.addEventListener("keydown", this._onKeyDown);
+      // Capture phase ensures the foreground Lightbox handles Escape ahead of sibling cards' document listeners.
+      window.addEventListener("keydown", this._onKeyDown, true);
     }
   }
 
   hostDisconnected(): void {
     if (typeof window !== "undefined") {
-      window.removeEventListener("keydown", this._onKeyDown);
+      window.removeEventListener("keydown", this._onKeyDown, true);
     }
   }
 
@@ -171,9 +175,13 @@ export class JournalLightboxController implements ReactiveController {
     this._confirmDelete = false;
     const prev = this._trigger;
     this._trigger = null;
+    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
     // Restore focus after dialog unmount, falling back if the original trigger was deleted.
     void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media !== null) {
+        return;
+      }
       if (prev?.isConnected && typeof prev.focus === "function") {
         prev.focus();
         return;
@@ -226,8 +234,12 @@ export class JournalLightboxController implements ReactiveController {
     }
     this._confirmDelete = false;
     this._media = media;
+    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
     void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
+        return;
+      }
       const closeBtn = this._host.shadowRoot?.querySelector<HTMLElement>(
         '[data-close-lightbox="true"]',
       );

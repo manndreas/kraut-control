@@ -272,6 +272,7 @@ export class JournalComposerController {
       if (!this._options.isActiveMutationTarget(run.selector)) return;
       this.editRunOpen = false;
       this.runDraft = null;
+      this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
       if (!this._options.isActiveMutationTarget(run.selector)) return;
@@ -279,7 +280,9 @@ export class JournalComposerController {
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
       this.savingRun = false;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 
@@ -318,6 +321,7 @@ export class JournalComposerController {
         this.backdateOpen = false;
         this.photoMode = "none";
         this.composerOpen = false;
+        this._host.requestUpdate();
       }
 
       if (snapStatus === "dark_period_flowering_guard") {
@@ -349,7 +353,9 @@ export class JournalComposerController {
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
       this.submitting = false;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 
@@ -374,6 +380,7 @@ export class JournalComposerController {
       showToast(L.entry_updated, { host: this._host, kind: "success" });
       if (!this._options.isActiveMutationTarget(run.selector)) return;
       this.editingEntry = null;
+      this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
       if (!this._options.isActiveMutationTarget(run.selector)) return;
@@ -381,7 +388,9 @@ export class JournalComposerController {
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
       this.submitting = false;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 
@@ -405,6 +414,7 @@ export class JournalComposerController {
       if (this.editingEntry?.entryId === entryId) {
         this.editingEntry = null;
       }
+      this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
       if (!this._options.isActiveMutationTarget(run.selector)) return;
@@ -412,7 +422,9 @@ export class JournalComposerController {
       this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
     } finally {
       this.submitting = false;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 
@@ -447,7 +459,9 @@ export class JournalComposerController {
       this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
     } finally {
       this.capturingSnapshot = false;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 
@@ -469,6 +483,7 @@ export class JournalComposerController {
       if (!this._options.isActiveMutationTarget(run.selector)) return;
       this.confirmDeleteSnapshotPath = null;
       this._options.onSnapshotDeleted(filePath);
+      this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
       if (!this._options.isActiveMutationTarget(run.selector)) return;
@@ -476,7 +491,9 @@ export class JournalComposerController {
       this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
     } finally {
       this.submitting = false;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 }

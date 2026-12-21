@@ -117,6 +117,7 @@ export class KrautControlRunCard extends LitElement {
   private _pendingConfirmRunId: string | null = null;
   private readonly _confirm = new ConfirmActionController<RunConfirmAction>(this, {
     requireConnected: false,
+    isBusy: () => this._busyAction !== null,
     onCancel: () => {
       this._actionError = null;
     },

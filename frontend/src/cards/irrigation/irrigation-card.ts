@@ -41,6 +41,7 @@ import type {
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  callHaService,
   dispatchMoreInfo,
   isGermanLang,
   resolveCardLabels,
@@ -147,6 +148,7 @@ export class KrautControlIrrigationCard extends LitElement {
     isEqual: (a, b) => a.zoneId === b.zoneId && a.action === b.action,
     restoreFocusOnToggle: true,
     requireConnected: false,
+    isBusy: (pending) => this._busyActions[pending.zoneId] === pending.action,
   });
   private readonly _widget: WidgetDataController<IrrigationOverviewPayload>;
 
@@ -363,7 +365,7 @@ export class KrautControlIrrigationCard extends LitElement {
     action: ConfirmAction,
   ): Promise<void> {
     const hass = this._widget.hass;
-    if (!hass || typeof hass.callService !== "function") return;
+    if (!hass) return;
     const entityId = action === "water_now" ? zone.entities.water_now : zone.entities.reset_lockout;
     if (!entityId) return;
 
@@ -371,7 +373,7 @@ export class KrautControlIrrigationCard extends LitElement {
     this._actionError = null;
     let succeeded = false;
     try {
-      await hass.callService("button", "press", { entity_id: entityId });
+      await callHaService(hass, "button", "press", { entity_id: entityId });
       succeeded = true;
       if (this._confirm.is({ zoneId: zone.zone_id, action })) {
         this._confirm.close(true);

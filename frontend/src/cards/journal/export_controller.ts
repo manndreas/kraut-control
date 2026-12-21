@@ -19,6 +19,7 @@ export interface JournalExportOptions {
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
+  isActiveMutationTarget?: (runSelector: string) => boolean;
   onOpen?: () => void;
   setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
 }
@@ -118,15 +119,25 @@ export class JournalExportController {
         });
         filename = res.filename;
       }
+      if (!this._host.isConnected) return;
       const doneMsg = L.downloaded.replace("{filename}", filename);
       showToast(doneMsg, { host: this._host, kind: "success" });
     } catch (err) {
+      if (!this._host.isConnected) return;
+      if (
+        this._options.isActiveMutationTarget &&
+        !this._options.isActiveMutationTarget(run.selector)
+      ) {
+        return;
+      }
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.download_error} ${msg}`, "is-error");
     } finally {
       this._downloading = false;
       this._downloadingFormat = null;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 }

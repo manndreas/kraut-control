@@ -478,4 +478,10 @@ export const CALCULATORS_TAB_STYLES = css`
   .calc-status-pill.badge-danger ha-icon {
     color: var(--error-color, #db4437);
   }
+  .status-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
 `;

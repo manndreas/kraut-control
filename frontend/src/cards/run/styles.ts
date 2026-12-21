@@ -538,18 +538,18 @@ export const RUN_CARD_STYLES = css`
     white-space: nowrap;
   }
 
-  .run-confirm-bar {
+  .kc-confirm-bar.run-confirm-bar {
     border-left: 3px solid var(--warning-color, #f59e0b);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 11%, var(--kc-surface-card));
     font-size: var(--kc-font-xs);
     line-height: 1.4;
   }
 
-  .run-confirm-text ha-icon {
+  .kc-confirm-bar.run-confirm-bar .kc-confirm-text ha-icon {
     color: var(--run-icon-warn);
   }
 
-  .run-confirm-bar.is-danger .run-confirm-text ha-icon {
+  .kc-confirm-bar.run-confirm-bar.is-danger .kc-confirm-text ha-icon {
     color: var(--run-icon-error);
   }
 

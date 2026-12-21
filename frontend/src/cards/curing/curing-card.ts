@@ -131,6 +131,7 @@ export class KrautControlCuringCard extends LitElement {
   private readonly _ageTimer = new IntervalController(this);
   private readonly _burpConfirm = new ConfirmActionController<"burp">(this, {
     restoreFocusOnToggle: true,
+    isBusy: () => this._loggingBurp,
   });
   private readonly _widget: WidgetDataController<CuringOverviewPayload>;
 
@@ -1131,7 +1132,7 @@ export class KrautControlCuringCard extends LitElement {
         : this._t("log_burp_btn");
 
     return html`
-      <ha-card>
+      <ha-card @keydown=${this._burpConfirm.handleKeydown}>
         ${this._renderHeader(data.growbox)}
         <div class="cur-stack">
           ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
