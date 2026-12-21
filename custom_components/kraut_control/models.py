@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .adapters import HardwareAdapter, ManualOverrideTracker, StartupGraceTracker
 from .const import DOMAIN
@@ -37,6 +37,7 @@ class KrautControlDomainData:
     lung_room: LungRoomDomainCoordinator
 
 
+@callback
 def async_get_domain_data(hass: HomeAssistant) -> KrautControlDomainData:
     """Return (creating on first use) the domain-wide startup grace tracker and room arbiter."""
     existing = hass.data.get(DOMAIN)

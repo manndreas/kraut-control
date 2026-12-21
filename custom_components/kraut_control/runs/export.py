@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ..advisors.setup import evaluate_setup_advisor
+from ..coercion import safe_float
 from ..const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -138,17 +139,13 @@ def _select_runs_for_export(
             return archived_dicts
         return [*archived_dicts, current_run_dict]
 
-    matched = [
-        _archived_run_to_dict(run, currency=currency)
-        for run in archived_runs
-        if run.run_id.lower() == selection
-    ]
-    if not matched and state.current_run_id.lower() == selection:
-        matched = [current_run_dict]
-    if not matched:
+    resolved = runs_of(state).resolve_selector(selection, prefer_archived_on_id=True)
+    if resolved is None:
         msg = f"Unknown run_id '{raw_selection}' for growbox '{growbox_name}'"
         raise KeyError(msg)
-    return matched
+    if resolved.is_active or resolved.archived is None:
+        return [current_run_dict]
+    return [_archived_run_to_dict(resolved.archived, currency=currency)]
 
 
 async def _async_attach_export_timelapses(
@@ -193,11 +190,12 @@ async def async_build_growbox_export(
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
     growbox_name = entry_display_name(entry)
-    price = float(
+    price = safe_float(
         entry.options.get(
             CONF_ELECTRICITY_PRICE_PER_KWH,
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-        )
+        ),
+        DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     )
     currency = hass.config.currency
 

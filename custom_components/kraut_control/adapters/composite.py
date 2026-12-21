@@ -306,9 +306,7 @@ class SwitchedDimmerAdapter(HardwareAdapter):
     @property
     def mode_entity_id(self) -> str | None:
         """Return the inner UIS controller mode select entity ID when present."""
-        if isinstance(self._dimmer_adapter, AcInfinityUisAdapter):
-            return self._dimmer_adapter.mode_entity_id
-        return None
+        return self._dimmer_adapter.mode_entity_id
 
     def has_controller_mode_conflict(self) -> bool:
         """Delegate UIS autonomous-mode conflict detection to the inner dimmer adapter."""

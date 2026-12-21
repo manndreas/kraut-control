@@ -209,25 +209,42 @@ export class FieldGuideAiController implements ReactiveController {
     try {
       const { runGrowboxAiAnalysis } = await import("./ai_client.ts");
       if (this._disconnected) return;
-      ai.result = await runGrowboxAiAnalysis(hass, {
+      const result = await runGrowboxAiAnalysis(hass, {
         statusEntityId: ctx.entities.status,
         focus: ai.focus,
         selectedSections: ai.selectedSections,
         availableSections: this.availableSections(ctx),
         photos: photosToUpload,
       });
+      if (this._disconnected) return;
+      ai.result = result;
       // Remove only the photos submitted in this run; retain drafts on error for easy retry.
       ai.photos = ai.photos.filter((p) => !uploadedPhotoIds.has(p.id));
     } catch (err) {
+      if (this._disconnected) return;
       ai.error = extractHaErrorMessage(err);
     } finally {
       ai.busy = false;
-      this._options.persistSession();
-      this._host.requestUpdate();
+      if (!this._disconnected) {
+        this._options.persistSession();
+        this._host.requestUpdate();
+      }
     }
   }
 
+  /** Clear cached tent states when the card's `growbox` scope changes via `setConfig`. */
+  resetScope(): void {
+    for (const key of Object.keys(this._stateByTent)) {
+      delete this._stateByTent[key];
+    }
+    this.sourcesOpen = false;
+    this.clearCopyState();
+  }
+
   restore(saved: Record<string, SerializedTentAiState>): void {
+    for (const key of Object.keys(this._stateByTent)) {
+      delete this._stateByTent[key];
+    }
     for (const [k, v] of Object.entries(saved)) {
       this._stateByTent[k] = {
         focus: v.focus,

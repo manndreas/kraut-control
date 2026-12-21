@@ -33,7 +33,11 @@ from .models import (
     SubstrateType,
     ZoneKind,
 )
-from .photoperiod import PhotoperiodWindow, evaluate_photoperiod_window
+from .photoperiod import (
+    PhotoperiodWindow,
+    evaluate_photoperiod_window,
+    resolve_local_cycle_anchors,
+)
 from .profiles import get_substrate_profile
 
 _FLOWER_STEERING_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
@@ -197,6 +201,7 @@ def _evaluate_safety_lockouts(
                 priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
                 message_key="irrigation_emergency_leak_cutoff",
                 zone=ZoneKind.GROWBOX,
+                target_id=config.zone_id,
             )
         )
         return _locked_result(
@@ -233,6 +238,7 @@ def _evaluate_safety_lockouts(
                 code=f"irrigation_pulse_watchdog:{config.zone_id}",
                 priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
                 message_key="irrigation_max_pulse_watchdog_tripped",
+                target_id=config.zone_id,
             )
         )
         return _locked_result(
@@ -272,6 +278,7 @@ def _evaluate_safety_lockouts(
                 code=f"irrigation_daily_cap:{config.zone_id}",
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="irrigation_daily_runtime_cap_reached",
+                target_id=config.zone_id,
             )
         )
         return _locked_result(
@@ -293,6 +300,7 @@ def _evaluate_safety_lockouts(
                 code=f"irrigation_no_vwc_response:{config.zone_id}",
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="irrigation_no_soil_moisture_response",
+                target_id=config.zone_id,
             )
         )
         return _locked_result(
@@ -321,6 +329,7 @@ def _evaluate_safety_lockouts(
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="irrigation_leak_sensor_unavailable",
                 zone=ZoneKind.GROWBOX,
+                target_id=config.zone_id,
             )
         )
         return IrrigationZoneResult(
@@ -361,6 +370,7 @@ def _evaluate_safety_lockouts(
                 code=f"irrigation_empty_reservoir:{config.zone_id}",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="irrigation_reservoir_empty_or_dry_run",
+                target_id=config.zone_id,
             )
         )
         return _locked_result(
@@ -689,12 +699,15 @@ def effective_pulse_seconds(
     The cap label is ``None`` when uncapped, ``"budget"`` or ``"watchdog"``. A 0 s daily maximum
     leaves 0 s remaining budget, never unlimited.
     """
-    effective = max(0.0, min(pulse_seconds, max_watchdog_seconds, remaining_budget_seconds))
+    safe_pulse = _non_negative_finite(pulse_seconds)
+    safe_watchdog = _non_negative_finite(max_watchdog_seconds)
+    safe_budget = _non_negative_finite(remaining_budget_seconds)
+    effective = min(safe_pulse, safe_watchdog, safe_budget)
     cap: Literal["budget", "watchdog"] | None = None
-    if 0.0 < round(effective, 1) < round(pulse_seconds, 1):
-        if remaining_budget_seconds < min(pulse_seconds, max_watchdog_seconds):
+    if 0.0 < round(effective, 1) < round(safe_pulse, 1):
+        if safe_budget < min(safe_pulse, safe_watchdog):
             cap = "budget"
-        elif max_watchdog_seconds < pulse_seconds:
+        elif safe_watchdog < safe_pulse:
             cap = "watchdog"
         else:
             cap = "budget"
@@ -744,6 +757,10 @@ def next_eligible_interval_utc(
             shift_min = sub_profile.post_lights_on_delay_minutes - pw.minutes_into_period
             return eval_utc + timedelta(minutes=shift_min)
         if pw.minutes_until_transition < sub_profile.pre_lights_off_cutoff_minutes:
+            # Resolve next local lights_on DST-safely when tz-aware instead of assuming 24 h days.
+            if eval_local.tzinfo is not None and eval_local.utcoffset() is not None:
+                _, _, next_on_utc, _ = resolve_local_cycle_anchors(eval_local, lights_on_time)
+                return next_on_utc + timedelta(minutes=sub_profile.post_lights_on_delay_minutes)
             night_min = 1440.0 - day_minutes
             shift_min = (
                 pw.minutes_until_transition + night_min + sub_profile.post_lights_on_delay_minutes
@@ -867,11 +884,7 @@ def evaluate_irrigation_zone(
         )
 
     remaining_budget = max(0.0, safe_daily_max_s - daily_s)
-    bounded_pulse_s = min(
-        safe_pulse_s,
-        safe_watchdog_s,
-        remaining_budget,
-    )
+    bounded_pulse_s, _ = effective_pulse_seconds(safe_pulse_s, safe_watchdog_s, remaining_budget)
 
     if (
         pulse_res := _evaluate_active_pulse(
@@ -1093,6 +1106,7 @@ def _check_reservoir_telemetry(
                 code=f"reservoir_ec_drift:{config.zone_id}",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="reservoir_ec_out_of_range",
+                target_id=config.zone_id,
             )
         )
     if telemetry.ph is not None and not (config.min_ph <= telemetry.ph <= config.max_ph):
@@ -1102,6 +1116,7 @@ def _check_reservoir_telemetry(
                 code=f"reservoir_ph_drift:{config.zone_id}",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="reservoir_ph_out_of_range",
+                target_id=config.zone_id,
             )
         )
     if telemetry.water_temp_c is not None and not (
@@ -1113,6 +1128,7 @@ def _check_reservoir_telemetry(
                 code=f"reservoir_temp_drift:{config.zone_id}",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="reservoir_water_temp_out_of_range",
+                target_id=config.zone_id,
             )
         )
     return drift

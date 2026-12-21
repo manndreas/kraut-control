@@ -118,6 +118,10 @@ export class ScrollStripController implements ReactiveController {
     }
   }
 
+  hostConnected(): void {
+    this.syncObserver();
+  }
+
   hostDisconnected(): void {
     this._observer?.disconnect();
     this._observer = null;

@@ -4,7 +4,7 @@
  * and busy/toast/error feedback).
  */
 
-import type { ReactiveControllerHost } from "lit";
+import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
 import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
@@ -19,11 +19,12 @@ export interface JournalExportOptions {
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
+  isActiveMutationTarget?: (runSelector: string) => boolean;
   onOpen?: () => void;
   setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
 }
 
-export class JournalExportController {
+export class JournalExportController implements ReactiveController {
   private readonly _host: ReactiveControllerHost & HTMLElement;
   private readonly _options: JournalExportOptions;
   private _open = false;
@@ -34,7 +35,12 @@ export class JournalExportController {
   constructor(host: ReactiveControllerHost & HTMLElement, options: JournalExportOptions) {
     this._host = host;
     this._options = options;
+    host.addController(this);
   }
+
+  hostConnected(): void {}
+
+  hostDisconnected(): void {}
 
   get open(): boolean {
     return this._open;
@@ -118,15 +124,25 @@ export class JournalExportController {
         });
         filename = res.filename;
       }
+      if (!this._host.isConnected) return;
       const doneMsg = L.downloaded.replace("{filename}", filename);
       showToast(doneMsg, { host: this._host, kind: "success" });
     } catch (err) {
+      if (!this._host.isConnected) return;
+      if (
+        this._options.isActiveMutationTarget &&
+        !this._options.isActiveMutationTarget(run.selector)
+      ) {
+        return;
+      }
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.download_error} ${msg}`, "is-error");
     } finally {
       this._downloading = false;
       this._downloadingFormat = null;
-      this._host.requestUpdate();
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
     }
   }
 }

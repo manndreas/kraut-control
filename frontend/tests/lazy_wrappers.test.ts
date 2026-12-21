@@ -6,6 +6,7 @@ import {
   type LovelaceCardElement,
   registerAllLazyCards,
 } from "../src/cards/lazy_wrappers.ts";
+import { cardMeta } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
@@ -300,22 +301,37 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     if (tag === "kraut-control-curing-card") {
       const form = ctor.getConfigForm?.();
       assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 4);
+      document.documentElement.lang = "en";
       assert.equal(
         form.computeLabel({ name: "journal_path" }),
         "Journal navigation path (optional)",
       );
+      document.documentElement.lang = "de";
+      assert.equal(
+        form.computeLabel({ name: "journal_path" }),
+        "Journal-Navigationspfad (optional)",
+      );
+      document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
     }
     if (tag === "kraut-control-irrigation-card") {
       const form = ctor.getConfigForm?.();
       assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
+      document.documentElement.lang = "de";
+      assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
+      document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
     }
     if (tag === "kraut-control-run-card") {
       const form = ctor.getConfigForm?.();
       assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
+      document.documentElement.lang = "de";
+      assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
+      document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
     }
 
@@ -334,7 +350,10 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
 
     assert.ok(customElements.get(`${tag}-impl`), `Expected lazy impl ${tag}-impl to be registered`);
     assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);
-    assert.ok(el.firstElementChild, `Expected mounted inner element for ${tag}`);
+    const inner = el.firstElementChild as LovelaceCardElement | null;
+    assert.ok(inner, `Expected mounted inner element for ${tag}`);
+    // Verify loaded card class grid options stay 1:1 with central cardMeta (TD-22)
+    assert.deepEqual(inner.getGridOptions?.(), cardMeta(tag).gridOptions);
     el.remove();
   }
 });

@@ -375,6 +375,96 @@ export const FIELD_GUIDE_STYLES = css`
     border-top: 2px dashed var(--swatch);
     border-radius: 0;
   }
+  /* Shared live telemetry chips rendered by live.ts in both Diagnostics and Targets tabs. */
+  .diag-live-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .diag-live-chip {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    max-width: 100%;
+    min-height: 30px;
+    padding: 4px 9px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-card);
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    text-align: left;
+    --mdc-icon-size: 14px;
+  }
+  .diag-live-chip.is-clickable {
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .diag-live-chip.is-clickable:hover {
+    border-color: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, var(--kc-surface-card));
+  }
+  .diag-live-chip.is-ok {
+    border-color: color-mix(in srgb, var(--success-color, #43a047) 38%, var(--kc-divider));
+  }
+  .diag-live-chip.is-warn {
+    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 48%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 11%, var(--kc-surface-card));
+  }
+  .diag-live-chip.is-danger {
+    border-color: color-mix(in srgb, var(--error-color, #db4437) 48%, transparent);
+    background: color-mix(in srgb, var(--error-color, #db4437) 11%, var(--kc-surface-card));
+  }
+  .diag-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--secondary-text-color);
+    opacity: 0.5;
+  }
+  .diag-live-chip.is-ok .diag-live-dot {
+    background: var(--success-color, #43a047);
+    opacity: 1;
+  }
+  .diag-live-status-icon {
+    flex-shrink: 0;
+  }
+  .diag-live-chip.is-ok .diag-live-status-icon {
+    color: var(--success-color, #43a047);
+  }
+  .diag-live-chip.is-warn .diag-live-status-icon {
+    color: var(--warning-color, #ffa600);
+  }
+  .diag-live-chip.is-danger .diag-live-status-icon {
+    color: var(--error-color, #db4437);
+  }
+  .diag-live-label {
+    color: var(--secondary-text-color);
+    font-weight: 500;
+  }
+  .diag-live-val {
+    color: var(--primary-text-color);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .diag-live-ext {
+    --mdc-icon-size: 12px;
+    color: var(--secondary-text-color);
+    opacity: 0.55;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+  .diag-live-chip.is-clickable:hover .diag-live-ext {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
+  }
   @media (prefers-reduced-motion: reduce) {
     .fg-tab-scroll,
     .tab-btn,

@@ -1,6 +1,6 @@
 """Single typed source for derived run-summary numbers (TD-07).
 
-Pure helper shared by the archive (``run_lifecycle``), the export (``export``) and the
+Pure helper shared by the archive (``runs/lifecycle``), the export (``runs/export``) and the
 journal widget. Rounding is fixed here: energy 4 decimals, stability 2 decimals;
 presentation layers round further for display only.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from ..coercion import days_since
 from ..engine import GrowthPhase, PersistentCounters
 
 FLOWER_PHASES = frozenset(
@@ -32,7 +33,7 @@ class RunSummaryView:
 
 
 def _elapsed_days(start: datetime, now: datetime) -> int:
-    return max(1, int((now - start).total_seconds() // 86400) + 1)
+    return days_since(start, now)
 
 
 def compute_run_summary_view(

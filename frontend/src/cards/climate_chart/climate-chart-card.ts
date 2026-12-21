@@ -261,8 +261,8 @@ export class KrautControlClimateChartCard extends LitElement {
     return 4;
   }
 
-  getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: "full", rows: "auto" };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-climate-chart-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -1548,11 +1548,4 @@ export class KrautControlClimateChartCard extends LitElement {
 }
 
 defineElementOnce("kraut-control-climate-chart-card", KrautControlClimateChartCard);
-registerCustomCard({
-  type: "kraut-control-climate-chart-card",
-  name: "KrautControl Climate History",
-  description:
-    "Interactive Leaf VPD, Temperature, and Humidity trend chart with horizontal target bullet-gauge, green target bands, and dark-period shading.",
-  preview: true,
-  documentationURL: "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
-});
+registerCustomCard(cardMeta("kraut-control-climate-chart-card").card);

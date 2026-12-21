@@ -815,8 +815,10 @@ def apply_update_run_metadata(
     ``new_entry_genetics`` is only populated when editing the active run's genetics;
     editing an archived run NEVER alters ``entry.data[CONF_GENETICS_TYPE]``.
     """
-    req_id = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
-    is_active = req_id is None or req_id in ("current", state.current_run_id.lower())
+    resolved = runs_of(state).resolve_selector(run_id, prefer_archived_on_id=False)
+    if resolved is None:
+        raise KeyError(run_id or "")
+    is_active = resolved.is_active
 
     def _merge_meta(base: RunMetadata) -> RunMetadata:
         next_name = clean_optional_text(run_name) if run_name is not UNSET else base.run_name
@@ -884,7 +886,7 @@ def apply_update_run_metadata(
         )
         return True, state.current_run_id, updated_meta, new_entry_genetics
 
-    target_run = runs_of(state).find_archived(req_id or "")
+    target_run = resolved.archived
     if target_run is None:
         raise KeyError(run_id or "")
 

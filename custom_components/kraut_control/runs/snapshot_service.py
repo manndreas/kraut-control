@@ -28,10 +28,10 @@ from ..engine import (
 from ..persistence import LastRunSummary, RunJournalEntry, RunSnapshotRecord
 from ..telemetry import opt_str as _opt_str
 from .journal_service import (
-    _archived_run_candidates,
     _current_run_and_phase_days,
     _live_climate_context,
 )
+from .repository import runs_of
 from .snapshots import (
     async_capture_run_snapshot,
     async_delete_snapshot_file,
@@ -194,14 +194,21 @@ def _delete_snapshot_from_state(
     coordinator: KrautControlCoordinator,
     *,
     clean_path: str,
-    req_run: str | None,
     raw_run_id: str | None,
     gb_name: str,
 ) -> tuple[bool, str, list[str], str | None, int]:
     """Mutate stored active/archived run state to remove ``clean_path``."""
     stored = coordinator.stored_state
-    cur_run_lower = stored.current_run_id.lower()
-    if req_run is None or req_run in ("current", cur_run_lower):
+    try:
+        search_active, archived_candidates = runs_of(stored).resolve_search_order(raw_run_id)
+    except KeyError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="run_not_found",
+            translation_placeholders={"run_id": raw_run_id or ""},
+        ) from err
+
+    if search_active:
         kept_snaps = [s for s in stored.current_run_snapshots if s.file_path != clean_path]
         if len(kept_snaps) != len(stored.current_run_snapshots):
             stored.current_run_snapshots = kept_snaps
@@ -216,18 +223,9 @@ def _delete_snapshot_from_state(
                 timelapse_rel_path_for_run(gb_name, stored.current_run_id),
                 unlinked,
             )
-        # Post-harvest current_run_id may also exist in archive; fall through if archived.
-        if req_run == "current" or (
-            req_run == cur_run_lower and coordinator.find_archived_run(req_run) is None
-        ):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="snapshot_not_found",
-                translation_placeholders={"file_path": clean_path},
-            )
 
     matched_arch: LastRunSummary | None = None
-    for arch in _archived_run_candidates(coordinator, req_run=req_run, raw_run_id=raw_run_id):
+    for arch in archived_candidates:
         if any(s.file_path == clean_path for s in arch.snapshots):
             matched_arch = arch
             break
@@ -314,7 +312,6 @@ async def async_delete_snapshot(
         )
 
     gb_name = coordinator.growbox_display_name()
-    req_run = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
 
     # Persist state removal under lock first so state never points to an unlinked file.
     async with coordinator.tick_lock:
@@ -327,7 +324,6 @@ async def async_delete_snapshot(
         ) = _delete_snapshot_from_state(
             coordinator,
             clean_path=clean_path,
-            req_run=req_run,
             raw_run_id=run_id,
             gb_name=gb_name,
         )

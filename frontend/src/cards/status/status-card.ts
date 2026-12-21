@@ -175,8 +175,8 @@ export class KrautControlStatusCard extends LitElement {
     return 2;
   }
 
-  getGridOptions(): { columns: string; rows: string } {
-    return { columns: "full", rows: "auto" };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-status-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -663,10 +663,4 @@ export class KrautControlStatusCard extends LitElement {
 
 defineElementOnce("kraut-control-status-card", KrautControlStatusCard);
 
-registerCustomCard({
-  type: "kraut-control-status-card",
-  name: "KrautControl Controller Status",
-  description:
-    "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, and direct Resume Autopilot action.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-status-card").card);

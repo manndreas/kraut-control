@@ -534,13 +534,23 @@ def test_store_codec_caches_frozen_run_summaries_and_seeds_initial_state() -> No
     assert seed_initial_run_state(state, phase_day=5, now_utc=now) is True
     assert len(state.current_run_phase_history) == 1
 
-    # Frozen archived run summary reuses cached dict across saves and refreshes on replace()
-    store_codec._run_summary_to_dict.cache_clear()
+    # Frozen archived run summary reuses cached serialization across saves without sharing
+    # mutable dicts across callers, and refreshes cleanly on replace().
+    store_codec._build_cached_run_summary_dict.cache_clear()
     d1 = state.to_dict()
-    hits_after_first = store_codec._run_summary_to_dict.cache_info().hits
+    hits_after_first = store_codec._build_cached_run_summary_dict.cache_info().hits
     d2 = state.to_dict()
-    assert d2["run_history"][0] is d1["run_history"][0]
-    assert store_codec._run_summary_to_dict.cache_info().hits > hits_after_first
+    assert d2["run_history"][0] == d1["run_history"][0]
+    assert d2["run_history"][0] is not d1["run_history"][0]
+    assert d2["last_run_summary"] is not d2["run_history"][0]
+    assert store_codec._build_cached_run_summary_dict.cache_info().hits > hits_after_first
+
+    # Mutating a returned dict must NOT poison subsequent saves from the LRU cache.
+    d1["run_history"][0]["notes"] = "MUTATED"
+    d1["run_history"][0]["journal"].append({"entry_id": "poison"})
+    d2_after = state.to_dict()
+    assert d2_after["run_history"][0]["notes"] != "MUTATED"
+    assert d2_after["run_history"][0]["journal"] == []
 
     edited = replace(archived, notes="Updated notes")
     state.update_archived_run(edited)

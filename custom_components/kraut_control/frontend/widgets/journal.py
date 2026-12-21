@@ -33,7 +33,7 @@ from ...persistence import (
 )
 from ...runs.journal import journal_entry_to_dict
 from ...runs.metrics import compute_run_summary_view
-from ...runs.repository import runs_of
+from ...runs.repository import ACTIVE_RUN_SELECTOR, runs_of
 from ...telemetry import safe_float
 from ..const import API_EXPORT_ZIP_BASE_URL, API_SNAPSHOTS_BASE_URL
 from ..schemas import (
@@ -51,7 +51,6 @@ from .common import (
     _resolve_entry_for_widget,
 )
 
-ACTIVE_RUN_SELECTOR: Final = "current"
 _JOURNAL_CATEGORY_ICONS: Final[dict[str, str]] = {
     "note": "mdi:note-text-outline",
     "watering_feeding": "mdi:watering-can-outline",
@@ -246,7 +245,7 @@ def _build_active_run_summary(
         "substrate_note": cur_meta.substrate_note,
         "dry_yield_grams": cur_meta.dry_yield_grams,
         "yield_grams_per_kwh": compute_yield_grams_per_kwh(
-            cur_meta.dry_yield_grams, counters.energy_kwh_current_run
+            cur_meta.dry_yield_grams, view.energy_kwh
         ),
         "started_at": (
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
@@ -255,9 +254,9 @@ def _build_active_run_summary(
         "total_days": view.total_days,
         "flower_days": view.flower_days,
         "total_energy_kwh": active_kwh,
-        "estimated_cost": round(active_kwh * price, 2),
+        "estimated_cost": round(view.energy_kwh * price, 2),
         "currency": currency,
-        "average_stability_score": round(view.average_stability_score, 1),
+        "average_stability_score": view.average_stability_score,
         "journal_count": len(state.current_run_journal),
         "snapshot_count": len(state.current_run_snapshots),
         "has_timelapse": cur_has_tl,
@@ -353,30 +352,22 @@ def build_journal_response(
         active_timelapse_exists=active_timelapse_exists,
     )
 
-    archived_list: list[LastRunSummary] = runs_of(state).archived
+    repo = runs_of(state)
+    archived_list: list[LastRunSummary] = repo.archived
 
-    archived_summaries: list[JournalRunSummary] = []
-    archived_by_id: dict[str, LastRunSummary] = {}
-    for run in reversed(archived_list):
-        archived_by_id[run.run_id.lower()] = run
-        archived_summaries.append(
-            _build_archived_run_summary(entry.entry_id, run, default_currency=currency)
-        )
+    archived_summaries: list[JournalRunSummary] = [
+        _build_archived_run_summary(entry.entry_id, run, default_currency=currency)
+        for run in reversed(archived_list)
+    ]
 
     runs: list[JournalRunSummary] = [active_summary, *archived_summaries]
 
-    requested_id = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
-    # During Drying/Curing the active run shares its run_id with the archived cultivation run,
-    # so the active run is addressed by the unambiguous "current" token; plain IDs keep meaning
-    # the archive for backward compatibility.
-    if (
-        requested_id is not None
-        and requested_id != ACTIVE_RUN_SELECTOR
-        and (requested_id in archived_by_id)
-    ):
-        chosen_archived = archived_by_id[requested_id]
+    resolved = repo.resolve_selector(run_id, prefer_archived_on_id=True)
+    if resolved is not None and not resolved.is_active and resolved.archived is not None:
+        chosen_archived = resolved.archived
+        chosen_lower = chosen_archived.run_id.strip().lower()
         selected_summary = next(
-            item for item in archived_summaries if item["run_id"].lower() == requested_id
+            item for item in archived_summaries if item["run_id"].strip().lower() == chosen_lower
         )
         selected_phases: list[PhaseRecord] | tuple[PhaseRecord, ...] = chosen_archived.phase_history
         selected_journal: list[RunJournalEntry] | tuple[RunJournalEntry, ...] = (

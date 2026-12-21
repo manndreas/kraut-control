@@ -10,7 +10,7 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../errors.ts";
-import type { HomeAssistant } from "../types.ts";
+import type { HassConnection, HomeAssistant } from "../types.ts";
 import { WsSubscriptionController } from "./ws_subscription.ts";
 
 const _DEFAULT_RETRY_COOLDOWN_MS = 30_000;
@@ -53,6 +53,7 @@ export class WidgetDataController<T> implements ReactiveController {
   private _clockOffsetMs = 0;
   private _lastWatchKey = "";
   private _lastSubKey = "";
+  private _lastConnection: HassConnection | null = null;
 
   constructor(host: ReactiveControllerHost, options: WidgetDataOptions<T>) {
     this._host = host;
@@ -137,13 +138,21 @@ export class WidgetDataController<T> implements ReactiveController {
     this._hass = hass || null;
     if (!this._hass) {
       this._lastSubKey = "";
+      this._lastConnection = null;
       this._loading = false;
       this._wsSub.sync(null, "", {});
+      this._host.requestUpdate();
       return;
     }
     if (!this._data && !this._loading) {
       if (Date.now() < this._retryAfterMs) {
-        return;
+        // Still allow immediate recovery on HA reconnect or language/param change.
+        const nextConn = this._hass.connection ?? null;
+        const nextKey = JSON.stringify(this._options.getParams());
+        if (nextConn === this._lastConnection && nextKey === this._lastSubKey) {
+          return;
+        }
+        this._retryAfterMs = 0;
       }
       this.sync(false);
       return;
@@ -152,11 +161,11 @@ export class WidgetDataController<T> implements ReactiveController {
     if (paramsChanged) {
       return;
     }
-    if (this._wsSub.isSubscribed && this._options.onSubscribedHass) {
-      this._options.onSubscribedHass();
+    if (this._wsSub.isSubscribed) {
+      this._options.onSubscribedHass?.();
       return;
     }
-    if (!this._wsSub.isSubscribed && this._options.onFallbackHass) {
+    if (this._options.onFallbackHass) {
       if (this._options.onFallbackHass(this._hass)) {
         return;
       }
@@ -165,11 +174,7 @@ export class WidgetDataController<T> implements ReactiveController {
     if (watchKey !== this._lastWatchKey) {
       this._lastWatchKey = watchKey;
       this._options.onWatchChange?.();
-      if (!this._wsSub.isSubscribed) {
-        void this._wsSub.refresh();
-      } else {
-        this._host.requestUpdate();
-      }
+      void this._wsSub.refresh();
     }
   }
 
@@ -180,6 +185,7 @@ export class WidgetDataController<T> implements ReactiveController {
     const key = JSON.stringify(params);
     const keyChanged = key !== this._lastSubKey;
     this._lastSubKey = key;
+    this._lastConnection = this._hass.connection ?? null;
     const canFetch =
       typeof this._hass.connection?.subscribeMessage === "function" ||
       typeof this._hass.callWS === "function";
@@ -205,6 +211,7 @@ export class WidgetDataController<T> implements ReactiveController {
     this._error = null;
     this._retryAfterMs = 0;
     this._lastSubKey = "";
+    this._lastConnection = null;
     this._lastWatchKey = "";
     this._wsSub.sync(null, "", {});
     this.sync(false);

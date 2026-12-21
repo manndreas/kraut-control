@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
+from .coercion import opt_str
 from .const import DEFAULT_NAME, DOMAIN
 
 
@@ -70,4 +71,4 @@ def entity_unique_id(
 
 def entry_display_name(entry: ConfigEntry) -> str:
     """Return the growbox display name (``CONF_NAME`` > entry title > default)."""
-    return str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    return opt_str(entry.data.get(CONF_NAME)) or opt_str(entry.title) or DEFAULT_NAME

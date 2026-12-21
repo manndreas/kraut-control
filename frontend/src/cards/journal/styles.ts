@@ -1108,7 +1108,7 @@ export const JOURNAL_CARD_STYLES = css`
     }
   }
 
-  .jr-confirm-bar {
+  .kc-confirm-bar.jr-confirm-bar {
     gap: 8px;
     margin-top: 6px;
     padding: 8px 10px;

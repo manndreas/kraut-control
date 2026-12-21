@@ -1331,6 +1331,134 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
   }
 });
 
+test("kraut-control-field-guide-card styles Targets, Calculators, and Setup tabs cleanly on direct initial_tab load without visiting Diagnostics first", async () => {
+  window.sessionStorage?.clear?.();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/__browser_fg_direct/")) {
+      return new Response(JSON.stringify(enFieldGuideLocale), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  const baseConfig = {
+    type: "custom:kraut-control-field-guide-card" as const,
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/__browser_fg_direct",
+    docs_base_url: "https://example.com/docs/guide",
+    hardware_recipes_url: "https://example.com/recipes",
+    tent_contexts: [
+      {
+        entry_id: "fg-direct-1",
+        name: "Direct Tent",
+        phase: "early_flower",
+        genetics: "photoperiod",
+        is_lights_on: true,
+        targets: {
+          day_temp_c: [24, 25] as [number, number],
+          night_temp_c: [20, 21] as [number, number],
+          rh_pct: [48, 52] as [number, number],
+          max_rh_pct: 58,
+          vpd_kpa: [1.2, 1.4] as [number, number],
+          dli: [40, 50] as [number, number],
+          dp_spread_c: 3.0,
+          hours_on: 12,
+        },
+        entities: {
+          status: "sensor.fg_status",
+          temp: "sensor.fg_temp",
+          rh: "sensor.fg_rh",
+          vpd: "sensor.fg_vpd",
+          dp_spread: "sensor.fg_dp",
+          condensation_risk: "binary_sensor.fg_cond",
+          dli: "sensor.fg_dli",
+        },
+      },
+    ],
+    setup_advisor: [
+      {
+        growbox: "Direct Tent",
+        setup_stage: "precision",
+        observed_hours: 96,
+        warmup_hours: 72,
+        warmup_complete: true,
+        i18n: {
+          en: {
+            setup_stage_label: "Precision",
+            capabilities: [],
+            recommendations: [],
+          },
+        },
+      },
+    ],
+  };
+  const liveHass = {
+    language: "en",
+    callWS: async () => ({}) as never,
+    states: {
+      "sensor.fg_temp": { state: "24.5", attributes: {} },
+      "sensor.fg_rh": { state: "50", attributes: {} },
+      "sensor.fg_vpd": { state: "1.30", attributes: {} },
+      "sensor.fg_dp": { state: "7.2", attributes: {} },
+      "binary_sensor.fg_cond": { state: "off", attributes: {} },
+      "sensor.fg_dli": { state: "42", attributes: {} },
+    },
+  };
+
+  const wrappers: HTMLElement[] = [];
+  const mountTab = async (tab: "targets" | "calculators" | "setup") => {
+    window.sessionStorage?.clear?.();
+    const wrapper = document.createElement("div");
+    wrapper.style.width = "820px";
+    const card = new KrautControlFieldGuideCard();
+    card.setConfig({ ...baseConfig, initial_tab: tab });
+    card.hass = liveHass;
+    wrapper.appendChild(card);
+    document.body.appendChild(wrapper);
+    wrappers.push(wrapper);
+    for (let i = 0; i < 6; i += 1) {
+      await nextFrame(card);
+    }
+    return card;
+  };
+
+  try {
+    // 1) Targets direct load: .diag-live-chips & .diag-live-chip must be styled (shell CSS)
+    const targetsCard = await mountTab("targets");
+    const liveChips = targetsCard.shadowRoot?.querySelector<HTMLElement>(".diag-live-chips");
+    const liveChip = targetsCard.shadowRoot?.querySelector<HTMLElement>(".diag-live-chip");
+    expect(liveChips).not.toBeNull();
+    expect(liveChip).not.toBeNull();
+    expect(getComputedStyle(liveChips!).display).toBe("flex");
+    // CSS blockifies inline-flex children of a flex container to "flex" (unstyled <button> is "inline-block").
+    expect(getComputedStyle(liveChip!).display).toBe("flex");
+    expect(getComputedStyle(liveChip!).minHeight).toBe("30px");
+
+    // 2) Calculators direct load: .status-row must be styled (calculators CSS)
+    const calcCard = await mountTab("calculators");
+    const statusRow = calcCard.shadowRoot?.querySelector<HTMLElement>(".status-row");
+    expect(statusRow).not.toBeNull();
+    expect(getComputedStyle(statusRow!).display).toBe("flex");
+
+    // 3) Setup direct load: .result-footer must be flex + space-between (setup CSS)
+    const setupCard = await mountTab("setup");
+    const resultFooter = setupCard.shadowRoot?.querySelector<HTMLElement>(".result-footer");
+    expect(resultFooter).not.toBeNull();
+    expect(getComputedStyle(resultFooter!).display).toBe("flex");
+    expect(getComputedStyle(resultFooter!).justifyContent).toBe("space-between");
+  } finally {
+    for (const w of wrappers) {
+      w.remove();
+    }
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skeleton, and zero overflow at 412px/360px in real Chromium", async () => {
   const wrapper = document.createElement("div");
   wrapper.style.width = "412px";

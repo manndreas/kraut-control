@@ -94,7 +94,11 @@ class FanActuatorAdapter(HardwareAdapter):
         return (self._entity_id,)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
-        return variable_if_feature(self._hass, self._entity_id, FanEntityFeature.SET_SPEED)
+        return variable_if_feature(
+            self._hass,
+            self._entity_id,
+            FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE,
+        )
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         state = self._hass.states.get(self._entity_id)

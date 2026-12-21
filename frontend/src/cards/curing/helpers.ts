@@ -4,7 +4,7 @@
  */
 
 import type { CuringCardI18nKey } from "../../generated/card_i18n.ts";
-import { formatDecimal, formatPercent } from "../../shared/format.ts";
+import { formatCompactDecimal, formatDecimal, formatPercent } from "../../shared/format.ts";
 import type {
   CuringContainerPayload,
   CuringEquilibriumState,
@@ -260,10 +260,7 @@ export function computeCuringWeek(phaseDay: number | null | undefined): number {
 
 /** Format a compact number trimming trailing `.0` for clean target labels. */
 export function formatCompactNum(value: number, lang: string): string {
-  if (!Number.isFinite(value)) return "—";
-  const rounded = Math.round(value * 10) / 10;
-  if (Number.isInteger(rounded)) return String(rounded);
-  return formatDecimal(rounded, 1, lang);
+  return formatCompactDecimal(value, 1, lang);
 }
 
 /** Format a Celsius temperature readout (`19.2 °C` EN, `19,2 °C` DE). */

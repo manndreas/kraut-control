@@ -454,10 +454,17 @@ test("WsSubscriptionController reattaches initial static labels when subsequent 
 
   const hass: HomeAssistant = {
     connection: {
-      subscribeMessage: async (cb) => {
+      subscribeMessage: async (cb, msg) => {
         const push = cb as (msg: unknown) => void;
         callbacks.push(push);
-        push({ count: 1, labels: { title: "Growbox" } });
+        const lang = (msg as { language?: string }).language;
+        if (lang === "de") {
+          push({ count: 10, labels: { title: "Growbox DE" } });
+        } else if (lang === "nolabels") {
+          push({ count: 20 });
+        } else {
+          push({ count: 1, labels: { title: "Growbox" } });
+        }
         return () => {};
       },
     },
@@ -486,8 +493,15 @@ test("WsSubscriptionController reattaches initial static labels when subsequent 
   sub.sync(hass, "labels-k2", { growbox: "Tent 1", language: "de" });
   await Promise.resolve();
   await Promise.resolve();
-  callbacks[1]?.({ count: 3 });
-  assert.deepEqual(received[received.length - 1], { count: 3, labels: { title: "Growbox" } });
+  assert.deepEqual(received[2], { count: 10, labels: { title: "Growbox DE" } });
+  callbacks[1]?.({ count: 11 });
+  assert.deepEqual(received[3], { count: 11, labels: { title: "Growbox DE" } });
+
+  // Resubscribing into a stream without labels must NOT leak previous language's cached labels
+  sub.sync(hass, "labels-k3", { growbox: "Tent 1", language: "nolabels" });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(received[4], { count: 20 });
 });
 
 test("WsSubscriptionController resubscribes on connection change, avoids in-flight livelock, and throttles fallback retries", async () => {
@@ -594,6 +608,72 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
     await Promise.resolve();
     assert.equal(rejectedSubCalls, 2);
     assert.equal(fallbackWsCalls, 2);
+  } finally {
+    nowSpy.mockRestore();
+  }
+});
+
+test("WsSubscriptionController clears _fallbackInFlight even when refresh() overlaps _start() fallback", async () => {
+  const host = new FakeHost();
+  const received: Array<{ v: number }> = [];
+  const sub = new WsSubscriptionController<{ v: number }>(host, {
+    subscribeType: "kraut_control/sub_overlap",
+    fallbackType: "kraut_control/get_overlap",
+    onData: (p) => received.push(p),
+  });
+
+  let fakeNow = 500_000;
+  const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+  try {
+    let subAttempts = 0;
+    let resolveFirstFallback!: (val: { v: number }) => void;
+    let callCount = 0;
+    const flakyConn = {
+      subscribeMessage: async () => {
+        subAttempts += 1;
+        if (subAttempts === 1) {
+          throw new Error("temporary subscribe failure");
+        }
+        return () => {};
+      },
+    };
+    const hass: HomeAssistant = {
+      connection: flakyConn,
+      callWS: <T>() => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise<T>((resolve) => {
+            resolveFirstFallback = resolve as (val: { v: number }) => void;
+          });
+        }
+        return Promise.resolve({ v: 2 } as T);
+      },
+    };
+
+    // Start enters fallback mode with an in-flight callWS
+    sub.sync(hass, "k1", { growbox: "Tent" });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callCount, 1);
+
+    // Manual refresh() overlaps the in-flight fallback and finishes first
+    await sub.refresh();
+    assert.deepEqual(received, [{ v: 2 }]);
+
+    // Now the older _start() fallback settles: it must NOT deliver stale data AND must clear _fallbackInFlight
+    resolveFirstFallback({ v: 1 });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(received, [{ v: 2 }]);
+
+    // After fallback cooldown expires, sync() MUST retry subscribeMessage instead of staying stuck
+    fakeNow += 20_000;
+    const retried = sub.sync(hass, "k1", { growbox: "Tent" });
+    assert.equal(retried, true);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(subAttempts, 2);
+    assert.equal(sub.isSubscribed, true);
   } finally {
     nowSpy.mockRestore();
   }

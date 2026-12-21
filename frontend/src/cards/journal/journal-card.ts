@@ -209,6 +209,7 @@ export class KrautControlJournalCard extends LitElement {
       getPayload: () => this._payload,
       getFallbackEntity: () => this._config.entity,
       getLabels: () => this._labels(),
+      isActiveMutationTarget: (runSelector) => this._isActiveMutationTarget(runSelector),
       onOpen: () => this._composerCtrl.closePanels(),
       setFeedback: (text, kind) => {
         this._feedbackText = text;
@@ -320,8 +321,8 @@ export class KrautControlJournalCard extends LitElement {
     return 6;
   }
 
-  getGridOptions(): { columns: string; rows: string; min_columns: number } {
-    return { columns: "full", rows: "auto", min_columns: 6 };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-journal-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -952,7 +953,7 @@ export class KrautControlJournalCard extends LitElement {
     const showCategoryFilters = this._filter === "all" || this._filter === "journal";
 
     return html`
-      <ha-card>
+      <ha-card @keydown=${this._composerCtrl.handleConfirmKeydown}>
         ${
           showHeader
             ? html`
@@ -1344,10 +1345,4 @@ export class KrautControlJournalCard extends LitElement {
 
 defineElementOnce("kraut-control-journal-card", KrautControlJournalCard);
 
-registerCustomCard({
-  type: "kraut-control-journal-card",
-  name: "KrautControl Grow Journal & Photo Timeline",
-  description:
-    "Run switcher, editable run metadata, backdatable grow notes with MDI categories & automatic climate context, sleek phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-journal-card").card);

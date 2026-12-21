@@ -60,6 +60,13 @@ from .const import (
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
+    OPT_DAY_TEMP_OFFSET_C,
+    OPT_MAX_CIRCULATION_PCT,
+    OPT_MAX_EXHAUST_PCT,
+    OPT_MIN_CIRCULATION_PCT,
+    OPT_MIN_EXHAUST_PCT,
+    OPT_NIGHT_TEMP_OFFSET_C,
+    OPT_VPD_OFFSET_KPA,
 )
 
 ENTITY_BINDING_DOMAINS: Mapping[str, tuple[str, ...]] = {
@@ -208,6 +215,13 @@ class TuningBound(NamedTuple):
 
 
 TUNING_BOUNDS: Mapping[str, TuningBound] = {
+    OPT_DAY_TEMP_OFFSET_C: TuningBound(-5.0, 5.0),
+    OPT_NIGHT_TEMP_OFFSET_C: TuningBound(-5.0, 5.0),
+    OPT_VPD_OFFSET_KPA: TuningBound(-0.5, 0.5),
+    OPT_MIN_EXHAUST_PCT: TuningBound(0.0, 100.0),
+    OPT_MAX_EXHAUST_PCT: TuningBound(20.0, 100.0),
+    OPT_MIN_CIRCULATION_PCT: TuningBound(0.0, 100.0),
+    OPT_MAX_CIRCULATION_PCT: TuningBound(10.0, 100.0),
     CONF_DAY_LEAF_TEMP_OFFSET_C: TuningBound(-5.0, 2.0),
     CONF_NIGHT_LEAF_TEMP_OFFSET_C: TuningBound(-3.0, 2.0),
     CONF_MAX_ROOM_RH_PCT: TuningBound(45.0, 75.0),

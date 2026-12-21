@@ -4851,7 +4851,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '93.14',
+    'state': '93.1',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_controller_status-entry]

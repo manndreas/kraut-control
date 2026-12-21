@@ -9,6 +9,24 @@
 
 import type { CustomCardRegistration } from "../types.ts";
 
+function _isDocumentGerman(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    String(document.documentElement?.lang || "")
+      .toLowerCase()
+      .startsWith("de")
+  );
+}
+
+function _localizedLabel(
+  name: string,
+  en: Readonly<Record<string, string>>,
+  de: Readonly<Record<string, string>>,
+): string {
+  const table = _isDocumentGerman() ? de : en;
+  return table[name] ?? name;
+}
+
 export interface CardMeta {
   tagName: string;
   card: CustomCardRegistration;
@@ -38,7 +56,7 @@ export const CARD_METAS: readonly CardMeta[] = [
       type: "kraut-control-nav-card",
       name: "KrautControl Subview Navigation",
       description:
-        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, pause, and fault counters.",
+        "Reactive live navigation rows linking to a growbox's Run & Journal and Devices & Control subviews with live photo, note, filter wear, pause, and fault counters.",
       preview: true,
     },
     stubConfig: () => ({
@@ -164,14 +182,20 @@ export const CARD_METAS: readonly CardMeta[] = [
         { name: "show_header", selector: { boolean: {} } },
         { name: "entity", selector: { entity: { domain: ["sensor"] } } },
       ],
-      computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_header: "Show card header",
-          entity: "Growbox entity (optional)",
-        };
-        return labels[schema.name] ?? schema.name;
-      },
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            growbox: "Growbox name (optional)",
+            show_header: "Show card header",
+            entity: "Growbox entity (optional)",
+          },
+          {
+            growbox: "Growbox-Name (optional)",
+            show_header: "Kartenkopf anzeigen",
+            entity: "Growbox-Entität (optional)",
+          },
+        ),
     }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
@@ -196,15 +220,22 @@ export const CARD_METAS: readonly CardMeta[] = [
         { name: "journal_path", selector: { text: {} } },
         { name: "entity", selector: { entity: { domain: ["sensor"] } } },
       ],
-      computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_header: "Show card header",
-          journal_path: "Journal navigation path (optional)",
-          entity: "Growbox entity (optional)",
-        };
-        return labels[schema.name] ?? schema.name;
-      },
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            growbox: "Growbox name (optional)",
+            show_header: "Show card header",
+            journal_path: "Journal navigation path (optional)",
+            entity: "Growbox entity (optional)",
+          },
+          {
+            growbox: "Growbox-Name (optional)",
+            show_header: "Kartenkopf anzeigen",
+            journal_path: "Journal-Navigationspfad (optional)",
+            entity: "Growbox-Entität (optional)",
+          },
+        ),
     }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
@@ -228,14 +259,20 @@ export const CARD_METAS: readonly CardMeta[] = [
         { name: "show_header", selector: { boolean: {} } },
         { name: "entity", selector: { entity: { domain: ["sensor"] } } },
       ],
-      computeLabel: (schema: { name: string }) => {
-        const labels: Readonly<Record<string, string>> = {
-          growbox: "Growbox name (optional)",
-          show_header: "Show card header",
-          entity: "Growbox entity (optional)",
-        };
-        return labels[schema.name] ?? schema.name;
-      },
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            growbox: "Growbox name (optional)",
+            show_header: "Show card header",
+            entity: "Growbox entity (optional)",
+          },
+          {
+            growbox: "Growbox-Name (optional)",
+            show_header: "Kartenkopf anzeigen",
+            entity: "Growbox-Entität (optional)",
+          },
+        ),
     }),
     cardSize: 4,
     gridOptions: { columns: "full", rows: "auto" },
@@ -260,27 +297,22 @@ export const CARD_METAS: readonly CardMeta[] = [
         { name: "navigation_path", selector: { text: {} } },
         { name: "entity", selector: { entity: { integration: "kraut_control" } } },
       ],
-      computeLabel: (schema: { name: string }) => {
-        const isDe =
-          typeof document !== "undefined" &&
-          String(document.documentElement?.lang || "")
-            .toLowerCase()
-            .startsWith("de");
-        const labels: Readonly<Record<string, string>> = isDe
-          ? {
-              growbox: "Growbox-Name (optional)",
-              show_camera: "Kamera-Vorschau anzeigen",
-              navigation_path: "Navigationspfad (optional)",
-              entity: "Growbox-Entität (optional)",
-            }
-          : {
-              growbox: "Growbox name (optional)",
-              show_camera: "Show camera preview",
-              navigation_path: "Navigation path (optional)",
-              entity: "Growbox entity (optional)",
-            };
-        return labels[schema.name] ?? schema.name;
-      },
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            growbox: "Growbox name (optional)",
+            show_camera: "Show camera preview",
+            navigation_path: "Navigation path (optional)",
+            entity: "Growbox entity (optional)",
+          },
+          {
+            growbox: "Growbox-Name (optional)",
+            show_camera: "Kamera-Vorschau anzeigen",
+            navigation_path: "Navigationspfad (optional)",
+            entity: "Growbox-Entität (optional)",
+          },
+        ),
     }),
     cardSize: 5,
     gridOptions: { columns: "full", rows: "auto" },

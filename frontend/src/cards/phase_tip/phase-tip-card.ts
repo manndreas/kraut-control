@@ -115,8 +115,8 @@ export class KrautControlPhaseTipCard extends LitElement {
     return 4;
   }
 
-  getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: "full", rows: "auto" };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-phase-tip-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -513,10 +513,4 @@ export class KrautControlPhaseTipCard extends LitElement {
 
 defineElementOnce("kraut-control-phase-tip-card", KrautControlPhaseTipCard);
 
-registerCustomCard({
-  type: "kraut-control-phase-tip-card",
-  name: "KrautControl Phase Tip",
-  description:
-    "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-phase-tip-card").card);

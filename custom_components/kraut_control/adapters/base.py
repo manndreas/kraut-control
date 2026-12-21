@@ -48,6 +48,15 @@ def variable_if_feature(
     """Classify an entity as ``variable`` when ``feature_flag`` or ``attr_fallback`` is present."""
     state: State | None = hass.states.get(entity_id)
     if state is None:
+        from homeassistant.helpers import entity_registry as er
+
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if (
+            reg_entry is not None
+            and isinstance(reg_entry.supported_features, int)
+            and not isinstance(reg_entry.supported_features, bool)
+        ):
+            return "variable" if bool(reg_entry.supported_features & feature_flag) else "binary"
         return missing_default
     raw = state.attributes.get("supported_features", 0)
     features = int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0

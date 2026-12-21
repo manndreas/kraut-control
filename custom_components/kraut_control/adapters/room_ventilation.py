@@ -106,8 +106,9 @@ class RoomVentilationAdapter(HardwareAdapter):
 
     def adopt_transient_snapshot(self, previous: RoomVentilationAdapter) -> None:
         """Carry over ``previous``'s pre-override snapshot when the adapter is rebuilt."""
-        if previous._transient_snapshot is not None:
-            self._transient_snapshot = previous._transient_snapshot
+        snap = previous._transient_snapshot
+        if snap is not None and snap.primary_entity_id == self._primary_entity_id:
+            self._transient_snapshot = snap
 
     def clear_transient_snapshot(self) -> None:
         """Discard any stored transient snapshot (e.g. after a manual user takeover)."""

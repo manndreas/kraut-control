@@ -170,19 +170,19 @@ async def arbitrate_lung_room(
     # Arbitrate shared Lung Room BEFORE finalizing unmet_demand counters & headline status
     # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag.
     room_arb: LungRoomArbitrationResult | None = None
-    if coord._room_key is not None:
-        room_arb = await coord._domain_arbiter.async_update_demand(
-            coord._room_key,
+    if coord.room_key is not None:
+        room_arb = await coord.domain_arbiter.async_update_demand(
+            coord.room_key,
             coord.entry.entry_id,
             result.lung_room_demand,
             now_utc=now_utc,
         )
-        room_targets = coord._domain_arbiter.room_targets(coord._room_key)
+        room_targets = coord.domain_arbiter.room_targets(coord.room_key)
         if room_arb is not None and room_targets is not None:
             paused_room_ids = frozenset(
-                coord._domain_arbiter.active_room_exclusions(coord._room_key, now_utc=now_utc)
-            ) | frozenset(coord._domain_arbiter.active_room_holds(coord._room_key, now_utc=now_utc))
-            unavail_room_ids = coord._domain_arbiter.unavailable_room_actuator_ids(coord._room_key)
+                coord.domain_arbiter.active_room_exclusions(coord.room_key, now_utc=now_utc)
+            ) | frozenset(coord.domain_arbiter.active_room_holds(coord.room_key, now_utc=now_utc))
+            unavail_room_ids = coord.domain_arbiter.unavailable_room_actuator_ids(coord.room_key)
             result = reconcile_lung_room_assist(
                 result,
                 snapshot=snapshot,
@@ -250,9 +250,7 @@ def sync_stored_state(
         needs_immediate_save = True
     prev_exclusions = dict(coord.stored_state.excluded_actuators)
     active_tent_excl = coord.override_tracker.active_exclusions(now_utc=now_utc)
-    active_room_excl = coord._domain_arbiter.active_room_exclusions(
-        coord._room_key, now_utc=now_utc
-    )
+    active_room_excl = coord.domain_arbiter.active_room_exclusions(coord.room_key, now_utc=now_utc)
     merged_exclusions: dict[str, datetime | None] = {**active_tent_excl, **active_room_excl}
     for expired_excl_id in set(prev_exclusions) - set(merged_exclusions):
         coord.activity.debouncer.forget(expired_excl_id)
@@ -370,8 +368,8 @@ def publish_tick(
     room_power_faults = (
         ()
         if in_grace
-        else coord._domain_arbiter.power_fault_room_entities(
-            coord._room_key,
+        else coord.domain_arbiter.power_fault_room_entities(
+            coord.room_key,
             now_utc=now_utc,
         )
     )
@@ -379,8 +377,8 @@ def publish_tick(
         coord.hass,
         entry=coord.entry,
         adapters=coord.adapters,
-        domain_arbiter=coord._domain_arbiter,
-        room_key=coord._room_key,
+        domain_arbiter=coord.domain_arbiter,
+        room_key=coord.room_key,
         lung_sub=coord.lung_room_subentry,
         temp_res=temp_res,
         rh_res=rh_res,
@@ -397,12 +395,12 @@ def publish_tick(
         irrigation_zones=irrigation_runtimes,
         sensor_degraded=temp_res.degraded or rh_res.degraded,
         in_startup_grace=in_grace,
-        room_manual_holds=coord._domain_arbiter.active_room_holds(
-            coord._room_key,
+        room_manual_holds=coord.domain_arbiter.active_room_holds(
+            coord.room_key,
             now_utc=now_utc,
         ),
-        room_exclusions=coord._domain_arbiter.active_room_exclusions(
-            coord._room_key,
+        room_exclusions=coord.domain_arbiter.active_room_exclusions(
+            coord.room_key,
             now_utc=now_utc,
         ),
         device_fault_reasons=fault_reasons,

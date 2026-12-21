@@ -117,6 +117,7 @@ export class KrautControlRunCard extends LitElement {
   private _pendingConfirmRunId: string | null = null;
   private readonly _confirm = new ConfirmActionController<RunConfirmAction>(this, {
     requireConnected: false,
+    isBusy: () => this._busyAction !== null,
     onCancel: () => {
       this._actionError = null;
     },
@@ -177,7 +178,7 @@ export class KrautControlRunCard extends LitElement {
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { columns: "full", rows: "auto" };
+    return { ...cardMeta("kraut-control-run-card").gridOptions };
   }
 
   private _lang(): string {
@@ -1137,10 +1138,4 @@ export class KrautControlRunCard extends LitElement {
 
 defineElementOnce("kraut-control-run-card", KrautControlRunCard);
 
-registerCustomCard({
-  type: "kraut-control-run-card",
-  name: "KrautControl Run, Energy & Maintenance",
-  description:
-    "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-run-card").card);

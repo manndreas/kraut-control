@@ -176,8 +176,8 @@ export class KrautControlLightCycleCard extends LitElement {
     return 2;
   }
 
-  getGridOptions(): { columns: number | string; rows: string } {
-    return { columns: "full", rows: "auto" };
+  getGridOptions(): Record<string, unknown> {
+    return { ...cardMeta("kraut-control-light-cycle-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -903,10 +903,4 @@ export class KrautControlLightCycleCard extends LitElement {
 
 defineElementOnce("kraut-control-light-cycle-card", KrautControlLightCycleCard);
 
-registerCustomCard({
-  type: "kraut-control-light-cycle-card",
-  name: "KrautControl 24h Light Cycle",
-  description:
-    "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-light-cycle-card").card);

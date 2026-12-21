@@ -1154,3 +1154,82 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert adv_cap.advisor_recommendation is None
     assert adv_cap.advisor_reason_key is None
     assert adv_cap.advisor_pulse_seconds is None
+
+
+def test_next_eligible_interval_utc_dst_spring_and_fall_nights() -> None:
+    """TD-08: Pre-lights-off deferral honors 23h spring-forward and 25h fall-back nights."""
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    from custom_components.kraut_control.engine.irrigation import next_eligible_interval_utc
+    from custom_components.kraut_control.engine.profiles import get_substrate_profile
+
+    berlin = ZoneInfo("Europe/Berlin")
+    sub = get_substrate_profile(SubstrateType.COCO_ROCKWOOL)
+    post_delay = timedelta(minutes=sub.post_lights_on_delay_minutes)
+    # Spring forward: 2026-03-29 02:00 CET -> 03:00 CEST (23h day).
+    # Lights on 06:00 for 12h (off 18:00 CET). Within pre_lights_off_cutoff on 2026-03-28,
+    # next eligible must land on 2026-03-29 06:00 CEST + post_lights_on_delay (not shifted +1h).
+    spring_now_utc = datetime(2026, 3, 28, 16, 30, tzinfo=UTC)
+    spring_next = next_eligible_interval_utc(
+        now_utc=spring_now_utc,
+        last_watered_utc=spring_now_utc - timedelta(hours=4),
+        interval_hours=4.0,
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=lambda dt: dt.astimezone(berlin),
+    )
+    assert spring_next == datetime(2026, 3, 29, 6, 0, tzinfo=berlin).astimezone(UTC) + post_delay
+
+    # Fall back: 2026-10-25 03:00 CEST -> 02:00 CET (25h day).
+    # Within pre_lights_off_cutoff on 2026-10-24, next eligible lands on 2026-10-25 06:00 CET + delay.
+    fall_now_utc = datetime(2026, 10, 24, 15, 30, tzinfo=UTC)
+    fall_next = next_eligible_interval_utc(
+        now_utc=fall_now_utc,
+        last_watered_utc=fall_now_utc - timedelta(hours=4),
+        interval_hours=4.0,
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=lambda dt: dt.astimezone(berlin),
+    )
+    assert fall_next == datetime(2026, 10, 25, 6, 0, tzinfo=berlin).astimezone(UTC) + post_delay
+
+
+def test_effective_pulse_seconds_sanitizes_non_finite_and_sets_event_target_id() -> None:
+    """TD-08 & TD-31: effective_pulse_seconds handles NaN/inf and irrigation events set target_id."""
+    import math
+
+    from custom_components.kraut_control.engine.irrigation import effective_pulse_seconds
+
+    assert effective_pulse_seconds(math.nan, 30.0, 90.0) == (0.0, None)
+    assert effective_pulse_seconds(20.0, math.inf, 90.0) == (0.0, None)
+    assert effective_pulse_seconds(20.0, 30.0, -5.0) == (0.0, None)
+    assert effective_pulse_seconds(20.0, 15.0, 90.0) == (15.0, "watchdog")
+    assert effective_pulse_seconds(20.0, 30.0, 10.0) == (10.0, "budget")
+
+    now = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="zone_alpha",
+        name="Alpha Bed",
+        actuator_id="valve.alpha",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=30.0,
+        daily_max_seconds=90.0,
+    )
+    leak_res = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(leak_detected=True, ec_ms_cm=9.9),
+        state=IrrigationZonePersistentState(),
+    )
+    assert leak_res.safety_events
+    assert all(ev.target_id == "zone_alpha" for ev in leak_res.safety_events)

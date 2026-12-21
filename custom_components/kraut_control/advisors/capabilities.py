@@ -16,6 +16,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from ..coercion import opt_str
 from ..const import (
     CONF_CIRCULATION_FANS,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
@@ -66,17 +67,7 @@ def _number_control_tier(hass: HomeAssistant, entity_id: str) -> str:
 
 
 def _light_control_tier(hass: HomeAssistant, entity_id: str) -> str:
-    raw_modes: Any = None
-    state = hass.states.get(entity_id)
-    if state is not None and not is_state_unavailable(state):
-        raw_modes = state.attributes.get("supported_color_modes")
-    # Fall back to entity-registry capabilities on cold boot before the state loads.
-    if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
-        raw_modes = registry_capability(hass, entity_id, "supported_color_modes")
-    if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-        if not any(m not in ("onoff", "unknown") for m in raw_modes):
-            return TIER_ON_OFF
-    return TIER_VARIABLE
+    return TIER_ON_OFF if grow_light_dimmable_status(hass, entity_id) is False else TIER_VARIABLE
 
 
 def _fan_control_tier(hass: HomeAssistant, entity_id: str) -> str:
@@ -126,17 +117,27 @@ def is_grow_light_dimmable(hass: HomeAssistant, entity_id: str | None) -> bool:
     return grow_light_dimmable_status(hass, entity_id) is not False
 
 
+def has_configured_power_sensors(
+    data: Mapping[str, Any],
+    options: Mapping[str, Any],
+    irr_subs: Any = (),
+) -> bool:
+    """Return True when any explicit power-sensor option/data key is configured."""
+    return bool(
+        opt_str(options.get(CONF_POWER_SENSOR))
+        or opt_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR))
+        or opt_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
+        or opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+        or any(opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR)) for sub in irr_subs)
+    )
+
+
 def has_configured_power_telemetry(coord: Any) -> bool:
     """Return True when any power sensor (standalone, device, pump, adapter) is configured."""
     entry = coord.entry
-    return bool(
-        entry.options.get(CONF_POWER_SENSOR)
-        or entry.options.get(CONF_HUMIDIFIER_POWER_SENSOR)
-        or entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
-        or entry.data.get(CONF_EXHAUST_POWER_SENSOR)
-        or any(sub.data.get(CONF_PUMP_POWER_SENSOR) for sub in coord.irrigation_zone_subentries)
-        or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
-    )
+    return has_configured_power_sensors(
+        entry.data, entry.options, coord.irrigation_zone_subentries
+    ) or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
 
 
 def has_energy_data(coord: Any, counters: Any) -> bool:
@@ -281,19 +282,25 @@ def fan_variable_speed_status(hass: HomeAssistant, raw_entity_id: Any) -> bool |
     if entity_id.startswith(("number.", "select.")):
         return True
     if entity_id.startswith("fan."):
+        speed_flags = FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE
         state = hass.states.get(entity_id)
         if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            # Treat minimal/legacy fan entities omitting supported_features as variable-speed.
             if "supported_features" not in state.attributes:
+                reg_entry = er.async_get(hass).async_get(entity_id)
+                if reg_entry is not None:
+                    reg_features = _optional_int(reg_entry.supported_features)
+                    if reg_features is not None:
+                        return bool(reg_features & speed_flags)
+                # Treat minimal/legacy online fan entities omitting supported_features as variable.
                 return True
             features = _optional_int(state.attributes.get("supported_features"))
             if features is not None:
-                return bool(features & FanEntityFeature.SET_SPEED)
+                return bool(features & speed_flags)
         reg_entry = er.async_get(hass).async_get(entity_id)
         if reg_entry is not None:
             reg_features = _optional_int(reg_entry.supported_features)
             if reg_features is not None:
-                return bool(reg_features & FanEntityFeature.SET_SPEED)
+                return bool(reg_features & speed_flags)
         return None
     return False
 

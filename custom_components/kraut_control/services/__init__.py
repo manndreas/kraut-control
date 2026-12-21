@@ -424,6 +424,9 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
                 payload=gb_payload,
             )
             saved_paths.append(saved)
+            if include_timelapse:
+                # Notify journal subscribers so cached active_timelapse_exists invalidates immediately.
+                coord.async_notify_journal_updated()
 
     response: dict[str, Any] = {
         "format": fmt,

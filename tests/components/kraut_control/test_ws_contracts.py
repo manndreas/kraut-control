@@ -12,12 +12,15 @@ from homeassistant.core import HomeAssistant
 from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
     build_climate_targets_response,
+    build_curing_overview_response,
     build_field_guide_payload,
     build_growbox_overview_response,
+    build_irrigation_overview_response,
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
     build_phase_tip_response,
+    build_run_overview_response,
 )
 from custom_components.kraut_control.frontend.schemas import (
     ActiveEntrySummary,
@@ -29,10 +32,12 @@ from custom_components.kraut_control.frontend.schemas import (
     ClimateTargetsLive,
     ClimateTargetsPayload,
     ClimateTargetsPhotoperiod,
+    CuringOverviewPayload,
     DeviationLocaleItem,
     DeviationRecord,
     FieldGuideConfig,
     GrowboxOverviewPayload,
+    IrrigationOverviewPayload,
     JournalCategoryMeta,
     JournalPayload,
     JournalPhaseSegment,
@@ -56,6 +61,7 @@ from custom_components.kraut_control.frontend.schemas import (
     PhaseTipPayload,
     PhaseTipSubstrateNote,
     PhaseTipTarget,
+    RunOverviewPayload,
     SetupAdvisorLocaleData,
     SetupAdvisorReport,
     SetupCapabilityItem,
@@ -113,12 +119,15 @@ def test_generated_ws_types_are_in_sync(tmp_path: Path) -> None:
     for td in (
         ActuatorOverviewPayload,
         ClimateTargetsPayload,
+        CuringOverviewPayload,
         FieldGuideConfig,
         GrowboxOverviewPayload,
+        IrrigationOverviewPayload,
         JournalPayload,
         LightCyclePayload,
         NavSummaryPayload,
         PhaseTipPayload,
+        RunOverviewPayload,
     ):
         hints = typing.get_type_hints(td, include_extras=True)
         assert hints, f"Expected annotations on {td.__name__}"
@@ -274,6 +283,15 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     overview = build_growbox_overview_response(hass, growbox=name, language="en")
     _assert_growbox_overview_matches(overview)
 
+    irrigation = build_irrigation_overview_response(hass, growbox=name, language="en")
+    _assert_matches_typeddict(irrigation, IrrigationOverviewPayload, label="irrigation_overview")
+
+    curing = build_curing_overview_response(hass, growbox=name, language="en")
+    _assert_matches_typeddict(curing, CuringOverviewPayload, label="curing_overview")
+
+    run_overview = build_run_overview_response(hass, growbox=name, language="en")
+    _assert_matches_typeddict(run_overview, RunOverviewPayload, label="run_overview")
+
     # Validate AiUploadPhotoPayload against real kraut_control/ai_upload_photo WS response
     import base64
     from unittest.mock import MagicMock
@@ -313,6 +331,13 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         (build_journal_response, JournalPayload, "journal(not_found)"),
         (build_phase_tip_response, PhaseTipPayload, "phase_tip(not_found)"),
         (build_growbox_overview_response, GrowboxOverviewPayload, "growbox_overview(not_found)"),
+        (
+            build_irrigation_overview_response,
+            IrrigationOverviewPayload,
+            "irrigation_overview(not_found)",
+        ),
+        (build_curing_overview_response, CuringOverviewPayload, "curing_overview(not_found)"),
+        (build_run_overview_response, RunOverviewPayload, "run_overview(not_found)"),
     ):
         nf = fn(hass, growbox="Nonexistent Box", language="en")
         assert nf["found"] is False

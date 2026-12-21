@@ -50,6 +50,9 @@ export class FieldGuideLocaleController implements ReactiveController {
 
   hostConnected(): void {
     this._disconnected = false;
+    if (!this.data() && !this._error) {
+      this.ensure(this._lang);
+    }
   }
 
   hostDisconnected(): void {
@@ -78,6 +81,7 @@ export class FieldGuideLocaleController implements ReactiveController {
     const next = this.normalizeLang(raw);
     if (next === this._lang) return false;
     this._lang = next;
+    this._error = null;
     this._host.requestUpdate();
     return true;
   }
@@ -110,8 +114,9 @@ export class FieldGuideLocaleController implements ReactiveController {
       this._error = null;
       this._failedKeys.delete(key);
       if (changed) {
-        this._options.onLoaded?.(lang);
+        // Request update BEFORE onLoaded so host.updateComplete waits for the new DOM.
         this._host.requestUpdate();
+        this._options.onLoaded?.(lang);
       }
       return;
     }
@@ -120,6 +125,10 @@ export class FieldGuideLocaleController implements ReactiveController {
       return;
     }
     this._failedKeys.delete(key);
+    if (forceRetry && this._error !== null) {
+      this._error = null;
+      this._host.requestUpdate();
+    }
     let promise = _LOCALE_INFLIGHT.get(key);
     if (!promise) {
       const base = this.localeBaseUrl();
@@ -139,7 +148,7 @@ export class FieldGuideLocaleController implements ReactiveController {
         } catch (err) {
           if (lang !== "en") {
             const fallback = await fetchJson("en");
-            _LOCALE_CACHE.set(this._cacheKey("en"), fallback);
+            _LOCALE_CACHE.set(`${base}|en`, fallback);
             return fallback;
           }
           throw err;
@@ -153,16 +162,21 @@ export class FieldGuideLocaleController implements ReactiveController {
       .then(() => {
         if (this._disconnected) return;
         this._failedKeys.delete(key);
+        let loaded: string | null = null;
         if (this._lang === lang) {
           this._error = null;
           this._loadedLang = _LOCALE_CACHE.has(key) ? lang : "en";
-          this._options.onLoaded?.(this._loadedLang);
+          loaded = this._loadedLang;
         }
+        // Schedule host render before onLoaded so host.updateComplete awaits the rendered tab.
         this._host.requestUpdate();
+        if (loaded !== null) {
+          this._options.onLoaded?.(loaded);
+        }
       })
       .catch((err) => {
-        this._failedKeys.add(key);
         if (this._disconnected || this._lang !== lang) return;
+        this._failedKeys.add(key);
         this._error = extractHaErrorMessage(err);
         this._host.requestUpdate();
       });

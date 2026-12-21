@@ -584,6 +584,16 @@ export const SETUP_TAB_STYLES = css`
     font-variant-numeric: tabular-nums;
     color: var(--primary-text-color);
   }
+  .result-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+  }
   .setup-footer {
     margin-top: 10px;
     padding-top: 10px;

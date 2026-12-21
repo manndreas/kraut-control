@@ -28,7 +28,7 @@ export class EscapeKeyController implements ReactiveController {
   private readonly _onKeydown = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape" && this._options.isActive()) {
       ev.preventDefault();
-      ev.stopPropagation();
+      ev.stopImmediatePropagation();
       this._options.onEscape();
     }
   };

@@ -12,16 +12,16 @@ from homeassistant.util import dt as dt_util
 from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
 from ...coercion import days_since as _days_since
 from ...const import (
-    CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
-    CONF_CARBON_FILTER_INSTALLED,
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
     CONF_POWER_SENSOR,
-    DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
-from ...coordinator.read_models import compute_run_energy_projection, resolve_stability_summary
+from ...coordinator.read_models import (
+    compute_carbon_filter_wear,
+    compute_run_energy_projection,
+    resolve_stability_summary,
+)
 from ...engine import (
     ActuatorRole,
     GeneticsType,
@@ -33,7 +33,6 @@ from ...telemetry import opt_str as _opt_str
 from ...telemetry import safe_float
 from ..schemas import (
     RunCarbonFilterPayload,
-    RunCarbonFilterStatus,
     RunEnergyPayload,
     RunLimitingFactor,
     RunOverviewPayload,
@@ -69,14 +68,6 @@ def _resolve_live_power(
     )
     watts = round(live.total_w, 0) if live.total_w is not None else None
     return watts, live.clickable_entity_id, live.is_unavailable, live.configured_sensor_ids
-
-
-def _classify_akf_status(wear_pct: float) -> RunCarbonFilterStatus:
-    if wear_pct >= 95.0:
-        return "replace"
-    if wear_pct >= 80.0:
-        return "warning"
-    return "ok"
 
 
 def _build_energy_payload(
@@ -159,22 +150,6 @@ def _build_energy_payload(
     }
 
 
-def compute_carbon_filter_wear(
-    entry: Any,
-    counters: Any,
-) -> tuple[float, float, float, RunCarbonFilterStatus] | None:
-    """Return ``(wear_hours, max_hours, wear_pct, status)`` when exhaust + AKF are enabled."""
-    has_akf = bool(entry.data.get(CONF_EXHAUST_FAN)) and bool(
-        entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-    )
-    if not has_akf:
-        return None
-    wear_hours = round(max(0.0, counters.carbon_filter_wear_hours), 1)
-    max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
-    wear_pct = round((wear_hours / max_hours) * 100.0, 1) if max_hours > 0.0 else 0.0
-    return wear_hours, max_hours, wear_pct, _classify_akf_status(wear_pct)
-
-
 def _build_carbon_filter_payload(
     *,
     entry: Any,
@@ -188,7 +163,12 @@ def _build_carbon_filter_payload(
     if wear is None:
         return None
 
-    wear_hours, max_hours, wear_pct, status = wear
+    wear_hours, max_hours, wear_pct, status = (
+        wear.wear_hours,
+        wear.max_hours,
+        wear.wear_pct,
+        wear.status,
+    )
     grow_metrics = data.result.growbox_metrics if data is not None else None
     canopy_rh = round(grow_metrics.relative_humidity_pct, 1) if grow_metrics is not None else None
     # Wear only accumulates while exhaust runs; avoid warning of active high-RH wear in Standby/off.

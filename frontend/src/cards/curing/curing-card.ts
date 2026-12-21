@@ -131,6 +131,7 @@ export class KrautControlCuringCard extends LitElement {
   private readonly _ageTimer = new IntervalController(this);
   private readonly _burpConfirm = new ConfirmActionController<"burp">(this, {
     restoreFocusOnToggle: true,
+    isBusy: () => this._loggingBurp,
   });
   private readonly _widget: WidgetDataController<CuringOverviewPayload>;
 
@@ -198,7 +199,7 @@ export class KrautControlCuringCard extends LitElement {
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { columns: "full", rows: "auto" };
+    return { ...cardMeta("kraut-control-curing-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -1131,7 +1132,7 @@ export class KrautControlCuringCard extends LitElement {
         : this._t("log_burp_btn");
 
     return html`
-      <ha-card>
+      <ha-card @keydown=${this._burpConfirm.handleKeydown}>
         ${this._renderHeader(data.growbox)}
         <div class="cur-stack">
           ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
@@ -1221,10 +1222,4 @@ export class KrautControlCuringCard extends LitElement {
 
 defineElementOnce("kraut-control-curing-card", KrautControlCuringCard);
 
-registerCustomCard({
-  type: "kraut-control-curing-card",
-  name: "KrautControl Drying & Curing",
-  description:
-    "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
-  preview: true,
-});
+registerCustomCard(cardMeta("kraut-control-curing-card").card);

@@ -8,7 +8,7 @@ from typing import Any
 import probatio as vol
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context, HomeAssistant, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import issue_registry as ir
@@ -35,6 +35,7 @@ from ..const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from ..identifiers import entry_display_name
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
 from ..runs.entry_runs import async_clear_irrigation_lockout
 from .issues import (
@@ -348,7 +349,7 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
                     if runtime_data is not None
                     else Context()
                 )
-                entry_name = str(entry.data.get(CONF_NAME) or entry.title or "")
+                entry_name = entry_display_name(entry)
                 async_fire_command_event(
                     self.hass,
                     name=entry_name or None,
