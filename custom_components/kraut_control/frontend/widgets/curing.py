@@ -15,7 +15,6 @@ from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
-    DASHBOARD_URL_PATH,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
@@ -32,6 +31,7 @@ from ...identifiers import entry_display_name
 from ...store import RunJournalEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
+from ..const import DASHBOARD_URL_PATH
 from ..dashboard.common import _loaded_entries
 from ..schemas import (
     CuringClimateCheck,

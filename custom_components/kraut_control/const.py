@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    DOCS_GIT_REF: str
+    DOCS_GUIDE_BASE_URL: str
+    DOCS_HARDWARE_RECIPES_URL: str
 
 DOMAIN: Final = "kraut_control"
 EVENT_KRAUT_CONTROL_ACTIVITY: Final = "kraut_control_activity"
@@ -157,7 +163,7 @@ def resolve_docs_ref(version: str | None) -> str:
 
 
 def _read_manifest_version(manifest_path: Path | None = None) -> str | None:
-    """Read integration ``version`` from ``manifest.json`` once at import time."""
+    """Read integration ``version`` from ``manifest.json`` on demand."""
     path = manifest_path or (Path(__file__).resolve().parent / "manifest.json")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -167,10 +173,35 @@ def _read_manifest_version(manifest_path: Path | None = None) -> str | None:
     return version if isinstance(version, str) else None
 
 
-# Pin docs links to the installed release tag (vX.Y.Z) so older installs never 404 on main renames.
-DOCS_GIT_REF: Final = resolve_docs_ref(_read_manifest_version())
-DOCS_GUIDE_BASE_URL: Final = f"{_REPO_BLOB_BASE_URL}/{DOCS_GIT_REF}/docs/guide"
-DOCS_HARDWARE_RECIPES_URL: Final = f"{_REPO_BLOB_BASE_URL}/{DOCS_GIT_REF}/docs/HARDWARE_RECIPES.md"
+@lru_cache(maxsize=1)
+def docs_git_ref() -> str:
+    """Return the GitHub ref pinning docs links to the installed release tag lazily."""
+    # Lazy so importing const.py (incl. the pure engine) never reads manifest.json from disk.
+    return resolve_docs_ref(_read_manifest_version())
+
+
+def docs_guide_base_url() -> str:
+    """Return the release-pinned GitHub base URL for the Kraut Field Guide."""
+    return f"{_REPO_BLOB_BASE_URL}/{docs_git_ref()}/docs/guide"
+
+
+def docs_hardware_recipes_url() -> str:
+    """Return the release-pinned GitHub URL for ``docs/HARDWARE_RECIPES.md``."""
+    return f"{_REPO_BLOB_BASE_URL}/{docs_git_ref()}/docs/HARDWARE_RECIPES.md"
+
+
+if not TYPE_CHECKING:
+
+    def __getattr__(name: str) -> str:
+        """Lazily expose release-pinned docs URL constants without import-time disk I/O."""
+        if name == "DOCS_GIT_REF":
+            return docs_git_ref()
+        if name == "DOCS_GUIDE_BASE_URL":
+            return docs_guide_base_url()
+        if name == "DOCS_HARDWARE_RECIPES_URL":
+            return docs_hardware_recipes_url()
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # Main ConfigEntry data keys (3-step setup)
 CONF_TEMP_SENSORS: Final = "temp_sensors"
@@ -403,65 +434,3 @@ SERVICE_ADD_JOURNAL_ENTRY: Final = "add_journal_entry"
 SERVICE_UPDATE_JOURNAL_ENTRY: Final = "update_journal_entry"
 SERVICE_DELETE_JOURNAL_ENTRY: Final = "delete_journal_entry"
 SERVICE_RESET_CARBON_FILTER_WEAR: Final = "reset_carbon_filter_wear"
-
-# Frontend & WebSocket constants (keep in sync with frontend_src/)
-WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
-WS_TYPE_FIELD_GUIDE_CONFIG: Final = "kraut_control/field_guide_config"
-WS_TYPE_PHASE_TIP: Final = "kraut_control/phase_tip"
-WS_TYPE_AI_UPLOAD_PHOTO: Final = "kraut_control/ai_upload_photo"
-WS_TYPE_LIGHT_CYCLE: Final = "kraut_control/light_cycle"
-WS_TYPE_ACTUATOR_OVERVIEW: Final = "kraut_control/actuator_overview"
-WS_TYPE_JOURNAL: Final = "kraut_control/journal"
-WS_TYPE_NAV_SUMMARY: Final = "kraut_control/nav_summary"
-WS_TYPE_CLIMATE_TARGETS: Final = "kraut_control/climate_targets"
-WS_TYPE_IRRIGATION_OVERVIEW: Final = "kraut_control/irrigation_overview"
-WS_TYPE_CURING_OVERVIEW: Final = "kraut_control/curing_overview"
-WS_TYPE_RUN_OVERVIEW: Final = "kraut_control/run_overview"
-WS_TYPE_GROWBOX_OVERVIEW: Final = "kraut_control/growbox_overview"
-WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW: Final = "kraut_control/subscribe_actuator_overview"
-WS_TYPE_SUBSCRIBE_NAV_SUMMARY: Final = "kraut_control/subscribe_nav_summary"
-WS_TYPE_SUBSCRIBE_JOURNAL: Final = "kraut_control/subscribe_journal"
-WS_TYPE_SUBSCRIBE_LIGHT_CYCLE: Final = "kraut_control/subscribe_light_cycle"
-WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS: Final = "kraut_control/subscribe_climate_targets"
-WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW: Final = "kraut_control/subscribe_irrigation_overview"
-WS_TYPE_SUBSCRIBE_CURING_OVERVIEW: Final = "kraut_control/subscribe_curing_overview"
-WS_TYPE_SUBSCRIBE_RUN_OVERVIEW: Final = "kraut_control/subscribe_run_overview"
-WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW: Final = "kraut_control/subscribe_growbox_overview"
-SIGNAL_FRONTEND_UPDATE: Final = f"{DOMAIN}_frontend_update"
-API_SNAPSHOTS_BASE_URL: Final = "/api/kraut_control/snapshots"
-API_EXPORT_ZIP_BASE_URL: Final = "/api/kraut_control/export_zip"
-FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"
-FRONTEND_FIELD_GUIDE_STATIC_URL: Final = "/kraut_control_static/kraut-control-field-guide-card.js"
-FRONTEND_CHUNKS_STATIC_URL: Final = "/kraut_control_static/chunks"
-FRONTEND_FIELD_GUIDE_LOCALE_URL: Final = "/kraut_control_static/field_guide_locale"
-DASHBOARD_URL_PATH: Final = "kraut-control"
-LUNG_ROOMS_VIEW_PATH: Final = "lung-rooms"
-FIELD_GUIDE_VIEW_PATH: Final = "field-guide"
-
-# AI Grow Check data-source sections & ephemeral photo uploads
-AI_SECTION_LIVE_CLIMATE: Final = "live_climate"
-AI_SECTION_STATISTICS: Final = "statistics"
-AI_SECTION_HARDWARE: Final = "hardware"
-AI_SECTION_LUNG_ROOM: Final = "lung_room"
-AI_SECTION_IRRIGATION: Final = "irrigation"
-AI_SECTION_ENERGY: Final = "energy"
-AI_SECTION_CAMERA: Final = "camera"
-AI_SECTION_JOURNAL: Final = "journal"
-ALL_AI_SECTIONS: Final[tuple[str, ...]] = (
-    AI_SECTION_LIVE_CLIMATE,
-    AI_SECTION_STATISTICS,
-    AI_SECTION_HARDWARE,
-    AI_SECTION_LUNG_ROOM,
-    AI_SECTION_IRRIGATION,
-    AI_SECTION_ENERGY,
-    AI_SECTION_CAMERA,
-    AI_SECTION_JOURNAL,
-)
-AI_UPLOAD_MAX_BYTES: Final = 2 * 1024 * 1024
-AI_UPLOAD_MAX_PHOTOS: Final = 3
-AI_UPLOAD_MAX_TOTAL_PHOTOS: Final = 16
-AI_UPLOAD_MAX_TOTAL_BYTES: Final = 32 * 1024 * 1024
-AI_UPLOAD_MAX_PER_USER: Final = 6
-AI_UPLOAD_TTL_SECONDS: Final = 300.0
-AI_UPLOAD_MEDIA_SOURCE_PREFIX: Final = f"media-source://{DOMAIN}/ai_upload/"
-AI_FOCUS_MAX_LENGTH: Final = 1000

@@ -60,12 +60,12 @@ from custom_components.kraut_control.const import (
     SERVICE_START_NEW_RUN,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
-    WS_TYPE_DASHBOARD_CONFIG,
 )
 from custom_components.kraut_control.frontend import (
     async_setup_frontend,
     build_dashboard_config,
 )
+from custom_components.kraut_control.frontend.const import WS_TYPE_DASHBOARD_CONFIG
 from custom_components.kraut_control.trigger import (
     DarkPeriodLightLeakTrigger,
 )
@@ -1106,7 +1106,6 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         CONF_EXHAUST_FAN,
         CONF_PPFD_SENSOR,
         CONF_TENT_DOOR_SENSOR,
-        DASHBOARD_URL_PATH,
         OPT_DAY_TEMP_OFFSET_C,
         OPT_LIGHT_INTENSITY_MODE,
         OPT_MAX_CIRCULATION_PCT,
@@ -1117,6 +1116,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     )
     from custom_components.kraut_control.engine.models import ControllerStatus
     from custom_components.kraut_control.frontend import status_tile_color
+    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
 
     hass.config.config_dir = str(tmp_path)
     hass.data[LOVELACE_DATA] = LovelaceData(

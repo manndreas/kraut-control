@@ -283,7 +283,7 @@ async def test_ephemeral_ai_photo_media_source_validation_and_ttl(hass: HomeAssi
     from homeassistant.components.media_player import BrowseError
     from homeassistant.components.media_source import MediaSourceItem, Unresolvable
 
-    from custom_components.kraut_control.const import AI_UPLOAD_MAX_BYTES
+    from custom_components.kraut_control.ai_advisor import AI_UPLOAD_MAX_BYTES
     from custom_components.kraut_control.media_source import (
         KrautControlMediaSource,
         async_get_media_source,
@@ -465,8 +465,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
 
     from homeassistant.components.media_source import MediaSourceItem
 
-    from custom_components.kraut_control.ai_advisor import available_ai_sections
-    from custom_components.kraut_control.const import (
+    from custom_components.kraut_control.ai_advisor import (
         AI_SECTION_CAMERA,
         AI_SECTION_ENERGY,
         AI_SECTION_HARDWARE,
@@ -474,8 +473,9 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
         AI_SECTION_LIVE_CLIMATE,
         AI_SECTION_LUNG_ROOM,
         AI_SECTION_STATISTICS,
-        WS_TYPE_AI_UPLOAD_PHOTO,
+        available_ai_sections,
     )
+    from custom_components.kraut_control.frontend.const import WS_TYPE_AI_UPLOAD_PHOTO
     from custom_components.kraut_control.media_source import (
         async_get_media_source,
         delete_ephemeral_ai_photo,
@@ -649,12 +649,12 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
 
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.ai_advisor import build_live_context_markdown
-    from custom_components.kraut_control.const import (
+    from custom_components.kraut_control.ai_advisor import (
         AI_SECTION_CAMERA,
         AI_SECTION_LIVE_CLIMATE,
-        CONF_NOMINAL_PPFD_UMOL,
+        build_live_context_markdown,
     )
+    from custom_components.kraut_control.const import CONF_NOMINAL_PPFD_UMOL
     from custom_components.kraut_control.media_source import (
         delete_ephemeral_ai_photo,
         store_ephemeral_ai_photo,
@@ -768,17 +768,17 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     from types import SimpleNamespace
 
     from custom_components.kraut_control.ai_advisor import (
+        AI_SECTION_ENERGY,
+        AI_SECTION_HARDWARE,
+        AI_SECTION_IRRIGATION,
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_LUNG_ROOM,
         _render_energy_section,
         _render_irrigation_section,
         _render_lung_room_section,
         build_live_context_markdown,
     )
     from custom_components.kraut_control.const import (
-        AI_SECTION_ENERGY,
-        AI_SECTION_HARDWARE,
-        AI_SECTION_IRRIGATION,
-        AI_SECTION_LIVE_CLIMATE,
-        AI_SECTION_LUNG_ROOM,
         CONF_POWER_SENSOR,
         CONF_PROPAGATION_DOME_USED,
         CONF_RECIPE_NAME,
@@ -1044,19 +1044,17 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     from homeassistant.core import Context
 
     from custom_components.kraut_control.ai_advisor import (
-        build_ai_grow_check_instructions,
-        build_live_context_markdown,
-    )
-    from custom_components.kraut_control.const import (
         AI_FOCUS_MAX_LENGTH,
         AI_SECTION_ENERGY,
         AI_SECTION_LIVE_CLIMATE,
         AI_SECTION_STATISTICS,
         AI_UPLOAD_MAX_PER_USER,
         AI_UPLOAD_MAX_TOTAL_PHOTOS,
-        CONF_POWER_SENSOR,
-        WS_TYPE_AI_UPLOAD_PHOTO,
+        build_ai_grow_check_instructions,
+        build_live_context_markdown,
     )
+    from custom_components.kraut_control.const import CONF_POWER_SENSOR
+    from custom_components.kraut_control.frontend.const import WS_TYPE_AI_UPLOAD_PHOTO
     from custom_components.kraut_control.media_source import (
         _photo_store,
         clear_ephemeral_ai_photos,
@@ -1329,16 +1327,16 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
 
     from custom_components.kraut_control import services as kc_services
     from custom_components.kraut_control.ai_advisor import (
+        AI_SECTION_ENERGY,
+        AI_SECTION_JOURNAL,
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_STATISTICS,
         available_ai_sections,
         build_ai_grow_check_instructions,
         build_live_context_markdown,
         is_ai_max_tokens_error,
     )
     from custom_components.kraut_control.const import (
-        AI_SECTION_ENERGY,
-        AI_SECTION_JOURNAL,
-        AI_SECTION_LIVE_CLIMATE,
-        AI_SECTION_STATISTICS,
         CONF_ELECTRICITY_PRICE_PER_KWH,
         CONF_NOMINAL_PPFD_UMOL,
         CONF_POWER_SENSOR,

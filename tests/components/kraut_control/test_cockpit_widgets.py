@@ -60,8 +60,6 @@ from custom_components.kraut_control.const import (
     SERVICE_SET_ACTUATOR_EXCLUSION,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
-    WS_TYPE_ACTUATOR_OVERVIEW,
-    WS_TYPE_LIGHT_CYCLE,
 )
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
@@ -84,6 +82,10 @@ from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
     build_light_cycle_response,
     build_section_config,
+)
+from custom_components.kraut_control.frontend.const import (
+    WS_TYPE_ACTUATOR_OVERVIEW,
+    WS_TYPE_LIGHT_CYCLE,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
@@ -961,8 +963,8 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert row_cool["role"] == "cooler"
     assert row_cool["icon"] == "mdi:snowflake"
 
-    from custom_components.kraut_control.const import WS_TYPE_NAV_SUMMARY
     from custom_components.kraut_control.frontend import build_nav_summary_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_NAV_SUMMARY
 
     nav_missing = build_nav_summary_response(hass, growbox="Ghost Tent", language="de")
     assert nav_missing["found"] is False
@@ -1469,8 +1471,8 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     from datetime import UTC, datetime, time
     from zoneinfo import ZoneInfo
 
-    from custom_components.kraut_control.const import WS_TYPE_CLIMATE_TARGETS
     from custom_components.kraut_control.frontend import build_climate_targets_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_CLIMATE_TARGETS
     from custom_components.kraut_control.frontend.widgets import _compute_dark_intervals_utc
 
     berlin = ZoneInfo("Europe/Berlin")
@@ -2124,7 +2126,6 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
         CONF_WATER_TEMP_SENSOR,
         CONF_ZONE_NAME,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
-        WS_TYPE_IRRIGATION_OVERVIEW,
     )
     from custom_components.kraut_control.coordinator.irrigation import IrrigationZoneRuntime
     from custom_components.kraut_control.engine import (
@@ -2134,6 +2135,7 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
         SubstrateType,
     )
     from custom_components.kraut_control.frontend import build_irrigation_overview_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_IRRIGATION_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.irrigation import (
         _classify_vwc_status,
         _status_severity,
@@ -2665,10 +2667,10 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         CONF_TEMP_SENSORS,
         DOMAIN,
         SUBENTRY_TYPE_CURING_CONTAINER,
-        WS_TYPE_CURING_OVERVIEW,
     )
     from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.frontend import build_curing_overview_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_CURING_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.curing import (
         _classify_climate_check,
         _classify_jar_rh_status,
@@ -3219,7 +3221,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         CONF_TEMP_SENSORS,
         DOMAIN,
         SERVICE_RESET_CARBON_FILTER_WEAR,
-        WS_TYPE_RUN_OVERVIEW,
     )
     from custom_components.kraut_control.coordinator.read_models import (
         classify_stability_level as _classify_stability_level,
@@ -3232,6 +3233,7 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         StabilityBreakdown,
     )
     from custom_components.kraut_control.frontend import build_run_overview_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_RUN_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.run_overview import (
         _classify_akf_status,
         _resolve_live_power,
@@ -3606,7 +3608,6 @@ async def test_growbox_overview_widget_and_ws(
         SUBENTRY_TYPE_CURING_CONTAINER,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
         SUBENTRY_TYPE_LUNG_ROOM,
-        WS_TYPE_GROWBOX_OVERVIEW,
     )
     from custom_components.kraut_control.engine import (
         ActuatorRole,
@@ -3617,6 +3618,7 @@ async def test_growbox_overview_widget_and_ws(
         SafetyEvent,
     )
     from custom_components.kraut_control.frontend import build_growbox_overview_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_GROWBOX_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.overview import (
         _classify_overview_metric,
         _resolve_navigation_path,

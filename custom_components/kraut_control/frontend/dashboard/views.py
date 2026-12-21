@@ -10,13 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
 
-from ...const import (
-    DASHBOARD_URL_PATH,
-    LUNG_ROOMS_VIEW_PATH,
-)
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
+from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
 from ..field_guide import build_field_guide_view
 from .common import (
     _build_entry_paths,

@@ -73,13 +73,13 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         CONF_PPFD_SENSOR,
         CONF_REGISTER_SIDEBAR_DASHBOARD,
         CONF_TENT_CAMERA,
-        DASHBOARD_URL_PATH,
         OPT_LIGHT_INTENSITY_MODE,
     )
     from custom_components.kraut_control.frontend import (
         KrautControlLovelaceDashboard,
         async_sync_sidebar_dashboard,
     )
+    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
 
     # Initialize LOVELACE_DATA in hass.data so sidebar auto-registration is exercised end-to-end
     hass.data[LOVELACE_DATA] = LovelaceData(
@@ -301,12 +301,12 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
         CONF_ROOM_VENTILATION_ENTITY,
         CONF_STANDBY_BASELINE_FAN_PCT,
         CONF_STANDBY_RELEASE_POLICY,
-        DASHBOARD_URL_PATH,
         SUBENTRY_TYPE_LUNG_ROOM,
     )
     from custom_components.kraut_control.coordinator import LungRoomDomainCoordinator
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
+    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
 
     calls: list[Any] = []
 

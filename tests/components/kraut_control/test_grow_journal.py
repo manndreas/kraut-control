@@ -19,12 +19,11 @@ from PIL import Image
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.ai_advisor import (
+    AI_SECTION_JOURNAL,
     available_ai_sections,
     build_live_context_markdown,
 )
 from custom_components.kraut_control.const import (
-    AI_SECTION_JOURNAL,
-    API_SNAPSHOTS_BASE_URL,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
     CONF_HUMIDITY_SENSORS,
@@ -43,7 +42,6 @@ from custom_components.kraut_control.const import (
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
     SNAPSHOTS_SUBDIR_NAME,
-    WS_TYPE_JOURNAL,
 )
 from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
 from custom_components.kraut_control.export import (
@@ -55,6 +53,10 @@ from custom_components.kraut_control.frontend import (
     KrautControlSnapshotView,
     build_journal_response,
     build_section_config,
+)
+from custom_components.kraut_control.frontend.const import (
+    API_SNAPSHOTS_BASE_URL,
+    WS_TYPE_JOURNAL,
 )
 from custom_components.kraut_control.frontend.snapshots_view import _normalize_relative_path
 from custom_components.kraut_control.identifiers import entity_unique_id

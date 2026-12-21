@@ -21,12 +21,10 @@ from ...const import (
     CONF_SHOW_FIELD_GUIDE,
     CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
-    DASHBOARD_URL_PATH,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
-    LUNG_ROOMS_VIEW_PATH,
 )
 from ...coordinator.read_models import (
     assess_growbox_mold,
@@ -57,6 +55,7 @@ from ...identifiers import entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers, safe_float
+from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
 from ..dashboard.common import _build_entry_paths
 from ..schemas import (
     GrowboxOverviewPayload,

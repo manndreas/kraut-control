@@ -20,13 +20,12 @@ from ...const import (
     CONF_ZONE_NAME,
     DEFAULT_CAMERA_VIEW,
     DOMAIN,
-    FIELD_GUIDE_VIEW_PATH,
-    LUNG_ROOMS_VIEW_PATH,
 )
 from ...engine.models import ControllerStatus
 from ...i18n import normalize_language
 from ...identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
+from ..const import FIELD_GUIDE_VIEW_PATH, LUNG_ROOMS_VIEW_PATH
 
 _NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
 _LOGBOOK_ROWS = 8

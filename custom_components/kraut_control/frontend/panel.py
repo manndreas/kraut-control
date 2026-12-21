@@ -17,9 +17,11 @@ from homeassistant.helpers.json import cached_json_fragment, json_fragment
 
 from ..const import (
     CONF_REGISTER_SIDEBAR_DASHBOARD,
-    DASHBOARD_URL_PATH,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
+)
+from .const import (
+    DASHBOARD_URL_PATH,
     FRONTEND_CHUNKS_STATIC_URL,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,

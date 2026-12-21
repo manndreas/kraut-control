@@ -278,7 +278,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     import base64
     from unittest.mock import MagicMock
 
-    from custom_components.kraut_control.const import WS_TYPE_AI_UPLOAD_PHOTO
+    from custom_components.kraut_control.frontend.const import WS_TYPE_AI_UPLOAD_PHOTO
 
     png_1x1 = (
         b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
