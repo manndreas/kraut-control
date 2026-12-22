@@ -12,6 +12,9 @@ docs, temporary active plans under `plans/`, and compact completion logs under
 
 - [Architecture Decision Records (ADRs)](./ADRS.md) — durable architectural
   decisions (`ADR-1`–`ADR-10`) and explicit non-goals
+- [Control Engine Overview](./ENGINE_OVERVIEW.md) — diagram-based walkthrough
+  of the tick lifecycle, `evaluate_tick`, climate/exhaust cascades, appliance
+  staging, `P0`–`P4` safety stack, and command dispatch
 - [UI & UX Style Guide](./UI_STYLE_GUIDE.md) — Home Assistant–first visual
   system, tokens, contrast/halo rules, card anatomy, accessibility, and review
   checklist for all Lovelace cards
