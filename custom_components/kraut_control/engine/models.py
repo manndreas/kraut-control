@@ -12,7 +12,9 @@ from ..const import (
     DEFAULT_AUTO_TENDING_LINGER_SECONDS,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_CIRCULATION_PCT,
+    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
@@ -39,6 +41,7 @@ from ..const import (
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
     DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
+    DEFAULT_VENTILATION_SUMMER_BYPASS,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
 )
 
@@ -419,6 +422,7 @@ class ActuatorStateSnapshot:
     last_changed_at: datetime | None = None
     power_sensor_id: str | None = None
     power_sensor_shared: bool = False
+    preset_mode: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,6 +517,7 @@ class ControllerConfig:
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+    heat_limited_light_max_cut_pct: float = DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT
     missing_temp_light_cap_pct: float = DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT
     missing_temp_exhaust_floor_pct: float = DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
@@ -534,6 +539,7 @@ class ControllerConfig:
     min_room_ventilation_pct: float = DEFAULT_MIN_ROOM_VENTILATION_PCT
     max_room_ventilation_pct: float = DEFAULT_MAX_ROOM_VENTILATION_PCT
     lung_room_ventilation_recovery_type: VentilationRecoveryType = VentilationRecoveryType.NONE
+    lung_room_ventilation_summer_bypass: bool = DEFAULT_VENTILATION_SUMMER_BYPASS
     lung_room_has_heater: bool = False
     lung_room_quiet_hours_enabled: bool = False
     lung_room_quiet_hours_start: time = time(22, 0)
@@ -557,6 +563,7 @@ class CuringContainerSnapshot:
     humidity_pct: float | None
     temperature_c: float | None = None
     burp_alert_rh_pct: float = DEFAULT_CURING_JAR_BURP_RH_PCT
+    dry_alert_rh_pct: float = DEFAULT_CURING_JAR_MIN_RH_PCT
 
 
 @dataclass(frozen=True, slots=True)
@@ -572,8 +579,12 @@ class LungRoomDemand:
     request_humidify: bool = False
     request_cool: bool = False
     request_heat: bool = False
+    request_co2_ventilation: bool = False
     throttle_ventilation: bool = False
     desired_ventilation_pct: float | None = None
+    ventilation_boost_axis: (
+        Literal["mold", "dehumidify", "cool", "heat", "humidify", "co2"] | None
+    ) = None
     close_shading: bool = False
     room_mold_breach: bool = False
     max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
@@ -586,8 +597,11 @@ class LungRoomDemand:
     quiet_pause_appliances: bool = False
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
+    target_room_dehum_rh_pct: float | None = None
+    thermal_error_c: float = 0.0
     cooling_vs_humidity_share: float | None = None
     heat_vs_dehum_cold_outdoor: bool = False
+    cold_outdoor_unrecovered: bool = False
     reason_key: str = "optimal"
 
 
@@ -617,13 +631,25 @@ class PersistentCounters:
     energy_kwh_current_run: float = 0.0
     lifetime_energy_kwh: float = 0.0
     pi_integral_error: float = 0.0
+    exhaust_saturated_seconds: float = 0.0
+    cooler_latched: bool = False
+    heater_latched: bool = False
+    dehumidifier_latched: bool = False
+    humidifier_latched: bool = False
+    lung_cool_assist_latched: bool = False
+    lung_dehum_assist_latched: bool = False
+    lung_cool_setpoint_offset_c: float = 0.0
     drying_equilibrium_hours: float = 0.0
+    drying_intervention_seconds: float = 0.0
+    lamp_warmup_rise_c: float | None = None
+    lights_on_start_temp_c: float | None = None
     last_door_open_utc: datetime | None = None
     last_tick_utc: datetime | None = None
     stability_score_ema: float = 100.0
     run_stability_sum_hours: float = 0.0
     run_stability_hours: float = 0.0
     ppfd_target_dim_pct: float | None = None
+    heat_limited_light_cut_pct: float = 0.0
     thermal_shutoff_latched: bool = False
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
@@ -680,5 +706,6 @@ class TickResult:
     drying_equilibrium_reached: bool = False
     active_moisture_intervention: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
+    curing_dry_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
     climate_conflict: ClimateConflict | None = None

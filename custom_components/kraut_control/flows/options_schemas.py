@@ -31,6 +31,7 @@ from ..const import (
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
+    CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -69,6 +70,7 @@ from ..const import (
     DEFAULT_CAMERA_VIEW,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_MIN_DIM_PERCENT,
@@ -82,6 +84,7 @@ from ..const import (
     DEFAULT_SHOW_FIELD_GUIDE,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     EXPORT_FORMATS,
+    MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
     SECTION_POWER_AND_LUX,
@@ -114,6 +117,11 @@ def build_options_tuning_schema(
         != DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         or _safe_float(expert_defaults.get(CONF_MIN_DIM_PERCENT), DEFAULT_MIN_DIM_PERCENT)
         != DEFAULT_MIN_DIM_PERCENT
+        or _safe_float(
+            expert_defaults.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT),
+            DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+        )
+        != DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT
     )
 
     raw_dash = defaults.get(SECTION_DASHBOARD_EXPORT)
@@ -306,6 +314,21 @@ def build_options_tuning_schema(
                             selector.NumberSelectorConfig(
                                 min=1.0,
                                 max=40.0,
+                                step=1.0,
+                                unit_of_measurement="%",
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+                            default=_safe_float(
+                                expert_defaults.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT),
+                                DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+                            ),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=0.0,
+                                max=MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
                                 step=1.0,
                                 unit_of_measurement="%",
                                 mode=selector.NumberSelectorMode.BOX,

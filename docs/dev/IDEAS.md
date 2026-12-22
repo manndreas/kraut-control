@@ -39,7 +39,7 @@ and post-`v1.0` subsystems.
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P1** | **#26** | UX | Settings Hub: one searchable, tiered place for every setting backed by a declarative catalog | `M` / `L` | `Low` → `Medium` | Stage 0–1 read-only (`Low` risk); Stage 2 inline edit |
 | **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
-| **P2** | **#8 (Stage 1)** | Climate | CO₂ visibility & KWL fresh-air boost on CO₂ depletion | `S` | `Low–Medium` | Builds cleanly on Lung-Room / KWL controls |
+| **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
 | **P2** | **#25** | Climate / UX | "Limited by your settings" transparency (engine `LimitInfo`, Actuators/Status chips, Setup Advisor) | `M` | `Low–Medium` | Surfaces when user caps (`max_exhaust`, quiet hours) bind |
 | **P2** | **#28** | Diagnostics | Capacity diagnostics for all actuator roles (undersized & oversized / short-cycling) | `M`–`L` | `Low–Medium` | Generalizes humidifier/cooling saturation; pairs with `CG-25`, `#25` |
@@ -143,12 +143,13 @@ and post-`v1.0` subsystems.
 - **Summary:** Extend the existing `CONF_CO2_SENSOR` input and prototype
   `ActuatorRole.CO2_VALVE` engine hook (see `CG-26` in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md)) in two stages:
-  1. **CO₂ visibility & KWL fresh-air boost (`S`):** Surface tent `co2_ppm` in
-     diagnostics/dashboard when configured and let the Lung-Room arbiter gently
-     boost `room_ventilation` (KWL) under `P3` when lights-on canopy CO₂ drops
-     below ambient (preventing photosynthetic depletion in unoccupied sealed
-     rooms) — respecting `P1` mold rules and comfort temperature guardrails —
-     plus opt-in high-CO₂ fresh-air purge for occupied living spaces.
+  1. **CO₂ visibility & KWL fresh-air boost (`S`, done):** Exposed
+     capability-gated `sensor.<growbox>_canopy_co2` when `CONF_CO2_SENSOR` is
+     linked and added a gentle `P3` Lung-Room KWL fresh-air boost
+     (`arbiter_co2_fresh_air_boost`, up to `50%` within comfort/quiet bounds)
+     when lights-on canopy CO₂ drops below `400 ppm` or occupied-room CO₂
+     exceeds `1200 ppm` — respecting `P1` mold rules, humidification
+     throttling, and cold-outdoor guardrails.
   2. **Active CO₂ enrichment + KWL throttling (`L`):** Wire an optional
      `CO2_VALVE` actuator into config/options/adapters and coordinate it with
      the Lung Room by throttling `room_ventilation` during active enrichment
@@ -882,15 +883,17 @@ and post-`v1.0` subsystems.
   sits at `26 °C` (target `25 °C`) with saturated exhaust, the room cooler stays
   idle even though pre-cooling intake air to `19–20 °C` would close the gap.
 - **Stages:**
-  1. **Error-driven setpoint (`S`):** While exhaust authority is used up
-     (`CG-02`) and tent remains above target for `N min`, step the room cooling
-     setpoint down proportionally (`clamp(base - k * tent_err)`, rate-limited
-     e.g. `0.5 °C / 10 min`, hard-floored by `lung_room_min_temp_c` and room
-     condensation/dew-point margin; `P1` mold ceiling unchanged), releasing
-     slowly with hysteresis once the tent returns in band (and stopping when
-     error `< 0.3 °C` or exhaust is no longer saturated).
-  2. **Gain-aware pre-cooling (`M`):** Estimate room-to-tent thermal gain from
-     history to weigh energy cost (`#34`) vs. cooling benefit, respect room
+  1. **Error-driven setpoint (`S` — done in `STORAGE_MINOR_VERSION` 12):**
+     Implemented in `engine/lung_demand.py` (`_compute_dynamic_cool_setpoint`,
+     persisted `lung_cool_setpoint_offset_c`): while exhaust authority is used
+     up and `temp_err >= 0.3 °C`, bridges any idle deadband above current
+     `room_temp_c` and steps the cooling setpoint down at `0.5 °C / 10 min`
+     (up to `-4.0 °C` below `day_temp_low - 1.5 °C`), hard-floored by
+     `lung_room_min_temp_c` and `room_dew_point_c + 2.5 °C` (`adapters/climate.py`
+     additionally clamps against the entity's `min_temp` attribute), holding
+     while recovering and releasing at `0.5 °C / 10 min` once back in band.
+  2. **Gain-aware pre-cooling (`M` — open):** Estimate room-to-tent thermal gain
+     from history to weigh energy cost (`#34`) vs. cooling benefit, respect room
      cooler capacity (`#28`), and surface *"pre-cooling Lung Room (21 → 19 °C)
      to assist tent"* in the Lung Room card.
 - **Change checklist:** `engine/{lung_demand,arbiter,models}.py`,

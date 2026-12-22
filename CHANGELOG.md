@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optional `P3` heat-limited light dimming, HRV/ERV summer bypass & CO₂
+  visibility / KWL fresh-air boost (`CONFIG_ENTRY_MINOR_VERSION` 7,
+  `STORAGE_MINOR_VERSION` 14):** Added an opt-in `heat_limited_light_max_cut_pct`
+  setting (`0–20%`, default `0%`) in **Options → Expert offsets** that smoothly
+  dims grow lights (`<= 2%/tick`) when cooling authority is exhausted while
+  freezing the PPFD closed loop and leaving `P1`/`P0` thermal limits untouched;
+  added a **HRV / ERV summer bypass** toggle (`ventilation_summer_bypass`) in
+  the Lung Room subentry (treating cool nights `>= 10 °C` as unrecovered while
+  preserving winter recovery, and deriving residual `>= 1.5 °C` cooling without
+  bypass); and exposed a capability-gated `sensor.<growbox>_canopy_co2` entity
+  plus gentle `P3` Lung-Room KWL fresh-air boosts (`arbiter_co2_fresh_air_boost`)
+  when lights-on CO₂ drops below `400 ppm` or room CO₂ exceeds `1200 ppm`.
 - **Coupled `P3` climate conflict balancing & UI transparency:** Added
   automatic psychrometric conflict balancing across all four temperature ×
   humidity quadrants (`cooling_vs_humidifying`, `heating_vs_dehumidifying`,
@@ -55,6 +67,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Circulation heat boost, warm-intake heating, in-band VPD headroom, staged
+  & AH-matched Lung-Room arbitration:** Canopy circulation now reacts to heat
+  spikes (`heat_spike_canopy_boost`, keeping the Drying anti-case-hardening
+  lock intact); warm Lung-Room intake passively heats cold tents
+  (`passive_exhaust_heating`) and stages tent heaters behind it when intake air
+  can reach the band; mild in-band VPD deviations gently lean on temperature
+  band headroom (`vpd_thermal_headroom_heating` /
+  `vpd_thermal_headroom_cooling`) before moving moisture; Lung-Room heating and
+  humidification stage behind tent appliances, use error-driven heating
+  setpoints and absolute-humidity-projected RH targets, and utilize free
+  outdoor heat or moisture via KWL; and multi-tent arbitration now applies
+  cold-outdoor guards room-wide during heating, drops losing-side KWL cooling
+  boosts, picks `min`/`max` same-direction thermal setpoints, and breaks
+  same-tier opposing thermal ties by error magnitude while preserving strict
+  `P1` dominance.
+- **Day/night transition feed-forward, psychrometric pre-dark purge, smart
+  heat-trap guard, drying effort check & curing over-dry alert
+  (`STORAGE_MINOR_VERSION` 13):** Smoothly interpolated day/night temperature
+  bands over a `45 min` transition window, held tent and Lung-Room heating
+  after lights-on (for `sunrise_ramp_minutes + 10 min` plus a learned 30-min
+  lamp warming EMA `lamp_warmup_rise_c`, with cold-floor bypass) and held
+  active cooling for `30 min` after lights-off (with hot/safety bypass); gated
+  the pre-dark purge on predicted constant-AH night RH exceeding
+  `target_rh_pct.high` with proportional scaling and heater lockout; relaxed
+  the dehumidifier heat-trap guard when heating is needed, cool exhaust has
+  `< 65%` spare headroom, or during the `30 min` post-lights-off cooldown and
+  engaged a tent cooler as fallback dehumidifier (`active_cooling_dehumidify`)
+  when drying is heat-trapped; aligned the Drying `60/60` equilibrium readiness
+  band to `55–62% RH`, required passive exhaust effort, and soft-paused brief
+  moisture interventions up to `15 min` (`drying_intervention_seconds`) before
+  resetting; and added a `P3` over-dry curing jar alert (`curing_jar_too_dry`
+  below `55% RH`) alongside `P1` burp alerts.
+- **Latched Lung-Room assist, room-appliance cycle protection, tent appliance
+  hysteresis & dynamic Lung-Room cooling setpoint (`STORAGE_MINOR_VERSION`
+  12):** Latched Lung-Room cooling and dehumidification assist demands until
+  the tent recovers into band or the room reaches its target (preventing
+  short-cycling across the `1.2 °C` / `0.6 g/m³` gradient boundary), added
+  `180 s` min-on/min-off cycle protection with strict mutual exclusion (and
+  `P0`/`P1` bypass) for shared Lung-Room coolers, heaters, dehumidifiers,
+  humidifiers, and dual-mode heat pumps, latched tent coolers, heaters,
+  dehumidifiers, and humidifiers ON until crossing the band midpoint instead of
+  bouncing at the band edge, and added an error-driven, rate-limited
+  (`0.5 °C / 10 min`, up to `-4.0 °C`) dynamic Lung-Room cooling setpoint
+  floored by `lung_room_min_temp_c` and the room dew-point spread while tent
+  exhaust is saturated.
+- **Unified exhaust-authority control, dynamic PI headroom & manual-hold
+  awareness (`STORAGE_MINOR_VERSION` 11):** Replaced the fixed `+40%` exhaust
+  PI integral cap with dynamic headroom scaling up to the effective fan cap (so
+  sustained moderate heat or humidity errors smoothly ramp exhaust to `100%`
+  and reach tent cooler/dehumidifier staging thresholds without a `~1.2 °C`
+  dead zone), separated physical intake feasibility from the asymptotic
+  gradient floor so exhaust holds steady proportional airflow instead of
+  limit-cycling down to minimum speed within `1.2 °C` of the Lung Room, added a
+  `3-minute` debounced fan-saturation signal (`exhaust_saturated_seconds`) plus
+  immediate `P0`/`P1` escalation into Lung-Room assist and unmet-demand
+  counters, and made the climate planner aware of active manual exhaust holds
+  below the requested fan speed so tent appliances and Lung-Room assist can
+  compensate.
 - **Unified domain read models & run resolution:** Consolidated growbox alert
   evaluation (`evaluate_growbox_alerts`), carbon-filter wear calculation,
   stability scoring, mold assessments, run-summary metrics, and active /

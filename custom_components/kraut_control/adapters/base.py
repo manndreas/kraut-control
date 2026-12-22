@@ -181,6 +181,10 @@ class HardwareAdapter(ABC):
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         """Return ``(is_on, level_pct, last_changed_at)`` from ``hass.states``."""
 
+    def _read_preset_mode(self) -> str | None:
+        """Return active HVAC/preset mode for dual-mode actuators when applicable."""
+        return None
+
     @abstractmethod
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         """Execute the concrete Home Assistant service calls for ``command``."""
@@ -210,6 +214,7 @@ class HardwareAdapter(ABC):
             last_changed_at=last_changed,
             power_sensor_id=self._power_sensor_entity_id,
             power_sensor_shared=self._power_sensor_shared,
+            preset_mode=self._read_preset_mode(),
         )
 
     async def async_apply(

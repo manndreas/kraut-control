@@ -139,6 +139,9 @@
       "absolute_humidity": {
         "default": "mdi:water-opacity"
       },
+      "canopy_co2": {
+        "default": "mdi:molecule-co2"
+      },
       "canopy_humidity": {
         "default": "mdi:water-percent"
       },

@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from types import MappingProxyType
 from typing import Final
 
 from ..const import (
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_MIN_CYCLE_OFF_SECONDS,
+    DEFAULT_MIN_CYCLE_ON_SECONDS,
     DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
 from .models import (
     ActuatorCommand,
     ActuatorRole,
+    ActuatorStateSnapshot,
     GrowthPhase,
     LungRoomDemand,
     LungRoomStatus,
@@ -77,6 +81,9 @@ class LungRoomArbitrationResult:
     quiet_hours_active: bool = False
 
 
+_THERMAL_ERROR_TIEBREAK_MIN_DIFF_C: Final = 0.5
+
+
 def _demand_rank(demand: LungRoomDemand) -> tuple[int, int]:
     return (int(demand.priority), _PHASE_SENSITIVITY_RANK[demand.phase])
 
@@ -97,6 +104,37 @@ def _resolve_opposing_demands(
     if secondary:
         return False, True, secondary[0].priority
     return False, False, default_priority
+
+
+def _resolve_thermal_demands(
+    cool_demands: Sequence[LungRoomDemand],
+    heat_demands: Sequence[LungRoomDemand],
+    default_priority: PriorityTier,
+) -> tuple[bool, bool, PriorityTier]:
+    """Resolve opposing cool vs heat demands with strict tier precedence & same-tier error magnitude (CG-21)."""
+    if cool_demands and heat_demands:
+        cool_prio = cool_demands[0].priority
+        heat_prio = heat_demands[0].priority
+        if int(cool_prio) != int(heat_prio):
+            return (
+                (True, False, cool_prio)
+                if int(cool_prio) < int(heat_prio)
+                else (False, True, heat_prio)
+            )
+        # Within identical PriorityTier, let a substantially larger temperature deviation win.
+        cool_err = max(d.thermal_error_c for d in cool_demands if d.priority is cool_prio)
+        heat_err = max(d.thermal_error_c for d in heat_demands if d.priority is heat_prio)
+        if abs(cool_err - heat_err) >= _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C:
+            return (True, False, cool_prio) if cool_err >= heat_err else (False, True, heat_prio)
+        if _demand_rank(cool_demands[0]) <= _demand_rank(heat_demands[0]):
+            return True, False, cool_prio
+        return False, True, heat_prio
+    return _resolve_opposing_demands(cool_demands, heat_demands, default_priority)
+
+
+def _is_cold_outdoor_heating_conflict(demand: LungRoomDemand, *, run_heat: bool) -> bool:
+    """Return True when cold unrecovered outdoor air conflicts with active room heating (CG-20)."""
+    return demand.heat_vs_dehum_cold_outdoor or (run_heat and demand.cold_outdoor_unrecovered)
 
 
 def _build_window_open_commands(targets: SharedLungRoomTargets) -> tuple[ActuatorCommand, ...]:
@@ -142,8 +180,194 @@ def _resolve_axis_command_meta(
     return PriorityTier.P3_AGRONOMIC_TARGET, "idle"
 
 
+def _apply_room_cycle_guard(
+    cmd: ActuatorCommand,
+    *,
+    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
+    now_utc: datetime | None,
+    min_on_s: float,
+    min_off_s: float,
+) -> ActuatorCommand:
+    """Enforce min-on/min-off cycle protection on P2-P4 room appliance commands (CG-04)."""
+    if (
+        actuator_states is None
+        or now_utc is None
+        or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    ):
+        return cmd
+    snap = actuator_states.get(cmd.actuator_id)
+    if snap is None or snap.last_changed_at is None or cmd.turn_on == snap.is_on:
+        return cmd
+    elapsed = max(0.0, (now_utc - snap.last_changed_at).total_seconds())
+    if snap.is_on and elapsed < min_on_s:
+        return replace(
+            cmd,
+            turn_on=True,
+            level_pct=cmd.level_pct if cmd.level_pct is not None else snap.level_pct,
+            reason_key="min_on_cycle_guard",
+        )
+    if not snap.is_on and elapsed < min_off_s:
+        return replace(
+            cmd,
+            turn_on=False,
+            level_pct=None,
+            reason_key="min_off_cycle_guard",
+        )
+    return cmd
+
+
+def _guard_room_opposing_commands(
+    first_cmd: ActuatorCommand | None,
+    second_cmd: ActuatorCommand | None,
+    *,
+    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
+    now_utc: datetime | None,
+    min_on_s: float,
+    min_off_s: float,
+) -> list[ActuatorCommand]:
+    """Apply cycle guards to an opposing pair while preserving strict mutual exclusion."""
+    if first_cmd is None:
+        if second_cmd is None:
+            return []
+        return [
+            _apply_room_cycle_guard(
+                second_cmd,
+                actuator_states=actuator_states,
+                now_utc=now_utc,
+                min_on_s=min_on_s,
+                min_off_s=min_off_s,
+            )
+        ]
+    if second_cmd is None:
+        return [
+            _apply_room_cycle_guard(
+                first_cmd,
+                actuator_states=actuator_states,
+                now_utc=now_utc,
+                min_on_s=min_on_s,
+                min_off_s=min_off_s,
+            )
+        ]
+
+    # Guard the OFF side first so if min_on_cycle_guard keeps it running, a P3 opposing start
+    # waits via mutual_exclusion_guard rather than running both appliances simultaneously.
+    if first_cmd.turn_on and not second_cmd.turn_on:
+        guarded_second = _apply_room_cycle_guard(
+            second_cmd,
+            actuator_states=actuator_states,
+            now_utc=now_utc,
+            min_on_s=min_on_s,
+            min_off_s=min_off_s,
+        )
+        if guarded_second.turn_on and not first_cmd.priority.outranks_or_equals(
+            PriorityTier.P1_CROP_AND_MOLD_GUARD
+        ):
+            guarded_first = replace(
+                first_cmd,
+                turn_on=False,
+                level_pct=None,
+                reason_key="mutual_exclusion_guard",
+            )
+        else:
+            guarded_first = _apply_room_cycle_guard(
+                first_cmd,
+                actuator_states=actuator_states,
+                now_utc=now_utc,
+                min_on_s=min_on_s,
+                min_off_s=min_off_s,
+            )
+        return [guarded_first, guarded_second]
+
+    if second_cmd.turn_on and not first_cmd.turn_on:
+        guarded_first = _apply_room_cycle_guard(
+            first_cmd,
+            actuator_states=actuator_states,
+            now_utc=now_utc,
+            min_on_s=min_on_s,
+            min_off_s=min_off_s,
+        )
+        if guarded_first.turn_on and not second_cmd.priority.outranks_or_equals(
+            PriorityTier.P1_CROP_AND_MOLD_GUARD
+        ):
+            guarded_second = replace(
+                second_cmd,
+                turn_on=False,
+                level_pct=None,
+                reason_key="mutual_exclusion_guard",
+            )
+        else:
+            guarded_second = _apply_room_cycle_guard(
+                second_cmd,
+                actuator_states=actuator_states,
+                now_utc=now_utc,
+                min_on_s=min_on_s,
+                min_off_s=min_off_s,
+            )
+        return [guarded_first, guarded_second]
+
+    return [
+        _apply_room_cycle_guard(
+            first_cmd,
+            actuator_states=actuator_states,
+            now_utc=now_utc,
+            min_on_s=min_on_s,
+            min_off_s=min_off_s,
+        ),
+        _apply_room_cycle_guard(
+            second_cmd,
+            actuator_states=actuator_states,
+            now_utc=now_utc,
+            min_on_s=min_on_s,
+            min_off_s=min_off_s,
+        ),
+    ]
+
+
+def _guard_shared_climate_command(
+    cmd: ActuatorCommand,
+    *,
+    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
+    now_utc: datetime | None,
+    min_on_s: float,
+    min_off_s: float,
+) -> ActuatorCommand:
+    """Enforce compressor/reversing-valve min-on/min-off on a shared dual-mode climate entity."""
+    if (
+        actuator_states is None
+        or now_utc is None
+        or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    ):
+        return cmd
+    snap = actuator_states.get(cmd.actuator_id)
+    if snap is None or snap.last_changed_at is None:
+        return cmd
+    elapsed = max(0.0, (now_utc - snap.last_changed_at).total_seconds())
+    if snap.is_on and elapsed < min_on_s:
+        cur_mode = snap.preset_mode or ("heat" if snap.role is ActuatorRole.HEATER else "cool")
+        cur_role = ActuatorRole.HEATER if cur_mode == "heat" else ActuatorRole.COOLER
+        if not cmd.turn_on or (cmd.preset_mode is not None and cmd.preset_mode != cur_mode):
+            return replace(
+                cmd,
+                role=cur_role,
+                turn_on=True,
+                level_pct=snap.level_pct,
+                preset_mode=cur_mode,
+                reason_key="min_on_cycle_guard",
+            )
+    elif not snap.is_on and cmd.turn_on and elapsed < min_off_s:
+        return replace(
+            cmd,
+            turn_on=False,
+            level_pct=None,
+            preset_mode=None,
+            reason_key="min_off_cycle_guard",
+        )
+    return cmd
+
+
 def _build_moisture_commands(
     targets: SharedLungRoomTargets,
+    dehum_demands: Sequence[LungRoomDemand],
     hum_demands: Sequence[LungRoomDemand],
     *,
     effective_max_rh: float,
@@ -152,9 +376,14 @@ def _build_moisture_commands(
     moisture_prio: PriorityTier,
     dehum_quiet_paused: bool,
     hum_quiet_paused: bool,
+    actuator_states: Mapping[str, ActuatorStateSnapshot] | None = None,
+    now_utc: datetime | None = None,
+    min_on_s: float = DEFAULT_MIN_CYCLE_ON_SECONDS,
+    min_off_s: float = DEFAULT_MIN_CYCLE_OFF_SECONDS,
 ) -> list[ActuatorCommand]:
     """Build mutually exclusive room dehumidifier and humidifier commands."""
-    commands: list[ActuatorCommand] = []
+    dehum_cmd: ActuatorCommand | None = None
+    hum_cmd: ActuatorCommand | None = None
     moisture_p1 = (
         moisture_prio
         if moisture_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
@@ -168,16 +397,21 @@ def _build_moisture_commands(
             opposing_p1_prio=moisture_p1 if run_hum else None,
             quiet_paused=dehum_quiet_paused,
         )
-        commands.append(
-            ActuatorCommand(
-                actuator_id=targets.dehumidifier_id,
-                role=ActuatorRole.DEHUMIDIFIER,
-                turn_on=run_dehum,
-                # Target 5% below mold ceiling (30% floor) to avoid short-cycling at threshold.
-                level_pct=round(max(30.0, effective_max_rh - 5.0), 1) if run_dehum else None,
-                priority=dehum_prio,
-                reason_key=dehum_reason,
-            )
+        dehum_ceiling = max(30.0, effective_max_rh - 5.0)
+        dehum_targets = [
+            d.target_room_dehum_rh_pct
+            for d in dehum_demands
+            if d.target_room_dehum_rh_pct is not None
+        ]
+        resolved_dehum = min(dehum_ceiling, min(dehum_targets)) if dehum_targets else dehum_ceiling
+        dehum_cmd = ActuatorCommand(
+            actuator_id=targets.dehumidifier_id,
+            role=ActuatorRole.DEHUMIDIFIER,
+            turn_on=run_dehum,
+            # Honor strictest AH-derived dehumidification target capped >= 5% below mold ceiling (CG-22).
+            level_pct=round(max(30.0, resolved_dehum), 1) if run_dehum else None,
+            priority=dehum_prio,
+            reason_key=dehum_reason,
         )
     if targets.humidifier_id is not None:
         hum_level: float | None = None
@@ -195,17 +429,22 @@ def _build_moisture_commands(
             opposing_p1_prio=moisture_p1 if run_dehum else None,
             quiet_paused=hum_quiet_paused,
         )
-        commands.append(
-            ActuatorCommand(
-                actuator_id=targets.humidifier_id,
-                role=ActuatorRole.HUMIDIFIER,
-                turn_on=run_hum,
-                level_pct=hum_level,
-                priority=hum_prio,
-                reason_key=hum_reason,
-            )
+        hum_cmd = ActuatorCommand(
+            actuator_id=targets.humidifier_id,
+            role=ActuatorRole.HUMIDIFIER,
+            turn_on=run_hum,
+            level_pct=hum_level,
+            priority=hum_prio,
+            reason_key=hum_reason,
         )
-    return commands
+    return _guard_room_opposing_commands(
+        dehum_cmd,
+        hum_cmd,
+        actuator_states=actuator_states,
+        now_utc=now_utc,
+        min_on_s=min_on_s,
+        min_off_s=min_off_s,
+    )
 
 
 def _build_thermal_commands(
@@ -218,11 +457,17 @@ def _build_thermal_commands(
     run_heat: bool,
     cool_quiet_paused: bool = False,
     heat_quiet_paused: bool = False,
+    actuator_states: Mapping[str, ActuatorStateSnapshot] | None = None,
+    now_utc: datetime | None = None,
+    min_on_s: float = DEFAULT_MIN_CYCLE_ON_SECONDS,
+    min_off_s: float = DEFAULT_MIN_CYCLE_OFF_SECONDS,
 ) -> list[ActuatorCommand]:
     """Build mutually exclusive room cooler/heater (or shared climate) commands."""
-    commands: list[ActuatorCommand] = []
-    cool_target_temp = cool_demands[0].target_room_temp_c if (run_cool and cool_demands) else None
-    heat_target_temp = heat_demands[0].target_room_temp_c if (run_heat and heat_demands) else None
+    # CG-21: Honor the strictest same-direction setpoint across all demanding tents within room limits.
+    cool_targets = [d.target_room_temp_c for d in cool_demands if d.target_room_temp_c is not None]
+    heat_targets = [d.target_room_temp_c for d in heat_demands if d.target_room_temp_c is not None]
+    cool_target_temp = min(cool_targets) if (run_cool and cool_targets) else None
+    heat_target_temp = max(heat_targets) if (run_heat and heat_targets) else None
     effective_min_temp = max(d.min_room_temp_c for d in active)
     effective_max_temp = min(d.max_room_temp_c for d in active)
     # Apply the opposite bound only when limits overlap; disjoint bounds keep the safer side.
@@ -240,45 +485,47 @@ def _build_thermal_commands(
     # Shared heat-pump/AC climate entity: emit one command with explicit cool/heat preset_mode.
     if targets.cooler_id is not None and targets.cooler_id == targets.heater_id:
         if run_cool:
-            commands.append(
-                ActuatorCommand(
-                    actuator_id=targets.cooler_id,
-                    role=ActuatorRole.COOLER,
-                    turn_on=True,
-                    level_pct=cool_target_temp,
-                    preset_mode="cool",
-                    priority=cool_demands[0].priority,
-                    reason_key="arbiter_room_cool",
-                )
+            shared_cmd = ActuatorCommand(
+                actuator_id=targets.cooler_id,
+                role=ActuatorRole.COOLER,
+                turn_on=True,
+                level_pct=cool_target_temp,
+                preset_mode="cool",
+                priority=cool_demands[0].priority,
+                reason_key="arbiter_room_cool",
             )
         elif run_heat:
-            commands.append(
-                ActuatorCommand(
-                    actuator_id=targets.cooler_id,
-                    role=ActuatorRole.HEATER,
-                    turn_on=True,
-                    level_pct=heat_target_temp,
-                    preset_mode="heat",
-                    priority=heat_demands[0].priority,
-                    reason_key="arbiter_room_heat",
-                )
+            shared_cmd = ActuatorCommand(
+                actuator_id=targets.cooler_id,
+                role=ActuatorRole.HEATER,
+                turn_on=True,
+                level_pct=heat_target_temp,
+                preset_mode="heat",
+                priority=heat_demands[0].priority,
+                reason_key="arbiter_room_heat",
             )
         else:
             quiet_paused = cool_quiet_paused or heat_quiet_paused
-            commands.append(
-                ActuatorCommand(
-                    actuator_id=targets.cooler_id,
-                    role=ActuatorRole.COOLER,
-                    turn_on=False,
-                    priority=(
-                        PriorityTier.P4_COMFORT_AND_EFFICIENCY
-                        if quiet_paused
-                        else PriorityTier.P3_AGRONOMIC_TARGET
-                    ),
-                    reason_key="arbiter_quiet_hours_paused" if quiet_paused else "idle",
-                )
+            shared_cmd = ActuatorCommand(
+                actuator_id=targets.cooler_id,
+                role=ActuatorRole.COOLER,
+                turn_on=False,
+                priority=(
+                    PriorityTier.P4_COMFORT_AND_EFFICIENCY
+                    if quiet_paused
+                    else PriorityTier.P3_AGRONOMIC_TARGET
+                ),
+                reason_key="arbiter_quiet_hours_paused" if quiet_paused else "idle",
             )
-        return commands
+        return [
+            _guard_shared_climate_command(
+                shared_cmd,
+                actuator_states=actuator_states,
+                now_utc=now_utc,
+                min_on_s=min_on_s,
+                min_off_s=min_off_s,
+            )
+        ]
 
     opposing_heat_p1 = (
         heat_demands[0].priority
@@ -299,6 +546,8 @@ def _build_thermal_commands(
         else None
     )
 
+    cool_cmd: ActuatorCommand | None = None
+    heat_cmd: ActuatorCommand | None = None
     if targets.cooler_id is not None:
         cool_prio, cool_reason = _resolve_axis_command_meta(
             is_active=run_cool,
@@ -309,15 +558,13 @@ def _build_thermal_commands(
             opposing_p1_prio=opposing_heat_p1,
             quiet_paused=cool_quiet_paused,
         )
-        commands.append(
-            ActuatorCommand(
-                actuator_id=targets.cooler_id,
-                role=ActuatorRole.COOLER,
-                turn_on=run_cool,
-                level_pct=cool_target_temp,
-                priority=cool_prio,
-                reason_key=cool_reason,
-            )
+        cool_cmd = ActuatorCommand(
+            actuator_id=targets.cooler_id,
+            role=ActuatorRole.COOLER,
+            turn_on=run_cool,
+            level_pct=cool_target_temp,
+            priority=cool_prio,
+            reason_key=cool_reason,
         )
     if targets.heater_id is not None:
         heat_prio, heat_reason = _resolve_axis_command_meta(
@@ -329,17 +576,22 @@ def _build_thermal_commands(
             opposing_p1_prio=opposing_cool_p1,
             quiet_paused=heat_quiet_paused,
         )
-        commands.append(
-            ActuatorCommand(
-                actuator_id=targets.heater_id,
-                role=ActuatorRole.HEATER,
-                turn_on=run_heat,
-                level_pct=heat_target_temp,
-                priority=heat_prio,
-                reason_key=heat_reason,
-            )
+        heat_cmd = ActuatorCommand(
+            actuator_id=targets.heater_id,
+            role=ActuatorRole.HEATER,
+            turn_on=run_heat,
+            level_pct=heat_target_temp,
+            priority=heat_prio,
+            reason_key=heat_reason,
         )
-    return commands
+    return _guard_room_opposing_commands(
+        cool_cmd,
+        heat_cmd,
+        actuator_states=actuator_states,
+        now_utc=now_utc,
+        min_on_s=min_on_s,
+        min_off_s=min_off_s,
+    )
 
 
 def _apply_odor_negative_pressure(
@@ -418,6 +670,7 @@ def _build_ventilation_commands(
     run_dehum: bool,
     run_hum: bool,
     run_cool: bool,
+    run_heat: bool,
     moisture_prio: PriorityTier,
     quiet_active: bool = False,
     effective_quiet_max_vent: float | None = None,
@@ -451,14 +704,27 @@ def _build_ventilation_commands(
         and d.desired_ventilation_pct is not None
         and d.desired_ventilation_pct > 0.0
     ]
-    # Defer cold outdoor drying boost when a closed-loop room dehumidifier is actively handling
-    # P3 drying alongside heating (avoids fighting room heating with cold unrecovered outdoor air).
+    # CG-20: Drop losing P3 cooling-only KWL boosts when the thermal axis chose room heating.
+    if run_heat and boost_demands:
+        boost_demands = [
+            d
+            for d in boost_demands
+            if not (
+                d.request_cool
+                and not d.request_dehumidify
+                and not d.room_mold_breach
+                and not d.request_co2_ventilation
+                and not d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            )
+        ]
+    # Defer cold outdoor drying boost room-wide when a closed-loop room dehumidifier handles P3
+    # drying alongside room heating (prevents fighting room heat with cold unrecovered air, CG-20).
     if (
         boost_demands
         and run_dehum
         and targets.dehumidifier_id is not None
         and all(
-            d.heat_vs_dehum_cold_outdoor
+            _is_cold_outdoor_heating_conflict(d, run_heat=run_heat)
             and not d.room_mold_breach
             and not d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
             for d in boost_demands
@@ -488,7 +754,11 @@ def _build_ventilation_commands(
                     )
                 )
             else:
-                p3_cap = mid_vent_cap if demand.heat_vs_dehum_cold_outdoor else effective_max_vent
+                p3_cap = (
+                    mid_vent_cap
+                    if _is_cold_outdoor_heating_conflict(demand, run_heat=run_heat)
+                    else effective_max_vent
+                )
                 if quiet_active and effective_quiet_max_vent is not None:
                     unclamped = min(p3_cap, raw)
                     capped = max(effective_min_vent, min(quiet_ceiling, unclamped))
@@ -508,8 +778,27 @@ def _build_ventilation_commands(
             key=lambda item: (item[0], item[1], not item[2]),
         )
         has_p1_mold = any(d.room_mold_breach for d in boost_demands)
+        co2_only_boost = all(
+            d.ventilation_boost_axis == "co2"
+            or (
+                d.ventilation_boost_axis is None
+                and d.request_co2_ventilation
+                and not d.request_dehumidify
+                and not d.request_cool
+                and not d.request_heat
+                and not d.request_humidify
+                and not d.room_mold_breach
+            )
+            for d in boost_demands
+        )
         reason_key = (
-            "arbiter_quiet_hours_cap" if best_quiet_capped else "arbiter_room_ventilation_boost"
+            "arbiter_quiet_hours_cap"
+            if best_quiet_capped
+            else (
+                "arbiter_co2_fresh_air_boost"
+                if co2_only_boost
+                else "arbiter_room_ventilation_boost"
+            )
         )
         vent_prio = (
             PriorityTier.P1_CROP_AND_MOLD_GUARD
@@ -647,6 +936,11 @@ def _resolve_lung_room_status(
 def arbitrate_lung_room(
     demands: Sequence[LungRoomDemand],
     targets: SharedLungRoomTargets,
+    *,
+    actuator_states: Mapping[str, ActuatorStateSnapshot] | None = None,
+    now_utc: datetime | None = None,
+    min_cycle_on_seconds: float = DEFAULT_MIN_CYCLE_ON_SECONDS,
+    min_cycle_off_seconds: float = DEFAULT_MIN_CYCLE_OFF_SECONDS,
 ) -> LungRoomArbitrationResult:
     """Arbitrate competing Lung-Room requests from ``1..N`` growboxes deterministically.
 
@@ -709,7 +1003,7 @@ def arbitrate_lung_room(
 
     cool_demands = [d for d in ranked if d.request_cool]
     heat_demands = [d for d in ranked if d.request_heat]
-    run_cool, run_heat, _ = _resolve_opposing_demands(
+    run_cool, run_heat, _ = _resolve_thermal_demands(
         cool_demands, heat_demands, PriorityTier.P3_AGRONOMIC_TARGET
     )
 
@@ -748,8 +1042,9 @@ def arbitrate_lung_room(
             run_heat = False
             heat_quiet_paused = True
 
-    commands: list[ActuatorCommand] = _build_moisture_commands(
+    moisture_cmds = _build_moisture_commands(
         targets,
+        dehum_demands,
         hum_demands,
         effective_max_rh=effective_max_rh,
         run_dehum=run_dehum,
@@ -757,28 +1052,41 @@ def arbitrate_lung_room(
         moisture_prio=moisture_prio,
         dehum_quiet_paused=dehum_quiet_paused,
         hum_quiet_paused=hum_quiet_paused,
+        actuator_states=actuator_states,
+        now_utc=now_utc,
+        min_on_s=min_cycle_on_seconds,
+        min_off_s=min_cycle_off_seconds,
     )
+    thermal_cmds = _build_thermal_commands(
+        targets,
+        active,
+        cool_demands,
+        heat_demands,
+        run_cool=run_cool,
+        run_heat=run_heat,
+        cool_quiet_paused=cool_quiet_paused,
+        heat_quiet_paused=heat_quiet_paused,
+        actuator_states=actuator_states,
+        now_utc=now_utc,
+        min_on_s=min_cycle_on_seconds,
+        min_off_s=min_cycle_off_seconds,
+    )
+    # Reflect cycle-guarded physical appliance state in ventilation coordination and status.
+    eff_run_dehum = any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in moisture_cmds)
+    eff_run_hum = any(c.role is ActuatorRole.HUMIDIFIER and c.turn_on for c in moisture_cmds)
+    eff_run_cool = any(c.role is ActuatorRole.COOLER and c.turn_on for c in thermal_cmds)
+    eff_run_heat = any(c.role is ActuatorRole.HEATER and c.turn_on for c in thermal_cmds)
 
-    commands.extend(
-        _build_thermal_commands(
-            targets,
-            active,
-            cool_demands,
-            heat_demands,
-            run_cool=run_cool,
-            run_heat=run_heat,
-            cool_quiet_paused=cool_quiet_paused,
-            heat_quiet_paused=heat_quiet_paused,
-        )
-    )
+    commands: list[ActuatorCommand] = [*moisture_cmds, *thermal_cmds]
     vent_cmds, throttled, vent_boost_active = _build_ventilation_commands(
         targets,
         active,
         ranked,
         hum_demands,
-        run_dehum=run_dehum,
-        run_hum=run_hum,
-        run_cool=run_cool,
+        run_dehum=eff_run_dehum if targets.dehumidifier_id is not None else run_dehum,
+        run_hum=eff_run_hum if targets.humidifier_id is not None else run_hum,
+        run_cool=eff_run_cool if targets.cooler_id is not None else run_cool,
+        run_heat=eff_run_heat if targets.heater_id is not None else run_heat,
         moisture_prio=moisture_prio,
         quiet_active=quiet_active,
         effective_quiet_max_vent=effective_quiet_max_vent,
@@ -803,10 +1111,10 @@ def arbitrate_lung_room(
     room_status = _resolve_lung_room_status(
         targets,
         room_mold_breach=any(d.room_mold_breach for d in active),
-        run_dehum=run_dehum,
-        run_hum=run_hum,
-        run_cool=run_cool,
-        run_heat=run_heat,
+        run_dehum=eff_run_dehum,
+        run_hum=eff_run_hum,
+        run_cool=eff_run_cool,
+        run_heat=eff_run_heat,
         throttled=throttled,
         vent_boost_active=vent_boost_active,
     )

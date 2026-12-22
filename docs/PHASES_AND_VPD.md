@@ -107,12 +107,96 @@ deterministically:
    Lung-Room comfort temperature guardrails (`min_room_temp_c` /
    `max_room_temp_c`), and passive air exchange before active appliances.
 
-### Asymptotic Authority Check (PI Anti-Windup)
+### Exhaust Authority, Dynamic PI Headroom & Anti-Windup
 
 By comparing tent temperature and absolute humidity (`g/m³`) against the **Lung
-Room**, KrautControl detects when exhaust airflow has physically reached the
-intake-air limit — freezing PI integral windup so the exhaust fan never screams
-at `100%` for zero additional cooling or drying benefit.
+Room**, KrautControl tracks a unified exhaust-authority signal across tent
+appliances, Lung-Room assist, and unmet-demand counters:
+
+- **Dynamic PI headroom:** The exhaust PI integral scales dynamically to the
+  usable fan headroom (`effective_fan_cap - min_exhaust`) with
+  conditional-integration anti-windup so sustained moderate errors smoothly
+  climb all the way to the fan cap instead of stalling in a dead zone below
+  appliance staging thresholds.
+- **Asymptotic gradient floor:** When intake air is still physically cooler
+  (`> 0.5 °C`) or drier (`> 0.5 g/m³`) than the tent but within the asymptotic
+  floor (`<= 1.2 °C` or `<= 0.6 g/m³`), KrautControl freezes PI integral windup
+  while keeping the proportional fan response active (preventing minimum-speed
+  limit cycling) and immediately escalates to tent appliances and Lung-Room
+  assist.
+- **Sustained fan saturation & manual holds:** When exhaust remains pinned at
+  `>= 95%` of its effective cap for `3 minutes` (`180 s`), during any `P0`/`P1`
+  thermal or mold override, or while a user manual hold keeps exhaust below the
+  requested speed, KrautControl marks exhaust authority as used up and
+  escalates to tent coolers/dehumidifiers and Lung-Room assist.
+- **Tent appliance midpoint hysteresis & latched Lung-Room assist:** Once a
+  tent cooler, heater, dehumidifier, or humidifier turns on at the band edge,
+  it stays latched on until crossing the target band midpoint (with immediate
+  override by safety, conflict, or empty-tank guards) so compressors and relays
+  do not chatter at band edges. Likewise, Lung-Room cooling and
+  dehumidification assist stay latched until the tent returns in band or the
+  room reaches its target, and shared Lung-Room appliances enforce the same
+  `180 s` min-on/min-off cycle protection (`P0`/`P1` bypass) as tent
+  appliances.
+- **Dynamic Lung-Room pre-cooling:** While tent exhaust authority is used up
+  and the tent remains `>= 0.3 °C` above target, the coupled Lung-Room cooling
+  setpoint steps down smoothly (`0.5 °C / 10 min`, up to `-4.0 °C` below the
+  `day_temp_low - 1.5 °C` base), hard-floored by both `lung_room_min_temp_c`
+  and the room dew-point condensation margin (`dew_point + 2.5 °C`), then
+  releases slowly once the tent returns in band.
+- **Day/night transition feed-forward:** For split day/night schedules, the
+  effective temperature band interpolates smoothly over `45 min` after
+  lights-on and lights-off. After lights-on, tent and Lung-Room heating hold
+  for `sunrise_ramp_minutes + 10 min` (plus a learned 30-minute lamp warming
+  EMA `lamp_warmup_rise_c`) unless canopy temperature drops more than `3.0 °C`
+  below the day floor or `1.0 °C` below the night floor. After lights-off,
+  active tent and Lung-Room cooling hold for `30 min` (while passive exhaust
+  stays active) unless canopy temperature exceeds the night ceiling by more
+  than `2.5 °C` or a `P0`/`P1` thermal override fires.
+- **Psychrometric pre-dark purge:** During the pre-dark window, KrautControl
+  projects current air to `night_temp.midpoint` at constant absolute humidity;
+  humidification pauses and dry-exhaust purging scales proportionally (up to
+  `70%` at `>= 10%` predicted RH excess) only when predicted night RH exceeds
+  `target_rh_pct.high` and the tent is not calling for heat.
+- **Smart dehumidifier heat-trap guard & cooler-as-dehumidifier:** In-tent
+  compressor dehumidification is allowed when heating is needed, when cool
+  intake exhaust has `< 65%` spare headroom, or during the `30 min`
+  post-lights-off cooldown. When truly heat-trapped, a configured tent cooler
+  can assist dehumidification (`active_cooling_dehumidify`) while canopy
+  temperature stays at least `0.5 °C` above the band floor.
+- **Drying `60/60` effort check & curing over-dry alert:** Drying equilibrium
+  tracks passive holding inside the aligned `55–62% RH` band with exhaust near
+  baseline (soft-pausing brief moisture interventions up to `15 min` before
+  resetting, while `> 64% RH` resets immediately). Curing jars emit a `P3`
+  `curing_jar_too_dry` hint below `55% RH` alongside `P1` burp alerts.
+- **Additional `P3` climate levers & multi-tent arbitration:**
+  - *Heat-limited light dimming (opt-in):* Disabled by default
+    (`heat_limited_light_max_cut_pct = 0%`). When enabled (`1–20%`), smoothly
+    reduces LED intensity (`<= 2%/tick`, down to `min_dim_percent`) while
+    cooling authority is exhausted and canopy temperature stays `>= 0.8 °C`
+    above band, freezing the closed-loop PPFD controller while active and
+    keeping `P1`/`P0` thermal protection unchanged.
+  - *Circulation heat boost:* Canopy circulation ramps toward max speed on
+    heat spikes when cooling authority is exhausted (`P3`, respecting quiet
+    hours) or on `P1` thermal overrides while preserving the Drying
+    anti-case-hardening lock.
+  - *Warm-intake passive heating:* When the Lung Room is warmer than a cold
+    tent without worsening high RH, exhaust modulates proportionally to warm
+    the tent (`passive_exhaust_heating`) and stages the tent heater behind it
+    when room air can reach the target band.
+  - *In-band VPD temperature headroom:* When temperature is inside the band and
+    RH is acceptable, mild VPD deviations gently lean on the temperature band
+    headroom (`vpd_thermal_headroom_heating` / `vpd_thermal_headroom_cooling`)
+    before engaging humidifiers or dehumidifiers.
+  - *Staged & AH-matched Lung-Room arbitration:* Room heating and
+    humidification stage behind tent appliances, use error-driven heat
+    setpoints and absolute-humidity-projected RH targets, leverage free outdoor
+    heat/moisture via KWL, apply room-wide cold-outdoor guards and losing-side
+    KWL boost filtering across tents, pick `min`/`max` same-direction setpoints
+    and same-tier thermal error magnitude (`>= 0.5 °C` difference) while
+    preserving strict `P1` dominance, and optionally trigger a gentle `P3`
+    fresh-air KWL boost (`arbiter_co2_fresh_air_boost`) on lights-on CO₂
+    depletion (`< 400 ppm`) or high CO₂ (`> 1200 ppm`).
 
 ### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
 
@@ -172,12 +256,16 @@ subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
   `~88%` thermal recovery and `0%` moisture recovery
   ($T_{\text{eff}} = T_{\text{out}} + 0.88 \cdot (T_{\text{room}} - T_{\text{out}})$).
   Allows dry winter air to dehumidify the room safely without false cold-air
-  lockouts (blocking only at deep frost `<= -5 °C` or unheated chill), while
-  avoiding futile summer cooling boosts when no summer bypass is present.
+  lockouts (blocking only at deep frost `<= -5 °C` or unheated chill), derives
+  residual cooling when the effective post-exchanger drop reaches `>= 1.5 °C`,
+  and supports an opt-in **Summer bypass** toggle
+  (`ventilation_summer_bypass`) for units that bypass the core on cool nights
+  (`>= 10 °C` outdoor) to deliver full passive cooling.
 - **`enthalpy` (ERV):** Models `~82%` thermal recovery and `~58%` moisture
   recovery ($AH_{\text{eff}} = AH_{\text{out}} + 0.58 \cdot (AH_{\text{room}} - AH_{\text{out}})$),
   reflecting reduced outdoor drying capacity so an active room dehumidifier
-  assists earlier when needed.
+  assists earlier when needed (also supports residual `>= 1.5 °C` cooling and
+  the optional **Summer bypass** toggle).
 
 When separate supply and extract fan entities are configured, you can optionally
 enable **Odor negative pressure** (`+5%` to `+20%` extract surplus over supply,

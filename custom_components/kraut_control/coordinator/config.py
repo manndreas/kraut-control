@@ -20,6 +20,7 @@ from ..const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_GENETICS_TYPE,
+    CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_LIGHTS_ON_TIME,
     CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
     CONF_LUNG_ROOM_QUIET_HOURS_END,
@@ -49,9 +50,11 @@ from ..const import (
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_VENTILATION_RECOVERY_TYPE,
+    CONF_VENTILATION_SUMMER_BYPASS,
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
@@ -71,8 +74,10 @@ from ..const import (
     DEFAULT_QUIET_MAX_FAN_PCT,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+    DEFAULT_VENTILATION_SUMMER_BYPASS,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     DOMAIN,
+    MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     OPT_AUTO_TENDING_ENABLED,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_INSPECTION_DIM_ENABLED,
@@ -217,6 +222,16 @@ def build_controller_config(
         # Single ramp duration option intentionally drives both sunrise and sunset ramps.
         sunset_ramp_minutes=float(opts.get(OPT_SUNRISE_RAMP_MINUTES, DEFAULT_SUNRISE_RAMP_MINUTES)),
         min_dim_percent=float(opts.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT)),
+        heat_limited_light_max_cut_pct=max(
+            0.0,
+            min(
+                MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+                _safe_float(
+                    opts.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT),
+                    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+                ),
+            ),
+        ),
         max_light_intensity_pct=float(
             opts.get(OPT_MAX_LIGHT_INTENSITY_PCT, DEFAULT_MAX_LIGHT_INTENSITY_PCT)
         ),
@@ -265,6 +280,11 @@ def build_controller_config(
             VentilationRecoveryType,
             lung_sub.data.get(CONF_VENTILATION_RECOVERY_TYPE) if lung_sub is not None else None,
             VentilationRecoveryType.NONE,
+        ),
+        lung_room_ventilation_summer_bypass=_lung_bool(
+            lung_sub,
+            CONF_VENTILATION_SUMMER_BYPASS,
+            DEFAULT_VENTILATION_SUMMER_BYPASS,
         ),
         lung_room_has_heater=room_has_heater,
         lung_room_quiet_hours_enabled=_lung_bool(lung_sub, CONF_LUNG_ROOM_QUIET_HOURS_ENABLED),

@@ -1249,6 +1249,7 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     assert targets_after.cooler_id is None
     assert ad_before.role is ActuatorRole.HEATER
     assert ad_before.is_dual_mode is False
+    assert ad_before.read_snapshot(now_utc=now).preset_mode == "heat"
 
     # Cool-only live state resolves to COOLER / non-dual-mode
     hass.states.async_set("climate.late_boot_trv", "cool", {"hvac_modes": ["off", "cool"]})
@@ -1259,6 +1260,9 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     assert targets_cool.heater_id is None
     assert ad_before.role is ActuatorRole.COOLER
     assert ad_before.is_dual_mode is False
+    assert ad_before.read_snapshot(now_utc=now).preset_mode == "cool"
+    hass.states.async_set("climate.late_boot_trv", "off", {"hvac_modes": ["off", "cool"]})
+    assert ad_before.read_snapshot(now_utc=now).preset_mode is None
     assert arbiter.room_targets(None) is None
     assert arbiter.unavailable_room_actuator_ids(None) == frozenset()
     await arbiter.async_unregister_growbox("entry_b01", room_key, now_utc=now)

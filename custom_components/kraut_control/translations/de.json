@@ -281,12 +281,14 @@
             "data": {
               "day_leaf_temp_offset_c": "Blatttemperatur-Offset am Tag",
               "night_leaf_temp_offset_c": "Blatttemperatur-Offset in der Nacht",
-              "min_dim_percent": "Minimale LED-Dimmstufe"
+              "min_dim_percent": "Minimale LED-Dimmstufe",
+              "heat_limited_light_max_cut_pct": "Hitze-Lichtdimmung max. Reduktion (P3, Opt-in)"
             },
             "data_description": {
               "day_leaf_temp_offset_c": "Transpirationskühlung unter LED ohne IR-Blattsensor (typisch -1,5 °C).",
               "night_leaf_temp_offset_c": "Blattoffset bei Licht aus mit geschlossenen Stomata (typisch 0,0 °C).",
-              "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers."
+              "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers.",
+              "heat_limited_light_max_cut_pct": "Optionaler P3-Kühlhebel (0 % = aus, max. 20 %): dimmt die LED sanft ab, wenn die Kühlleistung ausgeschöpft ist und die Temperatur über dem Zielband bleibt. P1/P0-Überhitzungsschutz bleibt unverändert."
             }
           },
           "dashboard_export": {
@@ -455,6 +457,7 @@
                 "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Modus-Select)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
                 "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
+                "ventilation_summer_bypass": "WRG-/ERV-Sommer-Bypass vorhanden",
                 "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
                 "odor_negative_pressure_offset_pct": "Abluft-Überschuss über Zuluft",
                 "window_sensors": "Fenster- / Türkontaktsensor(en)",
@@ -464,6 +467,7 @@
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
+                "ventilation_summer_bypass": "Aktivieren, wenn die KWL-/ERV-Anlage in kühlen Sommernächten (>= 10 °C außen) den Wärmetauscher automatisch umgeht und volle passive Kühlung erlaubt.",
                 "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. **Sicherheitshinweis:** Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
                 "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
@@ -547,6 +551,7 @@
                 "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Modus-Select)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
                 "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
+                "ventilation_summer_bypass": "WRG-/ERV-Sommer-Bypass vorhanden",
                 "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
                 "odor_negative_pressure_offset_pct": "Abluft-Überschuss über Zuluft",
                 "window_sensors": "Fenster- / Türkontaktsensor(en)",
@@ -556,6 +561,7 @@
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
+                "ventilation_summer_bypass": "Aktivieren, wenn die KWL-/ERV-Anlage in kühlen Sommernächten (>= 10 °C außen) den Wärmetauscher automatisch umgeht und volle passive Kühlung erlaubt.",
                 "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. **Sicherheitshinweis:** Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
                 "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
@@ -1004,6 +1010,9 @@
       },
       "canopy_humidity": {
         "name": "Blätterdach-Luftfeuchte"
+      },
+      "canopy_co2": {
+        "name": "Blätterdach-CO₂"
       },
       "maintenance_pause_ends_at": {
         "name": "Ende der Wartungspause"

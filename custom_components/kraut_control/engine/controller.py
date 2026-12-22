@@ -144,7 +144,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     )
 
     safety_events: list[SafetyEvent] = []
-    burp_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
+    burp_ids, dry_jar_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
 
     debounced_lung_window_open, lung_win_wakeup = debounced_contact_open(
         snapshot.lung_room,
@@ -242,8 +242,15 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             target_ppfd_band=targets.target_ppfd_umol,
             current_light_pct=current_light_pct,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
-            # Freeze closed-loop PPFD on raw door contact; shadows/room light skew readings at once.
-            freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
+            # Freeze closed-loop PPFD on door contact or active P3 heat-limited light dimming (CG-15).
+            freeze_ppfd_loop=(
+                tending_active
+                or snapshot.growbox.contact_open
+                or (
+                    cfg.heat_limited_light_max_cut_pct > 0.0
+                    and snapshot.counters.heat_limited_light_cut_pct > 0.0
+                )
+            ),
             sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
             sunset_ramp_minutes=cfg.sunset_ramp_minutes,
             thermal_dim_start_c=cfg.thermal_dim_start_c,
@@ -341,6 +348,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         empty_tank_detected=bool(empty_tank_actuator_ids),
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         burp_ids=burp_ids,
+        dry_jar_ids=dry_jar_ids,
         next_wakeup=next_wakeup,
         next_light_transition_utc=next_light_transition_utc,
         safety_events=tuple(safety_events),
@@ -438,6 +446,8 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             grow_metrics=ctx.grow_metrics,
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
+            new_exhaust_saturated_seconds=0.0,
+            minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
             tending_active=True,
@@ -498,6 +508,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         drying_equilibrium_reached=standby_drying_eq,
         active_moisture_intervention=standby_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
+        curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
     )
 
@@ -545,7 +556,11 @@ def _resolve_observed_operating_state(
     )
     return (
         ctx.light_decision.turn_on,
-        ctx.light_decision.level_pct,
+        (
+            plan.effective_light_level_pct
+            if plan.effective_light_level_pct is not None
+            else ctx.light_decision.level_pct
+        ),
         observed_exhaust_on,
         observed_moisture_on,
     )
@@ -594,6 +609,16 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             grow_metrics=ctx.grow_metrics,
             exhaust_on=observed_exhaust_on,
             new_pi_integral=plan.pi_integral,
+            new_exhaust_saturated_seconds=plan.exhaust_saturated_seconds,
+            new_cooler_latched=plan.cooler_latched,
+            new_heater_latched=plan.heater_latched,
+            new_dehumidifier_latched=plan.dehumidifier_latched,
+            new_humidifier_latched=plan.humidifier_latched,
+            new_lung_cool_assist_latched=plan.lung_cool_assist_latched,
+            new_lung_dehum_assist_latched=plan.lung_dehum_assist_latched,
+            new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
+            new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
+            minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
@@ -645,6 +670,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             drying_equilibrium_reached=drying_eq,
             active_moisture_intervention=observed_moisture_on,
             curing_burp_container_ids=ctx.burp_ids,
+            curing_dry_container_ids=ctx.dry_jar_ids,
             stability_breakdown=stability_breakdown,
             climate_conflict=plan.climate_conflict,
         )
@@ -666,6 +692,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         drying_equilibrium_reached=drying_eq,
         active_moisture_intervention=observed_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
+        curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
         climate_conflict=plan.climate_conflict,
     )

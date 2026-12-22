@@ -80,6 +80,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
             daily_irrigation_seconds=(("zone_a", 45.5), ("zone_b", 20.0)),
             carbon_filter_wear_hours=312.75,
             energy_kwh_current_run=184.6,
+            exhaust_saturated_seconds=120.5,
         ),
         daily_budget_date="2026-12-09",
         maintenance_pause_until=t_pause,
@@ -115,6 +116,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.counters.accumulated_dli_mol_m2_d == pytest.approx(41.25)
     assert reloaded.counters.daily_irrigation_seconds == (("zone_a", 45.5), ("zone_b", 20.0))
     assert reloaded.counters.carbon_filter_wear_hours == pytest.approx(312.75)
+    assert reloaded.counters.exhaust_saturated_seconds == pytest.approx(120.5)
     assert reloaded.daily_budget_date == "2026-12-09"
     assert reloaded.maintenance_pause_until == t_pause
     assert reloaded.manual_holds == {"fan.exhaust": t_pause}
@@ -133,6 +135,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
             "phase_started_at": "not-a-timestamp",
             "accumulated_dli_mol_m2_d": True,
             "pi_integral_error": float("nan"),
+            "exhaust_saturated_seconds": -50.0,
             "stability_score_ema": False,
             "completed_flower_days": True,
             "daily_irrigation_seconds": {"ok": 12, "bad": "str", "flag": True, "inf": float("inf")},
@@ -159,6 +162,10 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert corrupted.counters.phase_started_at is None
     assert corrupted.counters.accumulated_dli_mol_m2_d == 0.0
     assert corrupted.counters.pi_integral_error == 0.0
+    assert corrupted.counters.exhaust_saturated_seconds == 0.0
+    # Legacy v10 payloads without exhaust_saturated_seconds default cleanly to 0.0
+    legacy_v10 = StoredGrowboxState.from_dict({"active_phase": "early_flower"})
+    assert legacy_v10.counters.exhaust_saturated_seconds == 0.0
     assert corrupted.counters.stability_score_ema == 100.0
     assert corrupted.completed_flower_days == 0
     assert corrupted.counters.daily_irrigation_seconds == (("ok", 12.0),)
@@ -615,3 +622,188 @@ def test_store_unmet_demand_saturation_counters_roundtrip_and_v9_upgrade() -> No
     assert upgraded.counters.unmet_demand.saturated_humidify_hours == 0.0
     assert upgraded.counters.unmet_demand.saturated_cooling_hours == 0.0
     assert upgraded.counters.unmet_demand.heat_humidity_conflict_hours == 0.0
+
+
+def test_store_v12_latches_and_dynamic_cooling_offset_roundtrip_and_phase_reset() -> None:
+    """Verify v12 latch/offset persistence, v11 legacy upgrade, clamping, and phase-change reset."""
+    from custom_components.kraut_control.runs.lifecycle import apply_phase_change
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            exhaust_saturated_seconds=145.5,
+            cooler_latched=True,
+            heater_latched=False,
+            dehumidifier_latched=True,
+            humidifier_latched=False,
+            lung_cool_assist_latched=True,
+            lung_dehum_assist_latched=True,
+            lung_cool_setpoint_offset_c=2.25,
+        ),
+    )
+    dumped = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(dumped)
+    assert reloaded.counters.exhaust_saturated_seconds == pytest.approx(145.5)
+    assert reloaded.counters.cooler_latched is True
+    assert reloaded.counters.heater_latched is False
+    assert reloaded.counters.dehumidifier_latched is True
+    assert reloaded.counters.humidifier_latched is False
+    assert reloaded.counters.lung_cool_assist_latched is True
+    assert reloaded.counters.lung_dehum_assist_latched is True
+    assert reloaded.counters.lung_cool_setpoint_offset_c == pytest.approx(2.25)
+
+    # Legacy v11 payload missing the 7 new keys defaults cleanly
+    legacy_v11 = {
+        k: v
+        for k, v in dumped.items()
+        if k
+        not in {
+            "cooler_latched",
+            "heater_latched",
+            "dehumidifier_latched",
+            "humidifier_latched",
+            "lung_cool_assist_latched",
+            "lung_dehum_assist_latched",
+            "lung_cool_setpoint_offset_c",
+        }
+    }
+    upgraded = StoredGrowboxState.from_dict(legacy_v11)
+    assert upgraded.counters.cooler_latched is False
+    assert upgraded.counters.lung_cool_assist_latched is False
+    assert upgraded.counters.lung_cool_setpoint_offset_c == 0.0
+
+    # Corrupt out-of-range offset is clamped into [0.0, 4.0]
+    corrupt = dict(dumped)
+    corrupt["lung_cool_setpoint_offset_c"] = 99.0
+    assert StoredGrowboxState.from_dict(corrupt).counters.lung_cool_setpoint_offset_c == 4.0
+    corrupt["lung_cool_setpoint_offset_c"] = -5.0
+    assert StoredGrowboxState.from_dict(corrupt).counters.lung_cool_setpoint_offset_c == 0.0
+
+    # Phase change resets all control latches and dynamic cooling offset
+    apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.EARLY_FLOWER)
+    assert reloaded.counters.cooler_latched is False
+    assert reloaded.counters.dehumidifier_latched is False
+    assert reloaded.counters.lung_cool_assist_latched is False
+    assert reloaded.counters.lung_dehum_assist_latched is False
+    assert reloaded.counters.lung_cool_setpoint_offset_c == 0.0
+
+    # Storage v13 fields: drying_intervention_seconds, lamp_warmup_rise_c, lights_on_start_temp_c
+    v13_state = StoredGrowboxState(
+        active_phase=GrowthPhase.DRYING,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            drying_intervention_seconds=420.5,
+            lamp_warmup_rise_c=3.25,
+            lights_on_start_temp_c=20.4,
+        ),
+    )
+    v13_dumped = v13_state.to_dict()
+    v13_reloaded = StoredGrowboxState.from_dict(v13_dumped)
+    assert v13_reloaded.counters.drying_intervention_seconds == pytest.approx(420.5)
+    assert v13_reloaded.counters.lamp_warmup_rise_c == pytest.approx(3.25)
+    assert v13_reloaded.counters.lights_on_start_temp_c == pytest.approx(20.4)
+
+    legacy_v12 = {
+        k: v
+        for k, v in v13_dumped.items()
+        if k not in {"drying_intervention_seconds", "lamp_warmup_rise_c", "lights_on_start_temp_c"}
+    }
+    upgraded_v13 = StoredGrowboxState.from_dict(legacy_v12)
+    assert upgraded_v13.counters.drying_intervention_seconds == 0.0
+    assert upgraded_v13.counters.lamp_warmup_rise_c is None
+    assert upgraded_v13.counters.lights_on_start_temp_c is None
+
+    corrupt_v13 = dict(v13_dumped)
+    corrupt_v13["lamp_warmup_rise_c"] = 50.0
+    corrupt_v13["lights_on_start_temp_c"] = 120.0
+    corrupt_v13["drying_intervention_seconds"] = -10.0
+    clamped_v13 = StoredGrowboxState.from_dict(corrupt_v13)
+    assert clamped_v13.counters.lamp_warmup_rise_c == 10.0
+    assert clamped_v13.counters.lights_on_start_temp_c == 70.0
+    assert clamped_v13.counters.drying_intervention_seconds == 0.0
+
+    apply_phase_change(v13_reloaded, now=now, next_phase=GrowthPhase.CURING)
+    assert v13_reloaded.counters.drying_intervention_seconds == 0.0
+    assert v13_reloaded.counters.lamp_warmup_rise_c is None
+    assert v13_reloaded.counters.lights_on_start_temp_c is None
+
+    # Storage v14 field: heat_limited_light_cut_pct roundtrip, v13 upgrade, clamping, & phase reset
+    v14_state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            heat_limited_light_cut_pct=12.5,
+        ),
+    )
+    v14_dumped = v14_state.to_dict()
+    v14_reloaded = StoredGrowboxState.from_dict(v14_dumped)
+    assert v14_reloaded.counters.heat_limited_light_cut_pct == pytest.approx(12.5)
+
+    legacy_v13 = {k: v for k, v in v14_dumped.items() if k != "heat_limited_light_cut_pct"}
+    assert StoredGrowboxState.from_dict(legacy_v13).counters.heat_limited_light_cut_pct == 0.0
+
+    corrupt_v14 = {**v14_dumped, "heat_limited_light_cut_pct": 99.0}
+    assert StoredGrowboxState.from_dict(corrupt_v14).counters.heat_limited_light_cut_pct == 20.0
+
+    apply_phase_change(v14_reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
+    assert v14_reloaded.counters.heat_limited_light_cut_pct == 0.0
+
+
+async def test_migration_v17_heat_limited_cut_and_co2_sensor_entity(hass: HomeAssistant) -> None:
+    """Verify v1.6 -> v1.7 migration normalizes heat-limited cut and CO2 sensor is capability-gated."""
+    from custom_components.kraut_control.const import (
+        CONF_CO2_SENSOR,
+        CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+        CONF_HUMIDITY_SENSORS,
+        CONF_TEMP_SENSORS,
+    )
+
+    v16_valid = MockConfigEntry(
+        domain=DOMAIN,
+        title="Mig Tent",
+        version=1,
+        minor_version=6,
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        options={CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT: 28.0},
+    )
+    v16_valid.add_to_hass(hass)
+    assert await async_migrate_entry(hass, v16_valid) is True
+    assert v16_valid.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    assert v16_valid.options[CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT] == 20.0
+
+    v16_bad = MockConfigEntry(
+        domain=DOMAIN,
+        title="Bad Cut Tent",
+        version=1,
+        minor_version=6,
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        options={CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT: "invalid"},
+    )
+    v16_bad.add_to_hass(hass)
+    assert await async_migrate_entry(hass, v16_bad) is True
+    assert v16_bad.options[CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT] == 0.0
+
+    # Capability-gated canopy_co2 sensor appears only when CONF_CO2_SENSOR is linked
+    hass.states.async_set("sensor.t1", "24.0", {"device_class": "temperature"})
+    hass.states.async_set("sensor.h1", "52.0", {"device_class": "humidity"})
+    hass.states.async_set("sensor.tent_co2", "680", {"device_class": "carbon_dioxide"})
+
+    co2_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="CO2 Tent",
+        version=1,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        options={CONF_CO2_SENSOR: "sensor.tent_co2"},
+    )
+    co2_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(co2_entry.entry_id)
+    await hass.async_block_till_done()
+    co2_state = hass.states.get("sensor.co2_tent_canopy_co2")
+    assert co2_state is not None
+    assert float(co2_state.state) == pytest.approx(680.0)

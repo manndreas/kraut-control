@@ -281,12 +281,14 @@
             "data": {
               "day_leaf_temp_offset_c": "Daytime leaf temperature offset",
               "night_leaf_temp_offset_c": "Nighttime leaf temperature offset",
-              "min_dim_percent": "Minimum LED dim level"
+              "min_dim_percent": "Minimum LED dim level",
+              "heat_limited_light_max_cut_pct": "Heat-limited light dimming cap (P3, opt-in)"
             },
             "data_description": {
               "day_leaf_temp_offset_c": "Transpirational leaf cooling under LEDs when no IR leaf sensor is present (typically -1.5 °C).",
               "night_leaf_temp_offset_c": "Leaf offset during lights-off when stomata are closed (typically 0.0 °C).",
-              "min_dim_percent": "Lowest non-zero dimmer command above LED driver cutoff/flicker zone."
+              "min_dim_percent": "Lowest non-zero dimmer command above LED driver cutoff/flicker zone.",
+              "heat_limited_light_max_cut_pct": "Optional P3 cooling lever (0% = off, max 20%): smoothly reduces LED output when cooling authority is saturated and canopy stays above target band. P1/P0 thermal protection stays unchanged."
             }
           },
           "dashboard_export": {
@@ -455,6 +457,7 @@
                 "room_ventilation_entity": "Room ventilation (fan, speed number, or preset select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
                 "ventilation_recovery_type": "Heat / moisture recovery type",
+                "ventilation_summer_bypass": "HRV / ERV summer bypass available",
                 "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
                 "odor_negative_pressure_offset_pct": "Extract-over-supply offset",
                 "window_sensors": "Room window / door contact sensor(s)",
@@ -464,6 +467,7 @@
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
+                "ventilation_summer_bypass": "Enable if your HRV/ERV unit automatically bypasses the heat exchanger on cool summer nights (>= 10 °C outdoor) to allow full passive cooling.",
                 "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. **Safety warning:** Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
                 "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
                 "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
@@ -547,6 +551,7 @@
                 "room_ventilation_entity": "Room ventilation (fan, speed number, or preset select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
                 "ventilation_recovery_type": "Heat / moisture recovery type",
+                "ventilation_summer_bypass": "HRV / ERV summer bypass available",
                 "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
                 "odor_negative_pressure_offset_pct": "Extract-over-supply offset",
                 "window_sensors": "Room window / door contact sensor(s)",
@@ -556,6 +561,7 @@
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
+                "ventilation_summer_bypass": "Enable if your HRV/ERV unit automatically bypasses the heat exchanger on cool summer nights (>= 10 °C outdoor) to allow full passive cooling.",
                 "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. **Safety warning:** Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
                 "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
                 "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
@@ -1004,6 +1010,9 @@
       },
       "canopy_humidity": {
         "name": "Canopy humidity"
+      },
+      "canopy_co2": {
+        "name": "Canopy CO₂"
       },
       "maintenance_pause_ends_at": {
         "name": "Maintenance pause ends"

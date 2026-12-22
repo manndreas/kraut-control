@@ -17,6 +17,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
+    CONCENTRATION_PARTS_PER_MILLION,
     MATCH_ALL,
     PERCENTAGE,
     EntityCategory,
@@ -33,6 +34,7 @@ from .advisors.capabilities import has_configured_power_telemetry as _has_power_
 from .coercion import days_since as _days_since
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
+    CONF_CO2_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
@@ -361,6 +363,16 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda d: d.snapshot.growbox.relative_humidity_pct,
+    ),
+    KrautControlSensorDescription(
+        key="canopy_co2",
+        translation_key="canopy_co2",
+        device_class=SensorDeviceClass.CO2,
+        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        capability_fn=lambda c: bool(c.entry.options.get(CONF_CO2_SENSOR)),
+        value_fn=lambda d: d.snapshot.growbox.co2_ppm,
     ),
     # Recorder-clean TIMESTAMP countdowns (zero per-minute DB writes)
     KrautControlSensorDescription(

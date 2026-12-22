@@ -15,6 +15,7 @@ from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_GENETICS_TYPE,
+    CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
@@ -26,10 +27,12 @@ from ..const import (
     CONFIG_ENTRY_VERSION,
     DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_NAME,
     DEFAULT_PHASE_DAY,
     EXPORT_FORMATS,
+    MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
 )
 from ..engine.models import GeneticsType, GrowthPhase, OperatingMode
 from ..identifiers import config_entry_unique_id
@@ -128,6 +131,21 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
                 options[CONF_OUTDOOR_HUMIDITY_SENSOR] = cleaned_out_hum
             else:
                 options.pop(CONF_OUTDOOR_HUMIDITY_SENSOR, None)
+        raw_heat_cut = options.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT)
+        if raw_heat_cut is not None:
+            if (
+                isinstance(raw_heat_cut, (int, float))
+                and not isinstance(raw_heat_cut, bool)
+                and math.isfinite(raw_heat_cut)
+            ):
+                options[CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT] = round(
+                    min(MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT, max(0.0, float(raw_heat_cut))),
+                    1,
+                )
+            else:
+                options[CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT] = (
+                    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT
+                )
 
         # Preserve existing unique_id across renames (ADR-4); backfill only when missing.
         new_unique_id = entry.unique_id or config_entry_unique_id(name)
