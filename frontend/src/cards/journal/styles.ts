@@ -405,6 +405,141 @@ export const JOURNAL_CARD_STYLES = css`
     background: var(--kc-hover-bg);
   }
 
+  /* AI Grow Check journal entries (#32) */
+  .jr-ai-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid color-mix(in srgb, #7e57c2 40%, var(--kc-divider));
+    background: color-mix(in srgb, #7e57c2 12%, var(--kc-surface-card));
+    color: var(--primary-text-color);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    --mdc-icon-size: 12px;
+  }
+
+  .jr-ai-badge ha-icon {
+    color: #7e57c2;
+  }
+
+  .jr-ai-body-wrap {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .jr-ai-body-toggle {
+    padding: 2px 6px;
+    margin-left: -6px;
+  }
+
+  .jr-ai-body-md {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    font-size: var(--kc-font-s);
+    line-height: 1.5;
+    color: var(--primary-text-color);
+    overflow-wrap: break-word;
+  }
+
+  .jr-ai-body-md > :first-child {
+    margin-top: 0;
+  }
+
+  .jr-ai-body-md > :last-child {
+    margin-bottom: 0;
+  }
+
+  .jr-ai-body-md h3,
+  .jr-ai-body-md h4 {
+    margin: 10px 0 4px;
+    font-size: var(--kc-font-m);
+    font-weight: 600;
+  }
+
+  .jr-ai-body-md ul,
+  .jr-ai-body-md ol {
+    margin: 4px 0;
+    padding-left: 18px;
+  }
+
+  .jr-ai-body-md blockquote {
+    margin: 6px 0;
+    padding: 6px 10px;
+    border-left: 3px solid #7e57c2;
+    background: var(--kc-surface-card);
+    color: var(--secondary-text-color);
+  }
+
+  .jr-ai-body-md code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.875em;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+  }
+
+  .jr-ai-body-md .ai-md-table-wrap {
+    overflow-x: auto;
+    margin: 6px 0;
+  }
+
+  .jr-ai-body-md table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--kc-font-xs);
+  }
+
+  .jr-ai-body-md th,
+  .jr-ai-body-md td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--kc-divider);
+    text-align: left;
+  }
+
+  .jr-ai-provenance {
+    margin-top: 6px;
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+
+  .jr-ai-provenance summary {
+    cursor: pointer;
+    font-weight: 500;
+    user-select: none;
+  }
+
+  .jr-ai-prov-list {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 10px;
+    margin: 4px 0 0;
+    padding: 6px 8px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+  }
+
+  .jr-ai-prov-list dt {
+    font-weight: 600;
+    color: var(--secondary-text-color);
+  }
+
+  .jr-ai-prov-list dd {
+    margin: 0;
+    color: var(--primary-text-color);
+    overflow-wrap: anywhere;
+  }
+
   .jr-cat-pills {
     display: flex;
     flex-wrap: wrap;

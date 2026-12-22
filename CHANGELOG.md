@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Save AI Grow Check to Journal & Stateless AI Conversation (`#32`, `#33`):**
+  Upgraded the read-only Field Guide **AI Grow Check** tab and
+  `kraut_control.analyze_growbox` into a stateless multi-turn conversation (up
+  to `6` turns exclusively over `ai_task.generate_data` — never HA
+  `conversation.process`, preserving `ADR-8` read-only safety): echoes the
+  submitted question (or **General check** badge) with telemetry/media chips
+  above each AI answer, adds a follow-up composer with static bilingual
+  quick-follow-up chips, visible turn budget (`Turn N of 6`), cancelable
+  in-flight requests, per-bubble copy, **New chat**, frozen turn-1 telemetry
+  with an optional **Refresh live data** toggle, prompt-injection tag
+  sanitization on `history`, and a per-growbox rate limit (`1` in-flight,
+  `2 s` cooldown). Added explicit **Save to journal** (`ai_check` journal
+  category, `STORAGE_MINOR_VERSION = 22`, extended Markdown `body` up to
+  `8000` chars, structured `ai_metadata` provenance, `20` AI entries/run cap,
+  and `kraut_control/save_ai_check_to_journal` WebSocket) supporting single
+  answers or full Q/A threads, optional dark-period-guarded tent camera
+  snapshots (Invariant #4), explicit opt-in (default OFF) persistence of
+  resized uploaded photos (`exclude_from_timelapse = true`), *"Last saved
+  analysis"* jump banner in the AI tab, **AI-generated** badges + expandable
+  XSS-safe Markdown + collapsed provenance in `custom:kraut-control-journal-card`,
+  additive `grow-report.v1.schema.json` / Markdown `[AI-generated]` export
+  support, and automatic exclusion of `ai_check` entries from
+  `AI_SECTION_JOURNAL` to prevent AI feedback loops.
+
 - **Climate Time Series in Grow Reports (`#31`):**
   Extended grow-report exports with optional hourly Home Assistant Recorder
   Long-Term Statistics (`statistics_resolution: "day" | "hour"`, defaulting to

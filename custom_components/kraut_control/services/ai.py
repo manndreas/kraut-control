@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import io
 import logging
+import time
 from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 from PIL import Image, ImageOps
 
 from ..advisors.ai import (
     AI_CAMERA_MAX_TOTAL_BYTES,
     AI_CAMERA_SCOPE_ALL,
     AI_CAMERA_SCOPE_PRIMARY,
+    AI_FOCUS_MAX_LENGTH,
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
     AI_SECTION_IRRIGATION,
@@ -25,10 +28,19 @@ from ..advisors.ai import (
     build_live_context_markdown,
     is_ai_max_tokens_error,
     resolve_selected_ai_sections,
+    sanitize_prompt_block,
+    validate_and_normalize_ai_history,
 )
 from ..cameras import camera_display_label, resolve_configured_cameras
-from ..const import CONF_AI_TASK_ENTITY, DOMAIN
+from ..const import (
+    AI_CONVERSATION_MAX_TURNS,
+    AI_FROZEN_CONTEXT_MAX_CHARS,
+    AI_MIN_REQUEST_INTERVAL_SECONDS,
+    CONF_AI_TASK_ENTITY,
+    DOMAIN,
+)
 from ..coordinator import KrautControlCoordinator
+from ..i18n import normalize_language
 from ..identifiers import entry_display_name
 from ..media_source import delete_ephemeral_ai_photo, store_ephemeral_ai_photo
 from ..runs.export import (
@@ -45,15 +57,60 @@ ATTR_AI_TASK_ENTITY: Final = "ai_task_entity"
 ATTR_ATTACHMENTS: Final = "attachments"
 ATTR_CAMERA_SCOPE: Final = "camera_scope"
 ATTR_FOCUS: Final = "focus"
+ATTR_FROZEN_CONTEXT: Final = "frozen_context"
+ATTR_HISTORY: Final = "history"
 ATTR_INCLUDE_CAMERA: Final = "include_camera"
 ATTR_INCLUDE_SECTIONS: Final = "include_sections"
 ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
 ATTR_LANGUAGE: Final = "language"
+ATTR_REFRESH_CONTEXT: Final = "refresh_context"
+
+_AI_RATE_LIMIT_KEY: Final = f"{DOMAIN}_ai_rate_limit"
 
 _AI_CAMERA_MAX_WIDTH: Final = 1024
 _AI_CAMERA_JPEG_QUALITY: Final = 78
 _AI_CAMERA_COMPACT_MAX_WIDTH: Final = 640
 _AI_CAMERA_COMPACT_JPEG_QUALITY: Final = 65
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def _ai_rate_limit_table(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    table: dict[str, dict[str, Any]] | None = hass.data.get(_AI_RATE_LIMIT_KEY)
+    if table is None:
+        table = {}
+        hass.data[_AI_RATE_LIMIT_KEY] = table
+    return table
+
+
+def _acquire_ai_request_slot(hass: HomeAssistant, entry_id: str, gb_name: str) -> None:
+    """Enforce 1 in-flight AI request per growbox and minimum cooldown interval (#33)."""
+    table = _ai_rate_limit_table(hass)
+    slot = table.setdefault(entry_id, {"in_flight": False, "last_started": 0.0})
+    if slot["in_flight"]:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="ai_request_in_progress",
+            translation_placeholders={"growbox": gb_name},
+        )
+    now_mono = _monotonic()
+    last_started = float(slot.get("last_started", 0.0))
+    if last_started > 0.0 and (now_mono - last_started) < AI_MIN_REQUEST_INTERVAL_SECONDS:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="ai_rate_limited",
+            translation_placeholders={"growbox": gb_name},
+        )
+    slot["in_flight"] = True
+    slot["last_started"] = now_mono
+
+
+def _release_ai_request_slot(hass: HomeAssistant, entry_id: str) -> None:
+    slot = _ai_rate_limit_table(hass).get(entry_id)
+    if slot is not None:
+        slot["in_flight"] = False
 
 
 async def _async_build_ai_statistics_markdown(
@@ -236,11 +293,15 @@ async def _async_resolve_ai_attachments(
 async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
     raw_focus = call.data.get(ATTR_FOCUS)
-    focus = str(raw_focus).strip() if isinstance(raw_focus, str) else ""
+    focus = str(raw_focus).strip()[:AI_FOCUS_MAX_LENGTH] if isinstance(raw_focus, str) else ""
+    include_camera_explicit = ATTR_INCLUDE_CAMERA in call.data
     include_camera = bool(call.data.get(ATTR_INCLUDE_CAMERA, True))
     camera_scope = str(call.data.get(ATTR_CAMERA_SCOPE, AI_CAMERA_SCOPE_PRIMARY))
     include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
     raw_sections: list[str] | None = call.data.get(ATTR_INCLUDE_SECTIONS)
+    raw_history = call.data.get(ATTR_HISTORY)
+    raw_frozen_ctx = call.data.get(ATTR_FROZEN_CONTEXT)
+    refresh_context = bool(call.data.get(ATTR_REFRESH_CONTEXT, False))
     raw_user_attachments: list[dict[str, Any]] = list(call.data.get(ATTR_ATTACHMENTS) or ())
     user_attachments: list[dict[str, str]] = [
         {
@@ -263,6 +324,16 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 translation_domain=DOMAIN,
                 translation_key="ai_task_unavailable",
             )
+
+        history = validate_and_normalize_ai_history(raw_history)
+        is_followup = bool(history)
+        frozen_context = (
+            sanitize_prompt_block(raw_frozen_ctx.strip())[:AI_FROZEN_CONTEXT_MAX_CHARS]
+            if isinstance(raw_frozen_ctx, str) and raw_frozen_ctx.strip() and not refresh_context
+            else ""
+        )
+        turn_number = sum(1 for item in history if item.role == "assistant") + 1
+        resolved_lang = normalize_language(hass.config.language)
 
         coords = _resolve_target_coordinators(hass, call)
         results: list[dict[str, Any]] = []
@@ -287,95 +358,123 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     translation_placeholders={"ai_entity": ai_entity},
                 )
 
-            available = available_ai_sections(coord.entry)
-            selected = resolve_selected_ai_sections(
-                include_sections=raw_sections,
-                include_statistics=include_stats,
-                include_camera=include_camera,
-                available=available,
-            )
-
-            live_context_md = build_live_context_markdown(
-                hass,
-                coord,
-                selected_sections=selected,
-            )
-            statistics_md = await _async_build_ai_statistics_markdown(hass, coord, selected)
-            # Check raw_sections (not selected) so _resolve_ai_attachments can distinguish
-            # "no_camera" from "disabled" when the user requested camera but none is configured.
-            want_camera = (
-                (AI_SECTION_CAMERA in raw_sections) if raw_sections is not None else include_camera
-            )
-            (
-                attachments,
-                camera_attached,
-                camera_skipped_reason,
-                attached_labels,
-            ) = await _async_resolve_ai_attachments(
-                hass,
-                coord,
-                gb_name=gb_name,
-                want_camera=want_camera,
-                camera_scope=camera_scope,
-                user_attachments=user_attachments,
-                ephemeral_ids=ephemeral_ids,
-            )
-
-            instructions = build_ai_grow_check_instructions(
-                language=hass.config.language,
-                focus=focus,
-                live_context_md=live_context_md,
-                statistics_md=statistics_md,
-                camera_attached=camera_attached,
-                camera_labels=attached_labels,
-                user_photo_count=len(user_attachments),
-            )
-            svc_data: dict[str, Any] = {
-                "entity_id": ai_entity,
-                "task_name": f"KrautControl AI Grow Check — {gb_name}",
-                "instructions": instructions,
-            }
-            if attachments:
-                svc_data["attachments"] = attachments
-
+            _acquire_ai_request_slot(hass, coord.entry.entry_id, gb_name)
             try:
-                ai_resp = await hass.services.async_call(
-                    "ai_task",
-                    "generate_data",
-                    svc_data,
-                    blocking=True,
-                    return_response=True,
-                    context=call.context,
+                available = available_ai_sections(coord.entry)
+                selected = resolve_selected_ai_sections(
+                    include_sections=raw_sections,
+                    include_statistics=include_stats,
+                    include_camera=include_camera,
+                    available=available,
                 )
-            except HomeAssistantError as err:
-                if is_ai_max_tokens_error(err):
-                    raise HomeAssistantError(
-                        translation_domain=DOMAIN,
-                        translation_key="ai_max_output_tokens_reached",
-                        translation_placeholders={"ai_entity": ai_entity},
-                    ) from err
-                raise
-            raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
-            analysis_text = (
-                str(raw_data).strip() if raw_data is not None else "No AI response returned."
-            )
-            # Drop camera from reported sections if dark-period guard or missing cam skipped it.
-            effective_sections = [
-                sec for sec in selected if sec != AI_SECTION_CAMERA or camera_attached
-            ]
-            results.append(
-                {
-                    "growbox": gb_name,
-                    "ai_task_entity": ai_entity,
-                    "camera_attached": camera_attached,
-                    "camera_count_attached": len(attached_labels),
-                    "camera_scope": camera_scope,
-                    "camera_skipped_reason": camera_skipped_reason,
-                    "user_photos_attached": len(user_attachments),
-                    "included_sections": effective_sections,
-                    "analysis": analysis_text,
+
+                if frozen_context and is_followup:
+                    live_context_md = frozen_context
+                    statistics_md = ""
+                    context_markdown = frozen_context
+                    context_refreshed = False
+                else:
+                    live_context_md = build_live_context_markdown(
+                        hass,
+                        coord,
+                        selected_sections=selected,
+                    )
+                    statistics_md = await _async_build_ai_statistics_markdown(hass, coord, selected)
+                    combined_ctx = "\n\n".join(
+                        part for part in (live_context_md, statistics_md.strip()) if part
+                    )
+                    context_markdown = combined_ctx[:AI_FROZEN_CONTEXT_MAX_CHARS]
+                    context_refreshed = True
+
+                # Photos are turn-1 by default; follow-ups only capture camera if explicitly requested.
+                if is_followup and not include_camera_explicit and raw_sections is None:
+                    want_camera = False
+                else:
+                    want_camera = (
+                        (AI_SECTION_CAMERA in raw_sections)
+                        if raw_sections is not None
+                        else include_camera
+                    )
+                (
+                    attachments,
+                    camera_attached,
+                    camera_skipped_reason,
+                    attached_labels,
+                ) = await _async_resolve_ai_attachments(
+                    hass,
+                    coord,
+                    gb_name=gb_name,
+                    want_camera=want_camera,
+                    camera_scope=camera_scope,
+                    user_attachments=user_attachments,
+                    ephemeral_ids=ephemeral_ids,
+                )
+
+                instructions = build_ai_grow_check_instructions(
+                    language=hass.config.language,
+                    focus=focus,
+                    live_context_md=live_context_md,
+                    statistics_md=statistics_md,
+                    camera_attached=camera_attached,
+                    camera_labels=attached_labels,
+                    user_photo_count=len(user_attachments),
+                    history=history,
+                )
+                svc_data: dict[str, Any] = {
+                    "entity_id": ai_entity,
+                    "task_name": f"KrautControl AI Grow Check — {gb_name}",
+                    "instructions": instructions,
                 }
-            )
+                if attachments:
+                    svc_data["attachments"] = attachments
+
+                try:
+                    ai_resp = await hass.services.async_call(
+                        "ai_task",
+                        "generate_data",
+                        svc_data,
+                        blocking=True,
+                        return_response=True,
+                        context=call.context,
+                    )
+                except HomeAssistantError as err:
+                    if is_ai_max_tokens_error(err):
+                        raise HomeAssistantError(
+                            translation_domain=DOMAIN,
+                            translation_key="ai_max_output_tokens_reached",
+                            translation_placeholders={"ai_entity": ai_entity},
+                        ) from err
+                    raise
+                raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
+                analysis_text = (
+                    str(raw_data).strip() if raw_data is not None else "No AI response returned."
+                )
+                # Drop camera from reported sections if dark-period guard or missing cam skipped it.
+                effective_sections = [
+                    sec for sec in selected if sec != AI_SECTION_CAMERA or camera_attached
+                ]
+                results.append(
+                    {
+                        "growbox": gb_name,
+                        "ai_task_entity": ai_entity,
+                        "language": resolved_lang,
+                        "focus": focus,
+                        "generated_at": dt_util.utcnow().isoformat(),
+                        "turn_number": turn_number,
+                        "max_turns": AI_CONVERSATION_MAX_TURNS,
+                        "context_refreshed": context_refreshed,
+                        "context_markdown": context_markdown,
+                        "camera_attached": camera_attached,
+                        "camera_count_attached": len(attached_labels),
+                        "camera_scope": camera_scope,
+                        "camera_skipped_reason": camera_skipped_reason,
+                        "user_photos_attached": len(user_attachments),
+                        "included_sections": effective_sections,
+                        "analysis": analysis_text,
+                    }
+                )
+            finally:
+                _release_ai_request_slot(hass, coord.entry.entry_id)
     finally:
         for media_id in ephemeral_ids:
             delete_ephemeral_ai_photo(hass, media_id)

@@ -1,6 +1,6 @@
 /**
- * Ephemeral photo upload and `kraut_control.analyze_growbox` WebSocket client
- * for the Field Guide AI Grow Check tab.
+ * Ephemeral photo upload, stateless `kraut_control.analyze_growbox` conversation,
+ * and `kraut_control/save_ai_check_to_journal` WebSocket client for the Field Guide AI tab.
  */
 
 import type {
@@ -9,10 +9,17 @@ import type {
   AiPhotoDraft,
   AiUploadPhotoPayload,
   HomeAssistant,
+  JournalAiMetadata,
+  SaveAiCheckJournalPayload,
 } from "../../types.ts";
 
 // Shared deadline covering all sequential photo uploads plus vision-LLM inference latency.
 export const AI_ANALYSIS_TIMEOUT_MS = 120_000;
+
+export interface AiHistoryTurnPayload {
+  role: "user" | "assistant";
+  content: string;
+}
 
 export interface RunAiAnalysisOptions {
   statusEntityId: string;
@@ -22,7 +29,20 @@ export interface RunAiAnalysisOptions {
   cameraScope?: AiCameraScope;
   cameraCount?: number;
   photos: AiPhotoDraft[];
+  history?: AiHistoryTurnPayload[];
+  frozenContext?: string | null;
+  refreshContext?: boolean;
   timeoutMs?: number;
+}
+
+export interface SaveAiCheckJournalOptions {
+  growbox?: string;
+  entityId?: string | null;
+  text: string;
+  body: string;
+  aiMetadata: JournalAiMetadata;
+  attachCameraSnapshot?: boolean;
+  uploadedPhotos?: AiPhotoDraft[];
 }
 
 async function callWithTimeout<T>(
@@ -81,6 +101,7 @@ export async function runGrowboxAiAnalysis(
     }
   }
 
+  const isFollowup = Array.isArray(opts.history) && opts.history.length > 0;
   const svcData: Record<string, unknown> = {};
   if (opts.focus.trim()) {
     svcData.focus = opts.focus.trim();
@@ -92,10 +113,13 @@ export async function runGrowboxAiAnalysis(
     svcData.include_sections = selected;
     svcData.include_statistics = selected.includes("statistics");
     if (opts.availableSections.includes("camera")) {
-      svcData.include_camera = selected.includes("camera");
+      svcData.include_camera = isFollowup ? false : selected.includes("camera");
     }
+  } else if (isFollowup) {
+    svcData.include_camera = false;
   }
   const cameraIncluded =
+    !isFollowup &&
     opts.availableSections.includes("camera") &&
     (opts.selectedSections === null || opts.selectedSections.includes("camera"));
   if (cameraIncluded && (opts.cameraCount ?? 0) >= 2 && opts.cameraScope) {
@@ -103,6 +127,14 @@ export async function runGrowboxAiAnalysis(
   }
   if (uploadedAttachments.length > 0) {
     svcData.attachments = uploadedAttachments;
+  }
+  if (isFollowup && opts.history) {
+    svcData.history = opts.history;
+    if (opts.refreshContext) {
+      svcData.refresh_context = true;
+    } else if (opts.frozenContext?.trim()) {
+      svcData.frozen_context = opts.frozenContext;
+    }
   }
 
   const resp = await callWithTimeout(
@@ -119,4 +151,27 @@ export async function runGrowboxAiAnalysis(
   );
   // HA call_service with return_response wraps payloads in resp.response (flat in mocks/older HA).
   return resp?.response || resp || null;
+}
+
+export async function saveAiCheckToJournal(
+  hass: HomeAssistant,
+  opts: SaveAiCheckJournalOptions,
+): Promise<SaveAiCheckJournalPayload> {
+  const msg: Record<string, unknown> = {
+    type: "kraut_control/save_ai_check_to_journal",
+    text: opts.text.trim(),
+    body: opts.body.trim(),
+    ai_metadata: opts.aiMetadata,
+    attach_camera_snapshot: Boolean(opts.attachCameraSnapshot),
+  };
+  if (opts.growbox) {
+    msg.growbox = opts.growbox;
+  }
+  if (opts.entityId) {
+    msg.entity_id = opts.entityId;
+  }
+  if (opts.uploadedPhotos && opts.uploadedPhotos.length > 0) {
+    msg.uploaded_photos = opts.uploadedPhotos.map((p) => p.base64);
+  }
+  return hass.callWS<SaveAiCheckJournalPayload>(msg);
 }

@@ -36,6 +36,7 @@ type ExportJournalCategory = Literal[
     "transplant",
     "ipm",
     "milestone",
+    "ai_check",
 ]
 type ExportSetupTier = Literal["none", "passive", "on_off", "stepped", "variable"]
 type ExportSetupTierCode = Literal["T0", "T1", "T2", "T3", "T4"]
@@ -89,6 +90,19 @@ class ExportSnapshot(TypedDict):
     exclude_from_timelapse: NotRequired[bool]
 
 
+class ExportAiJournalMetadata(TypedDict):
+    """Provenance metadata for an AI-generated journal entry (#32)."""
+
+    source: Literal["ai"]
+    ai_task_entity: NotRequired[str | None]
+    language: NotRequired[str | None]
+    focus: NotRequired[str | None]
+    included_sections: NotRequired[list[str]]
+    camera_attached: NotRequired[bool]
+    user_photos_attached: NotRequired[int]
+    turn_count: NotRequired[int]
+
+
 class ExportJournalEntry(TypedDict):
     """Single timestamped grower journal note inside a grow run."""
 
@@ -99,6 +113,8 @@ class ExportJournalEntry(TypedDict):
     phase_day: int
     category: ExportJournalCategory
     text: str
+    body: NotRequired[str | None]
+    ai_metadata: NotRequired[ExportAiJournalMetadata | None]
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None

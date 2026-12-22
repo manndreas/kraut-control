@@ -54,6 +54,7 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
   transplant: "#8d6e63",
   ipm: "#fb8c00",
   milestone: "#d97706",
+  ai_check: "#7e57c2",
 };
 
 export const CAT_ICONS: Readonly<Record<string, string>> = {
@@ -64,6 +65,7 @@ export const CAT_ICONS: Readonly<Record<string, string>> = {
   transplant: "mdi:pot-outline",
   ipm: "mdi:shield-bug-outline",
   milestone: "mdi:flag-variant-outline",
+  ai_check: "mdi:creation",
 };
 
 /** Resolve the semantic MDI icon for a journal category. */

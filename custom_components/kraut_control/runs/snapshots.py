@@ -460,6 +460,61 @@ async def async_capture_run_snapshot(
     )
 
 
+async def async_save_uploaded_journal_photo(
+    hass: HomeAssistant,
+    *,
+    raw_bytes: bytes,
+    growbox_name: str,
+    run_id: str,
+    run_day: int,
+    phase: str,
+    phase_day: int,
+    now_utc: datetime,
+    canopy_temp_c: float | None = None,
+    canopy_rh_pct: float | None = None,
+    leaf_vpd_kpa: float | None = None,
+    note: str | None = None,
+) -> RunSnapshotRecord | None:
+    """Persist an opt-in user-uploaded photo as an EXIF-normalized JPEG in the run snapshot folder."""
+    if not raw_bytes:
+        return None
+    gb_slug = slugify(growbox_name) or "growbox"
+    run_slug = slugify(run_id) or "run"
+    stamp = now_utc.strftime("%Y%m%d_%H%M%S")
+    base_name = f"day{max(1, run_day):03d}_{stamp}_upload"
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
+
+    try:
+        rel_path = await hass.async_add_executor_job(
+            _encode_and_write_unique_jpeg,
+            raw_bytes,
+            export_dir,
+            rel_dir,
+            base_name,
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Failed to encode/save uploaded journal photo: %s", err)
+        return None
+
+    return RunSnapshotRecord(
+        captured_at=now_utc,
+        file_path=rel_path,
+        run_day=max(1, run_day),
+        phase=phase,
+        phase_day=max(1, phase_day),
+        slot_key="ai_upload",
+        canopy_temp_c=canopy_temp_c,
+        canopy_rh_pct=canopy_rh_pct,
+        leaf_vpd_kpa=leaf_vpd_kpa,
+        camera_id=None,
+        camera_label=None,
+        note=note,
+        # Close-up user uploads (leaves/trichomes) must not disrupt fixed-angle tent timelapses.
+        exclude_from_timelapse=True,
+    )
+
+
 async def async_generate_run_timelapse(
     hass: HomeAssistant,
     *,

@@ -3485,3 +3485,97 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
 
   card.remove();
 });
+
+test("Lit Journal renders ai_check entries with AI-generated badge, expandable XSS-safe Markdown body, provenance, and search (#32)", async () => {
+  const payload = makeJournalPayload();
+  payload.categories = [
+    ...(payload.categories || []),
+    { id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" },
+  ];
+  payload.timeline = [
+    {
+      id: "journal-ai-1",
+      kind: "journal",
+      entry_id: "ai-1",
+      timestamp_utc: "2026-06-15T12:00:00+00:00",
+      run_day: 15,
+      phase: "early_flower",
+      phase_label: "Early Flower",
+      phase_day: 7,
+      category: "ai_check",
+      category_label: "AI Grow Check",
+      category_icon: "mdi:creation",
+      text: "Canopy VPD & tip check",
+      body: "### Findings\n- **VPD:** 1.2 kPa\n<script>window.__xss=1</script>\n[bad](javascript:alert(1))",
+      ai_metadata: {
+        source: "ai",
+        ai_task_entity: "ai_task.local_ollama",
+        language: "en",
+        focus: "Check leaf tips",
+        included_sections: ["live_climate", "hardware"],
+        camera_attached: true,
+        user_photos_attached: 1,
+        turn_count: 2,
+      },
+      canopy_temp_c: 24.5,
+      canopy_rh_pct: 54,
+      leaf_vpd_kpa: 1.2,
+    },
+    ...(payload.timeline || []),
+  ];
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "en" });
+  card.hass = {
+    language: "en",
+    async callWS<T = unknown>(): Promise<T> {
+      return payload as T;
+    },
+  };
+  document.body.appendChild(card);
+  try {
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    const aiRow = root.querySelector('[data-entry-id="ai-1"]');
+    assert.ok(aiRow);
+    assert.equal(aiRow.getAttribute("data-ai-entry"), "true");
+    assert.ok(aiRow.querySelector('[data-ai-badge="true"]')?.textContent?.includes("AI-generated"));
+    // Body starts collapsed
+    assert.equal(root.querySelector('[data-ai-body-content="ai-1"]'), null);
+
+    // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
+    const toggleBtn = aiRow.querySelector<HTMLButtonElement>('[data-toggle-ai-body="ai-1"]')!;
+    toggleBtn.click();
+    await card.updateComplete;
+    const bodyEl = root.querySelector('[data-ai-body-content="ai-1"]');
+    assert.ok(bodyEl);
+    assert.ok(bodyEl.querySelector("h4")?.textContent?.includes("Findings"));
+    assert.ok(bodyEl.querySelector("strong")?.textContent?.includes("VPD:"));
+    assert.equal(bodyEl.querySelector("script"), null);
+    assert.equal(bodyEl.querySelector('a[href^="javascript:"]'), null);
+
+    // Collapsed provenance details expose model, focus, sections, camera, and turns
+    const provEl = aiRow.querySelector('[data-ai-provenance="ai-1"]');
+    assert.ok(provEl);
+    assert.ok(provEl.textContent?.includes("ai_task.local_ollama"));
+    assert.ok(provEl.textContent?.includes("Check leaf tips"));
+    assert.ok(provEl.textContent?.includes("live_climate, hardware"));
+
+    // Search matches inside extended Markdown body
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    await card.updateComplete;
+    const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+    searchInput.value = "findings";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(root.querySelectorAll('[data-entry-id="ai-1"]').length, 1);
+
+    // Collapse body again
+    toggleBtn.click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-ai-body-content="ai-1"]'), null);
+  } finally {
+    card.remove();
+  }
+});

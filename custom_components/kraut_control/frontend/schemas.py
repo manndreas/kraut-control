@@ -214,6 +214,15 @@ class LiveTelemetrySnapshot(TypedDict):
     room_rh_pct: NotRequired[float]
 
 
+class LastAiCheckInfo(TypedDict):
+    """Summary of the most recently saved AI Grow Check journal entry for a tent (#32)."""
+
+    entry_id: str
+    timestamp_utc: str
+    run_day: int
+    text: str
+
+
 class TentContext(TypedDict):
     """Per-growbox context embedded in Field Guide payloads."""
 
@@ -228,6 +237,10 @@ class TentContext(TypedDict):
     ai_task_entity: NotRequired[str | None]
     ai_sections: NotRequired[list[str]]
     camera_count: NotRequired[int]
+    can_capture_snapshot_now: NotRequired[bool]
+    dark_period_light_leak_guard: NotRequired[bool]
+    journal_view_path: NotRequired[str | None]
+    last_ai_check: NotRequired[LastAiCheckInfo | None]
     targets: NotRequired[TentTargets]
     entities: NotRequired[TentEntities]
     snapshot: NotRequired[LiveTelemetrySnapshot]
@@ -632,6 +645,19 @@ class JournalSnapshotItem(TypedDict):
     exclude_from_timelapse: NotRequired[bool]
 
 
+class JournalAiMetadata(TypedDict):
+    """Structured AI provenance metadata attached to an ``ai_check`` journal item (#32)."""
+
+    source: Literal["ai"]
+    ai_task_entity: NotRequired[str | None]
+    language: NotRequired[str | None]
+    focus: NotRequired[str | None]
+    included_sections: NotRequired[list[str]]
+    camera_attached: NotRequired[bool]
+    user_photos_attached: NotRequired[int]
+    turn_count: NotRequired[int]
+
+
 class JournalTimelineItem(TypedDict):
     """Merged chronological phase, journal note, or snapshot item."""
 
@@ -650,6 +676,8 @@ class JournalTimelineItem(TypedDict):
     category_label: NotRequired[str]
     category_icon: NotRequired[str]
     text: NotRequired[str]
+    body: NotRequired[str | None]
+    ai_metadata: NotRequired[JournalAiMetadata | None]
     slot_key: NotRequired[str | None]
     canopy_temp_c: NotRequired[float | None]
     canopy_rh_pct: NotRequired[float | None]
@@ -1440,6 +1468,18 @@ class SettingsImportResultPayload(TypedDict):
     changes: list[SettingsImportDiffItem]
     requires_reload: bool
     has_mid_run_risky: bool
+
+
+class SaveAiCheckJournalPayload(TypedDict):
+    """Response payload for ``kraut_control/save_ai_check_to_journal`` (#32)."""
+
+    entry_id: str
+    run_id: str
+    timestamp_utc: str
+    run_day: int
+    text: str
+    snapshot_status: str | None
+    snapshot_paths: list[str]
 
 
 class CameraCardSnapshotItem(TypedDict):

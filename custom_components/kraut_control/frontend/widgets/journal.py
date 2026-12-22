@@ -71,6 +71,7 @@ _JOURNAL_CATEGORY_ICONS: Final[dict[str, str]] = {
     "transplant": "mdi:pot-outline",
     "ipm": "mdi:shield-bug-outline",
     "milestone": "mdi:flag-variant-outline",
+    "ai_check": "mdi:creation",
 }
 
 
@@ -147,31 +148,32 @@ def _serialize_timeline_items(
         j_dict = journal_entry_to_dict(j_entry)
         j_paths = list(j_entry.snapshot_paths)
         j_urls = [url for p in j_paths if (url := _snapshot_api_url(entry_id, p)) is not None]
-        items.append(
-            {
-                "id": f"journal-{j_entry.entry_id}",
-                "kind": "journal",
-                "entry_id": j_dict["entry_id"],
-                "timestamp_utc": j_dict["timestamp_utc"],
-                "run_day": j_dict["run_day"],
-                "phase": j_dict["phase"],
-                "phase_label": t_or(lang, f"phases.{j_entry.phase}", j_entry.phase),
-                "phase_day": j_dict["phase_day"],
-                "category": j_dict["category"],
-                "category_label": labels.get(f"cat_{j_entry.category}", j_entry.category),
-                "category_icon": _JOURNAL_CATEGORY_ICONS.get(
-                    j_entry.category, "mdi:note-text-outline"
-                ),
-                "text": j_dict["text"],
-                "canopy_temp_c": j_dict["canopy_temp_c"],
-                "canopy_rh_pct": j_dict["canopy_rh_pct"],
-                "leaf_vpd_kpa": j_dict["leaf_vpd_kpa"],
-                "snapshot_path": j_dict["snapshot_path"],
-                "snapshot_paths": j_paths,
-                "image_url": _snapshot_api_url(entry_id, j_entry.snapshot_path),
-                "image_urls": j_urls,
-            }
-        )
+        timeline_entry: JournalTimelineItem = {
+            "id": f"journal-{j_entry.entry_id}",
+            "kind": "journal",
+            "entry_id": j_dict["entry_id"],
+            "timestamp_utc": j_dict["timestamp_utc"],
+            "run_day": j_dict["run_day"],
+            "phase": j_dict["phase"],
+            "phase_label": t_or(lang, f"phases.{j_entry.phase}", j_entry.phase),
+            "phase_day": j_dict["phase_day"],
+            "category": j_dict["category"],
+            "category_label": labels.get(f"cat_{j_entry.category}", j_entry.category),
+            "category_icon": _JOURNAL_CATEGORY_ICONS.get(j_entry.category, "mdi:note-text-outline"),
+            "text": j_dict["text"],
+            "canopy_temp_c": j_dict["canopy_temp_c"],
+            "canopy_rh_pct": j_dict["canopy_rh_pct"],
+            "leaf_vpd_kpa": j_dict["leaf_vpd_kpa"],
+            "snapshot_path": j_dict["snapshot_path"],
+            "snapshot_paths": j_paths,
+            "image_url": _snapshot_api_url(entry_id, j_entry.snapshot_path),
+            "image_urls": j_urls,
+        }
+        if "body" in j_dict and j_dict["body"] is not None:
+            timeline_entry["body"] = j_dict["body"]
+        if "ai_metadata" in j_dict and j_dict["ai_metadata"] is not None:
+            timeline_entry["ai_metadata"] = j_dict["ai_metadata"]
+        items.append(timeline_entry)
 
     for idx, snap in enumerate(snapshots):
         # Omit snapshots already embedded in a journal card to avoid timeline duplicates.

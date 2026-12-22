@@ -72,6 +72,20 @@ def bound_run_snapshots(
 
 
 @dataclass(frozen=True, slots=True)
+class AiJournalMetadata:
+    """Hashable provenance metadata for an AI-generated journal entry (#32)."""
+
+    source: str = "ai"
+    ai_task_entity: str | None = None
+    language: str | None = None
+    focus: str | None = None
+    included_sections: tuple[str, ...] = ()
+    camera_attached: bool = False
+    user_photos_attached: int = 0
+    turn_count: int = 1
+
+
+@dataclass(frozen=True, slots=True)
 class RunJournalEntry:
     """Single timestamped grower journal note recorded during a grow run."""
 
@@ -82,6 +96,8 @@ class RunJournalEntry:
     phase_day: int
     category: str
     text: str
+    body: str | None = None
+    ai_metadata: AiJournalMetadata | None = None
     canopy_temp_c: float | None = None
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None

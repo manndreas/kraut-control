@@ -161,6 +161,13 @@ export interface LiveTelemetrySnapshot {
   room_rh_pct?: number;
 }
 
+export interface LastAiCheckInfo {
+  entry_id: string;
+  timestamp_utc: string;
+  run_day: number;
+  text: string;
+}
+
 export interface TentContext {
   entry_id?: string;
   name: string;
@@ -173,6 +180,10 @@ export interface TentContext {
   ai_task_entity?: string | null;
   ai_sections?: string[];
   camera_count?: number;
+  can_capture_snapshot_now?: boolean;
+  dark_period_light_leak_guard?: boolean;
+  journal_view_path?: string | null;
+  last_ai_check?: LastAiCheckInfo | null;
   targets?: TentTargets;
   entities?: TentEntities;
   snapshot?: LiveTelemetrySnapshot;
@@ -531,6 +542,17 @@ export interface JournalSnapshotItem {
   exclude_from_timelapse?: boolean;
 }
 
+export interface JournalAiMetadata {
+  source: "ai";
+  ai_task_entity?: string | null;
+  language?: string | null;
+  focus?: string | null;
+  included_sections?: string[];
+  camera_attached?: boolean;
+  user_photos_attached?: number;
+  turn_count?: number;
+}
+
 export interface JournalTimelineItem {
   id: string;
   kind: JournalTimelineKind;
@@ -547,6 +569,8 @@ export interface JournalTimelineItem {
   category_label?: string;
   category_icon?: string;
   text?: string;
+  body?: string | null;
+  ai_metadata?: JournalAiMetadata | null;
   slot_key?: string | null;
   canopy_temp_c?: number | null;
   canopy_rh_pct?: number | null;
@@ -1230,6 +1254,16 @@ export interface SettingsImportResultPayload {
   changes: SettingsImportDiffItem[];
   requires_reload: boolean;
   has_mid_run_risky: boolean;
+}
+
+export interface SaveAiCheckJournalPayload {
+  entry_id: string;
+  run_id: string;
+  timestamp_utc: string;
+  run_day: number;
+  text: string;
+  snapshot_status: string | null;
+  snapshot_paths: string[];
 }
 
 export interface CameraCardSnapshotItem {

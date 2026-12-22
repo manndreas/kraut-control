@@ -16,7 +16,12 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
 from ..identifiers import entity_unique_id
 from ..persistence import RunJournalEntry
-from .export_schema import ExportGrowthPhase, ExportJournalCategory, ExportJournalEntry
+from .export_schema import (
+    ExportAiJournalMetadata,
+    ExportGrowthPhase,
+    ExportJournalCategory,
+    ExportJournalEntry,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -268,7 +273,7 @@ type JournalEntryDict = ExportJournalEntry
 
 def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
     """Return the canonical public dict of one journal entry (export, services, widgets)."""
-    return {
+    result: ExportJournalEntry = {
         "entry_id": entry.entry_id,
         "timestamp_utc": entry.timestamp_utc.isoformat(),
         "run_day": entry.run_day,
@@ -282,3 +287,23 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
         "snapshot_path": entry.snapshot_path,
         "snapshot_paths": list(entry.snapshot_paths),
     }
+    if entry.body is not None and entry.body.strip():
+        result["body"] = entry.body
+    if entry.ai_metadata is not None:
+        meta = entry.ai_metadata
+        ai_meta: ExportAiJournalMetadata = {
+            "source": "ai",
+            "camera_attached": meta.camera_attached,
+            "user_photos_attached": meta.user_photos_attached,
+            "turn_count": meta.turn_count,
+        }
+        if meta.ai_task_entity is not None:
+            ai_meta["ai_task_entity"] = meta.ai_task_entity
+        if meta.language is not None:
+            ai_meta["language"] = meta.language
+        if meta.focus is not None:
+            ai_meta["focus"] = meta.focus
+        if meta.included_sections:
+            ai_meta["included_sections"] = list(meta.included_sections)
+        result["ai_metadata"] = ai_meta
+    return result

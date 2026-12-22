@@ -23,6 +23,7 @@ from ..const import (
     JOURNAL_CATEGORY_NOTE,
     MAX_CAMERA_LABEL_LENGTH,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+    MAX_JOURNAL_BODY_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
@@ -46,6 +47,7 @@ from ..engine.models import (
 )
 from ..engine.profiles import PLAN_PHASES
 from .store import (
+    AiJournalMetadata,
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
@@ -582,6 +584,48 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
     )
 
 
+def _ai_metadata_to_dict(meta: AiJournalMetadata) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "source": "ai",
+        "camera_attached": bool(meta.camera_attached),
+        "user_photos_attached": max(0, int(meta.user_photos_attached)),
+        "turn_count": max(1, int(meta.turn_count)),
+    }
+    if meta.ai_task_entity is not None:
+        payload["ai_task_entity"] = meta.ai_task_entity
+    if meta.language is not None:
+        payload["language"] = meta.language
+    if meta.focus is not None:
+        payload["focus"] = meta.focus
+    if meta.included_sections:
+        payload["included_sections"] = list(meta.included_sections)
+    return payload
+
+
+def _ai_metadata_from_dict(raw: Any) -> AiJournalMetadata | None:
+    if not isinstance(raw, dict):
+        return None
+    raw_sections = raw.get("included_sections")
+    sections: tuple[str, ...] = (
+        tuple(
+            dict.fromkeys(sec for item in raw_sections if (sec := _optional_str(item)) is not None)
+        )
+        if isinstance(raw_sections, list)
+        else ()
+    )
+    raw_focus = _optional_str(raw.get("focus"))
+    return AiJournalMetadata(
+        source="ai",
+        ai_task_entity=_optional_str(raw.get("ai_task_entity")),
+        language=_optional_str(raw.get("language")),
+        focus=raw_focus[:MAX_JOURNAL_TEXT_LENGTH] if raw_focus is not None else None,
+        included_sections=sections,
+        camera_attached=bool(raw.get("camera_attached", False)),
+        user_photos_attached=_non_negative_int(raw.get("user_photos_attached")),
+        turn_count=max(1, _non_negative_int(raw.get("turn_count")) or 1),
+    )
+
+
 def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "entry_id": entry.entry_id,
@@ -596,6 +640,10 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "leaf_vpd_kpa": _finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_path": entry.snapshot_path,
     }
+    if entry.body is not None and entry.body.strip():
+        payload["body"] = entry.body
+    if entry.ai_metadata is not None:
+        payload["ai_metadata"] = _ai_metadata_to_dict(entry.ai_metadata)
     if entry.snapshot_paths:
         payload["snapshot_paths"] = list(entry.snapshot_paths)
     if entry.burped_container_ids:
@@ -614,6 +662,9 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
     raw_cat = _optional_str(raw.get("category"))
     category = raw_cat if raw_cat in JOURNAL_CATEGORIES else JOURNAL_CATEGORY_NOTE
     entry_id = _optional_str(raw.get("entry_id")) or f"j-{int(ts.timestamp())}-{fallback_idx}"
+    raw_body = _optional_str(raw.get("body"))
+    body = raw_body[:MAX_JOURNAL_BODY_LENGTH] if raw_body is not None else None
+    ai_metadata = _ai_metadata_from_dict(raw.get("ai_metadata"))
     raw_cids = raw.get("burped_container_ids")
     burped_ids: tuple[str, ...] = (
         tuple(dict.fromkeys(cid for item in raw_cids if (cid := _optional_str(item)) is not None))
@@ -639,6 +690,8 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         phase_day=max(1, _non_negative_int(raw.get("phase_day"))),
         category=category,
         text=text[:MAX_JOURNAL_TEXT_LENGTH],
+        body=body,
+        ai_metadata=ai_metadata,
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
@@ -768,6 +821,24 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
         "journal": [
             {
                 **item,
+                **(
+                    {
+                        "ai_metadata": {
+                            **item["ai_metadata"],
+                            **(
+                                {
+                                    "included_sections": list(
+                                        item["ai_metadata"]["included_sections"]
+                                    )
+                                }
+                                if "included_sections" in item["ai_metadata"]
+                                else {}
+                            ),
+                        }
+                    }
+                    if "ai_metadata" in item
+                    else {}
+                ),
                 **(
                     {"snapshot_paths": list(item["snapshot_paths"])}
                     if "snapshot_paths" in item

@@ -1655,8 +1655,9 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
     configurable: true,
   });
   fileInput.dispatchEvent(new Event("change"));
-  await new Promise((r) => setTimeout(r, 40));
-  await card.updateComplete;
+  for (let i = 0; i < 40 && root.querySelectorAll(".ai-photo-thumb").length < 3; i += 1) {
+    await settle(card);
+  }
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 3);
   assert.equal(
     mustEl<HTMLButtonElement>(root.getElementById("btn-ai-photo"), "#btn-ai-photo").disabled,
@@ -1672,23 +1673,35 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   mode = "dark";
   const form = mustEl<HTMLFormElement>(root.getElementById("form-ai-check"), "#form-ai-check");
   form.dispatchEvent(new Event("submit", { cancelable: true }));
-  await new Promise((r) => setTimeout(r, 40));
-  await card.updateComplete;
+  await settle(card);
   assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("Dark period"));
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 0);
 
+  // Reset via New chat to verify next turn-1 camera-skip badges cleanly
+  mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "new chat btn").click();
+  await card.updateComplete;
   mode = "disabled";
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  mustEl<HTMLFormElement>(root.getElementById("form-ai-check"), "#form-ai-check").dispatchEvent(
+    new Event("submit", { cancelable: true }),
+  );
   await settle(card);
   assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("Camera disabled"));
 
+  mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "new chat btn").click();
+  await card.updateComplete;
   mode = "empty";
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  mustEl<HTMLFormElement>(root.getElementById("form-ai-check"), "#form-ai-check").dispatchEvent(
+    new Event("submit", { cancelable: true }),
+  );
   await settle(card);
   assert.ok(root.querySelector(".ai-result-box"));
 
+  mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "new chat btn").click();
+  await card.updateComplete;
   mode = "error";
-  focusInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  mustEl<HTMLTextAreaElement>(root.getElementById("in-ai-focus"), "#in-ai-focus").dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", cancelable: true }),
+  );
   await settle(card);
   assert.ok(
     root.querySelector('.kc-error-box[role="alert"]')?.textContent?.includes("AI backend timeout"),
@@ -1703,11 +1716,21 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
     true,
   );
 
-  // Busy guard: while a run is in flight, loading skeleton renders and duplicate runs/photo removal are ignored
-  Object.defineProperty(fileInput, "files", { value: [makeJpg("busy.jpg")], configurable: true });
-  fileInput.dispatchEvent(new Event("change"));
-  await new Promise((r) => setTimeout(r, 30));
+  // Busy guard: reset to new chat so turn-1 composer & photo input are mounted
+  mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "new chat before busy").click();
   await card.updateComplete;
+  const busyFileInput = mustEl<HTMLInputElement>(
+    root.getElementById("in-ai-photos"),
+    "#in-ai-photos",
+  );
+  Object.defineProperty(busyFileInput, "files", {
+    value: [makeJpg("busy.jpg")],
+    configurable: true,
+  });
+  busyFileInput.dispatchEvent(new Event("change"));
+  for (let i = 0; i < 40 && root.querySelectorAll(".ai-photo-thumb").length < 1; i += 1) {
+    await settle(card);
+  }
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 1);
 
   mode = "deferred";
@@ -3430,6 +3453,311 @@ test("AI Grow Check multi-camera scope selector renders only for >=2 cameras and
         "2 lights-on photos attached",
       ),
     );
+  } finally {
+    card.remove();
+  }
+});
+
+test("AI Grow Check stateless conversation, turn budget, cancel, refresh toggle, and Save to Journal (#32, #33)", async () => {
+  const card = new KrautControlFieldGuideCard();
+  const wsCalls: Array<Record<string, unknown>> = [];
+  let turnCounter = 0;
+  let holdNextResolve: ((val: unknown) => void) | null = null;
+  let holdNext = false;
+
+  card.setConfig({
+    language: "en",
+    initial_tab: "ai_check",
+    tent_contexts: [
+      {
+        entry_id: "tent_chat_1",
+        name: "Chat Tent",
+        phase: "early_flower",
+        ai_task_entity: "ai_task.local_llm",
+        ai_sections: ["live_climate", "statistics", "hardware", "camera"],
+        camera_count: 1,
+        can_capture_snapshot_now: false,
+        dark_period_light_leak_guard: true,
+        journal_view_path: "chat-tent-journal",
+        last_ai_check: {
+          entry_id: "prev-ai-1",
+          timestamp_utc: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+          run_day: 24,
+          text: "Previous check",
+        },
+        entities: { status: "sensor.chat_status" },
+      },
+    ],
+  });
+
+  card.hass = {
+    language: "en",
+    states: { "sensor.chat_status": { state: "optimal" } },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      wsCalls.push(msg);
+      if (msg.type === "kraut_control/save_ai_check_to_journal") {
+        return {
+          entry_id: "saved-ai-99",
+          run_id: "run-001",
+          timestamp_utc: "2026-06-15T12:10:00+00:00",
+          run_day: 26,
+          text: String(msg.text || ""),
+          snapshot_status: null,
+          snapshot_paths: [],
+        } as T;
+      }
+      if (msg.type === "kraut_control/ai_upload_photo") {
+        return {
+          media_content_id: "media-source://kraut_control/ai_upload/tok1",
+          media_content_type: "image/jpeg",
+          bytes: 120,
+        } as T;
+      }
+      if (holdNext) {
+        holdNext = false;
+        return (await new Promise<T>((resolve) => {
+          holdNextResolve = (val: unknown) => resolve(val as T);
+        })) as T;
+      }
+      turnCounter += 1;
+      const sdata = (msg.service_data || {}) as Record<string, unknown>;
+      return {
+        response: {
+          growbox: "Chat Tent",
+          ai_task_entity: "ai_task.local_llm",
+          language: "en",
+          focus: typeof sdata.focus === "string" ? sdata.focus : "",
+          generated_at: "2026-06-15T12:00:00+00:00",
+          turn_number: turnCounter,
+          max_turns: 6,
+          context_refreshed: turnCounter === 1 || Boolean(sdata.refresh_context),
+          context_markdown: "### Frozen Snapshot Turn 1",
+          camera_attached: false,
+          camera_skipped_reason: "dark_period_guard",
+          user_photos_attached: Array.isArray(sdata.attachments) ? sdata.attachments.length : 0,
+          included_sections: ["live_climate", "hardware"],
+          analysis: `### Answer ${turnCounter}\n- Check **VPD** first.`,
+        },
+      } as T;
+    },
+  };
+
+  document.body.appendChild(card);
+  try {
+    await settle(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // "Last saved analysis: 2d ago" banner + journal link rendered immediately
+    const lastSaved = root.querySelector('[data-ai-last-saved="true"]');
+    assert.ok(lastSaved?.textContent?.includes("2d ago"));
+    assert.ok(root.querySelector("[data-ai-open-journal]"));
+
+    // Turn 1 (general check with empty focus)
+    mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").click();
+    await settle(card);
+
+    assert.equal(root.querySelectorAll('[data-ai-msg-role="user"]').length, 1);
+    assert.equal(root.querySelectorAll('[data-ai-msg-role="assistant"]').length, 1);
+    assert.ok(root.querySelector(".ai-general-pill")?.textContent?.includes("General check"));
+    assert.ok(root.querySelector(".ai-context-label")?.textContent?.includes("1 of 6"));
+
+    // Turn 2 via quick follow-up chip -> passes history + frozen_context (refresh_context off)
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-ai-followup-chip="first_check"]'),
+      "followup chip",
+    ).click();
+    await settle(card);
+
+    const turn2Call = wsCalls.filter((c) => c.service === "analyze_growbox")[1];
+    assert.ok(turn2Call);
+    const turn2Data = turn2Call.service_data as Record<string, unknown>;
+    assert.equal(turn2Data.frozen_context, "### Frozen Snapshot Turn 1");
+    assert.equal(turn2Data.include_camera, false);
+    assert.ok(Array.isArray(turn2Data.history) && turn2Data.history.length === 2);
+    assert.equal(root.querySelectorAll('[data-ai-msg-role="assistant"]').length, 2);
+
+    // Turn 3 with "Refresh live data" toggled ON via follow-up textarea + Enter
+    const refreshCb = mustEl<HTMLInputElement>(
+      root.querySelector("[data-ai-refresh-context]"),
+      "refresh checkbox",
+    );
+    refreshCb.checked = true;
+    refreshCb.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+
+    const followupInput = mustEl<HTMLTextAreaElement>(
+      root.getElementById("in-ai-followup"),
+      "#in-ai-followup",
+    );
+    followupInput.value = "How about night RH?";
+    followupInput.dispatchEvent(new Event("input"));
+    followupInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    await settle(card);
+
+    const turn3Call = wsCalls.filter((c) => c.service === "analyze_growbox")[2];
+    const turn3Data = turn3Call.service_data as Record<string, unknown>;
+    assert.equal(turn3Data.refresh_context, true);
+    assert.equal(turn3Data.frozen_context, undefined);
+
+    // Cancel while in-flight drops late response cleanly
+    holdNext = true;
+    const cancelInput = mustEl<HTMLTextAreaElement>(
+      root.getElementById("in-ai-followup"),
+      "#in-ai-followup",
+    );
+    cancelInput.value = "Will be cancelled";
+    cancelInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ai-followup-send]"),
+      "send followup",
+    ).click();
+    for (let i = 0; i < 20 && !holdNextResolve; i += 1) {
+      await settle(card);
+    }
+    assert.ok(holdNextResolve, "Expected in-flight WS call before cancel");
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-cancel]"), "cancel btn").click();
+    await card.updateComplete;
+    assert.equal(root.querySelector("[data-ai-cancel]"), null);
+    (holdNextResolve as (v: unknown) => void)({ response: { analysis: "Late ignored" } });
+    holdNextResolve = null;
+    await settle(card);
+    assert.equal(root.querySelectorAll('[data-ai-msg-role="assistant"]').length, 3);
+
+    // Open Save-to-Journal panel -> camera checkbox disabled by dark-period guard, test mode toggle & cancel
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-save-open]"), "save open").click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-ai-save-panel="true"]'));
+    const camCb = mustEl<HTMLInputElement>(root.querySelector("[data-ai-save-cam]"), "save cam cb");
+    assert.equal(camCb.disabled, true);
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-ai-save-mode="latest"]'),
+      "save mode latest",
+    ).click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-ai-save-mode="thread"]'),
+      "save mode thread",
+    ).click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-save-cancel]"), "save cancel").click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-ai-save-panel="true"]'), null);
+
+    // Per-bubble save button & per-bubble copy button
+    const firstAiMsgId = mustEl<HTMLElement>(
+      root.querySelector('[data-ai-msg-role="assistant"]'),
+      "first ai msg",
+    ).getAttribute("data-ai-msg-id")!;
+    mustEl<HTMLButtonElement>(
+      root.querySelector(`[data-ai-copy="${firstAiMsgId}"]`),
+      "bubble copy",
+    ).click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector(`[data-ai-save-msg="${firstAiMsgId}"]`),
+      "bubble save",
+    ).click();
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-ai-save-mode="thread"]'),
+      "save mode thread 2",
+    ).click();
+    await card.updateComplete;
+    const titleInput = mustEl<HTMLInputElement>(
+      root.querySelector("[data-ai-save-title]"),
+      "save title",
+    );
+    titleInput.value = "Saved 3-turn VPD thread";
+    titleInput.dispatchEvent(new Event("input"));
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-save-confirm]"), "save confirm").click();
+    await settle(card);
+
+    const saveCall = wsCalls.find((c) => c.type === "kraut_control/save_ai_check_to_journal");
+    assert.ok(saveCall);
+    assert.equal(saveCall.text, "Saved 3-turn VPD thread");
+    assert.equal(saveCall.attach_camera_snapshot, false);
+    assert.ok(String(saveCall.body || "").includes("Answer 3"));
+    assert.equal((saveCall.ai_metadata as Record<string, unknown>).turn_count, 3);
+    assert.ok(root.querySelector('[data-ai-last-saved="true"]')?.textContent?.includes("Saved"));
+    // Click Open journal link
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-open-journal]"), "open journal").click();
+
+    // Reach Turn 6 of 6 -> limit reached banner replaces follow-up composer
+    for (let i = 0; i < 3; i += 1) {
+      mustEl<HTMLButtonElement>(
+        root.querySelector('[data-ai-followup-chip="prioritize"]'),
+        "followup chip",
+      ).click();
+      await settle(card);
+    }
+    assert.ok(root.querySelector('[data-ai-limit-reached="true"]'));
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ai-new-chat-limit]"),
+      "new chat from limit",
+    ).click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-ai-thread="true"]'), null);
+    assert.ok(root.getElementById("form-ai-check"));
+
+    // Lights-on tent with uploaded photo -> verify camera & upload opt-in checkboxes work end-to-end
+    card.setConfig({
+      language: "en",
+      initial_tab: "ai_check",
+      tent_contexts: [
+        {
+          entry_id: "tent_chat_2",
+          name: "Lights On Tent",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local_llm",
+          ai_sections: ["live_climate", "camera"],
+          camera_count: 1,
+          can_capture_snapshot_now: true,
+          dark_period_light_leak_guard: false,
+          entities: { status: "sensor.chat_status" },
+        },
+      ],
+    });
+    await settle(card);
+    const fileInput = mustEl<HTMLInputElement>(
+      root.getElementById("in-ai-photos"),
+      "#in-ai-photos",
+    );
+    const jpgFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "leaf.jpg", {
+      type: "image/jpeg",
+    });
+    Object.defineProperty(fileInput, "files", { value: [jpgFile], configurable: true });
+    fileInput.dispatchEvent(new Event("change"));
+    for (let i = 0; i < 40 && root.querySelectorAll(".ai-photo-thumb").length < 1; i += 1) {
+      await settle(card);
+    }
+    mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").click();
+    await settle(card);
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-save-open]"), "save open 2").click();
+    await card.updateComplete;
+    const camCb2 = mustEl<HTMLInputElement>(root.querySelector("[data-ai-save-cam]"), "save cam 2");
+    assert.equal(camCb2.disabled, false);
+    camCb2.checked = true;
+    camCb2.dispatchEvent(new Event("change"));
+    const upCb = mustEl<HTMLInputElement>(
+      root.querySelector("[data-ai-save-uploads]"),
+      "save uploads",
+    );
+    assert.equal(upCb.checked, false);
+    upCb.checked = true;
+    upCb.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ai-save-confirm]"),
+      "save confirm 2",
+    ).click();
+    await settle(card);
+    const saveCall2 = wsCalls
+      .filter((c) => c.type === "kraut_control/save_ai_check_to_journal")
+      .at(-1);
+    assert.ok(saveCall2);
+    assert.equal(saveCall2.attach_camera_snapshot, true);
+    assert.ok(Array.isArray(saveCall2.uploaded_photos) && saveCall2.uploaded_photos.length === 1);
   } finally {
     card.remove();
   }

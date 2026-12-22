@@ -496,6 +496,23 @@ truth.
   `media-source://kraut_control/ai_upload/<token>` and are deleted immediately
   in a `finally:` block as soon as the analysis finishes or fails. User photos
   are independent of the tent camera's flowering dark-period guard.
+- **`history`** *(optional list of `{role: "user" | "assistant", content: str}`,
+  max `6` turns)*: Replays prior turns statelessly over `ai_task.generate_data`
+  for follow-up questions while preserving KrautControl's read-only guarantee
+  (`ADR-8`; never uses HA `conversation.process`). Prior turns are validated,
+  length-bounded, and wrapped in `<user_question>` / `<previous_answer>`
+  delimiters marked as untrusted data. Follow-up turns skip tent-camera
+  attachments by default unless `include_camera: true` is explicitly passed
+  (still dark-period-guarded).
+- **`frozen_context`** *(optional string)*: Reuses the `context_markdown`
+  snapshot returned on turn 1 so follow-up questions run against consistent
+  telemetry without re-querying Recorder statistics.
+- **`refresh_context`** *(optional boolean, default `false`)*: Rebuilds fresh
+  live climate and statistics context even when `frozen_context` is supplied.
+- **Rate limit & feedback-loop protection:** Enforces at most `1` in-flight
+  request per growbox with a `2 s` cooldown interval, and excludes saved
+  `ai_check` journal entries from `AI_SECTION_JOURNAL` by default so the model
+  never re-ingests its own past outputs as observed facts.
 
 ### `kraut_control.set_actuator_exclusion`
 
@@ -529,9 +546,16 @@ Logbook; `SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`text`** *(required string, max 1000 chars)*: Observation, feeding/watering
-  note, training step, IPM note, or milestone.
+  note, training step, IPM note, milestone, or 1-line summary title for an AI
+  check.
+- **`body`** *(optional string, max 8000 chars)*: Extended Markdown body
+  (used by saved `ai_check` entries; rendered safely via the XSS-sanitized
+  Markdown renderer in the Journal card and included as a labeled blockquote in
+  Markdown reports).
 - **`category`** *(optional, default `note`)*: `note`, `watering_feeding`,
-  `training`, `defoliation`, `transplant`, `ipm`, or `milestone`.
+  `training`, `defoliation`, `transplant`, `ipm`, `milestone`, or `ai_check`
+  (capped at `20` `ai_check` entries per run; excluded from future AI prompts
+  by default).
 - **`attach_snapshot`** *(optional, default `false`)*: Capture a new
   lights-on tent-camera JPEG snapshot and link it to the entry (strictly
   skipped during dark periods and flowering nights while still saving your
@@ -554,9 +578,9 @@ Logbook; `SupportsResponse.OPTIONAL`).
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 
-Edit (`text`, `category`, `timestamp`, `snapshot_path`, `snapshot_paths`) or
-permanently delete existing journal entries on the active run or any archived
-run.
+Edit (`text`, `body`, `category`, `timestamp`, `snapshot_path`,
+`snapshot_paths`) or permanently delete existing journal entries on the active
+run or any archived run.
 
 ### `kraut_control.delete_snapshot`
 

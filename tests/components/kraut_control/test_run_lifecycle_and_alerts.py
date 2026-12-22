@@ -1504,6 +1504,9 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
     coord = tent.runtime_data.coordinator
     await coord.async_select_phase_option("early_veg")
     monkeypatch.setattr(coord, "is_currently_lights_on", lambda: False)
+    from custom_components.kraut_control.services import ai as ai_svc_mod
+
+    hass.data.pop(ai_svc_mod._AI_RATE_LIMIT_KEY, None)
     with pytest.raises(ServiceValidationError) as dark_err:
         await hass.services.async_call(
             DOMAIN,

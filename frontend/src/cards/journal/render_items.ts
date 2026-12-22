@@ -6,8 +6,10 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { renderSafeMarkdownHtml } from "../../markdown.ts";
 import type { JournalPayload, JournalTimelineItem } from "../../types.ts";
 import {
   CAT_COLORS,
@@ -28,7 +30,9 @@ export interface TimelineItemProps {
   editingEntry: EntryEditDraft | null;
   confirmDeleteEntryId: string | null;
   confirmDeleteSnapshotPath: string | null;
+  expandedAiBodyIds?: ReadonlySet<string>;
   submitting: boolean;
+  onToggleAiBody?: (entryId: string) => void;
   onToggleConfirmDeleteSnapshot: (filePath: string) => void;
   onCancelDeleteSnapshot: () => void;
   onConfirmDeleteSnapshot: (filePath: string) => void;
@@ -221,16 +225,21 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const entryId = item.entry_id || "";
   const isEditing = Boolean(entryId) && props.editingEntry?.entryId === entryId;
   const isConfirmingDel = Boolean(entryId) && props.confirmDeleteEntryId === entryId;
+  const isAiEntry = item.category === "ai_check" || Boolean(item.ai_metadata);
+  const hasAiBody = typeof item.body === "string" && item.body.trim().length > 0;
+  const isAiBodyExpanded = Boolean(entryId && props.expandedAiBodyIds?.has(entryId));
+  const aiMeta = item.ai_metadata || null;
   const categories = payload.categories || [];
   const editTsId = `jr-edit-ts-${entryId}`;
   const footerParts = [ts, climate].filter(Boolean).join(" · ");
 
   return html`
     <div
-      class="kc-divider-item jr-item is-journal ${isEditing ? "is-editing" : ""}"
+      class="kc-divider-item jr-item is-journal ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""}"
       style="--item-accent: ${catColor}"
       data-timeline-kind="journal"
       data-entry-id=${entryId || nothing}
+      data-ai-entry=${isAiEntry ? "true" : nothing}
     >
       <div class="jr-item-icon" aria-hidden="true">
         <ha-icon icon=${catIcon}></ha-icon>
@@ -238,6 +247,14 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
       <div class="jr-item-body">
         <div class="jr-item-meta">
           <span class="jr-item-title">${item.category_label || item.category}</span>
+          ${
+            isAiEntry
+              ? html`<span class="jr-ai-badge" data-ai-badge="true">
+                <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
+                <span>${L.ai_generated_badge}</span>
+              </span>`
+              : nothing
+          }
           <span class="jr-item-sub kc-tabular">
             · ${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}
           </span>
@@ -325,7 +342,79 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 </div>
               </form>
             `
-            : html`<div class="jr-item-text">${item.text}</div>`
+            : html`
+              <div class="jr-item-text">${item.text}</div>
+              ${
+                hasAiBody
+                  ? html`
+                    <div class="jr-ai-body-wrap">
+                      <button
+                        type="button"
+                        class="jr-link-btn jr-ai-body-toggle"
+                        data-toggle-ai-body=${entryId}
+                        aria-expanded=${isAiBodyExpanded ? "true" : "false"}
+                        @click=${() => props.onToggleAiBody?.(entryId)}
+                      >
+                        <ha-icon
+                          icon=${isAiBodyExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
+                          aria-hidden="true"
+                        ></ha-icon>
+                        <span>${isAiBodyExpanded ? L.ai_body_hide : L.ai_body_show}</span>
+                      </button>
+                      ${
+                        isAiBodyExpanded
+                          ? html`<div class="jr-ai-body-md" data-ai-body-content=${entryId}>
+                            ${unsafeHTML(renderSafeMarkdownHtml(item.body || ""))}
+                          </div>`
+                          : nothing
+                      }
+                    </div>
+                  `
+                  : nothing
+              }
+              ${
+                aiMeta
+                  ? html`
+                    <details class="jr-ai-provenance" data-ai-provenance=${entryId}>
+                      <summary>${L.ai_provenance_toggle}</summary>
+                      <dl class="jr-ai-prov-list">
+                        ${
+                          aiMeta.ai_task_entity
+                            ? html`<dt>${L.ai_prov_model}</dt><dd><code>${aiMeta.ai_task_entity}</code></dd>`
+                            : nothing
+                        }
+                        ${
+                          aiMeta.focus
+                            ? html`<dt>${L.ai_prov_focus}</dt><dd>${aiMeta.focus}</dd>`
+                            : nothing
+                        }
+                        ${
+                          Array.isArray(aiMeta.included_sections) &&
+                          aiMeta.included_sections.length > 0
+                            ? html`<dt>${L.ai_prov_sections}</dt><dd>${aiMeta.included_sections.join(", ")}</dd>`
+                            : nothing
+                        }
+                        ${
+                          aiMeta.language
+                            ? html`<dt>${L.ai_prov_language}</dt><dd>${aiMeta.language}</dd>`
+                            : nothing
+                        }
+                        ${
+                          aiMeta.camera_attached
+                            ? html`<dt>${L.ai_prov_camera}</dt><dd>${L.ai_prov_camera_yes}</dd>`
+                            : nothing
+                        }
+                        ${
+                          typeof aiMeta.turn_count === "number" && aiMeta.turn_count > 1
+                            ? html`<dt>${L.ai_prov_turns}</dt><dd>${aiMeta.turn_count}</dd>`
+                            : nothing
+                        }
+                      </dl>
+                    </details>
+                  `
+                  : nothing
+              }
+            `
         }
 
         ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}

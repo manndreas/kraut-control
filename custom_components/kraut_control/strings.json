@@ -132,7 +132,8 @@
         "defoliation": "Defoliation / Lollipopping",
         "transplant": "Transplant",
         "ipm": "IPM / Pest & Health",
-        "milestone": "Milestone"
+        "milestone": "Milestone",
+        "ai_check": "AI Grow Check"
       }
     }
   },
@@ -1639,6 +1640,18 @@
         "attachments": {
           "name": "Additional photos (optional)",
           "description": "Up to 3 user photos (for example close-up leaf or canopy images) attached alongside the growbox context."
+        },
+        "history": {
+          "name": "Conversation history (optional)",
+          "description": "Optional prior user/assistant turns (up to 6 turns) replayed statelessly for follow-up questions over ai_task.generate_data."
+        },
+        "frozen_context": {
+          "name": "Frozen telemetry context (optional)",
+          "description": "Optional context_markdown snapshot returned on turn 1 so follow-up turns reuse identical telemetry without re-querying statistics."
+        },
+        "refresh_context": {
+          "name": "Refresh live telemetry",
+          "description": "Rebuild fresh live climate and statistics context even when frozen_context is supplied."
         }
       }
     },
@@ -1671,6 +1684,10 @@
         "text": {
           "name": "Journal note",
           "description": "Short grower observation, feeding note, training step, or milestone (up to 1000 characters)."
+        },
+        "body": {
+          "name": "Extended Markdown body (optional)",
+          "description": "Optional longer Markdown body (up to 8000 characters), used for saved AI Grow Check analyses."
         },
         "category": {
           "name": "Category",
@@ -1725,6 +1742,10 @@
         "text": {
           "name": "Journal note",
           "description": "Updated note text (up to 1000 characters)."
+        },
+        "body": {
+          "name": "Extended Markdown body",
+          "description": "Updated Markdown body (up to 8000 characters) or null to clear."
         },
         "category": {
           "name": "Category",
@@ -2149,11 +2170,29 @@
     "ai_max_output_tokens_reached": {
       "message": "The output token limit of {ai_entity} was reached before the analysis completed. Increase Max tokens in your AI Task integration settings (e.g. 2000–4000 for reasoning models) or select fewer data sources."
     },
+    "ai_invalid_history": {
+      "message": "Invalid AI conversation history format. Each entry must contain a valid role (user or assistant) and string content."
+    },
+    "ai_history_limit_exceeded": {
+      "message": "AI conversation turn limit reached (maximum {max_turns} turns). Start a new chat to continue."
+    },
+    "ai_history_too_long": {
+      "message": "AI conversation history exceeds the maximum allowed character budget. Start a new chat to continue."
+    },
+    "ai_request_in_progress": {
+      "message": "An AI Grow Check request is already running for {growbox}. Please wait for it to finish."
+    },
+    "ai_rate_limited": {
+      "message": "Please wait a moment before starting another AI Grow Check for {growbox}."
+    },
     "actuator_not_managed": {
       "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
     },
     "journal_text_empty": {
       "message": "Journal entry text must not be empty."
+    },
+    "journal_ai_check_limit_reached": {
+      "message": "This grow run already has the maximum of {limit} saved AI Grow Check entries. Delete an older AI entry before saving a new one."
     },
     "invalid_journal_timestamp": {
       "message": "Invalid journal timestamp format. Provide a valid ISO-8601 date/time."

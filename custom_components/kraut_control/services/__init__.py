@@ -79,7 +79,13 @@ from ..runs.export import (
 from ..runs.export_schema import ExportPayload, ExportStatisticsResolution
 from ..runs.journal import journal_entry_to_dict
 from ..runs.lifecycle import UNSET
-from .ai import ATTR_CAMERA_SCOPE, _handle_analyze_growbox
+from .ai import (
+    ATTR_CAMERA_SCOPE,
+    ATTR_FROZEN_CONTEXT,
+    ATTR_HISTORY,
+    ATTR_REFRESH_CONTEXT,
+    _handle_analyze_growbox,
+)
 from .targeting import (
     _resolve_target_coordinators,
     _strict_float,
@@ -111,6 +117,7 @@ ATTR_EXCLUDED: Final = "excluded"
 ATTR_DURATION_MINUTES: Final = "duration_minutes"
 ATTR_EXTEND: Final = "extend"
 ATTR_JOURNAL_TEXT: Final = "text"
+ATTR_JOURNAL_BODY: Final = "body"
 ATTR_JOURNAL_CATEGORY: Final = "category"
 ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
 ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
@@ -145,11 +152,20 @@ _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+_AI_HISTORY_ITEM_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required("role"): vol.In(["user", "assistant"]),
+        vol.Required("content"): cv.string,
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
 _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
     vol.Optional(ATTR_FOCUS): cv.string,
-    vol.Optional(ATTR_INCLUDE_CAMERA, default=True): cv.boolean,
+    # Omit voluptuous default so follow-up turns can distinguish omitted vs explicit include_camera.
+    vol.Optional(ATTR_INCLUDE_CAMERA): cv.boolean,
     vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
         list(AI_CAMERA_SCOPES)
     ),
@@ -163,6 +179,12 @@ _ANALYZE_GROWBOX_FIELDS: VolDictType = {
         vol.Length(max=AI_UPLOAD_MAX_PHOTOS),
         [_AI_ATTACHMENT_SCHEMA],
     ),
+    vol.Optional(ATTR_HISTORY): vol.All(
+        cv.ensure_list,
+        [_AI_HISTORY_ITEM_SCHEMA],
+    ),
+    vol.Optional(ATTR_FROZEN_CONTEXT): cv.string,
+    vol.Optional(ATTR_REFRESH_CONTEXT, default=False): cv.boolean,
 }
 ANALYZE_GROWBOX_SCHEMA: Final = vol.Schema(_ANALYZE_GROWBOX_FIELDS)
 
@@ -266,6 +288,7 @@ SET_ACTUATOR_EXCLUSION_SCHEMA: Final = vol.Schema(_SET_ACTUATOR_EXCLUSION_FIELDS
 _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Required(ATTR_JOURNAL_TEXT): cv.string,
+    vol.Optional(ATTR_JOURNAL_BODY): cv.string,
     vol.Optional(ATTR_JOURNAL_CATEGORY, default=JOURNAL_CATEGORY_NOTE): vol.In(
         list(JOURNAL_CATEGORIES)
     ),
@@ -285,6 +308,7 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Required(ATTR_ENTRY_ID): cv.string,
     vol.Optional(ATTR_RUN_ID): cv.string,
     vol.Optional(ATTR_JOURNAL_TEXT): cv.string,
+    vol.Optional(ATTR_JOURNAL_BODY): vol.Any(None, cv.string),
     vol.Optional(ATTR_JOURNAL_CATEGORY): vol.In(list(JOURNAL_CATEGORIES)),
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
@@ -617,6 +641,8 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
 
 async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     text = str(call.data[ATTR_JOURNAL_TEXT])
+    raw_body = call.data.get(ATTR_JOURNAL_BODY)
+    body = str(raw_body) if raw_body is not None else None
     category = str(call.data.get(ATTR_JOURNAL_CATEGORY, JOURNAL_CATEGORY_NOTE))
     attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
     use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
@@ -638,6 +664,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
         gb_name = entry_display_name(coord.entry)
         entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             text=text,
+            body=body,
             category=category,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
@@ -668,6 +695,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     run_id = str(raw_run_id) if raw_run_id is not None else None
     # UNSET preserves existing fields; explicit None on snapshot_path(s) clears the attachment(s).
     text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
+    body = call.data[ATTR_JOURNAL_BODY] if ATTR_JOURNAL_BODY in call.data else UNSET
     category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
     timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
     snapshot_path = call.data[ATTR_SNAPSHOT_PATH] if ATTR_SNAPSHOT_PATH in call.data else UNSET
@@ -679,6 +707,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
         entry, resolved_run_id = await coord.async_update_journal_entry(
             entry_id=entry_id,
             text=text,
+            body=body,
             category=category,
             timestamp=timestamp,
             snapshot_path=snapshot_path,

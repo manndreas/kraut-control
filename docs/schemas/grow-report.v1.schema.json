@@ -102,7 +102,8 @@
         "defoliation",
         "transplant",
         "ipm",
-        "milestone"
+        "milestone",
+        "ai_check"
       ]
     },
     "ExportSetupTier": {
@@ -343,6 +344,53 @@
         "leaf_vpd_kpa"
       ]
     },
+    "ExportAiJournalMetadata": {
+      "description": "Provenance metadata for an AI-generated journal entry (#32).",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "source": {
+          "type": "string",
+          "const": "ai"
+        },
+        "ai_task_entity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "focus": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "included_sections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "camera_attached": {
+          "type": "boolean"
+        },
+        "user_photos_attached": {
+          "type": "integer"
+        },
+        "turn_count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
     "ExportJournalEntry": {
       "description": "Single timestamped grower journal note inside a grow run.",
       "type": "object",
@@ -371,6 +419,22 @@
         },
         "text": {
           "type": "string"
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ai_metadata": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportAiJournalMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "canopy_temp_c": {
           "type": [

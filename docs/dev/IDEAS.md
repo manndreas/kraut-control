@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`, `#31`, `#34`, `#35`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`–`#35`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -40,8 +40,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
-| **P3** | **#32** | AI / Journal | Save AI Grow Check results to the journal (one click, optional photo, labeled AI-generated) | `S`–`M` | `Low` | Builds on `#27` & `TD-37`; excludes `ai_check` from future AI prompts |
-| **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
@@ -226,82 +224,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Genetics-level typical windows vs. per-cultivar free
   entry? Check drying-space readiness in the hint? Dedicated `trichome_check`
   category vs. structured note?
-
-### 32. Save AI Grow Check Results to the Journal
-
-- **Priority:** `P3` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `S` ·
-  **Risk:** `Low` (privacy & feedback-loop guardrails below)
-- **Problem:** `analyze_growbox` output in the Field Guide AI tab is ephemeral
-  (*Copy* / *Clear* only) and lost on tab close, preventing growers from
-  tracking past AI observations alongside run phases and climate snapshots.
-- **Stages:**
-  1. **Save to journal (`S`):** Add a *"Save to journal"* button creating an
-     entry with a new `ai_check` category (`JOURNAL_CATEGORIES`, icon, filter
-     chip), rendered via `renderSafeMarkdownHtml`, clearly badged as
-     **AI-generated** (`source: "ai"`) with collapsed provenance
-     (`ai_task_entity`, language, focus, `included_sections`,
-     `camera_attached`). Handle length beyond `MAX_JOURNAL_TEXT_LENGTH = 1000`
-     (either higher bounded cap for `ai_check` or summary + expandable body).
-  2. **Optional photos (`M`):** Checkbox *"Save photos with the entry"*.
-     Tent camera frames go through the dark-period-guarded snapshot pipeline
-     (`async_capture_run_snapshot`, Invariant #4). User-uploaded photos
-     currently promise immediate deletion after analysis — persisting them
-     requires an explicit per-upload opt-in (*"keep a copy in the journal"*),
-     storing resized JPEGs in the run snapshot folder. Ties into `#24`/`#27`.
-  3. **Review loop (`S`, optional):** Show *"Last saved analysis: N days ago"*
-     link in the AI tab and allow attaching a follow-up user note.
-- **Guardrails:**
-  - **No AI feedback loop:** Exclude `ai_check` journal entries from
-    `AI_SECTION_JOURNAL` in `build_ai_export_view` by default (explicit opt-in
-    only) so the model never re-ingests its own output as observed facts.
-  - Always explicit user-clicked save (never automatic); cap AI entries per run
-    (e.g. 20); mark AI blocks clearly in Markdown/JSON exports (`TD-37`).
-- **Change checklist:** `const.py`, `runs/{journal,journal_service}.py`,
-  `persistence/{store,codec}.py` (`STORAGE_MINOR_VERSION` if provenance fields
-  added), `services/ai.py`, `advisors/ai.py` (allowlist), `frontend/schemas.py`
-  → `ws_types.ts`, `ai_check.ts`, journal card, `locale/{en,de}.json`,
-  strings/translations/icons, `docs/{CONTROLS,DASHBOARD}.md`, Field Guide,
-  security/XSS/allowlist/guard tests.
-- **Open questions:** Raise cap for `ai_check` vs. add a separate `body` field
-  (also useful for `#29`)? Save verbatim only or with a 1-line title?
-
-### 33. AI Grow Check as a Conversation (Echoed Question + Follow-Ups)
-
-- **Priority:** `P3` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `S` ·
-  **Risk:** `Low–Medium` (token cost, prompt-injection surface; stays strictly
-  read-only)
-- **Current state:** `analyze_growbox` is single-turn over
-  `ai_task.generate_data`; the focus prompt is not echoed next to the answer,
-  and follow-up questions require starting from scratch.
-- **Architecture constraint (`ADR-8`):** Keep `ai_task.generate_data` with
-  **stateless history replay** rather than switching to HA's
-  `conversation.process` (Assist agents may expose device-control tools,
-  breaking KrautControl's read-only AI guarantee).
-- **Stages:**
-  1. **Echo the question (`S`):** Render user prompt bubble (or *"General
-     check"* + metadata chips: included sections, photo count, timestamp) above
-     the AI bubble; echo `focus` and `generated_at` in the response.
-  2. **Stateless follow-ups (`M`):** Thread UI + composer under the response
-     (Enter to send, Cancel while busy, *New chat*, per-bubble *Copy*, 3–4
-     static translated follow-up chips, `360px` & `UX-01` safe). Extend
-     `analyze_growbox` with optional validated `history` (max 6 turns,
-     per-message + total character caps, whitelisted roles `user|assistant`);
-     wrap prior user/assistant turns in `<user_question>` / `<previous_answer>`
-     tagged as untrusted data. Freeze turn-1 telemetry context (with optional
-     *"Refresh data"* toggle); attach photos on turn 1 only (explicit new
-     camera capture stays dark-period-guarded). Conversation lives in card
-     session memory only (nothing persisted).
-  3. **Save thread (`S`, with `#32`):** Save full Q/A thread or single answer
-     to the journal as `ai_check`.
-- **Guardrails:** Visible turn budget (*"3 of 6"*), per-entry rate limit
-  (1 in-flight, min 2 s interval), prompt-injection sanitization tests on
-  history, and clear cloud-privacy notice next to the composer.
-- **Change checklist:** `services/ai.py` + `services.yaml`, `advisors/ai.py`,
-  `frontend/schemas.py` → `ws_types.ts`, `field_guide/tabs/ai_check.ts`,
-  `locale/{en,de}.json`, strings/translations, `docs/{CONTROLS,DASHBOARD}.md`,
-  Field Guide, history/injection/guard tests.
-- **Open questions:** Default to frozen context vs. refresh each turn? Is 6
-  turns the right cap? Static follow-up chips vs. AI-generated suggestions?
 
 ### 36. Try-It Demo Instance for Interested Users
 

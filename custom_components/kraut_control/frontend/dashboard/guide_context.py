@@ -33,6 +33,7 @@ from ...const import (
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_SHOW_FIELD_GUIDE,
+    JOURNAL_CATEGORY_AI_CHECK,
 )
 from ...engine.models import GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language, t_section
@@ -47,11 +48,13 @@ from ..field_guide import (
 )
 from ..schemas import PhaseTipPayload
 from .common import (
+    _build_entry_paths,
     _language_for_hass,
     _loaded_entries,
     _lookup_entity_id,
     _resolve_entry,
     _scoped_entity_registry_cache,
+    _subview_paths_for,
 )
 
 _VALID_GENETICS: Final[dict[str, GeneticsType]] = {g.value: g for g in GeneticsType}
@@ -297,9 +300,25 @@ def _build_tent_guide_targets(eff: Any) -> dict[str, Any]:
     return targets_dict
 
 
+def _latest_ai_check_summary(entry: KrautControlConfigEntry) -> dict[str, Any] | None:
+    """Return compact summary of the latest saved ``ai_check`` journal entry in the active run."""
+    journal = entry.runtime_data.coordinator.stored_state.current_run_journal
+    for item in reversed(journal):
+        if item.category == JOURNAL_CATEGORY_AI_CHECK:
+            return {
+                "entry_id": item.entry_id,
+                "timestamp_utc": item.timestamp_utc.isoformat(),
+                "run_day": item.run_day,
+                "text": item.text,
+            }
+    return None
+
+
 def _build_tent_guide_context(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
+    *,
+    journal_view_path: str | None = None,
 ) -> dict[str, Any]:
     """Build per-tent entity IDs and active effective targets for live Field Guide comparisons."""
     coord = entry.runtime_data.coordinator
@@ -326,6 +345,8 @@ def _build_tent_guide_context(
         "targets": _build_tent_guide_targets(eff),
         "entities": _collect_tent_guide_entities(entity_reg, entry),
     }
+    if journal_view_path:
+        ctx["journal_view_path"] = journal_view_path
     raw_ai = entry.options.get(CONF_AI_TASK_ENTITY)
     if isinstance(raw_ai, str) and raw_ai.strip():
         ctx["ai_task_entity"] = raw_ai.strip()
@@ -333,6 +354,11 @@ def _build_tent_guide_context(
         cam_count = len(resolve_configured_cameras(entry.options))
         if cam_count > 0:
             ctx["camera_count"] = cam_count
+        ctx["can_capture_snapshot_now"] = bool(
+            cam_count > 0 and coord.camera_capture_block_key() is None
+        )
+        ctx["dark_period_light_leak_guard"] = bool(eff.dark_period_light_leak_guard)
+        ctx["last_ai_check"] = _latest_ai_check_summary(entry)
     if (snap := _entry_live_telemetry(entry)) is not None:
         ctx["snapshot"] = snap
     return ctx
@@ -389,7 +415,27 @@ def _build_field_guide_kwargs(
         )
         for e in guide_entries
     ]
-    tent_contexts = [_build_tent_guide_context(entity_reg, e) for e in guide_entries]
+    all_loaded = _loaded_entries(hass)
+    entry_paths = _build_entry_paths(
+        all_loaded or guide_entries,
+        has_lung_rooms=any(
+            e.runtime_data.coordinator.lung_room_subentry is not None
+            for e in (all_loaded or guide_entries)
+        ),
+        show_guide_tab=any(_show_field_guide_for_entry(e) for e in (all_loaded or guide_entries)),
+    )
+    tent_contexts = [
+        _build_tent_guide_context(
+            entity_reg,
+            e,
+            journal_view_path=(
+                _subview_paths_for(entry_paths[e.entry_id])[0]
+                if e.entry_id in entry_paths
+                else None
+            ),
+        )
+        for e in guide_entries
+    ]
     return {
         "language": language,
         "active_phase": first_entry.runtime_data.coordinator.stored_state.active_phase,

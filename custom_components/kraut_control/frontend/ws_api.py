@@ -12,12 +12,17 @@ from typing import Any
 import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 
-from ..advisors.ai import AI_UPLOAD_MAX_BYTES
+from ..advisors.ai import AI_UPLOAD_MAX_BYTES, AI_UPLOAD_MAX_PHOTOS
 from ..coercion import opt_str
-from ..const import DEFAULT_ACTION_HINT_SNOOZE_MINUTES, EXPORT_DIR_NAME
+from ..const import (
+    DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
+    EXPORT_DIR_NAME,
+    JOURNAL_CATEGORY_AI_CHECK,
+)
 from ..engine import ACTION_HINT_CODE_SET
-from ..media_source import store_ephemeral_ai_photo
+from ..media_source import store_ephemeral_ai_photo, validate_image_magic_bytes
 from ..settings_catalog import SettingValidationError
 from .const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
@@ -36,6 +41,7 @@ from .const import (
     WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
     WS_TYPE_RUN_OVERVIEW,
+    WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
@@ -524,6 +530,109 @@ async def _ws_handle_ai_upload_photo(
     )
 
 
+async def _decode_validated_base64_image(
+    hass: HomeAssistant,
+    raw_in: Any,
+) -> tuple[bytes | None, str | None, str | None]:
+    """Decode and validate one base64/data-URI image payload under ``AI_UPLOAD_MAX_BYTES``."""
+    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
+    if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
+        return None, "photo_size_exceeded", "Image exceeds the 2 MB upload limit."
+    raw_payload = raw_in.strip()
+    if raw_payload.startswith("data:") and ";base64," in raw_payload:
+        raw_payload = raw_payload.split(";base64,", 1)[1].strip()
+    if not raw_payload or len(raw_payload) > max_encoded:
+        return None, "photo_size_exceeded", "Image exceeds the 2 MB upload limit."
+    try:
+        raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
+    except ValueError, binascii.Error:
+        return None, "invalid_base64", "Invalid base64 image payload."
+    if not raw_bytes or len(raw_bytes) > AI_UPLOAD_MAX_BYTES:
+        return None, "photo_size_exceeded", "Image exceeds the 2 MB upload limit."
+    if validate_image_magic_bytes(raw_bytes) is None:
+        return (
+            None,
+            "invalid_image_format",
+            "Unsupported image format (must be JPEG, PNG, or WebP).",
+        )
+    return raw_bytes, None, None
+
+
+@websocket_api.async_response
+async def _ws_handle_save_ai_check_to_journal(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Save an AI Grow Check result (and optional opt-in photos) as an ``ai_check`` journal entry."""
+    entry = _resolve_entry_for_widget(
+        hass,
+        growbox=opt_str(msg.get("growbox")),
+        entity_id=opt_str(msg.get("entity_id")),
+    )
+    if entry is None:
+        connection.send_error(msg["id"], "growbox_not_found", "Growbox not found.")
+        return
+
+    text = str(msg.get("text") or "").strip()
+    raw_body = msg.get("body")
+    body = str(raw_body) if isinstance(raw_body, str) else None
+    raw_meta = msg.get("ai_metadata")
+    ai_metadata = raw_meta if isinstance(raw_meta, Mapping) else None
+    attach_camera = bool(msg.get("attach_camera_snapshot", False))
+    raw_uploads = msg.get("uploaded_photos")
+    decoded_uploads: list[bytes] = []
+    if isinstance(raw_uploads, list):
+        if len(raw_uploads) > AI_UPLOAD_MAX_PHOTOS:
+            connection.send_error(
+                msg["id"],
+                "photo_limit_exceeded",
+                f"At most {AI_UPLOAD_MAX_PHOTOS} uploaded photos can be saved per AI check.",
+            )
+            return
+        for raw_img in raw_uploads:
+            raw_bytes, err_code, err_msg = await _decode_validated_base64_image(hass, raw_img)
+            if err_code is not None or raw_bytes is None:
+                connection.send_error(
+                    msg["id"],
+                    err_code or "invalid_image_format",
+                    err_msg or "Invalid uploaded image.",
+                )
+                return
+            decoded_uploads.append(raw_bytes)
+
+    coord = entry.runtime_data.coordinator
+    try:
+        j_entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
+            text=text,
+            body=body,
+            category=JOURNAL_CATEGORY_AI_CHECK,
+            ai_metadata=ai_metadata,
+            attach_snapshot=attach_camera,
+            uploaded_photos=decoded_uploads or None,
+        )
+    except ServiceValidationError as err:
+        connection.send_error(
+            msg["id"],
+            err.translation_key or "validation_error",
+            str(err),
+        )
+        return
+
+    connection.send_result(
+        msg["id"],
+        {
+            "entry_id": j_entry.entry_id,
+            "run_id": resolved_run_id,
+            "timestamp_utc": j_entry.timestamp_utc.isoformat(),
+            "run_day": j_entry.run_day,
+            "text": j_entry.text,
+            "snapshot_status": snap_status,
+            "snapshot_paths": list(j_entry.snapshot_paths),
+        },
+    )
+
+
 @websocket_api.async_response
 async def _ws_handle_snooze_action_hint(
     hass: HomeAssistant,
@@ -669,6 +778,23 @@ def register_ws_commands(hass: HomeAssistant) -> None:
             {
                 vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
                 vol.Required("data"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+        _ws_handle_save_ai_check_to_journal,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+                vol.Required("text"): str,
+                vol.Optional("body"): str,
+                vol.Optional("ai_metadata"): dict,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+                vol.Optional("attach_camera_snapshot"): bool,
+                vol.Optional("uploaded_photos"): [str],
             }
         ),
     )

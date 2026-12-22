@@ -461,3 +461,45 @@ Original idea numbers are preserved so references from
   sparklines + **Day vs. Night Climate Summary** table + coverage notes, AI
   allowlist stripping of bulky hourly arrays, and an **Include hourly climate
   data & `climate.csv`** toggle in the Grow Journal Export drawer.
+
+### 32. Save AI Grow Check Results to the Journal
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.4, Stages 1–3)
+- **Effort:** `S`–`M`
+- **Summary:** Added the `ai_check` journal category (`JOURNAL_CATEGORIES`,
+  `mdi:creation` icon, purple accent, category filter chip), extended
+  `RunJournalEntry` (`STORAGE_MINOR_VERSION = 22`) with optional `body` (up to
+  `8000` chars) and hashable `AiJournalMetadata` provenance (`source: "ai"`,
+  `ai_task_entity`, `language`, `focus`, `included_sections`,
+  `camera_attached`, `user_photos_attached`, `turn_count`), enforced a
+  `20`-entry per-run cap on `ai_check` entries, and excluded `ai_check` entries
+  from `AI_SECTION_JOURNAL` by default to prevent AI feedback loops. Added the
+  authenticated `kraut_control/save_ai_check_to_journal` WebSocket supporting
+  single-answer or full-thread saves, dark-period-guarded fresh tent-camera
+  snapshots (Invariant #4), and explicit opt-in (default OFF) persistence of
+  resized user-uploaded photos (`exclude_from_timelapse = true`). Upgraded
+  `custom:kraut-control-journal-card` to render **AI-generated** badges,
+  expandable XSS-safe Markdown (`frontend/src/markdown.ts`), collapsed
+  provenance `<details>`, and body search, surfaced a *"Last saved analysis"*
+  banner with Journal shortcut in the Field Guide AI tab, and updated
+  `grow-report.v1.schema.json` and Markdown exports (`[AI-generated]`).
+
+### 33. AI Grow Check as a Conversation (Echoed Question + Follow-Ups)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.4, Stages 1–3)
+- **Effort:** `M`
+- **Summary:** Extended `kraut_control.analyze_growbox` and the Field Guide AI
+  tab with stateless multi-turn conversations strictly over
+  `ai_task.generate_data` (preserving `ADR-8` read-only AI without HA
+  `conversation.process`): echoed user question / **General check** bubbles
+  with metadata chips (`focus`, `generated_at`, `language`, `turn_number`,
+  `max_turns`), follow-up thread composer (Enter to send, Cancel while busy,
+  **New chat**, per-bubble Copy, 4 static bilingual quick-follow-up chips,
+  visible `Turn N of 6` budget, cloud-privacy notice, `360px`-safe layout),
+  validated `history` replay (max `6` turns, strict `user|assistant` role
+  whitelist, per-message and total char caps, untrusted XML wrapper tag
+  sanitization), frozen turn-1 telemetry (`context_markdown` / `frozen_context`)
+  with an optional **Refresh live data** toggle, turn-1-only default camera
+  attachments (dark-period-guarded when re-requested), per-growbox concurrency
+  & `2 s` cooldown rate-limiting, and in-memory-only thread state unless
+  explicitly saved via `#32`.

@@ -2373,6 +2373,7 @@
                     'entry_id': '01KRAUTSNAPSHOTENTRY000000',
                     'genetics': 'photoperiod',
                     'is_lights_on': False,
+                    'journal_view_path': 'snapshot_growbox-journal',
                     'name': 'Snapshot Growbox',
                     'night_leaf_offset_c': 0.0,
                     'phase': 'early_flower',

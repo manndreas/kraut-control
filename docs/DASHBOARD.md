@@ -121,7 +121,11 @@ hashed card chunks on demand):
   live sensor chips, and one-click AI handoff), dedicated **AI Grow Check**
   (shown when an `ai_task.*` entity is linked, with bilingual prompt chips,
   multi-line composer, inline selectable telemetry sources, ephemeral user photo
-  uploads, and XSS-safe Markdown output), **Calculators** (segmented switcher
+  uploads, echoed question & stateless follow-up conversation up to `6` turns
+  over `ai_task.generate_data` with frozen turn-1 telemetry + optional *Refresh
+  live data* toggle, cancelable in-flight requests, quick follow-up chips, and
+  explicit **Save to journal** with optional dark-period-guarded tent camera
+  snapshot or opt-in uploaded photos), **Calculators** (segmented switcher
   for PPFD↔DLI, Leaf VPD/dew-point, Night-Spike & `g/m³` air exchange, and
   EC↔PPM / RO water mix with live-sync sliders and interactive charts),
   **Targets** (responsive phase & substrate matrices, progression & VWC charts,

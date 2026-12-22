@@ -698,6 +698,51 @@ def _append_run_photos_markdown(
         lines.append("")
 
 
+def _append_journal_entry_markdown(
+    lines: list[str],
+    j_item: Mapping[str, Any],
+    map_media: Any,
+) -> None:
+    meta_parts = [
+        f"Day {j_item.get('run_day', 1)}",
+        f"`{j_item.get('phase', '')}` (day {j_item.get('phase_day', 1)})",
+        f"`{j_item.get('category', 'note')}`",
+    ]
+    ai_meta = j_item.get("ai_metadata")
+    if j_item.get("category") == "ai_check" or isinstance(ai_meta, Mapping):
+        meta_parts.append("[AI-generated]")
+    if metric_str := _format_climate_metric_triplet(j_item):
+        meta_parts.append(metric_str)
+    ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
+    prefix = f"`{ts_short}` · " if ts_short else ""
+    text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
+    photo_suffix = _format_journal_photo_suffix(j_item, map_media)
+    lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
+    if isinstance(ai_meta, Mapping):
+        prov = _format_ai_provenance_parts(ai_meta)
+        if prov:
+            lines.append(f"  > _AI provenance: {' · '.join(prov)}_")
+    raw_body = j_item.get("body")
+    if isinstance(raw_body, str) and raw_body.strip():
+        for body_line in raw_body.strip().splitlines():
+            lines.append(f"  > {body_line}" if body_line.strip() else "  >")
+
+
+def _format_ai_provenance_parts(ai_meta: Mapping[str, Any]) -> list[str]:
+    prov: list[str] = []
+    if ai_meta.get("ai_task_entity"):
+        prov.append(f"model `{_md_inline(ai_meta['ai_task_entity'])}`")
+    if ai_meta.get("language"):
+        prov.append(f"lang `{_md_inline(ai_meta['language'])}`")
+    if isinstance(ai_meta.get("turn_count"), int) and ai_meta["turn_count"] > 1:
+        prov.append(f"{ai_meta['turn_count']} turns")
+    if ai_meta.get("camera_attached"):
+        prov.append("camera attached")
+    if isinstance(ai_meta.get("included_sections"), list) and ai_meta["included_sections"]:
+        prov.append(f"sections: {', '.join(str(s) for s in ai_meta['included_sections'])}")
+    return prov
+
+
 def _append_run_journal_and_media(
     lines: list[str],
     run: Mapping[str, Any],
@@ -716,18 +761,7 @@ def _append_run_journal_and_media(
     if journal:
         lines.extend([f"#### Grow Journal ({len(journal)})", ""])
         for j_item in journal:
-            meta_parts = [
-                f"Day {j_item.get('run_day', 1)}",
-                f"`{j_item.get('phase', '')}` (day {j_item.get('phase_day', 1)})",
-                f"`{j_item.get('category', 'note')}`",
-            ]
-            if metric_str := _format_climate_metric_triplet(j_item):
-                meta_parts.append(metric_str)
-            ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
-            prefix = f"`{ts_short}` · " if ts_short else ""
-            text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
-            photo_suffix = _format_journal_photo_suffix(j_item, _map_media)
-            lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
+            _append_journal_entry_markdown(lines, j_item, _map_media)
         lines.append("")
 
     _append_run_timelapse_markdown(lines, run, _map_media)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .migration import async_migrate_entry
 from .store import (
+    AiJournalMetadata,
     KrautControlStore,
     LastRunSummary,
     PhaseRecord,
@@ -17,6 +18,7 @@ from .store import (
 )
 
 __all__ = [
+    "AiJournalMetadata",
     "KrautControlStore",
     "LastRunSummary",
     "PhaseRecord",

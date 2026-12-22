@@ -343,6 +343,20 @@ analyze_growbox:
           accept:
             - "image/*"
           multiple: true
+    history:
+      required: false
+      selector:
+        object:
+    frozen_context:
+      required: false
+      selector:
+        text:
+          multiline: true
+    refresh_context:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 set_actuator_exclusion:
   target:
@@ -382,6 +396,11 @@ add_journal_entry:
       selector:
         text:
           multiline: true
+    body:
+      required: false
+      selector:
+        text:
+          multiline: true
     category:
       required: false
       default: note
@@ -395,6 +414,7 @@ add_journal_entry:
             - transplant
             - ipm
             - milestone
+            - ai_check
           translation_key: journal_category
     attach_snapshot:
       required: false
@@ -454,6 +474,11 @@ update_journal_entry:
       selector:
         text:
           multiline: true
+    body:
+      required: false
+      selector:
+        text:
+          multiline: true
     category:
       required: false
       selector:
@@ -466,6 +491,7 @@ update_journal_entry:
             - transplant
             - ipm
             - milestone
+            - ai_check
           translation_key: journal_category
     timestamp:
       required: false

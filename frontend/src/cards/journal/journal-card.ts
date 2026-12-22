@@ -129,6 +129,7 @@ export class KrautControlJournalCard extends LitElement {
     _feedbackKind: { state: true },
     _error: { state: true },
     _mediaUrls: { state: true },
+    _expandedAiBodyIds: { state: true },
   };
 
   static getStubConfig(): JournalCardConfig {
@@ -181,6 +182,7 @@ export class KrautControlJournalCard extends LitElement {
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
   declare private _error: string | null;
   declare private _mediaUrls: Record<string, string>;
+  declare private _expandedAiBodyIds: ReadonlySet<string>;
 
   constructor() {
     super();
@@ -206,6 +208,7 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     this._error = null;
     this._mediaUrls = {};
+    this._expandedAiBodyIds = new Set();
     this._lightboxCtrl = new JournalLightboxController(this, {
       getPayload: () => this._payload,
       getLang: () => this._resolvedLang(),
@@ -799,7 +802,17 @@ export class KrautControlJournalCard extends LitElement {
       editingEntry: c.editingEntry,
       confirmDeleteEntryId: c.confirmDeleteEntryId,
       confirmDeleteSnapshotPath: c.confirmDeleteSnapshotPath,
+      expandedAiBodyIds: this._expandedAiBodyIds,
       submitting: c.submitting,
+      onToggleAiBody: (entryId) => {
+        const next = new Set(this._expandedAiBodyIds);
+        if (next.has(entryId)) {
+          next.delete(entryId);
+        } else {
+          next.add(entryId);
+        }
+        this._expandedAiBodyIds = next;
+      },
       onToggleConfirmDeleteSnapshot: (fp) => c.toggleConfirmDeleteSnapshot(fp),
       onCancelDeleteSnapshot: () => c.cancelConfirmDeleteSnapshot(),
       onConfirmDeleteSnapshot: (fp) => {
@@ -883,6 +896,7 @@ export class KrautControlJournalCard extends LitElement {
     if (!queryLower) return true;
     const hay = [
       item.text,
+      item.body,
       item.note,
       item.camera_label,
       item.category_label,

@@ -132,7 +132,8 @@
         "defoliation": "Entlauben / Lollipopping",
         "transplant": "Umtopfen",
         "ipm": "IPM / Pflanzenschutz",
-        "milestone": "Meilenstein"
+        "milestone": "Meilenstein",
+        "ai_check": "KI-Grow-Check"
       }
     }
   },
@@ -1639,6 +1640,18 @@
         "attachments": {
           "name": "Zusätzliche Fotos (optional)",
           "description": "Bis zu 3 eigene Fotos (z. B. Nahaufnahmen von Blättern oder Blüten), die zusätzlich zum Growbox-Kontext angehängt werden."
+        },
+        "history": {
+          "name": "Gesprächsverlauf (optional)",
+          "description": "Optionale frühere Nutzer-/KI-Beiträge (bis zu 6 Runden), die zustandslos für Rückfragen über ai_task.generate_data mitgegeben werden."
+        },
+        "frozen_context": {
+          "name": "Eingefrorener Telemetrie-Kontext (optional)",
+          "description": "Optionaler context_markdown-Stand aus Runde 1, damit Folgefragen auf identischer Telemetrie aufbauen ohne Statistiken neu zu laden."
+        },
+        "refresh_context": {
+          "name": "Live-Telemetrie aktualisieren",
+          "description": "Erstellt frische Live-Klima- und Statistikdaten auch dann, wenn frozen_context übergeben wurde."
         }
       }
     },
@@ -1671,6 +1684,10 @@
         "text": {
           "name": "Tagebuch-Notiz",
           "description": "Kurze Beobachtung, Dünge-/Gießnotiz, Trainingsschritt oder Meilenstein (bis 1000 Zeichen)."
+        },
+        "body": {
+          "name": "Erweiterter Markdown-Text (optional)",
+          "description": "Optionaler längerer Markdown-Inhalt (bis 8000 Zeichen), z. B. für gespeicherte KI-Grow-Checks."
         },
         "category": {
           "name": "Kategorie",
@@ -1725,6 +1742,10 @@
         "text": {
           "name": "Tagebuch-Notiz",
           "description": "Aktualisierter Notiztext (bis 1000 Zeichen)."
+        },
+        "body": {
+          "name": "Erweiterter Markdown-Text",
+          "description": "Aktualisierter Markdown-Inhalt (bis 8000 Zeichen) oder null zum Leeren."
         },
         "category": {
           "name": "Kategorie",
@@ -2149,11 +2170,29 @@
     "ai_max_output_tokens_reached": {
       "message": "Das Ausgabe-Token-Limit von {ai_entity} wurde erreicht, bevor die Analyse fertig war. Erhöhe Max tokens in den Einstellungen deiner AI-Task-Integration (z. B. 2000–4000 bei Reasoning-Modellen) oder wähle weniger Datenquellen."
     },
+    "ai_invalid_history": {
+      "message": "Ungültiges Format für den KI-Gesprächsverlauf. Jeder Eintrag benötigt eine gültige Rolle (user oder assistant) und Textinhalt."
+    },
+    "ai_history_limit_exceeded": {
+      "message": "Das Rundenlimit für den KI-Chat wurde erreicht (maximal {max_turns} Runden). Starte einen neuen Chat, um fortzufahren."
+    },
+    "ai_history_too_long": {
+      "message": "Der KI-Gesprächsverlauf überschreitet das zulässige Zeichenlimit. Starte einen neuen Chat, um fortzufahren."
+    },
+    "ai_request_in_progress": {
+      "message": "Für {growbox} läuft bereits eine KI-Grow-Check-Anfrage. Bitte warte kurz, bis sie abgeschlossen ist."
+    },
+    "ai_rate_limited": {
+      "message": "Bitte warte einen kurzen Moment vor der nächsten KI-Grow-Check-Anfrage für {growbox}."
+    },
     "actuator_not_managed": {
       "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
     },
     "journal_text_empty": {
       "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
+    },
+    "journal_ai_check_limit_reached": {
+      "message": "In diesem Durchgang wurde das Maximum von {limit} gespeicherten KI-Grow-Checks erreicht. Lösche zuerst einen älteren KI-Eintrag."
     },
     "invalid_journal_timestamp": {
       "message": "Ungültiges Zeitstempel-Format. Bitte ein gültiges ISO-8601-Datum mit Uhrzeit angeben."
