@@ -30,6 +30,7 @@ from ..const import (
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_PPFD_SENSOR,
@@ -122,6 +123,7 @@ _RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
     "add_cooling_or_shading": "cooling",
     "cooling_at_capacity": "cooling",
     "add_lung_room_sensors": "lung_room",
+    "add_outdoor_humidity_sensor": "safety_sensors",
 }
 
 
@@ -387,13 +389,19 @@ def _build_safety_sensor_details(
         discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates
     ):
         sec_details.append(DetailSpec("power_kwh"))
-    for opt_key, spec_key in (
-        (CONF_CO2_SENSOR, "co2"),
-        (CONF_OUTDOOR_WEATHER_ENTITY, "outdoor"),
-        (CONF_TENT_CAMERA, "camera"),
-    ):
-        if _opt_str(opts.get(opt_key)):
-            sec_details.append(DetailSpec(spec_key))
+    if _opt_str(opts.get(CONF_CO2_SENSOR)):
+        sec_details.append(DetailSpec("co2"))
+    outdoor_eid = _opt_str(opts.get(CONF_OUTDOOR_WEATHER_ENTITY))
+    outdoor_hum_eid = _opt_str(opts.get(CONF_OUTDOOR_HUMIDITY_SENSOR))
+    if outdoor_eid is not None:
+        if outdoor_eid.startswith("sensor.") and outdoor_hum_eid is None:
+            sec_details.append(DetailSpec("outdoor_single_sensor"))
+        else:
+            sec_details.append(DetailSpec("outdoor"))
+    elif outdoor_hum_eid is not None:
+        sec_details.append(DetailSpec("outdoor_single_sensor"))
+    if _opt_str(opts.get(CONF_TENT_CAMERA)):
+        sec_details.append(DetailSpec("camera"))
     return tuple(sec_details) if sec_details else (DetailSpec("default_canopy"),)
 
 
@@ -793,11 +801,26 @@ def evaluate_setup_advisor(
     recs: list[HardwareRecommendation] = []
     suppressed_room_ok: set[str] = set()
 
-    # 1) Immediate P0 safety check (never waits for 72 h climate warmup)
+    # 1) Immediate P0 safety & configuration checks (never wait for 72 h climate warmup)
     if cap_by_key["irrigation"].tier != TIER_NONE and not _opt_str(
         entry.options.get(CONF_LEAK_SENSOR)
     ):
         recs.append(HardwareRecommendation(code="add_leak_sensor", priority="P0"))
+
+    outdoor_eid = _opt_str(entry.options.get(CONF_OUTDOOR_WEATHER_ENTITY))
+    outdoor_hum_eid = _opt_str(entry.options.get(CONF_OUTDOOR_HUMIDITY_SENSOR))
+    has_room_vent = any(
+        _opt_str(sub.data.get(CONF_ROOM_VENTILATION_ENTITY))
+        or _opt_str(sub.data.get(CONF_ROOM_EXTRACT_FAN))
+        for sub in _subentries_of(entry, SUBENTRY_TYPE_LUNG_ROOM)
+    )
+    if (
+        has_room_vent
+        and outdoor_eid is not None
+        and outdoor_eid.startswith("sensor.")
+        and outdoor_hum_eid is None
+    ):
+        recs.append(HardwareRecommendation(code="add_outdoor_humidity_sensor", priority="P3"))
 
     observed = _safe_nonneg(unmet_demand.observed_hours)
     safe_warmup = _safe_nonneg(warmup_hours)

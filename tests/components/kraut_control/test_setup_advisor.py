@@ -1228,3 +1228,114 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
     assert cool_cap.advisor_status == ADVISOR_STATUS_BOTTLENECK
     md_de = format_setup_advisor_markdown([rep_hum_sat], language="de")
     assert "Befeuchter am Limit" in md_de
+
+
+async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
+    hass: HomeAssistant,
+) -> None:
+    """Verify outdoor_humidity_sensor merging, Setup Advisor KWL hint, and diagnostics redaction."""
+    from custom_components.kraut_control.const import (
+        CONF_OUTDOOR_HUMIDITY_SENSOR,
+        CONF_OUTDOOR_WEATHER_ENTITY,
+        CONF_ROOM_NAME,
+        CONF_ROOM_VENTILATION_ENTITY,
+    )
+    from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.kraut_control.telemetry import read_outdoor_zone
+
+    hass.states.async_set(
+        "sensor.outdoor_t",
+        "14.5",
+        {"unit_of_measurement": "°C", "device_class": "temperature"},
+    )
+    hass.states.async_set(
+        "sensor.outdoor_rh",
+        "48.0",
+        {"unit_of_measurement": "%", "device_class": "humidity"},
+    )
+    hass.states.async_set("weather.local", "cloudy", {"temperature": 16.0})
+
+    # 1) read_outdoor_zone combines temp-only sensor.* + outdoor_humidity_sensor
+    combined = read_outdoor_zone(
+        hass,
+        {
+            CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outdoor_rh",
+        },
+    )
+    assert combined is not None
+    assert combined.temperature_c == 14.5
+    assert combined.relative_humidity_pct == 48.0
+
+    # Dedicated outdoor humidity sensor alone also works; weather.* without humidity is complemented
+    hum_only = read_outdoor_zone(hass, {CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outdoor_rh"})
+    assert hum_only is not None
+    assert hum_only.temperature_c is None
+    assert hum_only.relative_humidity_pct == 48.0
+
+    weather_plus_hum = read_outdoor_zone(
+        hass,
+        {
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.local",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outdoor_rh",
+        },
+    )
+    assert weather_plus_hum is not None
+    assert weather_plus_hum.temperature_c == 16.0
+    assert weather_plus_hum.relative_humidity_pct == 48.0
+
+    # 2) Setup Advisor warns immediately when a KWL Lung Room has a single outdoor sensor.*
+    kwl_sub = {
+        "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+        "title": "Grow Room",
+        "unique_id": "lr_kwl",
+        "data": MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Grow Room",
+                CONF_ROOM_VENTILATION_ENTITY: "fan.kwl",
+            }
+        ),
+    }
+    entry_single = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="KWL Tent",
+        data={CONF_NAME: "KWL Tent", CONF_GROW_LIGHT: "light.dim", CONF_EXHAUST_FAN: "fan.exh"},
+        options={CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t"},
+        subentries_data=[kwl_sub],
+    )
+    rep_single = evaluate_setup_advisor(
+        hass,
+        entry_single,
+        unmet_demand=UnmetDemandCounters(observed_hours=2.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert [r.code for r in rep_single.recommendations] == ["add_outdoor_humidity_sensor"]
+    sec_single = next(c for c in rep_single.capabilities if c.key == "safety_sensors")
+    assert "single sensor" in sec_single.format_detail(lang="en").lower()
+    assert "Außenfeuchte-Sensor" in format_setup_advisor_markdown([rep_single], language="de")
+
+    # Pairing outdoor_humidity_sensor clears the warning and redacts both entities in diagnostics
+    entry_paired = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="KWL Tent Paired",
+        data={CONF_NAME: "KWL Tent Paired"},
+        options={
+            CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outdoor_rh",
+        },
+        subentries_data=[kwl_sub],
+    )
+    rep_paired = evaluate_setup_advisor(
+        hass,
+        entry_paired,
+        unmet_demand=UnmetDemandCounters(observed_hours=2.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert rep_paired.recommendations == ()
+    diag = await async_get_config_entry_diagnostics(hass, entry_paired)
+    assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == "**REDACTED**"
+    assert diag["entry"]["options"][CONF_OUTDOOR_HUMIDITY_SENSOR] == "**REDACTED**"

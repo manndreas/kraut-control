@@ -449,23 +449,26 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
         parts.append(f"RH {lr.relative_humidity_pct:.1f}%")
     if lm is not None:
         parts.append(f"AH {lm.absolute_humidity_g_m3:.2f} g/m³")
-    if gm is not None and lm is not None:
-        delta_ah = gm.absolute_humidity_g_m3 - lm.absolute_humidity_g_m3
+    if gm is not None and lr.temperature_c is not None:
         feas = evaluate_ventilation_feasibility(
             source_zone=ZoneKind.LUNG_ROOM,
-            source_temp_c=lm.air_temp_c,
-            source_rh_pct=lm.relative_humidity_pct,
+            source_temp_c=lr.temperature_c,
+            source_rh_pct=lr.relative_humidity_pct,
             target_zone=ZoneKind.GROWBOX,
             target_temp_c=gm.air_temp_c,
             target_rh_pct=gm.relative_humidity_pct,
         )
-        parts.append(f"ΔAH (tent - room) {delta_ah:+.2f} g/m³")
+        if lm is not None:
+            delta_ah = gm.absolute_humidity_g_m3 - lm.absolute_humidity_g_m3
+            parts.append(f"ΔAH (tent - room) {delta_ah:+.2f} g/m³")
         parts.append(
             f"Passive exhaust cooling: {'feasible' if feas.can_cool_target else 'not feasible'}"
         )
-        parts.append(
-            f"Passive exhaust drying: {'feasible' if feas.can_dehumidify_target else 'not feasible'}"
-        )
+        if feas.humidity_axis_known:
+            parts.append(
+                f"Passive exhaust drying: "
+                f"{'feasible' if feas.can_dehumidify_target else 'not feasible'}"
+            )
     lines.append(f"- **Room climate:** {' | '.join(parts) if parts else 'n/a'}")
 
     status_parts = [f"Window: {'OPEN' if lr.contact_open else 'closed'}"]

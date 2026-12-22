@@ -53,6 +53,8 @@
       "inspection_light_active": "inspection light active",
       "inspection_light_expired": "inspection light ended",
       "thermal_light_dimming": "thermal light dimming",
+      "missing_temp_light_derating": "canopy temp sensor lost — light derated to safe cap",
+      "missing_temp_failsafe_exhaust": "canopy temp sensor lost — safe exhaust floor held",
       "emergency_thermal_cutoff": "emergency over-temperature cutoff",
       "emergency_thermal_purge": "emergency thermal exhaust purge",
       "mold_guard_purge": "mold & dew-point guard purge",
@@ -125,6 +127,8 @@
       "reservoir_ph_drift": "reservoir pH outside target range",
       "reservoir_temp_drift": "reservoir water temperature outside target range",
       "high_temperature_dimming": "thermal light dimming active",
+      "canopy_temp_sensor_missing": "canopy temperature sensor unavailable while lights are on",
+      "canopy_temp_sensor_missing_derating": "canopy temperature sensor lost — light capped and safe exhaust floor held",
       "botrytis_mold_ceiling": "canopy mold / dew-point ceiling exceeded",
       "lung_room_mold_ceiling": "Lung-Room mold humidity ceiling exceeded",
       "curing_burp_needed": "curing jar humidity high — burp needed",
@@ -635,6 +639,7 @@
       "power_kwh": "Power / kWh",
       "co2": "CO2",
       "outdoor": "Outdoor",
+      "outdoor_single_sensor": "Outdoor (single sensor)",
       "camera": "Camera",
       "default_canopy": "Canopy Temp & RH"
     },
@@ -682,6 +687,10 @@
       "add_lung_room_sensors": {
         "title": "Lung-Room temperature & humidity sensor",
         "reason": "Recurring climate bottlenecks occurred without Lung-Room telemetry — adding one room sensor enables exact g/m³ air-exchange feasibility checks."
+      },
+      "add_outdoor_humidity_sensor": {
+        "title": "Outdoor humidity sensor or weather entity for room ventilation",
+        "reason": "A single outdoor sensor is linked without an outdoor humidity sensor — cooling and frost guards work, but room-ventilation dehumidification boosts and exact moisture throttling need a weather.* entity or an outdoor humidity sensor."
       }
     }
   },

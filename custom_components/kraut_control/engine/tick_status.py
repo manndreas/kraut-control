@@ -103,6 +103,7 @@ class HeadlineSignals:
     want_hum: bool
     need_humidifying: bool
     has_grow_metrics: bool = True
+    missing_temp_failsafe: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,7 +396,11 @@ def resolve_headline_status(
             not s.has_grow_metrics,
             ControllerStatus.OUT_OF_RANGE,
             "sensor_degraded",
-            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            (
+                PriorityTier.P1_CROP_AND_MOLD_GUARD
+                if s.missing_temp_failsafe
+                else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+            ),
         ),
         (
             s.manual_inspection_active,

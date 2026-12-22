@@ -740,3 +740,105 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
         "other_entry", bad_sub, ManualOverrideTracker(hass)
     )
     assert domain_coord.has_config_mismatch(room_key) is True
+
+
+def test_cg12_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
+    """Temp-only outdoor sensor.* enables KWL cooling and cold-outdoor block without RH."""
+    # 1) Cool outdoor temp-only sensor (14 °C, RH None) enables KWL cooling boost (NONE recovery)
+    cool_snap = _make_lung_tick(
+        room_temp=27.0,
+        room_rh=50.0,
+        tent_temp=28.0,
+        tent_rh=50.0,
+        outdoor_temp=14.0,
+        recovery_type=VentilationRecoveryType.NONE,
+    )
+    cool_snap = TickSnapshot(
+        now_utc=cool_snap.now_utc,
+        local_time=cool_snap.local_time,
+        operating_mode=cool_snap.operating_mode,
+        targets=cool_snap.targets,
+        growbox=cool_snap.growbox,
+        lung_room=cool_snap.lung_room,
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, None),
+        actuators=cool_snap.actuators,
+        config=cool_snap.config,
+    )
+    res_cool = evaluate_tick(cool_snap, growbox_id="box1")
+    assert res_cool.lung_room_demand is not None
+    assert res_cool.lung_room_demand.request_cool is True
+    assert res_cool.lung_room_demand.desired_ventilation_pct == 75.0
+
+    # 2) Cold outdoor temp-only sensor (8 °C, RH None) blocks KWL when room <= min_temp (18 °C)
+    cold_snap = _make_lung_tick(
+        room_temp=18.0,
+        room_rh=58.0,
+        tent_temp=23.0,
+        tent_rh=58.0,
+        outdoor_temp=8.0,
+        recovery_type=VentilationRecoveryType.NONE,
+    )
+    cold_snap = TickSnapshot(
+        now_utc=cold_snap.now_utc,
+        local_time=cold_snap.local_time,
+        operating_mode=cold_snap.operating_mode,
+        targets=cold_snap.targets,
+        growbox=cold_snap.growbox,
+        lung_room=cold_snap.lung_room,
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 8.0, None),
+        actuators=cold_snap.actuators,
+        config=cold_snap.config,
+    )
+    res_cold = evaluate_tick(cold_snap, growbox_id="box1")
+    assert res_cold.lung_room_demand is not None
+    assert res_cold.lung_room_demand.desired_ventilation_pct is None
+
+    # 3) Non-mold dehumidification does NOT boost KWL blindly when outdoor RH is unknown
+    dehum_snap = _make_lung_tick(
+        room_temp=22.0,
+        room_rh=58.0,
+        tent_temp=24.0,
+        tent_rh=58.0,
+        outdoor_temp=15.0,
+        recovery_type=VentilationRecoveryType.NONE,
+    )
+    dehum_snap = TickSnapshot(
+        now_utc=dehum_snap.now_utc,
+        local_time=dehum_snap.local_time,
+        operating_mode=dehum_snap.operating_mode,
+        targets=dehum_snap.targets,
+        growbox=dehum_snap.growbox,
+        lung_room=dehum_snap.lung_room,
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 15.0, None),
+        actuators=dehum_snap.actuators,
+        config=dehum_snap.config,
+    )
+    res_dehum = evaluate_tick(dehum_snap, growbox_id="box1")
+    assert res_dehum.lung_room_demand is not None
+    assert res_dehum.lung_room_demand.request_dehumidify is True
+    assert res_dehum.lung_room_demand.desired_ventilation_pct is None
+
+    # 4) Acute P1 room_mold_breach still boosts KWL to 100% when outdoor RH is unknown
+    mold_snap = _make_lung_tick(
+        room_temp=22.0,
+        room_rh=68.0,
+        tent_temp=24.0,
+        tent_rh=50.0,
+        outdoor_temp=15.0,
+        recovery_type=VentilationRecoveryType.NONE,
+    )
+    mold_snap = TickSnapshot(
+        now_utc=mold_snap.now_utc,
+        local_time=mold_snap.local_time,
+        operating_mode=mold_snap.operating_mode,
+        targets=mold_snap.targets,
+        growbox=mold_snap.growbox,
+        lung_room=mold_snap.lung_room,
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 15.0, None),
+        actuators=mold_snap.actuators,
+        config=mold_snap.config,
+    )
+    res_mold = evaluate_tick(mold_snap, growbox_id="box1")
+    assert res_mold.lung_room_demand is not None
+    assert res_mold.lung_room_demand.room_mold_breach is True
+    assert res_mold.lung_room_demand.desired_ventilation_pct == 100.0

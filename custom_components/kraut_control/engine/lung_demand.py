@@ -67,14 +67,17 @@ class LungRoomAssistContext:
 def _is_cold_outdoor_blocked(
     snapshot: TickSnapshot,
     *,
-    lung_metrics: PsychrometricMetrics | None,
+    room_temp_c: float | None,
     outdoor_feas: VentilationFeasibility | None,
     room_at_or_below_min_temp: bool,
 ) -> bool:
     cfg = snapshot.config
     if cfg.lung_room_ventilation_recovery_type is VentilationRecoveryType.NONE:
         return (
-            room_at_or_below_min_temp and outdoor_feas is not None and outdoor_feas.can_cool_target
+            room_at_or_below_min_temp
+            and outdoor_feas is not None
+            and outdoor_feas.temp_axis_known
+            and outdoor_feas.can_cool_target
         )
 
     outdoor_temp_c = snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None
@@ -93,11 +96,11 @@ def _is_cold_outdoor_blocked(
     # With WRG/ERV recovery, allow cold outdoor air unless unheated and chilled past margin.
     return (
         not cfg.lung_room_has_heater
-        and lung_metrics is not None
+        and room_temp_c is not None
         and outdoor_temp_c is not None
         and math.isfinite(outdoor_temp_c)
-        and outdoor_temp_c < lung_metrics.air_temp_c
-        and lung_metrics.air_temp_c <= (cfg.lung_room_min_temp_c - RECOVERY_UNHEATED_CHILL_MARGIN_C)
+        and outdoor_temp_c < room_temp_c
+        and room_temp_c <= (cfg.lung_room_min_temp_c - RECOVERY_UNHEATED_CHILL_MARGIN_C)
     )
 
 
@@ -112,7 +115,11 @@ def _select_desired_room_vent_pct(
     min_vent: float,
     max_vent: float,
 ) -> float | None:
-    if room_mold_breach and (outdoor_feas is None or outdoor_feas.can_dehumidify_target):
+    if room_mold_breach and (
+        outdoor_feas is None
+        or not outdoor_feas.humidity_axis_known
+        or outdoor_feas.can_dehumidify_target
+    ):
         # P1 mold guard overrides comfort KWL ceiling up to 100%
         return 100.0
     # P3 cooling yields to humidification throttling; P1 high_temp_override clears throttle_vent.
@@ -122,6 +129,7 @@ def _select_desired_room_vent_pct(
         req_dehum
         and not cold_outdoor_blocked
         and outdoor_feas is not None
+        and outdoor_feas.humidity_axis_known
         and outdoor_feas.can_dehumidify_target
     ):
         return max_vent
@@ -129,6 +137,7 @@ def _select_desired_room_vent_pct(
         req_cool
         and not cold_outdoor_blocked
         and outdoor_feas is not None
+        and outdoor_feas.temp_axis_known
         and outdoor_feas.can_cool_target
     ):
         return max_vent
@@ -147,6 +156,14 @@ def build_lung_room_demand(
     cfg = snapshot.config
     targets = snapshot.targets
     lung_metrics = signals.lung_metrics
+    room_temp_c = (
+        lung_metrics.air_temp_c if lung_metrics is not None else snapshot.lung_room.temperature_c
+    )
+    room_rh_pct = (
+        lung_metrics.relative_humidity_pct
+        if lung_metrics is not None
+        else snapshot.lung_room.relative_humidity_pct
+    )
 
     room_mold_breach = lung_metrics is not None and (
         lung_metrics.relative_humidity_pct > cfg.lung_room_max_rh_pct
@@ -162,20 +179,21 @@ def build_lung_room_demand(
             )
         )
 
+    # Evaluate outdoor feasibility whenever both temperatures are known so a temp-only outdoor
+    # sensor.* or missing room RH still enables KWL cooling and cold-outdoor protection.
     outdoor_feas = (
         evaluate_ventilation_feasibility(
             source_zone=ZoneKind.OUTDOOR,
             source_temp_c=snapshot.outdoor.temperature_c,
             source_rh_pct=snapshot.outdoor.relative_humidity_pct,
             target_zone=ZoneKind.LUNG_ROOM,
-            target_temp_c=lung_metrics.air_temp_c,
-            target_rh_pct=lung_metrics.relative_humidity_pct,
+            target_temp_c=room_temp_c,
+            target_rh_pct=room_rh_pct,
             recovery_type=cfg.lung_room_ventilation_recovery_type,
         )
-        if lung_metrics is not None
+        if room_temp_c is not None
         and snapshot.outdoor is not None
         and snapshot.outdoor.temperature_c is not None
-        and snapshot.outdoor.relative_humidity_pct is not None
         else None
     )
 
@@ -189,23 +207,16 @@ def build_lung_room_demand(
                 or (
                     # Delegate heat-blocked tent drying only if room air is not already drier.
                     signals.dehum_heat_blocked
-                    and (
-                        lung_metrics is None
-                        or lung_metrics.relative_humidity_pct >= targets.target_rh_pct.low
-                    )
+                    and (room_rh_pct is None or room_rh_pct >= targets.target_rh_pct.low)
                 )
             )
         )
     )
-    room_at_or_below_min_temp = (
-        lung_metrics is not None and lung_metrics.air_temp_c <= cfg.lung_room_min_temp_c
-    )
-    room_at_or_above_max_temp = (
-        lung_metrics is not None and lung_metrics.air_temp_c >= cfg.lung_room_max_temp_c
-    )
+    room_at_or_below_min_temp = room_temp_c is not None and room_temp_c <= cfg.lung_room_min_temp_c
+    room_at_or_above_max_temp = room_temp_c is not None and room_temp_c >= cfg.lung_room_max_temp_c
     cold_outdoor_blocked = _is_cold_outdoor_blocked(
         snapshot,
-        lung_metrics=lung_metrics,
+        room_temp_c=room_temp_c,
         outdoor_feas=outdoor_feas,
         room_at_or_below_min_temp=room_at_or_below_min_temp,
     )
@@ -224,19 +235,20 @@ def build_lung_room_demand(
             signals.cooling_saturated
             or (
                 signals.dry_cooling_constrained
-                and (lung_metrics is None or lung_metrics.air_temp_c > desired_cool_room_temp + 0.3)
+                and (room_temp_c is None or room_temp_c > desired_cool_room_temp + 0.3)
             )
         )
     )
     req_heat = signals.need_heating and not req_cool and not room_at_or_above_max_temp
 
-    # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier,
-    # unless an acute P1 high-temperature cooling override requires cool outdoor air.
-    throttle_vent = (
-        req_hum
-        and not (req_cool and signals.high_temp_override)
-        and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
+    # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
+    # (or outdoor RH is unknown), unless an acute P1 high-temperature override requires cooling.
+    outdoor_may_dry = (
+        outdoor_feas is None
+        or not outdoor_feas.humidity_axis_known
+        or outdoor_feas.can_dehumidify_target
     )
+    throttle_vent = req_hum and not (req_cool and signals.high_temp_override) and outdoor_may_dry
     room_cool_vs_hum_share: float | None = (
         signals.cooling_vs_humidity_share
         if (
@@ -244,8 +256,9 @@ def build_lung_room_demand(
             and req_cool
             and not cold_outdoor_blocked
             and outdoor_feas is not None
+            and outdoor_feas.temp_axis_known
             and outdoor_feas.can_cool_target
-            and outdoor_feas.can_dehumidify_target
+            and outdoor_may_dry
             and signals.cooling_vs_humidity_share is not None
         )
         else None
@@ -258,6 +271,8 @@ def build_lung_room_demand(
         and not signals.mold_risk
         and not cold_outdoor_blocked
         and outdoor_feas is not None
+        and outdoor_feas.temp_axis_known
+        and outdoor_feas.humidity_axis_known
         and outdoor_feas.can_cool_target
         and outdoor_feas.can_dehumidify_target
     )
@@ -605,17 +620,23 @@ def _resolve_lung_room_unassisted_reason(
     ):
         return "out_of_range_lung_room_quiet_hours"
     lm = result.lung_room_metrics
+    room_temp_c = (
+        lm.air_temp_c
+        if lm is not None
+        else (snapshot.lung_room.temperature_c if snapshot.lung_room is not None else None)
+    )
     cfg = snapshot.config
-    if lm is not None:
+    if room_temp_c is not None:
         if (
-            original_reason == "out_of_range_too_cold" and lm.air_temp_c >= cfg.lung_room_max_temp_c
+            original_reason == "out_of_range_too_cold" and room_temp_c >= cfg.lung_room_max_temp_c
         ) or (
-            original_reason == "out_of_range_too_warm" and lm.air_temp_c <= cfg.lung_room_min_temp_c
+            original_reason == "out_of_range_too_warm" and room_temp_c <= cfg.lung_room_min_temp_c
         ):
             return "out_of_range_lung_room_temp_limit"
-        if (
-            original_reason == "out_of_range_too_dry"
-            and lm.relative_humidity_pct >= cfg.lung_room_max_rh_pct
-        ):
-            return "out_of_range_lung_room_humidity_limit"
+    if (
+        lm is not None
+        and original_reason == "out_of_range_too_dry"
+        and lm.relative_humidity_pct >= cfg.lung_room_max_rh_pct
+    ):
+        return "out_of_range_lung_room_humidity_limit"
     return original_reason

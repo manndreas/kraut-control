@@ -87,6 +87,7 @@ class LightScheduleDecision:
     reason_key: str
     thermal_shutoff_active: bool = False
     thermal_dimming_active: bool = False
+    missing_temp_derating_active: bool = False
     ppfd_target_dim_pct: float | None = None
     ppfd_occluded: bool = False
 
@@ -343,6 +344,7 @@ class LightScheduleParams:
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     thermal_shutoff_latched: bool = False
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+    missing_temp_light_cap_pct: float | None = None
     inspection_dim_pct: float | None = None
 
 
@@ -371,6 +373,7 @@ def evaluate_light_schedule(
         thermal_critical_shutoff_c=params.thermal_critical_shutoff_c,
         thermal_shutoff_latched=params.thermal_shutoff_latched,
         thermal_shutoff_recovery_hysteresis_c=params.thermal_shutoff_recovery_hysteresis_c,
+        missing_temp_light_cap_pct=params.missing_temp_light_cap_pct,
         inspection_dim_pct=params.inspection_dim_pct,
     )
 
@@ -396,6 +399,7 @@ def compute_light_schedule_decision(
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     thermal_shutoff_latched: bool = False,
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
+    missing_temp_light_cap_pct: float | None = None,
     inspection_dim_pct: float | None = None,
 ) -> LightScheduleDecision:
     """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
@@ -457,6 +461,7 @@ def compute_light_schedule_decision(
         and canopy_temp_c > thermal_dim_start_c
         and thermal_critical_shutoff_c > thermal_dim_start_c
     )
+    missing_temp_active = canopy_temp_c is None and missing_temp_light_cap_pct is not None
 
     next_ppfd_target: float | None = None
     ppfd_occluded = False
@@ -471,7 +476,8 @@ def compute_light_schedule_decision(
             phase_target=phase_target,
             in_ramp=in_ramp,
             thermal_dim_active=thermal_dim_active,
-            freeze_ppfd_loop=freeze_ppfd_loop,
+            # Freeze PPFD loop during temp sensor outage so it never ramps into blind derating.
+            freeze_ppfd_loop=freeze_ppfd_loop or missing_temp_active,
             measured_ppfd_umol=measured_ppfd_umol,
             target_ppfd_band=target_ppfd_band,
             current_light_pct=current_light_pct,
@@ -525,6 +531,30 @@ def compute_light_schedule_decision(
                 ppfd_target_dim_pct=next_ppfd_target,
                 ppfd_occluded=ppfd_occluded,
             )
+
+    # P1 fail-safe derating when canopy temperature is lost during lights-on: cap dimmable
+    # output (default 70%) without hard-cutting non-dimmable relays so photoperiod stays intact.
+    if missing_temp_active and missing_temp_light_cap_pct is not None:
+        safe_cap = max(floor, min(hard_ceiling, missing_temp_light_cap_pct))
+        if safe_cap < level:
+            return LightScheduleDecision(
+                turn_on=True,
+                level_pct=round(safe_cap, 1),
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="missing_temp_light_derating",
+                missing_temp_derating_active=True,
+                ppfd_target_dim_pct=next_ppfd_target,
+                ppfd_occluded=ppfd_occluded,
+            )
+        return LightScheduleDecision(
+            turn_on=True,
+            level_pct=round(level, 1),
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            reason_key=reason,
+            missing_temp_derating_active=True,
+            ppfd_target_dim_pct=next_ppfd_target,
+            ppfd_occluded=ppfd_occluded,
+        )
 
     return LightScheduleDecision(
         turn_on=True,

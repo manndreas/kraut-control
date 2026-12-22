@@ -263,11 +263,11 @@ def recovery_efficiencies(recovery_type: VentilationRecoveryType) -> tuple[float
 def evaluate_ventilation_feasibility(
     *,
     source_zone: ZoneKind,
-    source_temp_c: float,
-    source_rh_pct: float,
+    source_temp_c: float | None,
+    source_rh_pct: float | None,
     target_zone: ZoneKind,
-    target_temp_c: float,
-    target_rh_pct: float,
+    target_temp_c: float | None,
+    target_rh_pct: float | None,
     temp_deadband_c: float = DEFAULT_VENT_TEMP_DEADBAND_C,
     ah_deadband_g_m3: float = DEFAULT_VENT_AH_DEADBAND_G_M3,
     cooling_authority_floor_c: float = DEFAULT_COOLING_AUTHORITY_FLOOR_C,
@@ -276,62 +276,81 @@ def evaluate_ventilation_feasibility(
 ) -> VentilationFeasibility:
     """Evaluate whether drawing air from ``source_zone`` into ``target_zone`` helps or hurts.
 
-    Also computes asymptotic authority exhaustion flags used to freeze PI integral
-    windup when exhaust fans have already brought the tent to the physical lung-room
-    temperature or moisture floor. When ``recovery_type`` models a KWL heat exchanger
+    Evaluates temperature and absolute-humidity axes independently so a missing RH
+    sensor does not discard temperature feasibility (CG-11 / CG-12). Non-finite or
+    missing inputs fail closed on the affected axis and mark authority exhausted to
+    freeze PI windup. When ``recovery_type`` models a KWL heat exchanger
     (``heat_recovery`` / WRG) or enthalpy exchanger (``enthalpy`` / ERV), post-exchanger
     effective supply air (``T_eff``, ``AH_eff``) is used and passive summer cooling is
     disabled because the heat exchanger pre-warms cool outdoor air with exhaust air.
     """
-    # Fail closed on non-finite inputs and mark authority exhausted to freeze PI windup.
-    if not all(
-        math.isfinite(v) for v in (source_temp_c, source_rh_pct, target_temp_c, target_rh_pct)
-    ):
-        return VentilationFeasibility(
-            source_zone=source_zone,
-            target_zone=target_zone,
-            temp_delta_c=0.0,
-            absolute_humidity_delta_g_m3=0.0,
-            can_cool_target=False,
-            can_heat_target=False,
-            can_dehumidify_target=False,
-            can_humidify_target=False,
-            cooling_authority_exhausted=True,
-            drying_authority_exhausted=True,
-        )
-
-    source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
-    target_ah = absolute_humidity_g_m3(target_temp_c, target_rh_pct)
+    temp_known = (
+        source_temp_c is not None
+        and target_temp_c is not None
+        and math.isfinite(source_temp_c)
+        and math.isfinite(target_temp_c)
+    )
+    humidity_known = (
+        temp_known
+        and source_rh_pct is not None
+        and target_rh_pct is not None
+        and math.isfinite(source_rh_pct)
+        and math.isfinite(target_rh_pct)
+    )
     eta_t, eta_h = recovery_efficiencies(recovery_type)
 
-    eff_source_temp_c = source_temp_c + eta_t * (target_temp_c - source_temp_c)
-    eff_source_ah = source_ah + eta_h * (target_ah - source_ah)
-
-    temp_delta = eff_source_temp_c - target_temp_c
-    ah_delta = eff_source_ah - target_ah
-
-    if recovery_type is VentilationRecoveryType.NONE:
-        can_cool = eff_source_temp_c + temp_deadband_c < target_temp_c
-        can_heat = eff_source_temp_c - temp_deadband_c > target_temp_c
-        cooling_exhausted = target_temp_c <= (eff_source_temp_c + cooling_authority_floor_c)
+    if temp_known and source_temp_c is not None and target_temp_c is not None:
+        eff_source_temp_c = source_temp_c + eta_t * (target_temp_c - source_temp_c)
+        temp_delta = round(eff_source_temp_c - target_temp_c, 3)
+        if recovery_type is VentilationRecoveryType.NONE:
+            can_cool = eff_source_temp_c + temp_deadband_c < target_temp_c
+            can_heat = eff_source_temp_c - temp_deadband_c > target_temp_c
+            cooling_exhausted = target_temp_c <= (eff_source_temp_c + cooling_authority_floor_c)
+        else:
+            # Without a summer bypass, WRG/ERV heat exchangers re-warm cool outdoor air
+            # and cannot provide meaningful passive cooling or heating of the room.
+            can_cool = False
+            can_heat = False
+            cooling_exhausted = True
     else:
-        # Without a summer bypass, WRG/ERV heat exchangers re-warm cool outdoor air
-        # and cannot provide meaningful passive cooling or heating of the room.
+        temp_delta = 0.0
         can_cool = False
         can_heat = False
         cooling_exhausted = True
 
+    if (
+        humidity_known
+        and source_temp_c is not None
+        and source_rh_pct is not None
+        and target_temp_c is not None
+        and target_rh_pct is not None
+    ):
+        source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
+        target_ah = absolute_humidity_g_m3(target_temp_c, target_rh_pct)
+        eff_source_ah = source_ah + eta_h * (target_ah - source_ah)
+        ah_delta = round(eff_source_ah - target_ah, 3)
+        can_dehumidify = eff_source_ah + ah_deadband_g_m3 < target_ah
+        can_humidify = eff_source_ah - ah_deadband_g_m3 > target_ah
+        drying_exhausted = target_ah <= (eff_source_ah + drying_authority_floor_g_m3)
+    else:
+        ah_delta = 0.0
+        can_dehumidify = False
+        can_humidify = False
+        drying_exhausted = True
+
     return VentilationFeasibility(
         source_zone=source_zone,
         target_zone=target_zone,
-        temp_delta_c=round(temp_delta, 3),
-        absolute_humidity_delta_g_m3=round(ah_delta, 3),
+        temp_delta_c=temp_delta,
+        absolute_humidity_delta_g_m3=ah_delta,
         can_cool_target=can_cool,
         can_heat_target=can_heat,
-        can_dehumidify_target=eff_source_ah + ah_deadband_g_m3 < target_ah,
-        can_humidify_target=eff_source_ah - ah_deadband_g_m3 > target_ah,
+        can_dehumidify_target=can_dehumidify,
+        can_humidify_target=can_humidify,
         cooling_authority_exhausted=cooling_exhausted,
-        drying_authority_exhausted=target_ah <= (eff_source_ah + drying_authority_floor_g_m3),
+        drying_authority_exhausted=drying_exhausted,
+        temp_axis_known=temp_known,
+        humidity_axis_known=humidity_known,
     )
 
 

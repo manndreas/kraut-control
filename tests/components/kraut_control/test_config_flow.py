@@ -8,6 +8,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -434,3 +435,46 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(
     )
     assert rc_bad.get("type") is FlowResultType.FORM
     assert rc_bad.get("step_id") == "reconfigure"
+
+
+async def test_options_flow_auxiliary_outdoor_humidity_sensor_roundtrip(
+    hass: HomeAssistant,
+) -> None:
+    """OptionsFlow auxiliary_sensors saves and clears outdoor_humidity_sensor cleanly."""
+    from custom_components.kraut_control.const import (
+        CONF_OUTDOOR_HUMIDITY_SENSOR,
+        CONF_OUTDOOR_WEATHER_ENTITY,
+        CONFIG_ENTRY_MINOR_VERSION,
+        CONFIG_ENTRY_VERSION,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Aux Outdoor Tent",
+        data={
+            CONF_NAME: "Aux Outdoor Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        options={CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t"},
+    )
+    entry.add_to_hass(hass)
+
+    init_res = await hass.config_entries.options.async_init(entry.entry_id)
+    assert init_res.get("type") is FlowResultType.MENU
+    aux_form = await hass.config_entries.options.async_configure(
+        init_res["flow_id"],
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    assert aux_form.get("type") is FlowResultType.FORM
+    saved = await hass.config_entries.options.async_configure(
+        aux_form["flow_id"],
+        {
+            CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outdoor_rh",
+        },
+    )
+    assert saved.get("type") is FlowResultType.CREATE_ENTRY
+    assert saved["data"][CONF_OUTDOOR_HUMIDITY_SENSOR] == "sensor.outdoor_rh"

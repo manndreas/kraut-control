@@ -234,18 +234,20 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
 
 def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
     arb = data.room_arbitration
-    grow_m = data.result.growbox_metrics
-    lung_m = data.result.lung_room_metrics
+    grow_env = data.snapshot.growbox
+    lung_env = data.snapshot.lung_room
     feas = (
         evaluate_ventilation_feasibility(
             source_zone=ZoneKind.LUNG_ROOM,
-            source_temp_c=lung_m.air_temp_c,
-            source_rh_pct=lung_m.relative_humidity_pct,
+            source_temp_c=lung_env.temperature_c,
+            source_rh_pct=lung_env.relative_humidity_pct,
             target_zone=ZoneKind.GROWBOX,
-            target_temp_c=grow_m.air_temp_c,
-            target_rh_pct=grow_m.relative_humidity_pct,
+            target_temp_c=grow_env.temperature_c,
+            target_rh_pct=grow_env.relative_humidity_pct,
         )
-        if grow_m is not None and lung_m is not None
+        if grow_env.temperature_c is not None
+        and lung_env is not None
+        and lung_env.temperature_c is not None
         else None
     )
     return {
@@ -259,8 +261,12 @@ def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, A
         "window_open_paused": bool(arb and arb.window_open_paused),
         "ventilation_throttled": bool(arb and arb.transient_ventilation_throttled),
         "quiet_hours_active": bool(arb and arb.quiet_hours_active),
-        "cooling_feasible": feas.can_cool_target if feas is not None else None,
-        "drying_feasible": feas.can_dehumidify_target if feas is not None else None,
+        "cooling_feasible": (
+            feas.can_cool_target if (feas is not None and feas.temp_axis_known) else None
+        ),
+        "drying_feasible": (
+            feas.can_dehumidify_target if (feas is not None and feas.humidity_axis_known) else None
+        ),
     }
 
 

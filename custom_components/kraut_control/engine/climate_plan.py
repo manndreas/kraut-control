@@ -86,6 +86,8 @@ class _ClimateNeeds:
     rh_deficit: float
     mold_risk: bool
     high_temp_override: bool
+    missing_temp_failsafe: bool
+    lung_temp_unknown: bool
     need_cooling: bool
     need_heating: bool
     need_drying: bool
@@ -367,16 +369,21 @@ def _evaluate_climate_needs(
     t_tent = snapshot.growbox.temperature_c
     rh_tent = snapshot.growbox.relative_humidity_pct
 
+    lung_temp_c = snapshot.lung_room.temperature_c if snapshot.lung_room is not None else None
+    lung_rh_pct = (
+        snapshot.lung_room.relative_humidity_pct if snapshot.lung_room is not None else None
+    )
+    lung_temp_unknown = snapshot.lung_room is not None and lung_temp_c is None
     feasibility = (
         evaluate_ventilation_feasibility(
             source_zone=ZoneKind.LUNG_ROOM,
-            source_temp_c=ctx.lung_metrics.air_temp_c,
-            source_rh_pct=ctx.lung_metrics.relative_humidity_pct,
+            source_temp_c=lung_temp_c,
+            source_rh_pct=lung_rh_pct,
             target_zone=ZoneKind.GROWBOX,
-            target_temp_c=ctx.grow_metrics.air_temp_c,
-            target_rh_pct=ctx.grow_metrics.relative_humidity_pct,
+            target_temp_c=t_tent,
+            target_rh_pct=rh_tent,
         )
-        if ctx.grow_metrics is not None and ctx.lung_metrics is not None
+        if t_tent is not None and lung_temp_c is not None
         else None
     )
 
@@ -449,23 +456,28 @@ def _evaluate_climate_needs(
         )
     )
 
-    # Without lung-room sensors (feasibility is None), assume exhaust can help rather than stall.
+    # Without lung-room sensors on an axis, assume exhaust can help rather than stall.
     can_vent_cool = (
         False
         if not has_exhaust
         else (
             True
-            if feasibility is None
+            if (feasibility is None or not feasibility.temp_axis_known)
             else (feasibility.can_cool_target and not feasibility.cooling_authority_exhausted)
         )
     )
-    can_vent_heat = has_exhaust and feasibility is not None and feasibility.can_heat_target
+    can_vent_heat = (
+        has_exhaust
+        and feasibility is not None
+        and feasibility.temp_axis_known
+        and feasibility.can_heat_target
+    )
     can_vent_dry = (
         False
         if not has_exhaust
         else (
             True
-            if feasibility is None
+            if (feasibility is None or not feasibility.humidity_axis_known)
             else (feasibility.can_dehumidify_target and not feasibility.drying_authority_exhausted)
         )
     )
@@ -523,6 +535,8 @@ def _evaluate_climate_needs(
         rh_deficit=rh_deficit,
         mold_risk=mold_risk,
         high_temp_override=high_temp_override,
+        missing_temp_failsafe=ctx.light_decision.missing_temp_derating_active,
+        lung_temp_unknown=lung_temp_unknown,
         need_cooling=need_cooling,
         need_heating=need_heating,
         need_drying=need_drying,
@@ -575,7 +589,10 @@ def _compute_exhaust_plan(
         proportional = max(proportional, vpd_deficit * _KP_VPD_LOW, rh_excess * 4.0)
 
     is_safety_override = (
-        ctx.light_decision.thermal_shutoff_active or needs.high_temp_override or needs.mold_risk
+        ctx.light_decision.thermal_shutoff_active
+        or needs.high_temp_override
+        or needs.mold_risk
+        or needs.missing_temp_failsafe
     )
     effective_fan_cap = max_exhaust if is_safety_override else comfort_max_exhaust
 
@@ -641,8 +658,10 @@ def _compute_exhaust_plan(
         else effective_fan_cap
     )
 
+    # Freeze integral when configured lung-room temp is unknown so PI never winds up blindly.
     can_integrate = (
         ((needs.need_cooling and needs.can_vent_cool) or (needs.need_drying and needs.can_vent_dry))
+        and not needs.lung_temp_unknown
         and not retain_for_heating
         and not retain_for_humidifying
     )
@@ -744,6 +763,17 @@ def _select_exhaust_setpoint(
             proportional_exhaust,
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
             _passive_exhaust_reason(needs),
+        )
+    if needs.missing_temp_failsafe:
+        # P1 fail-safe floor prevents exhaust from dropping to odor baseline while temp is blind.
+        failsafe_floor = min(
+            max_exhaust,
+            max(min_exhaust, ctx.snapshot.config.missing_temp_exhaust_floor_pct),
+        )
+        return (
+            max(failsafe_floor, proportional_exhaust),
+            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            "missing_temp_failsafe_exhaust",
         )
     if ctx.photo_win.in_pre_dark_purge and needs.can_vent_dry:
         # Preventive pre-dark purge intentionally respects quiet-hours comfort_max_exhaust
@@ -1246,6 +1276,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             want_hum=has_hum and (want_hum or actual_hum_on),
             need_humidifying=needs.need_humidifying,
             has_grow_metrics=ctx.grow_metrics is not None,
+            missing_temp_failsafe=needs.missing_temp_failsafe,
         )
     )
     return ClimatePlanResult(

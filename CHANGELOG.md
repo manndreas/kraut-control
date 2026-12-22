@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Upgraded `P0`–`P4` priority pills across Status, Overview, and Regulated
   Devices cards with an interactive 5-tier priority-stack tooltip (highlighting
   the active tier and linking offline to Field Guide Chapter 10).
+- **Optional outdoor humidity sensor (`CONFIG_ENTRY_MINOR_VERSION` 6):** Added
+  an optional `outdoor_humidity_sensor` field in **Optional Auxiliary Sensors**
+  (redacted in diagnostics) so setups using a standalone outdoor temperature
+  `sensor.*` can pair it with a dedicated outdoor hygrometer for full `g/m³`
+  Lung-Room ventilation checks; Setup Advisor now also flags single-sensor
+  outdoor KWL configurations immediately.
 
 ### Changed
 
@@ -98,6 +104,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Canopy temperature-loss fail-safe & single-axis Lung-Room / outdoor
+  feasibility:** Added a `P1` fail-safe when the canopy temperature sensor drops
+  out during lights-on — dimmable grow lights are capped to `70%` (without
+  hard-cutting non-dimmable relays), PPFD closed-loop integration freezes,
+  exhaust holds a `P1` floor (`max(min_exhaust, 60%)` clamped to `max_exhaust`,
+  bypassing quiet hours), and a `canopy_temp_sensor_missing` safety event is
+  emitted; decoupled temperature and humidity feasibility axes so a missing
+  Lung-Room RH probe no longer discards room temperature (preventing hot intake
+  air from being pulled in) while freezing exhaust PI integration when room
+  temperature is unknown; and enabled temperature-only KWL cooling boosts and
+  cold-outdoor guards for single outdoor `sensor.*` bindings.
 - **Fixed nighttime stomatal VPD decoupling & cold/humid deadlocks:** Stopped
   enforcing daytime Leaf-VPD transpiration targets during dark periods (keeping
   `24/7` surface VPD for `DRYING`), preventing unnecessary overnight

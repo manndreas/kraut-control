@@ -241,3 +241,54 @@ def test_does_intake_worsen_dryness_distinguishes_dry_vs_synergistic_intake() ->
         )
         is True
     )
+
+
+def test_ventilation_feasibility_single_axis_partial_sensors() -> None:
+    """Missing RH must not discard temperature feasibility (CG-11 / CG-12)."""
+    # Hot attic (30 °C, RH missing) vs 25 °C tent -> temperature axis still rejects cooling
+    hot_no_rh = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.LUNG_ROOM,
+        source_temp_c=30.0,
+        source_rh_pct=None,
+        target_zone=ZoneKind.GROWBOX,
+        target_temp_c=25.0,
+        target_rh_pct=55.0,
+    )
+    assert hot_no_rh.temp_axis_known is True
+    assert hot_no_rh.humidity_axis_known is False
+    assert hot_no_rh.can_cool_target is False
+    assert hot_no_rh.can_heat_target is True
+    assert hot_no_rh.cooling_authority_exhausted is True
+    assert hot_no_rh.can_dehumidify_target is False
+    assert hot_no_rh.drying_authority_exhausted is True
+
+    # Cool outdoor temp-only sensor (14 °C, RH None) vs 22 °C room -> KWL cooling works
+    cool_outdoor = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=14.0,
+        source_rh_pct=None,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=22.0,
+        target_rh_pct=58.0,
+    )
+    assert cool_outdoor.temp_axis_known is True
+    assert cool_outdoor.humidity_axis_known is False
+    assert cool_outdoor.can_cool_target is True
+    assert cool_outdoor.cooling_authority_exhausted is False
+    assert cool_outdoor.can_dehumidify_target is False
+
+    # Missing temperature -> both axes unknown & fail closed
+    missing_temp = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.LUNG_ROOM,
+        source_temp_c=None,
+        source_rh_pct=50.0,
+        target_zone=ZoneKind.GROWBOX,
+        target_temp_c=25.0,
+        target_rh_pct=55.0,
+    )
+    assert missing_temp.temp_axis_known is False
+    assert missing_temp.humidity_axis_known is False
+    assert missing_temp.can_cool_target is False
+    assert missing_temp.can_dehumidify_target is False
+    assert missing_temp.cooling_authority_exhausted is True
+    assert missing_temp.drying_authority_exhausted is True

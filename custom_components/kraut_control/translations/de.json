@@ -318,6 +318,7 @@
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
           "co2_sensor": "Zelt-CO2-Sensor",
           "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
+          "outdoor_humidity_sensor": "Außenfeuchte-Sensor (optional)",
           "ai_task_entity": "Optionale AI-Task-Entität (Nur-Lesen Grow-Check)"
         },
         "data_description": {
@@ -327,7 +328,8 @@
           "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
           "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
           "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
-          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
+          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich von Außentemperatur und absoluter Außenfeuchte (g/m³).",
+          "outdoor_humidity_sensor": "Optionaler Außen-Feuchtesensor als Ergänzung zu einem reinen Außentemperatur-Sensor für g/m³-Prüfungen der Raumlüftung.",
           "ai_task_entity": "Streng freiwillige Home-Assistant-ai_task.*-Entität (z. B. lokales Ollama oder Cloud-Modell) für den Read-Only-Service und den Diagnose-Button (null KI in der Regelung)."
         },
         "sections": {
