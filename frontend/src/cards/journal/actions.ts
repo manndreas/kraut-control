@@ -63,18 +63,25 @@ export async function addJournalEntryService(
     category: string;
     noteTimestamp: string;
     photoMode: PhotoAttachMode;
+    snapshotPaths?: readonly string[];
   },
 ): Promise<{ snapshotStatus: string; isoTimestamp: string | null }> {
   const isoTs = datetimeLocalToIso(opts.noteTimestamp);
+  const linkedPaths = (opts.snapshotPaths || []).map((p) => p.trim()).filter(Boolean);
   // Never attach live camera snapshots to backdated or archived entries; omit run_id for
   // active runs so the backend resolves the current run automatically.
   const isBackdatedOrArchived = opts.isArchivedRun || Boolean(isoTs);
+  const hasExplicitPhotos = linkedPaths.length > 0;
   const serviceData: Record<string, unknown> = {
     text: opts.text,
     category: opts.category,
-    attach_snapshot: !isBackdatedOrArchived && opts.photoMode === "capture",
-    use_latest_snapshot: !isBackdatedOrArchived && opts.photoMode === "latest",
+    attach_snapshot: !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "capture",
+    use_latest_snapshot:
+      !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "latest",
   };
+  if (hasExplicitPhotos) {
+    serviceData.snapshot_paths = linkedPaths;
+  }
   if (isoTs) {
     serviceData.timestamp = isoTs;
   }
@@ -123,9 +130,44 @@ export async function deleteJournalEntryService(
   });
 }
 
-export async function captureSnapshotService(hass: HomeAssistant, entityId: string): Promise<void> {
+export async function captureSnapshotService(
+  hass: HomeAssistant,
+  entityId: string,
+  cameraEntityId?: string | null,
+): Promise<void> {
   // Invariant #4: manual UI captures must never bypass the flowering dark-period guard.
-  await callKrautService(hass, "capture_snapshot", entityId, { allow_dark: false });
+  const data: Record<string, unknown> = { allow_dark: false };
+  if (cameraEntityId?.trim()) {
+    data.camera_entity_id = cameraEntityId.trim();
+  }
+  await callKrautService(hass, "capture_snapshot", entityId, data);
+}
+
+export async function updateSnapshotService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  filePath: string,
+  patch: {
+    note?: string;
+    starred?: boolean;
+    excludeFromTimelapse?: boolean;
+  },
+): Promise<void> {
+  const data: Record<string, unknown> = {
+    file_path: filePath,
+    run_id: runId,
+  };
+  if (patch.note !== undefined) {
+    data.note = patch.note;
+  }
+  if (patch.starred !== undefined) {
+    data.starred = patch.starred;
+  }
+  if (patch.excludeFromTimelapse !== undefined) {
+    data.exclude_from_timelapse = patch.excludeFromTimelapse;
+  }
+  await callKrautService(hass, "update_snapshot", entityId, data);
 }
 
 export async function deleteSnapshotService(

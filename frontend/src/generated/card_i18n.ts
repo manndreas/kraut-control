@@ -476,7 +476,24 @@ export const JOURNAL_CARD_I18N = {
     "calendar_legend_milestone": "Milestone",
     "showing_count": "Showing {shown} of {total}",
     "load_more": "Load more",
-    "show_all": "Show all"
+    "show_all": "Show all",
+    "camera_all_tab": "All cameras",
+    "filter_starred": "Starred",
+    "star_photo": "Star photo",
+    "unstar_photo": "Remove star",
+    "exclude_timelapse": "Exclude from timelapse",
+    "include_timelapse": "Include in timelapse",
+    "excluded_from_timelapse_badge": "Excluded from timelapse",
+    "photo_caption_label": "Photo caption",
+    "photo_caption_placeholder": "Add a caption for this photo…",
+    "save_caption_btn": "Save caption",
+    "snapshot_updated": "Photo updated.",
+    "add_note_for_photo": "Add note about this photo",
+    "pick_photos_btn": "Pick photos",
+    "picked_photos_count": "{count} selected",
+    "remove_photo_link": "Remove photo",
+    "photo_picker_hint": "Select up to {max} run photos to link with this note.",
+    "photo_picker_max_reached": "Maximum {max} photos linked"
   },
   "de": {
     "title": "Grow-Tagebuch & Timeline",
@@ -607,7 +624,24 @@ export const JOURNAL_CARD_I18N = {
     "calendar_legend_milestone": "Meilenstein",
     "showing_count": "Zeige {shown} von {total}",
     "load_more": "Mehr laden",
-    "show_all": "Alle anzeigen"
+    "show_all": "Alle anzeigen",
+    "camera_all_tab": "Alle Kameras",
+    "filter_starred": "Favoriten",
+    "star_photo": "Als Favorit markieren",
+    "unstar_photo": "Favorit entfernen",
+    "exclude_timelapse": "Vom Zeitraffer ausschließen",
+    "include_timelapse": "In Zeitraffer einbeziehen",
+    "excluded_from_timelapse_badge": "Aus Zeitraffer ausgeschlossen",
+    "photo_caption_label": "Bildunterschrift",
+    "photo_caption_placeholder": "Bildunterschrift für dieses Foto…",
+    "save_caption_btn": "Speichern",
+    "snapshot_updated": "Foto aktualisiert.",
+    "add_note_for_photo": "Notiz zu diesem Foto",
+    "pick_photos_btn": "Fotos auswählen",
+    "picked_photos_count": "{count} ausgewählt",
+    "remove_photo_link": "Foto entfernen",
+    "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs mit der Notiz verknüpfen.",
+    "photo_picker_max_reached": "Maximal {max} Fotos verknüpft"
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;

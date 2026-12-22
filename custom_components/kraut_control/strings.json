@@ -100,6 +100,12 @@
         "live": "Live stream (uses Home Assistant WebRTC / go2rtc)"
       }
     },
+    "ai_camera_scope": {
+      "options": {
+        "primary": "Primary camera only",
+        "all": "All configured cameras"
+      }
+    },
     "ai_section": {
       "options": {
         "live_climate": "Live climate & targets",
@@ -1607,6 +1613,10 @@
         "include_camera": {
           "name": "Include lights-on camera frame",
           "description": "Attach the linked tent camera image only while lights are on (automatically skipped during dark periods)."
+        },
+        "camera_scope": {
+          "name": "Camera scope",
+          "description": "Attach only the primary tent camera (default, saves tokens) or all configured cameras up to 4 (all strictly protected by the dark-period guard)."
         },
         "include_statistics": {
           "name": "Include Long-Term Statistics",

@@ -431,8 +431,25 @@ def _build_safety_sensor_details(
             sec_details.append(DetailSpec("outdoor"))
     elif outdoor_hum_eid is not None:
         sec_details.append(DetailSpec("outdoor_single_sensor"))
-    if resolve_configured_cameras(opts):
-        sec_details.append(DetailSpec("camera"))
+    cameras = resolve_configured_cameras(opts)
+    if cameras:
+        unavail_count = sum(
+            1
+            for cam in cameras
+            if (st := hass.states.get(cam.entity_id)) is not None
+            and st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        )
+        if len(cameras) == 1:
+            sec_details.append(DetailSpec("camera_unavailable" if unavail_count else "camera"))
+        elif unavail_count > 0:
+            sec_details.append(
+                DetailSpec(
+                    "cameras_count_unavailable",
+                    params=(("count", len(cameras)), ("unavailable", unavail_count)),
+                )
+            )
+        else:
+            sec_details.append(DetailSpec("cameras_count", params=(("count", len(cameras)),)))
     return tuple(sec_details) if sec_details else (DetailSpec("default_canopy"),)
 
 

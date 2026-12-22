@@ -18,6 +18,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 
 from ..advisors.ai import (
+    AI_CAMERA_SCOPE_PRIMARY,
+    AI_CAMERA_SCOPES,
     AI_UPLOAD_MAX_PHOTOS,
     ALL_AI_SECTIONS,
 )
@@ -75,7 +77,7 @@ from ..runs.export import (
 from ..runs.export_schema import ExportPayload
 from ..runs.journal import journal_entry_to_dict
 from ..runs.lifecycle import UNSET
-from .ai import _handle_analyze_growbox
+from .ai import ATTR_CAMERA_SCOPE, _handle_analyze_growbox
 from .targeting import (
     _resolve_target_coordinators,
     _strict_float,
@@ -145,6 +147,9 @@ _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
     vol.Optional(ATTR_FOCUS): cv.string,
     vol.Optional(ATTR_INCLUDE_CAMERA, default=True): cv.boolean,
+    vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
+        list(AI_CAMERA_SCOPES)
+    ),
     vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
     vol.Optional(ATTR_INCLUDE_SECTIONS): vol.All(
         cv.ensure_list,

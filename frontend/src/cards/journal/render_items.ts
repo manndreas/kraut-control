@@ -24,6 +24,7 @@ export interface TimelineItemProps {
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   mediaUrls: Record<string, string>;
+  showCameraLabel: boolean;
   editingEntry: EntryEditDraft | null;
   confirmDeleteEntryId: string | null;
   confirmDeleteSnapshotPath: string | null;
@@ -31,6 +32,7 @@ export interface TimelineItemProps {
   onToggleConfirmDeleteSnapshot: (filePath: string) => void;
   onCancelDeleteSnapshot: () => void;
   onConfirmDeleteSnapshot: (filePath: string) => void;
+  onAddNoteForSnapshot: (item: JournalTimelineItem) => void;
   onToggleEditEntry: (item: JournalTimelineItem) => void;
   onCancelEditEntry: () => void;
   onUpdateEditField: <K extends keyof EntryEditDraft>(key: K, value: EntryEditDraft[K]) => void;
@@ -38,7 +40,7 @@ export interface TimelineItemProps {
   onToggleConfirmDeleteEntry: (entryId: string) => void;
   onCancelDeleteEntry: () => void;
   onConfirmDeleteEntry: (entryId: string) => void;
-  onOpenPhotoLightbox: (item: JournalTimelineItem) => void;
+  onOpenPhotoLightbox: (item: JournalTimelineItem, specificUrl?: string | null) => void;
   onImageError: (path: string | null | undefined) => void;
 }
 
@@ -96,7 +98,33 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           <div class="jr-item-meta">
             <span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day ?? 1}</span>
             <span class="jr-item-sub"> · ${item.phase_label}</span>
+            ${
+              item.starred
+                ? html`<ha-icon
+                  class="jr-inline-star"
+                  icon="mdi:star"
+                  title=${L.filter_starred}
+                  aria-label=${L.filter_starred}
+                ></ha-icon>`
+                : nothing
+            }
+            ${
+              props.showCameraLabel && item.camera_label
+                ? html`<span class="jr-cam-pill">${item.camera_label}</span>`
+                : nothing
+            }
+            ${
+              item.exclude_from_timelapse
+                ? html`<ha-icon
+                  class="jr-inline-excluded"
+                  icon="mdi:movie-off-outline"
+                  title=${L.excluded_from_timelapse_badge}
+                  aria-label=${L.excluded_from_timelapse_badge}
+                ></ha-icon>`
+                : nothing
+            }
           </div>
+          ${item.note ? html`<div class="jr-item-text">${item.note}</div>` : nothing}
           ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}
           ${
             isConfirmingSnap
@@ -160,6 +188,16 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           fp
             ? html`
               <div class="jr-item-actions">
+                <button
+                  type="button"
+                  class="kc-icon-btn jr-row-icon-btn"
+                  data-note-for-snapshot=${fp}
+                  aria-label=${L.add_note_for_photo}
+                  title=${L.add_note_for_photo}
+                  @click=${() => props.onAddNoteForSnapshot(item)}
+                >
+                  <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
+                </button>
                 <button
                   type="button"
                   class="kc-icon-btn jr-row-icon-btn is-danger"
@@ -327,29 +365,65 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
             : nothing
         }
       </div>
-      ${
-        item.image_url && !isEditing
-          ? html`
+      ${(() => {
+        if (isEditing) return nothing;
+        const urls =
+          item.image_urls && item.image_urls.length > 0
+            ? item.image_urls
+            : item.image_url
+              ? [item.image_url]
+              : [];
+        if (urls.length === 0) return nothing;
+        if (urls.length === 1) {
+          const u = urls[0];
+          const src = props.mediaUrls[u];
+          return html`
             <button
               type="button"
               class="jr-inline-photo"
-              data-media-path=${item.image_url}
+              data-media-path=${u}
               aria-label=${L.open_photo}
-              @click=${() => props.onOpenPhotoLightbox(item)}
+              @click=${() => props.onOpenPhotoLightbox(item, u)}
             >
               ${
-                thumbSrc
+                src
                   ? html`<img
-                    src=${thumbSrc}
+                    src=${src}
                     alt=${item.phase_label}
-                    @error=${() => props.onImageError(item.image_url)}
+                    @error=${() => props.onImageError(u)}
                   />`
                   : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
               }
             </button>
-          `
-          : nothing
-      }
+          `;
+        }
+        return html`
+          <div class="jr-inline-photos" data-multi-photo-strip="true">
+            ${urls.map((u) => {
+              const src = props.mediaUrls[u];
+              return html`
+                <button
+                  type="button"
+                  class="jr-inline-photo is-multi"
+                  data-media-path=${u}
+                  aria-label=${L.open_photo}
+                  @click=${() => props.onOpenPhotoLightbox(item, u)}
+                >
+                  ${
+                    src
+                      ? html`<img
+                        src=${src}
+                        alt=${item.phase_label}
+                        @error=${() => props.onImageError(u)}
+                      />`
+                      : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                  }
+                </button>
+              `;
+            })}
+          </div>
+        `;
+      })()}
       ${
         entryId
           ? html`

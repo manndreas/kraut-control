@@ -98,6 +98,7 @@ export type {
   IrrigationVwcStatus,
   IrrigationZoneEntities,
   IrrigationZonePayload,
+  JournalCameraMeta,
   JournalCategoryMeta,
   JournalPayload,
   JournalPhaseSegment,
@@ -182,6 +183,7 @@ export type ReportFormat = "markdown" | "json";
 export type ReportRunSelection = "current" | "latest" | "all";
 export type ClimateChartMetric = "vpd" | "temp" | "rh";
 export type ClimateChartRange = "6h" | "24h" | "7d";
+export type AiCameraScope = "primary" | "all";
 
 export interface ClimateTimeInterval {
   startMs: number;
@@ -275,9 +277,14 @@ export interface FieldGuideUiStrings {
   ai_copied?: string;
   ai_clear_result?: string;
   ai_cam_yes: string;
+  ai_cam_yes_multi?: string;
   ai_cam_dark: string;
   ai_cam_no: string;
   ai_cam_disabled?: string;
+  ai_cam_unavailable?: string;
+  ai_camera_scope_label?: string;
+  ai_camera_scope_primary?: string;
+  ai_camera_scope_all?: string;
   ai_photo_badge?: string;
   ai_prompts?: Record<string, string>;
   ai_sources_btn?: string;
@@ -520,6 +527,8 @@ export interface LiveEntryChartPoint {
 
 export interface AiAnalysisResult {
   camera_attached?: boolean;
+  camera_count_attached?: number;
+  camera_scope?: AiCameraScope;
   camera_skipped_reason?: string;
   user_photos_attached?: number;
   included_sections?: string[];
@@ -540,6 +549,7 @@ export interface TentAiState {
   result: AiAnalysisResult | null;
   error: string | null;
   selectedSections: string[] | null;
+  cameraScope: AiCameraScope;
   photos: AiPhotoDraft[];
 }
 

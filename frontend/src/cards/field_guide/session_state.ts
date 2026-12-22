@@ -234,6 +234,7 @@ export function readFieldGuideSession(
             selectedSections: Array.isArray(v.selectedSections)
               ? v.selectedSections.filter((item): item is string => typeof item === "string")
               : null,
+            cameraScope: v.cameraScope === "all" ? "all" : "primary",
           };
         }
       }

@@ -204,6 +204,29 @@ export const AI_CHECK_TAB_STYLES = css`
     order: 2;
     flex-shrink: 0;
   }
+  .ai-camera-scope-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+  }
+  .ai-camera-scope-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 15px;
+  }
+  .ai-camera-scope-seg {
+    max-width: 100%;
+  }
   .ai-sources-drawer {
     order: 3;
     flex: 1 0 100%;

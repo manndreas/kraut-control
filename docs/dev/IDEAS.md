@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#26`, `#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -40,8 +40,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
-| **P3** | **#24** | Media | Multiple cameras per growbox (named views, per-camera snapshots, journal, timelapse, AI) | `M`–`L` | `Medium` | Dark-period guard must cover every camera; pairs with `TD-37` |
-| **P3** | **#27** | Journal | Editable photos in the journal (caption, star, exclude from timelapse, "add note about photo") | `S`–`M` | `Low` | Builds on existing journal services; pairs with `#24`, `TD-37` |
 | **P3** | **#31** | Export | Export climate time series (hourly LTS, day/night split, `climate.csv`, report sparklines) | `S`–`M` | `Low` | **Depends on** `TD-37` (export JSON Schema & versioning) |
 | **P3** | **#32** | AI / Journal | Save AI Grow Check results to the journal (one click, optional photo, labeled AI-generated) | `S`–`M` | `Low` | Builds on `#27` & `TD-37`; excludes `ai_check` from future AI prompts |
 | **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
@@ -195,75 +193,6 @@ and post-`v1.0` subsystems.
 - **Remaining Stage 3 scope:** Store all actuators uniformly as bindings once
   Stage 2 proves out in real-world setups, and optionally attach `energy_sensor`
   (`kWh`) alongside `#2`.
-
-### 24. Multiple Cameras per Growbox
-
-- **Priority:** `P3` · **Effort:** `M`–`L` (3 stages) · **Risk:** `Medium`
-  (store schema bump; flowering dark-period guard must cover **every** camera)
-- **Current state:** Each growbox supports exactly one optional `tent_camera`
-  (`camera.*` / `image.*`). `RunSnapshotRecord` has no camera field, scheduled
-  slots deduplicate on `slot_key` alone, `MAX_SNAPSHOTS_PER_RUN = 500` is
-  shared, timelapse mixes all snapshots, and `RunJournalEntry.snapshot_path`
-  holds a single path.
-- **Target model:** Ordered list of named camera views per growbox:
-  `{camera_id, label, role?}` (e.g. *Canopy / Overview / Roots / Front*). First
-  entry is *primary* (preserves current defaults and migrates existing
-  `tent_camera` cleanly).
-- **Stages:**
-  1. **Config + capture pipeline (`M`):** Repeatable camera list (up to e.g. 4)
-     with `CONFIG_ENTRY_MINOR_VERSION` bump + `migration.py`; add `camera_id` /
-     `camera_label` to `RunSnapshotRecord` (`STORAGE_MINOR_VERSION` bump),
-     dedupe slots on `(camera_id, slot_key)`, include camera slug in filenames,
-     apply `MAX_SNAPSHOTS_PER_RUN` **per camera**, capture sequentially behind
-     one shared `camera_capture_block_key()` check (with per-camera failure
-     cooldown), and build timelapse GIFs & ZIP folders per camera.
-  2. **Journal + UI (`M`):** Support multi-photo journal attachments
-     (`snapshot_paths` / attachments tuple with camera labels), camera tabs on
-     Camera card (`#35`) and Journal gallery (respecting `360px` and `UX-01`),
-     and camera labels in `media_source.py` + WS schemas.
-  3. **AI + extras (`S`–`M`):** Allow AI Grow Check to attach up to N views
-     (token/size cap, user-selectable *primary only / all*); optional
-     per-camera snapshot cadence; Setup Advisor hint for unavailable cameras.
-- **Change checklist:** `const.py`, `flows/options*.py`, `bindings.py`,
-  `persistence/{store,codec,migration}.py`, `runs/*`, `media_source.py`,
-  `frontend/{schemas.py,widgets/*}` + `ws_types.ts`, camera/journal cards,
-  `advisors/{ai,setup}.py`, `docs/DASHBOARD.md`, strings/translations, export
-  schema (`TD-37`), snapshot tests.
-- **Open questions:** Hard cap on cameras per growbox? Global vs. per-camera
-  snapshot cadence? Keep `image.*` entities supported alongside `camera.*`?
-
-### 27. Editable Photos in the Journal (Note, Star, Timelapse Control)
-
-- **Priority:** `P3` · **Effort:** Stage 0 `S` · Stage 1 `M` · Stage 2
-  `S`–`M` · **Risk:** `Low` (metadata only; dark-period capture guard
-  untouched)
-- **Current state:** Journal notes (`RunJournalEntry`) support full add/update/
-  delete, while snapshots (`RunSnapshotRecord`) carry no user-editable fields —
-  only delete. Commenting on a snapshot requires creating a separate note.
-- **Stages:**
-  - **Stage 0 (`S`, no schema change):** *"Add note about this photo"* button
-    in the lightbox and snapshot timeline prefilling the composer with
-    `snapshot_path` (avoiding duplicate display of linked snapshots).
-  - **Stage 1 (`M`, photo metadata):** Add `note`, `starred`, and
-    `exclude_from_timelapse` to `RunSnapshotRecord` (`STORAGE_MINOR_VERSION`
-    bump, active and archived runs), add `update_snapshot` service +
-    `JournalSnapshotItem` WS fields, expose controls in lightbox/timeline +
-    star filter, skip excluded frames in timelapse builds, and include captions/
-    stars in exports (`TD-37`).
-  - **Stage 2 (`S`–`M`, optional):** Unify photos as first-class journal
-    entries (category `photo`) alongside `#24` (`snapshot_paths`) to avoid
-    migrating twice.
-- **Rejected:** Image editing/uploading/replacing captured frames (provenance &
-  privacy); editable capture timestamps (breaks filenames, slot dedupe, and
-  timelapse order).
-- **Change checklist:** `persistence/{store,codec,migration}.py`,
-  `runs/{journal_service,snapshot_service,export,snapshots}.py`,
-  `services/__init__.py` + `services.yaml` + strings/translations/icons,
-  `frontend/{schemas.py,widgets/journal.py}` + `ws_types.ts`, journal card,
-  `docs/{CONTROLS,DASHBOARD}.md`, migration & timelapse tests.
-- **Open questions:** Single `note` caption vs. full categories/tags? Pin
-  starred frames in day groups? Do excluded frames still count toward
-  `MAX_SNAPSHOTS_PER_RUN`?
 
 ### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
 

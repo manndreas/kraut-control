@@ -3340,3 +3340,97 @@ test("My Setup Settings Finder (#26 Stage 0) starts collapsed, filters bilingual
     card.remove();
   }
 });
+
+test("AI Grow Check multi-camera scope selector renders only for >=2 cameras and passes camera_scope (#24)", async () => {
+  window.sessionStorage?.clear?.();
+  const wsCalls: Array<Record<string, unknown>> = [];
+  const card = new KrautControlFieldGuideCard();
+  card.setConfig({
+    language: "en",
+    available_locales: ["en"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "ai_check",
+    tent_contexts: [
+      {
+        entry_id: "single-cam-tent",
+        name: "Single Cam Tent",
+        phase: "early_flower",
+        ai_task_entity: "ai_task.local",
+        ai_sections: ["live_climate", "camera"],
+        camera_count: 1,
+        entities: { status: "sensor.single_status" },
+      },
+      {
+        entry_id: "multi-cam-tent",
+        name: "Multi Cam Tent",
+        phase: "early_flower",
+        ai_task_entity: "ai_task.local",
+        ai_sections: ["live_climate", "camera"],
+        camera_count: 2,
+        entities: { status: "sensor.multi_status" },
+      },
+    ],
+  });
+  card.hass = {
+    language: "en",
+    states: {
+      "sensor.single_status": { state: "optimal" },
+      "sensor.multi_status": { state: "optimal" },
+    },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      wsCalls.push(msg);
+      return {
+        response: {
+          camera_attached: true,
+          camera_count_attached: 2,
+          camera_scope: "all",
+          analysis: "### Multi-view summary\n- Both canopy angles look healthy.",
+        },
+      } as T;
+    },
+  };
+  document.body.appendChild(card);
+  try {
+    await settle(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // 1) Single-camera tent hides camera scope selector completely
+    assert.equal(root.querySelector('[data-ai-camera-scope="true"]'), null);
+
+    // 2) Switch to 2-camera tent -> selector appears defaulting to "primary"
+    const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+    tentSel.value = "1";
+    tentSel.dispatchEvent(new Event("change"));
+    await settle(card);
+
+    assert.ok(root.querySelector('[data-ai-camera-scope="true"]'));
+    const primaryBtn = mustEl<HTMLButtonElement>(
+      root.querySelector('[data-ai-cam-scope="primary"]'),
+      "primary scope btn",
+    );
+    const allBtn = mustEl<HTMLButtonElement>(
+      root.querySelector('[data-ai-cam-scope="all"]'),
+      "all scope btn",
+    );
+    assert.equal(primaryBtn.getAttribute("aria-pressed"), "true");
+    assert.equal(allBtn.getAttribute("aria-pressed"), "false");
+
+    // 3) Select "All cameras (2)" and run AI check -> passes camera_scope="all" and renders multi badge
+    allBtn.click();
+    await settle(card);
+    assert.equal(allBtn.getAttribute("aria-pressed"), "true");
+    mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").click();
+    await settle(card);
+
+    const svcCall = wsCalls.find((m) => m.service === "analyze_growbox");
+    assert.ok(svcCall);
+    assert.equal((svcCall!.service_data as Record<string, unknown>).camera_scope, "all");
+    assert.ok(
+      (root.querySelector(".ai-result-meta")?.textContent || "").includes(
+        "2 lights-on photos attached",
+      ),
+    );
+  } finally {
+    card.remove();
+  }
+});

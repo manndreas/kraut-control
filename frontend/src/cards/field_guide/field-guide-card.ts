@@ -1111,6 +1111,12 @@ export class KrautControlFieldGuideCard extends LitElement {
               this._aiCtrl.resetSections(ctx);
             }
           },
+          onSelectAiCameraScope: (scope) => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._aiCtrl.setCameraScope(ctx, scope);
+            }
+          },
           onAddAiPhotos: (files) => {
             const ctx = this._activeTent();
             if (ctx) {

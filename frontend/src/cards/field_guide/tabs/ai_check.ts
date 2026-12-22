@@ -6,6 +6,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 import type {
+  AiCameraScope,
   FieldGuideLocale,
   FieldGuideUiStrings,
   TentAiState,
@@ -30,6 +31,7 @@ export interface AiCheckTabCallbacks {
   onCloseAiSources: () => void;
   onToggleAiSection: (sectionKey: string) => void;
   onResetAiSections: () => void;
+  onSelectAiCameraScope?: (scope: AiCameraScope) => void;
   onAddAiPhotos: (files: FileList | File[]) => void;
   onRemoveAiPhoto: (photoId: string) => void;
   onRunAiCheck: () => void;
@@ -225,15 +227,25 @@ export function renderAiCheckTab({
     `;
   } else if (aiState.result) {
     const camAttached = Boolean(aiState.result.camera_attached);
+    const camAttachedCount = Number(aiState.result.camera_count_attached || 0);
     const camDark = !camAttached && aiState.result.camera_skipped_reason === "dark_period_guard";
     const camDisabled = !camAttached && aiState.result.camera_skipped_reason === "disabled";
+    const camUnavailable =
+      !camAttached && aiState.result.camera_skipped_reason === "camera_unavailable";
     const camLabel = camAttached
-      ? t.ai_cam_yes
+      ? camAttachedCount >= 2
+        ? (t.ai_cam_yes_multi || "{count} lights-on photos attached").replace(
+            "{count}",
+            String(camAttachedCount),
+          )
+        : t.ai_cam_yes
       : camDark
         ? t.ai_cam_dark
         : camDisabled
           ? t.ai_cam_disabled || t.ai_cam_no
-          : t.ai_cam_no;
+          : camUnavailable
+            ? t.ai_cam_unavailable || t.ai_cam_no
+            : t.ai_cam_no;
     const camIcon = camAttached
       ? "mdi:camera-outline"
       : camDark
@@ -513,6 +525,47 @@ export function renderAiCheckTab({
             <span>${aiState.busy ? t.ai_running : t.ai_run_btn}</span>
           </button>
         </div>
+        ${
+          (activeCtx.camera_count ?? 0) >= 2 && selectedSet.has("camera")
+            ? html`
+              <div class="ai-camera-scope-row" data-ai-camera-scope="true">
+                <span class="ai-camera-scope-label">
+                  <ha-icon icon="mdi:camera-burst" aria-hidden="true"></ha-icon>
+                  <span>${t.ai_camera_scope_label || "Camera view"}</span>
+                </span>
+                <div
+                  class="kc-segmented ai-camera-scope-seg"
+                  role="group"
+                  aria-label=${t.ai_camera_scope_label || "Camera view"}
+                >
+                  <button
+                    type="button"
+                    class="kc-seg-btn"
+                    data-ai-cam-scope="primary"
+                    aria-pressed=${aiState.cameraScope !== "all" ? "true" : "false"}
+                    ?disabled=${aiState.busy}
+                    @click=${() => callbacks.onSelectAiCameraScope?.("primary")}
+                  >
+                    ${t.ai_camera_scope_primary || "Primary camera"}
+                  </button>
+                  <button
+                    type="button"
+                    class="kc-seg-btn"
+                    data-ai-cam-scope="all"
+                    aria-pressed=${aiState.cameraScope === "all" ? "true" : "false"}
+                    ?disabled=${aiState.busy}
+                    @click=${() => callbacks.onSelectAiCameraScope?.("all")}
+                  >
+                    ${(t.ai_camera_scope_all || "All cameras ({count})").replace(
+                      "{count}",
+                      String(activeCtx.camera_count),
+                    )}
+                  </button>
+                </div>
+              </div>
+            `
+            : nothing
+        }
         ${
           aiState.photos.length > 0
             ? html`

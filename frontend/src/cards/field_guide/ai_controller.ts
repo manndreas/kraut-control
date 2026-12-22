@@ -9,6 +9,7 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { extractHaErrorMessage } from "../../errors.ts";
 import type {
   AiAnalysisResult,
+  AiCameraScope,
   FieldGuideLocale,
   HomeAssistant,
   TentAiState,
@@ -21,6 +22,7 @@ export interface SerializedTentAiState {
   result: AiAnalysisResult | null;
   error: string | null;
   selectedSections: string[] | null;
+  cameraScope?: AiCameraScope;
 }
 
 export interface FieldGuideAiOptions {
@@ -62,6 +64,7 @@ export class FieldGuideAiController implements ReactiveController {
         result: null,
         error: null,
         selectedSections: null,
+        cameraScope: "primary",
         photos: [],
       };
     }
@@ -77,6 +80,14 @@ export class FieldGuideAiController implements ReactiveController {
   setFocus(ctx: TentContext, value: string): void {
     const ai = this.stateFor(ctx);
     ai.focus = value;
+    this._options.persistSession();
+    this._host.requestUpdate();
+  }
+
+  setCameraScope(ctx: TentContext, scope: AiCameraScope): void {
+    const ai = this.stateFor(ctx);
+    if (ai.busy || ai.cameraScope === scope) return;
+    ai.cameraScope = scope;
     this._options.persistSession();
     this._host.requestUpdate();
   }
@@ -214,6 +225,8 @@ export class FieldGuideAiController implements ReactiveController {
         focus: ai.focus,
         selectedSections: ai.selectedSections,
         availableSections: this.availableSections(ctx),
+        cameraScope: ai.cameraScope,
+        cameraCount: ctx.camera_count ?? 0,
         photos: photosToUpload,
       });
       if (this._disconnected) return;
@@ -252,6 +265,7 @@ export class FieldGuideAiController implements ReactiveController {
         result: v.result,
         error: v.error,
         selectedSections: v.selectedSections ? [...v.selectedSections] : null,
+        cameraScope: v.cameraScope === "all" ? "all" : "primary",
         photos: [],
       };
     }
@@ -266,6 +280,7 @@ export class FieldGuideAiController implements ReactiveController {
         result: v.result ?? null,
         error: v.error ?? null,
         selectedSections: v.selectedSections ? [...v.selectedSections] : null,
+        cameraScope: v.cameraScope === "all" ? "all" : "primary",
       };
     }
     return aiSafe;

@@ -1526,3 +1526,53 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
     )
     await hass.async_block_till_done()
     assert admin.errors[-1][1] == "growbox_not_found"
+
+
+async def test_settings_hub_multi_camera_row_display(hass: HomeAssistant) -> None:
+    """Settings Hub tent_camera row summarizes multi-camera labels & count in EN/DE (#24)."""
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
+
+    hass.states.async_set("sensor.mc_t", "24.0")
+    hass.states.async_set("sensor.mc_h", "55.0")
+    hass.states.async_set("camera.mc_top", "idle")
+    hass.states.async_set("image.mc_side", "2026-06-15T12:00:00+00:00")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry_id="01KRAUTSETTINGSMCAM0001",
+        unique_id="settings_multicam",
+        title="MultiCam Box",
+        data={
+            CONF_NAME: "MultiCam Box",
+            CONF_TEMP_SENSORS: ["sensor.mc_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.mc_h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_TENT_CAMERA: "camera.mc_top",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.mc_top", "label": "Top View"},
+                {"entity_id": "image.mc_side", "label": "Side Canopy"},
+            ],
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    en_payload = build_settings_catalog_response(hass, language="en")
+    de_payload = build_settings_catalog_response(hass, language="de")
+    en_cam_group = next(
+        g for g in en_payload["growboxes"][0]["groups"] if g["key"] == "camera_export"
+    )
+    de_cam_group = next(
+        g for g in de_payload["growboxes"][0]["groups"] if g["key"] == "camera_export"
+    )
+    en_row = next(r for r in en_cam_group["rows"] if r["key"] == "tent_camera")
+    de_row = next(r for r in de_cam_group["rows"] if r["key"] == "tent_camera")
+    assert en_row["value_display"] == "2 cameras · Top View, Side Canopy"
+    assert de_row["value_display"] == "2 Kameras · Top View, Side Canopy"
+    assert "image.mc_side" in en_row["keywords"]
+    assert "camera.mc_top" in en_row["keywords"]

@@ -19,6 +19,7 @@ from ...advisors.capabilities import (
     has_variable_circulation_fan,
     has_variable_exhaust_fan,
 )
+from ...cameras import camera_display_label, resolve_configured_cameras
 from ...const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_FORMAT,
@@ -109,7 +110,6 @@ from ...const import (
     CONF_TARGET_RH_HIGH_PCT,
     CONF_TARGET_RH_LOW_PCT,
     CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     CONF_VENTILATION_RECOVERY_TYPE,
@@ -2065,10 +2065,10 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
 
 def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
     opts = ctx.entry.options
-    cam_eid = str(opts.get(CONF_TENT_CAMERA) or "").strip()
+    cameras = resolve_configured_cameras(opts)
     auto_exp = bool(opts.get(CONF_AUTO_EXPORT_ON_FINISH, DEFAULT_AUTO_EXPORT_ON_FINISH))
     exp_fmt = str(opts.get(CONF_AUTO_EXPORT_FORMAT, DEFAULT_AUTO_EXPORT_FORMAT))
-    if not cam_eid and not auto_exp:
+    if not cameras and not auto_exp:
         return _finalize_group(
             _GROUP_SPEC_BY_KEY["camera_export"],
             hub=ctx.hub,
@@ -2078,7 +2078,7 @@ def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
         )
 
     rows: list[SettingsRowItem] = []
-    if cam_eid:
+    if cameras:
         cam_view = str(opts.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
         snaps_raw = int(
             safe_float(
@@ -2087,6 +2087,20 @@ def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
         )
         tl_gif = bool(opts.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF))
         view_labels: Mapping[str, str] = ctx.hub["enums"]["camera_view"]
+        cam_labels = [camera_display_label(ctx.hass, cam) for cam in cameras]
+        cam_display = (
+            cam_labels[0]
+            if len(cameras) == 1
+            else str(ctx.hub["values"]["cameras_count"]).format(
+                count=len(cameras),
+                names=", ".join(cam_labels),
+            )
+        )
+        cam_keywords = " ".join(
+            part
+            for cam, lbl in zip(cameras, cam_labels, strict=True)
+            for part in (cam.entity_id, lbl)
+        )
         rows.extend(
             (
                 _make_row(
@@ -2095,9 +2109,9 @@ def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     hub=ctx.hub,
                     en_hub=ctx.en_hub,
                     key="tent_camera",
-                    value_display=_friendly_name(ctx.hass, cam_eid),
+                    value_display=cam_display,
                     is_modified=True,
-                    extra_keywords=cam_eid,
+                    extra_keywords=cam_keywords,
                 ),
                 _make_row(
                     ctx,

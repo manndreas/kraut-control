@@ -100,6 +100,12 @@
         "live": "Live-Stream (nutzt Home Assistant WebRTC / go2rtc)"
       }
     },
+    "ai_camera_scope": {
+      "options": {
+        "primary": "Nur primäre Kamera",
+        "all": "Alle konfigurierten Kameras"
+      }
+    },
     "ai_section": {
       "options": {
         "live_climate": "Live-Klima & Zielbereiche",
@@ -1607,6 +1613,10 @@
         "include_camera": {
           "name": "Lichtphasen-Kamerabild anhängen",
           "description": "Hängt die verknüpfte Zeltkamera nur bei eingeschaltetem Licht an (wird in Dunkelphasen automatisch übersprungen)."
+        },
+        "camera_scope": {
+          "name": "Kamera-Auswahl",
+          "description": "Hängt nur die primäre Zeltkamera an (Standard, spart Token) oder alle konfigurierten Kameras bis zu 4 Stück (alle strikt durch den Dunkelphasen-Schutz gesichert)."
         },
         "include_statistics": {
           "name": "Langzeitstatistiken einbeziehen",

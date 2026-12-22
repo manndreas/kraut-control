@@ -26,8 +26,14 @@ import {
   deleteSnapshotService,
   saveRunMetadataService,
   updateJournalEntryService,
+  updateSnapshotService,
 } from "./actions.ts";
-import type { EntryEditDraft, PhotoAttachMode, RunMetadataDraft } from "./formatters.ts";
+import {
+  type EntryEditDraft,
+  MAX_JOURNAL_SNAPSHOT_PATHS,
+  type PhotoAttachMode,
+  type RunMetadataDraft,
+} from "./formatters.ts";
 import { isoToDatetimeLocal } from "./timeline.ts";
 
 export interface JournalComposerOptions {
@@ -62,6 +68,8 @@ export class JournalComposerController implements ReactiveController {
   public noteText = "";
   public noteTimestamp = "";
   public photoMode: PhotoAttachMode = "none";
+  public selectedSnapshotPaths: string[] = [];
+  public photoPickerOpen = false;
 
   public editRunOpen = false;
   public runDraft: RunMetadataDraft | null = null;
@@ -69,6 +77,7 @@ export class JournalComposerController implements ReactiveController {
 
   public editingEntry: EntryEditDraft | null = null;
   public capturingSnapshot = false;
+  public updatingSnapshot = false;
   public submitting = false;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: JournalComposerOptions) {
@@ -119,6 +128,8 @@ export class JournalComposerController implements ReactiveController {
     this.noteText = "";
     this.noteTimestamp = "";
     this.photoMode = "none";
+    this.selectedSnapshotPaths = [];
+    this.photoPickerOpen = false;
     this.editRunOpen = false;
     this.runDraft = null;
     this.editingEntry = null;
@@ -153,6 +164,11 @@ export class JournalComposerController implements ReactiveController {
       this.editingEntry = null;
       changed = true;
     }
+    const validPaths = new Set(snapshots.map((snap) => snap.file_path));
+    if (this.selectedSnapshotPaths.some((fp) => !validPaths.has(fp))) {
+      this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => validPaths.has(fp));
+      changed = true;
+    }
     this._deleteConfirm.reconcile((pending) =>
       pending.kind === "entry"
         ? timeline.some((item) => item.kind === "journal" && item.entry_id === pending.id)
@@ -168,12 +184,68 @@ export class JournalComposerController implements ReactiveController {
       this.editRunOpen = false;
       this._options.onPanelOpen();
       this.backdateOpen = false;
+      this.photoPickerOpen = false;
       this.noteTimestamp =
         run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
       if (run.status === "completed") {
         this.photoMode = "none";
       }
     }
+    this._host.requestUpdate();
+  }
+
+  openComposerForSnapshot(
+    run: JournalRunSummary,
+    filePath: string,
+    capturedAt?: string | null,
+  ): void {
+    const clean = filePath.trim();
+    if (!clean) return;
+    this.composerOpen = true;
+    this.editRunOpen = false;
+    this._options.onPanelOpen();
+    this.backdateOpen = false;
+    this.photoPickerOpen = false;
+    this.photoMode = "none";
+    if (!this.selectedSnapshotPaths.includes(clean)) {
+      this.selectedSnapshotPaths = [clean, ...this.selectedSnapshotPaths].slice(
+        0,
+        MAX_JOURNAL_SNAPSHOT_PATHS,
+      );
+    }
+    this.noteTimestamp =
+      run.status === "completed"
+        ? isoToDatetimeLocal(capturedAt || run.finished_at || run.started_at)
+        : "";
+    this._host.requestUpdate();
+    void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || !this.composerOpen) return;
+      const input = this._host.shadowRoot?.getElementById("jr-note-input");
+      if (input && typeof input.focus === "function") {
+        input.focus();
+      }
+    });
+  }
+
+  togglePhotoPicker(): void {
+    this.photoPickerOpen = !this.photoPickerOpen;
+    this._host.requestUpdate();
+  }
+
+  toggleSnapshotSelection(filePath: string): void {
+    const clean = filePath.trim();
+    if (!clean) return;
+    if (this.selectedSnapshotPaths.includes(clean)) {
+      this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => fp !== clean);
+    } else if (this.selectedSnapshotPaths.length < MAX_JOURNAL_SNAPSHOT_PATHS) {
+      this.selectedSnapshotPaths = [...this.selectedSnapshotPaths, clean];
+      this.photoMode = "none";
+    }
+    this._host.requestUpdate();
+  }
+
+  removeSelectedSnapshot(filePath: string): void {
+    this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => fp !== filePath);
     this._host.requestUpdate();
   }
 
@@ -232,6 +304,10 @@ export class JournalComposerController implements ReactiveController {
 
   setPhotoMode(mode: PhotoAttachMode): void {
     this.photoMode = mode;
+    if (mode !== "none") {
+      this.selectedSnapshotPaths = [];
+      this.photoPickerOpen = false;
+    }
     this._host.requestUpdate();
   }
 
@@ -353,6 +429,7 @@ export class JournalComposerController implements ReactiveController {
           category: this.category,
           noteTimestamp: this.noteTimestamp,
           photoMode: this.photoMode,
+          snapshotPaths: this.selectedSnapshotPaths,
         },
       );
 
@@ -363,6 +440,8 @@ export class JournalComposerController implements ReactiveController {
         this.noteTimestamp = "";
         this.backdateOpen = false;
         this.photoMode = "none";
+        this.selectedSnapshotPaths = [];
+        this.photoPickerOpen = false;
         this.composerOpen = false;
         this._host.requestUpdate();
       }
@@ -471,7 +550,7 @@ export class JournalComposerController implements ReactiveController {
     }
   }
 
-  async captureSnapshotNow(): Promise<void> {
+  async captureSnapshotNow(cameraEntityId?: string | null): Promise<void> {
     const hass = this._options.getHass();
     const payload = this._options.getPayload();
     const run = payload?.selected_run;
@@ -491,7 +570,7 @@ export class JournalComposerController implements ReactiveController {
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
-      await captureSnapshotService(hass, entityId);
+      await captureSnapshotService(hass, entityId, cameraEntityId);
       if (!this._host.isConnected) return;
       showToast(L.snapshot_captured, { host: this._host, kind: "success" });
       if (!this._options.isActiveMutationTarget(run.selector)) return;
@@ -502,6 +581,42 @@ export class JournalComposerController implements ReactiveController {
       this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
     } finally {
       this.capturingSnapshot = false;
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
+    }
+  }
+
+  async updateSnapshot(
+    filePath: string,
+    patch: { note?: string; starred?: boolean; excludeFromTimelapse?: boolean },
+    onSuccess?: () => void,
+  ): Promise<void> {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || !filePath || this.updatingSnapshot || this.submitting) {
+      return;
+    }
+
+    this.updatingSnapshot = true;
+    this._options.setFeedback("", "");
+    this._host.requestUpdate();
+    try {
+      await updateSnapshotService(hass, entityId, run.run_id, filePath, patch);
+      if (!this._host.isConnected) return;
+      showToast(L.snapshot_updated, { host: this._host, kind: "success" });
+      onSuccess?.();
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      const msg = extractHaErrorMessage(err);
+      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
+    } finally {
+      this.updatingSnapshot = false;
       if (this._host.isConnected) {
         this._host.requestUpdate();
       }

@@ -475,9 +475,14 @@ truth.
   `irrigation`, `energy`, `camera`, `journal`). When omitted, all sections
   available on the growbox are included (honoring `include_camera` /
   `include_statistics`).
-- **`include_camera`** *(optional, default `true`)*: Attaches the linked
-  `camera.*` entity **only during `is_lights_on`** — strictly skipped during
-  dark periods (`dark_period_guard`).
+- **`include_camera`** *(optional, default `true`)*: Attaches configured tent
+  camera(s) (`camera.*` / `image.*`) **only during `is_lights_on`** — strictly
+  skipped during dark periods (`dark_period_guard`).
+- **`camera_scope`** *(optional: `primary` | `all`, default `primary`)*:
+  Chooses whether to attach only the primary tent camera (saves tokens/cost)
+  or all configured tent cameras (up to `4` views, sequentially fetched,
+  downscaled within a `<= 1.5 MB` combined JPEG budget, and strictly guarded by
+  the same dark-period check for every camera).
 - **`include_statistics`** *(optional, default `true`)*: Include Home Assistant
   Recorder daily Long-Term Statistics in the prompt telemetry.
 - **`attachments`** *(optional list, max `3`)*: Additional user images (for

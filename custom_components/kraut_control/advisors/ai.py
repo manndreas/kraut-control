@@ -72,6 +72,14 @@ AI_UPLOAD_MAX_PER_USER: Final = 6
 AI_UPLOAD_TTL_SECONDS: Final = 300.0
 AI_UPLOAD_MEDIA_SOURCE_PREFIX: Final = f"media-source://{DOMAIN}/ai_upload/"
 AI_FOCUS_MAX_LENGTH: Final = 1000
+AI_CAMERA_SCOPE_PRIMARY: Final = "primary"
+AI_CAMERA_SCOPE_ALL: Final = "all"
+AI_CAMERA_SCOPES: Final[tuple[str, ...]] = (
+    AI_CAMERA_SCOPE_PRIMARY,
+    AI_CAMERA_SCOPE_ALL,
+)
+# Cap combined multi-camera JPEG payload size sent to Vision LLMs (#24).
+AI_CAMERA_MAX_TOTAL_BYTES: Final = 1_500_000
 
 # Keep in sync with XML wrapper tags emitted for untrusted user text below (injection guard).
 _PROMPT_WRAPPER_TAG_RE = re.compile(
@@ -117,10 +125,8 @@ def has_energy_telemetry(coord: KrautControlCoordinator) -> bool:
 
 
 def has_tent_camera(entry: KrautControlConfigEntry) -> bool:
-    """Return True when the growbox has at least one configured ``camera.*`` entity."""
-    return any(
-        cam.entity_id.startswith("camera.") for cam in resolve_configured_cameras(entry.options)
-    )
+    """Return True when the growbox has at least one configured tent camera or image entity."""
+    return bool(resolve_configured_cameras(entry.options))
 
 
 def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:
@@ -644,6 +650,7 @@ def build_ai_grow_check_instructions(
     live_context_md: str,
     statistics_md: str,
     camera_attached: bool,
+    camera_labels: Sequence[str] = (),
     user_photo_count: int = 0,
 ) -> str:
     """Build conservative, structured read-only instructions for ``ai_task.generate_data``."""
@@ -651,11 +658,21 @@ def build_ai_grow_check_instructions(
 
     photo_notes: list[str] = []
     if camera_attached:
-        photo_notes.append(
-            "A lights-on fixed tent-camera overview photo is attached. "
-            "Remember that LED tent cameras distort leaf color and lack macro resolution "
-            "(they cannot reliably detect microscopic pests or trichome maturity)."
-        )
+        clean_labels = [_sanitize_prompt_label(lbl) for lbl in camera_labels if str(lbl).strip()]
+        if len(clean_labels) >= 2:
+            labels_str = ", ".join(clean_labels)
+            photo_notes.append(
+                f"{len(clean_labels)} lights-on fixed tent-camera overview photos are attached "
+                f"in order ({labels_str}). Compare across views while remembering that LED tent "
+                "cameras distort leaf color and lack macro resolution (they cannot reliably "
+                "detect microscopic pests or trichome maturity)."
+            )
+        else:
+            photo_notes.append(
+                "A lights-on fixed tent-camera overview photo is attached. "
+                "Remember that LED tent cameras distort leaf color and lack macro resolution "
+                "(they cannot reliably detect microscopic pests or trichome maturity)."
+            )
     if user_photo_count > 0:
         photo_notes.append(
             f"{user_photo_count} user-uploaded photo(s) (which may include close-ups of leaves, "

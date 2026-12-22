@@ -25,7 +25,10 @@ Original idea numbers are preserved so references from
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
 | **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
 | **23** | Sensor Placement, Per-Channel Safety Fusion & Vertical Stratification | `M`–`L` | `Unreleased` |
+| **24** | Multiple Cameras per Growbox (Named Views, Per-Camera Snapshots, Timelapse, Journal & AI) | `M`–`L` | `Unreleased` |
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
+| **26** | Settings Hub — All Configuration in One Searchable, Tiered Place | `M`–`L` | `Unreleased` |
+| **27** | Editable Photos in the Journal (Caption, Star, Timelapse Exclusion & Multi-Photo Linking) | `S`–`M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
 | **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
@@ -375,3 +378,39 @@ Original idea numbers are preserved so references from
   collapsible per-growbox **Export / Import** drawer (`export_settings` /
   `import_settings`) exporting pure scalar JSON without hardware entity IDs and
   applying validated dry-run diff-previewed imports atomically.
+
+### 24. Multiple Cameras per Growbox
+
+- **Status:** `Implemented` (`Unreleased`, Slices 7.1a–7.1b)
+- **Effort:** `M`–`L`
+- **Summary:** Extended growboxes from a single `tent_camera` to up to `4`
+  ordered, labeled `camera.*` / `image.*` views (`tent_cameras`, with index 0
+  mirrored to `tent_camera` via `CONFIG_ENTRY_MINOR_VERSION = 8` migration in
+  `persistence/migration.py`, collapsible *Additional cameras* section in
+  **Options → Camera & Timelapse**, and full repair-flow rebinding). Upgraded
+  scheduled and manual captures to run sequentially behind one shared
+  `camera_capture_block_key()` dark-period guard (Invariant #4 for every
+  camera) with per-camera slot deduplication, independent per-camera failure
+  cooldowns, a `500`-snapshot retention cap per camera, per-camera timelapse
+  GIFs (`timelapse.gif` + `timelapse_<camera_slug>.gif`), per-camera ZIP
+  folders, Journal multi-camera filter tabs with per-camera timelapse
+  playback (hidden on single-camera tents), AI Grow Check `camera_scope:
+  primary | all` (`<= 1.5 MB` combined JPEG budget), compact Settings Hub
+  multi-camera display, and Setup Advisor unavailable-camera diagnostics.
+
+### 27. Editable Photos in the Journal (Note, Star, Timelapse Control)
+
+- **Status:** `Implemented` (`Unreleased`, Slices 7.1a–7.1b)
+- **Effort:** `S`–`M`
+- **Summary:** Extended `RunSnapshotRecord` (`STORAGE_MINOR_VERSION = 21`) with
+  `note` (max `500` chars), `starred`, and `exclude_from_timelapse` (skipped
+  during timelapse GIF builds while remaining on disk and in the gallery),
+  added `kraut_control.update_snapshot` (supporting active and archived runs
+  and rebuilding timelapses on exclusion changes), extended `RunJournalEntry`
+  with multi-photo `snapshot_paths` (up to `8` photos, synced with legacy
+  `snapshot_path` and partial unlink on `delete_snapshot`), exported metadata
+  in `grow-report.v1.schema.json` / Markdown reports, and shipped full Journal
+  UI controls: Lightbox **★ Star**, **Exclude from timelapse**, inline **Photo
+  caption** editing, one-click **Add note about this photo**, multi-photo
+  composer picker & timeline strips, and a **Starred** filter across gallery
+  and timeline.

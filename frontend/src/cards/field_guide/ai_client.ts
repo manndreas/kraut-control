@@ -5,6 +5,7 @@
 
 import type {
   AiAnalysisResult,
+  AiCameraScope,
   AiPhotoDraft,
   AiUploadPhotoPayload,
   HomeAssistant,
@@ -18,6 +19,8 @@ export interface RunAiAnalysisOptions {
   focus: string;
   selectedSections: string[] | null;
   availableSections: string[];
+  cameraScope?: AiCameraScope;
+  cameraCount?: number;
   photos: AiPhotoDraft[];
   timeoutMs?: number;
 }
@@ -91,6 +94,12 @@ export async function runGrowboxAiAnalysis(
     if (opts.availableSections.includes("camera")) {
       svcData.include_camera = selected.includes("camera");
     }
+  }
+  const cameraIncluded =
+    opts.availableSections.includes("camera") &&
+    (opts.selectedSections === null || opts.selectedSections.includes("camera"));
+  if (cameraIncluded && (opts.cameraCount ?? 0) >= 2 && opts.cameraScope) {
+    svcData.camera_scope = opts.cameraScope;
   }
   if (uploadedAttachments.length > 0) {
     svcData.attachments = uploadedAttachments;

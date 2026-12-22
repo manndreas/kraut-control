@@ -214,18 +214,28 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
 export interface ActiveFiltersProps {
   selectedPhaseLabel: string | null;
   selectedCategory: JournalCategoryMeta | null;
+  selectedCameraLabel?: string | null;
+  starredOnly?: boolean;
   queryLower: string;
   searchQueryTrimmed: string;
   activeFilterCount: number;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClearPhase: () => void;
   onClearCategory: () => void;
+  onClearCamera?: () => void;
+  onClearStarred?: () => void;
   onClearQuery: () => void;
   onClearAll: () => void;
 }
 
 export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult | typeof nothing {
-  if (!props.selectedPhaseLabel && !props.selectedCategory && !props.queryLower) {
+  if (
+    !props.selectedPhaseLabel &&
+    !props.selectedCategory &&
+    !props.selectedCameraLabel &&
+    !props.starredOnly &&
+    !props.queryLower
+  ) {
     return nothing;
   }
   const L = props.labels;
@@ -260,6 +270,38 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
                 aria-hidden="true"
               ></ha-icon>
               <span>${props.selectedCategory.label}</span>
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
+      ${
+        props.selectedCameraLabel && props.onClearCamera
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-filter-chip"
+              data-clear-camera-filter="true"
+              @click=${props.onClearCamera}
+            >
+              <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+              <span>${props.selectedCameraLabel}</span>
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
+      ${
+        props.starredOnly && props.onClearStarred
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-filter-chip"
+              data-clear-starred-filter="true"
+              @click=${props.onClearStarred}
+            >
+              <ha-icon icon="mdi:star" aria-hidden="true"></ha-icon>
+              <span>${L.filter_starred}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `

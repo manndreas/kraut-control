@@ -17,6 +17,7 @@ export interface JournalCardConfig {
 export type TimelineFilter = "all" | "journal" | "phase" | "snapshot";
 export type PhotoAttachMode = "none" | "capture" | "latest";
 export type ExportScope = "run" | "all";
+export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 
 export interface LightboxMedia {
   path: string;
@@ -24,6 +25,8 @@ export interface LightboxMedia {
   title: string;
   subtitle: string;
   snapshotIndex: number | null;
+  cameraLabel?: string | null;
+  capturedAt?: string | null;
 }
 
 export interface RunMetadataDraft {

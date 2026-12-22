@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Multi-camera Journal UI, editable photo Lightbox, multi-photo composer, AI multi-view & Settings Hub / Setup Advisor integration (`#24` + `#27` Complete):**
+  Upgraded `custom:kraut-control-journal-card` with multi-camera filter tabs
+  (*All cameras* + per-camera tabs with snapshot counts and per-camera
+  **Play Timelapse** playback, shown only when `>= 2` cameras exist so
+  1-camera tents stay clutter-free), a **Starred** filter toggle across
+  gallery and timeline, gallery/timeline badges for stars, camera labels,
+  captions, and timelapse exclusions, multi-photo thumbnail strips on journal
+  entries, inline Lightbox controls for **★ Star**, **Exclude from timelapse**,
+  inline **Photo caption** editing (`kraut_control.update_snapshot`), a
+  one-click **Add note about this photo** shortcut (in Lightbox and standalone
+  snapshot rows), and a multi-photo picker (up to `8` run snapshots) inside
+  the journal composer. Extended `kraut_control.analyze_growbox` and the Field
+  Guide **AI Check** tab with `camera_scope: primary | all` (default
+  `primary`, with `all` attaching up to `4` configured `camera.*` / `image.*`
+  views behind one shared dark-period guard and a `<= 1.5 MB` combined JPEG
+  budget, hiding the selector on single-camera tents). Updated the Settings
+  Hub camera row to summarize all configured cameras compactly with labels and
+  count, and added a subtle Setup Advisor diagnostic detail whenever any
+  configured camera is currently `unavailable`.
+
 - **Multi-camera growboxes (up to 4 cameras), photo metadata (`update_snapshot`) & multi-photo journal backend (`#24` + `#27` Backend & Migration):**
   Extended Growbox **Options → Camera & Timelapse** with an optional label on
   the primary camera plus a collapsible **Additional cameras** section for up

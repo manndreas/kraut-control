@@ -168,6 +168,7 @@ export interface TentContext {
   night_leaf_offset_c?: number;
   ai_task_entity?: string | null;
   ai_sections?: string[];
+  camera_count?: number;
   targets?: TentTargets;
   entities?: TentEntities;
   snapshot?: LiveTelemetrySnapshot;

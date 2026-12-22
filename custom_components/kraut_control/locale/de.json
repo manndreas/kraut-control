@@ -608,7 +608,24 @@
     "calendar_legend_milestone": "Meilenstein",
     "showing_count": "Zeige {shown} von {total}",
     "load_more": "Mehr laden",
-    "show_all": "Alle anzeigen"
+    "show_all": "Alle anzeigen",
+    "camera_all_tab": "Alle Kameras",
+    "filter_starred": "Favoriten",
+    "star_photo": "Als Favorit markieren",
+    "unstar_photo": "Favorit entfernen",
+    "exclude_timelapse": "Vom Zeitraffer ausschließen",
+    "include_timelapse": "In Zeitraffer einbeziehen",
+    "excluded_from_timelapse_badge": "Aus Zeitraffer ausgeschlossen",
+    "photo_caption_label": "Bildunterschrift",
+    "photo_caption_placeholder": "Bildunterschrift für dieses Foto…",
+    "save_caption_btn": "Speichern",
+    "snapshot_updated": "Foto aktualisiert.",
+    "add_note_for_photo": "Notiz zu diesem Foto",
+    "pick_photos_btn": "Fotos auswählen",
+    "picked_photos_count": "{count} ausgewählt",
+    "remove_photo_link": "Foto entfernen",
+    "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs mit der Notiz verknüpfen.",
+    "photo_picker_max_reached": "Maximal {max} Fotos verknüpft"
   },
   "advisor": {
     "tiers": {
@@ -687,6 +704,9 @@
       "outdoor": "Außenwetter",
       "outdoor_single_sensor": "Außen (Einzelsensor)",
       "camera": "Kamera",
+      "camera_unavailable": "Kamera (nicht verfügbar)",
+      "cameras_count": "{count} Kameras",
+      "cameras_count_unavailable": "{count} Kameras ({unavailable} nicht verfügbar)",
       "default_canopy": "Zelt-Temp. & rF"
     },
     "recommendations": {
@@ -1637,7 +1657,8 @@
       "pause_appliances": "Raumgeräte pausieren",
       "summer_bypass": "Sommer-Bypass",
       "odor_neg_pressure": "Unterdruck +{pct} %",
-      "snapshots_per_day": "{count} / Tag"
+      "snapshots_per_day": "{count} / Tag",
+      "cameras_count": "{count} Kameras · {names}"
     },
     "hints": {
       "global_mixed": "Unterschiedliche Werte je Growbox — bei Bedarf in den Optionen jeder Growbox angleichen.",

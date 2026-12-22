@@ -225,6 +225,7 @@ class TentContext(TypedDict):
     night_leaf_offset_c: NotRequired[float]
     ai_task_entity: NotRequired[str | None]
     ai_sections: NotRequired[list[str]]
+    camera_count: NotRequired[int]
     targets: NotRequired[TentTargets]
     entities: NotRequired[TentEntities]
     snapshot: NotRequired[LiveTelemetrySnapshot]

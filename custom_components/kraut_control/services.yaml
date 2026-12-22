@@ -298,6 +298,15 @@ analyze_growbox:
       default: true
       selector:
         boolean:
+    camera_scope:
+      required: false
+      default: primary
+      selector:
+        select:
+          options:
+            - primary
+            - all
+          translation_key: ai_camera_scope
     include_statistics:
       required: false
       default: true

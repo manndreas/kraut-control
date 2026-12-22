@@ -9,6 +9,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ...advisors.ai import available_ai_sections
 from ...advisors.setup import evaluate_setup_advisor, serialize_setup_advisor_reports
+from ...cameras import resolve_configured_cameras
 from ...const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
@@ -329,6 +330,9 @@ def _build_tent_guide_context(
     if isinstance(raw_ai, str) and raw_ai.strip():
         ctx["ai_task_entity"] = raw_ai.strip()
         ctx["ai_sections"] = available_ai_sections(entry)
+        cam_count = len(resolve_configured_cameras(entry.options))
+        if cam_count > 0:
+            ctx["camera_count"] = cam_count
     if (snap := _entry_live_telemetry(entry)) is not None:
         ctx["snapshot"] = snap
     return ctx

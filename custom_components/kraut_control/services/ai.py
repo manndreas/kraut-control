@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import io
 import logging
 from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from PIL import Image, ImageOps
 
 from ..advisors.ai import (
+    AI_CAMERA_MAX_TOTAL_BYTES,
+    AI_CAMERA_SCOPE_ALL,
+    AI_CAMERA_SCOPE_PRIMARY,
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
     AI_SECTION_IRRIGATION,
@@ -21,26 +26,34 @@ from ..advisors.ai import (
     is_ai_max_tokens_error,
     resolve_selected_ai_sections,
 )
-from ..const import CONF_AI_TASK_ENTITY, CONF_TENT_CAMERA, DOMAIN
+from ..cameras import camera_display_label, resolve_configured_cameras
+from ..const import CONF_AI_TASK_ENTITY, DOMAIN
 from ..coordinator import KrautControlCoordinator
 from ..identifiers import entry_display_name
-from ..media_source import delete_ephemeral_ai_photo
+from ..media_source import delete_ephemeral_ai_photo, store_ephemeral_ai_photo
 from ..runs.export import (
     RUN_SELECTION_CURRENT,
     async_build_growbox_export,
     build_ai_export_view,
     format_export_markdown,
 )
+from ..runs.snapshots import async_fetch_camera_bytes
 from .targeting import _resolve_target_coordinators
 
 _LOGGER = logging.getLogger(__name__)
 ATTR_AI_TASK_ENTITY: Final = "ai_task_entity"
 ATTR_ATTACHMENTS: Final = "attachments"
+ATTR_CAMERA_SCOPE: Final = "camera_scope"
 ATTR_FOCUS: Final = "focus"
 ATTR_INCLUDE_CAMERA: Final = "include_camera"
 ATTR_INCLUDE_SECTIONS: Final = "include_sections"
 ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
 ATTR_LANGUAGE: Final = "language"
+
+_AI_CAMERA_MAX_WIDTH: Final = 1024
+_AI_CAMERA_JPEG_QUALITY: Final = 78
+_AI_CAMERA_COMPACT_MAX_WIDTH: Final = 640
+_AI_CAMERA_COMPACT_JPEG_QUALITY: Final = 65
 
 
 async def _async_build_ai_statistics_markdown(
@@ -70,21 +83,73 @@ async def _async_build_ai_statistics_markdown(
     return format_export_markdown([ai_view])
 
 
-def _resolve_ai_attachments(
+def _encode_ai_camera_frame(raw_bytes: bytes, max_width: int, quality: int) -> bytes:
+    """EXIF-orient and downscale a camera frame to RGB JPEG for Vision LLM attachment."""
+    with Image.open(io.BytesIO(raw_bytes)) as opened:
+        oriented = ImageOps.exif_transpose(opened)
+        rgb: Image.Image | None = None
+        resized: Image.Image | None = None
+        try:
+            rgb = oriented if oriented.mode == "RGB" else oriented.convert("RGB")
+            w, h = rgb.size
+            if w > max_width:
+                scale = max_width / float(w)
+                resized = rgb.resize(
+                    (max_width, max(1, round(h * scale))), Image.Resampling.LANCZOS
+                )
+            else:
+                resized = rgb
+            out = io.BytesIO()
+            resized.save(out, format="JPEG", quality=quality, optimize=True)
+            return out.getvalue()
+        finally:
+            if resized is not None and resized is not rgb and resized is not oriented:
+                resized.close()
+            if rgb is not None and rgb is not oriented and rgb is not opened:
+                rgb.close()
+            if oriented is not opened:
+                oriented.close()
+
+
+async def _async_encode_within_budget(
+    hass: HomeAssistant,
+    raw_bytes: bytes,
+    *,
+    remaining_bytes: int,
+) -> bytes | None:
+    """Encode ``raw_bytes`` to JPEG under ``remaining_bytes``, retrying compactly once."""
+    if remaining_bytes <= 0:
+        return None
+    jpeg = await hass.async_add_executor_job(
+        _encode_ai_camera_frame,
+        raw_bytes,
+        _AI_CAMERA_MAX_WIDTH,
+        _AI_CAMERA_JPEG_QUALITY,
+    )
+    if len(jpeg) <= remaining_bytes:
+        return jpeg
+    compact = await hass.async_add_executor_job(
+        _encode_ai_camera_frame,
+        raw_bytes,
+        _AI_CAMERA_COMPACT_MAX_WIDTH,
+        _AI_CAMERA_COMPACT_JPEG_QUALITY,
+    )
+    return compact if len(compact) <= remaining_bytes else None
+
+
+async def _async_resolve_ai_attachments(
+    hass: HomeAssistant,
     coord: KrautControlCoordinator,
     *,
     gb_name: str,
     want_camera: bool,
+    camera_scope: str,
     user_attachments: list[dict[str, str]],
-) -> tuple[list[dict[str, str]], bool, str | None]:
+    ephemeral_ids: list[str],
+) -> tuple[list[dict[str, str]], bool, str | None, list[str]]:
     # Fail-closed dark-period camera guard: require BOTH live photoperiod clock and last tick
     # lights-on (plus non-standby/non-shutoff) so a dark transition never triggers camera IR.
-    cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
-    cam_entity = (
-        cam_raw.strip()
-        if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
-        else None
-    )
+    cameras = resolve_configured_cameras(coord.entry.options)
     # The tick-level lights-on flag stays an extra fail-closed check on top of the shared guard.
     is_lights_on = coord.camera_capture_block_key() is None and bool(
         coord.data is not None and coord.data.result.is_lights_on
@@ -105,26 +170,67 @@ def _resolve_ai_attachments(
             translation_key=err_key,
             translation_placeholders={"growbox": gb_name},
         )
-    camera_attached = False
-    camera_skipped_reason: str | None = None
     attachments: list[dict[str, str]] = []
+    attached_labels: list[str] = []
+    camera_skipped_reason: str | None = None
     if not want_camera:
         camera_skipped_reason = "disabled"
-    elif cam_entity is None:
+    elif not cameras:
         camera_skipped_reason = "no_camera"
     elif not is_lights_on:
         camera_skipped_reason = "dark_period_guard"
     else:
-        camera_attached = True
-        attachments.append(
-            {
-                "media_content_id": f"media-source://camera/{cam_entity}",
-                "media_content_type": "image/jpeg",
-            }
-        )
+        selected_cameras = cameras if camera_scope == AI_CAMERA_SCOPE_ALL else cameras[:1]
+        if len(selected_cameras) == 1 and selected_cameras[0].entity_id.startswith("camera."):
+            cam = selected_cameras[0]
+            attachments.append(
+                {
+                    "media_content_id": f"media-source://camera/{cam.entity_id}",
+                    "media_content_type": "image/jpeg",
+                }
+            )
+            attached_labels.append(camera_display_label(hass, cam))
+        else:
+            # Multi-view (or image.* entities) fetch and downscale into ephemeral attachments
+            # capped at AI_CAMERA_MAX_TOTAL_BYTES so vision prompts stay fast and bounded.
+            total_bytes = 0
+            for cam in selected_cameras:
+                raw_bytes = await async_fetch_camera_bytes(hass, cam.entity_id)
+                if not raw_bytes:
+                    continue
+                remaining = AI_CAMERA_MAX_TOTAL_BYTES - total_bytes
+                try:
+                    jpeg_bytes = await _async_encode_within_budget(
+                        hass,
+                        raw_bytes,
+                        remaining_bytes=remaining,
+                    )
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Skipping AI camera frame %s: %s", cam.entity_id, err)
+                    continue
+                if jpeg_bytes is None:
+                    _LOGGER.debug(
+                        "Skipping AI camera frame %s: exceeds %d B multi-view budget",
+                        cam.entity_id,
+                        AI_CAMERA_MAX_TOTAL_BYTES,
+                    )
+                    continue
+                media_id, mime_type = store_ephemeral_ai_photo(hass, jpeg_bytes)
+                ephemeral_ids.append(media_id)
+                total_bytes += len(jpeg_bytes)
+                attachments.append(
+                    {
+                        "media_content_id": media_id,
+                        "media_content_type": mime_type,
+                    }
+                )
+                attached_labels.append(camera_display_label(hass, cam))
+            if not attached_labels:
+                camera_skipped_reason = "camera_unavailable"
+    camera_attached = bool(attached_labels)
     # User-uploaded photos are always independent of the tent camera dark-period guard.
     attachments.extend(user_attachments)
-    return attachments, camera_attached, camera_skipped_reason
+    return attachments, camera_attached, camera_skipped_reason, attached_labels
 
 
 async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -132,6 +238,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
     raw_focus = call.data.get(ATTR_FOCUS)
     focus = str(raw_focus).strip() if isinstance(raw_focus, str) else ""
     include_camera = bool(call.data.get(ATTR_INCLUDE_CAMERA, True))
+    camera_scope = str(call.data.get(ATTR_CAMERA_SCOPE, AI_CAMERA_SCOPE_PRIMARY))
     include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
     raw_sections: list[str] | None = call.data.get(ATTR_INCLUDE_SECTIONS)
     raw_user_attachments: list[dict[str, Any]] = list(call.data.get(ATTR_ATTACHMENTS) or ())
@@ -199,11 +306,19 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
             want_camera = (
                 (AI_SECTION_CAMERA in raw_sections) if raw_sections is not None else include_camera
             )
-            attachments, camera_attached, camera_skipped_reason = _resolve_ai_attachments(
+            (
+                attachments,
+                camera_attached,
+                camera_skipped_reason,
+                attached_labels,
+            ) = await _async_resolve_ai_attachments(
+                hass,
                 coord,
                 gb_name=gb_name,
                 want_camera=want_camera,
+                camera_scope=camera_scope,
                 user_attachments=user_attachments,
+                ephemeral_ids=ephemeral_ids,
             )
 
             instructions = build_ai_grow_check_instructions(
@@ -212,6 +327,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 live_context_md=live_context_md,
                 statistics_md=statistics_md,
                 camera_attached=camera_attached,
+                camera_labels=attached_labels,
                 user_photo_count=len(user_attachments),
             )
             svc_data: dict[str, Any] = {
@@ -252,6 +368,8 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     "growbox": gb_name,
                     "ai_task_entity": ai_entity,
                     "camera_attached": camera_attached,
+                    "camera_count_attached": len(attached_labels),
+                    "camera_scope": camera_scope,
                     "camera_skipped_reason": camera_skipped_reason,
                     "user_photos_attached": len(user_attachments),
                     "included_sections": effective_sections,

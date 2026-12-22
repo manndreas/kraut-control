@@ -1512,16 +1512,200 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     assert "Leaf tip burn" in md_dry_jrn
 
     # R9-07: Standby mode blocks tent camera immediately without waiting for the next tick refresh.
+    from custom_components.kraut_control.services import ai as ai_svc
+
     coord.stored_state.operating_mode = OperatingMode.STANDBY
-    atts, cam_attached, skip_reason = kc_services._resolve_ai_attachments(
+    (
+        atts,
+        cam_attached,
+        skip_reason,
+        cam_labels,
+    ) = await ai_svc._async_resolve_ai_attachments(
+        hass,
         coord,
         gb_name="Full AI Tent",
         want_camera=True,
+        camera_scope="primary",
         user_attachments=[],
+        ephemeral_ids=[],
     )
     assert atts == []
     assert cam_attached is False
     assert skip_reason == "dark_period_guard"
+    assert cam_labels == []
+
+
+async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify multi-camera AI scope ('primary' vs 'all'), 1.5 MB cap, image.* support, and dark guard (#24)."""
+    import io
+
+    from PIL import Image
+
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
+    from custom_components.kraut_control.media_source import _photo_store
+    from custom_components.kraut_control.services import ai as ai_svc
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+
+    entry = await _setup_tent(
+        hass,
+        "MultiCam AI Tent",
+        entry_id="01KRAUTMULTICAMAI0000001",
+        options={
+            CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
+            CONF_TENT_CAMERA: "camera.ai_top",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.ai_top", "label": "Top View"},
+                {"entity_id": "image.ai_side", "label": "Side Canopy"},
+            ],
+        },
+    )
+    hass.states.async_set("camera.ai_top", "idle")
+    hass.states.async_set("image.ai_side", "2026-06-15T12:00:00+00:00")
+
+    # Field Guide TentContext exposes camera_count=2 for multi-camera selector gating.
+    dash = build_dashboard_config(hass)
+    guide_view = next(v for v in dash["views"] if v["path"] == "field-guide")
+    ctx = guide_view["sections"][0]["cards"][0]["tent_contexts"][0]
+    assert ctx["camera_count"] == 2
+
+    ai_calls: list[dict[str, Any]] = []
+
+    async def _fake_ai_generate(call: ServiceCall) -> ServiceResponse:
+        ai_calls.append(dict(call.data))
+        return {"data": "Multi-view looks healthy."}
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _fake_ai_generate,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    def _make_jpeg(
+        size: tuple[int, int] = (1200, 900), color: tuple[int, int, int] = (60, 140, 70)
+    ) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", size, color).save(buf, format="JPEG", quality=85)
+        return buf.getvalue()
+
+    img_top = _make_jpeg((1400, 900), (40, 120, 60))
+    img_side = _make_jpeg((400, 300), (70, 150, 90))
+
+    async def _fake_fetch(_hass: HomeAssistant, eid: str) -> bytes | None:
+        if eid == "camera.ai_top":
+            return img_top
+        if eid == "image.ai_side":
+            return img_side
+        return None
+
+    monkeypatch.setattr(ai_svc, "async_fetch_camera_bytes", _fake_fetch)
+
+    # 1) Default camera_scope="primary" attaches only primary camera.* via media-source://camera/
+    resp_primary = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
+            "include_statistics": False,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_primary, dict)
+    assert resp_primary["camera_attached"] is True
+    assert resp_primary["camera_count_attached"] == 1
+    assert resp_primary["camera_scope"] == "primary"
+    assert len(ai_calls[-1]["attachments"]) == 1
+    assert (
+        ai_calls[-1]["attachments"][0]["media_content_id"] == "media-source://camera/camera.ai_top"
+    )
+
+    # 2) camera_scope="all" fetches both views, attaches ephemeral JPEGs, mentions labels, and cleans up
+    resp_all = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
+            "include_statistics": False,
+            "camera_scope": "all",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_all, dict)
+    assert resp_all["camera_attached"] is True
+    assert resp_all["camera_count_attached"] == 2
+    assert resp_all["camera_scope"] == "all"
+    assert len(ai_calls[-1]["attachments"]) == 2
+    assert "Top View, Side Canopy" in ai_calls[-1]["instructions"]
+    assert len(_photo_store(hass)) == 0
+
+    # 3) Budget enforcement & compact fallback / skip when budget is tiny
+    monkeypatch.setattr(ai_svc, "AI_CAMERA_MAX_TOTAL_BYTES", 200)
+    resp_budget = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
+            "include_statistics": False,
+            "camera_scope": "all",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_budget, dict)
+    assert resp_budget["camera_attached"] is False
+    assert resp_budget["camera_skipped_reason"] == "camera_unavailable"
+
+    # 4) Corrupt bytes & None fetch are skipped gracefully; <=0 remaining budget returns None
+    assert await ai_svc._async_encode_within_budget(hass, img_top, remaining_bytes=0) is None
+    monkeypatch.setattr(ai_svc, "AI_CAMERA_MAX_TOTAL_BYTES", 1_500_000)
+
+    async def _broken_fetch(_hass: HomeAssistant, eid: str) -> bytes | None:
+        return b"not-an-image" if eid == "camera.ai_top" else None
+
+    monkeypatch.setattr(ai_svc, "async_fetch_camera_bytes", _broken_fetch)
+    resp_broken = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
+            "include_statistics": False,
+            "camera_scope": "all",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_broken, dict)
+    assert resp_broken["camera_attached"] is False
+    assert resp_broken["camera_skipped_reason"] == "camera_unavailable"
+
+    # 5) Dark period blocks ALL cameras even with camera_scope="all" (Invariant #4)
+    monkeypatch.setattr(ai_svc, "async_fetch_camera_bytes", _fake_fetch)
+    freezer.move_to("2026-06-15T23:00:00+00:00")
+    await entry.runtime_data.coordinator.async_refresh()
+    resp_dark_all = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
+            "include_statistics": False,
+            "camera_scope": "all",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_dark_all, dict)
+    assert resp_dark_all["camera_attached"] is False
+    assert resp_dark_all["camera_count_attached"] == 0
+    assert resp_dark_all["camera_skipped_reason"] == "dark_period_guard"
+    assert "attachments" not in ai_calls[-1]
 
 
 def test_ai_export_view_is_allowlist_based_and_section_gated() -> None:
