@@ -105,8 +105,9 @@ first probe is `canopy` and subsequent probes are `lower`):
   safety guards, and unavailable-sensor fault spam; shown in charts and the
   *Devices & Control* sensor list only.
 - **Vertical stratification (`ΔT > 3.0 °C` or `ΔRH > 10.0%`):** Triggers a
-  gentle, bounded `P3` circulation mixing boost (`+15 pp` within quiet-hour and
-  Drying caps) and a post-warmup Setup Advisor hint when persistent.
+  proportional, bounded `P3` circulation mixing boost (`+15..+30 pp` in `5%`
+  steps within quiet-hour and Drying caps) and a post-warmup Setup Advisor hint
+  when persistent.
 
 ## 5-Tier Conflict Priority Stack & Anti-Windup
 
@@ -201,10 +202,15 @@ appliances, Lung-Room assist, and unmet-demand counters:
     cooling authority is exhausted and canopy temperature stays `>= 0.8 °C`
     above band, freezing the closed-loop PPFD controller while active and
     keeping `P1`/`P0` thermal protection unchanged.
-  - *Circulation heat boost:* Canopy circulation ramps toward max speed on
-    heat spikes when cooling authority is exhausted (`P3`, respecting quiet
-    hours) or on `P1` thermal overrides while preserving the Drying
-    anti-case-hardening lock.
+  - *Circulation heat, stratification & breeze variation:* Canopy circulation
+    ramps toward max speed on heat spikes when cooling authority is exhausted
+    (`P3`, respecting quiet hours) or on `P1` thermal/mold overrides, scales
+    proportionally (`+15..+30 pp` in `5%` steps) on vertical stratification
+    (`ΔT > 3.0 °C` or `ΔRH > 10.0%`), and optionally applies a deterministic
+    `P3` sinusoidal wind-effect wave (`±15%`, `6 min` period, `5%` steps,
+    variable/stepped fans only — never duty-cycling binary switches) via
+    **Canopy breeze variation** while preserving the `20%` flowering floor and
+    Drying anti-case-hardening lock.
   - *Warm-intake passive heating:* When the Lung Room is warmer than a cold
     tent without worsening high RH, exhaust modulates proportionally to warm
     the tent (`passive_exhaust_heating`) and stages the tent heater behind it

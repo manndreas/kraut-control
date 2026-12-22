@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final
 
 from ..const import (
+    DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT,
+    DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS,
+    DEFAULT_BREEZE_VARIATION_STEP_PCT,
     DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS,
     DEFAULT_EXHAUST_SATURATION_RATIO,
     DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT,
@@ -16,7 +20,10 @@ from ..const import (
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
     DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_ROOM_TO_TENT_GAIN,
+    DEFAULT_STRATIFICATION_BOOST_MAX_STEP_PCT,
     DEFAULT_STRATIFICATION_BOOST_STEP_PCT,
+    DEFAULT_STRATIFICATION_RH_DELTA_PCT,
+    DEFAULT_STRATIFICATION_TEMP_DELTA_C,
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -44,6 +51,7 @@ from .models import (
     SafetyEvent,
     TickSnapshot,
     UnmetDemandFlags,
+    ZoneEnvironment,
     ZoneKind,
     is_vpd_control_active,
 )
@@ -1403,10 +1411,61 @@ def _select_exhaust_setpoint(
     return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline"
 
 
+def _compute_stratification_boost_step_pct(env: ZoneEnvironment) -> float:
+    """Scale P3 stratification circulation boost (+15..+30 pp, 5% steps) with ΔT/ΔRH severity."""
+    t_sev = (
+        min(
+            1.0,
+            max(
+                0.0,
+                (abs(env.stratification_temp_delta_c) - DEFAULT_STRATIFICATION_TEMP_DELTA_C)
+                / DEFAULT_STRATIFICATION_TEMP_DELTA_C,
+            ),
+        )
+        if env.stratification_temp_delta_c is not None
+        else 0.0
+    )
+    rh_sev = (
+        min(
+            1.0,
+            max(
+                0.0,
+                (abs(env.stratification_rh_delta_pct) - DEFAULT_STRATIFICATION_RH_DELTA_PCT)
+                / DEFAULT_STRATIFICATION_RH_DELTA_PCT,
+            ),
+        )
+        if env.stratification_rh_delta_pct is not None
+        else 0.0
+    )
+    severity = max(t_sev, rh_sev)
+    span = DEFAULT_STRATIFICATION_BOOST_MAX_STEP_PCT - DEFAULT_STRATIFICATION_BOOST_STEP_PCT
+    raw_step = DEFAULT_STRATIFICATION_BOOST_STEP_PCT + severity * span
+    # Quantize to 5% steps so minor sensor noise does not trigger continuous bus writes.
+    step = DEFAULT_BREEZE_VARIATION_STEP_PCT
+    return round(math.floor((raw_step / step) + 0.5) * step, 1)
+
+
+def _compute_breeze_variation_pct(
+    *,
+    now_utc: datetime,
+    base_pct: float,
+    min_pct: float,
+    max_pct: float,
+) -> float:
+    """Compute deterministic sinusoidal P3 breeze speed quantized to 5% steps."""
+    period = DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS
+    phase = (2.0 * math.pi * (now_utc.timestamp() % period)) / period
+    raw = base_pct + DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT * math.sin(phase)
+    step = DEFAULT_BREEZE_VARIATION_STEP_PCT
+    quantized = math.floor((raw / step) + 0.5) * step
+    return round(min(max_pct, max(min_pct, quantized)), 1)
+
+
 def _compute_circulation_limit(
     *,
     is_drying_locked: bool,
     boost_needed: bool,
+    unconstrained_boost_pct: float,
     in_quiet: bool,
     p1_override: bool,
     mold_risk: bool,
@@ -1437,7 +1496,7 @@ def _compute_circulation_limit(
             max_cap=100.0,
         )
     return _resolve_upper_cap_limit(
-        unconstrained=100.0,
+        unconstrained=unconstrained_boost_pct,
         applied=circ_pct,
         quiet_tighter=in_quiet and not p1_override,
         max_cap=raw_max_circ,
@@ -1483,6 +1542,8 @@ def _compute_circulation_commands(
     )
     rh_boost = rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0
     raw_drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
+    unconstrained_boost_pct = 100.0
+    breeze_pct: float | None = None
     if is_drying_locked:
         drying_cap = (
             min(raw_drying_cap, max(0.0, cfg.quiet_max_circulation_pct))
@@ -1507,21 +1568,34 @@ def _compute_circulation_commands(
         circ_reason = "humidity_spike_canopy_boost" if rh_boost else "heat_spike_canopy_boost"
         circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
     elif stratification_boost:
-        # Gentle P3 mixing bump when vertical ΔT/ΔRH stratification is detected; respects quiet cap.
-        circ_pct = round(
-            min(comfort_max_circ, effective_min_circ + DEFAULT_STRATIFICATION_BOOST_STEP_PCT),
-            1,
-        )
+        # Proportional P3 mixing boost (+15..+30 pp) on vertical ΔT/ΔRH; respects quiet cap.
+        strat_step = _compute_stratification_boost_step_pct(snapshot.growbox)
+        unconstrained_boost_pct = round(min(100.0, effective_min_circ + strat_step), 1)
+        circ_pct = round(min(comfort_max_circ, unconstrained_boost_pct), 1)
         circ_reason = "stratification_mixing_boost"
         circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
     else:
         circ_pct = round(min(comfort_max_circ, effective_min_circ), 1)
         circ_reason = "canopy_baseline_breeze"
         circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
+        if (
+            cfg.circulation_breeze_variation
+            and circ_pct > 0.0
+            and (comfort_max_circ - effective_min_circ) >= DEFAULT_BREEZE_VARIATION_STEP_PCT
+        ):
+            breeze_pct = _compute_breeze_variation_pct(
+                now_utc=snapshot.now_utc,
+                base_pct=circ_pct,
+                min_pct=effective_min_circ,
+                max_pct=comfort_max_circ,
+            )
 
     circ_limit = _compute_circulation_limit(
         is_drying_locked=is_drying_locked,
-        boost_needed=mold_risk or high_temp_override or rh_boost or heat_boost,
+        boost_needed=(
+            mold_risk or high_temp_override or rh_boost or heat_boost or stratification_boost
+        ),
+        unconstrained_boost_pct=unconstrained_boost_pct,
         in_quiet=in_quiet,
         p1_override=p1_override,
         mold_risk=mold_risk,
@@ -1530,18 +1604,24 @@ def _compute_circulation_commands(
         circ_pct=circ_pct,
     )
 
-    return [
-        ActuatorCommand(
-            actuator_id=circ.actuator_id,
-            role=ActuatorRole.CIRCULATION_FAN,
-            turn_on=circ_pct > 0.0,
-            level_pct=circ_pct,
-            priority=circ_prio,
-            reason_key=circ_reason,
-            limit=circ_limit,
+    commands: list[ActuatorCommand] = []
+    for circ in by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
+        # Never duty-cycle pure on/off switch fans for breeze variation (relay wear + mold safety).
+        use_breeze = breeze_pct is not None and not circ.is_binary
+        cmd_pct = breeze_pct if use_breeze and breeze_pct is not None else circ_pct
+        cmd_reason = "canopy_breeze_variation" if use_breeze else circ_reason
+        commands.append(
+            ActuatorCommand(
+                actuator_id=circ.actuator_id,
+                role=ActuatorRole.CIRCULATION_FAN,
+                turn_on=cmd_pct > 0.0,
+                level_pct=cmd_pct,
+                priority=circ_prio,
+                reason_key=cmd_reason,
+                limit=circ_limit,
+            )
         )
-        for circ in by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN)
-    ]
+    return commands
 
 
 def _opposing_blocks_start(

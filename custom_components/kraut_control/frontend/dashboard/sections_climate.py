@@ -330,6 +330,13 @@ def _build_airflow_section(
                 label_override=labels[tune_label],
             )
         )
+    breeze_tiles = _tile_if_present(
+        entity_reg,
+        entry.entry_id,
+        "circulation_breeze_variation",
+        color="teal",
+        columns="full",
+    )
     quiet_tiles = _tile_if_present(
         entity_reg,
         entry.entry_id,
@@ -339,7 +346,8 @@ def _build_airflow_section(
     )
 
     hw_cards: list[dict[str, Any]] = []
-    both_groups = bool(exhaust_pair and circ_pair)
+    has_circ = bool(circ_pair or breeze_tiles)
+    both_groups = bool(exhaust_pair and has_circ)
     if exhaust_pair:
         if both_groups:
             hw_cards.append(
@@ -350,7 +358,7 @@ def _build_airflow_section(
                 }
             )
         hw_cards.extend(_pack_tile_pair(exhaust_pair))
-    if circ_pair:
+    if has_circ:
         if both_groups:
             hw_cards.append(
                 {
@@ -360,6 +368,7 @@ def _build_airflow_section(
                 }
             )
         hw_cards.extend(_pack_tile_pair(circ_pair))
+        hw_cards.extend(breeze_tiles)
     hw_cards.extend(quiet_tiles)
 
     if not hw_cards:

@@ -1298,6 +1298,9 @@
       "quiet_hours_enabled": {
         "name": "Quiet-hours schedule"
       },
+      "circulation_breeze_variation": {
+        "name": "Canopy breeze variation"
+      },
       "lung_room_quiet_hours_enabled": {
         "name": "Room quiet-hours schedule"
       },

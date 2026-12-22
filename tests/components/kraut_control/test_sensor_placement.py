@@ -288,8 +288,8 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
     res_hot_upper = evaluate_tick(snap_hot_upper)
     assert not any(ev.code == "high_temperature_dimming" for ev in res_hot_upper.safety_events)
 
-    # 3) Vertical stratification (ΔT = +3.5 C) triggers gentle bounded P3 circulation boost
-    #    (+15 pp above min_circulation=30% -> 45%), respects quiet hours, and tracks hours
+    # 3) Vertical stratification (ΔT = +3.5 C) triggers proportional bounded P3 circulation boost
+    #    (+20 pp quantized step above min_circulation=30% -> 50%), respects quiet hours, and tracks hours
     env_strat, _, _ = fuse_zone_environment(
         ZoneKind.GROWBOX,
         temperature_samples=[
@@ -323,7 +323,7 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
     circ_cmd = next(c for c in res_strat.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert circ_cmd.priority is PriorityTier.P3_AGRONOMIC_TARGET
     assert circ_cmd.reason_key == "stratification_mixing_boost"
-    assert circ_cmd.level_pct == pytest.approx(45.0)
+    assert circ_cmd.level_pct == pytest.approx(50.0)
     assert res_strat.counters.unmet_demand.stratification_hours > 0.0
 
     # Quiet hours cap bounds the gentle P3 stratification boost

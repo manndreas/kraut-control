@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#28`, `#30`, `#34`, `#37`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -47,7 +47,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#32** | AI / Journal | Save AI Grow Check results to the journal (one click, optional photo, labeled AI-generated) | `S`–`M` | `Low` | Builds on `#27` & `TD-37`; excludes `ai_check` from future AI prompts |
 | **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
 | **P3** | **#35** | Media / UX | Dedicated Camera card (live view, guard-aware snapshot button, recent photo strip, timelapse) | `M` | `Low–Medium` | Replaces plain `picture-entity`; verify dark-period live-view IR |
-| **P3** | **#38** | Climate | Circulation fan control: wind-effect variation (pulse/oscillation), stratification boost, clearer settings | `S` / `M` | `Low–Medium` | Single-probe heat boost is `CG-16`; stratification needs `#23` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#22 (Stage 2)** | Hardware | Unified device bindings: `device_binding` subentry for cross-device wiring (fan + smart plug) | `M` | `Medium` | `CONFIG_ENTRY_MINOR_VERSION` bump after Stage 1 |
 | **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
@@ -526,34 +525,3 @@ and post-`v1.0` subsystems.
   `README.md`, `docs/dev/DEVELOPER.md`, optional `Dockerfile`/compose.
 - **Open questions:** Docker-only or venv too? Hosting/ops ownership for Stage
   2? Live physics loop vs. deterministic recorded sensor replay?
-
-### 38. Circulation Fan: Wind-Effect Variation & Stratification-Aware Control
-
-- **Priority:** `P3` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `M` ·
-  **Risk:** `Low` → `Medium` (touches mold-defense airflow; never weaken `P1`
-  or `20%` floor)
-- **Current state (`engine/climate_plan.py::_compute_circulation_commands`):**
-  Circulation reacts only to RH (`min` baseline, `max` on RH spike `> target +
-  3%` or `P1` mold risk, `drying_circulation_pct` during drying, quiet-hours
-  cap). No temperature reaction (single-probe heat boost is tracked as `CG-16`),
-  no wind-effect variation, and no dark-period differentiation.
-- **Stages:**
-  1. **Explain & expose (`S`):** Document the 3-level circulation logic in
-     `docs/CONTROLS.md` & Field Guide; surface active reason + active cap
-     (`#25`) in the Actuators card.
-  2. **Wind effect (`M`):** Optional `breeze_variation` (`P3` only): gentle
-     sinusoidal/random variation around baseline (`±15%` over `3–10 min`) for
-     variable fans, or optional bounded duty cycle for on/off fans — strictly
-     respecting write coalescing and minimum step deltas so relays/fans are not
-     worn out. `P1` mold boost, drying cap, and `20%` floor unchanged.
-  3. **Stratification-aware speed (`M`):** When `#23` supplies canopy vs. lower
-     probes, boost circulation on vertical `ΔT`/`ΔRH` before ramping exhaust
-     (quieter and cheaper). Stays off without multi-placement probes.
-  4. **Optional:** Per-phase circulation baseline (gentle in seedling, stronger
-     in flower) instead of one global min/max pair.
-- **Change checklist:** `engine/{climate_plan,models}.py`,
-  `coordinator/config.py`, `flows/*`, number/switch entities,
-  `locale/{en,de}.json`, `docs/CONTROLS.md`, Field Guide, simulator scenarios &
-  `P1`/drying/floor invariant tests.
-- **Open questions:** Wind effect opt-in by default? Separate dark-period
-  circulation setting? Relay wear threshold for duty-cycled on/off fans?

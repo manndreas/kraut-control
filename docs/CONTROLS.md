@@ -34,6 +34,7 @@ are persisted in `entry.options`):
 | `number` | **Maximum exhaust speed** | Exhaust fan configured | Hard upper exhaust speed ceiling (`20–100%`, default `100%`) applied across all priority tiers (including `P0`/`P1` purges, e.g. to respect carbon-filter flow ratings, acoustics, or negative-pressure limits); coupled with minimum exhaust speed. When set below `95%` and a `P0`/`P1` emergency thermal or mold-guard purge is clipped, the Regulated Devices, Status, and Overview cards escalate a warning chip (*"Safety purge limited by max cap"*) and expose it in `limited_actuators`. |
 | `number` | **Minimum circulation speed** | Variable/stepped circulation fan | Lower canopy fan floor (`0–100%`, default `30%`). Hidden for simple on/off `switch` fans; automatically coupled with maximum circulation speed. |
 | `number` | **Maximum circulation speed** | Variable/stepped circulation fan | Upper canopy fan ceiling (`10–100%`, default `75%`). Also caps Drying circulation if set below `25%`. |
+| `switch` | **Canopy breeze variation** | Variable/stepped circulation fan | Opt-in `P3` wind-effect modulation (`off` by default). Applies a deterministic sinusoidal gust wave (`±15%` over a `6 min` period, quantized to `5%` steps to protect MQTT/Zigbee/PWM buses) above baseline on variable/stepped fans only — never duty-cycles binary `switch.*` fans, never drops below `min_circulation_speed` or the `20%` flowering anti-stagnation floor, respects quiet-hours and `max_circulation_speed` ceilings, and yields immediately to stratification, RH/heat boosts, `P1` overrides, and the Drying cap. |
 | `number` | **Maximum grow-light intensity** | Dimmable/stepped grow light | Upper dimmer ceiling (`10–100%`, default `100%`), and the direct target level when **Light intensity mode** is `manual_percent`. An optional `P3` **Heat-limited light dimming cap** (`0–20%`, default `0%` / off) in **Options → Expert offsets** smoothly trims LED output when cooling authority is saturated without changing `P1`/`P0` thermal limits. |
 | `select` | **Light intensity mode** | Dimmable/stepped grow light | Chooses between `manual_percent` (fixed max), `phase_preset` (phase-scaled 35–100%), and `ppfd_target` (opt-in closed-loop PPFD control, unlocked when a PPFD/Lux sensor is linked). |
 | `number` | **Sunrise / sunset ramp** | Dimmable/stepped grow light *(disabled by default)* | Fade-in / fade-out duration (`0–90 min`, default `20 min`) applied around `lights_on_time` and lights-off, respecting `min_dim_percent` (also configurable in Options). |
@@ -167,6 +168,35 @@ context and places **only that actuator** into a timed **Manual Hold** (default
   leak, `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) stay armed.
 - Press **Resume autopilot** at any time to clear maintenance pauses, manual
   holds, and explicit exclusions in one click.
+
+## Canopy Circulation Control Hierarchy
+
+Circulation fans follow a deterministic, safety-first hierarchy surfaced with
+live reason labels and interactive limit chips on the **Regulated Devices**
+card:
+
+1. **Drying anti-case-hardening lock (`drying_gentle_anti_case_hardening`):**
+   During `Drying (60/60)`, circulation caps at `25%` (or `max_circulation_speed`
+   / `quiet_max_circulation_pct` if lower) to prevent uneven surface drying. If
+   `P1` mold risk triggers during drying, the `20%` anti-stagnation floor still
+   takes precedence.
+2. **`P1` mold & thermal overrides (`humidity_spike_canopy_boost` /
+   `heat_spike_canopy_boost`):** Immediately ramps to `max_circulation_speed`
+   (bypassing quiet hours).
+3. **`P3` climate boosts (`humidity_spike_canopy_boost` /
+   `heat_spike_canopy_boost` / `stratification_mixing_boost`):** Ramps to
+   `comfort_max_circ` (quiet-hours bounded) on RH spikes (`> target_rh.high +
+   3%`) or exhausted cooling authority, or scales proportionally (`+15..+30 pp`
+   in `5%` steps) when multi-probe vertical stratification (`ΔT > 3.0 °C` or
+   `ΔRH > 10.0%`) is detected — mixing air quietly before exhaust ramps
+   unnecessarily.
+4. **`P3` canopy baseline & optional breeze variation (`canopy_baseline_breeze`
+   / `canopy_breeze_variation`):** Holds `min_circulation_speed` (respecting
+   the `20%` flowering anti-stagnation floor whenever humid). When **Canopy
+   breeze variation** is switched on, variable/stepped fans gently modulate with
+   a deterministic `6 min` sinusoidal wave (`±15%`, quantized to `5%` steps,
+   clamped inside `[effective_min, comfort_max]`), while pure on/off `switch.*`
+   fans stay steady to avoid relay wear.
 
 ## "Limited by Your Settings" Transparency
 

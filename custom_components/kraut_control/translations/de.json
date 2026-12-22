@@ -1298,6 +1298,9 @@
       "quiet_hours_enabled": {
         "name": "Nachtruhe-Zeitplan"
       },
+      "circulation_breeze_variation": {
+        "name": "Umluft-Windvariation"
+      },
       "lung_room_quiet_hours_enabled": {
         "name": "Raum-Nachtruhe-Zeitplan"
       },

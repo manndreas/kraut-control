@@ -54,6 +54,7 @@ from ..const import (
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CIRCULATION_BREEZE_VARIATION,
     DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
@@ -79,6 +80,7 @@ from ..const import (
     DOMAIN,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     OPT_AUTO_TENDING_ENABLED,
+    OPT_CIRCULATION_BREEZE_VARIATION,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_INSPECTION_DIM_ENABLED,
     OPT_LIGHT_INTENSITY_MODE,
@@ -248,6 +250,9 @@ def build_controller_config(
         ),
         min_circulation_pct=float(opts.get(OPT_MIN_CIRCULATION_PCT, DEFAULT_MIN_CIRCULATION_PCT)),
         max_circulation_pct=float(opts.get(OPT_MAX_CIRCULATION_PCT, DEFAULT_MAX_CIRCULATION_PCT)),
+        circulation_breeze_variation=bool(
+            opts.get(OPT_CIRCULATION_BREEZE_VARIATION, DEFAULT_CIRCULATION_BREEZE_VARIATION)
+        ),
         quiet_hours_enabled=bool(opts.get(CONF_QUIET_HOURS_ENABLED, False)),
         quiet_hours_start=parse_time_value(
             opts.get(CONF_QUIET_HOURS_START),

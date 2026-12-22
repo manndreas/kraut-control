@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .advisors.capabilities import has_dimmable_grow_light
+from .advisors.capabilities import has_dimmable_grow_light, has_variable_circulation_fan
 from .const import (
     CONF_CIRCULATION_FANS,
     CONF_EXHAUST_FAN,
@@ -25,7 +25,9 @@ from .const import (
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
     CONF_TENT_DOOR_SENSOR,
+    DEFAULT_CIRCULATION_BREEZE_VARIATION,
     OPT_AUTO_TENDING_ENABLED,
+    OPT_CIRCULATION_BREEZE_VARIATION,
     OPT_INSPECTION_DIM_ENABLED,
 )
 from .coordinator import KrautControlCoordinator
@@ -56,6 +58,14 @@ SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
         capability_fn=lambda c: bool(
             c.entry.data.get(CONF_EXHAUST_FAN) or c.entry.data.get(CONF_CIRCULATION_FANS)
         ),
+    ),
+    KrautControlSwitchDescription(
+        key="circulation_breeze_variation",
+        translation_key="circulation_breeze_variation",
+        option_key=OPT_CIRCULATION_BREEZE_VARIATION,
+        default_value=DEFAULT_CIRCULATION_BREEZE_VARIATION,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=has_variable_circulation_fan,
     ),
     KrautControlSwitchDescription(
         key="auto_tending_enabled",

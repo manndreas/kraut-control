@@ -75,6 +75,7 @@
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
       "canopy_circulation": "canopy airflow",
       "canopy_baseline_breeze": "canopy baseline airflow",
+      "canopy_breeze_variation": "canopy wind-effect variation",
       "stratification_mixing_boost": "vertical stratification mixing boost",
       "drying_gentle_circulation": "gentle drying circulation",
       "drying_gentle_anti_case_hardening": "gentle drying circulation",

@@ -11,6 +11,7 @@ from typing import Literal
 from ..const import (
     DEFAULT_AUTO_TENDING_LINGER_SECONDS,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CIRCULATION_BREEZE_VARIATION,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_CIRCULATION_PCT,
@@ -445,6 +446,7 @@ class ActuatorStateSnapshot:
     power_sensor_id: str | None = None
     power_sensor_shared: bool = False
     preset_mode: str | None = None
+    is_binary: bool = False
 
 
 type LimitKind = Literal[
@@ -643,6 +645,7 @@ class ControllerConfig:
     min_circulation_pct: float = DEFAULT_MIN_CIRCULATION_PCT
     max_circulation_pct: float = DEFAULT_MAX_CIRCULATION_PCT
     drying_circulation_pct: float = DEFAULT_DRYING_CIRCULATION_PCT
+    circulation_breeze_variation: bool = DEFAULT_CIRCULATION_BREEZE_VARIATION
     quiet_hours_enabled: bool = False
     quiet_hours_start: time = time(22, 0)
     quiet_hours_end: time = time(7, 0)

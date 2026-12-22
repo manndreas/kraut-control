@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Canopy circulation wind-effect variation, proportional stratification boost & airflow docs:**
+  Added the opt-in `EntityCategory.CONFIG` switch **Canopy breeze variation**
+  (`circulation_breeze_variation`, default `off`, created when at least one
+  variable/stepped circulation fan is configured and surfaced in the
+  *Devices & Control* Airflow section) applying a deterministic `P3` sinusoidal
+  gust wave (`±15%`, `6 min` period, quantized to `5%` steps to protect
+  MQTT/Zigbee/PWM buses) strictly to variable/stepped fans (never duty-cycling
+  binary `switch.*` fans via `ActuatorStateSnapshot.is_binary`), always clamped
+  within `[effective_min_circ, comfort_max_circ]` (preserving the `20%`
+  flowering anti-stagnation floor, quiet-hours cap, and Drying `25%`
+  anti-case-hardening lock, and yielding immediately to boosts and `P1`
+  overrides). Upgraded `P3` vertical stratification mixing
+  (`stratification_mixing_boost`) to scale proportionally (`+15..+30 pp` in
+  `5%` steps) with `ΔT`/`ΔRH` severity while surfacing active `LimitInfo` caps
+  (`quiet_hours` / `user_max` / `drying_cap`) and localized reasons
+  (`canopy_breeze_variation`) in **Regulated Devices**, and documented the full
+  circulation hierarchy in `docs/CONTROLS.md`, `docs/PHASES_AND_VPD.md`,
+  `docs/dev/ENGINE_OVERVIEW.md`, and bilingual Field Guide Chapter 03.
+
 - **Per-device sensor placement, per-channel safety fusion, and vertical stratification (`STORAGE_MINOR_VERSION` 20):**
   Added a dynamic **Sensor Placement** options step (`sensor_placements`,
   grouped per physical HA device so paired temperature/humidity probes share

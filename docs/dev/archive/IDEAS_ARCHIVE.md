@@ -30,6 +30,7 @@ Original idea numbers are preserved so references from
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
 | **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
+| **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `Unreleased` |
 | **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `Unreleased` |
 
 ---
@@ -330,3 +331,24 @@ Original idea numbers are preserved so references from
   `vertical_stratification_detected`), Climate History control-probe spread
   band + *"Sensors"* legend toggle + `ΔT` chip, *Devices & Control* **Climate
   Sensors** placement list, and bilingual Field Guide Ch. 03 & 10 updates.
+
+### 38. Circulation Fan: Wind-Effect Variation & Stratification-Aware Control
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3; optional per-phase
+  baselines intentionally omitted to avoid entity bloat)
+- **Effort:** `S`–`M`
+- **Summary:** Added the opt-in, capability-gated `EntityCategory.CONFIG`
+  switch **Canopy breeze variation** (`circulation_breeze_variation`, default
+  `off`, created when at least one variable/stepped circulation fan is
+  configured and shown in the *Devices & Control* Airflow section) implementing
+  a deterministic `P3` sinusoidal gust wave (`±15%`, `6 min` period, quantized
+  to `5%` steps) exclusively on variable/stepped fans (`is_binary=False` on
+  `ActuatorStateSnapshot` keeps binary `switch.*` fans steady to prevent relay
+  wear), strictly bounded by `[effective_min_circ, comfort_max_circ]`
+  (`20%` flowering anti-stagnation floor, quiet hours, Drying `25%` lock, and
+  immediate yield to boosts/`P1` overrides). Upgraded `P3` vertical
+  stratification mixing (`stratification_mixing_boost`) to proportional
+  `+15..+30 pp` (`5%` steps) scaling with `ΔT`/`ΔRH` severity and `#25`
+  `LimitInfo` reporting, and documented the full circulation hierarchy in
+  `docs/CONTROLS.md`, `docs/PHASES_AND_VPD.md`, `docs/dev/ENGINE_OVERVIEW.md`,
+  and bilingual Field Guide Chapter 03.

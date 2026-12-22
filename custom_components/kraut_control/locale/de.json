@@ -75,6 +75,7 @@
       "retain_heat_or_moisture": "Abluft reduziert (Wärme/Feuchte halten)",
       "canopy_circulation": "Blätterdach-Umluft",
       "canopy_baseline_breeze": "Blätterdach-Grundumluft",
+      "canopy_breeze_variation": "Umluft-Windvariation",
       "stratification_mixing_boost": "Umluft-Boost gegen Schichtung",
       "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
       "drying_gentle_anti_case_hardening": "sanfte Trocknungs-Umluft",

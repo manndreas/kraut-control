@@ -227,6 +227,7 @@ class HardwareAdapter(ABC):
             power_sensor_id=self._power_sensor_entity_id,
             power_sensor_shared=self._power_sensor_shared,
             preset_mode=self._read_preset_mode(),
+            is_binary=self.ui_capability_kind() == "binary",
         )
 
     async def async_apply(
