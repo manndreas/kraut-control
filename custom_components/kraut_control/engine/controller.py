@@ -513,7 +513,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         if standby_insp_on
         else PriorityTier.P4_COMFORT_AND_EFFICIENCY
     )
-    return TickResult(
+    standby_result = TickResult(
         status=standby_status,
         reason_key=standby_reason,
         active_priority=standby_prio,
@@ -538,6 +538,8 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         stability_breakdown=stability_breakdown,
         completed_lights_on_time=ctx.completed_lights_on_time,
     )
+    hints, hinted_counters = compute_action_hints(snapshot, standby_result)
+    return replace(standby_result, action_hints=hints, counters=hinted_counters)
 
 
 def _resolve_observed_operating_state(
@@ -622,6 +624,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     observed_light_on, observed_light_level, observed_exhaust_on, observed_moisture_on = (
         _resolve_observed_operating_state(ctx, plan)
     )
+    is_advisor = snapshot.operating_mode is OperatingMode.ADVISOR
+    prev_c = snapshot.counters
     updated_counters, stability_breakdown = update_counters(
         snapshot,
         CounterUpdateInput(
@@ -635,31 +639,60 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             light_level_pct=observed_light_level,
             grow_metrics=ctx.grow_metrics,
             exhaust_on=observed_exhaust_on,
-            new_pi_integral=plan.pi_integral,
-            new_exhaust_saturated_seconds=plan.exhaust_saturated_seconds,
-            new_cooler_latched=plan.cooler_latched,
-            new_heater_latched=plan.heater_latched,
-            new_dehumidifier_latched=plan.dehumidifier_latched,
-            new_humidifier_latched=plan.humidifier_latched,
-            new_lung_cool_assist_latched=plan.lung_cool_assist_latched,
-            new_lung_dehum_assist_latched=plan.lung_dehum_assist_latched,
-            new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
-            new_room_to_tent_gain=plan.room_to_tent_gain,
-            new_lung_cool_baseline_room_temp_c=plan.lung_cool_baseline_room_temp_c,
-            new_lung_cool_baseline_tent_temp_c=plan.lung_cool_baseline_tent_temp_c,
-            new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
+            # Keep all closed-loop controller state frozen in Advisor mode (commands are not sent).
+            new_pi_integral=prev_c.pi_integral_error if is_advisor else plan.pi_integral,
+            new_exhaust_saturated_seconds=(
+                prev_c.exhaust_saturated_seconds if is_advisor else plan.exhaust_saturated_seconds
+            ),
+            new_cooler_latched=prev_c.cooler_latched if is_advisor else plan.cooler_latched,
+            new_heater_latched=prev_c.heater_latched if is_advisor else plan.heater_latched,
+            new_dehumidifier_latched=(
+                prev_c.dehumidifier_latched if is_advisor else plan.dehumidifier_latched
+            ),
+            new_humidifier_latched=(
+                prev_c.humidifier_latched if is_advisor else plan.humidifier_latched
+            ),
+            new_lung_cool_assist_latched=(
+                prev_c.lung_cool_assist_latched if is_advisor else plan.lung_cool_assist_latched
+            ),
+            new_lung_dehum_assist_latched=(
+                prev_c.lung_dehum_assist_latched if is_advisor else plan.lung_dehum_assist_latched
+            ),
+            new_lung_cool_setpoint_offset_c=(
+                prev_c.lung_cool_setpoint_offset_c
+                if is_advisor
+                else plan.lung_cool_setpoint_offset_c
+            ),
+            new_room_to_tent_gain=(
+                prev_c.room_to_tent_gain if is_advisor else plan.room_to_tent_gain
+            ),
+            new_lung_cool_baseline_room_temp_c=(
+                prev_c.lung_cool_baseline_room_temp_c
+                if is_advisor
+                else plan.lung_cool_baseline_room_temp_c
+            ),
+            new_lung_cool_baseline_tent_temp_c=(
+                prev_c.lung_cool_baseline_tent_temp_c
+                if is_advisor
+                else plan.lung_cool_baseline_tent_temp_c
+            ),
+            new_lung_cool_no_benefit=(
+                prev_c.lung_cool_no_benefit if is_advisor else plan.lung_cool_no_benefit
+            ),
+            new_heat_limited_light_cut_pct=(
+                prev_c.heat_limited_light_cut_pct if is_advisor else plan.heat_limited_light_cut_pct
+            ),
             minutes_into_period=ctx.photo_win.minutes_into_period,
             new_limit_binding_seconds=plan.limit_binding_seconds,
-            new_saturation_active_seconds=plan.saturation_active_seconds,
-            new_role_load=plan.role_load,
+            new_saturation_active_seconds=(
+                prev_c.saturation_active_seconds if is_advisor else plan.saturation_active_seconds
+            ),
+            new_role_load=prev_c.role_load if is_advisor else plan.role_load,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
-            # Keep closed-loop PPFD dim target frozen in Advisor mode (dim commands are not sent).
             ppfd_target_dim_pct=(
-                snapshot.counters.ppfd_target_dim_pct
-                if snapshot.operating_mode is OperatingMode.ADVISOR
-                else ctx.light_decision.ppfd_target_dim_pct
+                prev_c.ppfd_target_dim_pct if is_advisor else ctx.light_decision.ppfd_target_dim_pct
             ),
             thermal_shutoff_latched=ctx.light_decision.thermal_shutoff_active,
             unmet_flags=plan.unmet_flags,

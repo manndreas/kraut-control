@@ -24,6 +24,7 @@ from ..const import (
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_ROOM_TO_TENT_GAIN,
     DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+    DEFAULT_TRANSITION_WINDOW_MINUTES,
 )
 from .models import (
     ActuatorCommand,
@@ -31,6 +32,7 @@ from .models import (
     ActuatorStateSnapshot,
     ControllerStatus,
     CuringContainerSnapshot,
+    EffectivePhaseTargets,
     GrowthPhase,
     LightsOnShiftState,
     LimitedActuatorSummary,
@@ -38,6 +40,7 @@ from .models import (
     PersistentCounters,
     PriorityTier,
     PsychrometricMetrics,
+    RangeBand,
     RoleLoadCounters,
     SafetyEvent,
     StabilityBreakdown,
@@ -150,6 +153,7 @@ class CounterUpdateInput:
     new_room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
     new_lung_cool_baseline_room_temp_c: float | None = None
     new_lung_cool_baseline_tent_temp_c: float | None = None
+    new_lung_cool_no_benefit: bool = False
     new_heat_limited_light_cut_pct: float = 0.0
     minutes_into_period: float = 0.0
     new_limit_binding_seconds: tuple[tuple[str, float], ...] = ()
@@ -227,6 +231,26 @@ def compute_raw_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) ->
     if last_tick_utc is None:
         return 0.0
     return max(0.0, (now_utc - last_tick_utc).total_seconds())
+
+
+def resolve_transition_temp_band(
+    targets: EffectivePhaseTargets,
+    *,
+    is_lights_on: bool,
+    minutes_into_period: float,
+    effective_hours_on: float | None = None,
+) -> RangeBand:
+    """Interpolate day/night temperature bands smoothly over the 45-min transition window."""
+    steady_band = targets.day_temp_c if is_lights_on else targets.night_temp_c
+    hours_on = targets.hours_on if effective_hours_on is None else effective_hours_on
+    has_split = not targets.lock_light_off and 0.0 < hours_on < 24.0
+    if not has_split or minutes_into_period >= DEFAULT_TRANSITION_WINDOW_MINUTES:
+        return steady_band
+    alpha = max(0.0, min(1.0, minutes_into_period / DEFAULT_TRANSITION_WINDOW_MINUTES))
+    start_band = targets.night_temp_c if is_lights_on else targets.day_temp_c
+    low = start_band.low + alpha * (steady_band.low - start_band.low)
+    high = start_band.high + alpha * (steady_band.high - start_band.high)
+    return RangeBand(low=round(min(low, high), 3), high=round(max(low, high), 3))
 
 
 def by_role(
@@ -1054,6 +1078,7 @@ def update_counters(
             room_to_tent_gain=inp.new_room_to_tent_gain,
             lung_cool_baseline_room_temp_c=inp.new_lung_cool_baseline_room_temp_c,
             lung_cool_baseline_tent_temp_c=inp.new_lung_cool_baseline_tent_temp_c,
+            lung_cool_no_benefit=inp.new_lung_cool_no_benefit,
             drying_equilibrium_hours=eq_hours,
             drying_intervention_seconds=eq_int_seconds,
             lamp_warmup_rise_c=lamp_warmup_rise_c,

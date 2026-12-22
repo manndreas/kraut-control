@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import IntEnum, StrEnum
@@ -335,6 +336,7 @@ class VentilationFeasibility:
     drying_authority_exhausted: bool
     temp_axis_known: bool = True
     humidity_axis_known: bool = True
+    bypass_active: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,10 +524,32 @@ class ActuatorCommand:
 
 def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
     """Return comparison key where lower wins on a shared entity (P0/P1 safety, then ON > OFF)."""
-    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    # Collapse P2-P4 to bucket 10 so active ON demand beats idle OFF on a shared multi-role
-    # entity, while P0/P1 safety cutoffs (buckets 0/1) always outrank normal ON commands.
-    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
+    is_safety_cutoff = (
+        not cmd.turn_on
+        and cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+        and cmd.reason_key != "idle"
+    )
+    is_emerg_on = cmd.turn_on and cmd.priority.outranks_or_equals(
+        PriorityTier.P1_CROP_AND_MOLD_GUARD
+    )
+    # Collapse P2-P4 and idle OFFs to bucket 10 so active ON demand beats idle OFF on a shared
+    # multi-role entity, while P0/P1 safety cutoffs (buckets 0/1) always outrank normal ON commands.
+    bucket = int(cmd.priority) if (is_safety_cutoff or is_emerg_on) else 10
+    return (bucket, 0 if cmd.turn_on else 1, int(cmd.priority))
+
+
+def deduplicate_commands(
+    commands: Iterable[ActuatorCommand],
+    *,
+    existing: Mapping[str, ActuatorCommand] | None = None,
+) -> tuple[ActuatorCommand, ...]:
+    """Keep at most one priority-winning command per ``actuator_id`` using ``command_rank``."""
+    by_id: dict[str, ActuatorCommand] = dict(existing) if existing is not None else {}
+    for cmd in commands:
+        prev = by_id.get(cmd.actuator_id)
+        if prev is None or command_rank(cmd) < command_rank(prev):
+            by_id[cmd.actuator_id] = cmd
+    return tuple(by_id.values())
 
 
 type ClimateConflict = Literal[
@@ -744,6 +768,7 @@ class PersistentCounters:
     room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
     lung_cool_baseline_room_temp_c: float | None = None
     lung_cool_baseline_tent_temp_c: float | None = None
+    lung_cool_no_benefit: bool = False
     drying_equilibrium_hours: float = 0.0
     drying_intervention_seconds: float = 0.0
     lamp_warmup_rise_c: float | None = None

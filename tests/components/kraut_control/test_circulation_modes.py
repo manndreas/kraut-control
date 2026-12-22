@@ -119,6 +119,12 @@ def test_breeze_variation_deterministic_sinusoid_quantization_and_bounds() -> No
     assert reasons == {"canopy_breeze_variation"}
     assert min(wave) == pytest.approx(30.0)
     assert max(wave) == pytest.approx(45.0)
+    # Both halves of the period modulate smoothly (second half is not flat-rectified at min_pct).
+    first_half = wave[:6]
+    second_half = wave[6:]
+    assert len(set(first_half)) > 1
+    assert len(set(second_half)) > 1
+    assert max(second_half) > 30.0
     # Identical 360 s later (deterministic, zero randomness).
     res_next = evaluate_tick(_veg_snapshot(now=base_time + timedelta(seconds=450), config=cfg_on))
     res_peak = evaluate_tick(_veg_snapshot(now=base_time + timedelta(seconds=90), config=cfg_on))

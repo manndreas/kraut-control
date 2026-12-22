@@ -46,6 +46,7 @@ from .models import (
     LimitedActuatorSummary,
     LimitInfo,
     LungRoomDemand,
+    OperatingMode,
     PriorityTier,
     RangeBand,
     RoleLoadCounters,
@@ -75,6 +76,7 @@ from .tick_status import (
     by_role,
     evaluate_limited_actuators,
     resolve_headline_status,
+    resolve_transition_temp_band,
 )
 
 # Exhaust PI gains: % fan per °C or kPa error; integral ceiling scales dynamically to usable
@@ -90,8 +92,10 @@ _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT: Final = 5.0
 _SUNRISE_HEATER_BYPASS_DEFICIT_C: Final = -3.0
 _SUNRISE_HEATER_HARD_FLOOR_MARGIN_C: Final = 1.0
 _SUNSET_COOLER_BYPASS_EXCESS_C: Final = 2.5
-_LAMP_WARMUP_HORIZON_MINUTES: Final = 30.0
+_LAMP_WARMUP_EXTRA_HORIZON_MINUTES: Final = 15.0
 _PRE_DARK_PURGE_FULL_RH_EXCESS_PCT: Final = 10.0
+_PRE_DARK_PURGE_COLD_ABORT_MARGIN_C: Final = 0.3
+_EXHAUST_SATURATION_RELEASE_RATIO: Final = 0.90
 _DEHUM_SPARE_EXHAUST_CAP_RATIO: Final = 0.65
 _COOLER_DEHUM_LOW_BAND_MARGIN_C: Final = 0.5
 _DRYING_PASSIVE_EXHAUST_MARGIN_PCT: Final = 10.0
@@ -100,6 +104,7 @@ _VPD_HEADROOM_MIN_BAND_WIDTH_C: Final = 0.4
 _VPD_HEADROOM_MARGIN_C: Final = 0.1
 _VPD_HEADROOM_ACTIVE_OFFSET_C: Final = 0.25
 _VPD_HEADROOM_HEATER_OFFSET_C: Final = 0.35
+_VPD_HEADROOM_HEATER_RELEASE_OFFSET_C: Final = 0.15
 _VPD_HEADROOM_MILD_ERR_KPA: Final = 0.15
 _PASSIVE_HEAT_AUTHORITY_MARGIN_C: Final = 0.5
 _PASSIVE_HEAT_STAGING_ERR_C: Final = -1.5
@@ -128,6 +133,7 @@ class ClimatePlanResult:
     room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
     lung_cool_baseline_room_temp_c: float | None = None
     lung_cool_baseline_tent_temp_c: float | None = None
+    lung_cool_no_benefit: bool = False
     heat_limited_light_cut_pct: float = 0.0
     effective_light_level_pct: float | None = None
     safety_events: tuple[SafetyEvent, ...] = ()
@@ -432,7 +438,17 @@ def _build_tending_plan(
         ),
         active_moisture_intervention=False,
         unmet_flags=UnmetDemandFlags(),
+        lung_cool_setpoint_offset_c=snapshot.counters.lung_cool_setpoint_offset_c,
         room_to_tent_gain=snapshot.counters.room_to_tent_gain,
+        lung_cool_no_benefit=snapshot.counters.lung_cool_no_benefit,
+        heat_limited_light_cut_pct=snapshot.counters.heat_limited_light_cut_pct,
+        saturation_active_seconds=tuple(
+            sorted(
+                (k, v)
+                for k, v in snapshot.counters.saturation_active_seconds
+                if k.startswith("room_assist:") and v > 0.0
+            )
+        ),
         role_load=snapshot.counters.role_load,
     )
 
@@ -443,22 +459,12 @@ def _has_split_photoperiod(ctx: TickContext) -> bool:
 
 
 def _resolve_transition_temp_band(ctx: TickContext) -> RangeBand:
-    """Interpolate day/night temperature bands over the 45-min transition window (CG-07 S3)."""
-    targets = ctx.snapshot.targets
-    steady_band = targets.day_temp_c if ctx.photo_win.is_lights_on else targets.night_temp_c
-    if (
-        not _has_split_photoperiod(ctx)
-        or ctx.photo_win.minutes_into_period >= DEFAULT_TRANSITION_WINDOW_MINUTES
-    ):
-        return steady_band
-    alpha = max(
-        0.0,
-        min(1.0, ctx.photo_win.minutes_into_period / DEFAULT_TRANSITION_WINDOW_MINUTES),
+    """Interpolate day/night temperature bands over the 45-min transition window."""
+    return resolve_transition_temp_band(
+        ctx.snapshot.targets,
+        is_lights_on=ctx.photo_win.is_lights_on,
+        minutes_into_period=ctx.photo_win.minutes_into_period,
     )
-    start_band = targets.night_temp_c if ctx.photo_win.is_lights_on else targets.day_temp_c
-    low = start_band.low + alpha * (steady_band.low - start_band.low)
-    high = start_band.high + alpha * (steady_band.high - start_band.high)
-    return RangeBand(low=round(min(low, high), 3), high=round(max(low, high), 3))
 
 
 def _transition_feedforward_suppression(
@@ -468,7 +474,7 @@ def _transition_feedforward_suppression(
     temp_err: float,
     high_temp_override: bool,
 ) -> tuple[bool, bool]:
-    """Suppress post-lights-on heating and post-lights-off active cooling while lamp heat shifts (CG-07 S1/S2)."""
+    """Suppress post-lights-on heating and post-lights-off active cooling while lamp heat shifts."""
     if not _has_split_photoperiod(ctx) or t_tent is None:
         return False, False
     snapshot = ctx.snapshot
@@ -489,12 +495,12 @@ def _transition_feedforward_suppression(
         if mins < hold_minutes:
             return True, False
         learned_rise = snapshot.counters.lamp_warmup_rise_c
-        if (
-            learned_rise is not None
-            and learned_rise > 0.0
-            and mins < DEFAULT_TRANSITION_WINDOW_MINUTES
-        ):
-            remaining_rise = learned_rise * max(0.0, 1.0 - mins / _LAMP_WARMUP_HORIZON_MINUTES)
+        warmup_horizon = max(
+            DEFAULT_TRANSITION_WINDOW_MINUTES,
+            hold_minutes + _LAMP_WARMUP_EXTRA_HORIZON_MINUTES,
+        )
+        if learned_rise is not None and learned_rise > 0.0 and mins < warmup_horizon:
+            remaining_rise = learned_rise * max(0.0, 1.0 - mins / warmup_horizon)
             if t_tent + remaining_rise >= targets.day_temp_c.low:
                 return True, False
         return False, False
@@ -514,14 +520,17 @@ def _evaluate_pre_dark_purge_need(
     ctx: TickContext,
     *,
     can_vent_dry: bool,
-    need_heating: bool,
+    t_tent: float | None,
 ) -> tuple[bool, bool, float]:
-    """Evaluate pre-dark night-RH risk (blocks humidifying) and dry-exhaust purge need (CG-08)."""
-    if not ctx.photo_win.in_pre_dark_purge or need_heating:
+    """Evaluate pre-dark night-RH risk (blocks humidifying) and dry-exhaust purge need."""
+    targets = ctx.snapshot.targets
+    cold_abort = (
+        t_tent is not None and t_tent < targets.day_temp_c.low - _PRE_DARK_PURGE_COLD_ABORT_MARGIN_C
+    )
+    if not ctx.photo_win.in_pre_dark_purge or cold_abort:
         return False, False, 0.0
     if ctx.grow_metrics is None:
         return True, can_vent_dry, _PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
-    targets = ctx.snapshot.targets
     predicted_night_rh = estimate_rh_at_temperature_pct(
         ctx.grow_metrics.air_temp_c,
         ctx.grow_metrics.relative_humidity_pct,
@@ -573,9 +582,11 @@ def _evaluate_vpd_temp_headroom(
     target_rh_high: float,
     can_vent_cool: bool,
     intake_worsens_dryness: bool,
+    has_heat_source: bool,
+    heater_headroom_latched: bool,
     blocked: bool,
 ) -> tuple[bool, bool, float]:
-    """Use in-band temperature headroom to steer Leaf VPD before moving moisture (CG-23)."""
+    """Use in-band temperature headroom to steer Leaf VPD before moving moisture."""
     if (
         blocked
         or not vpd_active
@@ -584,11 +595,17 @@ def _evaluate_vpd_temp_headroom(
         or (temp_band.high - temp_band.low) < _VPD_HEADROOM_MIN_BAND_WIDTH_C
     ):
         return False, False, 0.0
+    warm_cutoff_offset = (
+        _VPD_HEADROOM_HEATER_RELEASE_OFFSET_C
+        if heater_headroom_latched
+        else _VPD_HEADROOM_ACTIVE_OFFSET_C
+    )
     if (
-        vpd_err < 0.0
+        has_heat_source
+        and vpd_err < 0.0
         and rh_tent is not None
         and rh_tent <= target_rh_high
-        and t_tent < temp_band.high - _VPD_HEADROOM_ACTIVE_OFFSET_C
+        and t_tent < temp_band.high - warm_cutoff_offset
     ):
         return True, False, 0.0
     if (
@@ -610,7 +627,7 @@ def _compute_heat_limited_light_cut(
     *,
     cooling_authority_used_up: bool,
 ) -> float:
-    """Compute rate-limited P3 heat-limited light dimming cut % (opt-in, CG-15)."""
+    """Compute rate-limited P3 heat-limited light dimming cut % (opt-in)."""
     cfg = ctx.snapshot.config
     max_cut = max(0.0, min(MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT, cfg.heat_limited_light_max_cut_pct))
     if (
@@ -618,17 +635,27 @@ def _compute_heat_limited_light_cut(
         or not ctx.photo_win.is_lights_on
         or not ctx.light_decision.turn_on
         or ctx.light_decision.thermal_shutoff_active
-        or ctx.light_decision.reason_key == "inspection_light_dim"
     ):
         return 0.0
     prev_cut = max(0.0, min(max_cut, ctx.snapshot.counters.heat_limited_light_cut_pct))
-    # Freeze P3 cut while P1 thermal or missing-temp derating owns the light.
-    if ctx.light_decision.thermal_dimming_active or ctx.light_decision.missing_temp_derating_active:
+    # Freeze P3 cut while P1 thermal/missing-temp derating or temporary inspection dim owns the light.
+    if (
+        ctx.light_decision.thermal_dimming_active
+        or ctx.light_decision.missing_temp_derating_active
+        or ctx.light_decision.reason_key == "inspection_light_dim"
+    ):
         return round(prev_cut, 2)
+    # Scale per-tick cut step proportionally to dt_seconds so fast event-driven ticks cannot jump.
+    dt_scale = (
+        1.0
+        if ctx.snapshot.counters.last_tick_utc is None
+        else min(1.0, max(0.0, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS))
+    )
+    step = DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT * dt_scale
     if cooling_authority_used_up and needs.temp_err >= DEFAULT_HEAT_LIMITED_LIGHT_TRIGGER_ERR_C:
-        return round(min(max_cut, prev_cut + DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT), 2)
+        return round(min(max_cut, prev_cut + step), 2)
     if needs.temp_err <= 0.0:
-        return round(max(0.0, prev_cut - DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT), 2)
+        return round(max(0.0, prev_cut - step), 2)
     return round(prev_cut, 2)
 
 
@@ -664,6 +691,7 @@ def _evaluate_climate_needs(
     ctx: TickContext,
     *,
     has_exhaust: bool,
+    has_heater: bool,
     safety_events: list[SafetyEvent],
 ) -> _ClimateNeeds:
     snapshot = ctx.snapshot
@@ -845,7 +873,7 @@ def _evaluate_climate_needs(
         _evaluate_pre_dark_purge_need(
             ctx,
             can_vent_dry=can_vent_dry,
-            need_heating=need_heating,
+            t_tent=t_tent,
         )
     )
     suppress_heater, suppress_cooler = _transition_feedforward_suppression(
@@ -946,6 +974,10 @@ def _evaluate_climate_needs(
         target_rh_high=targets.target_rh_pct.high,
         can_vent_cool=can_vent_cool,
         intake_worsens_dryness=vpd_headroom_intake_dry,
+        has_heat_source=has_heater or can_vent_heat or ctx.photo_win.is_lights_on,
+        heater_headroom_latched=has_heater
+        and snapshot.counters.heater_latched
+        and not can_vent_heat,
         blocked=(
             mold_risk
             or akf_ceiling_hit
@@ -1468,7 +1500,10 @@ def _compute_breeze_variation_pct(
     """Compute deterministic sinusoidal P3 breeze speed quantized to 5% steps."""
     period = DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS
     phase = (2.0 * math.pi * (now_utc.timestamp() % period)) / period
-    raw = base_pct + DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT * math.sin(phase)
+    # Modulate unipolarly within [base_pct, min(max_pct, base_pct + amplitude)] so a baseline
+    # equal to min_pct varies smoothly across the entire period instead of flat-clipping 50%.
+    span = min(DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT, max(0.0, max_pct - base_pct))
+    raw = base_pct + span * 0.5 * (1.0 + math.sin(phase))
     step = DEFAULT_BREEZE_VARIATION_STEP_PCT
     quantized = math.floor((raw / step) + 0.5) * step
     return round(min(max_pct, max(min_pct, quantized)), 1)
@@ -1805,7 +1840,12 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     has_heating_or_dehum = has_heater or has_dehum or cfg.lung_room_has_heater
 
     plan_safety_events: list[SafetyEvent] = []
-    needs = _evaluate_climate_needs(ctx, has_exhaust=has_exhaust, safety_events=plan_safety_events)
+    needs = _evaluate_climate_needs(
+        ctx,
+        has_exhaust=has_exhaust,
+        has_heater=has_heater,
+        safety_events=plan_safety_events,
+    )
     exhaust_plan = _compute_exhaust_plan(
         ctx,
         needs,
@@ -1825,27 +1865,42 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     # Do not report passive cooling/drying when exhaust is held at baseline to retain heat/RH.
     exhaust_retaining = exhaust_reason == "retain_heat_or_moisture"
 
-    # Unified exhaust-authority tracking (CG-02 / CG-05): debounce sustained fan saturation at
-    # >= 95% of effective cap for 3 min before escalating to Lung-Room assist, while gradient
-    # exhaustion, P0/P1 overrides, and manual-hold caps escalate immediately.
-    exhaust_at_cap = (
+    # Unified exhaust-authority tracking: debounce sustained fan saturation at >= 95% of
+    # effective cap for 3 min before escalating to Lung-Room assist, hold in the [90%, 95%)
+    # hysteresis band, and decay linearly below 90% instead of hard-resetting on brief dips.
+    exhaust_calling_for_cap = (
         has_exhaust
         and (needs.need_cooling or needs.need_drying)
         and not exhaust_retaining
         and not exhaust_plan.hold_constrained
         and effective_fan_cap > 0.0
+    )
+    exhaust_at_cap = (
+        exhaust_calling_for_cap
         and desired_exhaust >= effective_fan_cap * DEFAULT_EXHAUST_SATURATION_RATIO
+    )
+    exhaust_in_sat_hysteresis = (
+        exhaust_calling_for_cap
+        and not exhaust_at_cap
+        and desired_exhaust >= effective_fan_cap * _EXHAUST_SATURATION_RELEASE_RATIO
     )
     if exhaust_at_cap:
         exhaust_saturated_seconds = min(
             DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS,
             snapshot.counters.exhaust_saturated_seconds + ctx.dt_seconds,
         )
+    elif exhaust_in_sat_hysteresis:
+        exhaust_saturated_seconds = min(
+            DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS,
+            max(0.0, snapshot.counters.exhaust_saturated_seconds),
+        )
     else:
-        exhaust_saturated_seconds = 0.0
+        exhaust_saturated_seconds = max(
+            0.0, snapshot.counters.exhaust_saturated_seconds - ctx.dt_seconds
+        )
     exhaust_fan_saturated = (
-        exhaust_at_cap and exhaust_saturated_seconds >= DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
-    )
+        exhaust_at_cap or exhaust_in_sat_hysteresis
+    ) and exhaust_saturated_seconds >= DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
 
     cooling_authority_used_up = needs.need_cooling and (
         needs.cooling_gradient_exhausted
@@ -1958,13 +2013,19 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         and desired_exhaust < effective_fan_cap * 0.75
         and needs.temp_err > _PASSIVE_HEAT_STAGING_ERR_C
     )
-    # CG-23: Allow mild in-band warming to raise Leaf VPD before engaging compressor dehumidifier.
+    # Allow mild in-band warming to raise Leaf VPD before engaging compressor dehumidifier;
+    # release hysteresis at high - 0.15 °C avoids short-cycling at the -0.35 °C engage edge.
+    vpd_heater_cutoff_offset = (
+        _VPD_HEADROOM_HEATER_RELEASE_OFFSET_C
+        if snapshot.counters.heater_latched
+        else _VPD_HEADROOM_HEATER_OFFSET_C
+    )
     vpd_headroom_heater = (
         needs.vpd_headroom_warm
         and has_heater
         and not needs.can_vent_heat
         and needs.t_tent is not None
-        and needs.t_tent < needs.temp_band.high - _VPD_HEADROOM_HEATER_OFFSET_C
+        and needs.t_tent < needs.temp_band.high - vpd_heater_cutoff_offset
     )
     want_heater = (
         (
@@ -2330,43 +2391,52 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         and not needs.need_drying
         and not needs.need_humidifying
     )
-    capacity_outcome = evaluate_capacity_diagnostics(
-        snapshot.counters,
-        CapacityTickSignals(
-            commands=tuple(commands),
-            actuators=snapshot.actuators,
-            limited_actuators=limited_actuators,
-            climate_conflict=climate_conflict,
-            has_grow_metrics=ctx.grow_metrics is not None,
-            is_lights_on=ctx.photo_win.is_lights_on,
-            need_cooling=needs.need_cooling,
-            need_heating=needs.need_heating,
-            need_drying=needs.need_drying,
-            need_humidifying=needs.need_humidifying,
-            temp_err=needs.temp_err,
-            vpd_err=needs.vpd_err,
-            vpd_control_active=needs.vpd_control_active,
-            rh_excess=rh_excess,
-            rh_deficit=needs.rh_deficit,
-            can_vent_cool=needs.can_vent_cool,
-            can_vent_dry=needs.can_vent_dry,
-            exhaust_fan_saturated=exhaust_fan_saturated,
-            exhaust_at_min_in_band=(
-                min_exhaust > 0.0 and desired_exhaust <= min_exhaust + 0.1 and exhaust_in_band
+    if snapshot.operating_mode is OperatingMode.ADVISOR:
+        # Advisor never dispatches planned commands; skip command-based capacity/cycle counting.
+        cap_role_load = snapshot.counters.role_load
+        cap_sat_sec = snapshot.counters.saturation_active_seconds
+        cap_states: tuple[tuple[str, CapacityState], ...] = ()
+    else:
+        capacity_outcome = evaluate_capacity_diagnostics(
+            snapshot.counters,
+            CapacityTickSignals(
+                commands=tuple(commands),
+                actuators=snapshot.actuators,
+                limited_actuators=limited_actuators,
+                climate_conflict=climate_conflict,
+                has_grow_metrics=ctx.grow_metrics is not None,
+                is_lights_on=ctx.photo_win.is_lights_on,
+                need_cooling=needs.need_cooling,
+                need_heating=needs.need_heating,
+                need_drying=needs.need_drying,
+                need_humidifying=needs.need_humidifying,
+                temp_err=needs.temp_err,
+                vpd_err=needs.vpd_err,
+                vpd_control_active=needs.vpd_control_active,
+                rh_excess=rh_excess,
+                rh_deficit=needs.rh_deficit,
+                can_vent_cool=needs.can_vent_cool,
+                can_vent_dry=needs.can_vent_dry,
+                exhaust_fan_saturated=exhaust_fan_saturated,
+                exhaust_at_min_in_band=(
+                    min_exhaust > 0.0 and desired_exhaust <= min_exhaust + 0.1 and exhaust_in_band
+                ),
+                exhaust_above_baseline=desired_exhaust > min_exhaust + 0.5,
+                exhaust_user_capped=exhaust_has_upper_limit and exhaust_upper_oob,
+                circ_user_capped=circ_limit_oob,
+                light_user_capped=light_limit_oob,
+                light_ppfd_saturated=light_ppfd_saturated,
+                light_thermal_dimming=(
+                    ctx.light_decision.thermal_dimming_active
+                    or ctx.light_decision.thermal_shutoff_active
+                ),
+                tending_active=ctx.tending_active,
+                dt_seconds=ctx.dt_seconds,
             ),
-            exhaust_above_baseline=desired_exhaust > min_exhaust + 0.5,
-            exhaust_user_capped=exhaust_has_upper_limit and exhaust_upper_oob,
-            circ_user_capped=circ_limit_oob,
-            light_user_capped=light_limit_oob,
-            light_ppfd_saturated=light_ppfd_saturated,
-            light_thermal_dimming=(
-                ctx.light_decision.thermal_dimming_active
-                or ctx.light_decision.thermal_shutoff_active
-            ),
-            tending_active=ctx.tending_active,
-            dt_seconds=ctx.dt_seconds,
-        ),
-    )
+        )
+        cap_role_load = capacity_outcome.role_load
+        cap_sat_sec = capacity_outcome.saturation_active_seconds
+        cap_states = capacity_outcome.capacity_states
 
     return ClimatePlanResult(
         commands=tuple(commands),
@@ -2385,6 +2455,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         room_to_tent_gain=lung_outcome.room_to_tent_gain,
         lung_cool_baseline_room_temp_c=lung_outcome.cool_baseline_room_temp_c,
         lung_cool_baseline_tent_temp_c=lung_outcome.cool_baseline_tent_temp_c,
+        lung_cool_no_benefit=lung_outcome.cool_no_benefit,
         heat_limited_light_cut_pct=heat_limited_light_cut_pct,
         effective_light_level_pct=effective_light_level_pct,
         lung_demand=lung_demand,
@@ -2414,7 +2485,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         climate_conflict=climate_conflict,
         limited_actuators=limited_actuators,
         limit_binding_seconds=limit_binding_seconds,
-        saturation_active_seconds=capacity_outcome.saturation_active_seconds,
-        role_load=capacity_outcome.role_load,
-        capacity_states=capacity_outcome.capacity_states,
+        saturation_active_seconds=cap_sat_sec,
+        role_load=cap_role_load,
+        capacity_states=cap_states,
     )

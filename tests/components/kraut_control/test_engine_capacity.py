@@ -492,8 +492,8 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
         assist=LungRoomAssistContext(targets=dehum_targets, arbitration=arb_dehum),
     )
     assert rec_dehum.counters.unmet_demand.unmet_dehumidify_hours == pytest.approx(2.0)
-    assert dict(rec_dehum.capacity_states).get("dehumidifier") == "at_capacity"
-    assert dict(rec_dehum.counters.role_load)["dehumidifier"].saturated_hours > 0.0
+    assert dict(rec_dehum.capacity_states).get("lung_room:dehumidifier") == "at_capacity"
+    assert dict(rec_dehum.counters.role_load)["lung_room:dehumidifier"].saturated_hours > 0.0
 
     # 3) Dedicated room AC running continuously for 30 min while tent stays 0.8 C warm:
     #    credits role_load['cooler'].saturated_hours and marks cooler at_capacity.
@@ -523,8 +523,8 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
         assist=LungRoomAssistContext(targets=ac_targets, arbitration=arb_ac),
     )
     assert rec_ac.counters.unmet_demand.unmet_cooling_hours == pytest.approx(1.0)
-    assert dict(rec_ac.capacity_states).get("cooler") == "at_capacity"
-    assert dict(rec_ac.counters.role_load)["cooler"].saturated_hours > 0.0
+    assert dict(rec_ac.capacity_states).get("lung_room:cooler") == "at_capacity"
+    assert dict(rec_ac.counters.role_load)["lung_room:cooler"].saturated_hours > 0.0
 
 
 def test_simulator_24h_reference_has_zero_capacity_false_positives() -> None:
@@ -534,3 +534,154 @@ def test_simulator_24h_reference_has_zero_capacity_false_positives() -> None:
     for role_key, rl in summary.final_role_load:
         assert rl.saturated_hours == 0.0, f"Unexpected saturation on {role_key}: {rl}"
         assert rl.idle_overshoot_hours == 0.0, f"Unexpected overshoot on {role_key}: {rl}"
+
+
+def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio() -> None:
+    """Advisor skips capacity counting; dual tent+room roles stay distinct; room demand_hours tracks active runs."""
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    prev_tick = now - timedelta(minutes=5)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # RH 48-52%, max 58%
+
+    # 1) Advisor mode: unsent dehumidifier ON plan must NOT count phantom cycles or demand hours
+    advisor_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.ADVISOR,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        actuators=(
+            ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+            ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+        ),
+        counters=PersistentCounters(
+            last_tick_utc=prev_tick,
+            exhaust_saturated_seconds=180.0,
+            saturation_active_seconds=(("room_assist:dehumidifier", 1500.0),),
+        ),
+    )
+    adv_raw = evaluate_tick(advisor_snap, growbox_id="tent_a")
+    assert adv_raw.counters.role_load == ()
+    assert adv_raw.capacity_states == ()
+    dehum_targets = SharedLungRoomTargets(dehumidifier_id="humidifier.room_dehum")
+    arb_dehum = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_a",
+        winning_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        effective_max_room_rh_pct=62.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                "humidifier.room_dehum",
+                ActuatorRole.DEHUMIDIFIER,
+                True,
+                level_pct=45.0,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="arbiter_room_dehumidify",
+            ),
+        ),
+        status=LungRoomStatus.DEHUMIDIFYING,
+    )
+    adv_rec = reconcile_lung_room_assist(
+        adv_raw,
+        snapshot=advisor_snap,
+        assist=LungRoomAssistContext(targets=dehum_targets, arbitration=arb_dehum),
+    )
+    assert adv_rec.counters.role_load == ()
+    assert dict(adv_rec.counters.saturation_active_seconds) == {"room_assist:dehumidifier": 1500.0}
+
+    # 2) Dual tent + lung-room dehumidifiers: tent credits "dehumidifier", room credits "lung_room:dehumidifier",
+    #    and demand_hours accumulates BEFORE 30-min saturation so saturation ratio stays < 100%!
+    dual_snap_early = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        actuators=(
+            ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+            ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),
+        ),
+        counters=PersistentCounters(
+            last_tick_utc=prev_tick,
+            exhaust_saturated_seconds=180.0,
+            saturation_active_seconds=(
+                ("dehumidifier", 1500.0),
+                ("room_assist:dehumidifier", 300.0),
+            ),
+            unmet_demand=UnmetDemandCounters(observed_hours=10.0),
+        ),
+    )
+    raw_early = evaluate_tick(dual_snap_early, growbox_id="tent_a")
+    rec_early = reconcile_lung_room_assist(
+        raw_early,
+        snapshot=dual_snap_early,
+        assist=LungRoomAssistContext(targets=dehum_targets, arbitration=arb_dehum),
+    )
+    loads_early = dict(rec_early.counters.role_load)
+    # Tent dehumidifier hit 1800s -> saturated; lung-room dehumidifier is at 600s -> demand > 0, sat == 0!
+    assert loads_early["dehumidifier"].demand_hours == pytest.approx(5.0 / 60.0, abs=1e-3)
+    assert loads_early["dehumidifier"].saturated_hours == pytest.approx(5.0 / 60.0, abs=1e-3)
+    assert loads_early["lung_room:dehumidifier"].demand_hours == pytest.approx(5.0 / 60.0, abs=1e-3)
+    assert loads_early["lung_room:dehumidifier"].saturated_hours == 0.0
+
+    # Later tick after room dehumidifier hits 1800s -> saturated_hours < demand_hours (< 100% ratio)
+    dual_snap_sat = TickSnapshot(
+        now_utc=now + timedelta(minutes=5),
+        local_time=time(12, 5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        actuators=(
+            ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+            ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),
+        ),
+        counters=PersistentCounters(
+            last_tick_utc=now,
+            exhaust_saturated_seconds=180.0,
+            role_load=rec_early.counters.role_load,
+            saturation_active_seconds=(
+                ("dehumidifier", 1800.0),
+                ("room_assist:dehumidifier", 1500.0),
+            ),
+            unmet_demand=rec_early.counters.unmet_demand,
+        ),
+    )
+    raw_sat = evaluate_tick(dual_snap_sat, growbox_id="tent_a")
+    rec_sat = reconcile_lung_room_assist(
+        raw_sat,
+        snapshot=dual_snap_sat,
+        assist=LungRoomAssistContext(targets=dehum_targets, arbitration=arb_dehum),
+    )
+    room_rl = dict(rec_sat.counters.role_load)["lung_room:dehumidifier"]
+    assert room_rl.demand_hours == pytest.approx(10.0 / 60.0, abs=1e-3)
+    assert room_rl.saturated_hours == pytest.approx(5.0 / 60.0, abs=1e-3)
+    assert room_rl.saturated_hours < room_rl.demand_hours
+    assert dict(rec_sat.capacity_states)["dehumidifier"] == "at_capacity"
+    assert dict(rec_sat.capacity_states)["lung_room:dehumidifier"] == "at_capacity"
+
+    # 3) Tending pause preserves room_assist:* timer across both evaluate_tick and reconcile_lung_room_assist
+    tending_snap = TickSnapshot(
+        now_utc=now + timedelta(minutes=10),
+        local_time=time(12, 10),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
+        counters=PersistentCounters(
+            last_tick_utc=now + timedelta(minutes=5),
+            saturation_active_seconds=(("room_assist:dehumidifier", 1200.0),),
+        ),
+        maintenance_pause_until=now + timedelta(minutes=30),
+    )
+    tend_raw = evaluate_tick(tending_snap, growbox_id="tent_a")
+    tend_rec = reconcile_lung_room_assist(
+        tend_raw,
+        snapshot=tending_snap,
+        assist=LungRoomAssistContext(targets=dehum_targets, arbitration=arb_dehum),
+    )
+    assert dict(tend_rec.counters.saturation_active_seconds) == {"room_assist:dehumidifier": 1200.0}

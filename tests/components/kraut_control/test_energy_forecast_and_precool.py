@@ -899,3 +899,95 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     )
     # Median of [1.0, 3.0] is 2.0 (would be 1.0 if run_with_both were double-counted!).
     assert prior_rates["drying"] == pytest.approx(2.0)
+
+
+def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips() -> None:
+    """no_cooling_benefit latches across ticks to hold offset steady until tent drops or assist ends."""
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C
+    exh = (ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=100.0),)
+
+    # Tick 1: Room dropped 1.0 °C (22.0 -> 21.0) with zero tent drop (27.5 -> 27.6) -> latch True
+    c0 = PersistentCounters(
+        last_tick_utc=t0,
+        pi_integral_error=40.0,
+        exhaust_saturated_seconds=180.0,
+        lung_cool_assist_latched=True,
+        lung_cool_setpoint_offset_c=1.0,
+        room_to_tent_gain=0.75,
+        lung_cool_baseline_room_temp_c=22.0,
+        lung_cool_baseline_tent_temp_c=27.5,
+    )
+    r1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=10),
+            local_time=time(12, 10),
+            local_dt=t0 + timedelta(minutes=10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.6, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=c0,
+        )
+    )
+    assert r1.counters.lung_cool_no_benefit is True
+    assert r1.counters.lung_cool_setpoint_offset_c == pytest.approx(1.0)
+
+    # Tick 2: Room holds steady (room_drop=0.0 < 0.5) and tent still hasn't cooled -> stays latched!
+    r2 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=20),
+            local_time=time(12, 20),
+            local_dt=t0 + timedelta(minutes=20),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.6, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=r1.counters,
+        )
+    )
+    assert r2.counters.lung_cool_no_benefit is True
+    assert r2.counters.lung_cool_setpoint_offset_c == pytest.approx(1.0)
+
+    # Tick 3: Tent finally starts dropping (27.6 -> 27.2, tent_drop > 0) -> clears latch & resumes!
+    r3 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=30),
+            local_time=time(12, 30),
+            local_dt=t0 + timedelta(minutes=30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.2, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=r2.counters,
+        )
+    )
+    assert r3.counters.lung_cool_no_benefit is False
+    assert r3.counters.lung_cool_setpoint_offset_c > 1.0
+
+    # Assist ending clears latch cleanly
+    r_end = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=30),
+            local_time=time(12, 30),
+            local_dt=t0 + timedelta(minutes=30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=r2.counters,
+        )
+    )
+    assert r_end.counters.lung_cool_no_benefit is False
+
+    # Persistence codec roundtrip + backward-compatible False default when missing
+    st = StoredGrowboxState(active_phase=GrowthPhase.EARLY_FLOWER, counters=r2.counters)
+    raw = st.to_dict()
+    assert raw["counters"]["lung_cool_no_benefit"] is True
+    assert StoredGrowboxState.from_dict(raw).counters.lung_cool_no_benefit is True
+    raw["counters"].pop("lung_cool_no_benefit")
+    assert StoredGrowboxState.from_dict(raw).counters.lung_cool_no_benefit is False

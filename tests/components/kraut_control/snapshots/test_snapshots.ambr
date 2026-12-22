@@ -233,6 +233,7 @@
           'lung_cool_assist_latched': False,
           'lung_cool_baseline_room_temp_c': None,
           'lung_cool_baseline_tent_temp_c': None,
+          'lung_cool_no_benefit': False,
           'lung_cool_setpoint_offset_c': 0.0,
           'lung_dehum_assist_latched': False,
           'phase_energy_hours': 0.0,
@@ -388,13 +389,16 @@
         'commands': list([
         ]),
         'effective_max_room_rh_pct': 62.0,
+        'moisture_winner_id': None,
         'pre_cooling_active': False,
         'pre_cooling_base_temp_c': None,
         'pre_cooling_offset_c': 0.0,
         'pre_cooling_target_temp_c': None,
         'quiet_hours_active': False,
         'status': 'idle',
+        'thermal_winner_id': None,
         'transient_ventilation_throttled': False,
+        'ventilation_winner_id': None,
         'window_open_paused': False,
         'winning_growbox_id': '01KRAUTSNAPSHOTENTRY000000',
         'winning_priority': 3,
@@ -538,6 +542,7 @@
           'lung_cool_assist_latched': False,
           'lung_cool_baseline_room_temp_c': None,
           'lung_cool_baseline_tent_temp_c': None,
+          'lung_cool_no_benefit': False,
           'lung_cool_setpoint_offset_c': 0.0,
           'lung_dehum_assist_latched': False,
           'phase_energy_hours': 0.0,
@@ -706,6 +711,7 @@
           'lung_cool_assist_latched': False,
           'lung_cool_baseline_room_temp_c': None,
           'lung_cool_baseline_tent_temp_c': None,
+          'lung_cool_no_benefit': False,
           'lung_cool_setpoint_offset_c': 0.0,
           'lung_dehum_assist_latched': False,
           'phase_energy_hours': 0.0,
@@ -3035,7 +3041,7 @@
       'overdue_days': 0,
       'phase_day': 21,
       'phase_plan': dict({
-        'drying': 7,
+        'drying': 10,
         'early_flower': 21,
         'early_veg': 15,
         'late_flower': 7,
@@ -5441,7 +5447,7 @@
         'emergency_leak_lockout',
       ]),
       'phase_plan_days': dict({
-        'drying': 7,
+        'drying': 10,
         'early_flower': 21,
         'early_veg': 15,
         'late_flower': 7,
@@ -6128,7 +6134,7 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_projected_run_electricity_cost-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      'assumed_remaining_days': 15,
+      'assumed_remaining_days': 18,
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
       'elapsed_hours': 480.0,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Projected run electricity cost',

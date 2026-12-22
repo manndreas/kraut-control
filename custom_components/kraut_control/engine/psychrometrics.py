@@ -15,6 +15,7 @@ from ..const import (
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_STOMATAL_RAMP_MINUTES,
     DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C,
+    DEFAULT_SUMMER_BYPASS_MIN_TARGET_TEMP_C,
     DEFAULT_VENT_AH_DEADBAND_G_M3,
     DEFAULT_VENT_TEMP_DEADBAND_C,
     ERV_MOISTURE_RECOVERY_EFFICIENCY,
@@ -202,17 +203,18 @@ def evaluate_ventilation_feasibility(
     drying_authority_floor_g_m3: float = DEFAULT_DRYING_AUTHORITY_FLOOR_G_M3,
     recovery_type: VentilationRecoveryType = VentilationRecoveryType.NONE,
     summer_bypass: bool = False,
+    bypass_min_target_temp_c: float = DEFAULT_SUMMER_BYPASS_MIN_TARGET_TEMP_C,
 ) -> VentilationFeasibility:
     """Evaluate whether drawing air from ``source_zone`` into ``target_zone`` helps or hurts.
 
     Evaluates temperature and absolute-humidity axes independently so a missing RH
-    sensor does not discard temperature feasibility (CG-11 / CG-12). Non-finite or
-    missing inputs fail closed on the affected axis and mark authority exhausted to
-    freeze PI windup. When ``recovery_type`` models a KWL heat exchanger
-    (``heat_recovery`` / WRG) or enthalpy exchanger (``enthalpy`` / ERV), post-exchanger
-    effective supply air (``T_eff``, ``AH_eff``) is used; ``summer_bypass`` treats mild
-    cool outdoor air (``>= 10 °C`` and cooler than room) as unrecovered, while without
-    bypass cooling/heating requires an effective post-exchanger delta ``>= 1.5 °C`` (CG-19).
+    sensor does not discard temperature feasibility. Non-finite or missing inputs fail
+    closed on the affected axis and mark authority exhausted to freeze PI windup. When
+    ``recovery_type`` models a KWL heat exchanger (``heat_recovery`` / WRG) or enthalpy
+    exchanger (``enthalpy`` / ERV), post-exchanger effective supply air (``T_eff``,
+    ``AH_eff``) is used; ``summer_bypass`` treats cool outdoor air (``>= 10 °C`` and
+    cooler than a warm target ``>= bypass_min_target_temp_c``) as unrecovered, while
+    without bypass cooling/heating requires an effective post-exchanger delta ``>= 1.5 °C``.
     """
     temp_known = (
         source_temp_c is not None
@@ -227,14 +229,16 @@ def evaluate_ventilation_feasibility(
         and math.isfinite(source_rh_pct)
         and math.isfinite(target_rh_pct)
     )
-    # Real KWL summer bypass dampers only open when outdoor air is cooler than the room and
-    # above the winter comfort cutoff (>= 10 °C), preserving winter heat recovery automatically.
+    # Real KWL summer bypass dampers only open when the room is warm (>= comfort threshold)
+    # and outdoor air is cooler than the room yet above the winter cutoff (>= 10 °C),
+    # preserving winter heat and enthalpy recovery automatically.
     bypass_active = (
         summer_bypass
         and recovery_type is not VentilationRecoveryType.NONE
         and temp_known
         and source_temp_c is not None
         and target_temp_c is not None
+        and target_temp_c >= bypass_min_target_temp_c
         and source_temp_c < target_temp_c
         and source_temp_c >= DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C
     )
@@ -293,6 +297,7 @@ def evaluate_ventilation_feasibility(
         drying_authority_exhausted=drying_exhausted,
         temp_axis_known=temp_known,
         humidity_axis_known=humidity_known,
+        bypass_active=bypass_active,
     )
 
 

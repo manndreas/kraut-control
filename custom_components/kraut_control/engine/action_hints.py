@@ -19,6 +19,7 @@ from ..const import (
     DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS,
     DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS,
 )
+from .capacity import lung_room_role_load_key
 from .models import (
     ActionHint,
     ActionHintCode,
@@ -74,6 +75,26 @@ _IMPROVE_TEMP_C: Final = 0.25
 _IMPROVE_RH_PCT: Final = 2.0
 _IMPROVE_VWC_PCT: Final = 1.0
 
+_EXHAUST_DRYING_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "passive_exhaust_dehumidifying",
+        "passive_exhaust_cooling_and_drying",
+        "balanced_exhaust_drying_vs_heat",
+        "balanced_exhaust_drying_vs_cold",
+        "pre_dark_purge",
+        "mold_guard_purge",
+    }
+)
+_EXHAUST_COOLING_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "passive_exhaust_cooling",
+        "passive_exhaust_cooling_and_drying",
+        "balanced_exhaust_cooling_vs_humidity",
+        "vpd_thermal_headroom_cooling",
+        "emergency_thermal_purge",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _CandidateHint:
@@ -89,18 +110,37 @@ class _CandidateHint:
     improvement_threshold: float = 0.0
 
 
-def _is_globally_suppressed(snapshot: TickSnapshot, result: TickResult) -> bool:
-    """Suppress all advisory hints during standby, curing, tending, or P0 emergencies."""
+def _is_mode_or_phase_suppressed(snapshot: TickSnapshot) -> bool:
+    """Return True when explicit Standby mode or Curing phase clears all active hint state."""
     return (
         snapshot.operating_mode is OperatingMode.STANDBY
         or snapshot.targets.phase is GrowthPhase.CURING
-        or result.status
-        in (
-            ControllerStatus.PAUSED_MAINTENANCE,
-            ControllerStatus.PAUSED_DOOR_OPEN,
-            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
-            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
-        )
+    )
+
+
+def _is_temporarily_suppressed(result: TickResult) -> bool:
+    """Return True during temporary pauses or P0 emergencies where hint state must freeze."""
+    return result.status in (
+        ControllerStatus.PAUSED_MAINTENANCE,
+        ControllerStatus.PAUSED_DOOR_OPEN,
+        ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+        ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+    )
+
+
+def _freeze_hint_counters(
+    prev_counters: PersistentCounters,
+    target_counters: PersistentCounters,
+) -> PersistentCounters:
+    """Carry hint timers, dismissals, snoozes, and baselines unchanged across temporary pauses."""
+    return replace(
+        target_counters,
+        action_hint_pending_seconds=prev_counters.action_hint_pending_seconds,
+        action_hint_snoozed_until=prev_counters.action_hint_snoozed_until,
+        action_hint_dismissed_codes=prev_counters.action_hint_dismissed_codes,
+        action_hint_active_since=prev_counters.action_hint_active_since,
+        action_hint_baseline_error=prev_counters.action_hint_baseline_error,
+        action_hint_counts=prev_counters.action_hint_counts,
     )
 
 
@@ -126,6 +166,7 @@ def _compute_outdoor_feasibility(
 def _is_drying_unhandled(
     result: TickResult,
     *,
+    min_exhaust_pct: float,
     capacity_map: Mapping[str, CapacityState],
     room_assist_active_roles: frozenset[ActuatorRole],
     room_vent_boost_axis: str | None,
@@ -140,14 +181,23 @@ def _is_drying_unhandled(
     )
     room_dehum_ok = (
         ActuatorRole.DEHUMIDIFIER in room_assist_active_roles
-        and capacity_map.get(ActuatorRole.DEHUMIDIFIER.value) != "at_capacity"
+        and capacity_map.get(lung_room_role_load_key(ActuatorRole.DEHUMIDIFIER)) != "at_capacity"
     )
     room_vent_ok = room_vent_boost_axis in ("dehumidify", "mold") and capacity_map.get(
         ActuatorRole.ROOM_VENTILATION.value
     ) not in ("at_capacity", "user_limited")
+    # Inspect dispatched exhaust commands directly so concurrent cooling/heating/inspection
+    # headline statuses never mask active passive drying exhaust.
+    exhaust_cmd_drying = any(
+        c.role is ActuatorRole.EXHAUST_FAN
+        and c.turn_on
+        and c.reason_key in _EXHAUST_DRYING_REASONS
+        and (c.level_pct is None or c.level_pct > min_exhaust_pct + 0.5)
+        for c in cmds
+    )
     exhaust_ok = (
         not mold_risk
-        and result.status in (ControllerStatus.DEHUMIDIFYING, ControllerStatus.PRE_DARK_PURGE)
+        and exhaust_cmd_drying
         and capacity_map.get(ActuatorRole.EXHAUST_FAN.value) not in ("at_capacity", "user_limited")
         and result.counters.exhaust_saturated_seconds < DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
     )
@@ -157,6 +207,7 @@ def _is_drying_unhandled(
 def _is_cooling_unhandled(
     result: TickResult,
     *,
+    min_exhaust_pct: float,
     capacity_map: Mapping[str, CapacityState],
     room_assist_active_roles: frozenset[ActuatorRole],
     room_vent_boost_axis: str | None,
@@ -171,14 +222,21 @@ def _is_cooling_unhandled(
     )
     room_cool_ok = (
         ActuatorRole.COOLER in room_assist_active_roles
-        and capacity_map.get(ActuatorRole.COOLER.value) != "at_capacity"
+        and capacity_map.get(lung_room_role_load_key(ActuatorRole.COOLER)) != "at_capacity"
     )
     room_vent_ok = room_vent_boost_axis == "cool" and capacity_map.get(
         ActuatorRole.ROOM_VENTILATION.value
     ) not in ("at_capacity", "user_limited")
+    exhaust_cmd_cooling = any(
+        c.role is ActuatorRole.EXHAUST_FAN
+        and c.turn_on
+        and c.reason_key in _EXHAUST_COOLING_REASONS
+        and (c.level_pct is None or c.level_pct > min_exhaust_pct + 0.5)
+        for c in cmds
+    )
     exhaust_ok = (
         not high_temp_override
-        and result.status is ControllerStatus.COOLING_PASSIVE
+        and exhaust_cmd_cooling
         and capacity_map.get(ActuatorRole.EXHAUST_FAN.value) not in ("at_capacity", "user_limited")
         and result.counters.exhaust_saturated_seconds < DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
     )
@@ -254,8 +312,10 @@ def _evaluate_window_and_climate_candidates(
         ref_rh_pct=ref_rh,
     )
 
+    min_exhaust_pct = cfg.min_exhaust_pct if targets.enforce_odor_negative_pressure else 0.0
     drying_unhandled = _is_drying_unhandled(
         result,
+        min_exhaust_pct=min_exhaust_pct,
         capacity_map=capacity_map,
         room_assist_active_roles=room_assist_active_roles,
         room_vent_boost_axis=room_vent_boost_axis,
@@ -263,6 +323,7 @@ def _evaluate_window_and_climate_candidates(
     )
     cooling_unhandled = _is_cooling_unhandled(
         result,
+        min_exhaust_pct=min_exhaust_pct,
         capacity_map=capacity_map,
         room_assist_active_roles=room_assist_active_roles,
         room_vent_boost_axis=room_vent_boost_axis,
@@ -271,18 +332,27 @@ def _evaluate_window_and_climate_candidates(
 
     candidates: dict[ActionHintCode, _CandidateHint] = {}
     target_window_zone = ZoneKind.LUNG_ROOM if lung is not None else ZoneKind.GROWBOX
+    outdoor_temp = snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None
 
-    # 1. Open window to dry
+    # 1. Open window to dry (avoid recommending cold outdoor air on a cold tent unless mold risk)
     need_dry_hint = (
         mold_risk
         or room_mold_breach
         or rh_excess >= _RH_EXCESS_TRIGGER_PCT
         or (vpd_active and vpd_err <= _VPD_ERR_DRY_TRIGGER_KPA)
     )
+    cold_outdoor_blocks_dry = (
+        not mold_risk
+        and not room_mold_breach
+        and temp_err <= -_TEMP_ERR_TRIGGER_C
+        and outdoor_temp is not None
+        and outdoor_temp < gm.air_temp_c
+    )
     if (
         need_dry_hint
         and drying_unhandled
         and not window_open
+        and not cold_outdoor_blocks_dry
         and outdoor_feas is not None
         and outdoor_feas.humidity_axis_known
         and outdoor_feas.can_dehumidify_target
@@ -326,7 +396,6 @@ def _evaluate_window_and_climate_candidates(
         )
 
     # 3. Close window to retain heat
-    outdoor_temp = snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None
     if (
         window_open
         and temp_err <= -_TEMP_ERR_TRIGGER_C
@@ -348,11 +417,11 @@ def _evaluate_window_and_climate_candidates(
             improvement_threshold=_IMPROVE_TEMP_C,
         )
 
-    # 4. Raise light on persistent P1 thermal dimming with saturated cooling
+    # 4. Raise light on persistent P1 thermal dimming (incl. monitor-only setups without bound lamp)
     cmds = result.planned_commands or result.commands
     thermal_dimming = any(
         c.role is ActuatorRole.GROW_LIGHT and c.reason_key == "thermal_light_dimming" for c in cmds
-    )
+    ) or any(ev.code == "high_temperature_dimming" for ev in result.safety_events)
     if thermal_dimming and temp_err >= _TEMP_ERR_TRIGGER_C and cooling_unhandled:
         candidates["raise_light"] = _CandidateHint(
             code="raise_light",
@@ -388,8 +457,10 @@ def _maybe_add_tent_door_candidate(
     drying_unhandled: bool,
 ) -> None:
     """Add low-priority open-tent-door hint when room air helps and dark guard is inactive."""
-    # Invariant #4: never suggest opening the tent door during guarded flowering dark periods.
-    if snapshot.targets.dark_period_light_leak_guard and not result.is_lights_on:
+    # Never suggest opening the tent door during guarded flowering dark periods or pre-dark purge.
+    if snapshot.targets.dark_period_light_leak_guard and (
+        not result.is_lights_on or result.status is ControllerStatus.PRE_DARK_PURGE
+    ):
         return
     if (
         snapshot.growbox.contact_open
@@ -682,7 +753,7 @@ def compute_action_hints(
     dt_seconds = min(
         600.0, compute_raw_dt_seconds(snapshot.now_utc, snapshot.counters.last_tick_utc)
     )
-    if _is_globally_suppressed(snapshot, result):
+    if _is_mode_or_phase_suppressed(snapshot):
         _, updated_counters = _reconcile_hint_codes(
             managed_codes=ACTION_HINT_CODES,
             candidates={},
@@ -692,6 +763,10 @@ def compute_action_hints(
             dt_seconds=dt_seconds,
         )
         return (), updated_counters
+    if _is_temporarily_suppressed(result):
+        # Preserve dismissals, pending timers, and active baselines across temporary pauses
+        # and P0 emergencies so closing the tent door does not re-trigger dismissed hints.
+        return (), _freeze_hint_counters(snapshot.counters, result.counters)
 
     capacity_map = dict(result.capacity_states)
     candidates: dict[ActionHintCode, _CandidateHint] = {}
@@ -731,11 +806,18 @@ def apply_irrigation_action_hints(
     irrigation_zones: Sequence[IrrigationHintZone],
 ) -> TickResult:
     """Merge live irrigation-zone manual-watering hints into ``result`` idempotently."""
+    if _is_temporarily_suppressed(result):
+        frozen_counters = _freeze_hint_counters(snapshot.counters, result.counters)
+        stripped = tuple(h for h in result.action_hints if h.code != "water_manually")
+        if stripped == result.action_hints and frozen_counters == result.counters:
+            return result
+        return replace(result, action_hints=stripped, counters=frozen_counters)
+
     dt_seconds = min(
         600.0, compute_raw_dt_seconds(snapshot.now_utc, snapshot.counters.last_tick_utc)
     )
     candidates: dict[ActionHintCode, _CandidateHint] = {}
-    if not _is_globally_suppressed(snapshot, result):
+    if not _is_mode_or_phase_suppressed(snapshot):
         if (irr_cand := _evaluate_irrigation_candidate(snapshot, irrigation_zones)) is not None:
             candidates["water_manually"] = irr_cand
 

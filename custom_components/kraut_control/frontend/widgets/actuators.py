@@ -34,8 +34,9 @@ from ...engine import (
     LimitInfo,
     OperatingMode,
     SensorPlacement,
-    command_rank,
+    deduplicate_commands,
 )
+from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_state_unavailable
 from ...i18n import format_number, normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -603,7 +604,14 @@ def _serialize_device_row(
         if limit_payload is not None and limit_payload.get("relevant"):
             capacity_state = "user_limited"
         elif capacity_by_role is not None:
-            raw_cap = capacity_by_role.get(adapter.role.value, "ok")
+            raw_cap = (
+                capacity_by_role.get(
+                    lung_room_role_load_key(adapter.role),
+                    capacity_by_role.get(adapter.role.value, "ok"),
+                )
+                if scope == "lung_room"
+                else capacity_by_role.get(adapter.role.value, "ok")
+            )
             if raw_cap == "at_capacity":
                 if cmd is not None and cmd.turn_on:
                     capacity_state = "at_capacity"
@@ -619,12 +627,12 @@ def _collect_ranked_commands(
     commands: Iterable[ActuatorCommand],
     target: dict[str, ActuatorCommand] | None = None,
 ) -> dict[str, ActuatorCommand]:
-    ranked: dict[str, ActuatorCommand] = target if target is not None else {}
-    for cmd in commands:
-        prev = ranked.get(cmd.actuator_id)
-        if prev is None or command_rank(cmd) < command_rank(prev):
-            ranked[cmd.actuator_id] = cmd
-    return ranked
+    deduped = deduplicate_commands(commands, existing=target)
+    if target is not None:
+        target.clear()
+        target.update((cmd.actuator_id, cmd) for cmd in deduped)
+        return target
+    return {cmd.actuator_id: cmd for cmd in deduped}
 
 
 def _build_tent_sensor_rows(
