@@ -28,6 +28,7 @@ from ..const import (
     CONF_IRRIGATION_MODE,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
     DOMAIN,
@@ -160,6 +161,13 @@ def _replace_entity_in_mapping(
             replaced = [new_entity_id if item == old_entity_id else item for item in val]
             mapping[key] = list(dict.fromkeys(replaced))
             changed = True
+        elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
+            # Carry the old probe's placement onto the replacement unless already assigned.
+            updated = dict(val)
+            placement = updated.pop(old_entity_id)
+            updated.setdefault(new_entity_id, placement)
+            mapping[key] = updated
+            changed = True
     return changed
 
 
@@ -176,6 +184,14 @@ def _remove_entity_in_mapping(
             remaining = [item for item in val if item != old_entity_id]
             if remaining:
                 mapping[key] = remaining
+            else:
+                mapping.pop(key, None)
+            changed = True
+        elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
+            updated = dict(val)
+            updated.pop(old_entity_id, None)
+            if updated:
+                mapping[key] = updated
             else:
                 mapping.pop(key, None)
             changed = True
