@@ -242,8 +242,15 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             target_ppfd_band=targets.target_ppfd_umol,
             current_light_pct=current_light_pct,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
-            # Freeze closed-loop PPFD on raw door contact; shadows/room light skew readings at once.
-            freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
+            # Freeze closed-loop PPFD on door contact or active P3 heat-limited light dimming (CG-15).
+            freeze_ppfd_loop=(
+                tending_active
+                or snapshot.growbox.contact_open
+                or (
+                    cfg.heat_limited_light_max_cut_pct > 0.0
+                    and snapshot.counters.heat_limited_light_cut_pct > 0.0
+                )
+            ),
             sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
             sunset_ramp_minutes=cfg.sunset_ramp_minutes,
             thermal_dim_start_c=cfg.thermal_dim_start_c,
@@ -549,7 +556,11 @@ def _resolve_observed_operating_state(
     )
     return (
         ctx.light_decision.turn_on,
-        ctx.light_decision.level_pct,
+        (
+            plan.effective_light_level_pct
+            if plan.effective_light_level_pct is not None
+            else ctx.light_decision.level_pct
+        ),
         observed_exhaust_on,
         observed_moisture_on,
     )
@@ -606,6 +617,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_lung_cool_assist_latched=plan.lung_cool_assist_latched,
             new_lung_dehum_assist_latched=plan.lung_dehum_assist_latched,
             new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
+            new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,

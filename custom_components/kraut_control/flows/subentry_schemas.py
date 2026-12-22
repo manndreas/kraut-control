@@ -70,6 +70,7 @@ from ..const import (
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_VENTILATION_RECOVERY_TYPE,
+    CONF_VENTILATION_SUMMER_BYPASS,
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
@@ -95,6 +96,7 @@ from ..const import (
     DEFAULT_STANDBY_BASELINE_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_VENTILATION_RECOVERY_TYPE,
+    DEFAULT_VENTILATION_SUMMER_BYPASS,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
@@ -154,6 +156,12 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     vent_recovery = str(
         vent_defaults.get(CONF_VENTILATION_RECOVERY_TYPE) or DEFAULT_VENTILATION_RECOVERY_TYPE
     )
+    vent_summer_bypass = bool(
+        vent_defaults.get(
+            CONF_VENTILATION_SUMMER_BYPASS,
+            DEFAULT_VENTILATION_SUMMER_BYPASS,
+        )
+    )
     odor_neg_enabled = bool(
         vent_defaults.get(
             CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
@@ -173,6 +181,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         or vent_defaults.get(CONF_ROOM_EXTRACT_FAN)
         or vent_defaults.get(CONF_WINDOW_SENSORS)
         or vent_recovery != DEFAULT_VENTILATION_RECOVERY_TYPE
+        or vent_summer_bypass
         or odor_neg_enabled
         or window_open_delay != DEFAULT_WINDOW_OPEN_DELAY_SECONDS
     )
@@ -199,6 +208,12 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             mode=selector.SelectSelectorMode.DROPDOWN,
         )
     )
+    vent_fields[
+        vol.Required(
+            CONF_VENTILATION_SUMMER_BYPASS,
+            default=vent_summer_bypass,
+        )
+    ] = selector.BooleanSelector()
     vent_fields[
         vol.Required(
             CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,

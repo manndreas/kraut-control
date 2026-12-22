@@ -169,6 +169,34 @@ appliances, Lung-Room assist, and unmet-demand counters:
   baseline (soft-pausing brief moisture interventions up to `15 min` before
   resetting, while `> 64% RH` resets immediately). Curing jars emit a `P3`
   `curing_jar_too_dry` hint below `55% RH` alongside `P1` burp alerts.
+- **Additional `P3` climate levers & multi-tent arbitration:**
+  - *Heat-limited light dimming (opt-in):* Disabled by default
+    (`heat_limited_light_max_cut_pct = 0%`). When enabled (`1–20%`), smoothly
+    reduces LED intensity (`<= 2%/tick`, down to `min_dim_percent`) while
+    cooling authority is exhausted and canopy temperature stays `>= 0.8 °C`
+    above band, freezing the closed-loop PPFD controller while active and
+    keeping `P1`/`P0` thermal protection unchanged.
+  - *Circulation heat boost:* Canopy circulation ramps toward max speed on
+    heat spikes when cooling authority is exhausted (`P3`, respecting quiet
+    hours) or on `P1` thermal overrides while preserving the Drying
+    anti-case-hardening lock.
+  - *Warm-intake passive heating:* When the Lung Room is warmer than a cold
+    tent without worsening high RH, exhaust modulates proportionally to warm
+    the tent (`passive_exhaust_heating`) and stages the tent heater behind it
+    when room air can reach the target band.
+  - *In-band VPD temperature headroom:* When temperature is inside the band and
+    RH is acceptable, mild VPD deviations gently lean on the temperature band
+    headroom (`vpd_thermal_headroom_heating` / `vpd_thermal_headroom_cooling`)
+    before engaging humidifiers or dehumidifiers.
+  - *Staged & AH-matched Lung-Room arbitration:* Room heating and
+    humidification stage behind tent appliances, use error-driven heat
+    setpoints and absolute-humidity-projected RH targets, leverage free outdoor
+    heat/moisture via KWL, apply room-wide cold-outdoor guards and losing-side
+    KWL boost filtering across tents, pick `min`/`max` same-direction setpoints
+    and same-tier thermal error magnitude (`>= 0.5 °C` difference) while
+    preserving strict `P1` dominance, and optionally trigger a gentle `P3`
+    fresh-air KWL boost (`arbiter_co2_fresh_air_boost`) on lights-on CO₂
+    depletion (`< 400 ppm`) or high CO₂ (`> 1200 ppm`).
 
 ### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
 
@@ -228,12 +256,16 @@ subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
   `~88%` thermal recovery and `0%` moisture recovery
   ($T_{\text{eff}} = T_{\text{out}} + 0.88 \cdot (T_{\text{room}} - T_{\text{out}})$).
   Allows dry winter air to dehumidify the room safely without false cold-air
-  lockouts (blocking only at deep frost `<= -5 °C` or unheated chill), while
-  avoiding futile summer cooling boosts when no summer bypass is present.
+  lockouts (blocking only at deep frost `<= -5 °C` or unheated chill), derives
+  residual cooling when the effective post-exchanger drop reaches `>= 1.5 °C`,
+  and supports an opt-in **Summer bypass** toggle
+  (`ventilation_summer_bypass`) for units that bypass the core on cool nights
+  (`>= 10 °C` outdoor) to deliver full passive cooling.
 - **`enthalpy` (ERV):** Models `~82%` thermal recovery and `~58%` moisture
   recovery ($AH_{\text{eff}} = AH_{\text{out}} + 0.58 \cdot (AH_{\text{room}} - AH_{\text{out}})$),
   reflecting reduced outdoor drying capacity so an active room dehumidifier
-  assists earlier when needed.
+  assists earlier when needed (also supports residual `>= 1.5 °C` cooling and
+  the optional **Summer bypass** toggle).
 
 When separate supply and extract fan entities are configured, you can optionally
 enable **Odor negative pressure** (`+5%` to `+20%` extract surplus over supply,

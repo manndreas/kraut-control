@@ -99,12 +99,13 @@ class HeadlineSignals:
     can_vent_cool: bool
     want_heater: bool
     need_heating: bool
-    want_dehum: bool
-    need_drying: bool
-    can_vent_dry: bool
-    mold_risk: bool
-    want_hum: bool
-    need_humidifying: bool
+    can_vent_heat_sufficient: bool = False
+    want_dehum: bool = False
+    need_drying: bool = False
+    can_vent_dry: bool = False
+    mold_risk: bool = False
+    want_hum: bool = False
+    need_humidifying: bool = False
     has_grow_metrics: bool = True
     missing_temp_failsafe: bool = False
 
@@ -137,6 +138,7 @@ class CounterUpdateInput:
     new_lung_cool_assist_latched: bool = False
     new_lung_dehum_assist_latched: bool = False
     new_lung_cool_setpoint_offset_c: float = 0.0
+    new_heat_limited_light_cut_pct: float = 0.0
     minutes_into_period: float = 0.0
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
@@ -455,6 +457,12 @@ def resolve_headline_status(
             s.want_heater,
             ControllerStatus.HEATING,
             "active_heating_engaged",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        ),
+        (
+            s.need_heating and s.can_vent_heat_sufficient,
+            ControllerStatus.HEATING,
+            "passive_exhaust_heating",
             PriorityTier.P3_AGRONOMIC_TARGET,
         ),
         (
@@ -846,6 +854,7 @@ def update_counters(
             run_stability_sum_hours=run_stab_sum,
             run_stability_hours=run_stab_hours,
             ppfd_target_dim_pct=inp.ppfd_target_dim_pct,
+            heat_limited_light_cut_pct=inp.new_heat_limited_light_cut_pct,
             thermal_shutoff_latched=inp.thermal_shutoff_latched,
             unmet_demand=unmet,
         ),

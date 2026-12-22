@@ -16,12 +16,14 @@ from ..const import (
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_STOMATAL_RAMP_MINUTES,
+    DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C,
     DEFAULT_VENT_AH_DEADBAND_G_M3,
     DEFAULT_VENT_TEMP_DEADBAND_C,
     ERV_MOISTURE_RECOVERY_EFFICIENCY,
     ERV_THERMAL_RECOVERY_EFFICIENCY,
     MAX_VALID_RH_PCT,
     MIN_VALID_RH_PCT,
+    RECOVERY_MIN_COOLING_DELTA_C,
     WRG_MOISTURE_RECOVERY_EFFICIENCY,
     WRG_THERMAL_RECOVERY_EFFICIENCY,
 )
@@ -273,6 +275,7 @@ def evaluate_ventilation_feasibility(
     cooling_authority_floor_c: float = DEFAULT_COOLING_AUTHORITY_FLOOR_C,
     drying_authority_floor_g_m3: float = DEFAULT_DRYING_AUTHORITY_FLOOR_G_M3,
     recovery_type: VentilationRecoveryType = VentilationRecoveryType.NONE,
+    summer_bypass: bool = False,
 ) -> VentilationFeasibility:
     """Evaluate whether drawing air from ``source_zone`` into ``target_zone`` helps or hurts.
 
@@ -281,8 +284,9 @@ def evaluate_ventilation_feasibility(
     missing inputs fail closed on the affected axis and mark authority exhausted to
     freeze PI windup. When ``recovery_type`` models a KWL heat exchanger
     (``heat_recovery`` / WRG) or enthalpy exchanger (``enthalpy`` / ERV), post-exchanger
-    effective supply air (``T_eff``, ``AH_eff``) is used and passive summer cooling is
-    disabled because the heat exchanger pre-warms cool outdoor air with exhaust air.
+    effective supply air (``T_eff``, ``AH_eff``) is used; ``summer_bypass`` treats mild
+    cool outdoor air (``>= 10 °C`` and cooler than room) as unrecovered, while without
+    bypass cooling/heating requires an effective post-exchanger delta ``>= 1.5 °C`` (CG-19).
     """
     temp_known = (
         source_temp_c is not None
@@ -297,21 +301,33 @@ def evaluate_ventilation_feasibility(
         and math.isfinite(source_rh_pct)
         and math.isfinite(target_rh_pct)
     )
-    eta_t, eta_h = recovery_efficiencies(recovery_type)
+    # Real KWL summer bypass dampers only open when outdoor air is cooler than the room and
+    # above the winter comfort cutoff (>= 10 °C), preserving winter heat recovery automatically.
+    bypass_active = (
+        summer_bypass
+        and recovery_type is not VentilationRecoveryType.NONE
+        and temp_known
+        and source_temp_c is not None
+        and target_temp_c is not None
+        and source_temp_c < target_temp_c
+        and source_temp_c >= DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C
+    )
+    eff_recovery = VentilationRecoveryType.NONE if bypass_active else recovery_type
+    eta_t, eta_h = recovery_efficiencies(eff_recovery)
 
     if temp_known and source_temp_c is not None and target_temp_c is not None:
         eff_source_temp_c = source_temp_c + eta_t * (target_temp_c - source_temp_c)
         temp_delta = round(eff_source_temp_c - target_temp_c, 3)
-        if recovery_type is VentilationRecoveryType.NONE:
+        if eff_recovery is VentilationRecoveryType.NONE:
             can_cool = eff_source_temp_c + temp_deadband_c < target_temp_c
             can_heat = eff_source_temp_c - temp_deadband_c > target_temp_c
             cooling_exhausted = target_temp_c <= (eff_source_temp_c + cooling_authority_floor_c)
         else:
-            # Without a summer bypass, WRG/ERV heat exchangers re-warm cool outdoor air
-            # and cannot provide meaningful passive cooling or heating of the room.
-            can_cool = False
-            can_heat = False
-            cooling_exhausted = True
+            # Derive residual cooling/heating through the exchanger with a minimum effective delta
+            # so large outdoor/room splits still cool while small deltas avoid wasted fan power.
+            can_cool = (target_temp_c - eff_source_temp_c) >= RECOVERY_MIN_COOLING_DELTA_C
+            can_heat = (eff_source_temp_c - target_temp_c) >= RECOVERY_MIN_COOLING_DELTA_C
+            cooling_exhausted = not can_cool
     else:
         temp_delta = 0.0
         can_cool = False

@@ -45,10 +45,12 @@ from .const import (
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_VENTILATION_RECOVERY_TYPE,
+    CONF_VENTILATION_SUMMER_BYPASS,
     DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
     DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_VENTILATION_RECOVERY_TYPE,
+    DEFAULT_VENTILATION_SUMMER_BYPASS,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
 from .engine import (
@@ -115,6 +117,7 @@ class _RoomConfigSignature:
     odor_negative_pressure_enabled: bool
     odor_negative_pressure_offset_pct: float
     ventilation_recovery_type: VentilationRecoveryType
+    ventilation_summer_bypass: bool
     standby_policy: StandbyReleasePolicy
     standby_preset: str
     standby_fan_pct: float | None
@@ -350,6 +353,9 @@ class LungRoomDomainCoordinator:
             odor_negative_pressure_enabled=odor_neg_enabled and extract_id is not None,
             odor_negative_pressure_offset_pct=odor_offset_pct,
             ventilation_recovery_type=recovery_type,
+            ventilation_summer_bypass=bool(
+                data.get(CONF_VENTILATION_SUMMER_BYPASS, DEFAULT_VENTILATION_SUMMER_BYPASS)
+            ),
             standby_policy=policy,
             standby_preset=standby_preset,
             standby_fan_pct=standby_fan_pct,

@@ -730,3 +730,80 @@ def test_store_v12_latches_and_dynamic_cooling_offset_roundtrip_and_phase_reset(
     assert v13_reloaded.counters.drying_intervention_seconds == 0.0
     assert v13_reloaded.counters.lamp_warmup_rise_c is None
     assert v13_reloaded.counters.lights_on_start_temp_c is None
+
+    # Storage v14 field: heat_limited_light_cut_pct roundtrip, v13 upgrade, clamping, & phase reset
+    v14_state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            heat_limited_light_cut_pct=12.5,
+        ),
+    )
+    v14_dumped = v14_state.to_dict()
+    v14_reloaded = StoredGrowboxState.from_dict(v14_dumped)
+    assert v14_reloaded.counters.heat_limited_light_cut_pct == pytest.approx(12.5)
+
+    legacy_v13 = {k: v for k, v in v14_dumped.items() if k != "heat_limited_light_cut_pct"}
+    assert StoredGrowboxState.from_dict(legacy_v13).counters.heat_limited_light_cut_pct == 0.0
+
+    corrupt_v14 = {**v14_dumped, "heat_limited_light_cut_pct": 99.0}
+    assert StoredGrowboxState.from_dict(corrupt_v14).counters.heat_limited_light_cut_pct == 20.0
+
+    apply_phase_change(v14_reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
+    assert v14_reloaded.counters.heat_limited_light_cut_pct == 0.0
+
+
+async def test_migration_v17_heat_limited_cut_and_co2_sensor_entity(hass: HomeAssistant) -> None:
+    """Verify v1.6 -> v1.7 migration normalizes heat-limited cut and CO2 sensor is capability-gated."""
+    from custom_components.kraut_control.const import (
+        CONF_CO2_SENSOR,
+        CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+        CONF_HUMIDITY_SENSORS,
+        CONF_TEMP_SENSORS,
+    )
+
+    v16_valid = MockConfigEntry(
+        domain=DOMAIN,
+        title="Mig Tent",
+        version=1,
+        minor_version=6,
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        options={CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT: 28.0},
+    )
+    v16_valid.add_to_hass(hass)
+    assert await async_migrate_entry(hass, v16_valid) is True
+    assert v16_valid.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    assert v16_valid.options[CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT] == 20.0
+
+    v16_bad = MockConfigEntry(
+        domain=DOMAIN,
+        title="Bad Cut Tent",
+        version=1,
+        minor_version=6,
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        options={CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT: "invalid"},
+    )
+    v16_bad.add_to_hass(hass)
+    assert await async_migrate_entry(hass, v16_bad) is True
+    assert v16_bad.options[CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT] == 0.0
+
+    # Capability-gated canopy_co2 sensor appears only when CONF_CO2_SENSOR is linked
+    hass.states.async_set("sensor.t1", "24.0", {"device_class": "temperature"})
+    hass.states.async_set("sensor.h1", "52.0", {"device_class": "humidity"})
+    hass.states.async_set("sensor.tent_co2", "680", {"device_class": "carbon_dioxide"})
+
+    co2_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="CO2 Tent",
+        version=1,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        options={CONF_CO2_SENSOR: "sensor.tent_co2"},
+    )
+    co2_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(co2_entry.entry_id)
+    await hass.async_block_till_done()
+    co2_state = hass.states.get("sensor.co2_tent_canopy_co2")
+    assert co2_state is not None
+    assert float(co2_state.state) == pytest.approx(680.0)

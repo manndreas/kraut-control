@@ -6,6 +6,9 @@ import math
 from dataclasses import dataclass, replace
 
 from ..const import (
+    DEFAULT_CO2_DEPLETION_PPM,
+    DEFAULT_CO2_HIGH_PPM,
+    DEFAULT_CO2_VENT_BOOST_PCT,
     DEFAULT_LUNG_COOL_GAIN_C_PER_C,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     DEFAULT_LUNG_COOL_STEP_C_PER_10MIN,
@@ -36,7 +39,10 @@ from .models import (
     is_vpd_control_active,
 )
 from .photoperiod import is_time_in_window
-from .psychrometrics import evaluate_ventilation_feasibility
+from .psychrometrics import (
+    estimate_rh_at_temperature_pct,
+    evaluate_ventilation_feasibility,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +69,12 @@ class LungDemandSignals:
     effective_temp_band: RangeBand | None = None
     suppress_room_heat: bool = False
     suppress_room_cool: bool = False
+    has_tent_heater: bool = False
+    has_tent_humidifier: bool = False
+    tent_humidifier_blocked: bool = False
+    vpd_err: float = 0.0
+    rh_deficit: float = 0.0
+    co2_ppm: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +143,11 @@ def _select_desired_room_vent_pct(
     throttle_vent: bool,
     req_dehum: bool,
     req_cool: bool,
+    req_heat: bool,
+    req_hum: bool,
+    req_co2_vent: bool,
+    room_at_or_above_max_temp: bool,
+    room_rh_near_ceiling: bool,
     cold_outdoor_blocked: bool,
     outdoor_feas: VentilationFeasibility | None,
     min_vent: float,
@@ -162,7 +179,79 @@ def _select_desired_room_vent_pct(
         and outdoor_feas.can_cool_target
     ):
         return max_vent
+    # CG-18: Use free outdoor heat or moisture via KWL when safe against room limits.
+    if (
+        req_heat
+        and not room_at_or_above_max_temp
+        and outdoor_feas is not None
+        and outdoor_feas.temp_axis_known
+        and outdoor_feas.can_heat_target
+        and not (
+            room_rh_near_ceiling
+            and outdoor_feas.humidity_axis_known
+            and outdoor_feas.can_humidify_target
+        )
+    ):
+        return max_vent
+    if (
+        req_hum
+        and not cold_outdoor_blocked
+        and not req_dehum
+        and outdoor_feas is not None
+        and outdoor_feas.humidity_axis_known
+        and outdoor_feas.can_humidify_target
+    ):
+        return max_vent
+    # #8 Stage 1: Gentle P3 fresh-air boost on daytime CO2 depletion or high occupied-room CO2.
+    if req_co2_vent and not cold_outdoor_blocked:
+        return round(max(min_vent, min(max_vent, DEFAULT_CO2_VENT_BOOST_PCT)), 1)
     return None
+
+
+def _project_room_rh_targets(
+    *,
+    tent_mid_temp_c: float,
+    tent_rh_low_pct: float,
+    tent_rh_mid_pct: float,
+    room_temp_c: float | None,
+    max_room_rh_pct: float,
+) -> tuple[float, float]:
+    """Derive AH-matched room dehumidification & humidification RH setpoints (CG-22)."""
+    if room_temp_c is not None and math.isfinite(room_temp_c):
+        projected_low = estimate_rh_at_temperature_pct(
+            tent_mid_temp_c, tent_rh_low_pct, room_temp_c
+        )
+        projected_mid = estimate_rh_at_temperature_pct(
+            tent_mid_temp_c, tent_rh_mid_pct, room_temp_c
+        )
+    else:
+        projected_low = tent_rh_low_pct
+        projected_mid = tent_rh_mid_pct
+    dehum_target = round(max(30.0, min(max_room_rh_pct - 5.0, projected_low)), 1)
+    # Keep humidification target >= 3% below room mold ceiling to avoid self-triggering mold guard.
+    hum_target = round(max(30.0, min(max_room_rh_pct - 3.0, projected_mid)), 1)
+    return dehum_target, hum_target
+
+
+def _should_request_co2_vent(
+    signals: LungDemandSignals,
+    *,
+    room_mold_breach: bool,
+    cold_outdoor_blocked: bool,
+    throttle_vent: bool,
+) -> bool:
+    """Return True when lights-on CO2 depletion or high room CO2 warrants a P3 KWL boost (#8 S1)."""
+    co2 = signals.co2_ppm
+    if (
+        co2 is None
+        or not math.isfinite(co2)
+        or signals.window_open
+        or room_mold_breach
+        or cold_outdoor_blocked
+        or throttle_vent
+    ):
+        return False
+    return (signals.is_lights_on and co2 < DEFAULT_CO2_DEPLETION_PPM) or co2 > DEFAULT_CO2_HIGH_PPM
 
 
 def _compute_dynamic_cool_setpoint(
@@ -280,6 +369,7 @@ def build_lung_room_demand(
             target_temp_c=room_temp_c,
             target_rh_pct=room_rh_pct,
             recovery_type=cfg.lung_room_ventilation_recovery_type,
+            summer_bypass=cfg.lung_room_ventilation_summer_bypass,
         )
         if room_temp_c is not None
         and snapshot.outdoor is not None
@@ -287,9 +377,21 @@ def build_lung_room_demand(
         else None
     )
 
+    temp_band = (
+        signals.effective_temp_band
+        if signals.effective_temp_band is not None
+        else (targets.day_temp_c if signals.is_lights_on else targets.night_temp_c)
+    )
+    dehum_target_rh, hum_target_rh = _project_room_rh_targets(
+        tent_mid_temp_c=temp_band.midpoint,
+        tent_rh_low_pct=targets.target_rh_pct.low,
+        tent_rh_mid_pct=targets.target_rh_pct.midpoint,
+        room_temp_c=room_temp_c,
+        max_room_rh_pct=cfg.lung_room_max_rh_pct,
+    )
+
     # Latch room dehumidification assist once engaged until tent recovers or room hits target
     # so the room dehumidifier does not flap across the 0.6 g/m³ gradient boundary (CG-04).
-    dehum_target_rh = max(30.0, min(cfg.lung_room_max_rh_pct - 5.0, targets.target_rh_pct.low))
     req_dehum_base = (
         room_mold_breach
         or signals.mold_risk
@@ -300,7 +402,7 @@ def build_lung_room_demand(
                 or (
                     # Delegate heat-blocked tent drying only if room air is not already drier.
                     signals.dehum_heat_blocked
-                    and (room_rh_pct is None or room_rh_pct >= targets.target_rh_pct.low)
+                    and (room_rh_pct is None or room_rh_pct >= dehum_target_rh)
                 )
             )
         )
@@ -323,11 +425,6 @@ def build_lung_room_demand(
         room_at_or_below_min_temp=room_at_or_below_min_temp,
     )
 
-    temp_band = (
-        signals.effective_temp_band
-        if signals.effective_temp_band is not None
-        else (targets.day_temp_c if signals.is_lights_on else targets.night_temp_c)
-    )
     room_min_t = cfg.lung_room_min_temp_c
     room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
     base_cool_room_temp = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
@@ -345,7 +442,19 @@ def build_lung_room_demand(
         dt_seconds=signals.dt_seconds,
     )
 
-    req_hum = signals.need_humidifying and not room_mold_breach and not req_dehum
+    # CG-18: Stage room humidification behind a tent humidifier unless blocked or deficit is large.
+    tent_hum_needs_assist = (
+        not signals.has_tent_humidifier
+        or signals.tent_humidifier_blocked
+        or signals.vpd_err >= 0.20
+        or signals.rh_deficit >= 6.0
+    )
+    req_hum = (
+        signals.need_humidifying
+        and tent_hum_needs_assist
+        and not room_mold_breach
+        and not req_dehum
+    )
     # Request closed-room cooling/shading early when tent exhaust is throttled to preserve VPD,
     # and latch assist until tent recovers or room reaches desired_cool_room_temp (CG-04).
     req_cool_base = (
@@ -370,8 +479,11 @@ def build_lung_room_demand(
     )
     req_cool = req_cool_base or cool_latch_hold
     new_cool_latch = req_cool and not signals.window_open
+    # CG-18: Stage room heating behind a tent heater unless tent deficit reaches >= 1.0 °C.
+    tent_heat_needs_assist = not signals.has_tent_heater or signals.temp_err <= -1.0
     req_heat = (
         signals.need_heating
+        and tent_heat_needs_assist
         and not signals.suppress_room_heat
         and not req_cool
         and not room_at_or_above_max_temp
@@ -399,18 +511,28 @@ def build_lung_room_demand(
         )
         else None
     )
-    heat_vs_dehum_cold_outdoor = (
+    cold_outdoor_unrecovered = (
         cfg.lung_room_ventilation_recovery_type is VentilationRecoveryType.NONE
+        and not cold_outdoor_blocked
+        and outdoor_feas is not None
+        and outdoor_feas.temp_axis_known
+        and outdoor_feas.can_cool_target
+    )
+    heat_vs_dehum_cold_outdoor = (
+        cold_outdoor_unrecovered
         and req_heat
         and req_dehum
         and not room_mold_breach
         and not signals.mold_risk
-        and not cold_outdoor_blocked
         and outdoor_feas is not None
-        and outdoor_feas.temp_axis_known
         and outdoor_feas.humidity_axis_known
-        and outdoor_feas.can_cool_target
         and outdoor_feas.can_dehumidify_target
+    )
+    req_co2_vent = _should_request_co2_vent(
+        signals,
+        room_mold_breach=room_mold_breach,
+        cold_outdoor_blocked=cold_outdoor_blocked,
+        throttle_vent=throttle_vent,
     )
     min_vent = max(0.0, min(100.0, cfg.min_room_ventilation_pct))
     max_vent = max(min_vent, min(100.0, cfg.max_room_ventilation_pct))
@@ -429,6 +551,13 @@ def build_lung_room_demand(
         throttle_vent=throttle_vent,
         req_dehum=req_dehum,
         req_cool=req_cool,
+        req_heat=req_heat,
+        req_hum=req_hum,
+        req_co2_vent=req_co2_vent,
+        room_at_or_above_max_temp=room_at_or_above_max_temp,
+        room_rh_near_ceiling=(
+            room_rh_pct is not None and room_rh_pct >= cfg.lung_room_max_rh_pct - 5.0
+        ),
         cold_outdoor_blocked=cold_outdoor_blocked,
         outdoor_feas=outdoor_feas,
         min_vent=min_vent,
@@ -454,17 +583,21 @@ def build_lung_room_demand(
     )
 
     target_room_temp_c: float | None = None
-    # Cool the intake room 1.5C below tent low target to offset internal lamp/equipment heat.
+    # Cool intake room dynamically below tent low target; raise heat setpoint with deficit (CG-18).
     if req_cool:
         target_room_temp_c = desired_cool_room_temp
     elif req_heat:
-        target_room_temp_c = round(min(room_max_t, max(room_min_t, temp_band.midpoint)), 1)
+        heat_boost_c = min(3.0, max(0.0, abs(signals.temp_err)))
+        target_room_temp_c = round(
+            min(room_max_t, max(room_min_t, temp_band.midpoint + heat_boost_c)),
+            1,
+        )
 
-    # Keep humidification target 3% below room mold ceiling to prevent self-triggering mold guard.
-    target_room_rh_pct = (
-        round(min(cfg.lung_room_max_rh_pct - 3.0, targets.target_rh_pct.midpoint), 1)
-        if req_hum
-        else None
+    target_room_rh_pct = hum_target_rh if req_hum else None
+    target_room_dehum_rh_pct = (
+        round(max(30.0, cfg.lung_room_max_rh_pct - 5.0), 1)
+        if room_mold_breach
+        else (dehum_target_rh if req_dehum else None)
     )
 
     return LungDemandOutcome(
@@ -478,6 +611,7 @@ def build_lung_room_demand(
             request_humidify=req_hum and not signals.window_open,
             request_cool=req_cool and not signals.window_open,
             request_heat=req_heat and not signals.window_open,
+            request_co2_ventilation=req_co2_vent and not signals.window_open,
             throttle_ventilation=throttle_vent,
             desired_ventilation_pct=desired_vent_pct,
             close_shading=close_shading,
@@ -492,8 +626,11 @@ def build_lung_room_demand(
             quiet_pause_appliances=cfg.lung_room_quiet_pause_appliances,
             target_room_temp_c=target_room_temp_c,
             target_room_rh_pct=target_room_rh_pct,
+            target_room_dehum_rh_pct=target_room_dehum_rh_pct,
+            thermal_error_c=round(abs(signals.temp_err), 3),
             cooling_vs_humidity_share=room_cool_vs_hum_share,
             heat_vs_dehum_cold_outdoor=heat_vs_dehum_cold_outdoor,
+            cold_outdoor_unrecovered=cold_outdoor_unrecovered,
             reason_key="window_open_pause" if signals.window_open else "coupled_room_assist",
         ),
         cool_assist_latched=new_cool_latch,

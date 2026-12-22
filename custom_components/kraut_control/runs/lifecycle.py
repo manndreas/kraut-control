@@ -611,6 +611,7 @@ def apply_phase_change(
         lamp_warmup_rise_c=None,
         lights_on_start_temp_c=None,
         ppfd_target_dim_pct=None,
+        heat_limited_light_cut_pct=0.0,
     )
     return prev_phase
 

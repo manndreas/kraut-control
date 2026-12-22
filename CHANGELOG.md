@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optional `P3` heat-limited light dimming, HRV/ERV summer bypass & CO₂
+  visibility / KWL fresh-air boost (`CONFIG_ENTRY_MINOR_VERSION` 7,
+  `STORAGE_MINOR_VERSION` 14):** Added an opt-in `heat_limited_light_max_cut_pct`
+  setting (`0–20%`, default `0%`) in **Options → Expert offsets** that smoothly
+  dims grow lights (`<= 2%/tick`) when cooling authority is exhausted while
+  freezing the PPFD closed loop and leaving `P1`/`P0` thermal limits untouched;
+  added a **HRV / ERV summer bypass** toggle (`ventilation_summer_bypass`) in
+  the Lung Room subentry (treating cool nights `>= 10 °C` as unrecovered while
+  preserving winter recovery, and deriving residual `>= 1.5 °C` cooling without
+  bypass); and exposed a capability-gated `sensor.<growbox>_canopy_co2` entity
+  plus gentle `P3` Lung-Room KWL fresh-air boosts (`arbiter_co2_fresh_air_boost`)
+  when lights-on CO₂ drops below `400 ppm` or room CO₂ exceeds `1200 ppm`.
 - **Coupled `P3` climate conflict balancing & UI transparency:** Added
   automatic psychrometric conflict balancing across all four temperature ×
   humidity quadrants (`cooling_vs_humidifying`, `heating_vs_dehumidifying`,
@@ -55,6 +67,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Circulation heat boost, warm-intake heating, in-band VPD headroom, staged
+  & AH-matched Lung-Room arbitration:** Canopy circulation now reacts to heat
+  spikes (`heat_spike_canopy_boost`, keeping the Drying anti-case-hardening
+  lock intact); warm Lung-Room intake passively heats cold tents
+  (`passive_exhaust_heating`) and stages tent heaters behind it when intake air
+  can reach the band; mild in-band VPD deviations gently lean on temperature
+  band headroom (`vpd_thermal_headroom_heating` /
+  `vpd_thermal_headroom_cooling`) before moving moisture; Lung-Room heating and
+  humidification stage behind tent appliances, use error-driven heating
+  setpoints and absolute-humidity-projected RH targets, and utilize free
+  outdoor heat or moisture via KWL; and multi-tent arbitration now applies
+  cold-outdoor guards room-wide during heating, drops losing-side KWL cooling
+  boosts, picks `min`/`max` same-direction thermal setpoints, and breaks
+  same-tier opposing thermal ties by error magnitude while preserving strict
+  `P1` dominance.
 - **Day/night transition feed-forward, psychrometric pre-dark purge, smart
   heat-trap guard, drying effort check & curing over-dry alert
   (`STORAGE_MINOR_VERSION` 13):** Smoothly interpolated day/night temperature

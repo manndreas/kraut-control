@@ -3324,3 +3324,351 @@ def test_cg27_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
     assert dry_events[0].priority is PriorityTier.P3_AGRONOMIC_TARGET
     assert dry_events[0].resolved_target_id == "jar_dry"
     assert dry_events[0].message_key == "curing_jar_humidity_low_rehydrate"
+
+
+def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() -> None:
+    """Verify optional P3 heat-limited light dimming, PPFD freeze, DLI awareness, and P1/P0 precedence."""
+    from custom_components.kraut_control.engine import LightIntensityMode
+
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+    )
+
+    # 1) Default OFF (heat_limited_light_max_cut_pct = 0.0): light stays at 100% below 31 °C
+    off_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+            actuators=acts,
+        )
+    )
+    off_light = next(c for c in off_res.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert off_light.level_pct == 100.0
+    assert off_res.counters.heat_limited_light_cut_pct == 0.0
+
+    # 2) Opt-in 12% cap with PPFD_TARGET mode: ramps cut by 2%/tick up to 12%, freezes PPFD loop
+    cfg = ControllerConfig(
+        light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+        heat_limited_light_max_cut_pct=12.0,
+        nominal_ppfd_umol=1000.0,
+    )
+    counters = PersistentCounters(
+        ppfd_target_dim_pct=90.0,
+        last_tick_utc=now - timedelta(minutes=1),
+    )
+    res_step1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0, ppfd_umol=500.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+            actuators=acts,
+            counters=counters,
+            config=cfg,
+        )
+    )
+    light_s1 = next(c for c in res_step1.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert res_step1.counters.heat_limited_light_cut_pct == 2.0
+    assert light_s1.reason_key == "heat_limited_light_dimming"
+    assert light_s1.priority is PriorityTier.P3_AGRONOMIC_TARGET
+
+    # Next tick with active cut freezes ppfd_target_dim_pct despite low measured PPFD (500 umol)
+    frozen_ppfd = res_step1.counters.ppfd_target_dim_pct
+    res_step2 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=1),
+            local_time=time(12, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0, ppfd_umol=500.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+            actuators=acts,
+            counters=res_step1.counters,
+            config=cfg,
+        )
+    )
+    assert res_step2.counters.ppfd_target_dim_pct == frozen_ppfd
+    assert res_step2.counters.heat_limited_light_cut_pct == 4.0
+
+    # 3) Deadband hold (0 < temp_err < 0.8 °C) keeps cut steady; in-band (temp_err <= 0) ramps down
+    res_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=2),
+            local_time=time(12, 2),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.4, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.0, 50.0),
+            actuators=acts,
+            counters=res_step2.counters,
+            config=cfg,
+        )
+    )
+    assert res_hold.counters.heat_limited_light_cut_pct == 4.0
+
+    res_recover = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=3),
+            local_time=time(12, 3),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 50.0),
+            actuators=acts,
+            counters=res_hold.counters,
+            config=cfg,
+        )
+    )
+    assert res_recover.counters.heat_limited_light_cut_pct == 2.0
+
+    # 4) P1 thermal dimming (> 31 °C) still owns the light and freezes P3 cut
+    res_p1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=4),
+            local_time=time(12, 4),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 34.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 30.0, 50.0),
+            actuators=acts,
+            counters=res_step2.counters,
+            config=cfg,
+        )
+    )
+    light_p1 = next(c for c in res_p1.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert light_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert light_p1.reason_key == "thermal_light_dimming"
+    assert res_p1.counters.heat_limited_light_cut_pct == 4.0
+
+    # 5) Respects min_dim_percent floor and resets on dark period / P0 thermal cutoff
+    res_floor = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=5),
+            local_time=time(12, 5),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+            actuators=acts,
+            counters=PersistentCounters(heat_limited_light_cut_pct=10.0),
+            config=ControllerConfig(
+                min_dim_percent=15.0,
+                max_light_intensity_pct=15.0,
+                heat_limited_light_max_cut_pct=12.0,
+            ),
+        )
+    )
+    light_fl = next(c for c in res_floor.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert light_fl.level_pct == 15.0
+
+    res_dark = evaluate_tick(
+        TickSnapshot(
+            now_utc=datetime(2026, 6, 15, 22, 0, tzinfo=UTC),
+            local_time=time(22, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0),
+            actuators=acts,
+            counters=res_step2.counters,
+            config=cfg,
+        )
+    )
+    assert res_dark.counters.heat_limited_light_cut_pct == 0.0
+
+
+def test_cg16_circulation_heat_boost_and_drying_lock() -> None:
+    """Verify canopy circulation boosts on heat spikes while keeping Drying anti-case-hardening lock."""
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
+    now = datetime(2026, 6, 15, 23, 0, tzinfo=UTC)
+    acts = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+        ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+    )
+    quiet_cfg = ControllerConfig(
+        quiet_hours_enabled=True,
+        quiet_hours_start=time(22, 0),
+        quiet_hours_end=time(7, 0),
+        quiet_max_circulation_pct=40.0,
+        max_circulation_pct=80.0,
+    )
+
+    # 1) P3 exhausted cooling authority boosts circulation to quiet cap (40%)
+    p3_heat = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 45.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 45.0),
+            actuators=acts,
+            config=quiet_cfg,
+        )
+    )
+    circ_p3 = next(c for c in p3_heat.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert circ_p3.level_pct == 40.0
+    assert circ_p3.reason_key == "heat_spike_canopy_boost"
+    assert circ_p3.priority is PriorityTier.P3_AGRONOMIC_TARGET
+
+    # 2) P1 high_temp_override (> 31 °C) lifts quiet cap to full max_circulation_pct (80%)
+    p1_heat = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 33.0, 45.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 28.0, 45.0),
+            actuators=acts,
+            config=quiet_cfg,
+        )
+    )
+    circ_p1 = next(c for c in p1_heat.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert circ_p1.level_pct == 80.0
+    assert circ_p1.reason_key == "heat_spike_canopy_boost"
+    assert circ_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 3) Drying keeps gentle anti-case-hardening lock even during a warm spike
+    dry_heat = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 55.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 55.0),
+            actuators=acts,
+        )
+    )
+    circ_dry = next(c for c in dry_heat.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert circ_dry.reason_key == "drying_gentle_anti_case_hardening"
+    assert circ_dry.level_pct == 25.0
+
+
+def test_cg17_warm_lung_room_passive_heating_and_heater_staging() -> None:
+    """Verify warm Lung-Room intake passively heats a cold tent and stages the tent heater."""
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # night 20-21 °C
+    now = datetime(2026, 6, 15, 22, 0, tzinfo=UTC)
+    acts = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+    )
+
+    # 1) Tent 19.0 °C (err -1.0 °C), warm room 22.5 °C (>= 20.0 + 0.5): passive exhaust heats &
+    #    defers tent heater, reporting HEATING (passive_exhaust_heating) with 0 unmet heating!
+    passive_warm = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(22, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 48.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 42.0),
+            actuators=acts,
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
+        )
+    )
+    pw_cmds = {c.role: c for c in passive_warm.commands}
+    assert pw_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "passive_exhaust_heating"
+    assert (pw_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
+    assert pw_cmds[ActuatorRole.HEATER].turn_on is False
+    assert passive_warm.status is ControllerStatus.HEATING
+    assert passive_warm.reason_key == "passive_exhaust_heating"
+    assert passive_warm.counters.unmet_demand.unmet_heating_hours == 0.0
+
+    # 2) Larger deficit (-2.0 °C <= -1.5 °C) engages tent heater alongside passive exhaust heating
+    deep_cold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(22, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 48.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 42.0),
+            actuators=acts,
+        )
+    )
+    dc_cmds = {c.role: c for c in deep_cold.commands}
+    assert dc_cmds[ActuatorRole.HEATER].turn_on is True
+    assert (dc_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
+
+    # 3) Warm WET room while tent already needs drying (58% RH > 55%): do NOT pull wet air in
+    warm_wet = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(22, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 65.0),
+            actuators=acts,
+        )
+    )
+    ww_cmds = {c.role: c for c in warm_wet.commands}
+    assert ww_cmds[ActuatorRole.EXHAUST_FAN].reason_key != "passive_exhaust_heating"
+    assert ww_cmds[ActuatorRole.HEATER].turn_on is True
+
+
+def test_cg23_in_band_vpd_temperature_headroom_shift() -> None:
+    """Verify mild in-band VPD deviations steer temperature headroom before moving moisture."""
+    late_flower = resolve_effective_targets(
+        GrowthPhase.LATE_FLOWER
+    )  # day 22-24 °C, VPD 1.3-1.6, RH 42-48
+    early_veg = resolve_effective_targets(
+        GrowthPhase.EARLY_VEG
+    )  # day 24.5-25.5 °C, VPD 0.8-1.0, RH 60-65
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    acts = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+        ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+        ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+    )
+
+    # 1) Low VPD in cooler part of band (22.1 °C, 47.5% RH <= 48% -> Leaf VPD ~1.16 kPa, err -0.14):
+    #    exhaust holds low, dehumidifier deferred, heater warms gently inside band!
+    low_vpd = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.1, 47.5),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 42.0),
+            actuators=acts,
+        )
+    )
+    lv_cmds = {c.role: c for c in low_vpd.commands}
+    assert lv_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "retain_heat_or_moisture"
+    assert lv_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is False
+    assert lv_cmds[ActuatorRole.HEATER].turn_on is True
+    assert lv_cmds[ActuatorRole.HEATER].reason_key == "vpd_thermal_headroom_heating"
+
+    # 2) High VPD in warmer part of band (25.4 °C, 60.0% RH >= 60% -> Leaf VPD ~1.02 kPa, err +0.02)
+    #    with cool moist intake (21 °C, 75% RH): exhaust gently cools & humidifier deferred!
+    high_vpd = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=early_veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.4, 60.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 75.0),
+            actuators=acts,
+        )
+    )
+    hv_cmds = {c.role: c for c in high_vpd.commands}
+    assert hv_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "vpd_thermal_headroom_cooling"
+    assert (hv_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
+    assert hv_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
+    assert hv_cmds[ActuatorRole.HEATER].turn_on is False

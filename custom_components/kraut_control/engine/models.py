@@ -14,6 +14,7 @@ from ..const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_CIRCULATION_PCT,
+    DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
@@ -40,6 +41,7 @@ from ..const import (
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
     DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
+    DEFAULT_VENTILATION_SUMMER_BYPASS,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
 )
 
@@ -515,6 +517,7 @@ class ControllerConfig:
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+    heat_limited_light_max_cut_pct: float = DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT
     missing_temp_light_cap_pct: float = DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT
     missing_temp_exhaust_floor_pct: float = DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
@@ -536,6 +539,7 @@ class ControllerConfig:
     min_room_ventilation_pct: float = DEFAULT_MIN_ROOM_VENTILATION_PCT
     max_room_ventilation_pct: float = DEFAULT_MAX_ROOM_VENTILATION_PCT
     lung_room_ventilation_recovery_type: VentilationRecoveryType = VentilationRecoveryType.NONE
+    lung_room_ventilation_summer_bypass: bool = DEFAULT_VENTILATION_SUMMER_BYPASS
     lung_room_has_heater: bool = False
     lung_room_quiet_hours_enabled: bool = False
     lung_room_quiet_hours_start: time = time(22, 0)
@@ -575,6 +579,7 @@ class LungRoomDemand:
     request_humidify: bool = False
     request_cool: bool = False
     request_heat: bool = False
+    request_co2_ventilation: bool = False
     throttle_ventilation: bool = False
     desired_ventilation_pct: float | None = None
     close_shading: bool = False
@@ -589,8 +594,11 @@ class LungRoomDemand:
     quiet_pause_appliances: bool = False
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
+    target_room_dehum_rh_pct: float | None = None
+    thermal_error_c: float = 0.0
     cooling_vs_humidity_share: float | None = None
     heat_vs_dehum_cold_outdoor: bool = False
+    cold_outdoor_unrecovered: bool = False
     reason_key: str = "optimal"
 
 
@@ -638,6 +646,7 @@ class PersistentCounters:
     run_stability_sum_hours: float = 0.0
     run_stability_hours: float = 0.0
     ppfd_target_dim_pct: float | None = None
+    heat_limited_light_cut_pct: float = 0.0
     thermal_shutoff_latched: bool = False
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 

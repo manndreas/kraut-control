@@ -842,3 +842,81 @@ def test_cg12_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> 
     assert res_mold.lung_room_demand is not None
     assert res_mold.lung_room_demand.room_mold_breach is True
     assert res_mold.lung_room_demand.desired_ventilation_pct == 100.0
+
+
+def test_cg19_wrg_erv_summer_bypass_and_derived_residual_cooling() -> None:
+    """Verify CG-19: WRG/ERV residual cooling >= 1.5 °C and opt-in summer bypass (>= 10 °C)."""
+    # 1) Without bypass: room 27 °C, outdoor 12 °C, WRG (η=0.88 -> eff 25.2 °C = 1.8 K drop >= 1.5 K)
+    wrg_large_delta = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=12.0,
+        source_rh_pct=60.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=27.0,
+        target_rh_pct=55.0,
+        recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+    )
+    assert wrg_large_delta.can_cool_target is True
+    assert wrg_large_delta.cooling_authority_exhausted is False
+
+    # Residual heating when outdoor is much warmer than room (32 °C vs 18 °C -> +1.68 K >= 1.5 K)
+    wrg_warm_out = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=32.0,
+        source_rh_pct=40.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=18.0,
+        target_rh_pct=50.0,
+        recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+    )
+    assert wrg_warm_out.can_heat_target is True
+
+    # 2) With summer_bypass=True on a cool summer night (16 °C >= 10 °C, room 24 °C): full cooling!
+    wrg_bypass_summer = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=16.0,
+        source_rh_pct=60.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=24.0,
+        target_rh_pct=60.0,
+        recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+        summer_bypass=True,
+    )
+    assert wrg_bypass_summer.can_cool_target is True
+    assert wrg_bypass_summer.cooling_authority_exhausted is False
+    assert wrg_bypass_summer.temp_delta_c == pytest.approx(-8.0)
+
+    # 3) With summer_bypass=True in winter (0 °C < 10 °C cutoff): heat recovery stays active!
+    wrg_bypass_winter = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=0.0,
+        source_rh_pct=80.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=18.0,
+        target_rh_pct=59.0,
+        recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+        summer_bypass=True,
+    )
+    assert wrg_bypass_winter.temp_delta_c == pytest.approx((0.0 + 0.88 * 18.0) - 18.0, abs=0.01)
+
+    # 4) End-to-end controller tick with lung_room_ventilation_summer_bypass=True enables cooling KWL
+    snap = _make_lung_tick(
+        phase=GrowthPhase.EARLY_FLOWER,
+        tent_temp=29.0,
+        tent_rh=54.0,
+        room_temp=28.0,
+        room_rh=45.0,
+        outdoor_temp=16.0,
+        outdoor_rh=90.0,
+        recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+    )
+    from dataclasses import replace
+
+    bypass_snap = replace(
+        snap,
+        config=replace(snap.config, lung_room_ventilation_summer_bypass=True),
+    )
+    res_bypass = evaluate_tick(bypass_snap, growbox_id="box1")
+    assert res_bypass.lung_room_demand is not None
+    assert res_bypass.lung_room_demand.request_cool is True
+    assert res_bypass.lung_room_demand.desired_ventilation_pct == 75.0
