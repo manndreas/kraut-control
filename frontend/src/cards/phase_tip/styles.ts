@@ -19,6 +19,10 @@ export const PHASE_TIP_STYLES = css`
     padding: 14px 16px 13px;
   }
 
+  .pt-refresh-error {
+    margin-bottom: 10px;
+  }
+
   /* ── Tier 1: Active Phase Row ──────────────────────────────────────────── */
   .pt-phase-row {
     display: flex;

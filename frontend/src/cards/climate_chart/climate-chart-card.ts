@@ -28,6 +28,7 @@ import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CLIMATE_CHART_I18N, type ClimateChartI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatPercent } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -142,6 +143,7 @@ export class KrautControlClimateChartCard extends LitElement {
     _recorderUnavailable: { state: true },
     _error: { state: true },
     _hoverIdx: { state: true },
+    _hoverViaKeyboard: { state: true },
     _liveTick: { state: true },
   };
 
@@ -181,6 +183,7 @@ export class KrautControlClimateChartCard extends LitElement {
   declare private _recorderUnavailable: boolean;
   declare private _error: string | null;
   declare private _hoverIdx: number | null;
+  declare private _hoverViaKeyboard: boolean;
   declare private _liveTick: number;
 
   constructor() {
@@ -202,6 +205,7 @@ export class KrautControlClimateChartCard extends LitElement {
     this._recorderUnavailable = false;
     this._error = null;
     this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
     this._liveTick = 0;
     this._wsSub = new WsSubscriptionController<ClimateTargetsPayload>(this, {
       subscribeType: "kraut_control/subscribe_climate_targets",
@@ -260,6 +264,7 @@ export class KrautControlClimateChartCard extends LitElement {
     this._lastSeriesKey = "";
     this._retryAfterMs = 0;
     this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
     if (this._hass) {
       void this._maybeRefreshMeta();
     }
@@ -457,6 +462,7 @@ export class KrautControlClimateChartCard extends LitElement {
     this._recorderUnavailable = false;
     this._error = null;
     this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
 
     const nowMs = this._meta.server_now_utc
       ? (toEpochMs(this._meta.server_now_utc) ?? Date.now())
@@ -561,6 +567,7 @@ export class KrautControlClimateChartCard extends LitElement {
     this._metric = metric;
     this._metricChosenByUser = true;
     this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
     void this._fetchSeries(false);
   }
 
@@ -568,6 +575,7 @@ export class KrautControlClimateChartCard extends LitElement {
     if (this._range === range) return;
     this._range = range;
     this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
     void this._fetchSeries(false);
   }
 
@@ -604,6 +612,7 @@ export class KrautControlClimateChartCard extends LitElement {
     const startMs = this._series.length > 0 ? this._seriesWindowStartMs : this._windowStartMs;
     const endMs = this._effectiveEndMs(points);
     const targetMs = startMs + frac * (endMs - startMs);
+    this._hoverViaKeyboard = false;
     this._hoverIdx = findNearestPointIndex(points, targetMs);
   }
 
@@ -611,25 +620,30 @@ export class KrautControlClimateChartCard extends LitElement {
     if (points.length === 0) return;
     if (ev.key === "Escape") {
       this._hoverIdx = null;
+      this._hoverViaKeyboard = false;
       return;
     }
     if (ev.key === "Home") {
       ev.preventDefault();
+      this._hoverViaKeyboard = true;
       this._hoverIdx = 0;
       return;
     }
     if (ev.key === "End") {
       ev.preventDefault();
+      this._hoverViaKeyboard = true;
       this._hoverIdx = points.length - 1;
       return;
     }
     const step = ev.shiftKey ? 10 : 1;
     if (ev.key === "ArrowLeft") {
       ev.preventDefault();
+      this._hoverViaKeyboard = true;
       this._hoverIdx =
         this._hoverIdx === null ? points.length - 1 : Math.max(0, this._hoverIdx - step);
     } else if (ev.key === "ArrowRight") {
       ev.preventDefault();
+      this._hoverViaKeyboard = true;
       this._hoverIdx =
         this._hoverIdx === null ? 0 : Math.min(points.length - 1, this._hoverIdx + step);
     }
@@ -1138,12 +1152,15 @@ export class KrautControlClimateChartCard extends LitElement {
               @pointerdown=${(e: PointerEvent) => this._handlePointer(e, points)}
               @pointerleave=${() => {
                 this._hoverIdx = null;
+                this._hoverViaKeyboard = false;
               }}
               @pointercancel=${() => {
                 this._hoverIdx = null;
+                this._hoverViaKeyboard = false;
               }}
               @blur=${() => {
                 this._hoverIdx = null;
+                this._hoverViaKeyboard = false;
               }}
               @keydown=${(e: KeyboardEvent) => this._handlePlotKeydown(e, points)}
             >
@@ -1325,8 +1342,8 @@ export class KrautControlClimateChartCard extends LitElement {
                     ></span>
                     <div
                       class="cc-tooltip"
-                      role="status"
-                      aria-live="polite"
+                      role=${this._hoverViaKeyboard ? "status" : nothing}
+                      aria-live=${this._hoverViaKeyboard ? "polite" : nothing}
                       style=${tooltipOnLeft ? "left: 8px;" : "right: 8px;"}
                     >
                       <div class="cc-tt-time">
@@ -1568,12 +1585,13 @@ export class KrautControlClimateChartCard extends LitElement {
         }),
       );
     }
-    const chipLabel = hasTemp
-      ? this._lbl("stratification_chip", {
-          delta: `${formatNum(Math.abs(strat.temp_delta_c!), lang, 1)} °C`,
+    const showRhPrimary = (this._metric === "rh" && hasRh) || !hasTemp;
+    const chipLabel = showRhPrimary
+      ? this._lbl("stratification_rh_chip", {
+          delta: formatPercent(Math.abs(strat.rh_delta_pct!), 0, lang),
         })
-      : this._lbl("stratification_rh_chip", {
-          delta: `${formatNum(Math.abs(strat.rh_delta_pct!), lang, 0)} %`,
+      : this._lbl("stratification_chip", {
+          delta: `${formatNum(Math.abs(strat.temp_delta_c!), lang, 1)} °C`,
         });
     const tipText = this._lbl("stratification_tip", {
       detail: detailParts.join(" · ") || chipLabel,

@@ -238,6 +238,7 @@ export interface ComposerProps {
   photoMode: PhotoAttachMode;
   selectedSnapshotPaths: readonly string[];
   photoPickerOpen: boolean;
+  photoPickerVisibleCount?: number;
   mediaUrls: Record<string, string>;
   submitting: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
@@ -249,6 +250,7 @@ export interface ComposerProps {
   onNoteTimestampChange: (ts: string) => void;
   onPhotoModeToggle: (mode: "capture" | "latest") => void;
   onTogglePhotoPicker: () => void;
+  onLoadMorePickerPhotos?: () => void;
   onToggleSnapshotPath: (filePath: string) => void;
   onRemoveSnapshotPath: (filePath: string) => void;
   onSubmit: (ev: Event) => void;
@@ -443,7 +445,11 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                   ? `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`
                   : fp.split("/").pop() || fp;
                 return html`
-                  <span class="jr-picked-chip" data-picked-path=${fp}>
+                  <span
+                    class="jr-picked-chip"
+                    data-picked-path=${fp}
+                    data-media-path=${snap?.image_url || nothing}
+                  >
                     ${
                       thumbUrl
                         ? html`<img class="jr-picked-thumb" src=${thumbUrl} alt=${label} />`
@@ -469,54 +475,83 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
 
       ${
         props.photoPickerOpen && snapshots.length > 0
-          ? html`
-            <div class="jr-photo-picker" data-photo-picker="true">
-              <div class="jr-photo-picker-hint">
-                ${
-                  maxReached
-                    ? L.photo_picker_max_reached.replace(
-                        "{max}",
-                        String(MAX_JOURNAL_SNAPSHOT_PATHS),
-                      )
-                    : L.photo_picker_hint.replace("{max}", String(MAX_JOURNAL_SNAPSHOT_PATHS))
-                }
-              </div>
-              <div class="jr-photo-picker-grid">
-                ${[...snapshots].reverse().map((snap) => {
-                  const isSel = selectedSet.has(snap.file_path);
-                  const thumb = snap.image_url ? props.mediaUrls[snap.image_url] : null;
-                  const lbl = `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`;
-                  return html`
-                    <button
-                      type="button"
-                      class="jr-picker-tile ${isSel ? "is-selected" : ""}"
-                      data-pick-snapshot=${snap.file_path}
-                      data-media-path=${snap.image_url || nothing}
-                      aria-pressed=${isSel ? "true" : "false"}
-                      ?disabled=${!isSel && maxReached}
-                      @click=${() => props.onToggleSnapshotPath(snap.file_path)}
-                    >
-                      <span class="jr-picker-media">
-                        ${
-                          thumb
-                            ? html`<img src=${thumb} alt=${lbl} />`
-                            : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
-                        }
-                        ${
-                          isSel
-                            ? html`<span class="jr-picker-check" aria-hidden="true">
-                              <ha-icon icon="mdi:check"></ha-icon>
-                            </span>`
-                            : nothing
-                        }
-                      </span>
-                      <span class="jr-picker-caption kc-tabular">${lbl}</span>
-                    </button>
-                  `;
-                })}
-              </div>
-            </div>
-          `
+          ? (
+              () => {
+                const reversedSnapshots = [...snapshots].reverse();
+                const visibleLimit = props.photoPickerVisibleCount ?? reversedSnapshots.length;
+                const visiblePickerSnaps = reversedSnapshots.slice(0, visibleLimit);
+                const hasMorePicker = reversedSnapshots.length > visiblePickerSnaps.length;
+                return html`
+                <div class="jr-photo-picker" data-photo-picker="true">
+                  <div class="jr-photo-picker-hint">
+                    ${
+                      maxReached
+                        ? L.photo_picker_max_reached.replace(
+                            "{max}",
+                            String(MAX_JOURNAL_SNAPSHOT_PATHS),
+                          )
+                        : L.photo_picker_hint.replace("{max}", String(MAX_JOURNAL_SNAPSHOT_PATHS))
+                    }
+                  </div>
+                  <div class="jr-photo-picker-grid">
+                    ${visiblePickerSnaps.map((snap) => {
+                      const isSel = selectedSet.has(snap.file_path);
+                      const thumb = snap.image_url ? props.mediaUrls[snap.image_url] : null;
+                      const lbl = `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`;
+                      return html`
+                        <button
+                          type="button"
+                          class="jr-picker-tile ${isSel ? "is-selected" : ""}"
+                          data-pick-snapshot=${snap.file_path}
+                          data-media-path=${snap.image_url || nothing}
+                          aria-pressed=${isSel ? "true" : "false"}
+                          ?disabled=${!isSel && maxReached}
+                          @click=${() => props.onToggleSnapshotPath(snap.file_path)}
+                        >
+                          <span class="jr-picker-media">
+                            ${
+                              thumb
+                                ? html`<img src=${thumb} alt=${lbl} />`
+                                : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                            }
+                            ${
+                              isSel
+                                ? html`<span class="jr-picker-check" aria-hidden="true">
+                                  <ha-icon icon="mdi:check"></ha-icon>
+                                </span>`
+                                : nothing
+                            }
+                          </span>
+                          <span class="jr-picker-caption kc-tabular">${lbl}</span>
+                        </button>
+                      `;
+                    })}
+                  </div>
+                  ${
+                    hasMorePicker && props.onLoadMorePickerPhotos
+                      ? html`
+                        <div class="jr-picker-more">
+                          <span class="kc-tabular">
+                            ${L.showing_count
+                              .replace("{shown}", String(visiblePickerSnaps.length))
+                              .replace("{total}", String(reversedSnapshots.length))}
+                          </span>
+                          <button
+                            type="button"
+                            class="kc-btn-secondary"
+                            data-picker-load-more="true"
+                            @click=${props.onLoadMorePickerPhotos}
+                          >
+                            ${L.load_more}
+                          </button>
+                        </div>
+                      `
+                      : nothing
+                  }
+                </div>
+              `;
+              }
+            )()
           : nothing
       }
 
@@ -781,8 +816,9 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
 
 export interface LightboxProps {
   lightbox: LightboxMedia | null;
-  snapshots: JournalSnapshotItem[];
+  snapshots: readonly JournalSnapshotItem[];
   mediaUrls: Record<string, string>;
+  mediaFailed?: boolean;
   confirmDelete: boolean;
   captionDraft: string;
   updatingSnapshot: boolean;
@@ -799,6 +835,7 @@ export interface LightboxProps {
   onConfirmDelete: (filePath: string) => void;
   onStep: (delta: number) => void;
   onImageError: (path: string) => void;
+  onRetryMedia?: (path: string) => void;
 }
 
 export function renderLightbox(props: LightboxProps): TemplateResult | typeof nothing {
@@ -949,15 +986,33 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
 
         <div class="jr-lightbox-stage">
           ${
-            props.mediaUrls[lb.path]
-              ? html`<img
-                src=${props.mediaUrls[lb.path]}
-                alt=${lb.title}
-                @error=${() => props.onImageError(lb.path)}
-              />`
-              : html`<div class="jr-thumb-placeholder">
-                <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+            props.mediaFailed
+              ? html`<div class="jr-lightbox-error" role="alert" data-lightbox-error="true">
+                <ha-icon icon="mdi:image-broken-variant" aria-hidden="true"></ha-icon>
+                <span>${L.media_load_error}</span>
+                ${
+                  props.onRetryMedia
+                    ? html`<button
+                      type="button"
+                      class="kc-btn-secondary"
+                      data-lightbox-retry="true"
+                      @click=${() => props.onRetryMedia?.(lb.path)}
+                    >
+                      <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                      <span>${L.retry}</span>
+                    </button>`
+                    : nothing
+                }
               </div>`
+              : props.mediaUrls[lb.path]
+                ? html`<img
+                  src=${props.mediaUrls[lb.path]}
+                  alt=${lb.title}
+                  @error=${() => props.onImageError(lb.path)}
+                />`
+                : html`<div class="jr-thumb-placeholder">
+                  <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+                </div>`
           }
         </div>
         ${

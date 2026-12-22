@@ -178,7 +178,7 @@ describe("readLiveTent", () => {
     ]);
   });
 
-  it("falls back to snapshot values, calculates dew-point spread, and handles unavailable/unknown/non-numeric states", () => {
+  it("returns null for configured unavailable/unknown sensors and falls back to snapshot only when entity IDs are omitted", () => {
     const ctx: TentContext = {
       name: "Veg Tent",
       is_lights_on: false,
@@ -210,20 +210,35 @@ describe("readLiveTent", () => {
       "binary_sensor.eq": { state: "unavailable" },
     });
 
+    // Configured entities that are unavailable/unknown/missing must stay null (no stale snapshot mask).
     const reading = readLiveTent(ctx, hass);
     assert.ok(reading);
-    assert.equal(reading.temp, 24);
-    assert.equal(reading.rh, 60);
+    assert.equal(reading.temp, null);
+    assert.equal(reading.rh, null);
     assert.equal(reading.vpd, null);
     assert.equal(reading.condRisk, null);
     assert.equal(reading.dryingEq, null);
-    assert.equal(reading.ppfd, 500);
-    assert.equal(reading.roomTemp, 20);
-    assert.equal(reading.roomRh, 48);
+    assert.equal(reading.ppfd, null);
+    assert.equal(reading.roomTemp, null);
+    assert.equal(reading.roomRh, null);
+    assert.equal(reading.dpSpread, null);
     assert.equal(reading.isLightsOn, false);
     assert.equal(reading.leafOffset, -0.4);
     assert.equal(reading.hoursOn, 18);
-    assert.ok(reading.dpSpread !== null && reading.dpSpread > 7 && reading.dpSpread < 9);
+
+    // When entity IDs are not configured, fall back to hydration snapshot values cleanly.
+    const unconfiguredReading = readLiveTent({ ...ctx, entities: {} }, hass);
+    assert.ok(unconfiguredReading);
+    assert.equal(unconfiguredReading.temp, 24);
+    assert.equal(unconfiguredReading.rh, 60);
+    assert.equal(unconfiguredReading.ppfd, 500);
+    assert.equal(unconfiguredReading.roomTemp, 20);
+    assert.equal(unconfiguredReading.roomRh, 48);
+    assert.ok(
+      unconfiguredReading.dpSpread !== null &&
+        unconfiguredReading.dpSpread > 7 &&
+        unconfiguredReading.dpSpread < 9,
+    );
   });
 
   it("uses default leaf offsets and null fallbacks when entities, snapshot, and hass are missing", () => {
@@ -680,5 +695,69 @@ describe("renderDiagLiveTemplate", () => {
     );
     assert.ok(el.textContent?.includes("Taupunkt / Schimmel"));
     assert.ok(!el.textContent?.includes("Dew / Mold"));
+  });
+
+  it("uses 6.2-6.8 pH target band for living_soil and applies live-progress DLI badge class in diagnostics", () => {
+    const lowLivingSoil = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({
+          zones: [
+            {
+              name: "Living Bed",
+              substrate: "living_soil",
+              vwc: 45,
+              ec: null,
+              ph: 6.1,
+              waterTemp: null,
+            },
+          ],
+        }),
+        "ca_def",
+        ui,
+        ".",
+      ),
+    );
+    // 6.1 is below 6.2-6.8 living_soil band -> warn (not ok as it would be under 6.0-7.0)
+    const lowChip = lowLivingSoil.querySelector(".diag-live-chip");
+    assert.ok(lowChip?.getAttribute("title")?.includes("6.2–6.8"));
+    assert.equal(lowChip?.getAttribute("data-tone"), "is-warn");
+
+    const okLivingSoil = renderToDiv(
+      renderDiagLiveTemplate(
+        baseCtx,
+        makeLive({
+          zones: [
+            {
+              name: "Living Bed",
+              substrate: "living_soil",
+              vwc: 45,
+              ec: null,
+              ph: 6.5,
+              waterTemp: null,
+            },
+          ],
+        }),
+        "ca_def",
+        ui,
+        ".",
+      ),
+    );
+    assert.equal(okLivingSoil.querySelector(".diag-live-chip")?.getAttribute("data-tone"), "is-ok");
+
+    // Morning DLI (10 mol vs 35-45 target while lights are on) should NOT show red danger
+    const morningDli = renderToDiv(
+      renderDiagLiveTemplate(
+        {
+          ...baseCtx,
+          targets: { ...baseCtx.targets, dli: [35, 45] },
+        },
+        makeLive({ isLightsOn: true, dli: 10, ppfd: null }),
+        "light_burn",
+        ui,
+        ".",
+      ),
+    );
+    assert.equal(morningDli.querySelector('.diag-live-chip[data-tone="is-danger"]'), null);
   });
 });

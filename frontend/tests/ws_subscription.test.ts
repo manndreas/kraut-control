@@ -6,6 +6,7 @@ import { KrautControlActuatorsCard } from "../src/cards/actuators/actuators-card
 import { KrautControlJournalCard } from "../src/cards/journal/journal-card.ts";
 import { KrautControlLightCycleCard } from "../src/cards/light_cycle/light-cycle-card.ts";
 import { KrautControlNavCard } from "../src/cards/nav/nav-card.ts";
+import { WidgetDataController } from "../src/controllers/widget_data.ts";
 import { WsSubscriptionController } from "../src/controllers/ws_subscription.ts";
 import type { HomeAssistant } from "../src/types.ts";
 import { settle } from "./dom_helper.ts";
@@ -674,6 +675,141 @@ test("WsSubscriptionController clears _fallbackInFlight even when refresh() over
     await Promise.resolve();
     assert.equal(subAttempts, 2);
     assert.equal(sub.isSubscribed, true);
+  } finally {
+    nowSpy.mockRestore();
+  }
+});
+
+test("WsSubscriptionController promotes to subscribed on first push before subscribeMessage resolves and clears key/params on null sync", async () => {
+  const host = new FakeHost();
+  const observedSubscribedInOnData: boolean[] = [];
+  let resolveSub!: (unsub: () => void) => void;
+  let subscribeCalls = 0;
+
+  const sub = new WsSubscriptionController<{ v: number }>(host, {
+    subscribeType: "kraut_control/sub_early",
+    fallbackType: "kraut_control/get_early",
+    onData: () => {
+      observedSubscribedInOnData.push(sub.isSubscribed);
+    },
+  });
+
+  const hass: HomeAssistant = {
+    connection: {
+      subscribeMessage: (cb) => {
+        subscribeCalls += 1;
+        const push = cb as (payload: { v: number }) => void;
+        return new Promise<() => void>((resolve) => {
+          resolveSub = resolve;
+          // Emit initial push before subscribeMessage() resolves (matches HA backend order).
+          push({ v: 1 });
+        });
+      },
+    },
+    callWS: async () => ({ v: 0 }) as never,
+  };
+
+  sub.sync(hass, "tent-a|en", { growbox: "Tent A" });
+  assert.deepEqual(observedSubscribedInOnData, [true]);
+  assert.equal(sub.isSubscribed, true);
+  resolveSub(() => {});
+  await Promise.resolve();
+  await Promise.resolve();
+
+  // sync(null, ...) clears stored key and params so reconnecting does not resurrect old params.
+  sub.sync(null, "", {});
+  assert.equal(sub.isSubscribed, false);
+  sub.hostConnected();
+  assert.equal(subscribeCalls, 1);
+
+  // Syncing again with the same key starts fresh rather than treating it as unchanged.
+  const restarted = sub.sync(hass, "tent-a|en", { growbox: "Tent A" });
+  assert.equal(restarted, true);
+  assert.equal(subscribeCalls, 2);
+  resolveSub(() => {});
+  await Promise.resolve();
+});
+
+test("WidgetDataController avoids infinite loading on disconnect/cooldown and tears down stream on resetForConfig(true, ..., { resync: false })", async () => {
+  const host = new FakeHost();
+  let growbox = "Tent A";
+  let fakeNow = 1_000_000;
+  const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+
+  try {
+    const widget = new WidgetDataController<{ growbox: string }>(host, {
+      subscribeType: "kraut_control/sub_widget",
+      fallbackType: "kraut_control/get_widget",
+      retryCooldownMs: 5_000,
+      getParams: () => ({ growbox }),
+      getWatchKey: () => growbox,
+    });
+
+    // 1) Disconnected host must not enter infinite loading skeleton
+    for (const c of host.controllers) c.hostDisconnected?.();
+    let callCount = 0;
+    const failingHass: HomeAssistant = {
+      callWS: async () => {
+        callCount += 1;
+        throw new Error("temporary failure");
+      },
+    };
+    widget.setHass(failingHass);
+    assert.equal(callCount, 0);
+    assert.equal(widget.loading, false);
+
+    // 2) Reconnect starts fetch, failure aligns cooldowns, and calling sync() during cooldown does not freeze loading
+    for (const c of host.controllers) c.hostConnected?.();
+    assert.equal(widget.loading, true);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callCount, 1);
+    assert.equal(widget.loading, false);
+    assert.equal(widget.error, "temporary failure");
+
+    // Direct sync() while fallback cooldown is active returns false and keeps loading=false
+    const startedDuringCooldown = widget.sync(false);
+    assert.equal(startedDuringCooldown, false);
+    assert.equal(widget.loading, false);
+
+    // After aligned 5s cooldown expires, setHass retries cleanly
+    fakeNow += 5_500;
+    widget.setHass(failingHass);
+    assert.equal(widget.loading, true);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callCount, 2);
+    assert.equal(widget.loading, false);
+
+    // 3) resetForConfig(true, false, { resync: false }) tears down previous growbox stream so late pushes cannot leak
+    let pushOld: ((payload: { growbox: string }) => void) | null = null;
+    let unsubCount = 0;
+    const liveHass: HomeAssistant = {
+      connection: {
+        subscribeMessage: async (cb) => {
+          pushOld = cb as (payload: { growbox: string }) => void;
+          pushOld({ growbox: "Tent A" });
+          return () => {
+            unsubCount += 1;
+          };
+        },
+      },
+      callWS: async () => ({ growbox: "Tent A" }) as never,
+    };
+    widget.setHass(liveHass);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(widget.data, { growbox: "Tent A" });
+
+    growbox = "Tent B";
+    widget.resetForConfig(true, false, { resync: false });
+    assert.equal(unsubCount, 1);
+    assert.equal(widget.data, null);
+    assert.equal(widget.loading, false);
+
+    // Late push from previous growbox must be ignored
+    pushOld!({ growbox: "Tent A" });
+    assert.equal(widget.data, null);
   } finally {
     nowSpy.mockRestore();
   }

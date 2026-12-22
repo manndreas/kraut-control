@@ -4,6 +4,7 @@
  */
 
 import { LIGHT_CYCLE_I18N } from "../../generated/card_i18n.ts";
+import { formatDecimal, formatPercent } from "../../shared/format.ts";
 import type { LightCyclePayload } from "../../types.ts";
 import { resolveCardLabels } from "../shared.ts";
 
@@ -12,6 +13,7 @@ export interface LightCycleCardConfig {
   growbox?: string;
   entity?: string;
   show_header?: boolean;
+  suppress_redundant_alerts?: boolean;
   language?: string;
 }
 
@@ -286,12 +288,24 @@ export function isScheduleExpectingLight(data: LightCyclePayload): boolean | nul
   return typeof data.is_lights_on === "boolean" ? data.is_lights_on : null;
 }
 
+// Alerts already surfaced prominently in the cockpit Status Card.
+const _COCKPIT_REDUNDANT_ALERT_IDS: ReadonlySet<string> = new Set([
+  "thermal_shutoff",
+  "light_leak",
+  "inspection",
+  "pre_dark_purge",
+]);
+
 /**
  * Evaluate prioritized active alerts & overrides for the top banner stack:
  * P0 thermal shutoff, flowering light-leak / schedule mismatch, unavailable lamp,
  * thermal dimming, inspection light, and active pre-dark purge.
  */
-export function computeLightCycleAlerts(data: LightCyclePayload, lang?: string): LightCycleAlert[] {
+export function computeLightCycleAlerts(
+  data: LightCyclePayload,
+  lang?: string,
+  suppressRedundantAlerts = false,
+): LightCycleAlert[] {
   const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
   const alerts: LightCycleAlert[] = [];
   const expectedOn = isScheduleExpectingLight(data);
@@ -367,7 +381,9 @@ export function computeLightCycleAlerts(data: LightCyclePayload, lang?: string):
     });
   }
 
-  return alerts;
+  return suppressRedundantAlerts
+    ? alerts.filter((alert) => !_COCKPIT_REDUNDANT_ALERT_IDS.has(alert.id))
+    : alerts;
 }
 
 /** Format the live grow-light status chip (`On · 75% · 145 W` / `Off` / `Unavailable`). */
@@ -376,7 +392,8 @@ export function formatLightLiveReadout(
   lang?: string,
 ): LightLiveReadout | null {
   if (!data.has_grow_light) return null;
-  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const resolvedLang = lang ?? data.language ?? "en";
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, resolvedLang, data.labels);
 
   if (data.actual_light_unavailable) {
     const parts: string[] = [labels.state_unavailable];
@@ -385,11 +402,8 @@ export function formatLightLiveReadout(
       Number.isFinite(data.current_light_power_w) &&
       data.current_light_power_w >= 0.5
     ) {
-      const rounded =
-        data.current_light_power_w >= 10
-          ? Math.round(data.current_light_power_w).toString()
-          : data.current_light_power_w.toFixed(1);
-      parts.push(`${rounded} W`);
+      const decimals = data.current_light_power_w >= 10 ? 0 : 1;
+      parts.push(`${formatDecimal(data.current_light_power_w, decimals, resolvedLang)} W`);
     }
     return {
       isOn: false,
@@ -425,7 +439,7 @@ export function formatLightLiveReadout(
     Number.isFinite(data.current_light_pct) &&
     data.current_light_pct > 0
   ) {
-    parts.push(`${Math.round(data.current_light_pct)}%`);
+    parts.push(formatPercent(Math.round(data.current_light_pct), 0, resolvedLang));
   }
   // Suppress sub-0.5 W standby noise when off, but still surface unexpected load while off.
   if (
@@ -433,11 +447,8 @@ export function formatLightLiveReadout(
     Number.isFinite(data.current_light_power_w) &&
     (isOn || data.current_light_power_w >= 0.5)
   ) {
-    const rounded =
-      data.current_light_power_w >= 10
-        ? Math.round(data.current_light_power_w).toString()
-        : data.current_light_power_w.toFixed(1);
-    parts.push(`${rounded} W`);
+    const decimals = data.current_light_power_w >= 10 ? 0 : 1;
+    parts.push(`${formatDecimal(data.current_light_power_w, decimals, resolvedLang)} W`);
   }
   const result: LightLiveReadout = { isOn, text: parts.join(" · ") };
   if (isMismatch) {

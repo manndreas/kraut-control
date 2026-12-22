@@ -1,5 +1,5 @@
 /**
- * Home Assistant-native styles for `custom:kraut-control-settings-card` (#26 Stage 1).
+ * Home Assistant-native styles for `custom:kraut-control-settings-card`.
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md`: HA CSS tokens, divider lists (no box-in-box soup),
  * WCAG 2.1 AA Light/Dark contrast, `@container` responsive mobile stacking, and 360px zero-overflow.
@@ -15,11 +15,37 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-wrap {
-    padding: 14px 16px 16px;
     display: flex;
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+  }
+
+  .sh-header-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .sh-skel-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sh-skel-h-lg {
+    height: 22px;
+    width: 72%;
+  }
+
+  .sh-skel-h-md {
+    height: 16px;
+    width: 100%;
+  }
+
+  .sh-skel-h-sm {
+    height: 14px;
+    width: 52%;
   }
 
   .sh-header-sub {
@@ -137,7 +163,7 @@ export const SETTINGS_CARD_STYLES = css`
     border-radius: var(--kc-radius-pill);
     background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
     color: var(--primary-text-color);
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
   }
 
   .sh-search-row {
@@ -397,7 +423,7 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 3px;
     padding: 1px 7px;
     border-radius: var(--kc-radius-pill);
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.4;
     white-space: nowrap;
@@ -516,6 +542,23 @@ export const SETTINGS_CARD_STYLES = css`
     color: var(--info-color, #039be5);
   }
 
+  /* Avoid parallel 3px left accent bars when a modified row also renders an effective hint. */
+  .sh-row.is-modified .sh-hint {
+    border: 1px solid var(--kc-divider);
+  }
+
+  .sh-row.is-modified .sh-hint.is-warn {
+    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 42%, var(--kc-divider));
+  }
+
+  .sh-row.is-modified .sh-hint.is-ok {
+    border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, var(--kc-divider));
+  }
+
+  .sh-row.is-modified .sh-hint.is-info {
+    border-color: color-mix(in srgb, var(--info-color, #039be5) 38%, var(--kc-divider));
+  }
+
   /* Right column: value + inline control or deep link */
   .sh-row-control {
     display: flex;
@@ -545,7 +588,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-default-text {
-    font-size: 11.5px;
+    font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums;
   }
@@ -985,10 +1028,6 @@ export const SETTINGS_CARD_STYLES = css`
 
   /* Narrow / 360px mobile stacking — zero horizontal overflow */
   @container kc-settings (max-width: 620px) {
-    .sh-wrap {
-      padding: 12px;
-    }
-
     .sh-row {
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;
@@ -1011,6 +1050,18 @@ export const SETTINGS_CARD_STYLES = css`
     .sh-time-input {
       width: 100%;
       max-width: 140px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sh-tier-btn,
+    .sh-filter-chip,
+    .sh-step-btn,
+    .sh-switch-btn,
+    .sh-switch-thumb,
+    .sh-link-btn,
+    .sh-unconfigured-chevron {
+      transition: none;
     }
   }
 `;

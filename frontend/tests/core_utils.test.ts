@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import {
   dispatchMoreInfo,
   isGermanLang,
@@ -12,6 +11,7 @@ import {
 } from "../src/cards/shared.ts";
 import { CLIMATE_CHART_I18N, NAV_CARD_I18N } from "../src/generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../src/registry.ts";
+import { formatCompactDecimal, formatDecimal, formatPercent } from "../src/shared/format.ts";
 import type { CustomCardRegistration, HomeAssistant } from "../src/types.ts";
 
 describe("registry helpers", () => {
@@ -194,5 +194,18 @@ describe("cards/shared utilities", () => {
     expect(merged.heading).toBe("Mein Klima");
     expect(merged.loading).toBe(CLIMATE_CHART_I18N.de.loading);
     expect(CLIMATE_CHART_I18N.de.heading).toBe("Klimaverlauf");
+  });
+
+  it("formats compact decimals cleanly without negative zero or trailing zeros", () => {
+    expect(formatCompactDecimal(-0.0001, 1, "en")).toBe("0");
+    expect(formatCompactDecimal(-0.0001, 2, "de")).toBe("0");
+    expect(formatCompactDecimal(24.999, 1, "en")).toBe("25");
+    expect(formatCompactDecimal(1.2, 3, "de")).toBe("1,2");
+    expect(formatCompactDecimal(1.0, 2, "en")).toBe("1");
+    expect(formatCompactDecimal(1.25, 2, "de")).toBe("1,25");
+    expect(formatCompactDecimal(Number.NaN, 1, "en")).toBe("—");
+    expect(formatDecimal(12.4, 1, "de")).toBe("12,4");
+    expect(formatPercent(54, 0, "en")).toBe("54%");
+    expect(formatPercent(54, 0, "de")).toBe("54 %");
   });
 });

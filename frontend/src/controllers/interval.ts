@@ -9,9 +9,18 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { unrefTimer } from "../cards/shared.ts";
 
+export interface IntervalOptions {
+  /** Skip firing the interval callback while `document.hidden` is true. */
+  pauseWhenHidden?: boolean;
+  /** Invoked immediately when `document` becomes visible again while the interval is active. */
+  onVisible?: () => void;
+}
+
 export class IntervalController implements ReactiveController {
   private _id: ReturnType<typeof setInterval> | null = null;
   private _ms = 0;
+  private _onVisible: (() => void) | null = null;
+  private _listeningVisibility = false;
 
   constructor(host: ReactiveControllerHost) {
     host.addController(this);
@@ -27,13 +36,30 @@ export class IntervalController implements ReactiveController {
     return this._ms;
   }
 
+  private readonly _handleVisibilityChange = (): void => {
+    if (typeof document !== "undefined" && !document.hidden) {
+      this._onVisible?.();
+    }
+  };
+
   /** Start `callback` every `ms`; no-op when already running at the same period. */
-  ensure(callback: () => void, ms: number): void {
+  ensure(callback: () => void, ms: number, options?: IntervalOptions): void {
     if (this._id !== null && this._ms === ms) return;
     this.stop();
-    this._id = setInterval(callback, ms);
+    const pauseWhenHidden = options?.pauseWhenHidden ?? false;
+    this._id = setInterval(() => {
+      if (pauseWhenHidden && typeof document !== "undefined" && document.hidden) {
+        return;
+      }
+      callback();
+    }, ms);
     this._ms = ms;
     unrefTimer(this._id);
+    if (options?.onVisible && typeof document !== "undefined") {
+      this._onVisible = options.onVisible;
+      this._listeningVisibility = true;
+      document.addEventListener("visibilitychange", this._handleVisibilityChange);
+    }
   }
 
   stop(): void {
@@ -42,6 +68,11 @@ export class IntervalController implements ReactiveController {
       this._id = null;
     }
     this._ms = 0;
+    this._onVisible = null;
+    if (this._listeningVisibility && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._handleVisibilityChange);
+      this._listeningVisibility = false;
+    }
   }
 
   hostDisconnected(): void {

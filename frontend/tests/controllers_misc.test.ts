@@ -64,6 +64,59 @@ test("IntervalController ensures one interval, restarts on period change, and st
   }
 });
 
+test("IntervalController pauses ticks while hidden, invokes onVisible on tab resume, and detaches on stop", () => {
+  vi.useFakeTimers();
+  const origHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  try {
+    const host = new FakeHost();
+    const timer = new IntervalController(host);
+    let ticks = 0;
+    let resumes = 0;
+    timer.ensure(
+      () => {
+        ticks += 1;
+      },
+      1000,
+      {
+        pauseWhenHidden: true,
+        onVisible: () => {
+          resumes += 1;
+        },
+      },
+    );
+
+    // Ticks are skipped while document is hidden
+    vi.advanceTimersByTime(3000);
+    assert.equal(ticks, 0);
+    assert.equal(resumes, 0);
+
+    // Visibility change while still hidden does not trigger onVisible
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(resumes, 0);
+
+    // Waking the tab invokes onVisible immediately and resumes periodic ticks
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(resumes, 1);
+    vi.advanceTimersByTime(2000);
+    assert.equal(ticks, 2);
+
+    // Disconnecting removes the visibilitychange listener cleanly
+    timer.hostDisconnected();
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(resumes, 1);
+  } finally {
+    if (origHidden) {
+      Object.defineProperty(document, "hidden", origHidden);
+    } else {
+      delete (document as unknown as Record<string, unknown>).hidden;
+    }
+    vi.useRealTimers();
+  }
+});
+
 test("EscapeKeyController attaches only while active and connected and stops propagation", () => {
   const host = new FakeHost();
   let active = false;

@@ -1123,6 +1123,7 @@ test("Lit Light Cycle card renders gradual shift banner and supports cancelling 
 
     const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]');
     assert.ok(cancelBtn);
+    assert.equal(cancelBtn.classList.contains("kc-btn-sm"), false);
     cancelBtn.click();
     await settle(el);
     assert.equal(serviceCalls.length, 1);
@@ -1135,5 +1136,88 @@ test("Lit Light Cycle card renders gradual shift banner and supports cancelling 
     assert.ok(root.querySelector(".lc-shift-error")?.textContent?.includes("cancel_failed"));
   } finally {
     el.remove();
+  }
+});
+
+test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded data on refresh error, and honors suppress_redundant_alerts", async () => {
+  vi.useFakeTimers();
+  // Client clock is 15 minutes ahead of HA server clock
+  vi.setSystemTime(Date.parse("2026-06-15T12:15:00Z"));
+
+  let failNext = false;
+  let calls = 0;
+  const payload: LightCyclePayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Skew Tent",
+    mode: "normal",
+    is_lights_on: true,
+    has_grow_light: true,
+    actual_light_is_on: true,
+    lights_on_time: "06:00",
+    lights_off_time: "18:00",
+    lights_on_minutes: 360,
+    hours_on: 12,
+    hours_off: 12,
+    // Server time is 12:00 UTC, next transition is 12:10 UTC -> 10 min remaining (not 0 min!)
+    server_now_utc: "2026-06-15T12:00:00Z",
+    server_local_minutes: 720,
+    next_transition_utc: "2026-06-15T12:10:00Z",
+    next_transition_local: "12:10",
+    next_transition_action: "off",
+    thermal_shutoff_active: true,
+    in_pre_dark_purge: true,
+  };
+
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Skew Tent", show_header: true, suppress_redundant_alerts: true });
+    el.hass = {
+      language: "en",
+      states: { "sensor.st": { state: "optimal" } },
+      callWS: async <T>() => {
+        calls += 1;
+        if (failNext) throw new Error("transient refresh error");
+        return payload as unknown as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    // Server clock offset keeps the countdown accurate at 10 min instead of expiring early
+    assert.ok(root.textContent?.includes("in 10 min"));
+    // Cockpit-redundant alerts (thermal_shutoff, pre_dark_purge) are suppressed
+    assert.equal(root.querySelector('[data-alert-id="thermal_shutoff"]'), null);
+    assert.equal(root.querySelector('[data-alert-id="pre_dark_purge"]'), null);
+
+    // 30s tick must NOT trigger premature boundary refresh while server time is 12:00:30 (< 12:10:02)
+    await vi.advanceTimersByTimeAsync(30_000);
+    await el.updateComplete;
+    assert.equal(calls, 1);
+
+    // Transient refresh failure preserves existing timeline & shows inline retry banner
+    failNext = true;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await el.updateComplete;
+    assert.ok(calls >= 2);
+    assert.ok(
+      root.querySelector(".lc-refresh-error")?.textContent?.includes("transient refresh error"),
+    );
+    assert.ok(root.querySelector("svg.lc-svg"));
+
+    // Clicking Retry recovers and clears the inline error banner
+    failNext = false;
+    root.querySelector<HTMLButtonElement>(".lc-refresh-error .lc-retry-btn")!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+    assert.equal(root.querySelector(".lc-refresh-error"), null);
+  } finally {
+    el.remove();
+    vi.useRealTimers();
   }
 });

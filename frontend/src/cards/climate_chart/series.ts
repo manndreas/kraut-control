@@ -5,7 +5,7 @@
  */
 
 import { extractHaErrorMessage } from "../../errors.ts";
-import { formatDecimal, isGermanLang } from "../../shared/format.ts";
+import { formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -787,7 +787,7 @@ export function formatMetricValue(
   if (value === null || !Number.isFinite(value)) return "—";
   if (metric === "vpd") return `${formatNum(value, lang, 2)} kPa`;
   if (metric === "temp") return `${formatNum(value, lang, 1)} °C`;
-  return `${formatNum(value, lang, 0)} %`;
+  return formatPercent(value, 0, lang);
 }
 
 export function formatBandShort(
@@ -801,7 +801,8 @@ export function formatBandShort(
   if (metric === "temp") {
     return `${formatNum(band[0], lang, 1)}–${formatNum(band[1], lang, 1)} °C`;
   }
-  return `${formatNum(band[0], lang, 0)}–${formatNum(band[1], lang, 0)} %`;
+  const suffix = isGermanLang(lang) ? " %" : "%";
+  return `${formatNum(band[0], lang, 0)}–${formatNum(band[1], lang, 0)}${suffix}`;
 }
 
 export function formatAxisTime(tsMs: number, range: ClimateChartRange, lang: string): string {

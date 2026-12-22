@@ -151,6 +151,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     _selectedTentIdx: { state: true },
     _zoneId: { state: true },
     _symptomId: { state: true },
+    _diagSearch: { state: true },
     _genetics: { state: true },
     _phaseChartMetric: { state: true },
     _search: { state: true },
@@ -219,6 +220,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _selectedTentIdx: number;
   declare private _zoneId: string;
   declare private _symptomId: string;
+  declare private _diagSearch: string;
   declare private _genetics: GeneticsMode;
   declare private _phaseChartMetric: PhaseChartMetric;
   declare private _search: string;
@@ -238,6 +240,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._selectedTentIdx = 0;
     this._zoneId = "lower";
     this._symptomId = "n_def";
+    this._diagSearch = "";
     this._genetics = "photoperiod";
     this._phaseChartMetric = "vpd";
     this._search = "";
@@ -563,12 +566,22 @@ export class KrautControlFieldGuideCard extends LitElement {
     return Array.isArray(this._config.tent_contexts) ? this._config.tent_contexts : [];
   }
 
+  private _withLivePhase(ctx: TentContext): TentContext {
+    const phaseEid = ctx.entities?.phase;
+    if (!phaseEid || !this._hass?.states) return ctx;
+    const raw = this._hass.states[phaseEid]?.state;
+    if (!raw || raw === "unavailable" || raw === "unknown" || raw === ctx.phase) {
+      return ctx;
+    }
+    return { ...ctx, phase: raw };
+  }
+
   private _activeTent(): TentContext | null {
     const list = this._tentContexts();
     if (!list.length) return null;
     const idx =
       this._selectedTentIdx >= list.length || this._selectedTentIdx < 0 ? 0 : this._selectedTentIdx;
-    return list[idx];
+    return this._withLivePhase(list[idx]);
   }
 
   private _readLive(ctx: TentContext | null): LiveTentReading | null {
@@ -597,11 +610,14 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _allLiveEntries(): LiveEntryChartPoint[] {
-    return this._tentContexts().map((ctx) => ({
-      name: ctx.name,
-      phase: ctx.phase,
-      live: this._readLive(ctx),
-    }));
+    return this._tentContexts().map((rawCtx) => {
+      const ctx = this._withLivePhase(rawCtx);
+      return {
+        name: ctx.name,
+        phase: ctx.phase,
+        live: this._readLive(ctx),
+      };
+    });
   }
 
   private _allLiveZones(): LiveZoneReading[] {
@@ -1010,10 +1026,11 @@ export class KrautControlFieldGuideCard extends LitElement {
     } else if (activeTab === "diagnostics" && _TAB_MODULE_CACHE.diagnostics) {
       const mod = _TAB_MODULE_CACHE.diagnostics;
       const canAskAi = Boolean(activeCtx?.ai_task_entity && activeCtx.entities?.status);
-      const diag = mod.renderDiagnosticsTab({
+      bodyTpl = mod.renderDiagnosticsTab({
         loc,
         zoneId: this._zoneId,
         symptomId: this._symptomId,
+        search: this._diagSearch,
         docsUrl: (file) => this._docsUrl(file),
         activeCtx,
         live,
@@ -1032,6 +1049,18 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._symptomId = symId;
             this._persistSessionState();
           },
+          onSearchInput: (val) => {
+            this._diagSearch = val;
+          },
+          onClearSearch: () => {
+            this._diagSearch = "";
+          },
+          onSelectSearchMatch: (zId, symId) => {
+            this._zoneId = zId;
+            this._symptomId = symId;
+            this._diagSearch = "";
+            this._persistSessionState();
+          },
           onAskAiAboutSymptom: (symptom) => {
             this._askAiAboutSymptom(symptom);
           },
@@ -1046,12 +1075,12 @@ export class KrautControlFieldGuideCard extends LitElement {
           },
         },
       });
-      bodyTpl = diag.template;
     } else if (activeTab === "ai_check" && _TAB_MODULE_CACHE.ai_check) {
       const mod = _TAB_MODULE_CACHE.ai_check;
       bodyTpl = mod.renderAiCheckTab({
         loc,
         activeCtx,
+        live,
         aiState: activeCtx ? this._aiCtrl.stateFor(activeCtx) : null,
         activeSymptom: this._activeSymptom(loc),
         sourcesOpen: this._aiCtrl.sourcesOpen,
@@ -1114,6 +1143,8 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._withActiveTent((ctx) => void this._aiCtrl.addPhotos(ctx, files)),
           onRemoveAiPhoto: (photoId) =>
             this._withActiveTent((ctx) => this._aiCtrl.removePhoto(ctx, photoId)),
+          onDismissPhotoError: () =>
+            this._withActiveTent((ctx) => this._aiCtrl.clearPhotoError(ctx)),
           onRunAiCheck: () => {
             void this._runAiCheck();
           },

@@ -13,6 +13,7 @@ import type {
   TriageSymptom,
 } from "../../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
+import { matchesSearchTokens } from "../search.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
 
 export { DIAGNOSTICS_TAB_STYLES as TAB_STYLES } from "./styles_diagnostics.ts";
@@ -20,6 +21,9 @@ export { DIAGNOSTICS_TAB_STYLES as TAB_STYLES } from "./styles_diagnostics.ts";
 export interface DiagnosticsTabCallbacks {
   onSelectZone: (zoneId: string, firstSymptomId: string) => void;
   onSelectSymptom: (symptomId: string) => void;
+  onSearchInput?: (value: string) => void;
+  onClearSearch?: () => void;
+  onSelectSearchMatch?: (zoneId: string, symptomId: string) => void;
   onAskAiAboutSymptom?: (symptom: TriageSymptom) => void;
   onOpenEntity?: (entityId: string) => void;
   onScrollSymptoms?: (direction: -1 | 1) => void;
@@ -30,6 +34,7 @@ export interface DiagnosticsTabArgs {
   loc: FieldGuideLocale;
   zoneId: string;
   symptomId: string;
+  search?: string;
   docsUrl: (file: string) => string;
   activeCtx: TentContext | null;
   live: LiveTentReading | null;
@@ -45,23 +50,20 @@ export function renderDiagnosticsTab({
   loc,
   zoneId,
   symptomId,
+  search = "",
   docsUrl,
   activeCtx,
   live,
   canAskAi,
   scrollLabels,
   callbacks,
-}: DiagnosticsTabArgs): {
-  template: TemplateResult | typeof nothing;
-  zoneId: string;
-  symptomId: string;
-} {
+}: DiagnosticsTabArgs): TemplateResult | typeof nothing {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
   const zones = Array.isArray(loc.triage_zones) ? loc.triage_zones : [];
   const zone = zones.find((z) => z.id === zoneId) || zones[0];
   if (!zone) {
-    return { template: nothing, zoneId, symptomId };
+    return nothing;
   }
   const symptoms = Array.isArray(zone.symptoms) ? zone.symptoms : [];
   const activeIdx = Math.max(
@@ -70,14 +72,120 @@ export function renderDiagnosticsTab({
   );
   const symptom = symptoms[activeIdx];
   if (!symptom) {
-    return { template: nothing, zoneId: zone.id, symptomId: "" };
+    return nothing;
   }
 
   const leftScrollLabel = scrollLabels?.left || "Scroll symptoms left";
   const rightScrollLabel = scrollLabels?.right || "Scroll symptoms right";
+  const searchPlaceholder =
+    t.diag_search_placeholder || "Search all symptoms (e.g. brown spots, curling, mites, pH)…";
+  const clearSearchLabel = t.diag_search_clear || "Clear symptom search";
+  const noSearchMatchesLabel = t.diag_search_no_matches || "No matching symptoms found.";
+  const queryTrimmed = search.trim();
+  const searchMatches: Array<{ zoneId: string; zoneLabel: string; symptom: TriageSymptom }> = [];
+  if (queryTrimmed) {
+    for (const z of zones) {
+      for (const s of z.symptoms || []) {
+        const hay = [
+          z.label,
+          s.label,
+          s.cause,
+          s.tag,
+          s.why,
+          s.action,
+          s.confused || "",
+          ...(s.check || []),
+        ].join(" ");
+        if (matchesSearchTokens(hay, queryTrimmed)) {
+          searchMatches.push({ zoneId: z.id, zoneLabel: z.label, symptom: s });
+        }
+      }
+    }
+  }
 
-  const template = html`
+  return html`
     <div class="section-block diag-tab">
+      ${
+        callbacks.onSearchInput
+          ? html`
+            <div class="diag-search-block">
+              <div class="diag-search-wrap">
+                <ha-icon class="diag-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
+                <input
+                  id="in-diag-search"
+                  class="kc-input diag-search-input ${search.length > 0 ? "has-clear" : ""}"
+                  type="search"
+                  data-diag-search
+                  aria-label=${searchPlaceholder}
+                  placeholder=${searchPlaceholder}
+                  .value=${search}
+                  @input=${(ev: Event) => {
+                    const input = ev.target as HTMLInputElement | null;
+                    if (input) callbacks.onSearchInput?.(input.value);
+                  }}
+                />
+                ${
+                  search.length > 0
+                    ? html`
+                      <button
+                        type="button"
+                        class="diag-search-clear"
+                        data-diag-search-clear
+                        aria-label=${clearSearchLabel}
+                        title=${clearSearchLabel}
+                        @click=${() => callbacks.onClearSearch?.()}
+                      >
+                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                      </button>
+                    `
+                    : nothing
+                }
+              </div>
+              ${
+                queryTrimmed
+                  ? searchMatches.length > 0
+                    ? html`
+                      <div class="diag-search-results" role="list" data-diag-search-results>
+                        ${searchMatches.map(
+                          ({ zoneId: mZoneId, zoneLabel, symptom: mSym }) => html`
+                            <button
+                              type="button"
+                              role="listitem"
+                              class="diag-search-hit ${mZoneId === zone.id && mSym.id === symptom.id ? "is-active" : ""}"
+                              data-diag-search-hit="${mZoneId}:${mSym.id}"
+                              @click=${() => {
+                                if (callbacks.onSelectSearchMatch) {
+                                  callbacks.onSelectSearchMatch(mZoneId, mSym.id);
+                                } else {
+                                  callbacks.onSelectZone(mZoneId, mSym.id);
+                                  callbacks.onSelectSymptom(mSym.id);
+                                }
+                              }}
+                            >
+                              <span class="diag-sym-thumb" aria-hidden="true">
+                                ${unsafeSVG(renderSymptomSvg(mSym.id, "thumb"))}
+                              </span>
+                              <span class="diag-search-hit-body">
+                                <span class="diag-search-hit-label">${mSym.label}</span>
+                                <span class="diag-search-hit-meta">${mSym.cause} · ${zoneLabel}</span>
+                              </span>
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    `
+                    : html`
+                      <div class="diag-search-empty" role="status" data-diag-search-empty>
+                        <ha-icon icon="mdi:text-box-search-outline" aria-hidden="true"></ha-icon>
+                        <span>${noSearchMatchesLabel}</span>
+                      </div>
+                    `
+                  : nothing
+              }
+            </div>
+          `
+          : nothing
+      }
       <div class="diag-zone-section">
         <div class="diag-step-label" id="diag-step1-label">${t.diag_step1}</div>
         <div class="diag-zone-bar">
@@ -263,6 +371,4 @@ export function renderDiagnosticsTab({
       </div>
     </div>
   `;
-
-  return { template, zoneId: zone.id, symptomId: symptom.id };
 }

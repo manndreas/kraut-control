@@ -79,7 +79,11 @@ function _sanitizeDownloadFilename(raw: string): string | null {
   return base || null;
 }
 
-function _triggerBlobDownload(blob: Blob, filename: string, revokeDelayMs: number): void {
+export function triggerBlobDownload(
+  blob: Blob,
+  filename: string,
+  revokeDelayMs = _TEXT_REVOKE_DELAY_MS,
+): void {
   const objectUrl = URL.createObjectURL(blob);
   let link: HTMLAnchorElement | null = null;
   try {
@@ -119,7 +123,7 @@ export function triggerBrowserDownload({
     throw new Error("Browser download API unavailable");
   }
   const blob = new Blob([content], { type: mimeType });
-  _triggerBlobDownload(blob, filename, _TEXT_REVOKE_DELAY_MS);
+  triggerBlobDownload(blob, filename, _TEXT_REVOKE_DELAY_MS);
   return blob.size;
 }
 
@@ -199,7 +203,7 @@ export async function downloadGrowZip(
     typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
   const filename = parseContentDispositionFilename(cdHeader) || fallback;
 
-  _triggerBlobDownload(blob, filename, _ZIP_REVOKE_DELAY_MS);
+  triggerBlobDownload(blob, filename, _ZIP_REVOKE_DELAY_MS);
   return { filename, bytes: blob.size };
 }
 

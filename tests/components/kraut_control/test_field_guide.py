@@ -538,6 +538,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert guide_card["available_locales"] == ["en", "de"]
     assert guide_card["tent_contexts"][0]["entities"]["temp"].startswith("sensor.")
     assert guide_card["tent_contexts"][0]["entities"]["status"].startswith("sensor.")
+    assert guide_card["tent_contexts"][0]["entities"]["phase"].startswith(("select.", "sensor."))
     assert guide_card["tent_contexts"][0]["entities"]["ppfd"] == "sensor.fg_ppfd"
     assert guide_card["tent_contexts"][0]["day_leaf_offset_c"] == -1.5
     assert guide_card["tent_contexts"][0]["night_leaf_offset_c"] == 0.0

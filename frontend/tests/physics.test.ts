@@ -267,3 +267,19 @@ test("status badge helpers cover every threshold tier and computeCalculatorState
   assert.equal(zeroHrs.effPpfd, 0);
   assert.equal(zeroHrs.luxEst, 0);
 });
+
+test("svpKpa and status badge helpers guard against NaN, Infinity, and <= -MAGNUS_C inputs", () => {
+  const ui = enLocale.ui;
+  assert.ok(Number.isNaN(svpKpa(Number.NaN)));
+  assert.ok(Number.isNaN(svpKpa(Number.POSITIVE_INFINITY)));
+  assert.ok(Number.isNaN(svpKpa(-243.04)));
+  assert.ok(Number.isNaN(svpKpa(-300)));
+
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assert.equal(dliStatus(bad, ui).cls, "badge-soft");
+    assert.equal(vpdStatus(bad, ui).cls, "badge-soft");
+    assert.equal(moldStatus(bad, ui).cls, "badge-soft");
+    assert.equal(nightSpikeStatus(bad, ui).cls, "badge-soft");
+    assert.equal(intakeStatus(bad, ui).cls, "badge-soft");
+  }
+});

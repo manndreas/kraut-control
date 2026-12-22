@@ -12,9 +12,9 @@ import type {
   GlossaryItem,
   HandbookMode,
 } from "../../../types.ts";
-import { matchesSearchQuery, normalizeSearchText } from "../search.ts";
+import { matchesSearchQuery, matchesSearchTokens, normalizeSearchText } from "../search.ts";
 
-export { matchesSearchQuery, normalizeSearchText };
+export { matchesSearchQuery, matchesSearchTokens, normalizeSearchText };
 
 export interface ChaptersTabCallbacks {
   onSelectHandbookMode: (mode: HandbookMode) => void;
@@ -55,40 +55,6 @@ function sortGlossaryAlphabetically(
 ): GlossaryItem[] {
   const locale = numberLocale || "en";
   return [...items].sort((a, b) => a.term.localeCompare(b.term, locale, { sensitivity: "base" }));
-}
-
-function countHandbookMatches({
-  loc,
-  handbookMode,
-  search,
-  glossaryCategoryIdx = null,
-}: {
-  loc: FieldGuideLocale;
-  handbookMode: HandbookMode;
-  search: string;
-  glossaryCategoryIdx?: number | null;
-}): { matched: number; total: number } {
-  if (handbookMode === "glossary") {
-    const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
-    const cats = getGlossaryCategories(loc);
-    const activeCat =
-      glossaryCategoryIdx !== null && glossaryCategoryIdx >= 0 && glossaryCategoryIdx < cats.length
-        ? cats[glossaryCategoryIdx]
-        : null;
-    const matched = glossary.filter((item) => {
-      if (activeCat && item.cat !== activeCat) return false;
-      return matchesSearchQuery([item.term, item.def, item.cat].join(" "), search);
-    });
-    return { matched: matched.length, total: glossary.length };
-  }
-  const chapters = Array.isArray(loc.chapters) ? loc.chapters : [];
-  const matched = chapters.filter((ch) =>
-    matchesSearchQuery(
-      [ch.num, ch.title, ch.keywords || "", ...(ch.points || [])].join(" "),
-      search,
-    ),
-  );
-  return { matched: matched.length, total: chapters.length };
 }
 
 const CHAPTER_ICONS: Record<string, string> = {
@@ -182,12 +148,6 @@ export function renderChaptersTab({
   const glossFile = loc.glossary_file || "glossary.md";
   const hasSearch = search.length > 0;
   const hasActiveFilter = hasSearch || (isGlossary && validCatIdx !== null);
-  const counts = countHandbookMatches({
-    loc,
-    handbookMode,
-    search,
-    glossaryCategoryIdx: validCatIdx,
-  });
 
   const renderEmpty = (message: string): TemplateResult => html`
     <div class="kc-empty-state hb-empty-state">
@@ -214,12 +174,16 @@ export function renderChaptersTab({
   `;
 
   let resultsTpl: TemplateResult | TemplateResult[];
+  let matchedCount = 0;
+  let totalCount = 0;
   if (isGlossary) {
     const sortedTerms = sortGlossaryAlphabetically(glossary, loc.number_locale);
     const matchedTerms = sortedTerms.filter((item) => {
       if (activeCat && item.cat !== activeCat) return false;
-      return matchesSearchQuery([item.term, item.def, item.cat].join(" "), search);
+      return matchesSearchTokens([item.term, item.def, item.cat].join(" "), search);
     });
+    matchedCount = matchedTerms.length;
+    totalCount = glossary.length;
     resultsTpl =
       matchedTerms.length > 0
         ? matchedTerms.map((item) => {
@@ -249,11 +213,13 @@ export function renderChaptersTab({
         : renderEmpty(t.no_glossary_matches);
   } else {
     const matched = chapters.filter((ch) =>
-      matchesSearchQuery(
+      matchesSearchTokens(
         [ch.num, ch.title, ch.keywords || "", ...(ch.points || [])].join(" "),
         search,
       ),
     );
+    matchedCount = matched.length;
+    totalCount = chapters.length;
     resultsTpl =
       matched.length > 0
         ? matched.map(
@@ -344,7 +310,7 @@ export function renderChaptersTab({
             }
           </div>
           <span class="hb-search-count" data-search-count aria-live="polite">
-            ${counts.matched} / ${counts.total}
+            ${matchedCount} / ${totalCount}
           </span>
         </div>
       </div>

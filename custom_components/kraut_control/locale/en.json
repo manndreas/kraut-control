@@ -627,7 +627,8 @@
     "pick_photos_btn": "Pick photos",
     "remove_photo_link": "Remove photo",
     "photo_picker_hint": "Select up to {max} run photos to link with this note.",
-    "photo_picker_max_reached": "Maximum {max} photos linked"
+    "photo_picker_max_reached": "Maximum {max} photos linked",
+    "media_load_error": "Could not load media."
   },
   "advisor": {
     "tiers": {
@@ -1366,7 +1367,8 @@
     "log_burp_note_prefix": "Burped curing jars",
     "log_burp_note_single": "Burped {name}",
     "log_burp_toast": "Burp logged to Grow Journal.",
-    "log_burp_error": "Could not log burp entry:"
+    "log_burp_error": "Could not log burp entry:",
+    "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries jars further."
   },
   "run_card": {
     "title": "Run & Maintenance",
@@ -1512,6 +1514,10 @@
     "confirm_finish_drying_yes": "Switch to Drying",
     "confirm_finish_curing_yes": "Switch to Curing",
     "confirm_start_new_yes": "Start new run",
+    "confirm_reset_plan": "Reset phase plan for {growbox} back to genetics defaults?",
+    "confirm_reset_plan_yes": "Reset defaults",
+    "confirm_cancel_shift": "Cancel active gradual lights-on shift for {growbox} and keep the current schedule?",
+    "confirm_cancel_shift_yes": "Cancel shift",
     "working_btn": "Working…",
     "cancel_btn": "Cancel",
     "dismiss_btn": "Dismiss",
@@ -1649,7 +1655,10 @@
     "import_col_current": "Current",
     "import_col_next": "New",
     "import_done_toast": "Applied {count} imported settings.",
-    "import_done_reload_toast": "Applied {count} imported settings — integration is reloading."
+    "import_done_reload_toast": "Applied {count} imported settings — integration is reloading.",
+    "import_confirm_risky_title": "Apply {count} imported changes?",
+    "import_confirm_risky_one_title": "Apply 1 imported change?",
+    "import_failed_note": "Import could not be applied."
   },
   "settings_hub": {
     "groups": {
@@ -1677,16 +1686,17 @@
     "menus": {
       "live_device_config": "Live Config Entity (inline editable)",
       "live_lung_room_config": "Lung Room Config Entity (inline editable)",
-      "options_tuning": "Integration → Configure → Climate, Light & Dashboard",
-      "options_placements": "Integration → Configure → Sensor Placements",
-      "options_auxiliary": "Integration → Configure → Auxiliary Sensors, Energy & AI",
-      "options_camera": "Integration → Configure → Camera & Snapshots",
+      "options_tuning": "Integration → Configure → Control, Quiet Hours, Expert Offsets & Dashboard",
+      "options_placements": "Integration → Configure → Sensor Placement (Canopy / Upper / Lower / Monitor)",
+      "options_auxiliary": "Integration → Configure → Auxiliary Sensors, Power Monitoring & AI Check",
+      "options_camera": "Integration → Configure → Camera & Timelapse",
       "reconfigure_sensors": "Integration → Reconfigure → Step 1 (Sensors & Genetics)",
       "reconfigure_actuators": "Integration → Reconfigure → Step 2 (Actuators & Light)",
+      "reconfigure_climate": "Integration → Reconfigure → Step 3 (Climate Helpers & Mode)",
       "subentry_lung_room": "Integration → Lung Room sub-entry",
       "subentry_irrigation": "Integration → Irrigation Zone sub-entry",
       "subentry_phase_recipe": "Integration → Custom Phase Recipe sub-entry",
-      "subentry_curing": "Integration → Curing Container sub-entry",
+      "subentry_curing": "Integration → Curing Jar / Bag sub-entry",
       "subentry_device_wiring": "Integration → Device Wiring sub-entry",
       "ha_profile": "Home Assistant User Profile → Language"
     },
@@ -2147,6 +2157,7 @@
     "prev": "Previous",
     "next": "Next",
     "close": "Close",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "media_load_error": "Could not load media."
   }
 }

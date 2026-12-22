@@ -183,6 +183,12 @@ def test_settings_catalog_locale_coverage() -> None:
             assert defn.source in hub["sources"]
             assert defn.menu_key in hub["menus"]
 
+    # Climate helper appliances live in Reconfigure Step 3 (not Step 2 actuators)
+    for appliance_key in ("humidifier", "dehumidifier", "heater", "cooler"):
+        assert SETTING_DEFINITIONS_BY_KEY[appliance_key].menu_key == "reconfigure_climate"
+    assert "Step 3" in t_section("en", "settings_hub")["menus"]["reconfigure_climate"]
+    assert "Schritt 3" in t_section("de", "settings_hub")["menus"]["reconfigure_climate"]
+
 
 async def test_settings_catalog_empty_minimal_and_progressive_disclosure(
     hass: HomeAssistant,

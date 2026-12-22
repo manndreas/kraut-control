@@ -152,11 +152,21 @@ export class KrautControlStatusCard extends LitElement {
     this._nowMs = Date.now();
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this._nowMs = Date.now();
+    this._ensureCountdownTimer(this._hasActiveTimers());
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._hydrateSeq += 1;
     this._hydrating = false;
     this._stopCountdownTimer();
+  }
+
+  protected override updated(): void {
+    this._ensureCountdownTimer(this._hasActiveTimers());
   }
 
   setConfig(config: StatusCardConfig): void {
@@ -207,11 +217,24 @@ export class KrautControlStatusCard extends LitElement {
     return this._config.entity || this._resolvedEntity || null;
   }
 
+  private _hasActiveTimers(): boolean {
+    const eid = this._entityId();
+    const states = this._hass?.states;
+    const stateObj = eid && states ? states[eid] : undefined;
+    if (!stateObj) return false;
+    const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
+    return collectActiveTimers(this._config, stateObj, states, this._nowMs, t).length > 0;
+  }
+
   private _ensureCountdownTimer(active: boolean): void {
     if (active && !this._countdown.running) {
-      this._countdown.ensure(() => {
+      const tick = (): void => {
         this._nowMs = Date.now();
-      }, _TIMER_TICK_MS);
+      };
+      this._countdown.ensure(tick, _TIMER_TICK_MS, {
+        pauseWhenHidden: true,
+        onVisible: tick,
+      });
     } else if (!active && this._countdown.running) {
       this._stopCountdownTimer();
     }
@@ -467,7 +490,7 @@ export class KrautControlStatusCard extends LitElement {
               type="button"
               class="kc-alert-row st-alert-item sev-${alert.severity}"
               data-alert-entity=${alert.entity}
-              title=${alert.navigationPath ? t.open_lung_rooms : t.open_details}
+              title=${alert.kind === "lung_room_mold_risk" ? t.open_lung_rooms : t.open_details}
               @click=${() => this._onAlertClick(alert)}
             >
               <ha-icon
@@ -574,7 +597,6 @@ export class KrautControlStatusCard extends LitElement {
     const stateObj = eid && states ? states[eid] : undefined;
 
     if (!stateObj) {
-      this._ensureCountdownTimer(false);
       return this._renderMissingState(t);
     }
 
@@ -591,7 +613,6 @@ export class KrautControlStatusCard extends LitElement {
       ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
       : [];
     const activeTimers = collectActiveTimers(this._config, stateObj, states, this._nowMs, t);
-    this._ensureCountdownTimer(activeTimers.length > 0);
     const conflictChip = resolveClimateConflictChip(
       attrs.climate_conflict,
       t,

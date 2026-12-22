@@ -661,3 +661,61 @@ test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and r
     card.remove();
   }
 });
+
+test("Phase Tip card preserves loaded phase content on transient background refresh error", async () => {
+  const card = new KrautControlPhaseTipCard();
+  document.body.appendChild(card);
+  let failNext = false;
+  const loadedPayload: PhaseTipPayload = {
+    found: true,
+    language: "en",
+    growbox: "Tent Alpha",
+    heading: "Phase Tip",
+    phase_title: "Early Veg",
+    phase_entity_id: "select.tent_phase",
+    tips: ["Maintain steady VPD."],
+  };
+
+  try {
+    card.setConfig({ growbox: "Tent Alpha", show_header: true });
+    card.hass = {
+      locale: { language: "en" },
+      states: { "select.tent_phase": { state: "early_veg" } },
+      callWS: async <T>() => {
+        if (failNext) throw new Error("temporary network blip");
+        return loadedPayload as unknown as T;
+      },
+    };
+    await settle(card);
+    assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
+    assert.equal(card.shadowRoot!.querySelector(".pt-refresh-error"), null);
+
+    // Watch-key change triggers a background refresh that fails -> keep Early Veg content visible
+    failNext = true;
+    card.hass = {
+      locale: { language: "en" },
+      states: { "select.tent_phase": { state: "late_veg" } },
+      callWS: async <T>() => {
+        if (failNext) throw new Error("temporary network blip");
+        return loadedPayload as unknown as T;
+      },
+    };
+    await settle(card);
+
+    assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
+    assert.ok(
+      card
+        .shadowRoot!.querySelector(".pt-refresh-error")
+        ?.textContent?.includes("temporary network blip"),
+    );
+
+    // Clicking Retry clears the inline error bar cleanly
+    failNext = false;
+    card.shadowRoot!.querySelector<HTMLButtonElement>(".pt-refresh-error .kc-retry-btn")!.click();
+    await settle(card);
+    assert.equal(card.shadowRoot!.querySelector(".pt-refresh-error"), null);
+    assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
+  } finally {
+    card.remove();
+  }
+});

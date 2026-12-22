@@ -21,6 +21,17 @@ export interface AiHistoryTurnPayload {
   content: string;
 }
 
+export class AiAbortError extends Error {
+  constructor() {
+    super("AI request aborted");
+    this.name = "AbortError";
+  }
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
 export interface RunAiAnalysisOptions {
   statusEntityId: string;
   focus: string;
@@ -33,6 +44,8 @@ export interface RunAiAnalysisOptions {
   frozenContext?: string | null;
   refreshContext?: boolean;
   timeoutMs?: number;
+  timeoutMessage?: string;
+  signal?: AbortSignal;
 }
 
 export interface SaveAiCheckJournalOptions {
@@ -49,21 +62,33 @@ async function callWithTimeout<T>(
   promise: Promise<T>,
   remainingMs: number,
   timeoutMessage: string,
+  signal?: AbortSignal,
 ): Promise<T> {
+  if (signal?.aborted) {
+    throw new AiAbortError();
+  }
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
     throw new Error(timeoutMessage);
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error(timeoutMessage)), remainingMs);
+        if (signal) {
+          onAbort = () => reject(new AiAbortError());
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
       }),
     ]);
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
+    }
+    if (signal && onAbort) {
+      signal.removeEventListener("abort", onAbort);
     }
   }
 }
@@ -72,12 +97,18 @@ export async function runGrowboxAiAnalysis(
   hass: HomeAssistant,
   opts: RunAiAnalysisOptions,
 ): Promise<AiAnalysisResult | null> {
+  if (opts.signal?.aborted) {
+    throw new AiAbortError();
+  }
   const timeoutMs =
     typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
       ? opts.timeoutMs
       : AI_ANALYSIS_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
-  const timeoutMsg = "AI analysis timed out. Please try again.";
+  const timeoutSeconds = Math.max(1, Math.round(timeoutMs / 1000));
+  const timeoutMsg = opts.timeoutMessage?.trim()
+    ? opts.timeoutMessage.replace("{seconds}", String(timeoutSeconds))
+    : "AI analysis timed out. Please try again.";
 
   const uploadedAttachments: Array<{
     media_content_id: string;
@@ -85,6 +116,9 @@ export async function runGrowboxAiAnalysis(
   }> = [];
 
   for (const photo of opts.photos) {
+    if (opts.signal?.aborted) {
+      throw new AiAbortError();
+    }
     const up = await callWithTimeout(
       hass.callWS<AiUploadPhotoPayload>({
         type: "kraut_control/ai_upload_photo",
@@ -92,13 +126,21 @@ export async function runGrowboxAiAnalysis(
       }),
       deadline - Date.now(),
       timeoutMsg,
+      opts.signal,
     );
+    if (opts.signal?.aborted) {
+      throw new AiAbortError();
+    }
     if (up?.media_content_id) {
       uploadedAttachments.push({
         media_content_id: up.media_content_id,
         media_content_type: up.media_content_type || photo.mimeType,
       });
     }
+  }
+
+  if (opts.signal?.aborted) {
+    throw new AiAbortError();
   }
 
   const isFollowup = Array.isArray(opts.history) && opts.history.length > 0;
@@ -144,7 +186,11 @@ export async function runGrowboxAiAnalysis(
     }),
     deadline - Date.now(),
     timeoutMsg,
+    opts.signal,
   );
+  if (opts.signal?.aborted) {
+    throw new AiAbortError();
+  }
   return resp?.response ?? null;
 }
 

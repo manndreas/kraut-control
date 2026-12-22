@@ -185,7 +185,7 @@ export class KrautControlPhaseTipCard extends LitElement {
     const error = this._widget.error;
     const loading = this._widget.loading;
 
-    if (error) {
+    if (error && !data?.found) {
       return html`
         <ha-card>
           <div class="kc-error-box" role="alert">
@@ -286,6 +286,23 @@ export class KrautControlPhaseTipCard extends LitElement {
                     `
                     : nothing
                 }
+              </div>
+            `
+            : nothing
+        }
+
+        ${
+          error
+            ? html`
+              <div class="kc-error-box pt-refresh-error" role="alert">
+                <span class="kc-error-msg">
+                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                  <span>${error}</span>
+                </span>
+                <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
+                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                  <span>${tCard(PHASE_TIP_CARD_I18N, lang, "retry")}</span>
+                </button>
               </div>
             `
             : nothing

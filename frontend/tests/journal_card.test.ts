@@ -1271,11 +1271,12 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     ta2.value = "";
     ta2.dispatchEvent(new Event("input"));
 
-    // Click standalone photo on bare journal entry -> lightbox with empty subtitle & placeholder
+    // Click standalone photo on bare journal entry -> lightbox with empty subtitle & honest error + retry
     (root.querySelector('[data-entry-id="e-bare"] .jr-inline-photo') as HTMLButtonElement).click();
     await settle(card);
     assert.equal(root.querySelector(".jr-lightbox-sub"), null);
-    assert.ok(root.querySelector(".jr-lightbox-stage .jr-thumb-placeholder"));
+    assert.ok(root.querySelector('[data-lightbox-error="true"]'));
+    assert.ok(root.querySelector('[data-lightbox-retry="true"]'));
     (root.querySelector('[data-close-lightbox="true"]') as HTMLButtonElement).click();
     await settle(card);
 
@@ -3723,5 +3724,205 @@ test("KrautControlJournalCard exposes HA getConfigForm() metadata with integrati
     assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
   } finally {
     document.documentElement.lang = origLang;
+  }
+});
+
+test("Lit Journal resets on target change, preserves data on transient error, paginates picker, filters lightbox, guards caption save, and retries failed media", async () => {
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:journal-media-ok";
+  URL.revokeObjectURL = () => {};
+  try {
+    const manySnaps = Array.from({ length: 30 }, (_, idx) => ({
+      captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:00+00:00`,
+      file_path: `snapshots/main_tent/run_002/snap_${idx}.jpg`,
+      image_url: `/api/kraut_control/snapshots/entry-1/snap_${idx}.jpg`,
+      run_day: idx + 1,
+      phase: "early_veg",
+      phase_label: "Early Veg",
+      phase_day: idx + 1,
+      slot_key: "noon",
+      canopy_temp_c: 24.5,
+      canopy_rh_pct: 58,
+      leaf_vpd_kpa: 1.1,
+      camera_id: idx % 2 === 0 ? "camera.top" : "camera.side",
+      camera_label: idx % 2 === 0 ? "Top" : "Side",
+      note: `Caption ${idx}`,
+      starred: idx < 2,
+      exclude_from_timelapse: false,
+    }));
+
+    const payload = makeJournalPayload({
+      cameras: [
+        {
+          entity_id: "camera.top",
+          label: "Top",
+          slug: "camera_top",
+          is_primary: true,
+          snapshot_count: 15,
+          has_timelapse: false,
+          timelapse_url: null,
+          timelapse_generate_url: null,
+        },
+        {
+          entity_id: "camera.side",
+          label: "Side",
+          slug: "camera_side",
+          is_primary: false,
+          snapshot_count: 15,
+          has_timelapse: false,
+          timelapse_url: null,
+          timelapse_generate_url: null,
+        },
+      ],
+      snapshots: manySnaps,
+      timeline: [
+        {
+          id: "journal-ai-expand",
+          entry_id: "ai-expand-1",
+          kind: "journal",
+          timestamp_utc: "2026-06-15T12:00:00+00:00",
+          run_day: 15,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          category: "ai_check",
+          category_label: "AI Grow Check",
+          text: "AI check summary",
+          body: "### Notes\n- Good VPD",
+        },
+      ],
+    });
+
+    let failJournalWs = false;
+    let resolveCaptionSave: (() => void) | null = null;
+    let failFirstMedia = true;
+    const hass: HomeAssistant = {
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+        if (msg.type === "kraut_control/journal") {
+          if (failJournalWs) {
+            throw { message: "Transient WS error" };
+          }
+          return payload as T;
+        }
+        if (msg.type === "call_service" && msg.service === "update_snapshot") {
+          await new Promise<void>((res) => {
+            resolveCaptionSave = res;
+          });
+          return {} as T;
+        }
+        return {} as T;
+      },
+      async fetchWithAuth(path: string): Promise<Response> {
+        if (path.endsWith("snap_0.jpg") && failFirstMedia) {
+          failFirstMedia = false;
+          return new Response("Unavailable", { status: 503 });
+        }
+        return new Response(new Blob(["IMG"], { type: "image/jpeg" }), { status: 200 });
+      },
+    };
+
+    const card = new KrautControlJournalCard();
+    card.setConfig({ growbox: "Main Tent" });
+    document.body.appendChild(card);
+    card.hass = hass;
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1) Transient reload error preserves loaded journal and shows inline error alert + retry
+    failJournalWs = true;
+    card.hass = {
+      ...hass,
+      states: { "sensor.main_tent_controller_status": { state: "warning" } },
+    };
+    await settle(card);
+    assert.ok(root.querySelector('[data-journal-inline-error="true"]'));
+    assert.ok(root.querySelector("#jr-run-select"));
+    failJournalWs = false;
+    root.querySelector<HTMLButtonElement>('[data-journal-retry="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-journal-inline-error="true"]'), null);
+
+    // 2) Composer photo picker paginates (24 initially + Load more) and sets data-media-path on picked chips
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll("[data-pick-snapshot]").length, 24);
+    const loadMoreBtn = root.querySelector<HTMLButtonElement>('[data-picker-load-more="true"]');
+    assert.ok(loadMoreBtn);
+    loadMoreBtn!.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll("[data-pick-snapshot]").length, 30);
+
+    root
+      .querySelector<HTMLButtonElement>(
+        '[data-pick-snapshot="snapshots/main_tent/run_002/snap_1.jpg"]',
+      )!
+      .click();
+    await settle(card);
+    const chipThumb = root.querySelector(".jr-picked-chip[data-media-path]");
+    assert.ok(chipThumb);
+    assert.equal(
+      chipThumb!.getAttribute("data-media-path"),
+      "/api/kraut_control/snapshots/entry-1/snap_1.jpg",
+    );
+
+    // 3) Filtered Photos tab lightbox respects starred filter (2 starred items), shows retry on 503, and guards caption save on navigation
+    root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll(".jr-photo-card").length, 2);
+    // Open snap_0 (global index 0) -> failed with 503 -> shows error + retry
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+    await settle(card);
+    assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("1 / 2"));
+    assert.ok(root.querySelector('[data-lightbox-error="true"]'));
+    root.querySelector<HTMLButtonElement>('[data-lightbox-retry="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-lightbox-error="true"]'), null);
+    assert.ok(root.querySelector(".jr-lightbox-stage img"));
+
+    // Start saving caption on snap_0, navigate to snap_1 before save resolves -> snap_1 draft stays intact
+    const capInput = root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')!;
+    capInput.value = "Edited snap 0";
+    capInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-save-note="true"]')!.click();
+    await settle(card);
+    const navBtns = root.querySelectorAll<HTMLButtonElement>(".jr-lightbox-nav button");
+    navBtns[1].click(); // step to 2 / 2 (snap_1)
+    await settle(card);
+    assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
+    assert.equal(
+      root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')!.value,
+      "Caption 1",
+    );
+    (resolveCaptionSave as (() => void) | null)?.();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')!.value,
+      "Caption 1",
+    );
+    root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')!.click();
+    await settle(card);
+
+    // 4) Expand AI body, then change growbox target via setConfig() -> resets expanded AI body & run state
+    root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
+    root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-toggle-ai-body="ai-expand-1"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-ai-body-content="ai-expand-1"]'));
+    card.setConfig({ growbox: "Second Tent" });
+    await settle(card);
+    assert.equal(root.querySelector('[data-ai-body-content="ai-expand-1"]'), null);
+
+    card.remove();
+  } finally {
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
   }
 });

@@ -38,6 +38,7 @@ export class JournalLightboxController implements ReactiveController {
   private readonly _host: JournalLightboxHost;
   private readonly _options: JournalLightboxOptions;
   private _media: LightboxMedia | null = null;
+  private _snapshotList: JournalSnapshotItem[] | null = null;
   private _confirmDelete = false;
   private _captionDraft = "";
   private _captionDirty = false;
@@ -65,7 +66,7 @@ export class JournalLightboxController implements ReactiveController {
     }
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     // Do not hijack ArrowLeft/ArrowRight while editing the inline photo caption input.
-    const active = this._host.shadowRoot?.activeElement;
+    const active = this._safeShadowActiveElement();
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
       return;
     }
@@ -88,6 +89,10 @@ export class JournalLightboxController implements ReactiveController {
     return this._media;
   }
 
+  get activeSnapshots(): readonly JournalSnapshotItem[] {
+    return this._snapshotList ?? this._options.getPayload()?.snapshots ?? [];
+  }
+
   get confirmDelete(): boolean {
     return this._confirmDelete;
   }
@@ -102,7 +107,8 @@ export class JournalLightboxController implements ReactiveController {
     this._host.requestUpdate();
   }
 
-  markCaptionSaved(value: string): void {
+  markCaptionSaved(filePath: string, value: string): void {
+    if (this._media?.filePath !== filePath) return;
     this._captionDraft = value;
     this._captionDirty = false;
     this._host.requestUpdate();
@@ -135,6 +141,7 @@ export class JournalLightboxController implements ReactiveController {
   /** Reset state silently without focus restoration (e.g. on run switch). */
   reset(): void {
     this._media = null;
+    this._snapshotList = null;
     this._confirmDelete = false;
     this._captionDraft = "";
     this._captionDirty = false;
@@ -143,7 +150,17 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   openSnapshot(index: number): void {
+    this._snapshotList = null;
     const snaps = this._options.getPayload()?.snapshots || [];
+    this._openSnapshotAt(snaps, index);
+  }
+
+  openSnapshotFromList(snapshots: readonly JournalSnapshotItem[], index: number): void {
+    this._snapshotList = [...snapshots];
+    this._openSnapshotAt(this._snapshotList, index);
+  }
+
+  private _openSnapshotAt(snaps: readonly JournalSnapshotItem[], index: number): void {
     const snap = snaps[index];
     if (!snap?.image_url) return;
     this._options.enqueueMediaFetch(snap.image_url, { priority: true });
@@ -229,14 +246,15 @@ export class JournalLightboxController implements ReactiveController {
 
   step(delta: number): void {
     const cur = this._media;
-    const snaps = this._options.getPayload()?.snapshots || [];
+    const snaps = this.activeSnapshots;
     if (!cur || cur.snapshotIndex == null || snaps.length < 2) return;
     const nextIdx = (cur.snapshotIndex + delta + snaps.length) % snaps.length;
-    this.openSnapshot(nextIdx);
+    this._openSnapshotAt(snaps, nextIdx);
   }
 
   close(): void {
     this._media = null;
+    this._snapshotList = null;
     this._confirmDelete = false;
     const prev = this._trigger;
     this._trigger = null;
@@ -264,9 +282,19 @@ export class JournalLightboxController implements ReactiveController {
     timeline: readonly JournalTimelineItem[],
   ): void {
     if (!this._media) return;
+    if (this._snapshotList) {
+      const byFilePath = new Map(snapshots.map((s) => [s.file_path, s]));
+      const byUrl = new Map(
+        snapshots.filter((s) => Boolean(s.image_url)).map((s) => [s.image_url, s]),
+      );
+      this._snapshotList = this._snapshotList
+        .map((item) => byFilePath.get(item.file_path) ?? byUrl.get(item.image_url))
+        .filter((item): item is JournalSnapshotItem => Boolean(item));
+    }
     const lb = this._media;
+    const activeList = this._snapshotList ?? snapshots;
     if (lb.snapshotIndex != null) {
-      const nextIdx = snapshots.findIndex(
+      const nextIdx = activeList.findIndex(
         (snap) =>
           (lb.filePath && snap.file_path === lb.filePath) ||
           (snap.image_url && snap.image_url === lb.path),
@@ -274,7 +302,7 @@ export class JournalLightboxController implements ReactiveController {
       if (nextIdx < 0) {
         this.close();
       } else {
-        const matched = snapshots[nextIdx];
+        const matched = activeList[nextIdx];
         let changed = false;
         if (nextIdx !== lb.snapshotIndex) {
           this._media = { ...lb, snapshotIndex: nextIdx };
@@ -299,11 +327,19 @@ export class JournalLightboxController implements ReactiveController {
     }
   }
 
+  private _safeShadowActiveElement(): HTMLElement | null {
+    try {
+      return (this._host.shadowRoot?.activeElement as HTMLElement | null) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private _setMedia(media: LightboxMedia): void {
     // Save trigger only on initial open; check shadowRoot first due to Shadow DOM retargeting.
     if (!this._media) {
       const active =
-        (this._host.shadowRoot?.activeElement as HTMLElement | null) ||
+        this._safeShadowActiveElement() ||
         (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
       this._trigger = active;
     }
@@ -337,7 +373,7 @@ export class JournalLightboxController implements ReactiveController {
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
     // Must read shadowRoot.activeElement; document.activeElement stops at the custom element host.
-    const active = this._host.shadowRoot?.activeElement as HTMLElement | null;
+    const active = this._safeShadowActiveElement();
     if (ev.shiftKey) {
       if (!active || active === first || !dialog.contains(active)) {
         ev.preventDefault();

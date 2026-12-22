@@ -184,11 +184,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and ignored empty/non-finite samples with order-independent phase-window
   selection in climate series aggregation.
 - **UI, Subscriptions, Caching, Adapters & DST Accuracy:** Fixed direct-tab Field Guide
-  styling and fallback CSS ordering, hardened WebSocket reconnection/backoff
+  styling and fallback CSS ordering, hardened WebSocket reconnection/backoff,
+  `WidgetDataController`/`WsSubscriptionController` loading/push/reset races,
   and modal `Escape` handling, blocked live `/api/camera_proxy/` fetches and
   live camera `more-info` on the **All Growboxes** overview card during guarded
   flowering dark periods (showing the latest stored snapshot or protected
-  placeholder instead), protected AC Infinity UIS repair takeovers and AI
+  placeholder instead), fixed missing/broken `kc-*` and `.ac-name-btn` CSS
+  classes, `run-card` danger confirmation color overrides, `@container` mobile
+  stripping on Camera Card, double card padding, sub-12px font floors,
+  `prefers-reduced-motion` rules, WCAG warning-accent contrast, and `>= 24px`
+  Action-Hint touch targets, aligned `<kc-priority-badge>` pill and tooltip
+  stack colors via CSS tokens with WAI-ARIA `role="region"` rich popovers and
+  safe Field Guide deep links, eliminated client-clock-skew countdown bugs,
+  expired `"1 min"` ghost timers, and render-time timer side effects (adding
+  `visibilitychange` tab-resume syncing), preserved loaded card content on
+  transient refresh errors across Light Cycle, Regulated Devices, Phase Tip,
+  and Grow Journal (migrating Grow Journal onto `WidgetDataController` with
+  proper target-switch resets), suppressed redundant cockpit alert banners on
+  Light Cycle and fixed `status-card` alert tooltips, fixed
+  `formatCompactDecimal` rounding/`-0` handling and consistent EN/DE
+  percent/decimal formatting, made the Climate Chart stratification chip honor
+  the active `RH` tab and scoped crosshair `aria-live` to keyboard navigation,
+  fixed literal `{day}` text in Run Card trichome logs and added confirmation
+  gates for phase-plan reset and shift cancellation, hardened Camera Card
+  star-toggle races, error toasts, timestamp-based cooldowns, and media-loader
+  error/retry states, hardened Settings Hub cross-growbox export/import races,
+  risky bulk-import confirmation, watch-key diffing, Safari blob downloads, and
+  Settings Hub menu breadcrumbs (including Step 3 `reconfigure_climate`),
+  improved Grow Journal caption-save races, filtered lightbox navigation,
+  composer thumbnail loading, and 24-photo picker pagination, fixed Curing burp
+  clock-skew timestamps and added a `too_dry` (`< 55%` RH) burp-picker warning,
+  added `AbortController` cancellation for Field Guide AI photo uploads and
+  analysis, made Field Guide live sensors report `unavailable` honestly with a
+  live dark-period snapshot-checkbox guard and real `phase` entity tracking,
+  fixed Field Guide locale JSON `?v=` cache-busting across content-hashed
+  chunks, fixed AI multi-turn session restore, per-bubble save scope, separate
+  photo errors, and new-chat saved banners, upgraded Field Guide handbook and
+  glossary search to token matching with a new Diagnostics symptom quick-search,
+  fixed morning DLI badge colors, `living_soil` pH (`6.2–6.8`), `physics.ts`
+  non-finite guards, `0h` drying calculator sync, and localized AI/upload error
+  messages, protected AC Infinity UIS repair takeovers and AI
   `media-source://image/` attachments against flowering dark-period light
   leaks, fixed composite-adapter inner timeouts so safety cutoffs never skip
   relays/speed-0 on hung sub-calls, decoupled scheduled camera snapshot I/O

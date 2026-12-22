@@ -5,6 +5,113 @@
 import { css } from "lit";
 
 export const DIAGNOSTICS_TAB_STYLES = css`
+  .diag-search-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .diag-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .diag-search-icon {
+    position: absolute;
+    left: 11px;
+    color: var(--secondary-text-color);
+    pointer-events: none;
+    --mdc-icon-size: 18px;
+  }
+  .diag-search-input {
+    width: 100%;
+    padding-left: 36px;
+    padding-right: 12px;
+  }
+  .diag-search-input.has-clear {
+    padding-right: 36px;
+  }
+  .diag-search-clear {
+    position: absolute;
+    right: 6px;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--secondary-text-color);
+    cursor: pointer;
+    --mdc-icon-size: 16px;
+  }
+  .diag-search-clear:hover {
+    background: var(--kc-hover-bg);
+    color: var(--primary-text-color);
+  }
+  .diag-search-results {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 6px;
+    max-height: 210px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+  }
+  .diag-search-hit {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid transparent;
+    background: var(--kc-surface-card);
+    color: var(--primary-text-color);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .diag-search-hit:hover,
+  .diag-search-hit.is-active {
+    border-color: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--kc-surface-card));
+  }
+  .diag-search-hit-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .diag-search-hit-label {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--primary-text-color);
+    line-height: 1.3;
+  }
+  .diag-search-hit-meta {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    line-height: 1.25;
+  }
+  .diag-search-empty {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 16px;
+  }
   .diag-step-label {
     font-size: var(--kc-font-s);
     font-weight: 600;

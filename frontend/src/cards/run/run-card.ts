@@ -8,6 +8,7 @@
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
@@ -124,7 +125,6 @@ export class KrautControlRunCard extends LitElement {
     _editingPlan: { state: true },
     _planDraft: { state: true },
     _savingPlan: { state: true },
-    _cancellingShift: { state: true },
     _editingHarvestTarget: { state: true },
     _harvestTargetDraft: { state: true },
     _savingHarvest: { state: true },
@@ -161,9 +161,8 @@ export class KrautControlRunCard extends LitElement {
   declare private _busyAction: RunConfirmAction | null;
   declare private _actionError: ScopedActionError | null;
   declare private _editingPlan: boolean;
-  declare private _planDraft: Record<string, number>;
+  declare private _planDraft: Record<string, string>;
   declare private _savingPlan: boolean;
-  declare private _cancellingShift: boolean;
   declare private _editingHarvestTarget: boolean;
   declare private _harvestTargetDraft: string;
   declare private _savingHarvest: boolean;
@@ -182,7 +181,6 @@ export class KrautControlRunCard extends LitElement {
     this._editingPlan = false;
     this._planDraft = {};
     this._savingPlan = false;
-    this._cancellingShift = false;
     this._editingHarvestTarget = false;
     this._harvestTargetDraft = "";
     this._savingHarvest = false;
@@ -332,6 +330,12 @@ export class KrautControlRunCard extends LitElement {
       if (pending === "reset_akf" && (!data.carbon_filter || data.carbon_filter.wear_hours <= 0)) {
         return false;
       }
+      if (pending === "reset_plan" && !data.phase_plan) {
+        return false;
+      }
+      if (pending === "cancel_shift" && !data.lights_on_shift) {
+        return false;
+      }
       return true;
     });
   }
@@ -348,10 +352,16 @@ export class KrautControlRunCard extends LitElement {
 
   private _requestConfirm(action: RunConfirmAction): void {
     this._actionError = null;
+    const returnPrimary =
+      action === "reset_plan"
+        ? '[data-phase-plan-reset="true"]'
+        : action === "cancel_shift"
+          ? '[data-run-cancel-shift="true"]'
+          : `[data-lifecycle-action="${action}"]`;
     // Focus Cancel by default so accidental Enter never confirms an irreversible reset.
     const opened = this._confirm.open(action, {
       open: '[data-confirm-cancel="true"]',
-      returnPrimary: `[data-lifecycle-action="${action}"]`,
+      returnPrimary,
     });
     this._pendingConfirmRunId =
       opened && action === "start_new" ? (this._widget.data?.run_id ?? null) : null;
@@ -367,6 +377,7 @@ export class KrautControlRunCard extends LitElement {
     let service = "";
     let serviceData: Record<string, unknown> = {};
     let toastMsg = "";
+    let errorScope: ScopedActionError["scope"] = "lifecycle";
 
     switch (action) {
       case "finish_drying":
@@ -388,16 +399,33 @@ export class KrautControlRunCard extends LitElement {
         service = "reset_carbon_filter_wear";
         serviceData = {};
         toastMsg = this._t("akf_reset_done_toast");
+        errorScope = "akf";
+        break;
+      case "reset_plan":
+        service = "set_phase_plan";
+        serviceData = { reset_to_defaults: true };
+        toastMsg = this._t("phase_plan_reset_toast");
+        errorScope = "plan";
+        break;
+      case "cancel_shift":
+        service = "shift_lights_on_time";
+        serviceData = { cancel: true };
+        toastMsg = this._t("shift_cancelled_toast");
+        errorScope = "shift";
         break;
     }
 
-    const errorScope: "akf" | "lifecycle" = action === "reset_akf" ? "akf" : "lifecycle";
     this._busyAction = action;
     this._actionError = null;
     try {
       await callHaService(hass, "kraut_control", service, serviceData, { entity_id: targetEid });
       this._confirm.close(false);
-      showToast(toastMsg, { host: this, kind: "success" });
+      if (action === "reset_plan") {
+        this._editingPlan = false;
+      }
+      if (this.isConnected) {
+        showToast(toastMsg, { host: this, kind: "success" });
+      }
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
       }
@@ -433,12 +461,19 @@ export class KrautControlRunCard extends LitElement {
 
   private _renderConfirmBar(
     data: RunOverviewPayload,
-    scope: "akf" | "lifecycle",
+    scope: "akf" | "lifecycle" | "plan" | "shift",
   ): TemplateResult | typeof nothing {
     const action = this._confirm.pending;
     if (!action) return nothing;
     if (scope === "akf" && action !== "reset_akf") return nothing;
-    if (scope === "lifecycle" && action === "reset_akf") return nothing;
+    if (scope === "plan" && action !== "reset_plan") return nothing;
+    if (scope === "shift" && action !== "cancel_shift") return nothing;
+    if (
+      scope === "lifecycle" &&
+      (action === "reset_akf" || action === "reset_plan" || action === "cancel_shift")
+    ) {
+      return nothing;
+    }
 
     const growboxName = data.growbox || this._config.growbox || "";
     let promptText = "";
@@ -459,6 +494,14 @@ export class KrautControlRunCard extends LitElement {
       case "reset_akf":
         promptText = this._t("akf_reset_confirm", { growbox: growboxName });
         confirmLabel = this._t("akf_reset_confirm_yes");
+        break;
+      case "reset_plan":
+        promptText = this._t("confirm_reset_plan", { growbox: growboxName });
+        confirmLabel = this._t("confirm_reset_plan_yes");
+        break;
+      case "cancel_shift":
+        promptText = this._t("confirm_cancel_shift", { growbox: growboxName });
+        confirmLabel = this._t("confirm_cancel_shift_yes");
         break;
     }
 
@@ -764,7 +807,13 @@ export class KrautControlRunCard extends LitElement {
             ? html`
                 <div class="run-role-block" data-energy-roles="true">
                   <span class="run-role-heading">${this._t("role_breakdown_heading")}</span>
-                  <div class="run-role-bar" role="img" aria-label=${this._t("role_breakdown_heading")}>
+                  <div
+                    class="run-role-bar"
+                    role="img"
+                    aria-label="${this._t("role_breakdown_heading")}: ${energy.role_breakdown
+                      .map((item) => `${item.label} ${formatPercent(item.pct, 0, lang)}`)
+                      .join(", ")}"
+                  >
                     ${energy.role_breakdown.map(
                       (item) => html`
                         <span
@@ -927,43 +976,62 @@ export class KrautControlRunCard extends LitElement {
     this._actionError = null;
     if (this._editingPlan) {
       this._editingPlan = false;
+      if (this._confirm.is("reset_plan")) {
+        this._confirm.close(false);
+      }
       return;
     }
-    const draft: Record<string, number> = {};
+    const draft: Record<string, string> = {};
     for (const item of plan.items) {
-      draft[item.phase] = item.planned_days;
+      draft[item.phase] = String(item.planned_days);
     }
     this._planDraft = draft;
     this._editingPlan = true;
   }
 
-  private _onPlanInputChange(phase: string, ev: Event): void {
+  private _onPlanInput(phase: string, ev: Event): void {
     const input = ev.currentTarget as HTMLInputElement | null;
     if (!input) return;
-    const parsed = Number.parseInt(input.value, 10);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = Math.max(1, Math.min(365, parsed));
-    this._planDraft = { ...this._planDraft, [phase]: clamped };
+    this._planDraft = { ...this._planDraft, [phase]: input.value };
   }
 
-  private async _savePhasePlan(data: RunOverviewPayload, resetToDefaults: boolean): Promise<void> {
+  private _onPlanBlur(phase: string, fallbackDays: number): void {
+    const raw = (this._planDraft[phase] ?? "").trim();
+    const parsed = Number.parseInt(raw, 10);
+    const normalized = Number.isFinite(parsed)
+      ? Math.max(1, Math.min(365, parsed))
+      : Math.max(1, Math.min(365, fallbackDays));
+    this._planDraft = { ...this._planDraft, [phase]: String(normalized) };
+  }
+
+  private async _savePhasePlan(data: RunOverviewPayload): Promise<void> {
     const hass = this._widget.hass;
     const targetEid = data.entities?.growth_phase || data.entities?.status;
     if (!hass || !targetEid || this._savingPlan) return;
     this._savingPlan = true;
     this._actionError = null;
+    const payload: Record<string, number> = {};
+    for (const item of data.phase_plan?.items ?? []) {
+      const raw = (this._planDraft[item.phase] ?? "").trim();
+      const parsed = Number.parseInt(raw, 10);
+      payload[item.phase] = Number.isFinite(parsed)
+        ? Math.max(1, Math.min(365, parsed))
+        : Math.max(1, Math.min(365, item.planned_days));
+    }
     try {
-      const payload: Record<string, unknown> = resetToDefaults
-        ? { reset_to_defaults: true }
-        : { ...this._planDraft };
       await callHaService(hass, "kraut_control", "set_phase_plan", payload, {
         entity_id: targetEid,
       });
       this._editingPlan = false;
-      showToast(this._t(resetToDefaults ? "phase_plan_reset_toast" : "phase_plan_saved_toast"), {
-        host: this,
-        kind: "success",
-      });
+      if (this._confirm.is("reset_plan")) {
+        this._confirm.close(false);
+      }
+      if (this.isConnected) {
+        showToast(this._t("phase_plan_saved_toast"), {
+          host: this,
+          kind: "success",
+        });
+      }
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
       }
@@ -974,34 +1042,6 @@ export class KrautControlRunCard extends LitElement {
       };
     } finally {
       this._savingPlan = false;
-    }
-  }
-
-  private async _cancelLightShift(data: RunOverviewPayload): Promise<void> {
-    const hass = this._widget.hass;
-    const targetEid = data.entities?.growth_phase || data.entities?.status;
-    if (!hass || !targetEid || this._cancellingShift) return;
-    this._cancellingShift = true;
-    this._actionError = null;
-    try {
-      await callHaService(
-        hass,
-        "kraut_control",
-        "shift_lights_on_time",
-        { cancel: true },
-        { entity_id: targetEid },
-      );
-      showToast(this._t("shift_cancelled_toast"), { host: this, kind: "success" });
-      if (!this._widget.isSubscribed) {
-        await this._widget.refresh();
-      }
-    } catch (err) {
-      this._actionError = {
-        scope: "shift",
-        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
-      };
-    } finally {
-      this._cancellingShift = false;
     }
   }
 
@@ -1028,10 +1068,11 @@ export class KrautControlRunCard extends LitElement {
             ? html`
               <button
                 type="button"
-                class="kc-btn-secondary kc-btn-sm run-shift-cancel-btn"
+                class="kc-btn-secondary run-shift-cancel-btn"
                 data-run-cancel-shift="true"
-                ?disabled=${this._cancellingShift}
-                @click=${() => void this._cancelLightShift(data)}
+                aria-expanded=${this._confirm.is("cancel_shift") ? "true" : "false"}
+                ?disabled=${this._busyAction !== null}
+                @click=${() => this._requestConfirm("cancel_shift")}
               >
                 ${this._t("shift_cancel_btn")}
               </button>
@@ -1039,6 +1080,7 @@ export class KrautControlRunCard extends LitElement {
             : nothing
         }
       </div>
+      ${this._renderConfirmBar(data, "shift")}
       ${this._renderActionError("shift")}
     `;
   }
@@ -1063,7 +1105,7 @@ export class KrautControlRunCard extends LitElement {
               ? html`
                 <button
                   type="button"
-                  class="kc-btn-secondary kc-btn-sm run-plan-edit-btn"
+                  class="kc-btn-secondary run-plan-edit-btn"
                   data-phase-plan-toggle="true"
                   aria-expanded=${this._editingPlan ? "true" : "false"}
                   @click=${() => this._togglePlanEditor(plan)}
@@ -1143,9 +1185,10 @@ export class KrautControlRunCard extends LitElement {
                           max="365"
                           step="1"
                           data-plan-input=${item.phase}
-                          .value=${String(this._planDraft[item.phase] ?? item.planned_days)}
-                          @change=${(ev: Event) => this._onPlanInputChange(item.phase, ev)}
-                          @input=${(ev: Event) => this._onPlanInputChange(item.phase, ev)}
+                          .value=${live(this._planDraft[item.phase] ?? String(item.planned_days))}
+                          @input=${(ev: Event) => this._onPlanInput(item.phase, ev)}
+                          @change=${(ev: Event) => this._onPlanInput(item.phase, ev)}
+                          @blur=${() => this._onPlanBlur(item.phase, item.planned_days)}
                         />
                       </label>
                     `,
@@ -1154,23 +1197,25 @@ export class KrautControlRunCard extends LitElement {
                 <div class="run-plan-editor-actions">
                   <button
                     type="button"
-                    class="kc-btn-tonal kc-btn-sm"
+                    class="kc-btn-tonal"
                     data-phase-plan-save="true"
-                    ?disabled=${this._savingPlan}
-                    @click=${() => void this._savePhasePlan(data, false)}
+                    ?disabled=${this._savingPlan || this._busyAction !== null}
+                    @click=${() => void this._savePhasePlan(data)}
                   >
                     ${this._t(this._savingPlan ? "phase_plan_saving" : "phase_plan_save_btn")}
                   </button>
                   <button
                     type="button"
-                    class="kc-btn-secondary kc-btn-sm"
+                    class="kc-btn-secondary"
                     data-phase-plan-reset="true"
-                    ?disabled=${this._savingPlan}
-                    @click=${() => void this._savePhasePlan(data, true)}
+                    aria-expanded=${this._confirm.is("reset_plan") ? "true" : "false"}
+                    ?disabled=${this._savingPlan || this._busyAction !== null}
+                    @click=${() => this._requestConfirm("reset_plan")}
                   >
                     ${this._t("phase_plan_reset_btn")}
                   </button>
                 </div>
+                ${this._renderConfirmBar(data, "plan")}
               </div>
             `
             : nothing
@@ -1208,7 +1253,9 @@ export class KrautControlRunCard extends LitElement {
         entity_id: targetEid,
       });
       this._editingHarvestTarget = false;
-      showToast(this._t(toastKey), { host: this, kind: "success" });
+      if (this.isConnected) {
+        showToast(this._t(toastKey), { host: this, kind: "success" });
+      }
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
       }
@@ -1269,6 +1316,7 @@ export class KrautControlRunCard extends LitElement {
         clear: split.clear,
         cloudy: split.cloudy,
         amber: split.amber,
+        day: data.run_day ?? 1,
       });
     try {
       await callHaService(
@@ -1286,7 +1334,9 @@ export class KrautControlRunCard extends LitElement {
       );
       this._loggingTrichomes = false;
       this._trichomeNote = "";
-      showToast(this._t("trichome_saved_toast"), { host: this, kind: "success" });
+      if (this.isConnected) {
+        showToast(this._t("trichome_saved_toast"), { host: this, kind: "success" });
+      }
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
       }
@@ -1354,7 +1404,7 @@ export class KrautControlRunCard extends LitElement {
                 ? html`
                   <button
                     type="button"
-                    class="kc-btn-secondary kc-btn-sm"
+                    class="kc-btn-secondary"
                     data-harvest-target-toggle="true"
                     aria-expanded=${this._editingHarvestTarget ? "true" : "false"}
                     @click=${() => this._toggleHarvestTargetEditor(hr)}
@@ -1411,7 +1461,7 @@ export class KrautControlRunCard extends LitElement {
                 />
                 <button
                   type="button"
-                  class="kc-btn-tonal kc-btn-sm"
+                  class="kc-btn-tonal"
                   data-harvest-target-save="true"
                   ?disabled=${
                     this._savingHarvest ||
@@ -1433,7 +1483,7 @@ export class KrautControlRunCard extends LitElement {
                     ? html`
                       <button
                         type="button"
-                        class="kc-btn-secondary kc-btn-sm"
+                        class="kc-btn-secondary"
                         data-harvest-target-clear="true"
                         ?disabled=${this._savingHarvest}
                         @click=${() => void this._saveHarvestTargetDay(data, true)}
@@ -1460,7 +1510,7 @@ export class KrautControlRunCard extends LitElement {
                 ? html`
                   <button
                     type="button"
-                    class="kc-btn-secondary kc-btn-sm"
+                    class="kc-btn-secondary"
                     data-trichome-log-toggle="true"
                     aria-expanded=${this._loggingTrichomes ? "true" : "false"}
                     @click=${() => this._toggleTrichomeLogger()}
@@ -1585,7 +1635,7 @@ export class KrautControlRunCard extends LitElement {
                   <div class="run-plan-editor-actions">
                     <button
                       type="submit"
-                      class="kc-btn-tonal kc-btn-sm"
+                      class="kc-btn-tonal"
                       data-trichome-save="true"
                       ?disabled=${!split.valid || this._savingTrichomes}
                     >
@@ -1633,7 +1683,7 @@ export class KrautControlRunCard extends LitElement {
             <div class="run-harvest-slot-seg" role="group" aria-label=${this._t("harvest_slot_heading")}>
               <button
                 type="button"
-                class="kc-btn-secondary kc-btn-sm ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
+                class="kc-btn-secondary ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
                 data-harvest-slot-pref="any_time"
                 aria-pressed=${hr.harvest_slot_preference === "any_time" ? "true" : "false"}
                 ?disabled=${!hasTargetEntity || this._savingHarvest}
@@ -1643,7 +1693,7 @@ export class KrautControlRunCard extends LitElement {
               </button>
               <button
                 type="button"
-                class="kc-btn-secondary kc-btn-sm ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
+                class="kc-btn-secondary ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
                 data-harvest-slot-pref="end_of_dark_period"
                 aria-pressed=${hr.harvest_slot_preference === "end_of_dark_period" ? "true" : "false"}
                 ?disabled=${!hasTargetEntity || this._savingHarvest}

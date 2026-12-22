@@ -376,7 +376,7 @@ export const LIGHT_CYCLE_STYLES = css`
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
   }
   .lc-chip.is-lamp.is-warn ha-icon:first-child {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
   .lc-chip.is-lamp.is-danger {
     background: color-mix(in srgb, var(--error-color, #e53935) 14%, transparent);
@@ -473,7 +473,8 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-shrink: 0;
     min-height: 28px;
   }
-  .lc-shift-error {
+  .lc-shift-error,
+  .lc-refresh-error {
     margin-bottom: 8px;
   }
 

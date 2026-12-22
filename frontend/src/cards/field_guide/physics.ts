@@ -66,6 +66,7 @@ export interface ComputedCalculatorState {
 }
 
 export function svpKpa(tempC: number): number {
+  if (!Number.isFinite(tempC) || tempC <= -MAGNUS_C) return Number.NaN;
   return MAGNUS_A * Math.exp((MAGNUS_B * tempC) / (tempC + MAGNUS_C));
 }
 
@@ -176,6 +177,7 @@ export function tentBandCompare(
 
 // Zone thresholds below mirror the SVG band/heatmap colors in charts.ts.
 export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
+  if (!Number.isFinite(dli)) return { cls: "badge-soft", text: "—" };
   if (dli < 12) return { cls: "badge-info", text: t.dli_bands.low };
   if (dli <= 18) return { cls: "badge-info", text: t.dli_bands.seedling };
   if (dli <= 40) return { cls: "badge-ok", text: t.dli_bands.veg };
@@ -184,6 +186,7 @@ export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
 }
 
 export function vpdStatus(vpd: number, t: FieldGuideUiStrings): BadgeState {
+  if (!Number.isFinite(vpd)) return { cls: "badge-soft", text: "—" };
   if (vpd < 0.4) return { cls: "badge-danger", text: t.vpd_bands.low };
   if (vpd <= 0.8) return { cls: "badge-info", text: t.vpd_bands.seedling };
   if (vpd <= 1.2) return { cls: "badge-ok", text: t.vpd_bands.veg };
@@ -192,18 +195,21 @@ export function vpdStatus(vpd: number, t: FieldGuideUiStrings): BadgeState {
 }
 
 export function moldStatus(spread: number, t: FieldGuideUiStrings): BadgeState {
+  if (!Number.isFinite(spread)) return { cls: "badge-soft", text: "—" };
   if (spread >= 3.0) return { cls: "badge-ok", text: t.mold_safe };
   if (spread >= 2.0) return { cls: "badge-warn", text: t.mold_watch };
   return { cls: "badge-danger", text: t.mold_risk };
 }
 
 export function nightSpikeStatus(nightRh: number, t: FieldGuideUiStrings): BadgeState {
+  if (!Number.isFinite(nightRh)) return { cls: "badge-soft", text: "—" };
   if (nightRh >= 75) return { text: t.calc_night_risk, cls: "badge-danger" };
   if (nightRh >= 62) return { text: t.calc_night_watch, cls: "badge-warn" };
   return { text: t.calc_night_safe, cls: "badge-ok" };
 }
 
 export function intakeStatus(deltaAh: number, t: FieldGuideUiStrings): BadgeState {
+  if (!Number.isFinite(deltaAh)) return { cls: "badge-soft", text: "—" };
   if (deltaAh >= 1.0) return { text: t.calc_intake_dry, cls: "badge-ok" };
   if (deltaAh > 0.2) return { text: t.calc_intake_marginal, cls: "badge-warn" };
   return { text: t.calc_intake_wet, cls: "badge-danger" };

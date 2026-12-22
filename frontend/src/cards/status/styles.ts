@@ -102,6 +102,10 @@ export const STATUS_CARD_STYLES = css`
     --mdc-icon-size: 22px;
   }
 
+  ha-card.state-tone-amber .st-icon-wrap {
+    color: var(--kc-warn-accent);
+  }
+
   .st-text-col {
     flex: 1 1 auto;
     min-width: 0;
@@ -208,7 +212,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-limit-chip.is-warning ha-icon {
-    color: color-mix(in srgb, var(--st-chip-accent) 72%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
   }
 
   .st-hint-chip {
@@ -229,7 +233,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-hint-chip.is-warning > ha-icon {
-    color: color-mix(in srgb, var(--st-chip-accent) 72%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
   }
 
   .st-hint-label {
@@ -238,7 +242,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-hint-more {
-    font-size: 0.7rem;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     padding: 0 5px;
     border-radius: 999px;
@@ -247,6 +251,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-hint-action-btn {
+    position: relative;
     appearance: none;
     display: inline-flex;
     align-items: center;
@@ -261,6 +266,13 @@ export const STATUS_CARD_STYLES = css`
     cursor: pointer;
     --mdc-icon-size: 14px;
     transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  /* Expand pointer/touch hit target to 30x30px (WCAG 2.5.8 >= 24px) without bloating inline chips. */
+  .st-hint-action-btn::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
   }
 
   .st-hint-action-btn:hover:not(:disabled) {
@@ -285,6 +297,10 @@ export const STATUS_CARD_STYLES = css`
     color: var(--st-chip-accent);
   }
 
+  .st-timer-chip.kind-maintenance_pause ha-icon {
+    color: var(--kc-warn-accent);
+  }
+
   button.st-timer-chip:hover {
     background: color-mix(in srgb, var(--st-chip-accent, var(--warning-color, #f59e0b)) 17%, transparent);
     border-color: color-mix(in srgb, var(--st-chip-accent, var(--warning-color, #f59e0b)) 54%, transparent);
@@ -300,7 +316,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-paused-chip ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .st-actions {

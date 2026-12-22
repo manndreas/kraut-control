@@ -1252,4 +1252,51 @@ test("Status card collects active_state, numeric above, and binary parity alerts
     ],
   );
   assert.equal(active[3].navigationPath, "tent-1-journal");
+
+  // Rendered alert tooltips resolve open_lung_rooms ONLY for lung_room_mold_risk, not every navigable alert
+  const el = document.createElement("kraut-control-status-card") as InstanceType<
+    typeof KrautControlStatusCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({
+      entity: "sensor.tent_status",
+      language: "en",
+      alerts: [
+        {
+          entity: "binary_sensor.room_mold",
+          kind: "lung_room_mold_risk",
+          navigation_path: "lung-rooms",
+        },
+        {
+          entity: "sensor.tent_carbon_filter_wear_hours",
+          kind: "carbon_filter_replace",
+          above: 7296.0,
+          navigation_path: "tent-1-journal",
+        },
+      ],
+    });
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_status": { state: "optimal", attributes: {} },
+        "binary_sensor.room_mold": { state: "on", attributes: {} },
+        "sensor.tent_carbon_filter_wear_hours": { state: "7400.5", attributes: {} },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    const roomBtn = root.querySelector<HTMLButtonElement>(
+      '.st-alert-item[data-alert-entity="binary_sensor.room_mold"]',
+    )!;
+    const filterBtn = root.querySelector<HTMLButtonElement>(
+      '.st-alert-item[data-alert-entity="sensor.tent_carbon_filter_wear_hours"]',
+    )!;
+    assert.equal(roomBtn.title, STATUS_CARD_I18N.en.open_lung_rooms);
+    assert.equal(filterBtn.title, STATUS_CARD_I18N.en.open_details);
+  } finally {
+    el.remove();
+  }
 });

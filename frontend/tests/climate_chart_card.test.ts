@@ -1310,6 +1310,10 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
               { s: "24.5", lu: nowSec - 3600 },
               { s: "24.6", lu: nowSec - 60 },
             ],
+            "sensor.tent_rh": [
+              { s: "52.0", lu: nowSec - 7200 },
+              { s: "55.0", lu: nowSec - 60 },
+            ],
             "sensor.probe_canopy_t": [
               { s: "26.2", lu: nowSec - 7200 },
               { s: "26.5", lu: nowSec - 60 },
@@ -1358,11 +1362,42 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
     assert.equal(root.querySelectorAll("path.cc-probe-line").length, 3);
     assert.equal(root.querySelectorAll(".cc-probe-key-item").length, 3);
 
-    // Keyboard hover renders per-probe breakdown inside crosshair tooltip
+    // Keyboard hover renders per-probe breakdown inside crosshair tooltip with polite aria-live
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     await el.updateComplete;
     assert.equal(root.querySelectorAll(".cc-tt-probe-row").length, 3);
+    const kbTooltip = root.querySelector<HTMLElement>(".cc-tooltip")!;
+    assert.equal(kbTooltip.getAttribute("role"), "status");
+    assert.equal(kbTooltip.getAttribute("aria-live"), "polite");
+
+    // Pointer scrubbing must NOT attach aria-live / role="status" to avoid flooding screen readers
+    plotWrap.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 400,
+        width: 400,
+        height: 160,
+        top: 0,
+        bottom: 160,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    plotWrap.dispatchEvent(new PointerEvent("pointermove", { clientX: 200, bubbles: true }));
+    await el.updateComplete;
+    const ptrTooltip = root.querySelector<HTMLElement>(".cc-tooltip")!;
+    assert.equal(ptrTooltip.getAttribute("aria-live"), null);
+    assert.equal(ptrTooltip.getAttribute("role"), null);
+
+    // Switching to the RH tab updates the stratification chip primary label to ΔRH
+    const rhTab = root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!;
+    rhTab.click();
+    await new Promise((r) => setTimeout(r, 20));
+    await el.updateComplete;
+    const rhStratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
+    assert.ok(rhStratChip);
+    assert.ok(rhStratChip.textContent?.includes("8%"));
   } finally {
     el.remove();
   }

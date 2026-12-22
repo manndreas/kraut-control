@@ -25,7 +25,7 @@ export const OVERVIEW_CARD_STYLES = css`
     --ov-surface-kpi: color-mix(in srgb, var(--kc-surface-subtle) 48%, var(--kc-surface-card));
     --ov-accent-ok: color-mix(in srgb, #10b981 72%, var(--primary-text-color));
     --ov-accent-info: color-mix(in srgb, var(--info-color, #039be5) 78%, var(--primary-text-color));
-    --ov-accent-warn: color-mix(in srgb, var(--warning-color, #ffa600) 62%, var(--primary-text-color));
+    --ov-accent-warn: var(--kc-warn-accent);
     --ov-accent-error: color-mix(in srgb, var(--error-color, #db4437) 85%, var(--primary-text-color));
   }
 
@@ -408,7 +408,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-hint-more {
-    font-size: 0.7rem;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     padding: 0 5px;
     border-radius: 999px;

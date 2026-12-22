@@ -24,7 +24,8 @@ export interface RunCardConfig {
   language?: string;
 }
 
-export type RunConfirmAction = "finish_drying" | "finish_curing" | "start_new" | "reset_akf";
+export type RunConfirmAction =
+  "finish_drying" | "finish_curing" | "start_new" | "reset_akf" | "reset_plan" | "cancel_shift";
 
 export type RunTone = "ok" | "warn" | "error" | "muted";
 
@@ -220,7 +221,7 @@ export function limitingFactorKey(factor: RunLimitingFactor | undefined): RunCar
 /** Return true when `action` is the natural primary progression for `phase`. */
 export function isPrimaryLifecycleAction(
   phase: string | undefined,
-  action: Exclude<RunConfirmAction, "reset_akf">,
+  action: "finish_drying" | "finish_curing" | "start_new",
 ): boolean {
   if (phase === "late_flower" && action === "finish_drying") return true;
   if (phase === "drying" && action === "finish_curing") return true;

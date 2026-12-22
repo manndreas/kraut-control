@@ -189,7 +189,7 @@ export class KrautControlNavCard extends LitElement {
           var(--warning-color, #f59e0b) 18%,
           transparent
         );
-        color: var(--warning-color, #f59e0b);
+        color: var(--kc-warn-accent);
       }
 
       .nav-icon-wrap.is-danger {
@@ -281,7 +281,7 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-badge.is-warn ha-icon {
-        color: var(--warning-color, #f59e0b);
+        color: var(--kc-warn-accent);
       }
 
       .nav-badge.is-danger {

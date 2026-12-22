@@ -323,7 +323,7 @@ test("camera card enforces flowering dark-period guard vs non-flowering live opt
 });
 
 test("camera card captures snapshot with 5s cooldown, toast + journal link, and handles errors", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
   const card = new KrautControlCameraCard();
   document.body.appendChild(card);
   try {
@@ -567,5 +567,149 @@ test("camera card disables fullscreen more-info during flowering dark period and
     assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
   } finally {
     card.remove();
+  }
+});
+
+test("camera card guards star race, formats HA object errors, resets cooldown on target change, and shows lightbox media retry", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:camera-retry-ok";
+  URL.revokeObjectURL = () => {};
+  try {
+    let resolveStar: (() => void) | null = null;
+    let fetchAttempt = 0;
+    const basePayload = makePayload({
+      cameras: [
+        makeCam({
+          recent_snapshots: [
+            {
+              file_path: "snapshots/flower_tent/run_001/snap_a.jpg",
+              image_url: "/api/kraut_control/snapshots/e1/snap_a.jpg",
+              captured_at: "2026-06-15T10:00:00+00:00",
+              run_day: 24,
+              phase: "late_flower",
+              phase_label: "Late Flower",
+              phase_day: 10,
+              canopy_temp_c: 24.5,
+              canopy_rh_pct: 54.0,
+              leaf_vpd_kpa: 1.25,
+              camera_id: "camera.tent_top",
+              camera_label: "Top Canopy",
+              starred: false,
+              exclude_from_timelapse: false,
+              note: "Photo A",
+            },
+            {
+              file_path: "snapshots/flower_tent/run_001/snap_b.jpg",
+              image_url: "/api/kraut_control/snapshots/e1/snap_b.jpg",
+              captured_at: "2026-06-15T11:00:00+00:00",
+              run_day: 24,
+              phase: "late_flower",
+              phase_label: "Late Flower",
+              phase_day: 10,
+              canopy_temp_c: 24.5,
+              canopy_rh_pct: 54.0,
+              leaf_vpd_kpa: 1.25,
+              camera_id: "camera.tent_top",
+              camera_label: "Top Canopy",
+              starred: false,
+              exclude_from_timelapse: false,
+              note: "Photo B",
+            },
+          ],
+        }),
+      ],
+    });
+    const { hass } = makeHass(basePayload, {
+      callService: async (_domain, service) => {
+        if (service === "update_snapshot") {
+          await new Promise<void>((res) => {
+            resolveStar = res;
+          });
+          return;
+        }
+        if (service === "capture_snapshot") {
+          throw { code: "unknown_error", message: "Camera hardware busy" };
+        }
+      },
+    });
+    hass.fetchWithAuth = async (path: string) => {
+      if (path.endsWith("snap_a.jpg")) {
+        fetchAttempt += 1;
+        if (fetchAttempt === 1) {
+          return new Response("Not Found", { status: 404 });
+        }
+      }
+      return new Response(new Blob(["JPG"], { type: "image/jpeg" }), { status: 200 });
+    };
+
+    card.setConfig({ growbox: "Flower Tent" });
+    card.hass = hass;
+    await settle(card);
+
+    // 1) HA error object produces clean message instead of "[object Object]"
+    const snapBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="capture-snapshot"]',
+    );
+    assert.ok(snapBtn);
+    snapBtn.click();
+    await settle(card);
+    const errText =
+      card.shadowRoot?.querySelector('[data-camera-toast="error"]')?.textContent || "";
+    assert.ok(errText.includes("Camera hardware busy"));
+    assert.ok(!errText.includes("[object Object]"));
+
+    // 2) Failed lightbox image renders honest error + Retry button, and Retry loads image
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-strip-index="0"]')?.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-lightbox-error="true"]'));
+    const retryBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-lightbox-retry="true"]',
+    );
+    assert.ok(retryBtn);
+    retryBtn!.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-lightbox-error="true"]'), null);
+    assert.ok(card.shadowRoot?.querySelector(".cam-lb-stage img"));
+
+    // 3) Star race: closing lightbox before update_snapshot resolves must NOT reopen it
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')?.click();
+    await settle(card);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
+    (resolveStar as (() => void) | null)?.();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
+
+    // 4) Timestamp cooldown survives disconnect/reconnect and resets on setConfig target change
+    hass.callService = async () => {};
+    snapBtn.click();
+    await settle(card);
+    assert.equal(snapBtn.disabled, true);
+    card.remove();
+    vi.advanceTimersByTime(2000);
+    document.body.appendChild(card);
+    await settle(card);
+    assert.equal(
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')
+        ?.disabled,
+      true,
+    );
+    card.setConfig({ growbox: "Veg Tent" });
+    await settle(card);
+    assert.equal(
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')
+        ?.disabled,
+      false,
+    );
+  } finally {
+    card.remove();
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+    vi.useRealTimers();
   }
 });

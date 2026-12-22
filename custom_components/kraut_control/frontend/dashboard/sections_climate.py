@@ -202,6 +202,7 @@ def _build_lighting_section(
                 "growbox": name,
                 "language": language,
                 "show_header": False,
+                "suppress_redundant_alerts": True,
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
         )

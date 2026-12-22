@@ -18,11 +18,13 @@ import type {
   FieldGuideLocale,
   FieldGuideUiStrings,
   LastAiCheckInfo,
+  LiveTentReading,
   TentAiState,
   TentContext,
   TriageSymptom,
 } from "../../../types.ts";
 import { AI_MAX_PHOTOS, AI_MAX_TURNS, buildSymptomPromptText } from "../constants.ts";
+import { canCaptureAiSnapshotNow } from "../live.ts";
 
 export { AI_CHECK_TAB_STYLES as TAB_STYLES } from "./styles_ai_check.ts";
 export { buildSymptomPromptText };
@@ -40,6 +42,7 @@ export interface AiCheckTabCallbacks {
   onSelectAiCameraScope?: (scope: AiCameraScope) => void;
   onAddAiPhotos: (files: FileList | File[]) => void;
   onRemoveAiPhoto: (photoId: string) => void;
+  onDismissPhotoError?: () => void;
   onRunAiCheck: () => void;
   onCancelAiRequest?: () => void;
   onFollowupInput?: (value: string) => void;
@@ -60,6 +63,7 @@ export interface AiCheckTabCallbacks {
 export interface AiCheckTabArgs {
   loc: FieldGuideLocale;
   activeCtx: TentContext | null;
+  live?: LiveTentReading | null;
   aiState: TentAiState | null;
   activeSymptom: TriageSymptom | null;
   sourcesOpen: boolean;
@@ -222,6 +226,7 @@ function resolveCameraMeta(
 
 function renderSavePanel(
   ctx: TentContext,
+  live: LiveTentReading | null | undefined,
   ai: TentAiState,
   t: FieldGuideUiStrings,
   callbacks: AiCheckTabCallbacks,
@@ -229,11 +234,25 @@ function renderSavePanel(
   if (!ai.saveOpen) return nothing;
   const assistantCount = ai.messages.filter((m) => m.role === "assistant").length;
   const hasCamera = (ctx.camera_count ?? 0) > 0;
-  const canCaptureNow = Boolean(ctx.can_capture_snapshot_now);
+  const canCaptureNow = canCaptureAiSnapshotNow(ctx, live ?? null);
   const uploadCount = ai.lastRunPhotos.length;
+  const singleScopeLabel = ai.saveTargetMessageId
+    ? t.ai_save_scope_selected || "Selected answer"
+    : t.ai_save_scope_latest || "Latest answer";
 
   return html`
-    <div class="ai-save-panel" data-ai-save-panel="true" role="region" aria-label=${t.ai_save_panel_title || "Save AI check to journal"}>
+    <div
+      class="ai-save-panel"
+      data-ai-save-panel="true"
+      role="region"
+      aria-label=${t.ai_save_panel_title || "Save AI check to journal"}
+      @keydown=${(ev: KeyboardEvent) => {
+        if (ev.key === "Escape" && !ai.saving) {
+          ev.preventDefault();
+          callbacks.onCloseSavePanel?.();
+        }
+      }}
+    >
       <div class="ai-save-head">
         <span class="ai-save-title">
           <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
@@ -243,7 +262,7 @@ function renderSavePanel(
           type="button"
           class="ai-sources-close"
           data-ai-save-close
-          aria-label=${t.ai_cancel_btn || "Cancel"}
+          aria-label=${t.ai_close_btn || "Close"}
           ?disabled=${ai.saving}
           @click=${() => callbacks.onCloseSavePanel?.()}
         >
@@ -263,7 +282,7 @@ function renderSavePanel(
                 ?disabled=${ai.saving}
                 @click=${() => callbacks.onSelectSaveMode?.("latest")}
               >
-                ${t.ai_save_scope_latest || "Latest answer"}
+                ${singleScopeLabel}
               </button>
               <button
                 type="button"
@@ -558,6 +577,7 @@ function renderMessageBubble(
 export function renderAiCheckTab({
   loc,
   activeCtx,
+  live,
   aiState,
   activeSymptom,
   sourcesOpen,
@@ -665,6 +685,32 @@ export function renderAiCheckTab({
     `
     : nothing;
 
+  const photoErrorTpl = aiState.photoError
+    ? html`
+      <div class="kc-alert is-warn" role="alert" data-ai-photo-error="true">
+        <span class="kc-alert-body">
+          <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+          <span>${aiState.photoError}</span>
+        </span>
+        ${
+          callbacks.onDismissPhotoError
+            ? html`
+              <button
+                type="button"
+                class="kc-alert-dismiss"
+                data-ai-dismiss-photo-error
+                aria-label=${t.ai_close_btn || "Close"}
+                @click=${() => callbacks.onDismissPhotoError?.()}
+              >
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+              </button>
+            `
+            : nothing
+        }
+      </div>
+    `
+    : nothing;
+
   const errorTpl =
     !aiState.busy && aiState.error
       ? html`
@@ -743,7 +789,7 @@ export function renderAiCheckTab({
                 <ha-icon icon="mdi:notebook-check-outline" aria-hidden="true"></ha-icon>
                 <span>
                   ${
-                    aiState.savedEntry
+                    aiState.savedCurrentThread && aiState.savedEntry
                       ? t.ai_saved_ok || "Saved to grow journal."
                       : formatLastSavedLabel(lastSavedInfo, t)
                   }
@@ -939,7 +985,7 @@ export function renderAiCheckTab({
                             <button
                               type="button"
                               class="ai-sources-close"
-                              aria-label=${t.ai_clear_result || "Close"}
+                              aria-label=${t.ai_close_btn || "Close"}
                               @click=${() => callbacks.onCloseAiSources()}
                             >
                               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -1059,6 +1105,7 @@ export function renderAiCheckTab({
                 </span>
               </p>
             </form>
+            ${photoErrorTpl}
             ${loadingTpl}
             ${errorTpl}
           `
@@ -1077,7 +1124,7 @@ export function renderAiCheckTab({
               )}
             </div>
 
-            ${renderSavePanel(activeCtx, aiState, t, callbacks)}
+            ${renderSavePanel(activeCtx, live, aiState, t, callbacks)}
             ${loadingTpl}
             ${errorTpl}
 
@@ -1169,7 +1216,7 @@ export function renderAiCheckTab({
                           type="checkbox"
                           data-ai-refresh-context
                           .checked=${aiState.refreshContext}
-                          ?disabled=${aiState.busy}
+                          ?disabled=${aiState.busy || aiState.saving}
                           @change=${(ev: Event) => {
                             const input = ev.target as HTMLInputElement | null;
                             if (input) callbacks.onToggleRefreshContext?.(input.checked);

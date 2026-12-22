@@ -511,7 +511,8 @@ export const JOURNAL_CARD_I18N = {
     "pick_photos_btn": "Pick photos",
     "remove_photo_link": "Remove photo",
     "photo_picker_hint": "Select up to {max} run photos to link with this note.",
-    "photo_picker_max_reached": "Maximum {max} photos linked"
+    "photo_picker_max_reached": "Maximum {max} photos linked",
+    "media_load_error": "Could not load media."
   },
   "de": {
     "title": "Grow-Tagebuch & Timeline",
@@ -679,7 +680,8 @@ export const JOURNAL_CARD_I18N = {
     "pick_photos_btn": "Fotos auswählen",
     "remove_photo_link": "Foto entfernen",
     "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs mit der Notiz verknüpfen.",
-    "photo_picker_max_reached": "Maximal {max} Fotos verknüpft"
+    "photo_picker_max_reached": "Maximal {max} Fotos verknüpft",
+    "media_load_error": "Medium konnte nicht geladen werden."
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;
@@ -1320,7 +1322,8 @@ export const CURING_CARD_I18N = {
     "log_burp_note_prefix": "Burped curing jars",
     "log_burp_note_single": "Burped {name}",
     "log_burp_toast": "Burp logged to Grow Journal.",
-    "log_burp_error": "Could not log burp entry:"
+    "log_burp_error": "Could not log burp entry:",
+    "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries jars further."
   },
   "de": {
     "title": "Trocknung & Curing",
@@ -1395,7 +1398,8 @@ export const CURING_CARD_I18N = {
     "log_burp_note_prefix": "Curing-Gläser gelüftet",
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Journal protokolliert.",
-    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:"
+    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:",
+    "log_burp_too_dry_warn": "Hinweis: Mindestens ein gewählter Behälter liegt unter 55 % rF — Lüften trocknet weiter aus."
   }
 } as const;
 export type CuringCardI18nKey = keyof typeof CURING_CARD_I18N.en;
@@ -1545,6 +1549,10 @@ export const RUN_CARD_I18N = {
     "confirm_finish_drying_yes": "Switch to Drying",
     "confirm_finish_curing_yes": "Switch to Curing",
     "confirm_start_new_yes": "Start new run",
+    "confirm_reset_plan": "Reset phase plan for {growbox} back to genetics defaults?",
+    "confirm_reset_plan_yes": "Reset defaults",
+    "confirm_cancel_shift": "Cancel active gradual lights-on shift for {growbox} and keep the current schedule?",
+    "confirm_cancel_shift_yes": "Cancel shift",
     "working_btn": "Working…",
     "cancel_btn": "Cancel",
     "dismiss_btn": "Dismiss",
@@ -1697,6 +1705,10 @@ export const RUN_CARD_I18N = {
     "confirm_finish_drying_yes": "Auf Trocknung",
     "confirm_finish_curing_yes": "Auf Curing",
     "confirm_start_new_yes": "Neu starten",
+    "confirm_reset_plan": "Phasenplan für {growbox} auf die Genetik-Standardwerte zurücksetzen?",
+    "confirm_reset_plan_yes": "Zurücksetzen",
+    "confirm_cancel_shift": "Aktive sanfte Licht-Verschiebung für {growbox} abbrechen und aktuellen Zeitplan behalten?",
+    "confirm_cancel_shift_yes": "Shift abbrechen",
     "working_btn": "Wird ausgeführt…",
     "cancel_btn": "Abbrechen",
     "dismiss_btn": "Schließen",
@@ -1867,7 +1879,8 @@ export const CAMERA_CARD_I18N = {
     "prev": "Previous",
     "next": "Next",
     "close": "Close",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "media_load_error": "Could not load media."
   },
   "de": {
     "heading": "Zeltkamera",
@@ -1917,7 +1930,8 @@ export const CAMERA_CARD_I18N = {
     "prev": "Zurück",
     "next": "Weiter",
     "close": "Schließen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "media_load_error": "Medium konnte nicht geladen werden."
   }
 } as const;
 export type CameraCardI18nKey = keyof typeof CAMERA_CARD_I18N.en;
@@ -1999,7 +2013,10 @@ export const SETTINGS_CARD_I18N = {
     "import_col_current": "Current",
     "import_col_next": "New",
     "import_done_toast": "Applied {count} imported settings.",
-    "import_done_reload_toast": "Applied {count} imported settings — integration is reloading."
+    "import_done_reload_toast": "Applied {count} imported settings — integration is reloading.",
+    "import_confirm_risky_title": "Apply {count} imported changes?",
+    "import_confirm_risky_one_title": "Apply 1 imported change?",
+    "import_failed_note": "Import could not be applied."
   },
   "de": {
     "heading": "Einstellungs-Hub",
@@ -2077,7 +2094,10 @@ export const SETTINGS_CARD_I18N = {
     "import_col_current": "Aktuell",
     "import_col_next": "Neu",
     "import_done_toast": "{count} importierte Einstellungen angewendet.",
-    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu."
+    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu.",
+    "import_confirm_risky_title": "{count} importierte Änderungen anwenden?",
+    "import_confirm_risky_one_title": "1 importierte Änderung anwenden?",
+    "import_failed_note": "Import konnte nicht angewendet werden."
   }
 } as const;
 export type SettingsCardI18nKey = keyof typeof SETTINGS_CARD_I18N.en;

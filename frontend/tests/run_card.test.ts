@@ -1001,20 +1001,34 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
     assert.equal(serviceCalls[0].service, "set_phase_plan");
     assert.equal((serviceCalls[0].data as Record<string, number>).early_veg, 21);
 
-    // Re-open editor and reset to defaults
+    // Re-open editor and reset to defaults (requires inline confirmation)
     toggleBtn.click();
     await settle(card);
     const resetBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-reset="true"]');
     assert.ok(resetBtn);
     resetBtn.click();
     await settle(card);
+    assert.equal(serviceCalls.length, 1);
+    const confirmResetBtn = root.querySelector<HTMLButtonElement>(
+      '[data-confirm-yes="reset_plan"]',
+    );
+    assert.ok(confirmResetBtn);
+    confirmResetBtn.click();
+    await settle(card);
     assert.equal(serviceCalls.length, 2);
     assert.deepEqual(serviceCalls[1].data, { reset_to_defaults: true });
 
-    // Cancel active gradual shift
+    // Cancel active gradual shift (requires inline confirmation)
     const cancelShiftBtn = root.querySelector<HTMLButtonElement>('[data-run-cancel-shift="true"]');
     assert.ok(cancelShiftBtn);
     cancelShiftBtn.click();
+    await settle(card);
+    assert.equal(serviceCalls.length, 2);
+    const confirmCancelBtn = root.querySelector<HTMLButtonElement>(
+      '[data-confirm-yes="cancel_shift"]',
+    );
+    assert.ok(confirmCancelBtn);
+    confirmCancelBtn.click();
     await settle(card);
     assert.equal(serviceCalls.length, 3);
     assert.equal(serviceCalls[2].service, "shift_lights_on_time");
@@ -1029,6 +1043,8 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
     assert.ok(root.querySelector('[data-action-error-scope="plan"]'));
 
     cancelShiftBtn.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-yes="cancel_shift"]')?.click();
     await settle(card);
     assert.ok(root.querySelector('[data-action-error-scope="shift"]'));
   } finally {
@@ -1281,6 +1297,134 @@ test("run-card harvest readiness helpers and interactive assistant (#29)", async
 
     // Exactly one Harvest Readiness block rendered (no duplicate render)
     assert.equal(root.querySelectorAll('[data-harvest-readiness="true"]').length, 1);
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card interpolates trichome default day, keeps string drafts across push, and labels role bar", async () => {
+  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+  const pushRef: { cb: ((p: RunOverviewPayload) => void) | null } = { cb: null };
+  const base = makePayload({
+    phase: "late_flower",
+    run_day: 62,
+    phase_plan: {
+      is_custom: false,
+      total_planned_days: 90,
+      active_phase_due: false,
+      active_planned_days: 28,
+      phase_plan_due_entity_id: null,
+      items: [
+        {
+          phase: "early_veg",
+          label: "Early Veg",
+          planned_days: 15,
+          actual_days: 15,
+          status: "completed",
+          is_custom: false,
+          due: false,
+        },
+        {
+          phase: "late_flower",
+          label: "Late Flower",
+          planned_days: 28,
+          actual_days: 12,
+          status: "active",
+          is_custom: false,
+          due: false,
+        },
+      ],
+    },
+    harvest_readiness: {
+      reference_basis: "flower_day",
+      current_day: 61,
+      window_start_day: 58,
+      window_end_day: 68,
+      expected_harvest_day: 65,
+      window_status: "in_window",
+      progress_pct: 94.0,
+      trichome_count: 0,
+      latest_trichomes: null,
+      trichome_stage: "none",
+      estimated_days_to_target: 3,
+      harvest_slot_preference: "end_of_dark_period",
+      harvest_ready_marked: false,
+      slot_available: true,
+      slot_open_now: false,
+      slot_start_utc: "2026-07-01T04:00:00+00:00",
+      slot_end_utc: "2026-07-01T06:00:00+00:00",
+      drying_readiness_status: "ready",
+      drying_room_temp_c: 19.0,
+      drying_room_rh_pct: 58.0,
+      harvest_slot_entity_id: null,
+    },
+    energy: {
+      ...makePayload().energy!,
+      role_breakdown: [
+        { role: "grow_light", label: "Grow light", kwh: 120.0, pct: 75.0 },
+        { role: "exhaust_fan", label: "Exhaust fan", kwh: 40.0, pct: 25.0 },
+      ],
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  document.body.appendChild(card);
+  try {
+    card.setConfig({ growbox: "Flower Tent", language: "en" });
+    card.hass = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          pushRef.cb = cb as (p: RunOverviewPayload) => void;
+          pushRef.cb(base);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => base as unknown as T,
+      callService: async (_domain, service, data) => {
+        serviceCalls.push({ service, data: (data || {}) as Record<string, unknown> });
+      },
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // Dynamic data-summary aria-label on stacked role energy bar
+    const roleBar = root.querySelector<HTMLElement>(".run-role-bar");
+    assert.ok(roleBar);
+    const aria = roleBar.getAttribute("aria-label") || "";
+    assert.ok(aria.includes("Grow light 75%"));
+    assert.ok(aria.includes("Exhaust fan 25%"));
+
+    // Submitting trichome check with empty note interpolates run_day (no literal "{day}")
+    root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
+    await settle(card);
+    root
+      .querySelector<HTMLFormElement>('[data-trichome-log-form="true"]')!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    const triCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+    assert.ok(triCall);
+    const triText = String(triCall.data.text || "");
+    assert.ok(triText.includes("62"));
+    assert.ok(!triText.includes("{day}"));
+
+    // Clearing phase plan input keeps empty string draft across live push updates and clamps on blur
+    root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
+    await settle(card);
+    const earlyInput = root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!;
+    earlyInput.value = "";
+    earlyInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    pushRef.cb?.({ ...base, run_day: 63 });
+    await settle(card);
+    assert.equal(root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value, "");
+    earlyInput.dispatchEvent(new Event("blur"));
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value,
+      "15",
+    );
   } finally {
     card.remove();
   }

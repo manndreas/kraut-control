@@ -42,6 +42,8 @@ export const KC_TOKENS = css`
     --kc-surface-subtle: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
     --kc-hover-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, transparent);
     --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
+    /* WCAG 2.1 AA warning icon/accent token: darkens amber on light cards, brightens on dark cards. */
+    --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 68%, var(--primary-text-color));
   }
 
   /* Elevate active card above grid siblings so floating tooltips & menus never clip under neighbors. */
@@ -183,6 +185,13 @@ export const KC_ALERT_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  .kc-alert.is-info {
+    border-color: color-mix(in srgb, var(--info-color, #00acc1) 42%, transparent);
+    border-left: 3px solid var(--info-color, #00acc1);
+    background: color-mix(in srgb, var(--info-color, #00acc1) 11%, transparent);
+    color: var(--primary-text-color);
+  }
+
   .kc-alert-body {
     display: inline-flex;
     align-items: flex-start;
@@ -201,7 +210,11 @@ export const KC_ALERT_STYLES = css`
   }
 
   .kc-alert.is-warn .kc-alert-body ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
+  }
+
+  .kc-alert.is-info .kc-alert-body ha-icon {
+    color: var(--info-color, #00acc1);
   }
 
   .kc-alert-dismiss {
@@ -274,7 +287,7 @@ export const KC_ALERT_STYLES = css`
   }
 
   .kc-alert-banner.is-warn ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 80%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
   }
 
   .kc-alert-banner.is-info {
@@ -307,6 +320,7 @@ export const KC_ALERT_STYLES = css`
 
   .kc-alert-row.sev-warning {
     --kc-alert-color: var(--warning-color, #f59e0b);
+    --kc-alert-icon-color: var(--kc-warn-accent);
   }
 
   .kc-alert-row.sev-info {
@@ -989,6 +1003,14 @@ export const KC_BULLET_GAUGE_STYLES = css`
  * `.prio-p0`..`.prio-p4`, `.prio-none`) used by Actuators, Overview, and Status cards.
  */
 export const KC_PRIO_BADGE_STYLES = css`
+  :host {
+    --kc-prio-p0: var(--error-color, #e53935);
+    --kc-prio-p1: #f4511e;
+    --kc-prio-p2: var(--warning-color, #f59e0b);
+    --kc-prio-p3: #10b981;
+    --kc-prio-p4: #5c6bc0;
+  }
+
   .kc-prio {
     display: inline-flex;
     align-items: center;
@@ -1015,31 +1037,31 @@ export const KC_PRIO_BADGE_STYLES = css`
   }
 
   .kc-prio.prio-p0 {
-    --kc-prio-accent: var(--error-color, #e53935);
+    --kc-prio-accent: var(--kc-prio-p0);
     font-weight: 700;
     background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
     border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
   }
 
   .kc-prio.prio-p1 {
-    --kc-prio-accent: #f4511e;
+    --kc-prio-accent: var(--kc-prio-p1);
     font-weight: 700;
     background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
     border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
   }
 
   .kc-prio.prio-p2 {
-    --kc-prio-accent: var(--warning-color, #f59e0b);
+    --kc-prio-accent: var(--kc-prio-p2);
     background: color-mix(in srgb, var(--kc-prio-accent) 11%, transparent);
     border-color: color-mix(in srgb, var(--kc-prio-accent) 38%, transparent);
   }
 
   .kc-prio.prio-p3 {
-    --kc-prio-accent: #10b981;
+    --kc-prio-accent: var(--kc-prio-p3);
   }
 
   .kc-prio.prio-p4 {
-    --kc-prio-accent: #5c6bc0;
+    --kc-prio-accent: var(--kc-prio-p4);
   }
 
   .kc-prio.prio-none {
