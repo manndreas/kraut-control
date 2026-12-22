@@ -1126,6 +1126,69 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     );
     assert.ok(limWarn);
     assert.ok(limWarn.textContent?.includes("Safety purge limited by max cap"));
+
+    // Live Action Hints chip: top-1 + overflow, 1-click Snooze 2 h & Dismiss WS calls, error handling
+    const hintWsCalls: Array<Record<string, unknown>> = [];
+    let failHintWs = false;
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_status": {
+          state: "out_of_range",
+          attributes: {
+            action_hints: [
+              null,
+              {
+                code: "open_window_dry",
+                severity: "warning",
+                title: "Open window to dry",
+                detail: "Outdoors 3.5 g/m³ drier",
+              },
+              {
+                code: "check_filter",
+                severity: "info",
+                title: "Check carbon filter",
+                detail: "90% wear",
+              },
+            ],
+          },
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        hintWsCalls.push(msg);
+        if (failHintWs) throw new Error("ws fail");
+        return { ok: true } as T;
+      },
+    };
+    el.setConfig({ entity: "sensor.tent_status", growbox: "Tent A", language: "en" });
+    await settle(el);
+    const hintChip = root.querySelector(
+      '.st-hint-chip.is-warning[data-action-hint="open_window_dry"]',
+    );
+    assert.ok(hintChip);
+    assert.ok(hintChip.textContent?.includes("Open window to dry"));
+    assert.ok(hintChip.textContent?.includes("+1"));
+    assert.ok(hintChip.querySelector("kc-tooltip"));
+
+    // Snooze 2 h button
+    (hintChip.querySelector('[data-action="snooze-hint"]') as HTMLButtonElement).click();
+    await settle(el);
+    assert.equal(hintWsCalls.length, 1);
+    assert.equal(hintWsCalls[0].type, "kraut_control/snooze_action_hint");
+    assert.equal(hintWsCalls[0].code, "open_window_dry");
+    assert.equal(hintWsCalls[0].dismiss, false);
+
+    // Dismiss button
+    (hintChip.querySelector('[data-action="dismiss-hint"]') as HTMLButtonElement).click();
+    await settle(el);
+    assert.equal(hintWsCalls.length, 2);
+    assert.equal(hintWsCalls[1].dismiss, true);
+
+    // Error surfaces inline alert banner
+    failHintWs = true;
+    (hintChip.querySelector('[data-action="snooze-hint"]') as HTMLButtonElement).click();
+    await settle(el);
+    assert.ok(root.querySelector(".kc-alert.is-error")?.textContent?.includes("ws fail"));
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     window.removeEventListener("location-changed", onNav);

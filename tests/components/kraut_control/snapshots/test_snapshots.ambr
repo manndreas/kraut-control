@@ -147,6 +147,8 @@
         }),
       }),
       'result': dict({
+        'action_hints': list([
+        ]),
         'active_moisture_intervention': False,
         'active_priority': 3,
         'advisor_recommendation': None,
@@ -179,6 +181,18 @@
         ]),
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
+          'action_hint_active_since': list([
+          ]),
+          'action_hint_baseline_error': list([
+          ]),
+          'action_hint_counts': list([
+          ]),
+          'action_hint_dismissed_codes': list([
+          ]),
+          'action_hint_pending_seconds': list([
+          ]),
+          'action_hint_snoozed_until': list([
+          ]),
           'carbon_filter_wear_hours': 0.0,
           'cooler_latched': False,
           'daily_irrigation_seconds': list([
@@ -454,6 +468,18 @@
         }),
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
+          'action_hint_active_since': list([
+          ]),
+          'action_hint_baseline_error': list([
+          ]),
+          'action_hint_counts': list([
+          ]),
+          'action_hint_dismissed_codes': list([
+          ]),
+          'action_hint_pending_seconds': list([
+          ]),
+          'action_hint_snoozed_until': list([
+          ]),
           'carbon_filter_wear_hours': 0.0,
           'cooler_latched': False,
           'daily_irrigation_seconds': list([
@@ -515,6 +541,7 @@
         ]),
         'growbox': dict({
           'co2_ppm': None,
+          'contact_configured': False,
           'contact_open': False,
           'contact_open_since_utc': None,
           'leaf_temperature_c': 24.5,
@@ -525,10 +552,13 @@
           'zone': 'growbox',
         }),
         'inspection_light_until': None,
+        'irrigation_hint_zones': list([
+        ]),
         'local_dt': '2026-12-09T04:00:00-08:00',
         'local_time': '04:00:00',
         'lung_room': dict({
           'co2_ppm': None,
+          'contact_configured': False,
           'contact_open': False,
           'contact_open_since_utc': None,
           'leaf_temperature_c': None,
@@ -583,6 +613,18 @@
       }),
       'stored_state': dict({
         'accumulated_dli_mol_m2_d': 0.0,
+        'action_hint_active_since': dict({
+        }),
+        'action_hint_baseline_error': dict({
+        }),
+        'action_hint_counts': dict({
+        }),
+        'action_hint_dismissed_codes': list([
+        ]),
+        'action_hint_pending_seconds': dict({
+        }),
+        'action_hint_snoozed_until': dict({
+        }),
         'active_phase': 'early_flower',
         'carbon_filter_wear_hours': 0.0,
         'completed_flower_days': 0,
@@ -2468,6 +2510,60 @@
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.main_bed_irrigation_safety_lockout',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_action_hint_active-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'binary_sensor.snapshot_growbox_action_hint_active',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Action hint active',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Action hint active',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'action_hint_active',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_action_hint_active',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_action_hint_active-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'active_hints': list([
+      ]),
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Action hint active',
+      'hint_codes': list([
+      ]),
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.snapshot_growbox_action_hint_active',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
@@ -5074,6 +5170,8 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_controller_status-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'action_hints': list([
+      ]),
       'active_priority': 'P3_AGRONOMIC_TARGET',
       'advisor_recommendation': None,
       'capacity_diagnostics': dict({

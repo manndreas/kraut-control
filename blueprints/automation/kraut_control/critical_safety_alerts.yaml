@@ -106,6 +106,16 @@ blueprint:
       default: true
       selector:
         boolean: {}
+    include_action_hints:
+      name: Notify on live manual action hints (opt-in)
+      description: >-
+        Optional advisory notification when KrautControl suggests a manual
+        intervention (such as opening a window or checking an appliance tank).
+        Requires enabling the Action hint active diagnostic binary sensor on
+        the growbox device.
+      default: false
+      selector:
+        boolean: {}
 
 mode: queued
 max: 10
@@ -139,12 +149,20 @@ triggers:
     options:
       behavior: each
       for: "00:00:00"
+  - id: action_hint_active
+    trigger: kraut_control.action_hint_active
+    target:
+      device_id: !input monitored_devices
+    options:
+      behavior: each
+      for: "00:00:00"
 
 variables:
   include_device_fault: !input include_device_fault
   include_mold_risk: !input include_mold_risk
   include_irrigation_lockout: !input include_irrigation_lockout
   include_light_leak: !input include_light_leak
+  include_action_hints: !input include_action_hints
   notify_entities: !input notify_entities
   create_persistent_notification: !input create_persistent_notification
   trigger_entity: "{{ trigger.entity_id | default('') }}"
@@ -155,6 +173,7 @@ variables:
        or 'KrautControl' }}
   fault_reasons: "{{ state_attr(trigger_entity, 'fault_reasons') or [] }}"
   affected_entities: "{{ state_attr(trigger_entity, 'affected_entities') or [] }}"
+  active_hints: "{{ state_attr(trigger_entity, 'active_hints') or [] }}"
   alert_kind: "{{ trigger.id }}"
   alert_title: >-
     {%- if trigger.id == 'device_fault' -%}
@@ -163,6 +182,8 @@ variables:
       KrautControl · {{ device_name }}: Condensation / mold risk
     {%- elif trigger.id == 'dark_period_light_leak' -%}
       KrautControl · {{ device_name }}: Flowering dark-period light leak!
+    {%- elif trigger.id == 'action_hint_active' -%}
+      KrautControl · {{ device_name }}: {{ active_hints[0].title if active_hints | length > 0 else 'Manual action hint' }}
     {%- else -%}
       KrautControl · {{ device_name }}: Irrigation safety lockout
     {%- endif -%}
@@ -175,6 +196,12 @@ variables:
       High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
     {%- elif trigger.id == 'dark_period_light_leak' -%}
       Tent door opened during photoperiod flowering dark period on {{ device_name }}. Close tent immediately to prevent light-stress hermaphroditism or reveg.
+    {%- elif trigger.id == 'action_hint_active' -%}
+      {%- if active_hints | length > 0 -%}
+        {{ active_hints[0].detail or active_hints[0].title }}
+      {%- else -%}
+        Manual intervention suggested on {{ device_name }}.
+      {%- endif -%}
     {%- else -%}
       Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect reservoir, leak sensor, and soil probe, then clear the Repair issue.
     {%- endif -%}
@@ -187,6 +214,7 @@ conditions:
         or (trigger.id == 'mold_risk' and include_mold_risk)
         or (trigger.id == 'irrigation_lockout' and include_irrigation_lockout)
         or (trigger.id == 'dark_period_light_leak' and include_light_leak)
+        or (trigger.id == 'action_hint_active' and include_action_hints)
       }}
 
 actions:

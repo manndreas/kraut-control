@@ -792,7 +792,13 @@ export const STATUS_CARD_I18N = {
     "limited_kind_drying_cap": "drying cap",
     "limited_kind_lung_room_cap": "room cap",
     "limited_kind_light_max": "max light",
-    "limited_kind_light_min_dim": "min dim"
+    "limited_kind_light_min_dim": "min dim",
+    "action_hint_more": "+{count}",
+    "action_hint_snooze": "Snooze 2 h",
+    "action_hint_dismiss": "Dismiss hint",
+    "action_hint_snoozed_toast": "Action hint snoozed for 2 h.",
+    "action_hint_dismissed_toast": "Action hint dismissed until condition clears.",
+    "action_hint_error": "Could not update action hint:"
   },
   "de": {
     "heading_fallback": "Regler-Status",
@@ -883,7 +889,13 @@ export const STATUS_CARD_I18N = {
     "limited_kind_drying_cap": "Trocknungs-Limit",
     "limited_kind_lung_room_cap": "Raum-Limit",
     "limited_kind_light_max": "Max.-Licht",
-    "limited_kind_light_min_dim": "Min.-Dim"
+    "limited_kind_light_min_dim": "Min.-Dim",
+    "action_hint_more": "+{count}",
+    "action_hint_snooze": "2 h schlummern",
+    "action_hint_dismiss": "Hinweis ausblenden",
+    "action_hint_snoozed_toast": "Handlungshinweis für 2 h zurückgestellt.",
+    "action_hint_dismissed_toast": "Handlungshinweis ausgeblendet, bis die Ursache behoben ist.",
+    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:"
   }
 } as const;
 export type StatusCardI18nKey = keyof typeof STATUS_CARD_I18N.en;

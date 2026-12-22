@@ -46,10 +46,12 @@ import {
   collectActiveTimers,
   formatPriorityBadge,
   isRedundantSubtitle,
+  type ResolvedActionHintChip,
   type ResolvedClimateConflict,
   type ResolvedLimitedSettingsChip,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
+  resolveActionHintChip,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
   resolveLimitedSettingsChip,
@@ -64,8 +66,10 @@ import { STATUS_CARD_STYLES } from "./styles.ts";
 
 export {
   formatPriorityBadge,
+  type ResolvedActionHintChip,
   type ResolvedClimateConflict,
   type ResolvedLimitedSettingsChip,
+  resolveActionHintChip,
   resolveClimateConflictChip,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
@@ -109,6 +113,7 @@ export class KrautControlStatusCard extends LitElement {
     _hydrateError: { state: true },
     _notFound: { state: true },
     _busy: { state: true },
+    _hintBusy: { state: true },
     _error: { state: true },
     _stateSig: { state: true },
     _nowMs: { state: true },
@@ -130,6 +135,7 @@ export class KrautControlStatusCard extends LitElement {
   declare private _hydrateError: string | null;
   declare private _notFound: boolean;
   declare private _busy: boolean;
+  declare private _hintBusy: boolean;
   declare private _error: string | null;
   declare private _stateSig: string;
   declare private _nowMs: number;
@@ -142,6 +148,7 @@ export class KrautControlStatusCard extends LitElement {
     this._hydrateError = null;
     this._notFound = false;
     this._busy = false;
+    this._hintBusy = false;
     this._error = null;
     this._stateSig = "";
     this._nowMs = Date.now();
@@ -237,6 +244,15 @@ export class KrautControlStatusCard extends LitElement {
               if (!item || typeof item !== "object") return "";
               const r = item as Record<string, unknown>;
               return `${String(r.role ?? "")}:${String(r.kind ?? "")}:${String(r.applied_pct ?? "")}:${String(r.relevant ?? "")}:${String(r.safety_purge_capped ?? "")}`;
+            })
+            .join(",")
+        : "",
+      Array.isArray(attrs.action_hints)
+        ? attrs.action_hints
+            .map((item) => {
+              if (!item || typeof item !== "object") return "";
+              const r = item as Record<string, unknown>;
+              return `${String(r.code ?? "")}:${String(r.severity ?? "")}:${String(r.title ?? "")}:${String(r.detail ?? "")}`;
             })
             .join(",")
         : "",
@@ -357,6 +373,33 @@ export class KrautControlStatusCard extends LitElement {
       this._error = `${t.resume_error} ${extractHaErrorMessage(err)}`;
     } finally {
       this._busy = false;
+    }
+  }
+
+  private async _onActionHintAction(ev: Event, code: string, dismiss: boolean): Promise<void> {
+    ev.stopPropagation();
+    if (!this._hass || typeof this._hass.callWS !== "function" || this._hintBusy) return;
+    const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
+    this._hintBusy = true;
+    this._error = null;
+    try {
+      const msg: Record<string, unknown> = {
+        type: "kraut_control/snooze_action_hint",
+        code,
+        dismiss,
+      };
+      const eid = this._entityId();
+      if (eid) msg.entity_id = eid;
+      if (this._config.growbox) msg.growbox = this._config.growbox;
+      await this._hass.callWS(msg);
+      showToast(dismiss ? t.action_hint_dismissed_toast : t.action_hint_snoozed_toast, {
+        host: this,
+        kind: "success",
+      });
+    } catch (err) {
+      this._error = `${t.action_hint_error} ${extractHaErrorMessage(err)}`;
+    } finally {
+      this._hintBusy = false;
     }
   }
 
@@ -561,9 +604,14 @@ export class KrautControlStatusCard extends LitElement {
       attrs.climate_conflict_detail,
     );
     const limitedChip = resolveLimitedSettingsChip(attrs.limited_actuators, t);
+    const actionHintChip = resolveActionHintChip(attrs.action_hints, t);
     const showResume = shouldShowResumeAction(stateObj, this._config.resume_entity);
     const hasChips =
-      activeTimers.length > 0 || hasExcluded || conflictChip !== null || limitedChip !== null;
+      activeTimers.length > 0 ||
+      hasExcluded ||
+      conflictChip !== null ||
+      limitedChip !== null ||
+      actionHintChip !== null;
     const showFooter = hasChips || showResume;
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
 
@@ -657,6 +705,58 @@ export class KrautControlStatusCard extends LitElement {
                                     ></kc-tooltip>`
                                     : nothing
                                 }
+                              </span>
+                            `
+                            : nothing
+                        }
+                        ${
+                          actionHintChip
+                            ? html`
+                              <span
+                                class="kc-chip st-chip st-hint-chip ${actionHintChip.isWarning ? "is-warning" : ""}"
+                                data-action-hint=${actionHintChip.code}
+                              >
+                                <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
+                                <span class="st-hint-label">${actionHintChip.label}</span>
+                                ${
+                                  actionHintChip.moreLabel
+                                    ? html`<span class="st-hint-more kc-tabular"
+                                        >${actionHintChip.moreLabel}</span
+                                      >`
+                                    : nothing
+                                }
+                                ${
+                                  actionHintChip.detail
+                                    ? html`<kc-tooltip
+                                      label=${actionHintChip.label}
+                                      text=${actionHintChip.detail}
+                                    ></kc-tooltip>`
+                                    : nothing
+                                }
+                                <button
+                                  type="button"
+                                  class="st-hint-action-btn"
+                                  data-action="snooze-hint"
+                                  title=${t.action_hint_snooze}
+                                  aria-label=${t.action_hint_snooze}
+                                  ?disabled=${this._hintBusy}
+                                  @click=${(ev: Event) =>
+                                    this._onActionHintAction(ev, actionHintChip.code, false)}
+                                >
+                                  <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="st-hint-action-btn"
+                                  data-action="dismiss-hint"
+                                  title=${t.action_hint_dismiss}
+                                  aria-label=${t.action_hint_dismiss}
+                                  ?disabled=${this._hintBusy}
+                                  @click=${(ev: Event) =>
+                                    this._onActionHintAction(ev, actionHintChip.code, true)}
+                                >
+                                  <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                                </button>
                               </span>
                             `
                             : nothing

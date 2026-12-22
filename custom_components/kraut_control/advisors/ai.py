@@ -402,6 +402,7 @@ def _render_hardware_section(
         coord.entry,
         unmet_demand=unmet,
         role_load=counters.role_load,
+        action_hint_counts=counters.action_hint_counts,
         active_phase=coord.stored_state.active_phase,
     )
     lines = [

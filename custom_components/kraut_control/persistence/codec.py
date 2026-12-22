@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
@@ -124,6 +125,34 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             }
             for role_key, rl in state.counters.role_load
             if role_key
+        },
+        "action_hint_pending_seconds": {
+            code: _finite_round(seconds, 2)
+            for code, seconds in state.counters.action_hint_pending_seconds
+            if code and seconds > 0.0
+        },
+        "action_hint_snoozed_until": {
+            code: _dt_to_iso(until)
+            for code, until in state.counters.action_hint_snoozed_until
+            if code
+        },
+        "action_hint_dismissed_codes": [
+            code for code in state.counters.action_hint_dismissed_codes if code
+        ],
+        "action_hint_active_since": {
+            code: _dt_to_iso(since)
+            for code, since in state.counters.action_hint_active_since
+            if code
+        },
+        "action_hint_baseline_error": {
+            code: _finite_round(err, 3)
+            for code, err in state.counters.action_hint_baseline_error
+            if code
+        },
+        "action_hint_counts": {
+            code: max(0, int(cnt))
+            for code, cnt in state.counters.action_hint_counts
+            if code and cnt > 0
         },
         "unmet_demand": {
             "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
@@ -741,6 +770,67 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             )
         role_load_pairs = tuple(parsed_roles)
 
+    raw_hint_pending = raw.get("action_hint_pending_seconds")
+    hint_pending_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_hint_pending, dict):
+        hint_pending_pairs = tuple(
+            (k, round(min(DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS, max(0.0, float(v))), 2))
+            for k, v in sorted(raw_hint_pending.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        )
+
+    raw_hint_snooze = raw.get("action_hint_snoozed_until")
+    hint_snooze_pairs: tuple[tuple[str, datetime], ...] = ()
+    if isinstance(raw_hint_snooze, dict):
+        hint_snooze_pairs = tuple(
+            (k, parsed_dt)
+            for k, v in sorted(raw_hint_snooze.items())
+            if isinstance(k, str) and k and (parsed_dt := _iso_to_dt(v)) is not None
+        )
+
+    raw_hint_dismissed = raw.get("action_hint_dismissed_codes")
+    hint_dismissed: tuple[str, ...] = ()
+    if isinstance(raw_hint_dismissed, list):
+        hint_dismissed = tuple(
+            sorted({c for item in raw_hint_dismissed if (c := _optional_str(item)) is not None})
+        )
+
+    raw_hint_since = raw.get("action_hint_active_since")
+    hint_since_pairs: tuple[tuple[str, datetime], ...] = ()
+    if isinstance(raw_hint_since, dict):
+        hint_since_pairs = tuple(
+            (k, parsed_dt)
+            for k, v in sorted(raw_hint_since.items())
+            if isinstance(k, str) and k and (parsed_dt := _iso_to_dt(v)) is not None
+        )
+
+    raw_hint_baseline = raw.get("action_hint_baseline_error")
+    hint_baseline_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_hint_baseline, dict):
+        hint_baseline_pairs = tuple(
+            (k, round(max(0.0, float(v)), 3))
+            for k, v in sorted(raw_hint_baseline.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+        )
+
+    raw_hint_counts = raw.get("action_hint_counts")
+    hint_count_pairs: tuple[tuple[str, int], ...] = ()
+    if isinstance(raw_hint_counts, dict):
+        hint_count_pairs = tuple(
+            (k, cnt)
+            for k, v in sorted(raw_hint_counts.items())
+            if isinstance(k, str) and k and (cnt := _non_negative_int(v)) > 0
+        )
+
     raw_unmet = raw.get("unmet_demand")
     unmet = (
         UnmetDemandCounters(
@@ -811,6 +901,12 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         limit_binding_seconds=limit_sec_pairs,
         saturation_active_seconds=sat_sec_pairs,
         role_load=role_load_pairs,
+        action_hint_pending_seconds=hint_pending_pairs,
+        action_hint_snoozed_until=hint_snooze_pairs,
+        action_hint_dismissed_codes=hint_dismissed,
+        action_hint_active_since=hint_since_pairs,
+        action_hint_baseline_error=hint_baseline_pairs,
+        action_hint_counts=hint_count_pairs,
         unmet_demand=unmet,
     )
 

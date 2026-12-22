@@ -14,14 +14,18 @@ from homeassistant.util import dt as dt_util
 
 from ..const import DEFAULT_TICK_INTERVAL_SECONDS
 from ..engine import (
+    IrrigationHintZone,
     LungRoomArbitrationResult,
     LungRoomAssistContext,
+    OperatingMode,
     PhotoperiodWindow,
     TickResult,
     TickSnapshot,
+    apply_irrigation_action_hints,
     evaluate_photoperiod_window,
     evaluate_tick,
     reconcile_lung_room_assist,
+    resolve_zone_vwc_band,
 )
 from ..repairs import sync_coordinator_repairs
 from ..runs.snapshot_service import async_maybe_capture_scheduled_snapshot
@@ -226,6 +230,32 @@ def sync_stored_state(
         for z_id in irrigation_runtimes
     ):
         needs_immediate_save = True
+
+    irrigation_hint_zones: list[IrrigationHintZone] = []
+    for z_id, rt in sorted(irrigation_runtimes.items()):
+        vwc = rt.telemetry.soil_moisture_vwc_pct
+        vwc_band = resolve_zone_vwc_band(rt.config.substrate, targets.phase)
+        is_locked = rt.result.state.locked_status is not None
+        dry_below_band = vwc is not None and vwc < vwc_band.low
+        no_auto = (
+            coord.stored_state.operating_mode is OperatingMode.ADVISOR or not rt.config.actuator_id
+        )
+        deficit = (
+            round(max(0.0, vwc_band.low - vwc), 1)
+            if (vwc is not None and vwc < vwc_band.low)
+            else 0.0
+        )
+        irrigation_hint_zones.append(
+            IrrigationHintZone(
+                zone_id=z_id,
+                name=rt.config.name,
+                locked=is_locked,
+                needs_manual_watering=dry_below_band and (is_locked or no_auto),
+                vwc_deficit_pct=deficit,
+            )
+        )
+    if irrigation_hint_zones or any(h.code == "water_manually" for h in result.action_hints):
+        result = apply_irrigation_action_hints(inp.snapshot, result, irrigation_hint_zones)
 
     daily_irr_pairs = tuple(
         (z_id, rt.result.state.daily_runtime_seconds)

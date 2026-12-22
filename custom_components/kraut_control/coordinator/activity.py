@@ -180,6 +180,14 @@ def emit_safety_and_hold_activities(
         status_eid=status_eid,
         device_id=device_id,
     )
+    tracker.logged_action_hint_codes = _emit_action_hint_events(
+        hass,
+        growbox_name=name,
+        status_eid=status_eid,
+        device_id=device_id,
+        result=result,
+        logged_codes=tracker.logged_action_hint_codes,
+    )
 
 
 def _emit_tent_safety_events(
@@ -240,3 +248,29 @@ def _emit_irrigation_safety_events(
                     priority=priority_code(ev.priority),
                 )
     return active_irr_codes
+
+
+def _emit_action_hint_events(
+    hass: HomeAssistant,
+    *,
+    growbox_name: str,
+    status_eid: str | None,
+    device_id: str | None,
+    result: TickResult,
+    logged_codes: set[str],
+) -> set[str]:
+    """Emit rising-edge debounced Logbook events for active live action hints."""
+    active_codes: set[str] = set()
+    for hint in result.action_hints:
+        active_codes.add(hint.code)
+        if hint.code not in logged_codes:
+            async_fire_activity_event(
+                hass,
+                name=growbox_name,
+                kind="action_hint",
+                reason_key=hint.code,
+                entity_id=status_eid,
+                device_id=device_id,
+                detail=hint.detail_target,
+            )
+    return active_codes

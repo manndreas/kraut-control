@@ -75,6 +75,20 @@ hashed card chunks on demand):
     diagnostics trigger, pause/extend/resume controls, fault/pause badges, and
     `Resume all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
     offsets).
+  - **Live Manual Action Hints (Status & Overview cards):** Whenever a
+    persistent (`>= 10 min`) manual intervention can help while automation is
+    absent or at capacity (such as opening a window when outdoor air is
+    cooler/drier, closing a window when cold, refilling/emptying a tank,
+    checking carbon-filter wear, raising a thermally dimmed light, or manually
+    watering a dry locked/monitor-only zone), `kraut-control-status-card` and
+    `kraut-control-overview-card` display a single compact top-1 (`+N`) chip
+    (`0 px` footprint when none are active) with expected outdoor/room
+    psychrometric benefit in the tooltip and one-click **Snooze 2 h** /
+    **Dismiss** controls on the Status card. Hints are strictly advisory (never
+    actuate), respect Lung-Room quiet hours unless urgent, never suggest
+    opening the tent door during guarded flowering dark periods, and
+    automatically cool down for `6 h` if an error does not improve within
+    `30 min`.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing a unified `custom:kraut-control-status-card`

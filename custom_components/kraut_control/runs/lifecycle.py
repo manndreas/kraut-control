@@ -614,6 +614,10 @@ def apply_phase_change(
         heat_limited_light_cut_pct=0.0,
         limit_binding_seconds=(),
         saturation_active_seconds=(),
+        action_hint_pending_seconds=(),
+        action_hint_dismissed_codes=(),
+        action_hint_active_since=(),
+        action_hint_baseline_error=(),
     )
     return prev_phase
 

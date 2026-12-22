@@ -15,7 +15,8 @@ from homeassistant.core import HomeAssistant, callback
 
 from ..advisors.ai import AI_UPLOAD_MAX_BYTES
 from ..coercion import opt_str
-from ..const import EXPORT_DIR_NAME
+from ..const import DEFAULT_ACTION_HINT_SNOOZE_MINUTES, EXPORT_DIR_NAME
+from ..engine import ACTION_HINT_CODE_SET
 from ..media_source import store_ephemeral_ai_photo
 from .const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
@@ -31,6 +32,7 @@ from .const import (
     WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
     WS_TYPE_RUN_OVERVIEW,
+    WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
     WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
@@ -445,6 +447,55 @@ async def _ws_handle_ai_upload_photo(
     )
 
 
+@websocket_api.async_response
+async def _ws_handle_snooze_action_hint(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Snooze or dismiss a live action hint for the resolved growbox."""
+    code = opt_str(msg.get("code"))
+    if code is None or code not in ACTION_HINT_CODE_SET:
+        connection.send_error(
+            msg["id"],
+            "invalid_action_hint_code",
+            "Unknown action hint code.",
+        )
+        return
+    entry = _resolve_entry_for_widget(
+        hass,
+        growbox=opt_str(msg.get("growbox")),
+        entity_id=opt_str(msg.get("entity_id")),
+    )
+    if entry is None:
+        connection.send_error(
+            msg["id"],
+            "growbox_not_found",
+            "Growbox not found.",
+        )
+        return
+    raw_mins = msg.get("snooze_minutes", DEFAULT_ACTION_HINT_SNOOZE_MINUTES)
+    snooze_minutes = (
+        int(raw_mins)
+        if isinstance(raw_mins, (int, float)) and not isinstance(raw_mins, bool)
+        else DEFAULT_ACTION_HINT_SNOOZE_MINUTES
+    )
+    dismiss = bool(msg.get("dismiss", False))
+    await entry.runtime_data.coordinator.async_snooze_action_hint(
+        code,
+        snooze_minutes=snooze_minutes,
+        dismiss=dismiss,
+    )
+    connection.send_result(
+        msg["id"],
+        {
+            "ok": True,
+            "code": code,
+            "dismissed": dismiss,
+        },
+    )
+
+
 def register_ws_commands(hass: HomeAssistant) -> None:
     """Register all one-shot and push-subscription KrautControl WebSocket commands."""
     websocket_api.async_register_command(
@@ -470,6 +521,21 @@ def register_ws_commands(hass: HomeAssistant) -> None:
             {
                 vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
                 vol.Required("data"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_SNOOZE_ACTION_HINT,
+        _ws_handle_snooze_action_hint,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_SNOOZE_ACTION_HINT,
+                vol.Required("code"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+                vol.Optional("snooze_minutes"): int,
+                vol.Optional("dismiss"): bool,
             }
         ),
     )

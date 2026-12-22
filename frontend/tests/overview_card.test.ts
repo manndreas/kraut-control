@@ -1259,6 +1259,48 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
       ),
     );
 
+    // Verify read-only action_hints top-1 (+N) chip renders in overview status row
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Other Tent",
+        alerts: [],
+        status: {
+          state: "out_of_range",
+          label: "Out of range",
+          reason: "too warm",
+          priority: "P3",
+          action_hints: [
+            {
+              code: "open_window_cool",
+              severity: "warning",
+              target_zone: "lung_room",
+              title: "Open window to cool",
+              detail: "Outdoors 6.0 °C cooler",
+            },
+            {
+              code: "check_filter",
+              severity: "info",
+              target_zone: "growbox",
+              title: "Check carbon filter",
+              detail: "90% wear",
+            },
+          ],
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    const ovHint = card.shadowRoot?.querySelector(
+      '.ov-chip.kind-action_hint_warning[data-action-hint="open_window_cool"]',
+    );
+    assert.ok(ovHint);
+    assert.ok(ovHint.textContent?.includes("Open window to cool"));
+    assert.ok(ovHint.textContent?.includes("+1"));
+    assert.ok(ovHint.querySelector("kc-tooltip"));
+
     const unsubBefore = unsubCount;
     card.hass = undefined;
     assert.equal(card.hass, null);

@@ -222,6 +222,7 @@
       "run_finished": "Grow-Durchgang abgeschlossen → {to_state}",
       "carbon_filter_replaced": "Aktivkohlefilter gewechselt (von {detail} h zurückgesetzt)",
       "journal_entry": "Tagebuch ({category}): {detail}",
+      "action_hint": "Handlungshinweis: {hint}",
       "command_adjusted": "{subject} angepasst",
       "command_adjusted_reason": "{subject} angepasst ({reason})",
       "command_sent": "Steuerbefehl gesendet"
@@ -759,8 +760,43 @@
       "add_outdoor_humidity_sensor": {
         "title": "Außenfeuchte-Sensor oder Wetter-Entität für Raumlüftung",
         "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft — Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
+      },
+      "frequent_manual_action_hints": {
+        "title": "Häufige manuelle Lüftungshinweise (Info)",
+        "reason": "Manuelle Lüftungs- oder Klimahinweise wurden in den letzten {observed} h {count}-mal ausgelöst — automatische Lung-Room-Lüftung oder gezielte Klimatisierung kann manuelle Eingriffe reduzieren."
       }
     }
+  },
+  "action_hints": {
+    "open_window_cool_title": "Fenster zum Kühlen öffnen",
+    "open_window_cool_detail": "Die Außenluft ist kühler als der Raum, während die automatische Kühlung am Limit läuft.",
+    "open_window_cool_detail_if_closed": "Falls das Fenster noch geschlossen ist, bringt Öffnen kühlere Außenluft, während die Kühlung am Limit läuft.",
+    "open_window_dry_title": "Fenster zum Entfeuchten öffnen",
+    "open_window_dry_detail": "Die Außenluft enthält weniger Feuchte als der Raum, während die Entfeuchtung am Limit läuft.",
+    "open_window_dry_detail_if_closed": "Falls das Fenster noch geschlossen ist, bringt Öffnen trockenere Außenluft, während die Entfeuchtung am Limit läuft.",
+    "close_window_heat_title": "Fenster schließen (Wärme halten)",
+    "close_window_heat_detail": "Das Fenster ist geöffnet, während die Zelt-Temperatur unter dem Zielband liegt und es draußen kälter ist.",
+    "refill_or_empty_appliance_title": "Befeuchter-/Entfeuchter-Tank prüfen",
+    "refill_or_empty_appliance_detail": "Geringe Leistungsaufnahme an einem Feuchtegerät erkannt — Befeuchter nachfüllen oder Entfeuchter-Tank leeren.",
+    "refill_or_empty_humidifier_title": "Befeuchter-Tank nachfüllen",
+    "refill_or_empty_humidifier_detail": "Der Luftbefeuchter zieht im Betrieb kaum Leistung — der Wassertank ist vermutlich leer.",
+    "refill_or_empty_dehumidifier_title": "Entfeuchter-Tank leeren",
+    "refill_or_empty_dehumidifier_detail": "Der Luftentfeuchter zieht im Betrieb kaum Leistung — der Auffangbehälter ist vermutlich voll.",
+    "check_filter_title": "Aktivkohlefilter prüfen",
+    "check_filter_detail": "Die AKF-Abnutzung nähert sich dem empfohlenen Wechselintervall — Geruchsfilterung und Luftwiderstand prüfen.",
+    "raise_light_title": "Lampe höher hängen oder Wärme reduzieren",
+    "raise_light_detail": "Thermisches Dimmen ist aktiv, während die Kühlung am Limit läuft — mehr Lampenabstand oder ausgelagerte Netzteile senken die Blätterdach-Wärme.",
+    "water_manually_title": "Substrat manuell gießen",
+    "water_manually_detail": "Die Bodenfeuchte liegt unter dem Dryback-Ziel, während die automatische Bewässerung pausiert oder gesperrt ist.",
+    "water_manually_detail_zones": "{zones}: Bodenfeuchte unter dem Dryback-Ziel, während automatisches Gießen pausiert oder gesperrt ist.",
+    "open_tent_door_brief_title": "Zelttür kurz lüften",
+    "open_tent_door_brief_detail": "Die Lung-Room-Luft ist kühler oder trockener als im Zelt, während die Abluft gesättigt ist — kurzes Öffnen der Zelttür kann helfen.",
+    "benefit_outdoor_temp_delta_c": "Draußen {delta} °C kühler",
+    "benefit_outdoor_ah_delta_g_m3": "Draußen {delta} g/m³ trockener",
+    "benefit_room_temp_delta_c": "Raum {delta} °C kühler",
+    "benefit_room_ah_delta_g_m3": "Raum {delta} g/m³ trockener",
+    "benefit_filter_wear_pct": "{delta} % Verschleiß",
+    "benefit_vwc_deficit_pct": "{delta} % unter Dryback"
   },
   "guide": {
     "ui": {
@@ -1070,7 +1106,13 @@
     "limited_kind_drying_cap": "Trocknungs-Limit",
     "limited_kind_lung_room_cap": "Raum-Limit",
     "limited_kind_light_max": "Max.-Licht",
-    "limited_kind_light_min_dim": "Min.-Dim"
+    "limited_kind_light_min_dim": "Min.-Dim",
+    "action_hint_more": "+{count}",
+    "action_hint_snooze": "2 h schlummern",
+    "action_hint_dismiss": "Hinweis ausblenden",
+    "action_hint_snoozed_toast": "Handlungshinweis für 2 h zurückgestellt.",
+    "action_hint_dismissed_toast": "Handlungshinweis ausgeblendet, bis die Ursache behoben ist.",
+    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:"
   },
   "phase_tip_card": {
     "loading": "KrautControl-Phasentipp wird geladen…",

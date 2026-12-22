@@ -815,7 +815,7 @@ def test_store_v15_limit_binding_and_user_capped_roundtrip_and_v14_upgrade() -> 
     from custom_components.kraut_control.engine import UnmetDemandCounters
     from custom_components.kraut_control.runs.lifecycle import apply_phase_change
 
-    assert STORAGE_MINOR_VERSION == 16
+    assert STORAGE_MINOR_VERSION >= 16
     now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
     state = StoredGrowboxState(
         active_phase=GrowthPhase.EARLY_FLOWER,

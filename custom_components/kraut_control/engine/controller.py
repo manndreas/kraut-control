@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 from ..const import (
@@ -9,6 +10,7 @@ from ..const import (
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
+from .action_hints import compute_action_hints
 from .climate_plan import (
     ClimatePlanResult,
     append_light_power_and_dark_guards,
@@ -655,7 +657,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             if ctx.light_decision.thermal_shutoff_active
             else ControllerStatus.ADVISOR_OBSERVING
         )
-        return TickResult(
+        advisor_result = TickResult(
             status=advisor_status,
             reason_key=plan.headline_reason,
             active_priority=plan.active_priority,
@@ -679,8 +681,10 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             limited_actuators=plan.limited_actuators,
             capacity_states=plan.capacity_states,
         )
+        hints, hinted_counters = compute_action_hints(snapshot, advisor_result)
+        return replace(advisor_result, action_hints=hints, counters=hinted_counters)
 
-    return TickResult(
+    autopilot_result = TickResult(
         status=plan.status,
         reason_key=plan.headline_reason,
         active_priority=plan.active_priority,
@@ -703,3 +707,5 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         limited_actuators=plan.limited_actuators,
         capacity_states=plan.capacity_states,
     )
+    hints, hinted_counters = compute_action_hints(snapshot, autopilot_result)
+    return replace(autopilot_result, action_hints=hints, counters=hinted_counters)

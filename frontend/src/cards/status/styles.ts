@@ -216,6 +216,68 @@ export const STATUS_CARD_STYLES = css`
     color: color-mix(in srgb, var(--st-chip-accent) 72%, var(--primary-text-color));
   }
 
+  .st-hint-chip {
+    --st-chip-accent: var(--info-color, #039be5);
+    background: color-mix(in srgb, var(--st-chip-accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--st-chip-accent) 34%, transparent);
+    max-width: 100%;
+  }
+
+  .st-hint-chip > ha-icon {
+    color: color-mix(in srgb, var(--st-chip-accent) 76%, var(--primary-text-color));
+  }
+
+  .st-hint-chip.is-warning {
+    --st-chip-accent: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--st-chip-accent) 13%, transparent);
+    border-color: color-mix(in srgb, var(--st-chip-accent) 44%, transparent);
+  }
+
+  .st-hint-chip.is-warning > ha-icon {
+    color: color-mix(in srgb, var(--st-chip-accent) 72%, var(--primary-text-color));
+  }
+
+  .st-hint-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .st-hint-more {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--st-chip-accent) 18%, transparent);
+    color: var(--primary-text-color);
+  }
+
+  .st-hint-action-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--secondary-text-color);
+    cursor: pointer;
+    --mdc-icon-size: 14px;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .st-hint-action-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-text-color) 10%, transparent);
+    color: var(--primary-text-color);
+  }
+
+  .st-hint-action-btn:disabled {
+    opacity: 0.45;
+    cursor: wait;
+  }
+
   .st-timer-chip.kind-manual_hold {
     --st-chip-accent: #fb8c00;
   }

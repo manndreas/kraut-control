@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -36,6 +36,7 @@ from ...engine import (
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import (
+    format_action_hint,
     format_mold_alert_detail,
     format_number,
     normalize_language,
@@ -50,6 +51,7 @@ from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
 from ..dashboard.common import _build_entry_paths
 from ..schemas import (
     GrowboxOverviewPayload,
+    OverviewActionHintItem,
     OverviewAlertItem,
     OverviewAlertKind,
     OverviewCuringPayload,
@@ -569,6 +571,12 @@ def _build_status_payload(
     }
     if relevant_limits:
         status_payload["limited_actuators"] = relevant_limits
+    if data.result.action_hints:
+        action_hint_items: list[OverviewActionHintItem] = [
+            cast(OverviewActionHintItem, format_action_hint(hint, lang=resolved_lang))
+            for hint in data.result.action_hints
+        ]
+        status_payload["action_hints"] = action_hint_items
     return status_payload
 
 

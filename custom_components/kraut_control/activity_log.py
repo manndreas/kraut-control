@@ -87,6 +87,7 @@ _KIND_ICONS: Final[dict[str, str]] = {
     "run_finished": "mdi:flag-checkered",
     "carbon_filter_replaced": "mdi:air-filter",
     "journal_entry": "mdi:notebook-edit-outline",
+    "action_hint": "mdi:lightbulb-on-outline",
 }
 
 
@@ -167,6 +168,7 @@ class ActuatorActivityTracker:
 
     __slots__ = (
         "debouncer",
+        "logged_action_hint_codes",
         "logged_irrigation_safety_codes",
         "logged_manual_holds",
         "logged_safety_codes",
@@ -179,6 +181,7 @@ class ActuatorActivityTracker:
         self.pending_hold_release_log: set[str] = set()
         self.logged_safety_codes: set[str] = set()
         self.logged_irrigation_safety_codes: set[tuple[str, str]] = set()
+        self.logged_action_hint_codes: set[str] = set()
 
     def copy_hold_state_from(self, other: ActuatorActivityTracker) -> None:
         """Carry hold bookkeeping over from a previous tracker (shared room rebuild)."""

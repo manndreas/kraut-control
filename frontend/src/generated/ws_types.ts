@@ -850,6 +850,18 @@ export interface OverviewLimitedActuatorItem {
   safety_purge_capped?: boolean;
 }
 
+export type OverviewActionHintSeverity = "info" | "warning";
+
+export interface OverviewActionHintItem {
+  code: string;
+  severity: OverviewActionHintSeverity;
+  target_zone: string;
+  title: string;
+  detail: string;
+  expected_benefit?: string;
+  since?: string;
+}
+
 export interface OverviewStatusPayload {
   state: string;
   label: string;
@@ -857,6 +869,7 @@ export interface OverviewStatusPayload {
   priority?: string | null;
   climate_conflict?: ClimateConflictKind | null;
   limited_actuators?: OverviewLimitedActuatorItem[];
+  action_hints?: OverviewActionHintItem[];
   advisor_recommendation?: string | null;
   manual_override_names?: string[];
   excluded_actuators_count: number;

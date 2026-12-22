@@ -65,6 +65,7 @@ import {
   overviewStabilityIcon,
   phaseAccentColor,
   type ResolvedOverviewTimer,
+  resolveActionHintChip,
   resolveCameraPreviewUrl,
   resolveClimateConflictChip,
   resolveConfigFormLang,
@@ -900,6 +901,7 @@ export class KrautControlOverviewCard extends LitElement {
     const excludedNames = data.status.excluded_actuator_names ?? [];
     const conflictChip = resolveClimateConflictChip(data.status.climate_conflict, statusLabels);
     const limitedChip = resolveLimitedSettingsChip(data.status.limited_actuators, statusLabels);
+    const actionHintChip = resolveActionHintChip(data.status.action_hints, statusLabels);
     const phaseColor = phaseAccentColor(data.phase);
     const growboxName = data.growbox || "";
     const phaseLabel = data.phase_label || data.phase || "";
@@ -986,7 +988,11 @@ export class KrautControlOverviewCard extends LitElement {
           </div>
 
           ${
-            timers.length > 0 || excludedCount > 0 || conflictChip !== null || limitedChip !== null
+            timers.length > 0 ||
+            excludedCount > 0 ||
+            conflictChip !== null ||
+            limitedChip !== null ||
+            actionHintChip !== null
               ? html`<div class="ov-override-chips">
                   ${
                     conflictChip
@@ -1020,6 +1026,32 @@ export class KrautControlOverviewCard extends LitElement {
                               ? html`<kc-tooltip
                                   label=${limitedChip.label}
                                   text=${limitedChip.detail}
+                                ></kc-tooltip>`
+                              : nothing
+                          }
+                        </span>`
+                      : nothing
+                  }
+                  ${
+                    actionHintChip
+                      ? html`<span
+                          class="kc-chip ov-chip ${actionHintChip.isWarning ? "kind-action_hint_warning" : "kind-action_hint_info"}"
+                          data-action-hint=${actionHintChip.code}
+                        >
+                          <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
+                          <span>${actionHintChip.label}</span>
+                          ${
+                            actionHintChip.moreLabel
+                              ? html`<span class="ov-hint-more kc-tabular"
+                                  >${actionHintChip.moreLabel}</span
+                                >`
+                              : nothing
+                          }
+                          ${
+                            actionHintChip.detail
+                              ? html`<kc-tooltip
+                                  label=${actionHintChip.label}
+                                  text=${actionHintChip.detail}
                                 ></kc-tooltip>`
                               : nothing
                           }

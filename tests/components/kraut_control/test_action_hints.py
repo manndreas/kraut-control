@@ -1,0 +1,889 @@
+"""Unit and integration tests for Live Action Hints (#30 Stages 1-3)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time, timedelta
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.condition import ConditionConfig
+from homeassistant.helpers.trigger import TriggerConfig
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.advisors.setup import evaluate_setup_advisor
+from custom_components.kraut_control.condition import ActionHintActiveCondition
+from custom_components.kraut_control.const import (
+    CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_EXHAUST_FAN,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_TEMP_SENSORS,
+    DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS,
+    DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
+    DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS,
+    DOMAIN,
+    STORAGE_MINOR_VERSION,
+)
+from custom_components.kraut_control.engine import (
+    ActuatorRole,
+    ActuatorStateSnapshot,
+    ControllerConfig,
+    GrowthPhase,
+    IrrigationHintZone,
+    LungRoomAssistContext,
+    OperatingMode,
+    PersistentCounters,
+    SharedLungRoomTargets,
+    TickSnapshot,
+    UnmetDemandCounters,
+    ZoneEnvironment,
+    ZoneKind,
+    apply_action_hint_snooze,
+    apply_irrigation_action_hints,
+    arbitrate_lung_room,
+    count_climate_action_hints,
+    evaluate_tick,
+    reconcile_lung_room_assist,
+    resolve_effective_targets,
+)
+from custom_components.kraut_control.frontend.const import WS_TYPE_SNOOZE_ACTION_HINT
+from custom_components.kraut_control.frontend.widgets import build_growbox_overview_response
+from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_action_hint
+from custom_components.kraut_control.i18n import format_action_hint
+from custom_components.kraut_control.logbook import format_activity_message
+from custom_components.kraut_control.persistence import StoredGrowboxState
+from custom_components.kraut_control.runs.lifecycle import apply_phase_change, apply_start_new_run
+from custom_components.kraut_control.trigger import ActionHintActiveTrigger
+from tools.simulate_climate import run_simulation
+
+
+def _snap(
+    *,
+    now: datetime,
+    local_time: time = time(12, 0),
+    phase: GrowthPhase = GrowthPhase.LATE_FLOWER,
+    mode: OperatingMode = OperatingMode.AUTOPILOT,
+    tent_temp: float | None = 25.0,
+    tent_rh: float | None = 50.0,
+    tent_door_open: bool = False,
+    lung_temp: float | None = 25.0,
+    lung_rh: float | None = 50.0,
+    window_open: bool = False,
+    window_configured: bool = True,
+    outdoor_temp: float | None = None,
+    outdoor_rh: float | None = None,
+    actuators: tuple[ActuatorStateSnapshot, ...] = (),
+    counters: PersistentCounters | None = None,
+    config: ControllerConfig | None = None,
+    irrigation_hint_zones: tuple[IrrigationHintZone, ...] = (),
+    maintenance_pause_until: datetime | None = None,
+) -> TickSnapshot:
+    eff_cfg = config or ControllerConfig(lights_on_time=time(6, 0))
+    targets = resolve_effective_targets(
+        phase, carbon_filter_installed=eff_cfg.carbon_filter_installed
+    )
+    lung = (
+        ZoneEnvironment(
+            zone=ZoneKind.LUNG_ROOM,
+            temperature_c=lung_temp,
+            relative_humidity_pct=lung_rh,
+            contact_open=window_open,
+            contact_open_since_utc=(now - timedelta(minutes=5)) if window_open else None,
+            contact_configured=window_configured,
+        )
+        if (lung_temp is not None or lung_rh is not None or window_open)
+        else None
+    )
+    outdoor = (
+        ZoneEnvironment(
+            zone=ZoneKind.OUTDOOR,
+            temperature_c=outdoor_temp,
+            relative_humidity_pct=outdoor_rh,
+        )
+        if (outdoor_temp is not None or outdoor_rh is not None)
+        else None
+    )
+    return TickSnapshot(
+        now_utc=now,
+        local_time=local_time,
+        operating_mode=mode,
+        targets=targets,
+        growbox=ZoneEnvironment(
+            zone=ZoneKind.GROWBOX,
+            temperature_c=tent_temp,
+            relative_humidity_pct=tent_rh,
+            contact_open=tent_door_open,
+            contact_open_since_utc=(now - timedelta(minutes=2)) if tent_door_open else None,
+            contact_configured=tent_door_open,
+        ),
+        lung_room=lung,
+        outdoor=outdoor,
+        actuators=actuators,
+        counters=counters or PersistentCounters(last_tick_utc=now - timedelta(seconds=300)),
+        config=eff_cfg,
+        irrigation_hint_zones=irrigation_hint_zones,
+        maintenance_pause_until=maintenance_pause_until,
+    )
+
+
+def _run_ticks(
+    make_snap: Any,
+    *,
+    start: datetime,
+    ticks: int,
+    step_seconds: int = 300,
+) -> tuple[Any, PersistentCounters]:
+    counters = PersistentCounters(last_tick_utc=start - timedelta(seconds=step_seconds))
+    res = None
+    now = start
+    for _ in range(ticks):
+        snap = make_snap(now=now, counters=counters)
+        res = evaluate_tick(snap)
+        counters = res.counters
+        now += timedelta(seconds=step_seconds)
+    assert res is not None
+    return res, counters
+
+
+def test_open_window_cool_persistence_benefit_and_conditional_phrasing() -> None:
+    """open_window_cool requires 10 min continuous precondition, reports outdoor delta, and handles missing window contact."""
+    start = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+
+    # First 5-min tick: pending < 600s -> no hint yet
+    res1, counters = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=28.5,
+            tent_rh=45.0,
+            lung_temp=28.0,
+            lung_rh=45.0,
+            window_configured=False,
+            outdoor_temp=19.0,
+            outdoor_rh=50.0,
+            counters=counters,
+        ),
+        start=start,
+        ticks=1,
+        step_seconds=300,
+    )
+    assert res1.action_hints == ()
+    assert dict(counters.action_hint_pending_seconds)["open_window_cool"] == 300.0
+
+    # Second 5-min tick (600s total) -> hint activates with outdoor temp delta & conditional phrasing
+    res2 = evaluate_tick(
+        _snap(
+            now=start + timedelta(seconds=300),
+            tent_temp=28.5,
+            tent_rh=45.0,
+            lung_temp=28.0,
+            lung_rh=45.0,
+            window_configured=False,
+            outdoor_temp=19.0,
+            outdoor_rh=50.0,
+            counters=counters,
+        )
+    )
+    assert len(res2.action_hints) == 1
+    hint = res2.action_hints[0]
+    assert hint.code == "open_window_cool"
+    assert hint.severity == "warning"
+    assert hint.expected_benefit_key == "outdoor_temp_delta_c"
+    assert hint.expected_delta == 9.0
+    assert hint.window_contact_known is False
+    assert dict(res2.counters.action_hint_counts)["open_window_cool"] == 1
+
+    formatted_en = format_action_hint(hint, lang="en")
+    formatted_de = format_action_hint(hint, lang="de")
+    assert "If the window is still closed" in formatted_en["detail"]
+    assert "9.0 °C cooler" in formatted_en["expected_benefit"]
+    assert "Falls das Fenster noch geschlossen ist" in formatted_de["detail"]
+    assert "9,0 °C kühler" in formatted_de["expected_benefit"]
+
+
+def test_open_window_dry_quiet_hours_and_urgent_mold_override() -> None:
+    """open_window_dry respects Lung-Room quiet hours for mild excess but overrides on mold risk."""
+    start = datetime(2026, 7, 1, 23, 0, tzinfo=UTC)
+    quiet_cfg = ControllerConfig(
+        lights_on_time=time(6, 0),
+        carbon_filter_installed=False,
+        lung_room_quiet_hours_enabled=True,
+        lung_room_quiet_hours_start=time(22, 0),
+        lung_room_quiet_hours_end=time(7, 0),
+    )
+
+    # Non-mold VPD-wet excess (Early Veg 22 C / 67.5% RH -> below 68% mold ceiling)
+    # Without quiet hours: fires as info; with quiet hours: suppressed!
+    no_quiet_cfg = ControllerConfig(
+        lights_on_time=time(6, 0),
+        carbon_filter_installed=False,
+        lung_room_quiet_hours_enabled=False,
+    )
+    res_no_quiet, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(23, 0),
+            phase=GrowthPhase.EARLY_VEG,
+            tent_temp=22.0,
+            tent_rh=67.5,
+            lung_temp=22.0,
+            lung_rh=60.0,
+            outdoor_temp=12.0,
+            outdoor_rh=50.0,
+            config=no_quiet_cfg,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    assert any(
+        h.code == "open_window_dry" and h.severity == "info" for h in res_no_quiet.action_hints
+    )
+
+    res_quiet, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(23, 0),
+            phase=GrowthPhase.EARLY_VEG,
+            tent_temp=22.0,
+            tent_rh=67.5,
+            lung_temp=22.0,
+            lung_rh=60.0,
+            outdoor_temp=12.0,
+            outdoor_rh=50.0,
+            config=quiet_cfg,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "open_window_dry" for h in res_quiet.action_hints)
+
+    # Urgent mold risk (65% RH > 55% ceiling) during quiet hours -> warning hint fires with AH delta
+    res_mold, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(23, 0),
+            tent_temp=21.0,
+            tent_rh=65.0,
+            lung_temp=21.0,
+            lung_rh=64.0,
+            outdoor_temp=12.0,
+            outdoor_rh=50.0,
+            config=quiet_cfg,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    dry_hints = [h for h in res_mold.action_hints if h.code == "open_window_dry"]
+    assert len(dry_hints) == 1
+    assert dry_hints[0].severity == "warning"
+    assert dry_hints[0].expected_benefit_key == "outdoor_ah_delta_g_m3"
+    assert dry_hints[0].expected_delta is not None and dry_hints[0].expected_delta > 0.0
+
+
+def test_close_window_heat_and_warmer_outdoor_suppression() -> None:
+    """close_window_heat fires when window is open, tent cold, and outdoors colder — never if outdoors warmer."""
+    start = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+
+    # Window open + cold tent + colder outdoors -> fires after 10 min
+    res_cold, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=18.0,
+            tent_rh=45.0,
+            lung_temp=17.0,
+            lung_rh=45.0,
+            window_open=True,
+            outdoor_temp=5.0,
+            outdoor_rh=60.0,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    close_hints = [h for h in res_cold.action_hints if h.code == "close_window_heat"]
+    assert len(close_hints) == 1
+    assert close_hints[0].severity == "warning"
+    assert close_hints[0].expected_delta == 12.0
+
+    # Window open + cold tent + WARMER outdoors -> never suggest closing window!
+    res_warm_out, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=18.0,
+            tent_rh=45.0,
+            lung_temp=17.0,
+            lung_rh=45.0,
+            window_open=True,
+            outdoor_temp=24.0,
+            outdoor_rh=40.0,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "close_window_heat" for h in res_warm_out.action_hints)
+
+
+def test_tank_filter_raise_light_and_water_manually_hints() -> None:
+    """Equipment, filter wear, thermal light dimming, and manual watering hints fire accurately."""
+    start = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+
+    # 1) Empty humidifier tank (<2.5W after 60s settle) -> activates at 120s persistence
+    hum_act = ActuatorStateSnapshot(
+        "humidifier.tent",
+        ActuatorRole.HUMIDIFIER,
+        is_on=True,
+        power_w=0.5,
+        last_changed_at=start - timedelta(minutes=5),
+    )
+    res_tank, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=24.0,
+            tent_rh=45.0,
+            actuators=(hum_act,),
+            counters=counters,
+        ),
+        start=start,
+        ticks=2,
+        step_seconds=int(DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS // 2),
+    )
+    tank_hints = [h for h in res_tank.action_hints if h.code == "refill_or_empty_appliance"]
+    assert len(tank_hints) == 1
+    assert tank_hints[0].detail_target == "humidifier"
+    assert "Refill humidifier tank" in format_action_hint(tank_hints[0], lang="en")["title"]
+    assert "Befeuchter-Tank nachfüllen" in format_action_hint(tank_hints[0], lang="de")["title"]
+
+    # 2) Carbon filter wear >= 85% -> info; >= 100% -> warning
+    res_filter = evaluate_tick(
+        _snap(
+            now=start + timedelta(seconds=600),
+            counters=PersistentCounters(
+                last_tick_utc=start,
+                carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.9,
+            ),
+        )
+    )
+    flt = [h for h in res_filter.action_hints if h.code == "check_filter"]
+    assert len(flt) == 1
+    assert flt[0].severity == "info"
+    assert flt[0].expected_delta == 90.0
+
+    # 3) Raise light on persistent P1 thermal dimming (>31C) while cooling unhandled
+    light_act = ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0)
+    res_light, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=34.0,
+            tent_rh=45.0,
+            lung_temp=34.0,
+            lung_rh=45.0,
+            actuators=(light_act,),
+            counters=counters,
+        ),
+        start=start,
+        ticks=2,
+        step_seconds=300,
+    )
+    assert any(h.code == "raise_light" and h.severity == "warning" for h in res_light.action_hints)
+
+    # 4) Water manually via irrigation_hint_zones & apply_irrigation_action_hints
+    dry_zone = IrrigationHintZone(
+        zone_id="z1",
+        name="Pot A",
+        locked=True,
+        needs_manual_watering=True,
+        vwc_deficit_pct=5.5,
+    )
+    snap_irr = _snap(
+        now=start + timedelta(seconds=600),
+        counters=PersistentCounters(last_tick_utc=start),
+    )
+    base_res = evaluate_tick(snap_irr)
+    merged = apply_irrigation_action_hints(snap_irr, base_res, (dry_zone,))
+    water_hints = [h for h in merged.action_hints if h.code == "water_manually"]
+    assert len(water_hints) == 1
+    assert water_hints[0].severity == "warning"
+    assert water_hints[0].detail_target == "Pot A"
+    assert water_hints[0].expected_delta == 5.5
+    assert "Pot A" in format_action_hint(water_hints[0], lang="en")["detail"]
+
+
+def test_open_tent_door_brief_strictly_blocked_during_flowering_dark_period() -> None:
+    """Invariant #4: NEVER suggest opening the tent door during guarded flowering nights."""
+    start = datetime(2026, 7, 1, 22, 0, tzinfo=UTC)
+
+    # Nighttime (22:00, lights off, Late Flower dark_period_light_leak_guard=True): MUST NOT fire
+    res_dark, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(22, 0),
+            phase=GrowthPhase.LATE_FLOWER,
+            tent_temp=25.0,
+            tent_rh=45.0,
+            lung_temp=19.0,
+            lung_rh=45.0,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "open_tent_door_brief" for h in res_dark.action_hints)
+
+    # Daytime (12:00, lights on, no exhaust configured, room cooler by 6C) -> fires low-prio info hint
+    res_day, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(12, 0),
+            phase=GrowthPhase.LATE_FLOWER,
+            tent_temp=29.0,
+            tent_rh=45.0,
+            lung_temp=21.0,
+            lung_rh=45.0,
+            counters=counters,
+        ),
+        start=datetime(2026, 7, 1, 12, 0, tzinfo=UTC),
+        ticks=3,
+        step_seconds=300,
+    )
+    door_hints = [h for h in res_day.action_hints if h.code == "open_tent_door_brief"]
+    assert len(door_hints) == 1
+    assert door_hints[0].severity == "info"
+    assert door_hints[0].expected_benefit_key == "room_temp_delta_c"
+
+
+def test_global_suppressions_and_lung_room_assist_suppression() -> None:
+    """Hints suppress in Standby, Curing, tending, degraded fusion, and when Lung Room handles load."""
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    prev = PersistentCounters(
+        last_tick_utc=now - timedelta(seconds=600),
+        action_hint_pending_seconds=(("open_window_cool", 600.0),),
+    )
+
+    for mode, phase, tent_t, maint in (
+        (OperatingMode.STANDBY, GrowthPhase.LATE_FLOWER, 30.0, None),
+        (OperatingMode.AUTOPILOT, GrowthPhase.CURING, 30.0, None),
+        (OperatingMode.AUTOPILOT, GrowthPhase.LATE_FLOWER, None, None),
+        (OperatingMode.AUTOPILOT, GrowthPhase.LATE_FLOWER, 30.0, now + timedelta(minutes=20)),
+    ):
+        res = evaluate_tick(
+            _snap(
+                now=now,
+                mode=mode,
+                phase=phase,
+                tent_temp=tent_t,
+                lung_temp=29.0,
+                outdoor_temp=18.0,
+                outdoor_rh=45.0,
+                counters=prev,
+                maintenance_pause_until=maint,
+            )
+        )
+        assert res.action_hints == ()
+
+    # Lung Room actively cooling with room AC suppresses open_window_cool after arbitration
+    snap_lung = _snap(
+        now=now,
+        tent_temp=28.5,
+        tent_rh=45.0,
+        lung_temp=27.0,
+        lung_rh=45.0,
+        outdoor_temp=18.0,
+        outdoor_rh=45.0,
+        counters=prev,
+    )
+    raw_res = evaluate_tick(snap_lung)
+    assert any(h.code == "open_window_cool" for h in raw_res.action_hints)
+    assert raw_res.lung_room_demand is not None
+
+    room_targets = SharedLungRoomTargets(cooler_id="climate.room_ac")
+    arb = arbitrate_lung_room(
+        [raw_res.lung_room_demand],
+        room_targets,
+        now_utc=now,
+    )
+    reconciled = reconcile_lung_room_assist(
+        raw_res,
+        snapshot=snap_lung,
+        assist=LungRoomAssistContext(targets=room_targets, arbitration=arb),
+    )
+    assert all(h.code != "open_window_cool" for h in reconciled.action_hints)
+
+
+def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
+    """Manual snooze, episode-scoped dismiss (re-arms on clear), and 30-min ineffective 6 h cooldown."""
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+
+    # 1) Activate open_window_cool at t0 + 600s
+    res_active, counters = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=28.5,
+            tent_rh=45.0,
+            lung_temp=28.0,
+            lung_rh=45.0,
+            outdoor_temp=18.0,
+            outdoor_rh=45.0,
+            counters=counters,
+        ),
+        start=t0,
+        ticks=2,
+        step_seconds=300,
+    )
+    assert len(res_active.action_hints) == 1
+
+    # 2) Stage 3 effectiveness: still 28.5 C after 30 min -> auto-cooldown for 6 h!
+    t_30m = t0 + timedelta(seconds=300 + int(DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS))
+    res_ineff = evaluate_tick(
+        _snap(
+            now=t_30m,
+            tent_temp=28.5,
+            tent_rh=45.0,
+            lung_temp=28.0,
+            lung_rh=45.0,
+            outdoor_temp=18.0,
+            outdoor_rh=45.0,
+            counters=counters,
+        )
+    )
+    assert res_ineff.action_hints == ()
+    snooze_map = dict(res_ineff.counters.action_hint_snoozed_until)
+    assert "open_window_cool" in snooze_map
+    assert (snooze_map["open_window_cool"] - t_30m).total_seconds() == pytest.approx(21600.0)
+
+    # 3) If error DOES improve by >= 0.25 C over 30 min, keep hint active and roll window forward
+    res_prog = evaluate_tick(
+        _snap(
+            now=t_30m,
+            tent_temp=27.8,
+            tent_rh=45.0,
+            lung_temp=27.5,
+            lung_rh=45.0,
+            outdoor_temp=18.0,
+            outdoor_rh=45.0,
+            counters=counters,
+        )
+    )
+    assert len(res_prog.action_hints) == 1
+    assert dict(res_prog.counters.action_hint_active_since)["open_window_cool"] == t_30m
+
+    # 4) Manual snooze (clamped 15..1440) and invalid code rejection
+    with pytest.raises(ValueError, match="Unknown action hint code"):
+        apply_action_hint_snooze(counters, code="nonexistent", now_utc=t_30m)
+    snoozed = apply_action_hint_snooze(
+        counters, code="open_window_cool", now_utc=t_30m, snooze_minutes=120, dismiss=False
+    )
+    assert dict(snoozed.action_hint_snoozed_until)["open_window_cool"] == t_30m + timedelta(
+        minutes=120
+    )
+
+    # 5) Dismiss suppresses during current episode, then auto-rearms once condition clears
+    dismissed = apply_action_hint_snooze(
+        counters, code="open_window_cool", now_utc=t_30m, dismiss=True
+    )
+    assert "open_window_cool" in dismissed.action_hint_dismissed_codes
+    still_hot = evaluate_tick(
+        _snap(
+            now=t_30m + timedelta(seconds=600),
+            tent_temp=28.5,
+            tent_rh=45.0,
+            lung_temp=28.0,
+            lung_rh=45.0,
+            outdoor_temp=18.0,
+            outdoor_rh=45.0,
+            counters=dismissed,
+        )
+    )
+    assert still_hot.action_hints == ()
+    assert "open_window_cool" in still_hot.counters.action_hint_dismissed_codes
+
+    # Condition clears (23.0 C in-band) -> dismissal cleared!
+    cleared = evaluate_tick(
+        _snap(
+            now=t_30m + timedelta(seconds=900),
+            tent_temp=23.0,
+            tent_rh=45.0,
+            lung_temp=22.0,
+            lung_rh=45.0,
+            outdoor_temp=18.0,
+            outdoor_rh=45.0,
+            counters=still_hot.counters,
+        )
+    )
+    assert "open_window_cool" not in cleared.counters.action_hint_dismissed_codes
+
+
+def test_store_v17_roundtrip_v16_upgrade_and_lifecycle_resets() -> None:
+    """v17 action_hint fields roundtrip cleanly, v16 loads cleanly, and phase/run resets behave properly."""
+    assert STORAGE_MINOR_VERSION == 17
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        operating_mode=OperatingMode.AUTOPILOT,
+        counters=PersistentCounters(
+            run_started_at=now - timedelta(days=10),
+            phase_started_at=now - timedelta(days=5),
+            action_hint_pending_seconds=(("open_window_cool", 450.0),),
+            action_hint_snoozed_until=(("open_window_dry", now + timedelta(hours=2)),),
+            action_hint_dismissed_codes=("check_filter",),
+            action_hint_active_since=(("open_window_cool", now - timedelta(minutes=15)),),
+            action_hint_baseline_error=(("open_window_cool", 1.8),),
+            action_hint_counts=(("open_window_cool", 4), ("open_window_dry", 2)),
+        ),
+    )
+    raw = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(raw)
+    assert reloaded.counters.action_hint_pending_seconds == (("open_window_cool", 450.0),)
+    assert reloaded.counters.action_hint_snoozed_until == (
+        ("open_window_dry", now + timedelta(hours=2)),
+    )
+    assert reloaded.counters.action_hint_dismissed_codes == ("check_filter",)
+    assert reloaded.counters.action_hint_active_since == (
+        ("open_window_cool", now - timedelta(minutes=15)),
+    )
+    assert reloaded.counters.action_hint_baseline_error == (("open_window_cool", 1.8),)
+    assert reloaded.counters.action_hint_counts == (
+        ("open_window_cool", 4),
+        ("open_window_dry", 2),
+    )
+    assert count_climate_action_hints(reloaded.counters.action_hint_counts) == 6
+
+    # v16 legacy payload without any action_hint_* keys loads with clean empty defaults
+    legacy = dict(raw)
+    for key in (
+        "action_hint_pending_seconds",
+        "action_hint_snoozed_until",
+        "action_hint_dismissed_codes",
+        "action_hint_active_since",
+        "action_hint_baseline_error",
+        "action_hint_counts",
+    ):
+        legacy.pop(key, None)
+    upgraded = StoredGrowboxState.from_dict(legacy)
+    assert not upgraded.counters.action_hint_pending_seconds
+    assert not upgraded.counters.action_hint_counts
+
+    # Phase change clears transient hint timers/dismissals while keeping run counts & snoozes
+    apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
+    assert not reloaded.counters.action_hint_pending_seconds
+    assert not reloaded.counters.action_hint_dismissed_codes
+    assert not reloaded.counters.action_hint_active_since
+    assert reloaded.counters.action_hint_counts == (
+        ("open_window_cool", 4),
+        ("open_window_dry", 2),
+    )
+    assert reloaded.counters.action_hint_snoozed_until == (
+        ("open_window_dry", now + timedelta(hours=2)),
+    )
+
+
+def test_simulator_reference_run_has_zero_false_positive_action_hints() -> None:
+    """Healthy 24 h reference simulation emits zero spurious action hints."""
+    summary = run_simulation(phase=GrowthPhase.LATE_FLOWER, hours=24)
+    assert summary.action_hint_ticks == 0
+
+
+def test_setup_advisor_stage3_frequent_manual_action_hints(hass: HomeAssistant) -> None:
+    """Setup Advisor surfaces P4 info recommendation when >= 5 manual climate hints occurred."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Advisor Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h"],
+            CONF_GROW_LIGHT: "light.led",
+            CONF_EXHAUST_FAN: "fan.exh",
+        },
+    )
+    entry.add_to_hass(hass)
+    report = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0),
+        active_phase=GrowthPhase.LATE_FLOWER,
+        action_hint_counts=(("open_window_cool", 3), ("open_window_dry", 3)),
+    )
+    codes = [r.code for r in report.recommendations]
+    assert "frequent_manual_action_hints" in codes
+    rec = next(r for r in report.recommendations if r.code == "frequent_manual_action_hints")
+    assert rec.priority == "P4"
+    assert "6 times" in rec.reason(lang="en")
+    assert "6-mal" in rec.reason(lang="de")
+
+
+async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
+    hass: HomeAssistant,
+) -> None:
+    """End-to-end HA test: status attr, disabled binary sensor, trigger/condition, logbook, WS snooze."""
+    hass.states.async_set("sensor.tent_t", "29.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.tent_rh", "48.0", {"unit_of_measurement": "%"})
+    hass.states.async_set(
+        "weather.home",
+        "sunny",
+        {"temperature": 17.0, "humidity": 45.0, "temperature_unit": "°C"},
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Hint Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
+            CONF_CARBON_FILTER_INSTALLED: True,
+        },
+        options={
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    ent_reg = er.async_get(hass)
+
+    # Diagnostic binary sensor exists and is disabled by default
+    hint_eid = ent_reg.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{entry.entry_id}_action_hint_active"
+    )
+    assert hint_eid is not None
+    reg_entry = ent_reg.async_get(hint_eid)
+    assert reg_entry is not None
+    assert reg_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    # Enable it and reload so we can observe live state + automation filter
+    ent_reg.async_update_entity(hint_eid, disabled_by=None)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # Seed pending timer to threshold so next refresh immediately activates open_window_cool
+    coord.stored_state.counters = PersistentCounters(
+        last_tick_utc=datetime.now(UTC) - timedelta(seconds=60),
+        action_hint_pending_seconds=(
+            ("open_window_cool", DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS),
+        ),
+    )
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+
+    # Check status sensor attribute and overview widget payload
+    status_eid = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_status")
+    assert status_eid is not None
+    st = hass.states.get(status_eid)
+    assert st is not None
+    hints_attr = st.attributes.get("action_hints")
+    assert isinstance(hints_attr, list) and len(hints_attr) == 1
+    assert hints_attr[0]["code"] == "open_window_cool"
+
+    ov = build_growbox_overview_response(hass, growbox="Hint Tent", language="en")
+    assert ov["found"] is True
+    assert ov["status"]["action_hints"][0]["code"] == "open_window_cool"
+
+    # Check diagnostic binary sensor ON + attributes
+    bs = hass.states.get(hint_eid)
+    assert bs is not None
+    assert bs.state == "on"
+    assert bs.attributes["hint_codes"] == ["open_window_cool"]
+
+    # Check native trigger & condition match the enabled binary sensor
+    all_eids = {s.entity_id for s in hass.states.async_all()}
+    trig = ActionHintActiveTrigger(
+        hass,
+        TriggerConfig(
+            key=f"{DOMAIN}.action_hint_active",
+            target={"entity_id": sorted(all_eids)},
+            options={},
+        ),
+    )
+    cond = ActionHintActiveCondition(
+        hass,
+        ConditionConfig(
+            target={"entity_id": sorted(all_eids)},
+            options={"behavior": "any"},
+        ),
+    )
+    assert hint_eid in trig.entity_filter(all_eids)
+    assert hint_eid in cond.entity_filter(all_eids)
+    cond.async_unload()
+
+    # Check logbook formatting for action_hint kind
+    msg_en = format_activity_message(
+        {"kind": "action_hint", "reason_key": "open_window_cool"}, language="en"
+    )
+    msg_de = format_activity_message(
+        {"kind": "action_hint", "reason_key": "refill_or_empty_appliance", "detail": "humidifier"},
+        language="de",
+    )
+    assert "Open window to cool" in msg_en
+    assert "Befeuchter-Tank nachfüllen" in msg_de
+
+    # Test WS kraut_control/snooze_action_hint: invalid code, not found, then valid snooze
+    conn = MagicMock()
+    _ws_handle_snooze_action_hint(
+        hass, conn, {"id": 1, "type": WS_TYPE_SNOOZE_ACTION_HINT, "code": "bad_code"}
+    )
+    await hass.async_block_till_done()
+    conn.send_error.assert_called_once_with(
+        1, "invalid_action_hint_code", "Unknown action hint code."
+    )
+
+    conn.reset_mock()
+    _ws_handle_snooze_action_hint(
+        hass,
+        conn,
+        {
+            "id": 2,
+            "type": WS_TYPE_SNOOZE_ACTION_HINT,
+            "code": "open_window_cool",
+            "growbox": "No Such Tent",
+        },
+    )
+    await hass.async_block_till_done()
+    conn.send_error.assert_called_once_with(2, "growbox_not_found", "Growbox not found.")
+
+    conn.reset_mock()
+    _ws_handle_snooze_action_hint(
+        hass,
+        conn,
+        {
+            "id": 3,
+            "type": WS_TYPE_SNOOZE_ACTION_HINT,
+            "code": "open_window_cool",
+            "entity_id": status_eid,
+            "snooze_minutes": 120,
+            "dismiss": False,
+        },
+    )
+    await hass.async_block_till_done()
+    conn.send_result.assert_called_once_with(
+        3,
+        {"ok": True, "code": "open_window_cool", "dismissed": False},
+    )
+
+    # Hint immediately disappears from status sensor and binary sensor turns OFF
+    st_after = hass.states.get(status_eid)
+    assert st_after is not None
+    assert st_after.attributes["action_hints"] == []
+    bs_after = hass.states.get(hint_eid)
+    assert bs_after is not None
+    assert bs_after.state == "off"
+
+    # Also verify apply_start_new_run clears per-run action hint counts cleanly
+    apply_start_new_run(hass, entry, coord.stored_state, now=datetime.now(UTC))
+    assert not coord.stored_state.counters.action_hint_counts
+    assert not coord.stored_state.counters.action_hint_snoozed_until
+
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

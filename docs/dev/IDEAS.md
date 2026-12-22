@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P2** | **#30** | Climate / UX | Live action hints for manual interventions (open window, check filter, raise light, …) | `M` | `Low` | Advisory only; reuses feasibility + `#25`/`#28` flags |
 | **P2** | **#37** | Light | Light-schedule flexibility: gradual night-phase shift, per-phase photoperiod & phase-duration plan | `S` / `M` | `Low–Medium` | Must honor flowering dark-period guard & `P2` pre-dark purge |
 | **P2** | **#39** | Climate | Demand-derived Lung-Room cooling setpoint (pre-cool room further when exhaust is saturated) | `S` / `M` | `Low–Medium` | **Depends on** `CG-01`–`CG-03` (exhaust authority signal) |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
@@ -441,57 +440,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Genetics-level typical windows vs. per-cultivar free
   entry? Check drying-space readiness in the hint? Dedicated `trichome_check`
   category vs. structured note?
-
-### 30. Live Action Hints for Manual Interventions ("Open the Window", …)
-
-- **Priority:** `P2` · **Effort:** Stage 1 `M` · Stage 2 `S`–`M` · Stage 3
-  `S` · **Risk:** `Low` (advisory only; additive WS fields)
-- **Current state:** Setup Advisor emits long-term hardware upgrade advice
-  after 72 h, and window contacts only *suppress* room requests — nothing
-  suggests live manual actions even though the engine already computes
-  `VentilationFeasibility` (room + outdoor), `_ClimateNeeds`, window state,
-  filter wear, and (`#25`/`#28`) user-limited / at-capacity flags.
-- **Concept:** Pure clock-free `engine/action_hints.py::compute_action_hints`
-  returning `tuple[ActionHint, ...]` (`code`, `severity`, `target`, `since`,
-  expected benefit). Fires only when: (1) demand persists with hysteresis,
-  (2) automation cannot fix it, (3) manual action improves the error sign, and
-  (4) preconditions are observed (sensor present, sensors healthy).
-- **Initial hint catalog:**
-  - `open_window_cool` / `open_window_dry` / `close_window_heat` (outdoor
-    weather + window state)
-  - `refill_or_empty_appliance` (exposed tank/bucket state)
-  - `check_filter` (`carbon_filter_wear_hours` threshold)
-  - `raise_light` (persistent `P1` thermal dimming with saturated cooling)
-  - `water_manually` (monitor-only/locked-out irrigation zone below dryback)
-  - `open_tent_door_brief` (opt-in, low priority; strictly suppressed during
-    guarded flowering dark periods)
-- **Stages:**
-  1. **Engine + surfaces (`M`):** `TickResult.action_hints`, cooldown/dismiss
-     state in `PersistentCounters` (`STORAGE_MINOR_VERSION` bump), compact
-     Status/Overview chip (`top hint + N`, zero layout shift per `UX-01`,
-     Snooze/Dismiss), status attribute `action_hints`, native
-     `action_hint_active` trigger/condition (`AUTOMATION_SPECS`), optional
-     blueprint support, and debounced Activity Log entries.
-  2. **Outdoor & window physics (`S`–`M`):** Expected-benefit estimates from
-     psychrometrics when `outdoor_weather_entity` is configured; conditional
-     phrasing without window contacts; respect Lung-Room quiet hours unless
-     urgent.
-  3. **Effectiveness feedback (`S`, optional):** Track whether the error
-     improved within `~30 min` and suppress ineffective hints; surface counts
-     in Setup Advisor.
-- **Guardrails:** Never actuate on a hint; supplement (never replace) `P0`/`P1`
-  alerts; suppress during warmup, degraded fusion (`#23`/`CG-13`), or guarded
-  flowering dark periods (Invariant #4); cap visible hints to `<= 1` + counter;
-  no default push notifications.
-- **Change checklist:** `engine/{models,action_hints,controller,
-  lung_demand}.py`, `persistence/*`, `coordinator/tick.py`, `sensor.py`,
-  `frontend/schemas.py` → `ws_types.ts`, Status/Overview cards,
-  `automation.py` + `triggers.yaml`/`conditions.yaml`, blueprint,
-  `locale/{en,de}.json`, `docs/{AUTOMATION_EXAMPLES,DASHBOARD,CONTROLS}.md`,
-  simulator tests proving zero flapping.
-- **Open questions:** Per-category enable toggles? Ask once during setup
-  whether a window/door can be opened? Persist dismissals across restarts or
-  per day?
 
 ### 31. Climate Time Series in the Export (Hourly, Day/Night, CSV)
 

@@ -222,6 +222,7 @@
       "run_finished": "Grow run finished → {to_state}",
       "carbon_filter_replaced": "Carbon filter replaced (reset from {detail} h)",
       "journal_entry": "Journal ({category}): {detail}",
+      "action_hint": "Action hint: {hint}",
       "command_adjusted": "{subject} adjusted",
       "command_adjusted_reason": "{subject} adjusted ({reason})",
       "command_sent": "command sent"
@@ -759,8 +760,43 @@
       "add_outdoor_humidity_sensor": {
         "title": "Outdoor humidity sensor or weather entity for room ventilation",
         "reason": "A single outdoor sensor is linked without an outdoor humidity sensor — cooling and frost guards work, but room-ventilation dehumidification boosts and exact moisture throttling need a weather.* entity or an outdoor humidity sensor."
+      },
+      "frequent_manual_action_hints": {
+        "title": "Frequent manual ventilation hints (info)",
+        "reason": "Live manual ventilation or climate hints triggered {count} times over the last {observed} h — adding Lung-Room ventilation automation or dedicated climate conditioning can reduce manual interventions."
       }
     }
+  },
+  "action_hints": {
+    "open_window_cool_title": "Open window to cool",
+    "open_window_cool_detail": "Outdoor air is cooler than the room while automated cooling is at its limit.",
+    "open_window_cool_detail_if_closed": "If the window is still closed, opening it brings in cooler outdoor air while cooling is at its limit.",
+    "open_window_dry_title": "Open window to dry",
+    "open_window_dry_detail": "Outdoor air holds less moisture than the room while dehumidification is at its limit.",
+    "open_window_dry_detail_if_closed": "If the window is still closed, opening it brings in drier outdoor air while dehumidification is at its limit.",
+    "close_window_heat_title": "Close window to retain heat",
+    "close_window_heat_detail": "Window is open while canopy temperature is below target and outdoor air is colder.",
+    "refill_or_empty_appliance_title": "Check humidifier / dehumidifier tank",
+    "refill_or_empty_appliance_detail": "Low power draw detected on a moisture appliance — refill the humidifier or empty the dehumidifier tank.",
+    "refill_or_empty_humidifier_title": "Refill humidifier tank",
+    "refill_or_empty_humidifier_detail": "Humidifier is drawing near-zero power while active — the water tank is likely empty.",
+    "refill_or_empty_dehumidifier_title": "Empty dehumidifier tank",
+    "refill_or_empty_dehumidifier_detail": "Dehumidifier is drawing near-zero power while active — the collection bucket is likely full.",
+    "check_filter_title": "Check carbon filter",
+    "check_filter_detail": "Carbon filter wear is approaching its recommended replacement interval — inspect odor control and airflow restriction.",
+    "raise_light_title": "Raise grow light or reduce heat load",
+    "raise_light_detail": "Thermal light dimming is active while cooling is at capacity — raising fixture height or relocating drivers reduces canopy heat.",
+    "water_manually_title": "Water substrate manually",
+    "water_manually_detail": "Soil moisture is below the dryback target while automatic irrigation is paused or locked out.",
+    "water_manually_detail_zones": "{zones}: soil moisture is below the dryback target while automatic watering is paused or locked out.",
+    "open_tent_door_brief_title": "Vent tent door briefly",
+    "open_tent_door_brief_detail": "Lung-Room air is cooler or drier than the tent while exhaust is saturated — briefly venting the tent door can help.",
+    "benefit_outdoor_temp_delta_c": "Outdoors {delta} °C cooler",
+    "benefit_outdoor_ah_delta_g_m3": "Outdoors {delta} g/m³ drier",
+    "benefit_room_temp_delta_c": "Room {delta} °C cooler",
+    "benefit_room_ah_delta_g_m3": "Room {delta} g/m³ drier",
+    "benefit_filter_wear_pct": "{delta}% wear",
+    "benefit_vwc_deficit_pct": "{delta}% below dryback"
   },
   "guide": {
     "ui": {
@@ -1070,7 +1106,13 @@
     "limited_kind_drying_cap": "drying cap",
     "limited_kind_lung_room_cap": "room cap",
     "limited_kind_light_max": "max light",
-    "limited_kind_light_min_dim": "min dim"
+    "limited_kind_light_min_dim": "min dim",
+    "action_hint_more": "+{count}",
+    "action_hint_snooze": "Snooze 2 h",
+    "action_hint_dismiss": "Dismiss hint",
+    "action_hint_snoozed_toast": "Action hint snoozed for 2 h.",
+    "action_hint_dismissed_toast": "Action hint dismissed until condition clears.",
+    "action_hint_error": "Could not update action hint:"
   },
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",

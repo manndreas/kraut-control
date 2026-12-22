@@ -18,6 +18,7 @@ from ..const import (
     RECOVERY_FROST_SHUTOFF_TEMP_C,
     RECOVERY_UNHEATED_CHILL_MARGIN_C,
 )
+from .action_hints import compute_action_hints
 from .arbiter import LungRoomArbitrationResult, SharedLungRoomTargets
 from .capacity import LungAssistCapacityInput, reconcile_lung_assist_capacity
 from .models import (
@@ -976,16 +977,7 @@ def reconcile_lung_room_assist(
                 assist=assist,
             )
 
-    if (
-        new_status is result.status
-        and new_reason == result.reason_key
-        and new_counters == result.counters
-        and new_conflict == result.climate_conflict
-        and merged_limited_actuators == result.limited_actuators
-        and lung_cap.capacity_states == result.capacity_states
-    ):
-        return result
-    return replace(
+    reconciled = replace(
         result,
         status=new_status,
         reason_key=new_reason,
@@ -994,6 +986,30 @@ def reconcile_lung_room_assist(
         limited_actuators=merged_limited_actuators,
         capacity_states=lung_cap.capacity_states,
     )
+    active_vent_axis = (
+        demand.ventilation_boost_axis
+        if (vent_boost_assisted and vent_requested_boost and demand is not None)
+        else None
+    )
+    # Re-evaluate action hints idempotently from snapshot.counters so live Lung-Room assist
+    # immediately suppresses manual window hints when room conditioning is handling the load.
+    hints, hinted_counters = compute_action_hints(
+        snapshot,
+        reconciled,
+        room_assist_active_roles=frozenset(active_roles),
+        room_vent_boost_axis=active_vent_axis,
+    )
+    if (
+        new_status is result.status
+        and new_reason == result.reason_key
+        and hinted_counters == result.counters
+        and new_conflict == result.climate_conflict
+        and merged_limited_actuators == result.limited_actuators
+        and lung_cap.capacity_states == result.capacity_states
+        and hints == result.action_hints
+    ):
+        return result
+    return replace(reconciled, action_hints=hints, counters=hinted_counters)
 
 
 def _is_sibling_lung_room_preemption(

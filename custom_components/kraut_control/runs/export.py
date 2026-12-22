@@ -259,6 +259,7 @@ async def async_build_growbox_export(
                 else state.counters.unmet_demand
             ),
             role_load=state.counters.role_load,
+            action_hint_counts=state.counters.action_hint_counts,
             active_phase=(
                 advisor_phase_override if advisor_phase_override is not None else state.active_phase
             ),

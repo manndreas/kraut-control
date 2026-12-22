@@ -93,6 +93,27 @@ export interface ResolvedLimitedSettingsChip {
   count: number;
 }
 
+export interface ResolvedActionHintChip {
+  code: string;
+  isWarning: boolean;
+  icon: string;
+  label: string;
+  moreLabel: string | null;
+  detail: string;
+  count: number;
+}
+
+const _ACTION_HINT_ICONS: Readonly<Record<string, string>> = {
+  open_window_cool: "mdi:window-open-variant",
+  open_window_dry: "mdi:window-open-variant",
+  close_window_heat: "mdi:window-closed-variant",
+  refill_or_empty_appliance: "mdi:cup-off-outline",
+  check_filter: "mdi:air-filter",
+  raise_light: "mdi:arrow-up-bold-box-outline",
+  water_manually: "mdi:watering-can-outline",
+  open_tent_door_brief: "mdi:door-open",
+};
+
 const _CONFLICT_ICONS: Readonly<Record<string, string>> = {
   cooling_vs_humidifying: "mdi:scale-balance",
   heating_vs_dehumidifying: "mdi:scale-balance",
@@ -180,6 +201,52 @@ export function resolveLimitedSettingsChip(
     label,
     detail: detailParts.join(" · "),
     count: relevantItems.length,
+  };
+}
+
+/** Resolve compact top-1 (+N) live action hint chip from status attributes or overview WS (#30). */
+export function resolveActionHintChip(
+  rawHints: unknown,
+  labels: StatusLocaleStrings,
+): ResolvedActionHintChip | null {
+  if (!Array.isArray(rawHints) || rawHints.length === 0) return null;
+  const parsed: Array<{
+    code: string;
+    severity: string;
+    title: string;
+    detail: string;
+  }> = [];
+
+  for (const entry of rawHints) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const code = typeof rec.code === "string" ? rec.code.trim() : "";
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    if (!code || !title) continue;
+    const severity = rec.severity === "warning" ? "warning" : "info";
+    const detail = typeof rec.detail === "string" ? rec.detail.trim() : "";
+    parsed.push({ code, severity, title, detail });
+  }
+
+  if (parsed.length === 0) return null;
+  const top = parsed[0];
+  const extraCount = parsed.length - 1;
+  const moreLabel =
+    extraCount > 0 ? labels.action_hint_more.replace("{count}", String(extraCount)) : null;
+  const extraTitles = parsed.slice(1).map((item) => item.title);
+  const detailParts: string[] = [];
+  if (top.detail) detailParts.push(top.detail);
+  if (extraTitles.length > 0) {
+    detailParts.push(extraTitles.join(" · "));
+  }
+  return {
+    code: top.code,
+    isWarning: top.severity === "warning",
+    icon: _ACTION_HINT_ICONS[top.code] ?? "mdi:lightbulb-on-outline",
+    label: top.title,
+    moreLabel,
+    detail: detailParts.join(" · "),
+    count: parsed.length,
   };
 }
 

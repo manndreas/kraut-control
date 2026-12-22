@@ -51,6 +51,7 @@ from ..const import (
     docs_guide_base_url,
     docs_hardware_recipes_url,
 )
+from ..engine.action_hints import count_climate_action_hints
 from ..engine.capacity import is_appliance_oversized, is_exhaust_oversized
 from ..engine.models import ActuatorRole, GrowthPhase, RoleLoadCounters, UnmetDemandCounters
 from ..i18n import format_number, normalize_language, t
@@ -203,6 +204,7 @@ class HardwareRecommendation:
     priority: str
     observed_pct: float | None = None
     observed_hours: float | None = None
+    event_count: int | None = None
 
     def title(self, *, lang: str = "en") -> str:
         """Return localized recommendation title."""
@@ -223,6 +225,7 @@ class HardwareRecommendation:
                 lang,
                 decimals=0,
             ),
+            count=self.event_count if self.event_count is not None else 0,
         )
 
     def to_dict(self, *, lang: str = "en") -> ExportSetupRecommendation:
@@ -1080,6 +1083,7 @@ def evaluate_setup_advisor(
     unmet_demand: UnmetDemandCounters,
     active_phase: GrowthPhase,
     role_load: Sequence[tuple[str, RoleLoadCounters]] = (),
+    action_hint_counts: Sequence[tuple[str, int]] = (),
     warmup_hours: float = SETUP_ADVISOR_WARMUP_HOURS,
     status_entity_id: str | None = None,
 ) -> SetupAdvisorReport:
@@ -1123,6 +1127,16 @@ def evaluate_setup_advisor(
             observed=observed,
         )
         recs.extend(climate_recs)
+        climate_hint_total = count_climate_action_hints(action_hint_counts)
+        if climate_hint_total >= 5 and not climate_recs:
+            recs.append(
+                HardwareRecommendation(
+                    code="frequent_manual_action_hints",
+                    priority="P4",
+                    observed_hours=observed,
+                    event_count=climate_hint_total,
+                )
+            )
 
     rec_by_subsystem: dict[str, HardwareRecommendation] = {}
     for rec in recs:

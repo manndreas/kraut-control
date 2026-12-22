@@ -269,9 +269,8 @@ def read_growbox_zone(
     ir_samples = read_sensor_list(
         hass, (ir_id,) if ir_id else (), is_temperature=True, now_utc=now_utc
     )
-    door_open, door_since = read_binary_with_since(
-        hass, opt_str(options.get(CONF_TENT_DOOR_SENSOR))
-    )
+    door_eid = opt_str(options.get(CONF_TENT_DOOR_SENSOR))
+    door_open, door_since = read_binary_with_since(hass, door_eid)
     return fuse_zone_environment(
         ZoneKind.GROWBOX,
         temperature_samples=temp_samples,
@@ -290,6 +289,7 @@ def read_growbox_zone(
         ppfd_umol=read_ppfd_or_lux(hass, opt_str(options.get(CONF_PPFD_SENSOR)), options),
         contact_open=door_open,
         contact_open_since_utc=door_since,
+        contact_configured=door_eid is not None,
         leak_detected=read_binary(hass, opt_str(options.get(CONF_LEAK_SENSOR))),
     )
 
@@ -314,9 +314,11 @@ def read_lung_room_zone(
     )
     open_sinces: list[datetime] = []
     win_open = False
+    window_configured = False
     for wid in subentry.data.get(CONF_WINDOW_SENSORS, ()):
-        if not isinstance(wid, str):
+        if not isinstance(wid, str) or not wid.strip():
             continue
+        window_configured = True
         is_open, since = read_binary_with_since(hass, wid)
         if is_open:
             win_open = True
@@ -330,6 +332,7 @@ def read_lung_room_zone(
         humidity_samples=rh_samples,
         contact_open=win_open,
         contact_open_since_utc=win_since,
+        contact_configured=window_configured,
     )
     return env
 

@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+from .action_hints import (
+    ACTION_HINT_CODE_SET,
+    ACTION_HINT_CODES,
+    apply_action_hint_snooze,
+    apply_irrigation_action_hints,
+    compute_action_hints,
+    count_climate_action_hints,
+)
 from .arbiter import (
     LungRoomArbitrationResult,
     SharedLungRoomTargets,
@@ -29,6 +37,9 @@ from .irrigation import (
     resolve_zone_vwc_band,
 )
 from .models import (
+    ActionHint,
+    ActionHintCode,
+    ActionHintSeverity,
     ActuatorCommand,
     ActuatorRole,
     ActuatorSideEffectProfile,
@@ -43,6 +54,7 @@ from .models import (
     FusionStrategy,
     GeneticsType,
     GrowthPhase,
+    IrrigationHintZone,
     LightIntensityMode,
     LimitedActuatorSummary,
     LimitInfo,
@@ -123,8 +135,13 @@ from .psychrometrics import (
 )
 
 __all__ = [
+    "ACTION_HINT_CODES",
+    "ACTION_HINT_CODE_SET",
     "PHASE_PROFILES",
     "SUBSTRATE_PROFILES",
+    "ActionHint",
+    "ActionHintCode",
+    "ActionHintSeverity",
     "ActuatorCommand",
     "ActuatorRole",
     "ActuatorSideEffectProfile",
@@ -139,6 +156,7 @@ __all__ = [
     "FusionStrategy",
     "GeneticsType",
     "GrowthPhase",
+    "IrrigationHintZone",
     "IrrigationMode",
     "IrrigationZoneConfig",
     "IrrigationZonePersistentState",
@@ -186,13 +204,17 @@ __all__ = [
     "actual_vapor_pressure_kpa",
     "actuator_side_effect_profile",
     "air_vpd_kpa",
+    "apply_action_hint_snooze",
+    "apply_irrigation_action_hints",
     "arbitrate_lung_room",
     "carbon_filter_wear_multiplier",
     "clamp_rh_pct",
     "command_rank",
+    "compute_action_hints",
     "compute_light_schedule_decision",
     "compute_next_light_transition_utc",
     "compute_psychrometrics",
+    "count_climate_action_hints",
     "dew_point_c",
     "dli_from_ppfd",
     "does_intake_worsen_dryness",

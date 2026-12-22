@@ -1005,6 +1005,21 @@ class OverviewLimitedActuatorItem(TypedDict):
     safety_purge_capped: NotRequired[bool]
 
 
+type OverviewActionHintSeverity = Literal["info", "warning"]
+
+
+class OverviewActionHintItem(TypedDict):
+    """Advisory live manual action hint entry for Status and Overview chips (#30)."""
+
+    code: str
+    severity: OverviewActionHintSeverity
+    target_zone: str
+    title: str
+    detail: str
+    expected_benefit: NotRequired[str]
+    since: NotRequired[str]
+
+
 class OverviewStatusPayload(TypedDict):
     """Controller status, priority tier, and active overrides inside ``GrowboxOverviewPayload``."""
 
@@ -1014,6 +1029,7 @@ class OverviewStatusPayload(TypedDict):
     priority: NotRequired[str | None]
     climate_conflict: NotRequired[ClimateConflictKind | None]
     limited_actuators: NotRequired[list[OverviewLimitedActuatorItem]]
+    action_hints: NotRequired[list[OverviewActionHintItem]]
     advisor_recommendation: NotRequired[str | None]
     manual_override_names: NotRequired[list[str]]
     excluded_actuators_count: int

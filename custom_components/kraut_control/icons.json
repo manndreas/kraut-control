@@ -1,6 +1,9 @@
 {
   "entity": {
     "binary_sensor": {
+      "action_hint_active": {
+        "default": "mdi:lightbulb-on-outline"
+      },
       "actuator_at_capacity": {
         "default": "mdi:gauge-full"
       },

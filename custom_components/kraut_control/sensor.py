@@ -70,7 +70,7 @@ from .engine import (
     is_manual_inspection_light_active,
 )
 from .entity import KrautControlEntity
-from .i18n import normalize_language, t_or
+from .i18n import format_action_hint, normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 from .runs.repository import runs_of
@@ -231,6 +231,7 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         ),
         "limited_actuators": limited_actuators,
         "capacity_diagnostics": dict(data.result.capacity_states),
+        "action_hints": [format_action_hint(hint, lang=lang) for hint in data.result.action_hints],
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,

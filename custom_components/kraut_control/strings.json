@@ -1148,6 +1148,9 @@
       "actuator_at_capacity": {
         "name": "Actuator at capacity"
       },
+      "action_hint_active": {
+        "name": "Action hint active"
+      },
       "lung_room_mold_risk": {
         "name": "Room mold / condensation risk"
       },
@@ -1643,6 +1646,18 @@
           "name": "For at least"
         }
       }
+    },
+    "action_hint_active": {
+      "name": "Manual action hint active",
+      "description": "Triggers when KrautControl suggests a live manual intervention such as opening a window or checking an appliance tank (requires enabling the Action hint active diagnostic binary sensor).",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "conditions": {
@@ -1721,6 +1736,18 @@
     "device_at_capacity": {
       "name": "Actuator running at capacity",
       "description": "Checks whether a growbox currently reports an actuator running saturated at capacity.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "action_hint_active": {
+      "name": "Manual action hint active",
+      "description": "Checks whether a growbox currently has an active live manual action hint.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"

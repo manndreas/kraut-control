@@ -147,6 +147,7 @@ def fuse_zone_environment(
     ppfd_umol: float | None = None,
     contact_open: bool = False,
     contact_open_since_utc: datetime | None = None,
+    contact_configured: bool = False,
     leak_detected: bool = False,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse raw temperature, humidity, and optional IR leaf probes into a ``ZoneEnvironment``."""
@@ -204,6 +205,7 @@ def fuse_zone_environment(
         ppfd_umol=ppfd_umol,
         contact_open=contact_open,
         contact_open_since_utc=contact_open_since_utc if contact_open else None,
+        contact_configured=contact_configured,
         leak_detected=leak_detected,
     )
     return env, temp_result, rh_result

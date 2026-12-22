@@ -153,3 +153,56 @@ def format_mold_alert_detail(
             )
         )
     return " · ".join(parts)
+
+
+def format_action_hint(hint: Any, *, lang: str) -> dict[str, Any]:
+    """Format an engine ``ActionHint`` into a localized UI/attribute dict."""
+    code: str = str(hint.code)
+    title_key = f"action_hints.{code}_title"
+    detail_key = f"action_hints.{code}_detail"
+
+    # Specialize tank role title/detail when only one appliance tank is empty/full.
+    if code == "refill_or_empty_appliance" and hint.detail_target in ("humidifier", "dehumidifier"):
+        title_key = f"action_hints.refill_or_empty_{hint.detail_target}_title"
+        detail_key = f"action_hints.refill_or_empty_{hint.detail_target}_detail"
+    elif code in ("open_window_cool", "open_window_dry") and not hint.window_contact_known:
+        detail_key = f"action_hints.{code}_detail_if_closed"
+
+    title = t_or(lang, title_key, code.replace("_", " "))
+    detail = t_or(lang, detail_key, "")
+    if code == "water_manually" and hint.detail_target:
+        detail = t_or(lang, "action_hints.water_manually_detail_zones", detail).format(
+            zones=hint.detail_target
+        )
+
+    expected_benefit: str | None = None
+    if hint.expected_benefit_key and hint.expected_delta is not None:
+        decimals = 0 if hint.expected_benefit_key == "filter_wear_pct" else 1
+        delta_str = format_number(float(hint.expected_delta), lang, decimals=decimals)
+        expected_benefit = t_or(
+            lang,
+            f"action_hints.benefit_{hint.expected_benefit_key}",
+            "",
+        ).format(delta=delta_str)
+        if expected_benefit == "":
+            expected_benefit = None
+
+    full_detail = (
+        f"{detail} · {expected_benefit}"
+        if (detail and expected_benefit)
+        else (detail or expected_benefit or "")
+    )
+    payload: dict[str, Any] = {
+        "code": code,
+        "severity": str(hint.severity),
+        "target_zone": str(
+            hint.target_zone.value if hasattr(hint.target_zone, "value") else hint.target_zone
+        ),
+        "title": title,
+        "detail": full_detail,
+    }
+    if expected_benefit is not None:
+        payload["expected_benefit"] = expected_benefit
+    if hint.since_utc is not None:
+        payload["since"] = hint.since_utc.isoformat()
+    return payload

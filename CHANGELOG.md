@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Live Action Hints for manual interventions (`STORAGE_MINOR_VERSION` 17):**
+  Added a pure, strictly advisory `engine/action_hints.py` module evaluating 8
+  live manual interventions (`open_window_cool`, `open_window_dry`,
+  `close_window_heat`, `refill_or_empty_appliance`, `check_filter`,
+  `raise_light`, `water_manually`, and low-priority `open_tent_door_brief`)
+  with `10 min` continuous persistence (`2 min` for empty-tank events),
+  outdoor/room psychrometric expected-benefit deltas, conditional phrasing when
+  no window contact is configured, Lung-Room quiet-hours respect unless urgent,
+  and strict flowering dark-period lockout on `open_tent_door_brief`; persisted
+  per-hint snooze (`2 h` default via `kraut_control/snooze_action_hint` WS
+  command), episode-scoped dismiss, and Stage 3 `30 min` effectiveness tracking
+  (auto-cooling down ineffective hints for `6 h` and surfacing recurring manual
+  climate hints in **Setup Advisor**); exposed localized `action_hints` on
+  `sensor.<growbox>_status`, compact top-1 (`+N`) chips (`0 px` when inactive)
+  on `kraut-control-status-card` (with 1-click Snooze/Dismiss) and
+  `kraut-control-overview-card`, debounced Activity Log entries, an opt-in
+  disabled-by-default `action_hint_active` diagnostic binary sensor with native
+  `kraut_control.action_hint_active` trigger & condition, and an opt-in
+  `include_action_hints` toggle (default `false`) in the Critical Safety
+  blueprint.
 - **Generalized capacity & oversizing diagnostics across all actuator roles
   (`STORAGE_MINOR_VERSION` 16):** Added per-role `RoleLoadCounters` and
   `saturation_active_seconds` timers (`30 min` continuous ON with 2x decay

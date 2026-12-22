@@ -1148,6 +1148,9 @@
       "actuator_at_capacity": {
         "name": "Aktor am Kapazitätslimit"
       },
+      "action_hint_active": {
+        "name": "Handlungshinweis aktiv"
+      },
       "lung_room_mold_risk": {
         "name": "Raum-Schimmel- / Kondensationsrisiko"
       },
@@ -1643,6 +1646,18 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "action_hint_active": {
+      "name": "Manueller Handlungshinweis aktiv",
+      "description": "Löst aus, wenn KrautControl einen konkreten manuellen Eingriff vorschlägt, etwa Fenster öffnen oder Tank prüfen (erfordert Aktivierung des Diagnose-Binärsensors Handlungshinweis aktiv).",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "conditions": {
@@ -1721,6 +1736,18 @@
     "device_at_capacity": {
       "name": "Aktor läuft am Kapazitätslimit",
       "description": "Prüft, ob eine Growbox aktuell einen dauerhaft am Kapazitätslimit laufenden Aktor meldet.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "action_hint_active": {
+      "name": "Manueller Handlungshinweis aktiv",
+      "description": "Prüft, ob für eine Growbox aktuell ein manueller Handlungshinweis aktiv ist.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"

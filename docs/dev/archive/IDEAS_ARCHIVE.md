@@ -25,6 +25,8 @@ Original idea numbers are preserved so references from
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
 | **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
+| **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
+| **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
 
 ---
 
@@ -223,3 +225,26 @@ Original idea numbers are preserved so references from
   binary sensor with `kraut_control.device_at_capacity` trigger/condition, and
   surfaced **At capacity** / **Short-cycling / oversized** chips in
   `custom:kraut-control-actuators-card`.
+
+### 30. Live Action Hints for Manual Interventions ("Open the Window", …)
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Effort:** `M`
+- **Summary:** Added pure, strictly advisory `engine/action_hints.py`
+  (`compute_action_hints`, `apply_irrigation_action_hints`,
+  `apply_action_hint_snooze`) covering 8 manual intervention hints
+  (`open_window_cool`, `open_window_dry`, `close_window_heat`,
+  `refill_or_empty_appliance`, `check_filter`, `raise_light`,
+  `water_manually`, and low-priority `open_tent_door_brief`) with `10 min`
+  hysteresis (`2 min` for empty-tank), outdoor/room psychrometric
+  expected-benefit deltas, conditional phrasing without window contacts,
+  Lung-Room quiet-hours respect unless urgent, strict flowering dark-period
+  lockout on `open_tent_door_brief`, persisted snooze/dismiss and Stage 3
+  `30 min` effectiveness auto-cooldown (`6 h`, `STORAGE_MINOR_VERSION` 17),
+  Setup Advisor recurring climate-hint surfacing, `kraut_control/snooze_action_hint`
+  WS command, compact Status (with 1-click Snooze/Dismiss) and Overview chips,
+  debounced Activity Log events, opt-in disabled-by-default
+  `action_hint_active` diagnostic binary sensor with native
+  `kraut_control.action_hint_active` trigger/condition, and opt-in
+  `include_action_hints` toggle (default `false`) in the Critical Safety
+  blueprint.
