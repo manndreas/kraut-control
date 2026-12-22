@@ -2567,7 +2567,12 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays (#2
       lights_on_minutes: 360,
       hours_on: 12,
     },
-    dark_intervals: [],
+    dark_intervals: [
+      [
+        new Date((nowSec - 14400) * 1000).toISOString(),
+        new Date((nowSec - 7200) * 1000).toISOString(),
+      ],
+    ],
     probes: [
       {
         entity_id: "sensor.st_canopy_t",

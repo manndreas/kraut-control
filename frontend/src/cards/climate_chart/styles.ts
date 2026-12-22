@@ -791,9 +791,9 @@ export const CLIMATE_CHART_STYLES = css`
       justify-content: flex-end;
       margin-left: 0;
     }
-    /* Reserve 3 wrapped lines so 7d RH (5 items) matches 6h VPD (3 items) at 360px. */
+    /* Reserve 4 wrapped rows so multi-probe Temp + Dark Period + ΔT + Sensors matches VPD at 360px. */
     .cc-legend {
-      min-height: 76px;
+      min-height: 88px;
     }
   }
 
