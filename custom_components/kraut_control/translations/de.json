@@ -133,7 +133,14 @@
         "transplant": "Umtopfen",
         "ipm": "IPM / Pflanzenschutz",
         "milestone": "Meilenstein",
+        "trichome_check": "Trichom-Check",
         "ai_check": "KI-Grow-Check"
+      }
+    },
+    "harvest_slot_preference": {
+      "options": {
+        "any_time": "Beliebig (Standard)",
+        "end_of_dark_period": "Ende der Dunkelphase (optionaler Hinweis)"
       }
     }
   },
@@ -1292,6 +1299,9 @@
       "phase_plan_due": {
         "name": "Geplantes Phasenende erreicht"
       },
+      "harvest_slot_open": {
+        "name": "Optionales Ernte-Zeitfenster offen"
+      },
       "lung_room_mold_risk": {
         "name": "Raum-Schimmel- / Kondensationsrisiko"
       },
@@ -1512,6 +1522,18 @@
         "dry_yield_grams": {
           "name": "Trockenertrag (g)",
           "description": "Trockengewicht der Ernte in Gramm für die g/kWh-Auswertung (0 zum Löschen)."
+        },
+        "expected_harvest_day": {
+          "name": "Erwarteter Erntetag (optional)",
+          "description": "Optionaler Ziel-Blütetag (Photoperiodisch) bzw. Gesamttag (Autoflower) zwischen 21 und 240 (0 zum Löschen)."
+        },
+        "harvest_slot_preference": {
+          "name": "Ernte-Zeitfenster-Hinweis",
+          "description": "Optionale, rein beratende Vorliebe für den Erntezeitpunkt (Standard: Beliebig oder Ende der Dunkelphase; steuert niemals das Licht)."
+        },
+        "harvest_ready_marked": {
+          "name": "Durchgang als erntereif markieren",
+          "description": "Freiwillige Markierung, die den einmaligen Auslöser harvest_slot_open für die laufende Blüte scharfschaltet (schaltet Phasen niemals automatisch um)."
         }
       }
     },
@@ -1693,6 +1715,18 @@
           "name": "Kategorie",
           "description": "Optionale Kategorie zum Filtern in der Timeline und in Reports."
         },
+        "trichome_clear_pct": {
+          "name": "Trichome klar (%)",
+          "description": "Optionaler Anteil klarer Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
+        },
+        "trichome_cloudy_pct": {
+          "name": "Trichome milchig / trüb (%)",
+          "description": "Optionaler Anteil milchiger Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
+        },
+        "trichome_amber_pct": {
+          "name": "Trichome bernstein (%)",
+          "description": "Optionaler Anteil bernsteinfarbener Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
+        },
         "attach_snapshot": {
           "name": "Live-Kamera-Foto anhängen",
           "description": "Nimmt bei eingeschaltetem Licht einen neuen Zeltkamera-Snapshot auf (wird in Dunkelphasen und Blüte-Nächten strikt übersprungen)."
@@ -1750,6 +1784,18 @@
         "category": {
           "name": "Kategorie",
           "description": "Aktualisierte Kategorie."
+        },
+        "trichome_clear_pct": {
+          "name": "Trichome klar (%)",
+          "description": "Aktualisierter Anteil klarer Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
+        },
+        "trichome_cloudy_pct": {
+          "name": "Trichome milchig / trüb (%)",
+          "description": "Aktualisierter Anteil milchiger Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
+        },
+        "trichome_amber_pct": {
+          "name": "Trichome bernstein (%)",
+          "description": "Aktualisierter Anteil bernsteinfarbener Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
         },
         "timestamp": {
           "name": "Zeitstempel",
@@ -1948,6 +1994,18 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "harvest_slot_open": {
+      "name": "Optionales Ernte-Zeitfenster geöffnet",
+      "description": "Einmaliger Hinweis-Auslöser, sobald ein als erntereif markierter Blüte-Durchgang das Zeitfenster am Ende der Dunkelphase erreicht (erfordert Aktivierung des Diagnose-Binärsensors Optionales Ernte-Zeitfenster offen; rein beratend, steuert kein Licht).",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "conditions": {
@@ -2050,6 +2108,18 @@
     "phase_plan_due": {
       "name": "Geplante Phasendauer erreicht",
       "description": "Prüft, ob die aktive Wachstumsphase aktuell ihre geplante Tageszahl überschreitet.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "harvest_slot_open": {
+      "name": "Optionales Ernte-Zeitfenster offen",
+      "description": "Prüft, ob ein als erntereif markierter Blüte-Durchgang sich aktuell im einmaligen Ernte-Zeitfenster am Ende der Dunkelphase befindet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"
@@ -2190,6 +2260,9 @@
     },
     "journal_text_empty": {
       "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
+    },
+    "invalid_trichome_reading": {
+      "message": "Trichom-Anteile müssen ganze Zahlen zwischen 0 und 100 sein und zusammen genau 100 % ergeben."
     },
     "journal_ai_check_limit_reached": {
       "message": "In diesem Durchgang wurde das Maximum von {limit} gespeicherten KI-Grow-Checks erreicht. Lösche zuerst einen älteren KI-Eintrag."

@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Harvest Readiness Assistant (`#29`):**
+  Added a strictly advisory, flowering-stage **Harvest Readiness** workflow
+  across the Field Guide, backend engine, Run card, Journal card, exports, and
+  automations (never controlling lights or auto-switching phases, and strictly
+  preserving Invariant #4 flowering dark-period protection):
+  - **Field Guide myth-check & dark-period note (EN + DE):** Added *"Harvesting
+    right before lights-on preserves peak terpenes & lowers leaf starch"*
+    (`Plausible, unproven`) to Chapter 09 and a practical Chapter 08 note on
+    using an external dim green/low-intensity headlamp during guarded dark
+    periods.
+  - **Structured trichome log & maturity trend (`STORAGE_MINOR_VERSION = 23`):**
+    Added the `trichome_check` journal category (`mdi:magnify`) with validated
+    `clear_pct` / `cloudy_pct` / `amber_pct` readings (summing to `100%`) on
+    `kraut_control.add_journal_entry` and `kraut_control.update_journal_entry`,
+    3-segment readout bars + inline composer/editor in
+    `custom:kraut-control-journal-card`, genetics-level reference windows
+    (Photoperiod flower days `56–70`, Autoflower total days `65–85`) plus
+    optional `expected_harvest_day` (`21–240`) on
+    `kraut_control.update_run_metadata`, conservative linear maturity trend
+    estimates (`engine/harvest.py`), a 3-item pre-harvest checklist with live
+    Lung Room `60/60` drying-readiness evaluation in
+    `custom:kraut-control-run-card`, and additive `expected_harvest_day` +
+    `trichome_reading` fields in `grow-report.v1` JSON & Markdown exports.
+  - **Opt-in one-shot harvest slot hint & trigger:** Added
+    `harvest_slot_preference` (`any_time` default vs. `end_of_dark_period`) and
+    `harvest_ready_marked` to compute DST-safe `2 h` pre-lights-on advisory
+    windows, backed by the disabled-by-default diagnostic
+    `binary_sensor.<growbox>_advisory_harvest_slot_open` entity plus
+    `kraut_control.harvest_slot_open` trigger & condition that fire at most
+    once per activation and stay off on subsequent mornings until re-armed.
+
 - **Save AI Grow Check to Journal & Stateless AI Conversation (`#32`, `#33`):**
   Upgraded the read-only Field Guide **AI Grow Check** tab and
   `kraut_control.analyze_growbox` into a stateless multi-turn conversation (up

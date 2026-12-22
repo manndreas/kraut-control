@@ -4,7 +4,14 @@
 
 import type { RunCardI18nKey } from "../../generated/card_i18n.ts";
 import { formatDecimal, formatPercent } from "../../shared/format.ts";
-import type { RunCarbonFilterStatus, RunLimitingFactor, RunStabilityLevel } from "../../types.ts";
+import type {
+  DryingReadinessStatus,
+  HarvestWindowStatus,
+  RunCarbonFilterStatus,
+  RunLimitingFactor,
+  RunStabilityLevel,
+  TrichomeStage,
+} from "../../types.ts";
 import { isGermanLang } from "../shared.ts";
 
 export { formatDecimal, formatPercent };
@@ -303,4 +310,115 @@ export function formatTariff(tariff: number, currency: string, lang: string): st
     const decimals = trimmed.includes(".") ? Math.max(2, trimmed.split(".")[1].length) : 2;
     return `${formatDecimal(tariff, decimals, lang)} ${code}`;
   }
+}
+
+export interface ParsedTrichomeSplit {
+  clear: number;
+  cloudy: number;
+  amber: number;
+  sum: number;
+  valid: boolean;
+}
+
+/** Parse and validate three trichome percentage input strings (whole numbers summing to 100). */
+export function parseTrichomeSplit(
+  clearRaw: string,
+  cloudyRaw: string,
+  amberRaw: string,
+): ParsedTrichomeSplit {
+  const parseOne = (raw: string): number => {
+    const trimmed = raw.trim();
+    if (!trimmed) return Number.NaN;
+    const n = Number(trimmed);
+    return Number.isInteger(n) && n >= 0 && n <= 100 ? n : Number.NaN;
+  };
+  const clear = parseOne(clearRaw);
+  const cloudy = parseOne(cloudyRaw);
+  const amber = parseOne(amberRaw);
+  if (!Number.isFinite(clear) || !Number.isFinite(cloudy) || !Number.isFinite(amber)) {
+    return { clear: 0, cloudy: 0, amber: 0, sum: 0, valid: false };
+  }
+  const sum = clear + cloudy + amber;
+  return { clear, cloudy, amber, sum, valid: sum === 100 };
+}
+
+/** Map harvest maturity window status to visual tone. */
+export function harvestWindowTone(status: HarvestWindowStatus): RunTone {
+  if (status === "in_window") return "ok";
+  if (status === "past_window") return "warn";
+  return "muted";
+}
+
+/** Map harvest maturity window status to i18n label key. */
+export function harvestWindowLabelKey(status: HarvestWindowStatus): RunCardI18nKey {
+  if (status === "in_window") return "harvest_status_in_window";
+  if (status === "past_window") return "harvest_status_past_window";
+  return "harvest_status_early";
+}
+
+/** Map trichome maturity stage to i18n label key. */
+export function trichomeStageLabelKey(stage: TrichomeStage): RunCardI18nKey {
+  switch (stage) {
+    case "immature":
+      return "trichome_stage_immature";
+    case "approaching":
+      return "trichome_stage_approaching";
+    case "peak_window":
+      return "trichome_stage_peak_window";
+    case "late_amber":
+      return "trichome_stage_late_amber";
+    default:
+      return "trichome_stage_none";
+  }
+}
+
+/** Map coupled Lung Room drying readiness status to i18n label key. */
+export function dryingReadinessLabelKey(status: DryingReadinessStatus): RunCardI18nKey {
+  switch (status) {
+    case "ready":
+      return "harvest_check_drying_ready";
+    case "warm":
+      return "harvest_check_drying_warm";
+    case "humid":
+      return "harvest_check_drying_humid";
+    case "dry":
+      return "harvest_check_drying_dry";
+    case "cold":
+      return "harvest_check_drying_cold";
+    case "unavailable":
+      return "harvest_check_drying_unavailable";
+    default:
+      return "harvest_check_drying_no_room";
+  }
+}
+
+/** Format Lung Room temperature & RH readout for the pre-harvest checklist. */
+export function formatDryingDetail(
+  tempC: number | null | undefined,
+  rhPct: number | null | undefined,
+  lang: string,
+): string {
+  const parts: string[] = [];
+  if (typeof tempC === "number" && Number.isFinite(tempC)) {
+    parts.push(`${formatDecimal(tempC, 1, lang)} °C`);
+  }
+  if (typeof rhPct === "number" && Number.isFinite(rhPct)) {
+    parts.push(formatPercent(rhPct, 0, lang));
+  }
+  return parts.join(" · ");
+}
+
+/** Format an advisory UTC harvest slot window in local wall-clock time (`04:00–06:00`). */
+export function formatSlotWindowLocal(
+  startIso: string | null | undefined,
+  endIso: string | null | undefined,
+  lang: string,
+): string {
+  if (!startIso || !endIso) return "";
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
+  const locale = isGermanLang(lang) ? "de-DE" : "en-GB";
+  const fmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  return `${fmt.format(new Date(startMs))}–${fmt.format(new Date(endMs))}`;
 }

@@ -37,6 +37,8 @@ export interface RunMetadataDraft {
   plantCount: string;
   substrateNote: string;
   dryYieldGrams: string;
+  expectedHarvestDay: string;
+  harvestSlotPreference: string;
 }
 
 export interface EntryEditDraft {
@@ -44,6 +46,46 @@ export interface EntryEditDraft {
   category: string;
   text: string;
   timestampLocal: string;
+  trichomeClear: string;
+  trichomeCloudy: string;
+  trichomeAmber: string;
+  hadTrichomeReading: boolean;
+}
+
+export interface OptionalTrichomeDraftState {
+  provided: boolean;
+  valid: boolean;
+  sum: number;
+  clear: number;
+  cloudy: number;
+  amber: number;
+}
+
+/** Parse optional trichome percentage strings; valid when all empty or integer triple summing to 100. */
+export function parseOptionalTrichomeDraft(
+  clearRaw: string,
+  cloudyRaw: string,
+  amberRaw: string,
+): OptionalTrichomeDraftState {
+  const c = clearRaw.trim();
+  const m = cloudyRaw.trim();
+  const a = amberRaw.trim();
+  if (!c && !m && !a) {
+    return { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  }
+  const toInt = (raw: string): number => {
+    if (!raw) return Number.NaN;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 && n <= 100 ? n : Number.NaN;
+  };
+  const clear = toInt(c);
+  const cloudy = toInt(m);
+  const amber = toInt(a);
+  if (!Number.isFinite(clear) || !Number.isFinite(cloudy) || !Number.isFinite(amber)) {
+    return { provided: true, valid: false, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  }
+  const sum = clear + cloudy + amber;
+  return { provided: true, valid: sum === 100, sum, clear, cloudy, amber };
 }
 
 export const CAT_COLORS: Readonly<Record<string, string>> = {
@@ -54,6 +96,7 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
   transplant: "#8d6e63",
   ipm: "#fb8c00",
   milestone: "#d97706",
+  trichome_check: "#eab308",
   ai_check: "#7e57c2",
 };
 
@@ -65,6 +108,7 @@ export const CAT_ICONS: Readonly<Record<string, string>> = {
   transplant: "mdi:pot-outline",
   ipm: "mdi:shield-bug-outline",
   milestone: "mdi:flag-variant-outline",
+  trichome_check: "mdi:magnify",
   ai_check: "mdi:creation",
 };
 

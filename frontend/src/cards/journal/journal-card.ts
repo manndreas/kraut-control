@@ -698,6 +698,9 @@ export class KrautControlJournalCard extends LitElement {
       category: c.category,
       noteText: c.noteText,
       noteTimestamp: c.noteTimestamp,
+      trichomeClear: c.trichomeClear,
+      trichomeCloudy: c.trichomeCloudy,
+      trichomeAmber: c.trichomeAmber,
       backdateOpen: c.backdateOpen,
       photoMode: c.photoMode,
       selectedSnapshotPaths: c.selectedSnapshotPaths,
@@ -713,6 +716,9 @@ export class KrautControlJournalCard extends LitElement {
       },
       onNoteTextChange: (text) => {
         c.setNoteText(text);
+      },
+      onTrichomeChange: (field, val) => {
+        c.setTrichomeField(field, val);
       },
       onToggleBackdate: () => {
         c.toggleBackdate(false);

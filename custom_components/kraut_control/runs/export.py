@@ -495,6 +495,8 @@ def _append_run_summary_table(lines: list[str], run: Mapping[str, Any]) -> None:
     lines.append(f"| Finished | `{run.get('finished_at') or 'active'}` |")
     lines.append(f"| Total days | {run.get('total_days', 0)} |")
     lines.append(f"| Flower days | {run.get('flower_days', 0)} |")
+    if run.get("expected_harvest_day") is not None:
+        lines.append(f"| Expected harvest day | {run['expected_harvest_day']} |")
     if run.get("drying_days") is not None:
         dry_kwh = run.get("drying_energy_kwh")
         dry_extra = f" ({dry_kwh} kWh)" if dry_kwh is not None else ""
@@ -711,6 +713,13 @@ def _append_journal_entry_markdown(
     ai_meta = j_item.get("ai_metadata")
     if j_item.get("category") == "ai_check" or isinstance(ai_meta, Mapping):
         meta_parts.append("[AI-generated]")
+    trich = j_item.get("trichome_reading")
+    if isinstance(trich, Mapping):
+        meta_parts.append(
+            f"[Trichomes: {trich.get('clear_pct', 0)}% clear / "
+            f"{trich.get('cloudy_pct', 0)}% cloudy / "
+            f"{trich.get('amber_pct', 0)}% amber]"
+        )
     if metric_str := _format_climate_metric_triplet(j_item):
         meta_parts.append(metric_str)
     ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
@@ -1115,6 +1124,8 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         out["role_energy_kwh"] = {
             role: round(kwh, 4) for role, kwh in run.role_energy_kwh if role and kwh > 0.0
         }
+    if run.expected_harvest_day is not None:
+        out["expected_harvest_day"] = run.expected_harvest_day
     return out
 
 
@@ -1197,6 +1208,8 @@ def _build_current_run_dict(
         out["role_energy_kwh"] = {
             role: round(val, 4) for role, val in counters.role_energy_kwh if role and val > 0.0
         }
+    if meta.expected_harvest_day is not None:
+        out["expected_harvest_day"] = meta.expected_harvest_day
     return out
 
 

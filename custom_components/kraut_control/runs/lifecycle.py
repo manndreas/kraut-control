@@ -23,6 +23,10 @@ from ..const import (
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     EXPORT_FORMATS,
+    HARVEST_SLOT_ANY_TIME,
+    HARVEST_SLOT_PREFERENCES,
+    MAX_EXPECTED_HARVEST_DAY,
+    MIN_EXPECTED_HARVEST_DAY,
 )
 from ..engine import (
     GeneticsType,
@@ -171,6 +175,23 @@ def clean_optional_genetics(raw: Any) -> str | None:
     return cleaned if cleaned in valid else None
 
 
+def clean_optional_harvest_day(raw: Any) -> int | None:
+    """Normalize an optional expected harvest day (``21..240``; ``<= 0`` or ``None`` clears)."""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
+        val = int(raw)
+        if MIN_EXPECTED_HARVEST_DAY <= val <= MAX_EXPECTED_HARVEST_DAY:
+            return val
+    return None
+
+
+def clean_harvest_slot_preference(raw: Any) -> str | None:
+    """Normalize an optional harvest slot preference against ``HARVEST_SLOT_PREFERENCES``."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    return cleaned if cleaned in HARVEST_SLOT_PREFERENCES else None
+
+
 def build_run_summary(
     *,
     now: datetime,
@@ -187,6 +208,8 @@ def build_run_summary(
     plant_count: int | None = None,
     substrate_note: str | None = None,
     dry_yield_grams: float | None = None,
+    expected_harvest_day: int | None = None,
+    harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME,
     electricity_price_per_kwh: float | None = None,
     currency: str | None = None,
     phase_history: tuple[PhaseRecord, ...] = (),
@@ -225,6 +248,8 @@ def build_run_summary(
         plant_count=plant_count,
         substrate_note=substrate_note,
         dry_yield_grams=dry_yield_grams,
+        expected_harvest_day=expected_harvest_day,
+        harvest_slot_preference=harvest_slot_preference,
         started_at=counters.run_started_at,
         electricity_price_per_kwh=(
             round(max(0.0, electricity_price_per_kwh), 4)
@@ -288,6 +313,8 @@ def archive_active_cultivation_run(
         plant_count=meta.plant_count,
         substrate_note=meta.substrate_note,
         dry_yield_grams=resolved_yield,
+        expected_harvest_day=meta.expected_harvest_day,
+        harvest_slot_preference=meta.harvest_slot_preference,
         electricity_price_per_kwh=price,
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
@@ -571,6 +598,9 @@ def apply_start_new_run(
     state.current_run_phase_history = [PhaseRecord(phase=initial_phase.value, started_at=start_ts)]
     if not keep_phase_plan:
         state.current_run_phase_plan = {}
+    state.harvest_ready_marked = False
+    state.harvest_slot_fired_at = None
+    state.harvest_slot_active_window_end = None
     state.current_run_snapshots = []
     state.current_run_journal = []
 
@@ -863,6 +893,9 @@ def apply_finish_run(
     state.flower_started_at = None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=now)]
+    state.harvest_ready_marked = False
+    state.harvest_slot_fired_at = None
+    state.harvest_slot_active_window_end = None
     state.current_run_snapshots = []
     state.current_run_journal = []
     if next_phase is GrowthPhase.CURING:
@@ -904,6 +937,9 @@ def apply_update_run_metadata(
     plant_count: Any = UNSET,
     substrate_note: Any = UNSET,
     dry_yield_grams: Any = UNSET,
+    expected_harvest_day: Any = UNSET,
+    harvest_slot_preference: Any = UNSET,
+    harvest_ready_marked: Any = UNSET,
 ) -> tuple[bool, str, RunMetadata, str | None]:
     """Update metadata on the active run or an archived run.
 
@@ -940,6 +976,16 @@ def apply_update_run_metadata(
             if dry_yield_grams is not UNSET
             else base.dry_yield_grams
         )
+        next_harvest_day = (
+            clean_optional_harvest_day(expected_harvest_day)
+            if expected_harvest_day is not UNSET
+            else base.expected_harvest_day
+        )
+        next_slot_pref = base.harvest_slot_preference
+        if harvest_slot_preference is not UNSET:
+            parsed_pref = clean_harvest_slot_preference(harvest_slot_preference)
+            if parsed_pref is not None:
+                next_slot_pref = parsed_pref
         return RunMetadata(
             run_name=next_name,
             cultivar=next_cultivar,
@@ -948,6 +994,8 @@ def apply_update_run_metadata(
             plant_count=next_plants,
             substrate_note=next_substrate,
             dry_yield_grams=next_yield,
+            expected_harvest_day=next_harvest_day,
+            harvest_slot_preference=next_slot_pref,
         )
 
     if is_active:
@@ -958,7 +1006,18 @@ def apply_update_run_metadata(
             or str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)),
         )
         updated_meta = _merge_meta(base_meta)
+        prev_slot_pref = state.current_run_metadata.harvest_slot_preference
         state.current_run_metadata = updated_meta
+        # Reset one-shot harvest_slot_open trigger state when preference or ready flag changes.
+        if updated_meta.harvest_slot_preference != prev_slot_pref:
+            state.harvest_slot_fired_at = None
+            state.harvest_slot_active_window_end = None
+        if harvest_ready_marked is not UNSET:
+            next_ready = bool(harvest_ready_marked)
+            if next_ready != state.harvest_ready_marked:
+                state.harvest_ready_marked = next_ready
+                state.harvest_slot_fired_at = None
+                state.harvest_slot_active_window_end = None
         # During Drying/Curing the active run_id is already archived; mirror edits there too.
         if _current_run_already_archived(state):
             latest = runs_of(state).require_latest_archived()
@@ -972,6 +1031,8 @@ def apply_update_run_metadata(
                     plant_count=updated_meta.plant_count,
                     substrate_note=updated_meta.substrate_note,
                     dry_yield_grams=updated_meta.dry_yield_grams,
+                    expected_harvest_day=updated_meta.expected_harvest_day,
+                    harvest_slot_preference=updated_meta.harvest_slot_preference,
                 )
             )
         new_entry_genetics = (
@@ -996,6 +1057,8 @@ def apply_update_run_metadata(
         plant_count=updated_meta.plant_count,
         substrate_note=updated_meta.substrate_note,
         dry_yield_grams=updated_meta.dry_yield_grams,
+        expected_harvest_day=updated_meta.expected_harvest_day,
+        harvest_slot_preference=updated_meta.harvest_slot_preference,
     )
     state.update_archived_run(updated_summary)
     return False, updated_summary.run_id, updated_meta, None

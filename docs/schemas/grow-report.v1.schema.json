@@ -103,6 +103,7 @@
         "transplant",
         "ipm",
         "milestone",
+        "trichome_check",
         "ai_check"
       ]
     },
@@ -391,6 +392,27 @@
         "source"
       ]
     },
+    "ExportTrichomeReading": {
+      "description": "Structured trichome maturity percentages recorded in a journal entry (#29).",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "clear_pct": {
+          "type": "integer"
+        },
+        "cloudy_pct": {
+          "type": "integer"
+        },
+        "amber_pct": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clear_pct",
+        "cloudy_pct",
+        "amber_pct"
+      ]
+    },
     "ExportJournalEntry": {
       "description": "Single timestamped grower journal note inside a grow run.",
       "type": "object",
@@ -430,6 +452,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/ExportAiJournalMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trichome_reading": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportTrichomeReading"
             },
             {
               "type": "null"
@@ -954,6 +986,12 @@
         "yield_grams_per_kwh": {
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "expected_harvest_day": {
+          "type": [
+            "integer",
             "null"
           ]
         },

@@ -288,7 +288,7 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         ws_type=WS_TYPE_RUN_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
         builder=build_run_overview_response,
-        topics=_TICK_ONLY_TOPICS,
+        topics=_TICK_AND_JOURNAL_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_GROWBOX_OVERVIEW,

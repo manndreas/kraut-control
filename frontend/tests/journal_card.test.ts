@@ -3579,3 +3579,139 @@ test("Lit Journal renders ai_check entries with AI-generated badge, expandable X
     card.remove();
   }
 });
+
+test("Lit Journal supports trichome_check readouts, composer/edit trichome split, and harvest metadata fields (#29)", async () => {
+  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+  const payload = makeJournalPayload();
+  payload.categories = [
+    ...(payload.categories || []),
+    { id: "trichome_check", label: "Trichome Check", icon: "mdi:magnify" },
+  ];
+  payload.selected_run = {
+    ...payload.selected_run!,
+    expected_harvest_day: 64,
+    harvest_slot_preference: "end_of_dark_period",
+  };
+  payload.timeline = [
+    {
+      id: "journal-tri-1",
+      kind: "journal",
+      entry_id: "tri-1",
+      timestamp_utc: "2026-06-15T12:00:00+00:00",
+      run_day: 60,
+      phase: "late_flower",
+      phase_label: "Late Flower",
+      phase_day: 20,
+      category: "trichome_check",
+      category_label: "Trichome Check",
+      category_icon: "mdi:magnify",
+      text: "Top colas mostly cloudy",
+      trichome_reading: { clear_pct: 10, cloudy_pct: 75, amber_pct: 15 },
+      canopy_temp_c: 23.0,
+      canopy_rh_pct: 48,
+      leaf_vpd_kpa: 1.4,
+    },
+    ...(payload.timeline || []),
+  ];
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "en" });
+  card.hass = {
+    language: "en",
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "call_service") {
+        serviceCalls.push({
+          service: String(msg.service),
+          data: (msg.service_data as Record<string, unknown>) || {},
+        });
+        return {} as T;
+      }
+      return payload as T;
+    },
+  };
+  document.body.appendChild(card);
+  try {
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1) Timeline renders 3-segment trichome readout bar
+    const readout = root.querySelector('[data-trichome-reading="tri-1"]');
+    assert.ok(readout);
+    assert.equal(readout.querySelectorAll(".jr-tri-seg").length, 3);
+    assert.ok(readout.textContent?.includes("75%"));
+
+    // 2) Composer shows trichome inputs when trichome_check is selected and validates sum == 100
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-journal-cat="trichome_check"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-composer-trichomes="true"]'));
+
+    const noteEl = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
+    noteEl.value = "Second loupe check";
+    noteEl.dispatchEvent(new Event("input"));
+    const clearIn = root.querySelector<HTMLInputElement>('[data-composer-tri="clear"]')!;
+    const cloudyIn = root.querySelector<HTMLInputElement>('[data-composer-tri="cloudy"]')!;
+    const amberIn = root.querySelector<HTMLInputElement>('[data-composer-tri="amber"]')!;
+    clearIn.value = "10";
+    clearIn.dispatchEvent(new Event("input"));
+    cloudyIn.value = "70";
+    cloudyIn.dispatchEvent(new Event("input"));
+    amberIn.value = "10";
+    amberIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    assert.ok(root.querySelector('[data-composer-tri-err="true"]'));
+
+    // Fix sum to 100 and submit
+    amberIn.value = "20";
+    amberIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    assert.equal(root.querySelector('[data-composer-tri-err="true"]'), null);
+    root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+    await settle(card);
+    const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+    assert.ok(addCall);
+    assert.equal(addCall!.data.trichome_clear_pct, 10);
+    assert.equal(addCall!.data.trichome_cloudy_pct, 70);
+    assert.equal(addCall!.data.trichome_amber_pct, 20);
+
+    // 3) Inline edit on trichome entry pre-fills percentages and saves updated split
+    root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
+    await settle(card);
+    const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
+    editAmber.value = "25";
+    editAmber.dispatchEvent(new Event("input"));
+    const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
+    editCloudy.value = "65";
+    editCloudy.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLFormElement>('[data-edit-entry-form="tri-1"]')!.requestSubmit();
+    await settle(card);
+    const updCall = serviceCalls.find((c) => c.service === "update_journal_entry");
+    assert.ok(updCall);
+    assert.equal(updCall!.data.trichome_clear_pct, 10);
+    assert.equal(updCall!.data.trichome_cloudy_pct, 65);
+    assert.equal(updCall!.data.trichome_amber_pct, 25);
+
+    // 4) Edit Run metadata drawer pre-fills and submits expected_harvest_day & harvest_slot_preference
+    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    await settle(card);
+    const dayInput = root.querySelector<HTMLInputElement>("#jr-meta-harvest-day")!;
+    const slotSelect = root.querySelector<HTMLSelectElement>("#jr-meta-harvest-slot")!;
+    assert.equal(dayInput.value, "64");
+    assert.equal(slotSelect.value, "end_of_dark_period");
+    dayInput.value = "66";
+    dayInput.dispatchEvent(new Event("input"));
+    slotSelect.value = "any_time";
+    slotSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!.click();
+    await settle(card);
+    const metaCall = serviceCalls.find((c) => c.service === "update_run_metadata");
+    assert.ok(metaCall);
+    assert.equal(metaCall!.data.expected_harvest_day, 66);
+    assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
+  } finally {
+    card.remove();
+  }
+});

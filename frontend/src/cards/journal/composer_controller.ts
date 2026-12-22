@@ -32,6 +32,7 @@ import {
   type EntryEditDraft,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   type PhotoAttachMode,
+  parseOptionalTrichomeDraft,
   type RunMetadataDraft,
 } from "./formatters.ts";
 import { isoToDatetimeLocal } from "./timeline.ts";
@@ -67,6 +68,9 @@ export class JournalComposerController implements ReactiveController {
   public category = "note";
   public noteText = "";
   public noteTimestamp = "";
+  public trichomeClear = "";
+  public trichomeCloudy = "";
+  public trichomeAmber = "";
   public photoMode: PhotoAttachMode = "none";
   public selectedSnapshotPaths: string[] = [];
   public photoPickerOpen = false;
@@ -127,6 +131,9 @@ export class JournalComposerController implements ReactiveController {
     this.backdateOpen = false;
     this.noteText = "";
     this.noteTimestamp = "";
+    this.trichomeClear = "";
+    this.trichomeCloudy = "";
+    this.trichomeAmber = "";
     this.photoMode = "none";
     this.selectedSnapshotPaths = [];
     this.photoPickerOpen = false;
@@ -262,6 +269,9 @@ export class JournalComposerController implements ReactiveController {
         plantCount: run.plant_count != null ? String(run.plant_count) : "",
         substrateNote: run.substrate_note || "",
         dryYieldGrams: run.dry_yield_grams != null ? String(run.dry_yield_grams) : "",
+        expectedHarvestDay:
+          run.expected_harvest_day != null ? String(run.expected_harvest_day) : "",
+        harvestSlotPreference: run.harvest_slot_preference || "any_time",
       };
     }
     this._host.requestUpdate();
@@ -281,6 +291,23 @@ export class JournalComposerController implements ReactiveController {
 
   setCategory(value: string): void {
     this.category = value;
+    if (
+      value === "trichome_check" &&
+      !this.trichomeClear &&
+      !this.trichomeCloudy &&
+      !this.trichomeAmber
+    ) {
+      this.trichomeClear = "10";
+      this.trichomeCloudy = "75";
+      this.trichomeAmber = "15";
+    }
+    this._host.requestUpdate();
+  }
+
+  setTrichomeField(field: "clear" | "cloudy" | "amber", value: string): void {
+    if (field === "clear") this.trichomeClear = value;
+    else if (field === "cloudy") this.trichomeCloudy = value;
+    else this.trichomeAmber = value;
     this._host.requestUpdate();
   }
 
@@ -319,6 +346,10 @@ export class JournalComposerController implements ReactiveController {
       category: item.category || "note",
       text: item.text || "",
       timestampLocal: isoToDatetimeLocal(item.timestamp_utc),
+      trichomeClear: item.trichome_reading != null ? String(item.trichome_reading.clear_pct) : "",
+      trichomeCloudy: item.trichome_reading != null ? String(item.trichome_reading.cloudy_pct) : "",
+      trichomeAmber: item.trichome_reading != null ? String(item.trichome_reading.amber_pct) : "",
+      hadTrichomeReading: item.trichome_reading != null,
     };
     this._host.requestUpdate();
   }
@@ -413,7 +444,11 @@ export class JournalComposerController implements ReactiveController {
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
     const text = this.noteText.trim();
     const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !text || this.submitting) return;
+    const tri =
+      this.category === "trichome_check"
+        ? parseOptionalTrichomeDraft(this.trichomeClear, this.trichomeCloudy, this.trichomeAmber)
+        : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+    if (!hass || !entityId || !run || !text || !tri.valid || this.submitting) return;
 
     this.submitting = true;
     this._options.setFeedback("", "");
@@ -430,6 +465,9 @@ export class JournalComposerController implements ReactiveController {
           noteTimestamp: this.noteTimestamp,
           photoMode: this.photoMode,
           snapshotPaths: this.selectedSnapshotPaths,
+          trichomeReading: tri.provided
+            ? { clear: tri.clear, cloudy: tri.cloudy, amber: tri.amber }
+            : null,
         },
       );
 
@@ -438,6 +476,9 @@ export class JournalComposerController implements ReactiveController {
       if (stillActiveRun) {
         this.noteText = "";
         this.noteTimestamp = "";
+        this.trichomeClear = "";
+        this.trichomeCloudy = "";
+        this.trichomeAmber = "";
         this.backdateOpen = false;
         this.photoMode = "none";
         this.selectedSnapshotPaths = [];
@@ -491,7 +532,12 @@ export class JournalComposerController implements ReactiveController {
     const L = this._options.getLabels();
     if (!hass || !entityId || !run || !draft || this.submitting) return;
     const trimmed = draft.text.trim();
-    if (!trimmed) return;
+    const tri = parseOptionalTrichomeDraft(
+      draft.trichomeClear,
+      draft.trichomeCloudy,
+      draft.trichomeAmber,
+    );
+    if (!trimmed || !tri.valid) return;
 
     this.submitting = true;
     this._options.setFeedback("", "");

@@ -108,6 +108,26 @@ finish_run:
           max: 10000
           step: 0.1
           unit_of_measurement: g
+    expected_harvest_day:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 1
+          unit_of_measurement: d
+    harvest_slot_preference:
+      required: false
+      selector:
+        select:
+          options:
+            - any_time
+            - end_of_dark_period
+          translation_key: harvest_slot_preference
+    harvest_ready_marked:
+      required: false
+      selector:
+        boolean:
     notes:
       required: false
       selector:
@@ -166,6 +186,26 @@ update_run_metadata:
           max: 10000
           step: 0.1
           unit_of_measurement: g
+    expected_harvest_day:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 1
+          unit_of_measurement: d
+    harvest_slot_preference:
+      required: false
+      selector:
+        select:
+          options:
+            - any_time
+            - end_of_dark_period
+          translation_key: harvest_slot_preference
+    harvest_ready_marked:
+      required: false
+      selector:
+        boolean:
 
 export_dashboard_config:
   fields:
@@ -414,8 +454,33 @@ add_journal_entry:
             - transplant
             - ipm
             - milestone
+            - trichome_check
             - ai_check
           translation_key: journal_category
+    trichome_clear_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_cloudy_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_amber_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
     attach_snapshot:
       required: false
       default: false
@@ -491,8 +556,33 @@ update_journal_entry:
             - transplant
             - ipm
             - milestone
+            - trichome_check
             - ai_check
           translation_key: journal_category
+    trichome_clear_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_cloudy_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_amber_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
     timestamp:
       required: false
       selector:

@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`–`#35`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#35`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
-| **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Post-`v1.0`; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + KWL throttling & `P0` gas-safety watchdogs | `L` | `High` | Post-`v1.0`; addresses `CG-26`; requires dedicated `P0` plan |
@@ -189,41 +188,6 @@ and post-`v1.0` subsystems.
 - **Remaining Stage 3 scope:** Store all actuators uniformly as bindings once
   Stage 2 proves out in real-world setups, and optionally attach `energy_sensor`
   (`kWh`) alongside `#2`.
-
-### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
-
-- **Priority:** `P4` · **Effort:** Stage 0 `S` · Stage 1 `M` · Stage 2 `S` ·
-  **Risk:** `Low` (advisory only; never touches lighting or phase control)
-- **Scientific assessment of pre-harvest timing:** Harvesting a few hours
-  before lights-on is plausible (lower canopy temp, reduced transpiration,
-  lower leaf starch) but lacks controlled peer-reviewed kraut studies showing
-  measurable quality gains (similar to the 48 h darkness myth in Field Guide
-  Ch. 9). It should be treated strictly as an optional low-cost preference,
-  never overriding trichome maturity or safe working visibility.
-- **Stages:**
-  - **Stage 0 — Field Guide (`S`, EN + DE):** Add *"Harvest right before
-    lights-on"* to Ch. 9 (*Plausible, unproven*) and a practical Ch. 8 note on
-    using a green/low-intensity headlamp during guarded dark periods (the
-    in-app inspection light stays blocked per Invariant #4).
-  - **Stage 1 — Readiness section (`M`):** Advisory late-flower section in the
-    Run card / Journal subview: flower-day reference window (genetics/recipe +
-    optional `expected_harvest_day` in run metadata), structured trichome log
-    (`clear % / cloudy % / amber %` + optional macro photo linking to `#27`)
-    with trend estimate, and a pre-harvest checklist leading into *"Start
-    Drying"* (`60/60`).
-  - **Stage 2 — Optional harvest slot hint (`S`):** Opt-in run setting (`any
-    time` default / `end of dark period`) showing a photoperiod-derived slot
-    hint and optional one-shot `harvest_slot_open` trigger when marked ready.
-- **Rejected:** Automatic "ready to harvest" decisions or phase switches;
-  forced pre-harvest dark windows; any grow-light control around harvest.
-- **Change checklist:** `docs/guide/{en,de}/08-*.md` + `09-*.md` (strict EN/DE
-  parity, `Ca…is` citation rule), `locale/{en,de}.json`, `locale/field_guide/*`,
-  run metadata & journal services, `persistence/*` if structured,
-  `frontend/schemas.py` + `ws_types.ts`, Run/Journal cards, `docs/DASHBOARD.md`,
-  DST-safe photoperiod tests.
-- **Open questions:** Genetics-level typical windows vs. per-cultivar free
-  entry? Check drying-space readiness in the hint? Dedicated `trichome_check`
-  category vs. structured note?
 
 ### 36. Try-It Demo Instance for Interested Users
 

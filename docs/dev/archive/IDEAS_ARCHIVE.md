@@ -30,8 +30,11 @@ Original idea numbers are preserved so references from
 | **26** | Settings Hub — All Configuration in One Searchable, Tiered Place | `M`–`L` | `Unreleased` |
 | **27** | Editable Photos in the Journal (Caption, Star, Timelapse Exclusion & Multi-Photo Linking) | `S`–`M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
+| **29** | Harvest Readiness Assistant (Trichomes, Flower-Day Window, One-Shot Harvest Slot) | `S`–`M` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
 | **31** | Climate Time Series in the Export (Hourly LTS, Day/Night Split, `climate.csv`, Sparklines) | `S`–`M` | `Unreleased` |
+| **32** | Save AI Grow Check Results to the Journal | `S`–`M` | `Unreleased` |
+| **33** | AI Grow Check as a Conversation (Echoed Question + Follow-Ups) | `M` | `Unreleased` |
 | **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
 | **35** | Dedicated Camera Card (Live View, Dark-Period Guard, Snapshot Button, Recent Strip & Compare) | `M` | `Unreleased` |
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
@@ -503,3 +506,27 @@ Original idea numbers are preserved so references from
   attachments (dark-period-guarded when re-requested), per-growbox concurrency
   & `2 s` cooldown rate-limiting, and in-memory-only thread state unless
   explicitly saved via `#32`.
+
+### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.5, Stages 0–2)
+- **Effort:** `S`–`M`
+- **Summary:** Shipped a strictly advisory harvest-readiness workflow (zero
+  light control, zero automatic phase switches, strict Invariant #4 dark-period
+  protection). Stage 0 added the *"Harvesting right before lights-on"*
+  (`Plausible, unproven`) myth-check to Field Guide Ch. 09 and the practical
+  dark-period external headlamp note to Ch. 08 (EN + DE). Stage 1 added pure
+  clock-free `engine/harvest.py` (genetics-level Photoperiod `56–70` flower-day
+  and Autoflower `65–85` total-day windows, optional `expected_harvest_day`
+  override, structured `TrichomeReading` + linear maturity trend, and Lung Room
+  `60/60` drying-readiness assessment), bumped `STORAGE_MINOR_VERSION` to `23`
+  with `trichome_check` journal category + structured split validation, exposed
+  additive `expected_harvest_day` and `trichome_reading` in `grow-report.v1`
+  JSON & Markdown exports, and rendered the flowering-stage **Harvest
+  Readiness** section in `custom:kraut-control-run-card` alongside 3-segment
+  trichome readouts and composer/edit inputs in
+  `custom:kraut-control-journal-card`. Stage 2 added opt-in
+  `harvest_slot_preference` (`any_time` default vs. `end_of_dark_period`) +
+  `harvest_ready_marked`, DST-safe `2 h` pre-lights-on advisory slot hints, and
+  the disabled-by-default diagnostic `harvest_slot_open` binary sensor,
+  trigger, and condition with strict one-shot latching per activation.

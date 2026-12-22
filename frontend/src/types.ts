@@ -94,9 +94,13 @@ export type {
   CuringOverviewPayload,
   DeviationLocaleItem,
   DeviationRecord,
+  DryingReadinessStatus,
   FieldGuideConfig,
   FieldGuideTabKey,
   GrowboxOverviewPayload,
+  HarvestReferenceBasis,
+  HarvestSlotPreference,
+  HarvestWindowStatus,
   IrrigationMetricReading,
   IrrigationMetricStatus,
   IrrigationOverviewPayload,
@@ -115,6 +119,7 @@ export type {
   JournalSnapshotItem,
   JournalTimelineItem,
   JournalTimelineKind,
+  JournalTrichomeReading,
   LastAiCheckInfo,
   LightCycleMode,
   LightCyclePayload,
@@ -144,6 +149,8 @@ export type {
   RunCarbonFilterPayload,
   RunCarbonFilterStatus,
   RunEnergyPayload,
+  RunHarvestReadinessPayload,
+  RunLatestTrichomeReading,
   RunLimitingFactor,
   RunOverviewEntities,
   RunOverviewPayload,
@@ -181,6 +188,7 @@ export type {
   TentTargets,
   TentZoneEntityRef,
   TransitionAction,
+  TrichomeStage,
 } from "./generated/ws_types.ts";
 
 export type CalculatorKey = "dli" | "vpd" | "night" | "ec";

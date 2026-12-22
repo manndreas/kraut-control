@@ -21,6 +21,7 @@ from .export_schema import (
     ExportGrowthPhase,
     ExportJournalCategory,
     ExportJournalEntry,
+    ExportTrichomeReading,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -306,4 +307,12 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
         if meta.included_sections:
             ai_meta["included_sections"] = list(meta.included_sections)
         result["ai_metadata"] = ai_meta
+    if entry.trichome_reading is not None:
+        tr = entry.trichome_reading
+        trichome_dict: ExportTrichomeReading = {
+            "clear_pct": tr.clear_pct,
+            "cloudy_pct": tr.cloudy_pct,
+            "amber_pct": tr.amber_pct,
+        }
+        result["trichome_reading"] = trichome_dict
     return result

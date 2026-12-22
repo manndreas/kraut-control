@@ -237,10 +237,11 @@ mode: single
 
 ## Example 6 — Guard Custom Automations With KrautControl Conditions
 
-All eight conditions (`condensation_risk`, `dark_period_light_leak`,
+All ten conditions (`condensation_risk`, `dark_period_light_leak`,
 `device_fault`, `irrigation_lockout`, `curing_burp_needed`,
-`drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`) share
-the same YAML shape (`behavior: any` or `all`):
+`drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`,
+`phase_plan_due`, `harvest_slot_open`) share the same YAML shape
+(`behavior: any` or `all`):
 
 ```yaml
 conditions:
@@ -288,4 +289,30 @@ target:
   device_id: YOUR_GROWBOX_DEVICE_ID
 data:
   allow_dark: false
+```
+
+## Example 9 — Opt-In One-Shot End-of-Dark Harvest Slot Reminder
+
+Requires enabling the diagnostic `binary_sensor.<growbox>_advisory_harvest_slot_open`
+entity, selecting `end_of_dark_period` as the run's harvest slot preference,
+and checking **Mark ready for harvest** in the **Run & Maintenance** card.
+Strictly advisory — never switches lights or phases automatically:
+
+```yaml
+alias: "Grow: Notify once when end-of-dark harvest slot opens"
+description: Send a one-shot mobile reminder during the final 2 hours before lights-on.
+triggers:
+  - trigger: kraut_control.harvest_slot_open
+    target:
+      device_id: YOUR_GROWBOX_DEVICE_ID
+    options:
+      behavior: first
+      for: "00:00:00"
+conditions: []
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: "KrautControl · Advisory Harvest Slot Open"
+      message: "Pre-lights-on harvest window is open (use an external dim green/low-intensity headlamp if harvesting in the dark)."
+mode: single
 ```

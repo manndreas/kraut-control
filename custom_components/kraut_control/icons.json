@@ -22,6 +22,9 @@
       "drying_equilibrium_ready": {
         "default": "mdi:check-decagram"
       },
+      "harvest_slot_open": {
+        "default": "mdi:weather-sunset-up"
+      },
       "irrigation_lockout": {
         "default": "mdi:water-off"
       },

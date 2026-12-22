@@ -26,10 +26,12 @@ import {
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type {
+  HarvestSlotPreference,
   HomeAssistant,
   LightsOnShiftPayload,
   RunCarbonFilterPayload,
   RunEnergyPayload,
+  RunHarvestReadinessPayload,
   RunOverviewPayload,
   RunPhasePlanPayload,
 } from "../../types.ts";
@@ -45,16 +47,22 @@ import {
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
+  dryingReadinessLabelKey,
   formatCurrency,
   formatDecimal,
+  formatDryingDetail,
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatSlotWindowLocal,
   formatTariff,
   formatWatts,
+  harvestWindowLabelKey,
+  harvestWindowTone,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
   limitingFactorKey,
+  parseTrichomeSplit,
   phaseAccentColor,
   phaseIcon,
   type RunCardConfig,
@@ -65,6 +73,7 @@ import {
   type StabilityPresentation,
   stabilityTone,
   statusToneIcon,
+  trichomeStageLabelKey,
 } from "./helpers.ts";
 import { RUN_CARD_STYLES } from "./styles.ts";
 
@@ -92,7 +101,7 @@ export {
 };
 
 interface ScopedActionError {
-  scope: "akf" | "lifecycle" | "plan" | "shift";
+  scope: "akf" | "lifecycle" | "plan" | "shift" | "harvest";
   message: string;
 }
 
@@ -116,6 +125,15 @@ export class KrautControlRunCard extends LitElement {
     _planDraft: { state: true },
     _savingPlan: { state: true },
     _cancellingShift: { state: true },
+    _editingHarvestTarget: { state: true },
+    _harvestTargetDraft: { state: true },
+    _savingHarvest: { state: true },
+    _loggingTrichomes: { state: true },
+    _trichomeClear: { state: true },
+    _trichomeCloudy: { state: true },
+    _trichomeAmber: { state: true },
+    _trichomeNote: { state: true },
+    _savingTrichomes: { state: true },
   };
 
   static getStubConfig(): RunCardConfig {
@@ -146,6 +164,15 @@ export class KrautControlRunCard extends LitElement {
   declare private _planDraft: Record<string, number>;
   declare private _savingPlan: boolean;
   declare private _cancellingShift: boolean;
+  declare private _editingHarvestTarget: boolean;
+  declare private _harvestTargetDraft: string;
+  declare private _savingHarvest: boolean;
+  declare private _loggingTrichomes: boolean;
+  declare private _trichomeClear: string;
+  declare private _trichomeCloudy: string;
+  declare private _trichomeAmber: string;
+  declare private _trichomeNote: string;
+  declare private _savingTrichomes: boolean;
 
   constructor() {
     super();
@@ -156,6 +183,15 @@ export class KrautControlRunCard extends LitElement {
     this._planDraft = {};
     this._savingPlan = false;
     this._cancellingShift = false;
+    this._editingHarvestTarget = false;
+    this._harvestTargetDraft = "";
+    this._savingHarvest = false;
+    this._loggingTrichomes = false;
+    this._trichomeClear = "10";
+    this._trichomeCloudy = "75";
+    this._trichomeAmber = "15";
+    this._trichomeNote = "";
+    this._savingTrichomes = false;
     this._widget = new WidgetDataController<RunOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_run_overview",
       fallbackType: "kraut_control/run_overview",
@@ -177,6 +213,8 @@ export class KrautControlRunCard extends LitElement {
     this._actionError = null;
     this._editingPlan = false;
     this._planDraft = {};
+    this._editingHarvestTarget = false;
+    this._loggingTrichomes = false;
     this._confirm.close(false);
     this._widget.resetForConfig(targetChanged, false, {
       resync: targetChanged || this._config.language !== prevLanguage || !this._widget.data,
@@ -195,6 +233,7 @@ export class KrautControlRunCard extends LitElement {
     const data = this._widget.data;
     let rows = 3;
     if (data?.phase_plan) rows += 1;
+    if (data?.harvest_readiness) rows += 2;
     if (data?.energy) rows += 2;
     if (data?.carbon_filter) rows += 1;
     return rows;
@@ -234,6 +273,7 @@ export class KrautControlRunCard extends LitElement {
         data.entities?.run_day,
         data.entities?.stability_score,
         data.phase_plan?.phase_plan_due_entity_id,
+        data.harvest_readiness?.harvest_slot_entity_id,
         data.energy?.run_energy_entity_id,
         data.energy?.lifetime_energy_entity_id,
         data.energy?.run_cost_entity_id,
@@ -372,7 +412,7 @@ export class KrautControlRunCard extends LitElement {
   }
 
   private _renderActionError(
-    scope: "akf" | "lifecycle" | "plan" | "shift",
+    scope: "akf" | "lifecycle" | "plan" | "shift" | "harvest",
   ): TemplateResult | typeof nothing {
     if (!this._actionError || this._actionError.scope !== scope) return nothing;
     return html`
@@ -1139,6 +1179,1015 @@ export class KrautControlRunCard extends LitElement {
     `;
   }
 
+  private _toggleHarvestTargetEditor(hr: RunHarvestReadinessPayload): void {
+    this._actionError = null;
+    this._editingHarvestTarget = !this._editingHarvestTarget;
+    if (this._editingHarvestTarget) {
+      this._harvestTargetDraft =
+        hr.expected_harvest_day != null ? String(hr.expected_harvest_day) : "";
+    }
+  }
+
+  private _toggleTrichomeLogger(): void {
+    this._actionError = null;
+    this._loggingTrichomes = !this._loggingTrichomes;
+  }
+
+  private async _updateHarvestMetadata(
+    data: RunOverviewPayload,
+    serviceData: Record<string, unknown>,
+    toastKey: RunCardI18nKey,
+  ): Promise<void> {
+    const hass = this._widget.hass;
+    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    if (!hass || !targetEid || this._savingHarvest) return;
+    this._savingHarvest = true;
+    this._actionError = null;
+    try {
+      await callHaService(hass, "kraut_control", "update_run_metadata", serviceData, {
+        entity_id: targetEid,
+      });
+      this._editingHarvestTarget = false;
+      showToast(this._t(toastKey), { host: this, kind: "success" });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._actionError = {
+        scope: "harvest",
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+      };
+    } finally {
+      this._savingHarvest = false;
+    }
+  }
+
+  private async _saveHarvestTargetDay(data: RunOverviewPayload, clear: boolean): Promise<void> {
+    const parsed = clear ? 0 : Number.parseInt(this._harvestTargetDraft.trim(), 10);
+    if (!clear && (!Number.isFinite(parsed) || parsed < 21 || parsed > 240)) return;
+    await this._updateHarvestMetadata(
+      data,
+      { expected_harvest_day: parsed },
+      "harvest_target_saved_toast",
+    );
+  }
+
+  private async _setHarvestSlotPreference(
+    data: RunOverviewPayload,
+    pref: HarvestSlotPreference,
+  ): Promise<void> {
+    await this._updateHarvestMetadata(
+      data,
+      { harvest_slot_preference: pref },
+      "harvest_slot_updated_toast",
+    );
+  }
+
+  private async _toggleHarvestReady(data: RunOverviewPayload, nextVal: boolean): Promise<void> {
+    await this._updateHarvestMetadata(
+      data,
+      { harvest_ready_marked: nextVal },
+      "harvest_ready_updated_toast",
+    );
+  }
+
+  private async _submitTrichomeCheck(data: RunOverviewPayload, ev: Event): Promise<void> {
+    ev.preventDefault();
+    const hass = this._widget.hass;
+    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    const split = parseTrichomeSplit(
+      this._trichomeClear,
+      this._trichomeCloudy,
+      this._trichomeAmber,
+    );
+    if (!hass || !targetEid || !split.valid || this._savingTrichomes) return;
+    this._savingTrichomes = true;
+    this._actionError = null;
+    const summaryText =
+      this._trichomeNote.trim() ||
+      `${split.clear}% clear · ${split.cloudy}% cloudy · ${split.amber}% amber`;
+    try {
+      await callHaService(
+        hass,
+        "kraut_control",
+        "add_journal_entry",
+        {
+          category: "trichome_check",
+          text: summaryText,
+          trichome_clear_pct: split.clear,
+          trichome_cloudy_pct: split.cloudy,
+          trichome_amber_pct: split.amber,
+        },
+        { entity_id: targetEid },
+      );
+      this._loggingTrichomes = false;
+      this._trichomeNote = "";
+      showToast(this._t("trichome_saved_toast"), { host: this, kind: "success" });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._actionError = {
+        scope: "harvest",
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+      };
+    } finally {
+      this._savingTrichomes = false;
+    }
+  }
+
+  private _renderHarvestReadinessBlock(
+    data: RunOverviewPayload,
+    hr: RunHarvestReadinessPayload,
+    lang: string,
+    hasTargetEntity: boolean,
+  ): TemplateResult {
+    const winTone = harvestWindowTone(hr.window_status);
+    const dayRatioKey: RunCardI18nKey =
+      hr.reference_basis === "total_day" ? "harvest_total_day_ratio" : "harvest_flower_day_ratio";
+    const dayRatioText = this._t(dayRatioKey, {
+      day: hr.current_day,
+      start: hr.window_start_day,
+      end: hr.window_end_day,
+    });
+    const progressPct = Math.max(0, Math.min(100, hr.progress_pct));
+    const latest = hr.latest_trichomes ?? null;
+    const dryingDetail = formatDryingDetail(hr.drying_room_temp_c, hr.drying_room_rh_pct, lang);
+    const dryingLabel = this._t(
+      dryingReadinessLabelKey(hr.drying_readiness_status),
+      dryingDetail ? { detail: dryingDetail } : undefined,
+    );
+    const dryingOk = hr.drying_readiness_status === "ready";
+    const dryingWarn =
+      hr.drying_readiness_status === "warm" ||
+      hr.drying_readiness_status === "humid" ||
+      hr.drying_readiness_status === "dry" ||
+      hr.drying_readiness_status === "cold";
+    const slotWindowStr = formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang);
+    const split = parseTrichomeSplit(
+      this._trichomeClear,
+      this._trichomeCloudy,
+      this._trichomeAmber,
+    );
+
+    return html`
+      <div class="run-section run-harvest-block" data-harvest-readiness="true">
+        <div class="run-sec-head">
+          <span class="run-sec-title">
+            <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
+            <span>${this._t("harvest_heading")}</span>
+            <kc-tooltip
+              label=${this._t("harvest_tooltip_label")}
+              text=${this._t("harvest_tooltip")}
+            ></kc-tooltip>
+          </span>
+          <span class="run-harvest-head-right">
+            <span class="kc-chip run-harvest-chip is-${winTone}" data-harvest-window-status=${hr.window_status}>
+              ${this._t(harvestWindowLabelKey(hr.window_status))}
+            </span>
+            ${
+              hasTargetEntity
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-btn-secondary kc-btn-sm"
+                    data-harvest-target-toggle="true"
+                    aria-expanded=${this._editingHarvestTarget ? "true" : "false"}
+                    @click=${() => this._toggleHarvestTargetEditor(hr)}
+                  >
+                    <ha-icon icon="mdi:calendar-edit-outline" aria-hidden="true"></ha-icon>
+                    <span>${this._t("harvest_edit_target_btn")}</span>
+                  </button>
+                `
+                : nothing
+            }
+          </span>
+        </div>
+
+        <div class="run-harvest-window-row">
+          <span class="run-harvest-day-lbl kc-tabular">${dayRatioText}</span>
+          ${
+            hr.expected_harvest_day != null
+              ? html`<span class="kc-chip run-harvest-target-chip kc-tabular" data-expected-harvest-day=${hr.expected_harvest_day}>
+                ${this._t("harvest_target_day_badge", { day: hr.expected_harvest_day })}
+              </span>`
+              : nothing
+          }
+        </div>
+        <div
+          class="run-akf-track"
+          role="progressbar"
+          aria-label=${dayRatioText}
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow=${Math.round(progressPct)}
+        >
+          <div
+            class="run-akf-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
+            style="width: ${progressPct.toFixed(1)}%"
+          ></div>
+        </div>
+
+        ${
+          this._editingHarvestTarget
+            ? html`
+              <div class="run-harvest-inline-box" data-harvest-target-editor="true">
+                <input
+                  type="number"
+                  class="run-plan-input kc-tabular"
+                  min="21"
+                  max="240"
+                  step="1"
+                  data-harvest-target-input="true"
+                  placeholder=${this._t("harvest_target_placeholder")}
+                  .value=${this._harvestTargetDraft}
+                  @input=${(ev: Event) => {
+                    this._harvestTargetDraft = (ev.target as HTMLInputElement).value;
+                  }}
+                />
+                <button
+                  type="button"
+                  class="kc-btn-tonal kc-btn-sm"
+                  data-harvest-target-save="true"
+                  ?disabled=${this._savingHarvest}
+                  @click=${() => void this._saveHarvestTargetDay(data, false)}
+                >
+                  ${this._t("harvest_target_save")}
+                </button>
+                ${
+                  hr.expected_harvest_day != null
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-btn-secondary kc-btn-sm"
+                        data-harvest-target-clear="true"
+                        ?disabled=${this._savingHarvest}
+                        @click=${() => void this._saveHarvestTargetDay(data, true)}
+                      >
+                        ${this._t("harvest_target_clear")}
+                      </button>
+                    `
+                    : nothing
+                }
+              </div>
+            `
+            : nothing
+        }
+
+        <div class="run-trichome-box" data-trichome-summary="true">
+          <div class="run-trichome-head">
+            <span class="run-trichome-title">
+              <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
+              <span>${this._t("trichome_heading")}</span>
+              <span class="run-trichome-stage">· ${this._t(trichomeStageLabelKey(hr.trichome_stage))}</span>
+            </span>
+            ${
+              hasTargetEntity
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-btn-secondary kc-btn-sm"
+                    data-trichome-log-toggle="true"
+                    aria-expanded=${this._loggingTrichomes ? "true" : "false"}
+                    @click=${() => this._toggleTrichomeLogger()}
+                  >
+                    <ha-icon icon=${this._loggingTrichomes ? "mdi:close" : "mdi:plus"} aria-hidden="true"></ha-icon>
+                    <span>${this._t(this._loggingTrichomes ? "trichome_log_close" : "trichome_log_btn")}</span>
+                  </button>
+                `
+                : nothing
+            }
+          </div>
+
+          ${
+            latest
+              ? html`
+                <div class="run-trichome-bar" role="img" aria-label=${this._t("trichome_latest", {
+                  clear: latest.clear_pct,
+                  cloudy: latest.cloudy_pct,
+                  amber: latest.amber_pct,
+                  day: latest.run_day,
+                })}>
+                  ${latest.clear_pct > 0 ? html`<span class="run-tri-seg is-clear" style="width: ${latest.clear_pct}%"></span>` : nothing}
+                  ${latest.cloudy_pct > 0 ? html`<span class="run-tri-seg is-cloudy" style="width: ${latest.cloudy_pct}%"></span>` : nothing}
+                  ${latest.amber_pct > 0 ? html`<span class="run-tri-seg is-amber" style="width: ${latest.amber_pct}%"></span>` : nothing}
+                </div>
+                <div class="run-trichome-meta kc-tabular">
+                  <span>${this._t("trichome_latest", {
+                    clear: latest.clear_pct,
+                    cloudy: latest.cloudy_pct,
+                    amber: latest.amber_pct,
+                    day: latest.run_day,
+                  })}</span>
+                  ${
+                    hr.estimated_days_to_target != null
+                      ? html`<span class="run-trichome-trend" data-trichome-trend="true">
+                        ${
+                          hr.estimated_days_to_target === 0
+                            ? this._t("trichome_trend_ready")
+                            : this._t("trichome_trend_days", { days: hr.estimated_days_to_target })
+                        }
+                      </span>`
+                      : nothing
+                  }
+                </div>
+              `
+              : html`<span class="run-harvest-muted">${this._t("trichome_none")}</span>`
+          }
+
+          ${
+            this._loggingTrichomes
+              ? html`
+                <form
+                  class="run-trichome-form"
+                  data-trichome-log-form="true"
+                  @submit=${(ev: Event) => void this._submitTrichomeCheck(data, ev)}
+                >
+                  <div class="run-trichome-inputs">
+                    <label class="run-plan-field">
+                      <span class="run-plan-field-lbl">${this._t("trichome_clear_lbl")}</span>
+                      <input
+                        type="number"
+                        class="run-plan-input kc-tabular"
+                        min="0"
+                        max="100"
+                        step="1"
+                        data-trichome-input="clear"
+                        .value=${this._trichomeClear}
+                        @input=${(ev: Event) => {
+                          this._trichomeClear = (ev.target as HTMLInputElement).value;
+                        }}
+                      />
+                    </label>
+                    <label class="run-plan-field">
+                      <span class="run-plan-field-lbl">${this._t("trichome_cloudy_lbl")}</span>
+                      <input
+                        type="number"
+                        class="run-plan-input kc-tabular"
+                        min="0"
+                        max="100"
+                        step="1"
+                        data-trichome-input="cloudy"
+                        .value=${this._trichomeCloudy}
+                        @input=${(ev: Event) => {
+                          this._trichomeCloudy = (ev.target as HTMLInputElement).value;
+                        }}
+                      />
+                    </label>
+                    <label class="run-plan-field">
+                      <span class="run-plan-field-lbl">${this._t("trichome_amber_lbl")}</span>
+                      <input
+                        type="number"
+                        class="run-plan-input kc-tabular"
+                        min="0"
+                        max="100"
+                        step="1"
+                        data-trichome-input="amber"
+                        .value=${this._trichomeAmber}
+                        @input=${(ev: Event) => {
+                          this._trichomeAmber = (ev.target as HTMLInputElement).value;
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    class="run-plan-input"
+                    maxlength="240"
+                    data-trichome-note="true"
+                    placeholder=${this._t("trichome_note_placeholder")}
+                    .value=${this._trichomeNote}
+                    @input=${(ev: Event) => {
+                      this._trichomeNote = (ev.target as HTMLInputElement).value;
+                    }}
+                  />
+                  ${
+                    !split.valid
+                      ? html`<span class="run-trichome-err" data-trichome-sum-err="true">
+                        ${this._t("trichome_sum_error", { sum: split.sum })}
+                      </span>`
+                      : nothing
+                  }
+                  <div class="run-plan-editor-actions">
+                    <button
+                      type="submit"
+                      class="kc-btn-tonal kc-btn-sm"
+                      data-trichome-save="true"
+                      ?disabled=${!split.valid || this._savingTrichomes}
+                    >
+                      ${this._t(this._savingTrichomes ? "phase_plan_saving" : "trichome_save_btn")}
+                    </button>
+                  </div>
+                </form>
+              `
+              : nothing
+          }
+        </div>
+
+        <ul class="run-harvest-checklist" aria-label=${this._t("harvest_checklist_heading")}>
+          <li class="run-harvest-check-item ${hr.trichome_count > 0 ? "is-done" : ""}">
+            <ha-icon
+              icon=${hr.trichome_count > 0 ? "mdi:check-circle" : "mdi:circle-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>
+              ${
+                hr.trichome_count > 0
+                  ? this._t("harvest_check_trichomes_done", { count: hr.trichome_count })
+                  : this._t("harvest_check_trichomes_todo")
+              }
+            </span>
+          </li>
+          <li
+            class="run-harvest-check-item ${dryingOk ? "is-done" : dryingWarn ? "is-warn" : ""}"
+            data-drying-readiness=${hr.drying_readiness_status}
+          >
+            <ha-icon
+              icon=${dryingOk ? "mdi:check-circle" : dryingWarn ? "mdi:alert-circle-outline" : "mdi:information-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>${dryingLabel}</span>
+          </li>
+          <li class="run-harvest-check-item">
+            <ha-icon icon="mdi:scissors-cutting" aria-hidden="true"></ha-icon>
+            <span>${this._t("harvest_check_tools")}</span>
+          </li>
+        </ul>
+
+        <div class="run-harvest-slot-box" data-harvest-slot-box="true">
+          <div class="run-harvest-slot-controls">
+            <div class="run-harvest-slot-seg" role="group" aria-label=${this._t("harvest_slot_heading")}>
+              <button
+                type="button"
+                class="kc-btn-secondary kc-btn-sm ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
+                data-harvest-slot-pref="any_time"
+                aria-pressed=${hr.harvest_slot_preference === "any_time" ? "true" : "false"}
+                ?disabled=${!hasTargetEntity || this._savingHarvest}
+                @click=${() => void this._setHarvestSlotPreference(data, "any_time")}
+              >
+                ${this._t("harvest_slot_any_time")}
+              </button>
+              <button
+                type="button"
+                class="kc-btn-secondary kc-btn-sm ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
+                data-harvest-slot-pref="end_of_dark_period"
+                aria-pressed=${hr.harvest_slot_preference === "end_of_dark_period" ? "true" : "false"}
+                ?disabled=${!hasTargetEntity || this._savingHarvest}
+                @click=${() => void this._setHarvestSlotPreference(data, "end_of_dark_period")}
+              >
+                ${this._t("harvest_slot_end_of_dark")}
+              </button>
+            </div>
+            ${
+              hasTargetEntity
+                ? html`
+                  <label class="run-harvest-ready-lbl">
+                    <input
+                      type="checkbox"
+                      data-harvest-ready-toggle="true"
+                      .checked=${hr.harvest_ready_marked}
+                      ?disabled=${this._savingHarvest}
+                      @change=${(ev: Event) =>
+                        void this._toggleHarvestReady(
+                          data,
+                          (ev.target as HTMLInputElement).checked,
+                        )}
+                    />
+                    <span>${this._t("harvest_ready_toggle")}</span>
+                  </label>
+                `
+                : nothing
+            }
+          </div>
+          ${
+            hr.harvest_slot_preference === "end_of_dark_period" &&
+            hr.slot_available &&
+            slotWindowStr
+              ? html`
+                <div
+                  class="run-harvest-slot-hint kc-tabular ${hr.slot_open_now ? "is-open" : ""}"
+                  data-harvest-slot-hint=${hr.slot_open_now ? "open" : "upcoming"}
+                >
+                  <ha-icon
+                    icon=${hr.slot_open_now ? "mdi:weather-sunset-up" : "mdi:clock-outline"}
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <span>
+                    ${this._t(hr.slot_open_now ? "harvest_slot_open_now" : "harvest_slot_next", {
+                      window: slotWindowStr,
+                    })}
+                  </span>
+                </div>
+                <span class="run-harvest-muted">${this._t("harvest_slot_advisory_note")}</span>
+              `
+              : nothing
+          }
+        </div>
+
+        ${this._renderActionError("harvest")}
+      </div>
+    `;
+  }
+
+  private _toggleHarvestTargetEditor(hr: RunHarvestReadinessPayload): void {
+    this._actionError = null;
+    this._editingHarvestTarget = !this._editingHarvestTarget;
+    if (this._editingHarvestTarget) {
+      this._harvestTargetDraft =
+        hr.expected_harvest_day != null ? String(hr.expected_harvest_day) : "";
+    }
+  }
+
+  private _toggleTrichomeLogger(): void {
+    this._actionError = null;
+    this._loggingTrichomes = !this._loggingTrichomes;
+  }
+
+  private async _updateHarvestMetadata(
+    data: RunOverviewPayload,
+    serviceData: Record<string, unknown>,
+    toastKey: RunCardI18nKey,
+  ): Promise<void> {
+    const hass = this._widget.hass;
+    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    if (!hass || !targetEid || this._savingHarvest) return;
+    this._savingHarvest = true;
+    this._actionError = null;
+    try {
+      await callHaService(hass, "kraut_control", "update_run_metadata", serviceData, {
+        entity_id: targetEid,
+      });
+      this._editingHarvestTarget = false;
+      showToast(this._t(toastKey), { host: this, kind: "success" });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._actionError = {
+        scope: "harvest",
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+      };
+    } finally {
+      this._savingHarvest = false;
+    }
+  }
+
+  private async _saveHarvestTargetDay(data: RunOverviewPayload, clear: boolean): Promise<void> {
+    const parsed = clear ? 0 : Number.parseInt(this._harvestTargetDraft.trim(), 10);
+    if (!clear && (!Number.isFinite(parsed) || parsed < 21 || parsed > 240)) return;
+    await this._updateHarvestMetadata(
+      data,
+      { expected_harvest_day: parsed },
+      "harvest_target_saved_toast",
+    );
+  }
+
+  private async _setHarvestSlotPreference(
+    data: RunOverviewPayload,
+    pref: HarvestSlotPreference,
+  ): Promise<void> {
+    await this._updateHarvestMetadata(
+      data,
+      { harvest_slot_preference: pref },
+      "harvest_slot_updated_toast",
+    );
+  }
+
+  private async _toggleHarvestReady(data: RunOverviewPayload, nextVal: boolean): Promise<void> {
+    await this._updateHarvestMetadata(
+      data,
+      { harvest_ready_marked: nextVal },
+      "harvest_ready_updated_toast",
+    );
+  }
+
+  private async _submitTrichomeCheck(data: RunOverviewPayload, ev: Event): Promise<void> {
+    ev.preventDefault();
+    const hass = this._widget.hass;
+    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    const split = parseTrichomeSplit(this._trichomeClear, this._trichomeCloudy, this._trichomeAmber);
+    if (!hass || !targetEid || !split.valid || this._savingTrichomes) return;
+    this._savingTrichomes = true;
+    this._actionError = null;
+    const summaryText =
+      this._trichomeNote.trim() ||
+      `${split.clear}% clear · ${split.cloudy}% cloudy · ${split.amber}% amber`;
+    try {
+      await callHaService(
+        hass,
+        "kraut_control",
+        "add_journal_entry",
+        {
+          category: "trichome_check",
+          text: summaryText,
+          trichome_clear_pct: split.clear,
+          trichome_cloudy_pct: split.cloudy,
+          trichome_amber_pct: split.amber,
+        },
+        { entity_id: targetEid },
+      );
+      this._loggingTrichomes = false;
+      this._trichomeNote = "";
+      showToast(this._t("trichome_saved_toast"), { host: this, kind: "success" });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._actionError = {
+        scope: "harvest",
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+      };
+    } finally {
+      this._savingTrichomes = false;
+    }
+  }
+
+  private _renderHarvestReadinessBlock(
+    data: RunOverviewPayload,
+    hr: RunHarvestReadinessPayload,
+    lang: string,
+    hasTargetEntity: boolean,
+  ): TemplateResult {
+    const winTone = harvestWindowTone(hr.window_status);
+    const dayRatioKey: RunCardI18nKey =
+      hr.reference_basis === "total_day"
+        ? "harvest_total_day_ratio"
+        : "harvest_flower_day_ratio";
+    const dayRatioText = this._t(dayRatioKey, {
+      day: hr.current_day,
+      start: hr.window_start_day,
+      end: hr.window_end_day,
+    });
+    const progressPct = Math.max(0, Math.min(100, hr.progress_pct));
+    const latest = hr.latest_trichomes ?? null;
+    const dryingDetail = formatDryingDetail(hr.drying_room_temp_c, hr.drying_room_rh_pct, lang);
+    const dryingLabel = this._t(
+      dryingReadinessLabelKey(hr.drying_readiness_status),
+      dryingDetail ? { detail: dryingDetail } : undefined,
+    );
+    const dryingOk = hr.drying_readiness_status === "ready";
+    const dryingWarn =
+      hr.drying_readiness_status === "warm" ||
+      hr.drying_readiness_status === "humid" ||
+      hr.drying_readiness_status === "dry" ||
+      hr.drying_readiness_status === "cold";
+    const slotWindowStr = formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang);
+    const split = parseTrichomeSplit(this._trichomeClear, this._trichomeCloudy, this._trichomeAmber);
+
+    return html`
+      <div class="run-section run-harvest-block" data-harvest-readiness="true">
+        <div class="run-sec-head">
+          <span class="run-sec-title">
+            <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
+            <span>${this._t("harvest_heading")}</span>
+            <kc-tooltip
+              label=${this._t("harvest_tooltip_label")}
+              text=${this._t("harvest_tooltip")}
+            ></kc-tooltip>
+          </span>
+          <span class="run-harvest-head-right">
+            <span class="kc-chip run-harvest-chip is-${winTone}" data-harvest-window-status=${hr.window_status}>
+              ${this._t(harvestWindowLabelKey(hr.window_status))}
+            </span>
+            ${
+              hasTargetEntity
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-btn-secondary kc-btn-sm"
+                    data-harvest-target-toggle="true"
+                    aria-expanded=${this._editingHarvestTarget ? "true" : "false"}
+                    @click=${() => this._toggleHarvestTargetEditor(hr)}
+                  >
+                    <ha-icon icon="mdi:calendar-edit-outline" aria-hidden="true"></ha-icon>
+                    <span>${this._t("harvest_edit_target_btn")}</span>
+                  </button>
+                `
+                : nothing
+            }
+          </span>
+        </div>
+
+        <div class="run-harvest-window-row">
+          <span class="run-harvest-day-lbl kc-tabular">${dayRatioText}</span>
+          ${
+            hr.expected_harvest_day != null
+              ? html`<span class="kc-chip run-harvest-target-chip kc-tabular" data-expected-harvest-day=${hr.expected_harvest_day}>
+                ${this._t("harvest_target_day_badge", { day: hr.expected_harvest_day })}
+              </span>`
+              : nothing
+          }
+        </div>
+        <div
+          class="run-akf-track"
+          role="progressbar"
+          aria-label=${dayRatioText}
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow=${Math.round(progressPct)}
+        >
+          <div
+            class="run-akf-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
+            style="width: ${progressPct.toFixed(1)}%"
+          ></div>
+        </div>
+
+        ${
+          this._editingHarvestTarget
+            ? html`
+              <div class="run-harvest-inline-box" data-harvest-target-editor="true">
+                <input
+                  type="number"
+                  class="run-plan-input kc-tabular"
+                  min="21"
+                  max="240"
+                  step="1"
+                  data-harvest-target-input="true"
+                  placeholder=${this._t("harvest_target_placeholder")}
+                  .value=${this._harvestTargetDraft}
+                  @input=${(ev: Event) => {
+                    this._harvestTargetDraft = (ev.target as HTMLInputElement).value;
+                  }}
+                />
+                <button
+                  type="button"
+                  class="kc-btn-tonal kc-btn-sm"
+                  data-harvest-target-save="true"
+                  ?disabled=${this._savingHarvest}
+                  @click=${() => void this._saveHarvestTargetDay(data, false)}
+                >
+                  ${this._t("harvest_target_save")}
+                </button>
+                ${
+                  hr.expected_harvest_day != null
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-btn-secondary kc-btn-sm"
+                        data-harvest-target-clear="true"
+                        ?disabled=${this._savingHarvest}
+                        @click=${() => void this._saveHarvestTargetDay(data, true)}
+                      >
+                        ${this._t("harvest_target_clear")}
+                      </button>
+                    `
+                    : nothing
+                }
+              </div>
+            `
+            : nothing
+        }
+
+        <div class="run-trichome-box" data-trichome-summary="true">
+          <div class="run-trichome-head">
+            <span class="run-trichome-title">
+              <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
+              <span>${this._t("trichome_heading")}</span>
+              <span class="run-trichome-stage">· ${this._t(trichomeStageLabelKey(hr.trichome_stage))}</span>
+            </span>
+            ${
+              hasTargetEntity
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-btn-secondary kc-btn-sm"
+                    data-trichome-log-toggle="true"
+                    aria-expanded=${this._loggingTrichomes ? "true" : "false"}
+                    @click=${() => this._toggleTrichomeLogger()}
+                  >
+                    <ha-icon icon=${this._loggingTrichomes ? "mdi:close" : "mdi:plus"} aria-hidden="true"></ha-icon>
+                    <span>${this._t(this._loggingTrichomes ? "trichome_log_close" : "trichome_log_btn")}</span>
+                  </button>
+                `
+                : nothing
+            }
+          </div>
+
+          ${
+            latest
+              ? html`
+                <div class="run-trichome-bar" role="img" aria-label=${this._t("trichome_latest", {
+                  clear: latest.clear_pct,
+                  cloudy: latest.cloudy_pct,
+                  amber: latest.amber_pct,
+                  day: latest.run_day,
+                })}>
+                  ${latest.clear_pct > 0 ? html`<span class="run-tri-seg is-clear" style="width: ${latest.clear_pct}%"></span>` : nothing}
+                  ${latest.cloudy_pct > 0 ? html`<span class="run-tri-seg is-cloudy" style="width: ${latest.cloudy_pct}%"></span>` : nothing}
+                  ${latest.amber_pct > 0 ? html`<span class="run-tri-seg is-amber" style="width: ${latest.amber_pct}%"></span>` : nothing}
+                </div>
+                <div class="run-trichome-meta kc-tabular">
+                  <span>${this._t("trichome_latest", {
+                    clear: latest.clear_pct,
+                    cloudy: latest.cloudy_pct,
+                    amber: latest.amber_pct,
+                    day: latest.run_day,
+                  })}</span>
+                  ${
+                    hr.estimated_days_to_target != null
+                      ? html`<span class="run-trichome-trend" data-trichome-trend="true">
+                        ${
+                          hr.estimated_days_to_target === 0
+                            ? this._t("trichome_trend_ready")
+                            : this._t("trichome_trend_days", { days: hr.estimated_days_to_target })
+                        }
+                      </span>`
+                      : nothing
+                  }
+                </div>
+              `
+              : html`<span class="run-harvest-muted">${this._t("trichome_none")}</span>`
+          }
+
+          ${
+            this._loggingTrichomes
+              ? html`
+                <form
+                  class="run-trichome-form"
+                  data-trichome-log-form="true"
+                  @submit=${(ev: Event) => void this._submitTrichomeCheck(data, ev)}
+                >
+                  <div class="run-trichome-inputs">
+                    <label class="run-plan-field">
+                      <span class="run-plan-field-lbl">${this._t("trichome_clear_lbl")}</span>
+                      <input
+                        type="number"
+                        class="run-plan-input kc-tabular"
+                        min="0"
+                        max="100"
+                        step="1"
+                        data-trichome-input="clear"
+                        .value=${this._trichomeClear}
+                        @input=${(ev: Event) => {
+                          this._trichomeClear = (ev.target as HTMLInputElement).value;
+                        }}
+                      />
+                    </label>
+                    <label class="run-plan-field">
+                      <span class="run-plan-field-lbl">${this._t("trichome_cloudy_lbl")}</span>
+                      <input
+                        type="number"
+                        class="run-plan-input kc-tabular"
+                        min="0"
+                        max="100"
+                        step="1"
+                        data-trichome-input="cloudy"
+                        .value=${this._trichomeCloudy}
+                        @input=${(ev: Event) => {
+                          this._trichomeCloudy = (ev.target as HTMLInputElement).value;
+                        }}
+                      />
+                    </label>
+                    <label class="run-plan-field">
+                      <span class="run-plan-field-lbl">${this._t("trichome_amber_lbl")}</span>
+                      <input
+                        type="number"
+                        class="run-plan-input kc-tabular"
+                        min="0"
+                        max="100"
+                        step="1"
+                        data-trichome-input="amber"
+                        .value=${this._trichomeAmber}
+                        @input=${(ev: Event) => {
+                          this._trichomeAmber = (ev.target as HTMLInputElement).value;
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    class="run-plan-input"
+                    maxlength="240"
+                    data-trichome-note="true"
+                    placeholder=${this._t("trichome_note_placeholder")}
+                    .value=${this._trichomeNote}
+                    @input=${(ev: Event) => {
+                      this._trichomeNote = (ev.target as HTMLInputElement).value;
+                    }}
+                  />
+                  ${
+                    !split.valid
+                      ? html`<span class="run-trichome-err" data-trichome-sum-err="true">
+                        ${this._t("trichome_sum_error", { sum: split.sum })}
+                      </span>`
+                      : nothing
+                  }
+                  <div class="run-plan-editor-actions">
+                    <button
+                      type="submit"
+                      class="kc-btn-tonal kc-btn-sm"
+                      data-trichome-save="true"
+                      ?disabled=${!split.valid || this._savingTrichomes}
+                    >
+                      ${this._t(this._savingTrichomes ? "phase_plan_saving" : "trichome_save_btn")}
+                    </button>
+                  </div>
+                </form>
+              `
+              : nothing
+          }
+        </div>
+
+        <ul class="run-harvest-checklist" aria-label=${this._t("harvest_checklist_heading")}>
+          <li class="run-harvest-check-item ${hr.trichome_count > 0 ? "is-done" : ""}">
+            <ha-icon
+              icon=${hr.trichome_count > 0 ? "mdi:check-circle" : "mdi:circle-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>
+              ${
+                hr.trichome_count > 0
+                  ? this._t("harvest_check_trichomes_done", { count: hr.trichome_count })
+                  : this._t("harvest_check_trichomes_todo")
+              }
+            </span>
+          </li>
+          <li
+            class="run-harvest-check-item ${dryingOk ? "is-done" : dryingWarn ? "is-warn" : ""}"
+            data-drying-readiness=${hr.drying_readiness_status}
+          >
+            <ha-icon
+              icon=${dryingOk ? "mdi:check-circle" : dryingWarn ? "mdi:alert-circle-outline" : "mdi:information-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>${dryingLabel}</span>
+          </li>
+          <li class="run-harvest-check-item">
+            <ha-icon icon="mdi:scissors-cutting" aria-hidden="true"></ha-icon>
+            <span>${this._t("harvest_check_tools")}</span>
+          </li>
+        </ul>
+
+        <div class="run-harvest-slot-box" data-harvest-slot-box="true">
+          <div class="run-harvest-slot-controls">
+            <div class="run-harvest-slot-seg" role="group" aria-label=${this._t("harvest_slot_heading")}>
+              <button
+                type="button"
+                class="kc-btn-secondary kc-btn-sm ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
+                data-harvest-slot-pref="any_time"
+                aria-pressed=${hr.harvest_slot_preference === "any_time" ? "true" : "false"}
+                ?disabled=${!hasTargetEntity || this._savingHarvest}
+                @click=${() => void this._setHarvestSlotPreference(data, "any_time")}
+              >
+                ${this._t("harvest_slot_any_time")}
+              </button>
+              <button
+                type="button"
+                class="kc-btn-secondary kc-btn-sm ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
+                data-harvest-slot-pref="end_of_dark_period"
+                aria-pressed=${hr.harvest_slot_preference === "end_of_dark_period" ? "true" : "false"}
+                ?disabled=${!hasTargetEntity || this._savingHarvest}
+                @click=${() => void this._setHarvestSlotPreference(data, "end_of_dark_period")}
+              >
+                ${this._t("harvest_slot_end_of_dark")}
+              </button>
+            </div>
+            ${
+              hasTargetEntity
+                ? html`
+                  <label class="run-harvest-ready-lbl">
+                    <input
+                      type="checkbox"
+                      data-harvest-ready-toggle="true"
+                      .checked=${hr.harvest_ready_marked}
+                      ?disabled=${this._savingHarvest}
+                      @change=${(ev: Event) =>
+                        void this._toggleHarvestReady(data, (ev.target as HTMLInputElement).checked)}
+                    />
+                    <span>${this._t("harvest_ready_toggle")}</span>
+                  </label>
+                `
+                : nothing
+            }
+          </div>
+          ${
+            hr.harvest_slot_preference === "end_of_dark_period" && hr.slot_available && slotWindowStr
+              ? html`
+                <div
+                  class="run-harvest-slot-hint kc-tabular ${hr.slot_open_now ? "is-open" : ""}"
+                  data-harvest-slot-hint=${hr.slot_open_now ? "open" : "upcoming"}
+                >
+                  <ha-icon
+                    icon=${hr.slot_open_now ? "mdi:weather-sunset-up" : "mdi:clock-outline"}
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <span>
+                    ${this._t(hr.slot_open_now ? "harvest_slot_open_now" : "harvest_slot_next", {
+                      window: slotWindowStr,
+                    })}
+                  </span>
+                </div>
+                <span class="run-harvest-muted">${this._t("harvest_slot_advisory_note")}</span>
+              `
+              : nothing
+          }
+        </div>
+
+        ${this._renderActionError("harvest")}
+      </div>
+    `;
+  }
+
   private _renderDayTrigger(
     kind: "run_day" | "phase_day",
     label: string,
@@ -1424,6 +2473,23 @@ export class KrautControlRunCard extends LitElement {
           ${
             data.phase_plan
               ? this._renderPhasePlanBlock(data, data.phase_plan, hasTargetEntity)
+              : nothing
+          }
+
+          ${
+            data.harvest_readiness
+              ? this._renderHarvestReadinessBlock(
+                  data,
+                  data.harvest_readiness,
+                  lang,
+                  hasTargetEntity,
+                )
+              : nothing
+          }
+
+          ${
+            data.harvest_readiness
+              ? this._renderHarvestReadinessBlock(data, data.harvest_readiness, lang, hasTargetEntity)
               : nothing
           }
 

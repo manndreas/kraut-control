@@ -19,9 +19,12 @@ from ..const import (
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     DEFAULT_ROOM_TO_TENT_GAIN,
+    HARVEST_SLOT_ANY_TIME,
+    HARVEST_SLOT_PREFERENCES,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
     MAX_CAMERA_LABEL_LENGTH,
+    MAX_EXPECTED_HARVEST_DAY,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     MAX_JOURNAL_BODY_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
@@ -32,6 +35,7 @@ from ..const import (
     MAX_RUN_HISTORY,
     MAX_SNAPSHOT_NOTE_LENGTH,
     MAX_VALID_TEMP_C,
+    MIN_EXPECTED_HARVEST_DAY,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_ROOM_TO_TENT_GAIN,
     MIN_VALID_TEMP_C,
@@ -53,6 +57,7 @@ from .store import (
     RunJournalEntry,
     RunMetadata,
     RunSnapshotRecord,
+    TrichomeReading,
     bound_run_snapshots,
 )
 
@@ -263,6 +268,9 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             and not isinstance(days, bool)
             and 1 <= days <= 365
         },
+        "harvest_ready_marked": bool(state.harvest_ready_marked),
+        "harvest_slot_fired_at": _dt_to_iso(state.harvest_slot_fired_at),
+        "harvest_slot_active_window_end": _dt_to_iso(state.harvest_slot_active_window_end),
         "current_run_snapshots": [
             _snapshot_record_to_dict(rec)
             for rec in bound_run_snapshots(state.current_run_snapshots)
@@ -328,6 +336,9 @@ def deserialize_stored_state(
         current_run_metadata=resolved_meta,
         current_run_phase_history=phase_history,
         current_run_phase_plan=_parse_phase_plan(raw.get("current_run_phase_plan")),
+        harvest_ready_marked=bool(raw.get("harvest_ready_marked", False)),
+        harvest_slot_fired_at=_iso_to_dt(raw.get("harvest_slot_fired_at")),
+        harvest_slot_active_window_end=_iso_to_dt(raw.get("harvest_slot_active_window_end")),
         current_run_snapshots=current_snapshots,
         current_run_journal=current_journal,
         run_history=run_history,
@@ -626,6 +637,31 @@ def _ai_metadata_from_dict(raw: Any) -> AiJournalMetadata | None:
     )
 
 
+def _trichome_reading_to_dict(reading: TrichomeReading) -> dict[str, int]:
+    return {
+        "clear_pct": max(0, min(100, int(reading.clear_pct))),
+        "cloudy_pct": max(0, min(100, int(reading.cloudy_pct))),
+        "amber_pct": max(0, min(100, int(reading.amber_pct))),
+    }
+
+
+def _trichome_reading_from_dict(raw: Any) -> TrichomeReading | None:
+    if not isinstance(raw, dict):
+        return None
+    vals: list[int] = []
+    for key in ("clear_pct", "cloudy_pct", "amber_pct"):
+        v = raw.get(key)
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+            return None
+        iv = int(round(v))
+        if iv < 0 or iv > 100:
+            return None
+        vals.append(iv)
+    if sum(vals) != 100:
+        return None
+    return TrichomeReading(clear_pct=vals[0], cloudy_pct=vals[1], amber_pct=vals[2])
+
+
 def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "entry_id": entry.entry_id,
@@ -644,6 +680,8 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         payload["body"] = entry.body
     if entry.ai_metadata is not None:
         payload["ai_metadata"] = _ai_metadata_to_dict(entry.ai_metadata)
+    if entry.trichome_reading is not None:
+        payload["trichome_reading"] = _trichome_reading_to_dict(entry.trichome_reading)
     if entry.snapshot_paths:
         payload["snapshot_paths"] = list(entry.snapshot_paths)
     if entry.burped_container_ids:
@@ -665,6 +703,7 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
     raw_body = _optional_str(raw.get("body"))
     body = raw_body[:MAX_JOURNAL_BODY_LENGTH] if raw_body is not None else None
     ai_metadata = _ai_metadata_from_dict(raw.get("ai_metadata"))
+    trichome_reading = _trichome_reading_from_dict(raw.get("trichome_reading"))
     raw_cids = raw.get("burped_container_ids")
     burped_ids: tuple[str, ...] = (
         tuple(dict.fromkeys(cid for item in raw_cids if (cid := _optional_str(item)) is not None))
@@ -692,6 +731,7 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         text=text[:MAX_JOURNAL_TEXT_LENGTH],
         body=body,
         ai_metadata=ai_metadata,
+        trichome_reading=trichome_reading,
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
@@ -715,6 +755,22 @@ def _optional_positive_float(value: Any) -> float | None:
     return None
 
 
+def _optional_harvest_day(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        val = int(value)
+        if MIN_EXPECTED_HARVEST_DAY <= val <= MAX_EXPECTED_HARVEST_DAY:
+            return val
+    return None
+
+
+def _harvest_slot_pref(value: Any) -> str:
+    if isinstance(value, str):
+        cleaned = value.strip().lower()
+        if cleaned in HARVEST_SLOT_PREFERENCES:
+            return cleaned
+    return HARVEST_SLOT_ANY_TIME
+
+
 def _run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
     return {
         "run_name": meta.run_name,
@@ -724,6 +780,8 @@ def _run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
         "plant_count": meta.plant_count,
         "substrate_note": meta.substrate_note,
         "dry_yield_grams": _finite_optional_round(meta.dry_yield_grams, 2),
+        "expected_harvest_day": meta.expected_harvest_day,
+        "harvest_slot_preference": _harvest_slot_pref(meta.harvest_slot_preference),
     }
 
 
@@ -738,6 +796,8 @@ def _run_metadata_from_dict(raw: Any) -> RunMetadata:
         plant_count=_optional_positive_int(raw.get("plant_count")),
         substrate_note=_optional_str(raw.get("substrate_note")),
         dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
+        expected_harvest_day=_optional_harvest_day(raw.get("expected_harvest_day")),
+        harvest_slot_preference=_harvest_slot_pref(raw.get("harvest_slot_preference")),
     )
 
 
@@ -754,6 +814,16 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         "plant_count": summary.plant_count,
         "substrate_note": summary.substrate_note,
         "dry_yield_grams": _finite_optional_round(summary.dry_yield_grams, 2),
+        **(
+            {"expected_harvest_day": summary.expected_harvest_day}
+            if summary.expected_harvest_day is not None
+            else {}
+        ),
+        **(
+            {"harvest_slot_preference": summary.harvest_slot_preference}
+            if summary.harvest_slot_preference != HARVEST_SLOT_ANY_TIME
+            else {}
+        ),
         "started_at": _dt_to_iso(summary.started_at),
         "finished_at": _dt_to_iso(summary.finished_at),
         "total_days": max(0, int(summary.total_days)),
@@ -840,6 +910,11 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
                     else {}
                 ),
                 **(
+                    {"trichome_reading": dict(item["trichome_reading"])}
+                    if "trichome_reading" in item
+                    else {}
+                ),
+                **(
                     {"snapshot_paths": list(item["snapshot_paths"])}
                     if "snapshot_paths" in item
                     else {}
@@ -912,6 +987,8 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         plant_count=_optional_positive_int(raw.get("plant_count")),
         substrate_note=_optional_str(raw.get("substrate_note")),
         dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
+        expected_harvest_day=_optional_harvest_day(raw.get("expected_harvest_day")),
+        harvest_slot_preference=_harvest_slot_pref(raw.get("harvest_slot_preference")),
         started_at=_iso_to_dt(raw.get("started_at")),
         electricity_price_per_kwh=_optional_non_negative_float(
             raw.get("electricity_price_per_kwh")

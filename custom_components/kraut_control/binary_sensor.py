@@ -15,6 +15,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coercion import days_since as _days_since
 from .const import (
@@ -31,6 +32,7 @@ from .coordinator.read_models import (
     assess_lung_room_mold,
     device_fault_active,
     entry_genetics,
+    is_harvest_slot_open_one_shot,
     light_leak_codes,
     reservoir_drift_state,
     sensor_degraded_active,
@@ -122,6 +124,38 @@ def _phase_plan_due_attributes(coord: KrautControlCoordinator) -> Mapping[str, A
         "planned_days": planned,
         "overdue_days": max(0, phase_day - planned) if (due and planned is not None) else 0,
         "phase_plan": {p.value: resolved[p] for p in PLAN_PHASES},
+    }
+
+
+def _harvest_slot_open_state(coord: KrautControlCoordinator) -> bool:
+    now_utc = coord.data.snapshot.now_utc
+    local_dt = coord.data.snapshot.local_dt or dt_util.as_local(now_utc)
+    is_open, _ = is_harvest_slot_open_one_shot(coord, now_utc=now_utc, local_dt=local_dt)
+    return is_open
+
+
+def _harvest_slot_open_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    now_utc = coord.data.snapshot.now_utc
+    local_dt = coord.data.snapshot.local_dt or dt_util.as_local(now_utc)
+    _, ev = is_harvest_slot_open_one_shot(coord, now_utc=now_utc, local_dt=local_dt)
+    return {
+        "harvest_ready_marked": ev.harvest_ready_marked,
+        "harvest_slot_preference": ev.slot_window.preference,
+        "slot_start_utc": (
+            ev.slot_window.window_start_utc.isoformat()
+            if ev.slot_window.window_start_utc is not None
+            else None
+        ),
+        "slot_end_utc": (
+            ev.slot_window.window_end_utc.isoformat()
+            if ev.slot_window.window_end_utc is not None
+            else None
+        ),
+        "reference_basis": ev.reference_basis,
+        "current_day": ev.current_day,
+        "window_start_day": ev.window_start_day,
+        "window_end_day": ev.window_end_day,
+        "expected_harvest_day": ev.expected_harvest_day,
     }
 
 
@@ -260,6 +294,15 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         is_on_fn=lambda _d: False,
         coord_is_on_fn=lambda c: _phase_plan_due_state(c)[0],
         extra_attrs_fn=_phase_plan_due_attributes,
+    ),
+    KrautControlBinarySensorDescription(
+        key="harvest_slot_open",
+        translation_key="harvest_slot_open",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        is_on_fn=lambda _d: False,
+        coord_is_on_fn=_harvest_slot_open_state,
+        extra_attrs_fn=_harvest_slot_open_attributes,
     ),
 )
 

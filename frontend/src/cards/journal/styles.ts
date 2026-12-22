@@ -406,6 +406,66 @@ export const JOURNAL_CARD_STYLES = css`
   }
 
   /* AI Grow Check journal entries (#32) */
+  .jr-trichome-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-card);
+  }
+
+  .jr-trichome-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .jr-trichome-err {
+    font-size: var(--kc-font-xs);
+    color: var(--error-color, #e53935);
+    font-weight: 500;
+  }
+
+  .jr-trichome-readout {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0 6px;
+  }
+
+  .jr-trichome-bar {
+    display: flex;
+    width: 100%;
+    max-width: 240px;
+    height: 7px;
+    border-radius: var(--kc-radius-pill);
+    overflow: hidden;
+    background: var(--kc-surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    gap: 1px;
+  }
+
+  .jr-tri-seg.is-clear {
+    background: #94a3b8;
+  }
+
+  .jr-tri-seg.is-cloudy {
+    background: color-mix(in srgb, #e2e8f0 75%, var(--primary-text-color));
+  }
+
+  .jr-tri-seg.is-amber {
+    background: #d97706;
+  }
+
+  .jr-trichome-summary {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--secondary-text-color);
+  }
+
+  /* AI Grow Check journal entries (#32) */
   .jr-ai-badge {
     display: inline-flex;
     align-items: center;

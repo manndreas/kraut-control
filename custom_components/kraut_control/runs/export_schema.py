@@ -36,6 +36,7 @@ type ExportJournalCategory = Literal[
     "transplant",
     "ipm",
     "milestone",
+    "trichome_check",
     "ai_check",
 ]
 type ExportSetupTier = Literal["none", "passive", "on_off", "stepped", "variable"]
@@ -103,6 +104,14 @@ class ExportAiJournalMetadata(TypedDict):
     turn_count: NotRequired[int]
 
 
+class ExportTrichomeReading(TypedDict):
+    """Structured trichome maturity percentages recorded in a journal entry (#29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
+
+
 class ExportJournalEntry(TypedDict):
     """Single timestamped grower journal note inside a grow run."""
 
@@ -115,6 +124,7 @@ class ExportJournalEntry(TypedDict):
     text: str
     body: NotRequired[str | None]
     ai_metadata: NotRequired[ExportAiJournalMetadata | None]
+    trichome_reading: NotRequired[ExportTrichomeReading | None]
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
@@ -250,6 +260,7 @@ class ExportRun(TypedDict):
     substrate_note: str | None
     dry_yield_grams: float | None
     yield_grams_per_kwh: float | None
+    expected_harvest_day: NotRequired[int | None]
     started_at: str | None
     finished_at: str | None
     total_days: int

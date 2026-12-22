@@ -71,6 +71,7 @@ _JOURNAL_CATEGORY_ICONS: Final[dict[str, str]] = {
     "transplant": "mdi:pot-outline",
     "ipm": "mdi:shield-bug-outline",
     "milestone": "mdi:flag-variant-outline",
+    "trichome_check": "mdi:magnify",
     "ai_check": "mdi:creation",
 }
 
@@ -173,6 +174,8 @@ def _serialize_timeline_items(
             timeline_entry["body"] = j_dict["body"]
         if "ai_metadata" in j_dict and j_dict["ai_metadata"] is not None:
             timeline_entry["ai_metadata"] = j_dict["ai_metadata"]
+        if "trichome_reading" in j_dict and j_dict["trichome_reading"] is not None:
+            timeline_entry["trichome_reading"] = j_dict["trichome_reading"]
         items.append(timeline_entry)
 
     for idx, snap in enumerate(snapshots):
@@ -312,6 +315,12 @@ def _build_active_run_summary(
         "yield_grams_per_kwh": compute_yield_grams_per_kwh(
             cur_meta.dry_yield_grams, view.energy_kwh
         ),
+        "expected_harvest_day": cur_meta.expected_harvest_day,
+        "harvest_slot_preference": (
+            "end_of_dark_period"
+            if cur_meta.harvest_slot_preference == "end_of_dark_period"
+            else "any_time"
+        ),
         "started_at": (
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
         ),
@@ -375,6 +384,12 @@ def _build_archived_run_summary(
         "substrate_note": run.substrate_note,
         "dry_yield_grams": run.dry_yield_grams,
         "yield_grams_per_kwh": run.yield_grams_per_kwh,
+        "expected_harvest_day": run.expected_harvest_day,
+        "harvest_slot_preference": (
+            "end_of_dark_period"
+            if run.harvest_slot_preference == "end_of_dark_period"
+            else "any_time"
+        ),
         "started_at": run.started_at.isoformat() if run.started_at is not None else None,
         "finished_at": run.finished_at.isoformat(),
         "total_days": run.total_days,

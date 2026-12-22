@@ -664,6 +664,260 @@ export const RUN_CARD_STYLES = css`
     gap: 8px;
   }
 
+  /* ── Block 2c: Advisory Harvest Readiness Assistant (#29) ──────────────── */
+  .run-harvest-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .run-harvest-chip {
+    font-size: var(--kc-font-xs);
+  }
+
+  .run-harvest-chip.is-ok {
+    background: color-mix(in srgb, #10b981 14%, var(--kc-surface-card));
+    border-color: color-mix(in srgb, #10b981 42%, transparent);
+  }
+
+  .run-harvest-chip.is-warn {
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, var(--kc-surface-card));
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 45%, transparent);
+  }
+
+  .run-harvest-window-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .run-harvest-day-lbl {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--primary-text-color);
+  }
+
+  .run-harvest-target-chip {
+    font-size: var(--kc-font-xs);
+    background: var(--run-tile-bg);
+  }
+
+  .run-harvest-inline-box {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+  }
+
+  .run-harvest-inline-box .run-plan-input {
+    width: 110px;
+  }
+
+  .run-trichome-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+  }
+
+  .run-trichome-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .run-trichome-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--primary-text-color);
+    --mdc-icon-size: 15px;
+  }
+
+  .run-trichome-stage {
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
+
+  .run-trichome-bar {
+    display: flex;
+    width: 100%;
+    height: 8px;
+    border-radius: var(--kc-radius-pill);
+    overflow: hidden;
+    background: var(--kc-surface-card);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    gap: 1px;
+  }
+
+  .run-tri-seg.is-clear {
+    background: #94a3b8;
+  }
+
+  .run-tri-seg.is-cloudy {
+    background: color-mix(in srgb, #e2e8f0 75%, var(--primary-text-color));
+  }
+
+  .run-tri-seg.is-amber {
+    background: #d97706;
+  }
+
+  .run-trichome-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+
+  .run-trichome-trend {
+    font-weight: 600;
+    color: var(--primary-text-color);
+  }
+
+  .run-trichome-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  .run-trichome-inputs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .run-trichome-err {
+    font-size: var(--kc-font-xs);
+    color: var(--run-icon-error);
+    font-weight: 500;
+  }
+
+  .run-harvest-muted {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+
+  .run-harvest-checklist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .run-harvest-check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.35;
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 15px;
+  }
+
+  .run-harvest-check-item ha-icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .run-harvest-check-item.is-done {
+    color: var(--primary-text-color);
+  }
+
+  .run-harvest-check-item.is-done ha-icon {
+    color: var(--run-icon-ok);
+  }
+
+  .run-harvest-check-item.is-warn {
+    color: var(--primary-text-color);
+  }
+
+  .run-harvest-check-item.is-warn ha-icon {
+    color: var(--run-icon-warn);
+  }
+
+  .run-harvest-slot-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .run-harvest-slot-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .run-harvest-slot-seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .run-harvest-slot-seg .is-active {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
+    color: var(--primary-text-color);
+    font-weight: 600;
+  }
+
+  .run-harvest-ready-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--primary-text-color);
+    cursor: pointer;
+    min-height: 28px;
+  }
+
+  .run-harvest-slot-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--primary-text-color);
+    --mdc-icon-size: 15px;
+  }
+
+  .run-harvest-slot-hint.is-open {
+    border-color: color-mix(in srgb, #10b981 48%, transparent);
+    background: color-mix(in srgb, #10b981 13%, var(--kc-surface-card));
+  }
+
+  .run-harvest-slot-hint.is-open ha-icon {
+    color: var(--run-icon-ok);
+  }
+
   /* ── Block 4: Guarded Lifecycle Actions & Contextual Confirmation Bar ──── */
   .run-actions-row {
     display: flex;

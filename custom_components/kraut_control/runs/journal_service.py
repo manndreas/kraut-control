@@ -31,6 +31,7 @@ from ..persistence import (
     RunJournalEntry,
     RunSnapshotRecord,
     StoredGrowboxState,
+    TrichomeReading,
 )
 from .journal import (
     async_backfill_climate_context,
@@ -89,6 +90,43 @@ def _normalize_journal_body(raw_body: str | None) -> str | None:
         return None
     cleaned = raw_body.strip()[:MAX_JOURNAL_BODY_LENGTH]
     return cleaned if cleaned else None
+
+
+def _parse_trichome_reading(
+    clear_pct: Any,
+    cloudy_pct: Any,
+    amber_pct: Any,
+) -> TrichomeReading | None:
+    """Validate optional trichome percentage split (0..100 integers summing to 100)."""
+    raw_vals = (clear_pct, cloudy_pct, amber_pct)
+    if all(v is None or v is UNSET for v in raw_vals):
+        return None
+    parsed: list[int] = []
+    for v in raw_vals:
+        if (
+            v is None
+            or v is UNSET
+            or isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or float(v) != int(v)
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_trichome_reading",
+            )
+        iv = int(v)
+        if iv < 0 or iv > 100:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_trichome_reading",
+            )
+        parsed.append(iv)
+    if sum(parsed) != 100:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_trichome_reading",
+        )
+    return TrichomeReading(clear_pct=parsed[0], cloudy_pct=parsed[1], amber_pct=parsed[2])
 
 
 def _normalize_ai_metadata(
@@ -248,6 +286,7 @@ async def _async_add_archived_journal_entry(
     clean_text: str,
     clean_body: str | None,
     resolved_ai_meta: AiJournalMetadata | None,
+    trichome_reading: TrichomeReading | None,
     safe_category: str,
     parsed_ts: datetime | None,
     attach_snapshot: bool,
@@ -321,6 +360,7 @@ async def _async_add_archived_journal_entry(
             text=clean_text,
             body=clean_body,
             ai_metadata=resolved_ai_meta,
+            trichome_reading=trichome_reading,
             canopy_temp_c=temp_c,
             canopy_rh_pct=rh_pct,
             leaf_vpd_kpa=vpd_kpa,
@@ -470,6 +510,9 @@ async def async_add_journal_entry(
     category: str = JOURNAL_CATEGORY_NOTE,
     body: str | None = None,
     ai_metadata: AiJournalMetadata | Mapping[str, Any] | None = None,
+    trichome_clear_pct: int | None = None,
+    trichome_cloudy_pct: int | None = None,
+    trichome_amber_pct: int | None = None,
     attach_snapshot: bool = False,
     use_latest_snapshot: bool = False,
     snapshot_path: str | None = None,
@@ -494,6 +537,9 @@ async def async_add_journal_entry(
     )
     clean_body = _normalize_journal_body(body)
     resolved_ai_meta = _normalize_ai_metadata(ai_metadata, category=safe_category)
+    trichome_reading = _parse_trichome_reading(
+        trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct
+    )
     burped_ids = _normalize_container_ids(curing_container_ids)
     explicit_snaps = _merge_explicit_snapshot_args(snapshot_path, snapshot_paths)
 
@@ -525,6 +571,7 @@ async def async_add_journal_entry(
             clean_text=clean_text,
             clean_body=clean_body,
             resolved_ai_meta=resolved_ai_meta,
+            trichome_reading=trichome_reading,
             safe_category=safe_category,
             parsed_ts=parsed_ts,
             attach_snapshot=attach_snapshot,
@@ -656,6 +703,7 @@ async def async_add_journal_entry(
             text=clean_text,
             body=clean_body,
             ai_metadata=resolved_ai_meta,
+            trichome_reading=trichome_reading,
             canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
             canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
             leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
@@ -787,6 +835,9 @@ async def async_update_journal_entry(
     text: Any = UNSET,
     body: Any = UNSET,
     category: Any = UNSET,
+    trichome_clear_pct: Any = UNSET,
+    trichome_cloudy_pct: Any = UNSET,
+    trichome_amber_pct: Any = UNSET,
     timestamp: Any = UNSET,
     snapshot_path: Any = UNSET,
     snapshot_paths: Any = UNSET,
@@ -808,6 +859,15 @@ async def async_update_journal_entry(
         cand_cat = category.strip().lower()
         if cand_cat in JOURNAL_CATEGORIES:
             validated_category = cand_cat
+
+    trichome_provided = any(
+        val is not UNSET for val in (trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct)
+    )
+    updated_trichome: TrichomeReading | None = None
+    if trichome_provided:
+        updated_trichome = _parse_trichome_reading(
+            trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct
+        )
 
     ts_update: tuple[datetime, int, str, int, float | None, float | None, float | None] | None = (
         None
@@ -862,6 +922,9 @@ async def async_update_journal_entry(
             ),
             text=cleaned_text if cleaned_text is not None else cur_existing.text,
             body=(_normalize_journal_body(body) if body is not UNSET else cur_existing.body),
+            trichome_reading=(
+                updated_trichome if trichome_provided else cur_existing.trichome_reading
+            ),
             canopy_temp_c=ts_update[4] if ts_update is not None else cur_existing.canopy_temp_c,
             canopy_rh_pct=ts_update[5] if ts_update is not None else cur_existing.canopy_rh_pct,
             leaf_vpd_kpa=ts_update[6] if ts_update is not None else cur_existing.leaf_vpd_kpa,

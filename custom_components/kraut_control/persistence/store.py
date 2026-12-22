@@ -14,6 +14,7 @@ from homeassistant.helpers.storage import Store
 from ..const import (
     DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
+    HARVEST_SLOT_ANY_TIME,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
@@ -86,6 +87,15 @@ class AiJournalMetadata:
 
 
 @dataclass(frozen=True, slots=True)
+class TrichomeReading:
+    """Hashable structured trichome maturity reading in percent (sum == 100, #29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
+
+
+@dataclass(frozen=True, slots=True)
 class RunJournalEntry:
     """Single timestamped grower journal note recorded during a grow run."""
 
@@ -98,6 +108,7 @@ class RunJournalEntry:
     text: str
     body: str | None = None
     ai_metadata: AiJournalMetadata | None = None
+    trichome_reading: TrichomeReading | None = None
     canopy_temp_c: float | None = None
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
@@ -149,7 +160,7 @@ class PhaseRecord:
 
 @dataclass(frozen=True, slots=True)
 class RunMetadata:
-    """Optional cultivar, genetics, substrate, and yield metadata for a grow run."""
+    """Optional cultivar, genetics, substrate, harvest-target, and yield metadata for a run."""
 
     run_name: str | None = None
     cultivar: str | None = None
@@ -158,6 +169,8 @@ class RunMetadata:
     plant_count: int | None = None
     substrate_note: str | None = None
     dry_yield_grams: float | None = None
+    expected_harvest_day: int | None = None
+    harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME
 
 
 def compute_yield_grams_per_kwh(
@@ -195,6 +208,8 @@ class LastRunSummary:
     plant_count: int | None = None
     substrate_note: str | None = None
     dry_yield_grams: float | None = None
+    expected_harvest_day: int | None = None
+    harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME
     started_at: datetime | None = None
     electricity_price_per_kwh: float | None = None
     estimated_cost: float | None = None
@@ -222,6 +237,8 @@ class LastRunSummary:
             plant_count=self.plant_count,
             substrate_note=self.substrate_note,
             dry_yield_grams=self.dry_yield_grams,
+            expected_harvest_day=self.expected_harvest_day,
+            harvest_slot_preference=self.harvest_slot_preference,
         )
 
     @property
@@ -251,6 +268,9 @@ class StoredGrowboxState:
     current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
     current_run_phase_plan: dict[str, int] = field(default_factory=dict)
+    harvest_ready_marked: bool = False
+    harvest_slot_fired_at: datetime | None = None
+    harvest_slot_active_window_end: datetime | None = None
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)

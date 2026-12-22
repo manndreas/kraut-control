@@ -17,6 +17,7 @@ import {
   type EntryEditDraft,
   formatClimateContext,
   formatJournalTimestamp,
+  parseOptionalTrichomeDraft,
 } from "./formatters.ts";
 import { phaseColor } from "./timeline.ts";
 
@@ -301,6 +302,82 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   @input=${(ev: Event) =>
                     props.onUpdateEditField("text", (ev.target as HTMLTextAreaElement).value)}
                 ></textarea>
+                ${
+                  props.editingEntry.category === "trichome_check" ||
+                  props.editingEntry.hadTrichomeReading
+                    ? (
+                        () => {
+                          const editTri = parseOptionalTrichomeDraft(
+                            props.editingEntry.trichomeClear,
+                            props.editingEntry.trichomeCloudy,
+                            props.editingEntry.trichomeAmber,
+                          );
+                          return html`
+                          <div class="jr-trichome-box" data-edit-trichomes=${entryId}>
+                            <div class="jr-trichome-grid">
+                              <div class="jr-field">
+                                <label class="kc-field-label">${L.trichome_clear} (%)</label>
+                                <input
+                                  class="kc-input kc-tabular"
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  data-edit-tri="clear"
+                                  .value=${props.editingEntry.trichomeClear}
+                                  @input=${(ev: Event) =>
+                                    props.onUpdateEditField(
+                                      "trichomeClear",
+                                      (ev.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              </div>
+                              <div class="jr-field">
+                                <label class="kc-field-label">${L.trichome_cloudy} (%)</label>
+                                <input
+                                  class="kc-input kc-tabular"
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  data-edit-tri="cloudy"
+                                  .value=${props.editingEntry.trichomeCloudy}
+                                  @input=${(ev: Event) =>
+                                    props.onUpdateEditField(
+                                      "trichomeCloudy",
+                                      (ev.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              </div>
+                              <div class="jr-field">
+                                <label class="kc-field-label">${L.trichome_amber} (%)</label>
+                                <input
+                                  class="kc-input kc-tabular"
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  data-edit-tri="amber"
+                                  .value=${props.editingEntry.trichomeAmber}
+                                  @input=${(ev: Event) =>
+                                    props.onUpdateEditField(
+                                      "trichomeAmber",
+                                      (ev.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              </div>
+                            </div>
+                            ${
+                              editTri.provided && !editTri.valid
+                                ? html`<span class="jr-trichome-err">${L.trichome_sum_hint}</span>`
+                                : nothing
+                            }
+                          </div>
+                        `;
+                        }
+                      )()
+                    : nothing
+                }
                 <div class="jr-field">
                   <label class="kc-field-label" for=${editTsId}>${L.date_time_label}</label>
                   <input
@@ -329,7 +406,15 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       type="submit"
                       class="kc-btn-tonal"
                       data-save-entry-edit=${entryId}
-                      ?disabled=${props.submitting || !props.editingEntry.text.trim()}
+                      ?disabled=${
+                        props.submitting ||
+                        !props.editingEntry.text.trim() ||
+                        !parseOptionalTrichomeDraft(
+                          props.editingEntry.trichomeClear,
+                          props.editingEntry.trichomeCloudy,
+                          props.editingEntry.trichomeAmber,
+                        ).valid
+                      }
                     >
                       <ha-icon
                         class=${props.submitting ? "jr-spin" : ""}
@@ -343,6 +428,25 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
               </form>
             `
             : html`
+              ${
+                item.trichome_reading
+                  ? html`
+                    <div class="jr-trichome-readout" data-trichome-reading=${entryId}>
+                      <div class="jr-trichome-bar" aria-hidden="true">
+                        ${item.trichome_reading.clear_pct > 0 ? html`<span class="jr-tri-seg is-clear" style="width: ${item.trichome_reading.clear_pct}%"></span>` : nothing}
+                        ${item.trichome_reading.cloudy_pct > 0 ? html`<span class="jr-tri-seg is-cloudy" style="width: ${item.trichome_reading.cloudy_pct}%"></span>` : nothing}
+                        ${item.trichome_reading.amber_pct > 0 ? html`<span class="jr-tri-seg is-amber" style="width: ${item.trichome_reading.amber_pct}%"></span>` : nothing}
+                      </div>
+                      <span class="jr-trichome-summary kc-tabular">
+                        ${L.trichome_summary
+                          .replace("{clear}", String(item.trichome_reading.clear_pct))
+                          .replace("{cloudy}", String(item.trichome_reading.cloudy_pct))
+                          .replace("{amber}", String(item.trichome_reading.amber_pct))}
+                      </span>
+                    </div>
+                  `
+                  : nothing
+              }
               <div class="jr-item-text">${item.text}</div>
               ${
                 hasAiBody

@@ -18,6 +18,7 @@ from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CONTAINER_NAME,
     CONF_EXHAUST_FAN,
+    CONF_GENETICS_TYPE,
     CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
@@ -27,11 +28,16 @@ from ..engine import (
     LIGHT_LEAK_EVENT_CODES,
     GeneticsType,
     GrowthPhase,
+    HarvestReadinessEvaluation,
     PersistentCounters,
     ProjectedRunCost,
     TickResult,
+    TrichomeSample,
+    advance_lights_on_shift,
     compute_psychrometrics,
     estimate_remaining_run_days,
+    evaluate_effective_photoperiod,
+    evaluate_harvest_readiness,
     project_run_electricity_cost,
 )
 from ..identifiers import strip_actuator_role_prefix
@@ -589,3 +595,114 @@ def evaluate_growbox_alerts(
         curing_burp_jars=tuple(burp_jars),
         carbon_filter_replace=filter_replace,
     )
+
+
+def evaluate_coordinator_harvest_readiness(
+    coord: Any,
+    *,
+    now_utc: datetime,
+    local_dt: datetime,
+) -> HarvestReadinessEvaluation:
+    """Evaluate advisory Harvest Readiness once as a shared read model (#29)."""
+    from ..runs.metrics import compute_run_summary_view
+
+    stored = coord.stored_state
+    data = coord.data
+    counters = data.result.counters if data is not None else stored.counters
+    view = compute_run_summary_view(
+        now=now_utc,
+        counters=counters,
+        active_phase=stored.active_phase,
+        flower_started_at=stored.flower_started_at,
+        completed_flower_days=stored.completed_flower_days,
+    )
+    meta = stored.current_run_metadata
+    genetics = entry_genetics(meta.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE))
+
+    cfg = coord.controller_config()
+    targets = coord.effective_targets()
+    shift, completed_on = advance_lights_on_shift(
+        counters.lights_on_shift,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+    )
+    _, _, effective_on, effective_hours_on = evaluate_effective_photoperiod(
+        local_time=local_dt.time(),
+        base_lights_on_time=completed_on or cfg.lights_on_time,
+        shift=shift,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        local_dt=local_dt,
+        now_utc=now_utc,
+    )
+
+    samples = [
+        TrichomeSample(
+            timestamp_utc=item.timestamp_utc,
+            run_day=item.run_day,
+            clear_pct=item.trichome_reading.clear_pct,
+            cloudy_pct=item.trichome_reading.cloudy_pct,
+            amber_pct=item.trichome_reading.amber_pct,
+        )
+        for item in stored.current_run_journal
+        if item.trichome_reading is not None
+    ]
+
+    lung_sub = coord.lung_room_subentry
+    lung_metrics = data.result.lung_room_metrics if data is not None else None
+    lung_env = data.snapshot.lung_room if data is not None else None
+    room_temp = (
+        lung_metrics.air_temp_c
+        if lung_metrics is not None
+        else (lung_env.temperature_c if lung_env is not None else None)
+    )
+    room_rh = (
+        lung_metrics.relative_humidity_pct
+        if lung_metrics is not None
+        else (lung_env.relative_humidity_pct if lung_env is not None else None)
+    )
+
+    return evaluate_harvest_readiness(
+        active_phase=stored.active_phase,
+        genetics=genetics,
+        run_day=view.total_days,
+        flower_day=view.flower_days,
+        expected_harvest_day=meta.expected_harvest_day,
+        harvest_slot_preference=meta.harvest_slot_preference,
+        harvest_ready_marked=stored.harvest_ready_marked,
+        trichome_samples=samples,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        lights_on_time=effective_on,
+        hours_on=effective_hours_on,
+        lock_light_off=targets.lock_light_off,
+        has_lung_room=lung_sub is not None,
+        lung_room_temp_c=room_temp,
+        lung_room_rh_pct=room_rh,
+    )
+
+
+def is_harvest_slot_open_one_shot(
+    coord: Any,
+    *,
+    now_utc: datetime,
+    local_dt: datetime,
+) -> tuple[bool, HarvestReadinessEvaluation]:
+    """Return ``(is_open_one_shot, evaluation)`` for the ``harvest_slot_open`` binary sensor."""
+    ev = evaluate_coordinator_harvest_readiness(coord, now_utc=now_utc, local_dt=local_dt)
+    stored = coord.stored_state
+    active_end = stored.harvest_slot_active_window_end
+    if (
+        not ev.slot_trigger_eligible
+        or stored.harvest_slot_fired_at is None
+        or active_end is None
+        or ev.slot_window.window_end_utc is None
+    ):
+        return False, ev
+    # Stay ON only for the single slot window that latched harvest_slot_fired_at (one-shot).
+    same_window = abs((ev.slot_window.window_end_utc - active_end).total_seconds()) <= 60.0
+    return same_window and now_utc < active_end, ev

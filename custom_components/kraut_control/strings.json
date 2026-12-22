@@ -133,7 +133,14 @@
         "transplant": "Transplant",
         "ipm": "IPM / Pest & Health",
         "milestone": "Milestone",
+        "trichome_check": "Trichome check",
         "ai_check": "AI Grow Check"
+      }
+    },
+    "harvest_slot_preference": {
+      "options": {
+        "any_time": "Any time (default)",
+        "end_of_dark_period": "End of dark period (optional hint)"
       }
     }
   },
@@ -1292,6 +1299,9 @@
       "phase_plan_due": {
         "name": "Phase plan end reached"
       },
+      "harvest_slot_open": {
+        "name": "Advisory harvest slot open"
+      },
       "lung_room_mold_risk": {
         "name": "Room mold / condensation risk"
       },
@@ -1512,6 +1522,18 @@
         "dry_yield_grams": {
           "name": "Dry yield (g)",
           "description": "Dry harvest weight in grams for g/kWh efficiency calculation (0 to clear)."
+        },
+        "expected_harvest_day": {
+          "name": "Expected harvest day (optional)",
+          "description": "Optional target flower day (photoperiod) or total day (autoflower) between 21 and 240 (0 to clear)."
+        },
+        "harvest_slot_preference": {
+          "name": "Harvest slot hint preference",
+          "description": "Optional advisory harvest-timing preference (Any time default or End of dark period; never controls grow lights)."
+        },
+        "harvest_ready_marked": {
+          "name": "Mark run harvest-ready",
+          "description": "Opt-in grower flag enabling the one-shot harvest_slot_open trigger for the active flowering run (never switches phases automatically)."
         }
       }
     },
@@ -1693,6 +1715,18 @@
           "name": "Category",
           "description": "Optional category tag for filtering and reporting."
         },
+        "trichome_clear_pct": {
+          "name": "Trichomes clear (%)",
+          "description": "Optional percentage of clear trichome heads (0–100; clear + cloudy + amber must total 100%)."
+        },
+        "trichome_cloudy_pct": {
+          "name": "Trichomes cloudy / milky (%)",
+          "description": "Optional percentage of cloudy/milky trichome heads (0–100; clear + cloudy + amber must total 100%)."
+        },
+        "trichome_amber_pct": {
+          "name": "Trichomes amber (%)",
+          "description": "Optional percentage of amber trichome heads (0–100; clear + cloudy + amber must total 100%)."
+        },
         "attach_snapshot": {
           "name": "Attach live camera snapshot",
           "description": "Capture a new tent-camera JPEG snapshot while lights are on (strictly skipped during dark periods and flowering nights)."
@@ -1750,6 +1784,18 @@
         "category": {
           "name": "Category",
           "description": "Updated category tag."
+        },
+        "trichome_clear_pct": {
+          "name": "Trichomes clear (%)",
+          "description": "Updated percentage of clear trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
+        },
+        "trichome_cloudy_pct": {
+          "name": "Trichomes cloudy / milky (%)",
+          "description": "Updated percentage of cloudy/milky trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
+        },
+        "trichome_amber_pct": {
+          "name": "Trichomes amber (%)",
+          "description": "Updated percentage of amber trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
         },
         "timestamp": {
           "name": "Entry timestamp",
@@ -1948,6 +1994,18 @@
           "name": "For at least"
         }
       }
+    },
+    "harvest_slot_open": {
+      "name": "Advisory harvest slot opened",
+      "description": "Optional one-shot trigger firing once when a flowering run marked harvest-ready enters the end-of-dark-period harvest slot (requires enabling the Advisory harvest slot open diagnostic binary sensor; strictly advisory and never controls grow lights).",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "conditions": {
@@ -2050,6 +2108,18 @@
     "phase_plan_due": {
       "name": "Planned phase duration reached",
       "description": "Checks whether the active growth phase currently exceeds its planned duration in days.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "harvest_slot_open": {
+      "name": "Advisory harvest slot open",
+      "description": "Checks whether a flowering run marked harvest-ready is currently inside its one-shot end-of-dark-period harvest slot.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"
@@ -2190,6 +2260,9 @@
     },
     "journal_text_empty": {
       "message": "Journal entry text must not be empty."
+    },
+    "invalid_trichome_reading": {
+      "message": "Trichome percentages must be whole numbers between 0 and 100 that sum to exactly 100%."
     },
     "journal_ai_check_limit_reached": {
       "message": "This grow run already has the maximum of {limit} saved AI Grow Check entries. Delete an older AI entry before saving a new one."

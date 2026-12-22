@@ -1066,8 +1066,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         plant_count: Any = UNSET,
         substrate_note: Any = UNSET,
         dry_yield_grams: Any = UNSET,
+        expected_harvest_day: Any = UNSET,
+        harvest_slot_preference: Any = UNSET,
+        harvest_ready_marked: Any = UNSET,
     ) -> tuple[str, RunMetadata, float | None]:
-        """Update cultivar, genetics, substrate, or dry yield metadata on an active or archived run."""
+        """Update cultivar, genetics, harvest target, or dry yield metadata on a run."""
+        harvest_control_changed = (
+            harvest_slot_preference is not UNSET or harvest_ready_marked is not UNSET
+        )
         async with self._tick_lock:
             try:
                 is_active, target_run_id, updated_meta, new_entry_genetics = (
@@ -1082,6 +1088,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         plant_count=plant_count,
                         substrate_note=substrate_note,
                         dry_yield_grams=dry_yield_grams,
+                        expected_harvest_day=expected_harvest_day,
+                        harvest_slot_preference=harvest_slot_preference,
+                        harvest_ready_marked=harvest_ready_marked,
                     )
                 )
             except KeyError as err:
@@ -1094,11 +1103,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self._sync_active_entry_genetics(new_entry_genetics)
             await self.store.async_save(self.stored_state)
 
-        # Genetics changes alter photoperiod/dark-period rules; other metadata only needs UI sync.
-        if is_active and new_entry_genetics is not None:
+        # Genetics changes alter photoperiod rules and harvest-ready edits may latch the slot.
+        if is_active and (new_entry_genetics is not None or harvest_control_changed):
             await self.async_refresh()
         else:
             self.async_update_listeners()
+        self.async_notify_journal_updated()
 
         matched_archived = self.find_archived_run(target_run_id)
         if is_active and matched_archived is None:
@@ -1155,6 +1165,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         category: str = JOURNAL_CATEGORY_NOTE,
         body: str | None = None,
         ai_metadata: AiJournalMetadata | Mapping[str, Any] | None = None,
+        trichome_clear_pct: int | None = None,
+        trichome_cloudy_pct: int | None = None,
+        trichome_amber_pct: int | None = None,
         attach_snapshot: bool = False,
         use_latest_snapshot: bool = False,
         snapshot_path: str | None = None,
@@ -1172,6 +1185,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             category=category,
             body=body,
             ai_metadata=ai_metadata,
+            trichome_clear_pct=trichome_clear_pct,
+            trichome_cloudy_pct=trichome_cloudy_pct,
+            trichome_amber_pct=trichome_amber_pct,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
             snapshot_path=snapshot_path,
@@ -1190,6 +1206,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         text: Any = UNSET,
         body: Any = UNSET,
         category: Any = UNSET,
+        trichome_clear_pct: Any = UNSET,
+        trichome_cloudy_pct: Any = UNSET,
+        trichome_amber_pct: Any = UNSET,
         timestamp: Any = UNSET,
         snapshot_path: Any = UNSET,
         snapshot_paths: Any = UNSET,
@@ -1202,6 +1221,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             text=text,
             body=body,
             category=category,
+            trichome_clear_pct=trichome_clear_pct,
+            trichome_cloudy_pct=trichome_cloudy_pct,
+            trichome_amber_pct=trichome_amber_pct,
             timestamp=timestamp,
             snapshot_path=snapshot_path,
             snapshot_paths=snapshot_paths,

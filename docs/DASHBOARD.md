@@ -53,24 +53,30 @@ hashed card chunks on demand):
   main screen):
   - **Grow Journal & Timeline Subview (`<tent>-journal`):** Wide 2-column
     layout with run switcher, inline run metadata editor (including
-    `dry_yield_grams` and `g/kWh`), collapsed `+ New entry` composer with
-    optional backdating, inline edit/delete for entries, direct `Snapshot now`
-    (strictly honoring the flowering dark-period guard), sleek phase progress
-    bar, collapsible monthly calendar, unified `Timeline | Notes | Photos |
-    Phases` tabs with a responsive Photos gallery grid, search/category filter,
-    progressive pagination, lightbox & timelapse GIF viewer, and contextual
-    `MD` / `JSON` / `ZIP` export drawer (see
+    `dry_yield_grams`, `g/kWh`, `expected_harvest_day`, and
+    `harvest_slot_preference`), collapsed `+ New entry` composer with
+    optional backdating and structured `trichome_check` percentage inputs
+    (`clear / cloudy / amber %`, summing to `100%`), inline edit/delete for
+    entries, 3-segment trichome readout bars on timeline rows, direct
+    `Snapshot now` (strictly honoring the flowering dark-period guard), sleek
+    phase progress bar, collapsible monthly calendar, unified `Timeline |
+    Notes | Photos | Phases` tabs with a responsive Photos gallery grid,
+    search/category filter, progressive pagination, lightbox & timelapse GIF
+    viewer, and contextual `MD` / `JSON` / `ZIP` export drawer (see
     [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md) for the versioned `report.json`
     schema) — paired with a right sidebar holding
     the live **Field Guide · Phase Tip** card (`custom:kraut-control-phase-tip-card`),
     the consolidated **Run & Maintenance** card (`custom:kraut-control-run-card`
     with run/phase days, **Current** vs. **Run average** stability, editable
     per-run **Phase plan** timeline with advisory due notice and active
-    light-shift chip, phase-aware energy & electricity cost forecast with
-    low–high range and compact *"Where does my power go?"* stacked role bar,
-    humidity-weighted carbon-filter wear & reset,
-    and inline-confirmed lifecycle actions), and the 24-hour **Activity**
-    `logbook` card.
+    light-shift chip, an advisory flowering-stage **Harvest Readiness**
+    section with genetics/target-day reference window, quick trichome split
+    logger + trend estimate, pre-harvest checklist with Lung Room `60/60`
+    drying readiness, and opt-in end-of-dark harvest slot hint, phase-aware
+    energy & electricity cost forecast with low–high range and compact *"Where
+    does my power go?"* stacked role bar, humidity-weighted carbon-filter wear
+    & reset, and inline-confirmed lifecycle actions), and the 24-hour
+    **Activity** `logbook` card.
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` grouped by role (with composite HRV
     supply/extract row, state-aware **Actual → Target** display — showing an

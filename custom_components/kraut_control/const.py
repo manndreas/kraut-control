@@ -184,7 +184,7 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 CONFIG_ENTRY_VERSION: Final = 1
 CONFIG_ENTRY_MINOR_VERSION: Final = 8
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 22
+STORAGE_MINOR_VERSION: Final = 23
 MAX_RUN_HISTORY: Final = 25
 MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
 MAX_AI_CHECK_ENTRIES_PER_RUN: Final = 20
@@ -208,6 +208,7 @@ JOURNAL_CATEGORY_DEFOLIATION: Final = "defoliation"
 JOURNAL_CATEGORY_TRANSPLANT: Final = "transplant"
 JOURNAL_CATEGORY_IPM: Final = "ipm"
 JOURNAL_CATEGORY_MILESTONE: Final = "milestone"
+JOURNAL_CATEGORY_TRICHOME_CHECK: Final = "trichome_check"
 JOURNAL_CATEGORY_AI_CHECK: Final = "ai_check"
 JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
     JOURNAL_CATEGORY_NOTE,
@@ -217,8 +218,26 @@ JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
     JOURNAL_CATEGORY_TRANSPLANT,
     JOURNAL_CATEGORY_IPM,
     JOURNAL_CATEGORY_MILESTONE,
+    JOURNAL_CATEGORY_TRICHOME_CHECK,
     JOURNAL_CATEGORY_AI_CHECK,
 )
+
+# Advisory Harvest Readiness Assistant defaults (#29)
+HARVEST_SLOT_ANY_TIME: Final = "any_time"
+HARVEST_SLOT_END_OF_DARK: Final = "end_of_dark_period"
+HARVEST_SLOT_PREFERENCES: Final[tuple[str, ...]] = (
+    HARVEST_SLOT_ANY_TIME,
+    HARVEST_SLOT_END_OF_DARK,
+)
+DEFAULT_HARVEST_SLOT_WINDOW_MINUTES: Final = 120
+PHOTOPERIOD_HARVEST_FLOWER_DAY_WINDOW: Final[tuple[int, int]] = (56, 70)
+AUTOFLOWER_HARVEST_TOTAL_DAY_WINDOW: Final[tuple[int, int]] = (65, 85)
+MIN_EXPECTED_HARVEST_DAY: Final = 21
+MAX_EXPECTED_HARVEST_DAY: Final = 240
+DRYING_READY_TEMP_MIN_C: Final = 16.0
+DRYING_READY_TEMP_MAX_C: Final = 20.5
+DRYING_READY_RH_MIN_PCT: Final = 50.0
+DRYING_READY_RH_MAX_PCT: Final = 62.0
 SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
 _REPO_BLOB_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob"
 _REPO_RAW_BASE_URL: Final = "https://raw.githubusercontent.com/manndreas/kraut-control"
@@ -534,6 +553,9 @@ CONF_BREEDER: Final = "breeder"
 CONF_PLANT_COUNT: Final = "plant_count"
 CONF_SUBSTRATE_NOTE: Final = "substrate_note"
 CONF_DRY_YIELD_GRAMS: Final = "dry_yield_grams"
+CONF_EXPECTED_HARVEST_DAY: Final = "expected_harvest_day"
+CONF_HARVEST_SLOT_PREFERENCE: Final = "harvest_slot_preference"
+CONF_HARVEST_READY_MARKED: Final = "harvest_ready_marked"
 CONF_RUN_NOTES: Final = "notes"
 CONF_SAVE_EXPORT: Final = "save_export"
 CONF_NEXT_PHASE: Final = "next_phase"

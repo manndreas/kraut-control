@@ -56,6 +56,16 @@ export type LightsOnShiftDirection = "later" | "earlier";
 
 export type RunPhasePlanStatus = "completed" | "active" | "upcoming";
 
+export type HarvestReferenceBasis = "flower_day" | "total_day";
+
+export type HarvestWindowStatus = "early" | "in_window" | "past_window";
+
+export type TrichomeStage = "none" | "immature" | "approaching" | "peak_window" | "late_amber";
+
+export type HarvestSlotPreference = "any_time" | "end_of_dark_period";
+
+export type DryingReadinessStatus = "ready" | "warm" | "humid" | "dry" | "cold" | "no_lung_room" | "unavailable";
+
 export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceiling" | "unavailable" | "neutral";
 
 export type OverviewAlertSeverity = "error" | "warning" | "info";
@@ -494,6 +504,8 @@ export interface JournalRunSummary {
   substrate_note?: string | null;
   dry_yield_grams?: number | null;
   yield_grams_per_kwh?: number | null;
+  expected_harvest_day?: number | null;
+  harvest_slot_preference?: HarvestSlotPreference;
   started_at: string | null;
   finished_at: string | null;
   total_days: number;
@@ -553,6 +565,12 @@ export interface JournalAiMetadata {
   turn_count?: number;
 }
 
+export interface JournalTrichomeReading {
+  clear_pct: number;
+  cloudy_pct: number;
+  amber_pct: number;
+}
+
 export interface JournalTimelineItem {
   id: string;
   kind: JournalTimelineKind;
@@ -571,6 +589,7 @@ export interface JournalTimelineItem {
   text?: string;
   body?: string | null;
   ai_metadata?: JournalAiMetadata | null;
+  trichome_reading?: JournalTrichomeReading | null;
   slot_key?: string | null;
   canopy_temp_c?: number | null;
   canopy_rh_pct?: number | null;
@@ -943,6 +962,38 @@ export interface RunPhasePlanPayload {
   phase_plan_due_entity_id?: string | null;
 }
 
+export interface RunLatestTrichomeReading {
+  clear_pct: number;
+  cloudy_pct: number;
+  amber_pct: number;
+  timestamp_utc: string;
+  run_day: number;
+}
+
+export interface RunHarvestReadinessPayload {
+  reference_basis: HarvestReferenceBasis;
+  current_day: number;
+  window_start_day: number;
+  window_end_day: number;
+  expected_harvest_day: number | null;
+  window_status: HarvestWindowStatus;
+  progress_pct: number;
+  trichome_count: number;
+  latest_trichomes?: RunLatestTrichomeReading | null;
+  trichome_stage: TrichomeStage;
+  estimated_days_to_target?: number | null;
+  harvest_slot_preference: HarvestSlotPreference;
+  harvest_ready_marked: boolean;
+  slot_available: boolean;
+  slot_open_now: boolean;
+  slot_start_utc?: string | null;
+  slot_end_utc?: string | null;
+  drying_readiness_status: DryingReadinessStatus;
+  drying_room_temp_c?: number | null;
+  drying_room_rh_pct?: number | null;
+  harvest_slot_entity_id?: string | null;
+}
+
 export interface RunOverviewEntities {
   status?: string | null;
   growth_phase?: string | null;
@@ -972,6 +1023,7 @@ export interface RunOverviewPayload {
   energy?: RunEnergyPayload | null;
   carbon_filter?: RunCarbonFilterPayload | null;
   phase_plan?: RunPhasePlanPayload | null;
+  harvest_readiness?: RunHarvestReadinessPayload | null;
   lights_on_shift?: LightsOnShiftPayload | null;
   entities?: RunOverviewEntities;
   server_now_utc?: string;

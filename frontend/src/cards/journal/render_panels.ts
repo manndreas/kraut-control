@@ -22,6 +22,7 @@ import {
   type LightboxMedia,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   type PhotoAttachMode,
+  parseOptionalTrichomeDraft,
   type RunMetadataDraft,
   runDisplayLabel,
 } from "./formatters.ts";
@@ -158,6 +159,40 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
               props.onUpdateField("dryYieldGrams", (ev.target as HTMLInputElement).value)}
           />
         </div>
+        <div class="jr-field">
+          <label class="kc-field-label" for="jr-meta-harvest-day">${L.expected_harvest_day_label}</label>
+          <input
+            id="jr-meta-harvest-day"
+            class="kc-input"
+            type="number"
+            min="21"
+            max="240"
+            step="1"
+            .value=${d.expectedHarvestDay}
+            @input=${(ev: Event) =>
+              props.onUpdateField("expectedHarvestDay", (ev.target as HTMLInputElement).value)}
+          />
+        </div>
+        <div class="jr-field">
+          <label class="kc-field-label" for="jr-meta-harvest-slot">${L.harvest_slot_label}</label>
+          <select
+            id="jr-meta-harvest-slot"
+            class="kc-select jr-full-select"
+            .value=${d.harvestSlotPreference}
+            @change=${(ev: Event) =>
+              props.onUpdateField("harvestSlotPreference", (ev.target as HTMLSelectElement).value)}
+          >
+            <option value="any_time" ?selected=${d.harvestSlotPreference !== "end_of_dark_period"}>
+              ${L.harvest_slot_any_time}
+            </option>
+            <option
+              value="end_of_dark_period"
+              ?selected=${d.harvestSlotPreference === "end_of_dark_period"}
+            >
+              ${L.harvest_slot_end_of_dark}
+            </option>
+          </select>
+        </div>
       </div>
 
       <div class="jr-composer-foot">
@@ -196,6 +231,9 @@ export interface ComposerProps {
   category: string;
   noteText: string;
   noteTimestamp: string;
+  trichomeClear: string;
+  trichomeCloudy: string;
+  trichomeAmber: string;
   backdateOpen: boolean;
   photoMode: PhotoAttachMode;
   selectedSnapshotPaths: readonly string[];
@@ -206,6 +244,7 @@ export interface ComposerProps {
   onClose: () => void;
   onCategoryChange: (catId: string) => void;
   onNoteTextChange: (text: string) => void;
+  onTrichomeChange: (field: "clear" | "cloudy" | "amber", value: string) => void;
   onToggleBackdate: () => void;
   onNoteTimestampChange: (ts: string) => void;
   onPhotoModeToggle: (mode: "capture" | "latest") => void;
@@ -232,7 +271,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   const canCapture = !isBackdated && Boolean(payload.can_capture_snapshot_now);
   const hasCamera = !isBackdated && Boolean(payload.has_camera);
   const hasLatest = !isBackdated && Boolean(payload.has_latest_snapshot);
-  const submitDisabled = props.submitting || !props.noteText.trim() || !props.entityId;
+  const showTrichomeInputs = props.category === "trichome_check";
+  const triState = showTrichomeInputs
+    ? parseOptionalTrichomeDraft(props.trichomeClear, props.trichomeCloudy, props.trichomeAmber)
+    : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  const submitDisabled =
+    props.submitting || !props.noteText.trim() || !props.entityId || !triState.valid;
 
   return html`
     <form class="jr-panel jr-composer" @submit=${props.onSubmit}>
@@ -282,6 +326,67 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         @input=${(ev: Event) =>
           props.onNoteTextChange((ev.target as HTMLTextAreaElement)?.value || "")}
       ></textarea>
+
+      ${
+        showTrichomeInputs
+          ? html`
+            <div class="jr-trichome-box" data-composer-trichomes="true">
+              <div class="jr-trichome-grid">
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-tri-clear">${L.trichome_clear} (%)</label>
+                  <input
+                    id="jr-tri-clear"
+                    class="kc-input kc-tabular"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    data-composer-tri="clear"
+                    .value=${props.trichomeClear}
+                    @input=${(ev: Event) =>
+                      props.onTrichomeChange("clear", (ev.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-tri-cloudy">${L.trichome_cloudy} (%)</label>
+                  <input
+                    id="jr-tri-cloudy"
+                    class="kc-input kc-tabular"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    data-composer-tri="cloudy"
+                    .value=${props.trichomeCloudy}
+                    @input=${(ev: Event) =>
+                      props.onTrichomeChange("cloudy", (ev.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-tri-amber">${L.trichome_amber} (%)</label>
+                  <input
+                    id="jr-tri-amber"
+                    class="kc-input kc-tabular"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    data-composer-tri="amber"
+                    .value=${props.trichomeAmber}
+                    @input=${(ev: Event) =>
+                      props.onTrichomeChange("amber", (ev.target as HTMLInputElement).value)}
+                  />
+                </div>
+              </div>
+              ${
+                triState.provided && !triState.valid
+                  ? html`<span class="jr-trichome-err" data-composer-tri-err="true">${L.trichome_sum_hint}</span>`
+                  : html`<span class="jr-field-hint kc-tabular">${L.trichome_sum_label.replace("{sum}", String(triState.sum))}</span>`
+              }
+            </div>
+          `
+          : nothing
+      }
 
       ${
         showBackdateInput

@@ -86,6 +86,7 @@ auto-generated from
 | `cultivar`, `breeder`, `substrate_note` | `string \| null` | Optional run metadata. |
 | `plant_count` | `integer \| null` | Optional plant count. |
 | `dry_yield_grams`, `yield_grams_per_kwh` | `number \| null` | Dry harvest yield (`g`) and energy efficiency (`g/kWh`). |
+| `expected_harvest_day` | `integer \| null` *(optional)* | Optional cultivar/breeder harvest target day (`21..240`; flowering days for photoperiod, total days for autoflower). |
 | `started_at`, `finished_at` | `string \| null` | ISO-8601 start/finish timestamps (`finished_at` is `null` while active). |
 | `total_days`, `flower_days` | `integer >= 0` | Elapsed total and flowering days. |
 | `drying_days`, `drying_energy_kwh`, `drying_finished_at` | `integer/number/string \| null` | Post-harvest drying summary once completed. |
@@ -95,7 +96,7 @@ auto-generated from
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
 | `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`, optional `energy_kwh`). |
 | `snapshots` | `ExportSnapshot[]` | Captured camera snapshots with run/phase day, optional `slot_key`, canopy `T`/`RH`/`VPD`, optional `camera_id` / `camera_label`, `note`, `starred`, and `exclude_from_timelapse`. |
-| `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional climate context, `snapshot_path`, and `snapshot_paths`. |
+| `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional `body`, `ai_metadata`, `trichome_reading` (`clear_pct` / `cloudy_pct` / `amber_pct`), climate context, `snapshot_path`, and `snapshot_paths`. |
 | `timelapse_path` | `string \| null` | Relative path to the primary `timelapse.gif`, if available. |
 | `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID when multi-camera timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |

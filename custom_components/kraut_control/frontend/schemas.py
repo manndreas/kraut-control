@@ -84,6 +84,19 @@ type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
 type RunForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
 type LightsOnShiftDirection = Literal["later", "earlier"]
 type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]
+type HarvestReferenceBasis = Literal["flower_day", "total_day"]
+type HarvestWindowStatus = Literal["early", "in_window", "past_window"]
+type TrichomeStage = Literal["none", "immature", "approaching", "peak_window", "late_amber"]
+type HarvestSlotPreference = Literal["any_time", "end_of_dark_period"]
+type DryingReadinessStatus = Literal[
+    "ready",
+    "warm",
+    "humid",
+    "dry",
+    "cold",
+    "no_lung_room",
+    "unavailable",
+]
 type OverviewMetricStatus = Literal[
     "in_range", "below", "above", "above_ceiling", "unavailable", "neutral"
 ]
@@ -593,6 +606,8 @@ class JournalRunSummary(TypedDict):
     substrate_note: NotRequired[str | None]
     dry_yield_grams: NotRequired[float | None]
     yield_grams_per_kwh: NotRequired[float | None]
+    expected_harvest_day: NotRequired[int | None]
+    harvest_slot_preference: NotRequired[HarvestSlotPreference]
     started_at: str | None
     finished_at: str | None
     total_days: int
@@ -658,6 +673,14 @@ class JournalAiMetadata(TypedDict):
     turn_count: NotRequired[int]
 
 
+class JournalTrichomeReading(TypedDict):
+    """Structured trichome maturity percentages attached to a journal entry (#29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
+
+
 class JournalTimelineItem(TypedDict):
     """Merged chronological phase, journal note, or snapshot item."""
 
@@ -678,6 +701,7 @@ class JournalTimelineItem(TypedDict):
     text: NotRequired[str]
     body: NotRequired[str | None]
     ai_metadata: NotRequired[JournalAiMetadata | None]
+    trichome_reading: NotRequired[JournalTrichomeReading | None]
     slot_key: NotRequired[str | None]
     canopy_temp_c: NotRequired[float | None]
     canopy_rh_pct: NotRequired[float | None]
@@ -1102,6 +1126,42 @@ class RunPhasePlanPayload(TypedDict):
     phase_plan_due_entity_id: NotRequired[str | None]
 
 
+class RunLatestTrichomeReading(TypedDict):
+    """Latest structured trichome reading shown in ``RunHarvestReadinessPayload`` (#29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
+    timestamp_utc: str
+    run_day: int
+
+
+class RunHarvestReadinessPayload(TypedDict):
+    """Advisory harvest readiness section in ``RunOverviewPayload`` (#29)."""
+
+    reference_basis: HarvestReferenceBasis
+    current_day: int
+    window_start_day: int
+    window_end_day: int
+    expected_harvest_day: int | None
+    window_status: HarvestWindowStatus
+    progress_pct: float
+    trichome_count: int
+    latest_trichomes: NotRequired[RunLatestTrichomeReading | None]
+    trichome_stage: TrichomeStage
+    estimated_days_to_target: NotRequired[int | None]
+    harvest_slot_preference: HarvestSlotPreference
+    harvest_ready_marked: bool
+    slot_available: bool
+    slot_open_now: bool
+    slot_start_utc: NotRequired[str | None]
+    slot_end_utc: NotRequired[str | None]
+    drying_readiness_status: DryingReadinessStatus
+    drying_room_temp_c: NotRequired[float | None]
+    drying_room_rh_pct: NotRequired[float | None]
+    harvest_slot_entity_id: NotRequired[str | None]
+
+
 class RunOverviewEntities(TypedDict):
     """Home Assistant entity IDs linked to the run overview card."""
 
@@ -1135,6 +1195,7 @@ class RunOverviewPayload(TypedDict):
     energy: NotRequired[RunEnergyPayload | None]
     carbon_filter: NotRequired[RunCarbonFilterPayload | None]
     phase_plan: NotRequired[RunPhasePlanPayload | None]
+    harvest_readiness: NotRequired[RunHarvestReadinessPayload | None]
     lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     entities: NotRequired[RunOverviewEntities]
     server_now_utc: NotRequired[str]

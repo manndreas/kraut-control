@@ -29,7 +29,10 @@ from ..const import (
     CONF_BREEDER,
     CONF_CULTIVAR,
     CONF_DRY_YIELD_GRAMS,
+    CONF_EXPECTED_HARVEST_DAY,
     CONF_GENETICS_TYPE,
+    CONF_HARVEST_READY_MARKED,
+    CONF_HARVEST_SLOT_PREFERENCE,
     CONF_NEXT_PHASE,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
@@ -43,8 +46,10 @@ from ..const import (
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
+    HARVEST_SLOT_PREFERENCES,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
+    MAX_EXPECTED_HARVEST_DAY,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     SERVICE_ADD_JOURNAL_ENTRY,
@@ -119,6 +124,9 @@ ATTR_EXTEND: Final = "extend"
 ATTR_JOURNAL_TEXT: Final = "text"
 ATTR_JOURNAL_BODY: Final = "body"
 ATTR_JOURNAL_CATEGORY: Final = "category"
+ATTR_TRICHOME_CLEAR_PCT: Final = "trichome_clear_pct"
+ATTR_TRICHOME_CLOUDY_PCT: Final = "trichome_cloudy_pct"
+ATTR_TRICHOME_AMBER_PCT: Final = "trichome_amber_pct"
 ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
 ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
 ATTR_TIMESTAMP: Final = "timestamp"
@@ -137,6 +145,9 @@ ATTR_BREEDER: Final = CONF_BREEDER
 ATTR_PLANT_COUNT: Final = CONF_PLANT_COUNT
 ATTR_SUBSTRATE_NOTE: Final = CONF_SUBSTRATE_NOTE
 ATTR_DRY_YIELD_GRAMS: Final = CONF_DRY_YIELD_GRAMS
+ATTR_EXPECTED_HARVEST_DAY: Final = CONF_EXPECTED_HARVEST_DAY
+ATTR_HARVEST_SLOT_PREFERENCE: Final = CONF_HARVEST_SLOT_PREFERENCE
+ATTR_HARVEST_READY_MARKED: Final = CONF_HARVEST_READY_MARKED
 ATTR_KEEP_PHASE_PLAN: Final = "keep_phase_plan"
 ATTR_TARGET_TIME: Final = "target_time"
 ATTR_MAX_MINUTES_PER_DAY: Final = "max_minutes_per_day"
@@ -234,6 +245,11 @@ _UPDATE_RUN_METADATA_FIELDS: VolDictType = {
     vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.Any(
         None, vol.All(_strict_float, vol.Range(min=0.0, max=10000.0))
     ),
+    vol.Optional(ATTR_EXPECTED_HARVEST_DAY): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=MAX_EXPECTED_HARVEST_DAY))
+    ),
+    vol.Optional(ATTR_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
+    vol.Optional(ATTR_HARVEST_READY_MARKED): cv.boolean,
 }
 UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
@@ -292,6 +308,9 @@ _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Optional(ATTR_JOURNAL_CATEGORY, default=JOURNAL_CATEGORY_NOTE): vol.In(
         list(JOURNAL_CATEGORIES)
     ),
+    vol.Optional(ATTR_TRICHOME_CLEAR_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
+    vol.Optional(ATTR_TRICHOME_CLOUDY_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
+    vol.Optional(ATTR_TRICHOME_AMBER_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
     vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
@@ -310,6 +329,15 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Optional(ATTR_JOURNAL_TEXT): cv.string,
     vol.Optional(ATTR_JOURNAL_BODY): vol.Any(None, cv.string),
     vol.Optional(ATTR_JOURNAL_CATEGORY): vol.In(list(JOURNAL_CATEGORIES)),
+    vol.Optional(ATTR_TRICHOME_CLEAR_PCT): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=100))
+    ),
+    vol.Optional(ATTR_TRICHOME_CLOUDY_PCT): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=100))
+    ),
+    vol.Optional(ATTR_TRICHOME_AMBER_PCT): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=100))
+    ),
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
     vol.Optional(ATTR_SNAPSHOT_PATHS): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
@@ -424,6 +452,17 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
     dry_yield_grams = (
         call.data[ATTR_DRY_YIELD_GRAMS] if ATTR_DRY_YIELD_GRAMS in call.data else UNSET
     )
+    expected_harvest_day = (
+        call.data[ATTR_EXPECTED_HARVEST_DAY] if ATTR_EXPECTED_HARVEST_DAY in call.data else UNSET
+    )
+    harvest_slot_preference = (
+        call.data[ATTR_HARVEST_SLOT_PREFERENCE]
+        if ATTR_HARVEST_SLOT_PREFERENCE in call.data
+        else UNSET
+    )
+    harvest_ready_marked = (
+        call.data[ATTR_HARVEST_READY_MARKED] if ATTR_HARVEST_READY_MARKED in call.data else UNSET
+    )
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
@@ -436,6 +475,9 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
             plant_count=plant_count,
             substrate_note=substrate_note,
             dry_yield_grams=dry_yield_grams,
+            expected_harvest_day=expected_harvest_day,
+            harvest_slot_preference=harvest_slot_preference,
+            harvest_ready_marked=harvest_ready_marked,
         )
         updated.append(
             {
@@ -448,6 +490,9 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
                 "plant_count": meta.plant_count,
                 "substrate_note": meta.substrate_note,
                 "dry_yield_grams": meta.dry_yield_grams,
+                "expected_harvest_day": meta.expected_harvest_day,
+                "harvest_slot_preference": meta.harvest_slot_preference,
+                "harvest_ready_marked": coord.stored_state.harvest_ready_marked,
                 "yield_grams_per_kwh": g_per_kwh,
             }
         )
@@ -644,6 +689,12 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     raw_body = call.data.get(ATTR_JOURNAL_BODY)
     body = str(raw_body) if raw_body is not None else None
     category = str(call.data.get(ATTR_JOURNAL_CATEGORY, JOURNAL_CATEGORY_NOTE))
+    raw_clear = call.data.get(ATTR_TRICHOME_CLEAR_PCT)
+    raw_cloudy = call.data.get(ATTR_TRICHOME_CLOUDY_PCT)
+    raw_amber = call.data.get(ATTR_TRICHOME_AMBER_PCT)
+    trichome_clear = int(raw_clear) if raw_clear is not None else None
+    trichome_cloudy = int(raw_cloudy) if raw_cloudy is not None else None
+    trichome_amber = int(raw_amber) if raw_amber is not None else None
     attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
     use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
     raw_snap_path = call.data.get(ATTR_SNAPSHOT_PATH)
@@ -666,6 +717,9 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             text=text,
             body=body,
             category=category,
+            trichome_clear_pct=trichome_clear,
+            trichome_cloudy_pct=trichome_cloudy,
+            trichome_amber_pct=trichome_amber,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
             snapshot_path=snapshot_path,
@@ -697,6 +751,15 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
     body = call.data[ATTR_JOURNAL_BODY] if ATTR_JOURNAL_BODY in call.data else UNSET
     category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
+    trichome_clear = (
+        call.data[ATTR_TRICHOME_CLEAR_PCT] if ATTR_TRICHOME_CLEAR_PCT in call.data else UNSET
+    )
+    trichome_cloudy = (
+        call.data[ATTR_TRICHOME_CLOUDY_PCT] if ATTR_TRICHOME_CLOUDY_PCT in call.data else UNSET
+    )
+    trichome_amber = (
+        call.data[ATTR_TRICHOME_AMBER_PCT] if ATTR_TRICHOME_AMBER_PCT in call.data else UNSET
+    )
     timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
     snapshot_path = call.data[ATTR_SNAPSHOT_PATH] if ATTR_SNAPSHOT_PATH in call.data else UNSET
     snapshot_paths = call.data[ATTR_SNAPSHOT_PATHS] if ATTR_SNAPSHOT_PATHS in call.data else UNSET
@@ -709,6 +772,9 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
             text=text,
             body=body,
             category=category,
+            trichome_clear_pct=trichome_clear,
+            trichome_cloudy_pct=trichome_cloudy,
+            trichome_amber_pct=trichome_amber,
             timestamp=timestamp,
             snapshot_path=snapshot_path,
             snapshot_paths=snapshot_paths,

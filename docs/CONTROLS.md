@@ -189,6 +189,7 @@ subentry under **Settings → Devices & services → KrautControl**:
 | `binary_sensor` | **Actuator at capacity** | Always *(disabled by default)* | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
 | `binary_sensor` | **Action hint active** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
 | `binary_sensor` | **Phase plan end reached** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
+| `binary_sensor` | **Advisory harvest slot open** | Always *(disabled by default)* | Opt-in one-shot advisory diagnostic sensor (no `PROBLEM` class); turns `on` once during the final `2 h` before scheduled lights-on when the active run uses `harvest_slot_preference: end_of_dark_period` and **Mark ready for harvest** (`harvest_ready_marked`) is enabled. Never controls lights or switches phases automatically; turns `off` when the slot closes and stays `off` on subsequent mornings until re-armed. Enables the `kraut_control.harvest_slot_open` trigger and condition. |
 
 ## Respectful Manual Override Tracking (`event.context`)
 
@@ -553,9 +554,14 @@ Logbook; `SupportsResponse.OPTIONAL`).
   Markdown renderer in the Journal card and included as a labeled blockquote in
   Markdown reports).
 - **`category`** *(optional, default `note`)*: `note`, `watering_feeding`,
-  `training`, `defoliation`, `transplant`, `ipm`, `milestone`, or `ai_check`
-  (capped at `20` `ai_check` entries per run; excluded from future AI prompts
-  by default).
+  `training`, `defoliation`, `transplant`, `ipm`, `milestone`,
+  `trichome_check`, or `ai_check` (capped at `20` `ai_check` entries per run;
+  excluded from future AI prompts by default).
+- **`trichome_clear_pct` / `trichome_cloudy_pct` / `trichome_amber_pct`**
+  *(optional integers `0..100`, all three together summing to `100`)*: Structured
+  trichome inspection split saved on the entry (most useful with
+  `category: trichome_check`), driving the Run card's advisory maturity trend
+  and exported in JSON & Markdown grow reports.
 - **`attach_snapshot`** *(optional, default `false`)*: Capture a new
   lights-on tent-camera JPEG snapshot and link it to the entry (strictly
   skipped during dark periods and flowering nights while still saving your
@@ -579,8 +585,9 @@ Logbook; `SupportsResponse.OPTIONAL`).
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 
 Edit (`text`, `body`, `category`, `timestamp`, `snapshot_path`,
-`snapshot_paths`) or permanently delete existing journal entries on the active
-run or any archived run.
+`snapshot_paths`, `trichome_clear_pct`, `trichome_cloudy_pct`,
+`trichome_amber_pct`) or permanently delete existing journal entries on the
+active run or any archived run.
 
 ### `kraut_control.delete_snapshot`
 
@@ -591,8 +598,12 @@ access immediately, and refreshes or removes the run's `timelapse.gif`.
 ### `kraut_control.update_run_metadata`
 
 Updates `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`,
-`substrate_note`, or `dry_yield_grams` (with automatic `g/kWh` efficiency
-calculation) on the active run or any archived run.
+`substrate_note`, `dry_yield_grams` (with automatic `g/kWh` efficiency
+calculation), `expected_harvest_day` (`21..240`, or `0`/`null` to clear and
+use genetics defaults), `harvest_slot_preference` (`any_time` or
+`end_of_dark_period`), or `harvest_ready_marked` (arms/resets the one-shot
+advisory harvest slot reminder on the active run) on the active run or any
+archived run.
 
 ### `kraut_control.reset_carbon_filter_wear`
 

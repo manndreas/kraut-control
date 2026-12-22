@@ -150,3 +150,20 @@ phase_plan_due:
       default: 00:00:00
       selector:
         duration:
+
+harvest_slot_open:
+  target:
+    device:
+      - integration: kraut_control
+  fields:
+    behavior:
+      required: true
+      default: each
+      selector:
+        automation_behavior:
+          mode: trigger
+    for:
+      required: true
+      default: 00:00:00
+      selector:
+        duration:
