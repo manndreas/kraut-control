@@ -5,9 +5,10 @@ Widgets must not re-derive domain rules; they ask these functions.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from statistics import median
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..coercion import days_since, safe_float
@@ -18,6 +19,7 @@ from ..const import (
     CONF_CONTAINER_NAME,
     CONF_EXHAUST_FAN,
     CONF_ZONE_NAME,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
 )
@@ -230,6 +232,80 @@ def entry_genetics(raw: Any) -> GeneticsType:
     )
 
 
+def collect_completed_phase_rates(
+    phase_history: Sequence[Any] | None,
+) -> dict[str, float]:
+    """Derive observed daily kWh/day per closed phase from current-run ``phase_history``."""
+    if not phase_history:
+        return {}
+    totals: dict[str, tuple[float, int]] = {}
+    for rec in phase_history:
+        if getattr(rec, "ended_at", None) is None:
+            continue
+        kwh = getattr(rec, "energy_kwh", None)
+        days = getattr(rec, "duration_days", None)
+        phase = getattr(rec, "phase", None)
+        if (
+            isinstance(phase, str)
+            and phase
+            and isinstance(kwh, (int, float))
+            and kwh > 0.0
+            and isinstance(days, int)
+            and days >= 1
+        ):
+            prev_kwh, prev_days = totals.get(phase, (0.0, 0))
+            totals[phase] = (prev_kwh + float(kwh), prev_days + days)
+    return {p: round(kwh / days, 4) for p, (kwh, days) in totals.items() if days > 0}
+
+
+def collect_prior_phase_rates(
+    run_history: Sequence[Any] | None,
+    *,
+    genetics: GeneticsType,
+) -> dict[str, float]:
+    """Derive median daily kWh/day per phase from archived runs (preferring matching genetics)."""
+    if not run_history:
+        return {}
+    same_gen_samples: dict[str, list[float]] = {}
+    all_samples: dict[str, list[float]] = {}
+    for summary in run_history:
+        gen_match = getattr(summary, "genetics_type", None) == genetics.value
+        for rec in getattr(summary, "phase_history", ()) or ():
+            kwh = getattr(rec, "energy_kwh", None)
+            days = getattr(rec, "duration_days", None)
+            phase = getattr(rec, "phase", None)
+            if (
+                isinstance(phase, str)
+                and phase
+                and isinstance(kwh, (int, float))
+                and kwh > 0.0
+                and isinstance(days, int)
+                and days >= 1
+            ):
+                rate = float(kwh) / days
+                all_samples.setdefault(phase, []).append(rate)
+                if gen_match:
+                    same_gen_samples.setdefault(phase, []).append(rate)
+        dry_kwh = getattr(summary, "drying_energy_kwh", None)
+        dry_days = getattr(summary, "drying_days", None)
+        if (
+            isinstance(dry_kwh, (int, float))
+            and dry_kwh > 0.0
+            and isinstance(dry_days, int)
+            and dry_days >= 1
+        ):
+            dry_rate = float(dry_kwh) / dry_days
+            all_samples.setdefault(GrowthPhase.DRYING.value, []).append(dry_rate)
+            if gen_match:
+                same_gen_samples.setdefault(GrowthPhase.DRYING.value, []).append(dry_rate)
+
+    resolved: dict[str, float] = {}
+    for phase_key, values in all_samples.items():
+        chosen = same_gen_samples.get(phase_key) or values
+        resolved[phase_key] = round(float(median(chosen)), 4)
+    return resolved
+
+
 def compute_run_energy_projection(
     *,
     counters: PersistentCounters,
@@ -238,14 +314,21 @@ def compute_run_energy_projection(
     genetics: GeneticsType,
     price_per_kwh: float,
     phase_plan: Mapping[str, int] | None = None,
+    autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
+    active_hours_on: float | None = None,
+    active_light_intensity_pct: float | None = None,
+    phase_history: Sequence[Any] | None = None,
+    run_history: Sequence[Any] | None = None,
 ) -> RunEnergyProjection:
-    """Compute the run-cost forecast used by the projected-cost sensor and the run card."""
+    """Compute the phase-aware run-cost forecast used by sensors and the run card (#34)."""
     elapsed_hours = (
         max(0.0, (now_utc - counters.run_started_at).total_seconds() / 3600.0)
         if counters.run_started_at is not None
         else 0.0
     )
     phase_day = days_since(counters.phase_started_at, now_utc)
+    completed_rates = collect_completed_phase_rates(phase_history)
+    prior_rates = collect_prior_phase_rates(run_history, genetics=genetics)
     projection = project_run_electricity_cost(
         current_energy_kwh=max(0.0, counters.energy_kwh_current_run),
         elapsed_hours=elapsed_hours,
@@ -254,6 +337,15 @@ def compute_run_energy_projection(
         genetics=genetics,
         phase_day=phase_day,
         phase_plan=phase_plan,
+        autoflower_hours_on=autoflower_hours_on,
+        active_hours_on=active_hours_on,
+        active_light_intensity_pct=active_light_intensity_pct,
+        phase_energy_kwh=counters.phase_energy_kwh,
+        phase_energy_hours=counters.phase_energy_hours,
+        role_energy_kwh=counters.role_energy_kwh,
+        completed_phase_rates=completed_rates or None,
+        prior_phase_rates=prior_rates or None,
+        light_dim_curve=counters.light_dim_curve or None,
     )
     remaining = (
         projection.assumed_remaining_days

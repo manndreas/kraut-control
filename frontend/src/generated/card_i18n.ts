@@ -808,7 +808,9 @@ export const STATUS_CARD_I18N = {
     "action_hint_dismiss": "Dismiss hint",
     "action_hint_snoozed_toast": "Action hint snoozed for 2 h.",
     "action_hint_dismissed_toast": "Action hint dismissed until condition clears.",
-    "action_hint_error": "Could not update action hint:"
+    "action_hint_error": "Could not update action hint:",
+    "lung_room_pre_cooling_detail": "Pre-cooling Lung Room ({from_temp} → {target_temp} °C) to assist tent",
+    "lung_room_pre_cooling_target": "Pre-cooling Lung Room ({target_temp} °C) to assist tent"
   },
   "de": {
     "heading_fallback": "Regler-Status",
@@ -905,7 +907,9 @@ export const STATUS_CARD_I18N = {
     "action_hint_dismiss": "Hinweis ausblenden",
     "action_hint_snoozed_toast": "Handlungshinweis für 2 h zurückgestellt.",
     "action_hint_dismissed_toast": "Handlungshinweis ausgeblendet, bis die Ursache behoben ist.",
-    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:"
+    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:",
+    "lung_room_pre_cooling_detail": "Kühlt Lung Room vor ({from_temp} → {target_temp} °C) zur Zelt-Unterstützung",
+    "lung_room_pre_cooling_target": "Kühlt Lung Room vor ({target_temp} °C) zur Zelt-Unterstützung"
   }
 } as const;
 export type StatusCardI18nKey = keyof typeof STATUS_CARD_I18N.en;
@@ -1335,7 +1339,7 @@ export const RUN_CARD_I18N = {
     "genetics_autoflower": "Autoflower",
     "energy_heading": "Energy & cost",
     "energy_tooltip_label": "About energy & cost forecast",
-    "energy_tooltip": "Tariff {tariff}/kWh · {genetics}. Forecast adds typical remaining days for this phase and genetics at the run's daily average cost.",
+    "energy_tooltip": "Tariff {tariff}/kWh · {genetics}. Forecast scales remaining phases by photoperiod, light intensity, and measured device/phase history.",
     "live_power_summed_hint": "Summed from configured device power sensors",
     "live_power_unavailable": "Unavailable",
     "live_power_unavailable_hint": "Configured power sensor offline",
@@ -1344,6 +1348,13 @@ export const RUN_CARD_I18N = {
     "cost_run_label": "Run cost",
     "cost_forecast_label": "Forecast",
     "cost_forecast_final": "Final total",
+    "cost_range_hint": "{low}–{high}",
+    "forecast_method_light_index": "Phase light-index model",
+    "forecast_method_phase_history": "Phase history model",
+    "forecast_method_dim_curve": "Calibrated dim-curve model",
+    "forecast_method_actual_final": "Actual final total",
+    "role_breakdown_heading": "Where does my power go?",
+    "role_other": "Other / shared",
     "cost_warmup": "In ~{hours}h",
     "cost_warmup_hint": "24h baseline",
     "cost_no_usage": "No usage yet",
@@ -1430,7 +1441,7 @@ export const RUN_CARD_I18N = {
     "genetics_autoflower": "Autoflower",
     "energy_heading": "Energie & Stromkosten",
     "energy_tooltip_label": "Hinweis zu Energie & Prognose",
-    "energy_tooltip": "Stromtarif {tariff}/kWh · {genetics}. Die Prognose rechnet die bisherigen Tageskosten auf die typischen Resttage dieser Phase und Genetik hoch.",
+    "energy_tooltip": "Stromtarif {tariff}/kWh · {genetics}. Die Prognose skaliert die Restphasen nach Photoperiode, Lichtintensität sowie gemessener Geräte- und Phasenhistorie.",
     "live_power_summed_hint": "Summe der konfigurierten Geräte-Leistungssensoren",
     "live_power_unavailable": "Nicht verfügbar",
     "live_power_unavailable_hint": "Konfigurierter Leistungssensor offline",
@@ -1439,6 +1450,13 @@ export const RUN_CARD_I18N = {
     "cost_run_label": "Kosten",
     "cost_forecast_label": "Prognose",
     "cost_forecast_final": "Endstand",
+    "cost_range_hint": "{low}–{high}",
+    "forecast_method_light_index": "Phasen-Lichtindex-Modell",
+    "forecast_method_phase_history": "Phasenverlaufs-Modell",
+    "forecast_method_dim_curve": "Kalibriertes Dimmkurven-Modell",
+    "forecast_method_actual_final": "Tatsächlicher Endstand",
+    "role_breakdown_heading": "Wofür fließt mein Strom?",
+    "role_other": "Sonstiges / geteilt",
     "cost_warmup": "In ~{hours} h",
     "cost_warmup_hint": "24-h-Datenbasis",
     "cost_no_usage": "Noch kein Verbrauch",

@@ -36,6 +36,7 @@ from ..const import (
     DEFAULT_PRE_DARK_PURGE_MINUTES,
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
+    DEFAULT_ROOM_TO_TENT_GAIN,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_SUNSET_RAMP_MINUTES,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
@@ -694,6 +695,8 @@ class LungRoomDemand:
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
     target_room_dehum_rh_pct: float | None = None
+    pre_cooling_offset_c: float = 0.0
+    base_cool_room_temp_c: float | None = None
     thermal_error_c: float = 0.0
     cooling_vs_humidity_share: float | None = None
     heat_vs_dehum_cold_outdoor: bool = False
@@ -744,6 +747,12 @@ class PersistentCounters:
     carbon_filter_wear_hours: float = 0.0
     energy_kwh_current_run: float = 0.0
     lifetime_energy_kwh: float = 0.0
+    phase_energy_kwh: float = 0.0
+    phase_energy_hours: float = 0.0
+    role_energy_kwh: tuple[tuple[str, float], ...] = ()
+    light_dim_curve: tuple[tuple[int, float], ...] = ()
+    light_dim_stable_bucket: int | None = None
+    light_dim_stable_seconds: float = 0.0
     pi_integral_error: float = 0.0
     exhaust_saturated_seconds: float = 0.0
     cooler_latched: bool = False
@@ -753,6 +762,9 @@ class PersistentCounters:
     lung_cool_assist_latched: bool = False
     lung_dehum_assist_latched: bool = False
     lung_cool_setpoint_offset_c: float = 0.0
+    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
+    lung_cool_baseline_room_temp_c: float | None = None
+    lung_cool_baseline_tent_temp_c: float | None = None
     drying_equilibrium_hours: float = 0.0
     drying_intervention_seconds: float = 0.0
     lamp_warmup_rise_c: float | None = None

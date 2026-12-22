@@ -213,6 +213,12 @@
             "string",
             "null"
           ]
+        },
+        "energy_kwh": {
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -687,6 +693,12 @@
         },
         "total_energy_kwh": {
           "type": "number"
+        },
+        "role_energy_kwh": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
         },
         "electricity_price_per_kwh": {
           "type": [

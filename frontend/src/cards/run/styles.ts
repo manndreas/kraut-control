@@ -237,6 +237,79 @@ export const RUN_CARD_STYLES = css`
     overflow-wrap: break-word;
   }
 
+  .run-kpi-range {
+    font-size: var(--kc-font-xs);
+    line-height: 1.25;
+    font-weight: 500;
+    color: var(--run-tile-muted);
+    overflow-wrap: break-word;
+  }
+
+  .run-role-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
+  }
+
+  .run-role-heading {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--secondary-text-color);
+  }
+
+  .run-role-bar {
+    display: flex;
+    width: 100%;
+    height: 8px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--run-tile-bg);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    overflow: hidden;
+    gap: 1px;
+  }
+
+  .run-role-seg {
+    height: 100%;
+    min-width: 3px;
+  }
+
+  .run-role-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    color: var(--secondary-text-color);
+  }
+
+  .run-role-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .run-role-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .run-role-name {
+    color: var(--primary-text-color);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-role-pct {
+    color: var(--run-tile-muted);
+    white-space: nowrap;
+  }
+
   .run-kpi-sub.is-warn,
   .run-kpi-sub.is-error {
     color: var(--primary-text-color);

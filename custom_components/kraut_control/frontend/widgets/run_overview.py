@@ -12,9 +12,11 @@ from homeassistant.util import dt as dt_util
 from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
 from ...coercion import days_since as _days_since
 from ...const import (
+    CONF_AUTOFLOWER_HOURS_ON,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
     CONF_POWER_SENSOR,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
 from ...coordinator.read_models import (
@@ -40,6 +42,8 @@ from ...telemetry import safe_float
 from ..schemas import (
     RunCarbonFilterPayload,
     RunEnergyPayload,
+    RunEnergyPhaseItem,
+    RunEnergyRoleItem,
     RunLimitingFactor,
     RunOverviewPayload,
     RunPhasePlanItem,
@@ -80,6 +84,33 @@ def _resolve_live_power(
     return watts, live.clickable_entity_id, live.is_unavailable, live.configured_sensor_ids
 
 
+def _build_role_energy_breakdown(
+    role_energy_kwh: tuple[tuple[str, float], ...],
+    *,
+    lang: str,
+) -> list[RunEnergyRoleItem]:
+    """Build sorted percentage breakdown of accumulated run energy by device role (#34)."""
+    positive = [(role, float(kwh)) for role, kwh in role_energy_kwh if role and kwh > 0.0]
+    total = sum(kwh for _, kwh in positive)
+    if total <= 0.0:
+        return []
+    positive.sort(key=lambda item: (-item[1], item[0]))
+    other_label = t_or(lang, "run_card.role_other", "Other / shared")
+    return [
+        {
+            "role": role,
+            "label": (
+                other_label
+                if role == "other"
+                else t_or(lang, f"logbook.roles.{role}", role.replace("_", " "))
+            ),
+            "kwh": round(kwh, 2),
+            "pct": round((kwh / total) * 100.0, 1),
+        }
+        for role, kwh in positive
+    ]
+
+
 def _build_energy_payload(
     hass: HomeAssistant,
     *,
@@ -93,6 +124,7 @@ def _build_energy_payload(
     phase_day: int,
     genetics: GeneticsType,
     data: Any,
+    lang: str,
 ) -> RunEnergyPayload:
     """Serialize run/lifetime energy, costs, live wattage, and transparent forecast."""
     price = max(
@@ -102,24 +134,52 @@ def _build_energy_payload(
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         ),
     )
+    autoflower_h = safe_float(
+        entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON),
+        DEFAULT_AUTOFLOWER_HOURS_ON,
+    )
     raw_run_kwh = max(0.0, counters.energy_kwh_current_run)
     run_kwh = round(raw_run_kwh, 2)
     lifetime_kwh = round(max(run_kwh, counters.lifetime_energy_kwh), 2)
     # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
     run_cost = round(raw_run_kwh * price, 2)
 
+    targets = getattr(data.snapshot, "targets", None) if data is not None else None
+    stored = coord.stored_state
     forecast = compute_run_energy_projection(
         counters=counters,
         now_utc=now_utc,
         active_phase=active_phase,
         genetics=genetics,
         price_per_kwh=price,
-        phase_plan=coord.stored_state.current_run_phase_plan,
+        phase_plan=stored.current_run_phase_plan,
+        autoflower_hours_on=autoflower_h,
+        active_hours_on=getattr(targets, "hours_on", None),
+        active_light_intensity_pct=getattr(targets, "default_light_intensity_pct", None),
+        phase_history=stored.current_run_phase_history,
+        run_history=stored.run_history,
     )
     projection = forecast.projection
     remaining_days = forecast.assumed_remaining_days
     warmup_complete = forecast.warmup_complete
     warmup_remaining_h = forecast.warmup_remaining_hours
+
+    role_breakdown = _build_role_energy_breakdown(counters.role_energy_kwh, lang=lang)
+    phase_breakdown: list[RunEnergyPhaseItem] = (
+        [
+            {
+                "phase": seg.phase,
+                "label": t_or(lang, f"phases.{seg.phase}", seg.phase),
+                "remaining_days": seg.remaining_days,
+                "projected_kwh": seg.projected_kwh,
+                "projected_cost": seg.projected_cost,
+                "source": seg.source,
+            }
+            for seg in projection.phase_breakdown
+        ]
+        if projection is not None
+        else []
+    )
 
     power_sensor_eid = _opt_str(entry.options.get(CONF_POWER_SENSOR))
     live_power_w, live_power_eid, live_power_unavail, power_sensor_eids = _resolve_live_power(
@@ -130,7 +190,7 @@ def _build_energy_payload(
     )
     currency = str(getattr(hass.config, "currency", "EUR") or "EUR")
 
-    return {
+    payload: RunEnergyPayload = {
         "live_power_w": live_power_w,
         "live_power_entity_id": live_power_eid,
         "live_power_unavailable": live_power_unavail,
@@ -139,7 +199,14 @@ def _build_energy_payload(
         "lifetime_energy_kwh": lifetime_kwh,
         "run_cost": run_cost,
         "projected_cost": projection.projected_total_cost if projection is not None else None,
+        "projected_cost_low": (
+            projection.projected_total_cost_low if projection is not None else None
+        ),
+        "projected_cost_high": (
+            projection.projected_total_cost_high if projection is not None else None
+        ),
         "projected_total_kwh": projection.projected_total_kwh if projection is not None else None,
+        "forecast_method": projection.forecast_method if projection is not None else None,
         "avg_daily_cost": projection.avg_daily_cost if projection is not None else None,
         "assumed_remaining_days": remaining_days,
         "warmup_complete": warmup_complete,
@@ -159,6 +226,11 @@ def _build_energy_payload(
             entity_reg, entry.entry_id, "projected_run_electricity_cost", entity_map=entity_map
         ),
     }
+    if role_breakdown:
+        payload["role_breakdown"] = role_breakdown
+    if phase_breakdown:
+        payload["phase_breakdown"] = phase_breakdown
+    return payload
 
 
 def _build_phase_plan_payload(
@@ -355,6 +427,7 @@ def build_run_overview_response(
             phase_day=phase_day,
             genetics=genetics,
             data=data,
+            lang=resolved_lang,
         )
         if has_energy_data(coord, counters)
         else None

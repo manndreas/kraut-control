@@ -273,8 +273,9 @@ def test_projected_run_electricity_cost_model() -> None:
         is None
     )
 
-    # After 10 days (240 h) at 2.0 kWh/day in EARLY_FLOWER (35 remaining days) @ 0.30/kWh:
-    # total_kwh = 20 + 2 * 35 = 90 kWh -> 27.00
+    # After 10 days (240 h) at 2.0 kWh/day in EARLY_FLOWER (35 remaining days: 21d early_flower,
+    # 7d late_flower @ 95%, 7d drying @ 0% lights) @ 0.30/kWh: phase-aware light-index scaling
+    # accounts for late-flower taper & lights-off drying (strictly below flat 90.0 kWh).
     proj = project_run_electricity_cost(
         current_energy_kwh=20.0,
         elapsed_hours=240.0,
@@ -286,8 +287,17 @@ def test_projected_run_electricity_cost_model() -> None:
     assert proj.assumed_remaining_days == 35
     assert proj.avg_daily_kwh == 2.0
     assert proj.avg_daily_cost == 0.6
-    assert proj.projected_total_kwh == 90.0
-    assert proj.projected_total_cost == 27.0
+    assert proj.forecast_method == "light_index"
+    assert 75.0 < proj.projected_total_kwh < 85.0
+    assert proj.projected_total_cost == round(proj.projected_total_kwh * 0.30, 2)
+    assert (
+        proj.projected_total_cost_low <= proj.projected_total_cost <= proj.projected_total_cost_high
+    )
+    assert [seg.phase for seg in proj.phase_breakdown] == [
+        "early_flower",
+        "late_flower",
+        "drying",
+    ]
 
     # Autoflower uses shorter remaining days (26 vs 35 in EARLY_FLOWER)
     proj_auto = project_run_electricity_cost(

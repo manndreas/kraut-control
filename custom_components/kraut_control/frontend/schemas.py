@@ -73,6 +73,7 @@ type RunLimitingFactor = Literal[
     "sensor_unavailable",
 ]
 type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
+type RunForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
 type LightsOnShiftDirection = Literal["later", "earlier"]
 type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]
 type OverviewMetricStatus = Literal[
@@ -907,6 +908,26 @@ class CuringOverviewPayload(TypedDict):
     empty_message: NotRequired[str]
 
 
+class RunEnergyRoleItem(TypedDict):
+    """Per-role accumulated energy slice inside ``RunEnergyPayload`` (#34)."""
+
+    role: str
+    label: str
+    kwh: float
+    pct: float
+
+
+class RunEnergyPhaseItem(TypedDict):
+    """Per-phase remaining energy forecast slice inside ``RunEnergyPayload`` (#34)."""
+
+    phase: str
+    label: str
+    remaining_days: int
+    projected_kwh: float
+    projected_cost: float
+    source: str
+
+
 class RunEnergyPayload(TypedDict):
     """Run & lifetime energy and electricity cost projection inside ``RunOverviewPayload``."""
 
@@ -918,7 +939,12 @@ class RunEnergyPayload(TypedDict):
     lifetime_energy_kwh: float
     run_cost: float
     projected_cost: float | None
+    projected_cost_low: NotRequired[float | None]
+    projected_cost_high: NotRequired[float | None]
     projected_total_kwh: float | None
+    forecast_method: NotRequired[RunForecastMethod | None]
+    role_breakdown: NotRequired[list[RunEnergyRoleItem]]
+    phase_breakdown: NotRequired[list[RunEnergyPhaseItem]]
     avg_daily_cost: float | None
     assumed_remaining_days: int
     warmup_complete: bool

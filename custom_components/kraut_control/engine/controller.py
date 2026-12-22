@@ -463,6 +463,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
             new_exhaust_saturated_seconds=0.0,
+            new_room_to_tent_gain=snapshot.counters.room_to_tent_gain,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
@@ -638,6 +639,9 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_lung_cool_assist_latched=plan.lung_cool_assist_latched,
             new_lung_dehum_assist_latched=plan.lung_dehum_assist_latched,
             new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
+            new_room_to_tent_gain=plan.room_to_tent_gain,
+            new_lung_cool_baseline_room_temp_c=plan.lung_cool_baseline_room_temp_c,
+            new_lung_cool_baseline_tent_temp_c=plan.lung_cool_baseline_tent_temp_c,
             new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             new_limit_binding_seconds=plan.limit_binding_seconds,

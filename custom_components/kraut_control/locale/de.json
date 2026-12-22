@@ -1120,7 +1120,9 @@
     "action_hint_dismiss": "Hinweis ausblenden",
     "action_hint_snoozed_toast": "Handlungshinweis für 2 h zurückgestellt.",
     "action_hint_dismissed_toast": "Handlungshinweis ausgeblendet, bis die Ursache behoben ist.",
-    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:"
+    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:",
+    "lung_room_pre_cooling_detail": "Kühlt Lung Room vor ({from_temp} → {target_temp} °C) zur Zelt-Unterstützung",
+    "lung_room_pre_cooling_target": "Kühlt Lung Room vor ({target_temp} °C) zur Zelt-Unterstützung"
   },
   "phase_tip_card": {
     "loading": "KrautControl-Phasentipp wird geladen…",
@@ -1342,7 +1344,7 @@
     "genetics_autoflower": "Autoflower",
     "energy_heading": "Energie & Stromkosten",
     "energy_tooltip_label": "Hinweis zu Energie & Prognose",
-    "energy_tooltip": "Stromtarif {tariff}/kWh · {genetics}. Die Prognose rechnet die bisherigen Tageskosten auf die typischen Resttage dieser Phase und Genetik hoch.",
+    "energy_tooltip": "Stromtarif {tariff}/kWh · {genetics}. Die Prognose skaliert die Restphasen nach Photoperiode, Lichtintensität sowie gemessener Geräte- und Phasenhistorie.",
     "live_power_summed_hint": "Summe der konfigurierten Geräte-Leistungssensoren",
     "live_power_unavailable": "Nicht verfügbar",
     "live_power_unavailable_hint": "Konfigurierter Leistungssensor offline",
@@ -1351,6 +1353,13 @@
     "cost_run_label": "Kosten",
     "cost_forecast_label": "Prognose",
     "cost_forecast_final": "Endstand",
+    "cost_range_hint": "{low}–{high}",
+    "forecast_method_light_index": "Phasen-Lichtindex-Modell",
+    "forecast_method_phase_history": "Phasenverlaufs-Modell",
+    "forecast_method_dim_curve": "Kalibriertes Dimmkurven-Modell",
+    "forecast_method_actual_final": "Tatsächlicher Endstand",
+    "role_breakdown_heading": "Wofür fließt mein Strom?",
+    "role_other": "Sonstiges / geteilt",
     "cost_warmup": "In ~{hours} h",
     "cost_warmup_hint": "24-h-Datenbasis",
     "cost_no_usage": "Noch kein Verbrauch",

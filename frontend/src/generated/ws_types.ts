@@ -46,6 +46,8 @@ export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" |
 
 export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
 
+export type RunForecastMethod = "light_index" | "phase_history" | "dim_curve" | "actual_final";
+
 export type LightsOnShiftDirection = "later" | "earlier";
 
 export type RunPhasePlanStatus = "completed" | "active" | "upcoming";
@@ -773,6 +775,22 @@ export interface CuringOverviewPayload {
   empty_message?: string;
 }
 
+export interface RunEnergyRoleItem {
+  role: string;
+  label: string;
+  kwh: number;
+  pct: number;
+}
+
+export interface RunEnergyPhaseItem {
+  phase: string;
+  label: string;
+  remaining_days: number;
+  projected_kwh: number;
+  projected_cost: number;
+  source: string;
+}
+
 export interface RunEnergyPayload {
   live_power_w: number | null;
   live_power_entity_id?: string | null;
@@ -782,7 +800,12 @@ export interface RunEnergyPayload {
   lifetime_energy_kwh: number;
   run_cost: number;
   projected_cost: number | null;
+  projected_cost_low?: number | null;
+  projected_cost_high?: number | null;
   projected_total_kwh: number | null;
+  forecast_method?: RunForecastMethod | null;
+  role_breakdown?: RunEnergyRoleItem[];
+  phase_breakdown?: RunEnergyPhaseItem[];
   avg_daily_cost: number | null;
   assumed_remaining_days: number;
   warmup_complete: boolean;

@@ -61,6 +61,7 @@ import {
   type RunConfirmAction,
   type RunTone,
   resolveStabilityPresentation,
+  roleEnergyColor,
   type StabilityPresentation,
   stabilityTone,
   statusToneIcon,
@@ -85,6 +86,7 @@ export {
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
+  roleEnergyColor,
   stabilityTone,
   statusToneIcon,
 };
@@ -457,6 +459,7 @@ export class KrautControlRunCard extends LitElement {
     label: string;
     value: string;
     sub?: string;
+    range?: string;
     muted?: boolean;
     entityId?: string | null;
     title?: string;
@@ -476,6 +479,7 @@ export class KrautControlRunCard extends LitElement {
         }
       </span>
       <span class="kc-kpi-val run-kpi-val kc-tabular ${opts.muted ? "is-muted" : ""}">${opts.value}</span>
+      ${opts.range ? html`<span class="run-kpi-range kc-tabular">${opts.range}</span>` : nothing}
       ${opts.sub ? html`<span class="run-kpi-sub kc-tabular">${opts.sub}</span>` : nothing}
     `;
 
@@ -524,17 +528,36 @@ export class KrautControlRunCard extends LitElement {
 
     let forecastVal: string;
     let forecastSub: string;
+    let forecastRange = "";
     let forecastMuted = false;
     const forecastTitleParts: string[] = [tariffHint];
 
     if (energy.warmup_complete && energy.projected_cost !== null) {
       forecastVal = formatCurrency(energy.projected_cost, energy.currency, lang);
+      if (
+        energy.assumed_remaining_days > 0 &&
+        energy.projected_cost_low != null &&
+        energy.projected_cost_high != null &&
+        Number.isFinite(energy.projected_cost_low) &&
+        Number.isFinite(energy.projected_cost_high) &&
+        energy.projected_cost_high > energy.projected_cost_low
+      ) {
+        forecastRange = this._t("cost_range_hint", {
+          low: formatCurrency(energy.projected_cost_low, energy.currency, lang),
+          high: formatCurrency(energy.projected_cost_high, energy.currency, lang),
+        });
+        forecastTitleParts.push(forecastRange);
+      }
       if (energy.projected_total_kwh !== null && Number.isFinite(energy.projected_total_kwh)) {
         forecastTitleParts.push(
           this._t("cost_projected_kwh_hint", {
             kwh: formatEnergyKwh(energy.projected_total_kwh, lang),
           }),
         );
+      }
+      if (energy.forecast_method) {
+        const methodKey = `forecast_method_${energy.forecast_method}` as RunCardI18nKey;
+        forecastTitleParts.push(this._t(methodKey));
       }
       if (energy.assumed_remaining_days === 0) {
         forecastSub = this._t("cost_forecast_final");
@@ -676,12 +699,48 @@ export class KrautControlRunCard extends LitElement {
             kpiKey: "projected_cost",
             label: this._t("cost_forecast_label"),
             value: forecastVal,
+            range: forecastRange || undefined,
             sub: forecastSub,
             muted: forecastMuted,
             entityId: energy.projected_cost_entity_id,
             title: forecastTitle,
           })}
         </div>
+        ${
+          energy.role_breakdown && energy.role_breakdown.length > 0
+            ? html`
+                <div class="run-role-block" data-energy-roles="true">
+                  <span class="run-role-heading">${this._t("role_breakdown_heading")}</span>
+                  <div class="run-role-bar" role="img" aria-label=${this._t("role_breakdown_heading")}>
+                    ${energy.role_breakdown.map(
+                      (item) => html`
+                        <span
+                          class="run-role-seg"
+                          style="width: ${Math.max(1, item.pct).toFixed(1)}%; background: ${roleEnergyColor(item.role)}"
+                          title="${item.label}: ${formatPercent(item.pct, 0, lang)} (${formatEnergyKwh(item.kwh, lang)})"
+                        ></span>
+                      `,
+                    )}
+                  </div>
+                  <div class="run-role-legend">
+                    ${energy.role_breakdown.map(
+                      (item) => html`
+                        <span class="run-role-item kc-tabular" data-energy-role=${item.role}>
+                          <span
+                            class="run-role-dot"
+                            style="background: ${roleEnergyColor(item.role)}"
+                            aria-hidden="true"
+                          ></span>
+                          <span class="run-role-name">${item.label}</span>
+                          <span class="run-role-pct">${formatPercent(item.pct, 0, lang)}</span>
+                        </span>
+                      `,
+                    )}
+                  </div>
+                </div>
+              `
+            : nothing
+        }
       </div>
     `;
   }

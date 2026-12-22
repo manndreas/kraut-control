@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from ..const import (
+    DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_CO2_DEPLETION_PPM,
     DEFAULT_CO2_HIGH_PPM,
     DEFAULT_CO2_VENT_BOOST_PCT,
@@ -15,6 +16,11 @@ from ..const import (
     DEFAULT_LUNG_COOL_STEP_C_PER_10MIN,
     DEFAULT_LUNG_COOL_TRIGGER_ERR_C,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
+    DEFAULT_ROOM_TO_TENT_GAIN,
+    DEFAULT_ROOM_TO_TENT_GAIN_EMA_ALPHA,
+    DEFAULT_ROOM_TO_TENT_GAIN_MIN_ROOM_DELTA_C,
+    MAX_ROOM_TO_TENT_GAIN,
+    MIN_ROOM_TO_TENT_GAIN,
     RECOVERY_FROST_SHUTOFF_TEMP_C,
     RECOVERY_UNHEATED_CHILL_MARGIN_C,
 )
@@ -83,12 +89,15 @@ class LungDemandSignals:
 
 @dataclass(frozen=True, slots=True)
 class LungDemandOutcome:
-    """Resolved Lung-Room demand plus updated assist latches and dynamic cooling offset."""
+    """Resolved Lung-Room demand plus updated assist latches, offset, and thermal gain."""
 
     demand: LungRoomDemand | None
     cool_assist_latched: bool = False
     dehum_assist_latched: bool = False
     cool_setpoint_offset_c: float = 0.0
+    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
+    cool_baseline_room_temp_c: float | None = None
+    cool_baseline_tent_temp_c: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +270,47 @@ def _should_request_co2_vent(
     return (signals.is_lights_on and co2 < DEFAULT_CO2_DEPLETION_PPM) or co2 > DEFAULT_CO2_HIGH_PPM
 
 
+def _update_room_to_tent_gain(
+    *,
+    prev_gain: float,
+    baseline_room_temp_c: float | None,
+    baseline_tent_temp_c: float | None,
+    room_temp_c: float | None,
+    tent_temp_c: float | None,
+    cooling_active: bool,
+) -> tuple[float, float | None, float | None, bool]:
+    """Learn bounded ``room_to_tent_gain`` EMA from real cooling periods (#39 S2).
+
+    Returns ``(next_gain, next_base_room, next_base_tent, no_cooling_benefit)``.
+    """
+    clamped_gain = min(MAX_ROOM_TO_TENT_GAIN, max(MIN_ROOM_TO_TENT_GAIN, prev_gain))
+    if (
+        not cooling_active
+        or room_temp_c is None
+        or tent_temp_c is None
+        or not (math.isfinite(room_temp_c) and math.isfinite(tent_temp_c))
+    ):
+        return round(clamped_gain, 3), None, None, False
+
+    if baseline_room_temp_c is None or baseline_tent_temp_c is None:
+        return round(clamped_gain, 3), round(room_temp_c, 2), round(tent_temp_c, 2), False
+
+    room_drop = baseline_room_temp_c - room_temp_c
+    if room_drop < DEFAULT_ROOM_TO_TENT_GAIN_MIN_ROOM_DELTA_C:
+        return round(clamped_gain, 3), baseline_room_temp_c, baseline_tent_temp_c, False
+
+    tent_drop = baseline_tent_temp_c - tent_temp_c
+    alpha = DEFAULT_ROOM_TO_TENT_GAIN_EMA_ALPHA
+    if tent_drop > 0.0:
+        observed = min(MAX_ROOM_TO_TENT_GAIN, max(MIN_ROOM_TO_TENT_GAIN, tent_drop / room_drop))
+        next_gain = clamped_gain * (1.0 - alpha) + observed * alpha
+        return round(next_gain, 3), round(room_temp_c, 2), round(tent_temp_c, 2), False
+
+    # Room dropped >= 0.5 °C with zero tent cooling: nudge gain downward and pause deeper stepping.
+    next_gain = clamped_gain * (1.0 - alpha) + MIN_ROOM_TO_TENT_GAIN * alpha
+    return round(next_gain, 3), round(room_temp_c, 2), round(tent_temp_c, 2), True
+
+
 def _compute_dynamic_cool_setpoint(
     *,
     base_cool_room_temp: float,
@@ -274,8 +324,11 @@ def _compute_dynamic_cool_setpoint(
     temp_err: float,
     window_open: bool,
     dt_seconds: float,
+    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN,
+    cooler_at_capacity: bool = False,
+    no_cooling_benefit: bool = False,
 ) -> tuple[float, float]:
-    """Step the Lung-Room cooling setpoint downward while tent exhaust is saturated (#39 S1)."""
+    """Step the Lung-Room cooling setpoint downward using learned gain & capacity guards (#39)."""
     dew_floor = (
         room_dew_point_c + DEFAULT_MIN_DEW_POINT_SPREAD_C
         if room_dew_point_c is not None
@@ -292,18 +345,35 @@ def _compute_dynamic_cool_setpoint(
         DEFAULT_LUNG_COOL_STEP_C_PER_10MIN * (dt_seconds / 600.0) if dt_seconds > 0.0 else 0.0
     )
 
+    # Freeze stepping deeper when the room cooler is already at capacity (#28) or pre-cooling
+    # stopped reducing tent temperature, avoiding wasted AC energy while holding current assist.
     if (
         need_cooling
         and cooling_saturated
         and not window_open
         and temp_err >= DEFAULT_LUNG_COOL_TRIGGER_ERR_C
+        and not cooler_at_capacity
+        and not no_cooling_benefit
     ):
         deadband_offset = (
             max(0.0, base_cool_room_temp - room_temp_c) if room_temp_c is not None else 0.0
         )
+        safe_gain = min(MAX_ROOM_TO_TENT_GAIN, max(MIN_ROOM_TO_TENT_GAIN, room_to_tent_gain))
+        # High thermal coupling needs less room drop (saving AC energy); weak coupling (< 0.5)
+        # tapers extra pre-cool depth so poor room-to-tent transfer doesn't slam the AC floor.
+        if safe_gain >= 0.50:
+            effective_slope = min(DEFAULT_LUNG_COOL_GAIN_C_PER_C, 1.0 / safe_gain)
+            extra_cap = max_effective_offset
+        else:
+            effective_slope = DEFAULT_LUNG_COOL_GAIN_C_PER_C * (safe_gain / 0.50)
+            extra_cap = min(
+                max_effective_offset,
+                deadband_offset
+                + max(0.0, max_effective_offset - deadband_offset) * (safe_gain / 0.50),
+            )
         error_target = min(
-            max_effective_offset,
-            deadband_offset + DEFAULT_LUNG_COOL_GAIN_C_PER_C * temp_err,
+            extra_cap,
+            deadband_offset + effective_slope * temp_err,
         )
         # Bridge any idle deadband above current room_temp_c without shocking the AC, then step
         # smoothly toward error_target at 0.5 °C / 10 min while exhaust stays saturated.
@@ -337,7 +407,10 @@ def build_lung_room_demand(
 ) -> LungDemandOutcome:
     """Compute a growbox's coupled Lung-Room demand, assist latches, and dynamic cool offset."""
     if snapshot.lung_room is None:
-        return LungDemandOutcome(demand=None)
+        return LungDemandOutcome(
+            demand=None,
+            room_to_tent_gain=snapshot.counters.room_to_tent_gain,
+        )
 
     cfg = snapshot.config
     targets = snapshot.targets
@@ -435,6 +508,25 @@ def build_lung_room_demand(
     room_min_t = cfg.lung_room_min_temp_c
     room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
     base_cool_room_temp = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
+    sat_map = dict(snapshot.counters.saturation_active_seconds)
+    room_cooler_at_capacity = (
+        sat_map.get(f"room_assist:{ActuatorRole.COOLER.value}", 0.0)
+        >= DEFAULT_APPLIANCE_SATURATION_SECONDS
+    )
+    tent_temp_c = snapshot.growbox.temperature_c
+    gain_learning_active = (
+        snapshot.counters.lung_cool_assist_latched
+        and signals.need_cooling
+        and not signals.window_open
+    )
+    next_gain, next_base_room_t, next_base_tent_t, no_cooling_benefit = _update_room_to_tent_gain(
+        prev_gain=snapshot.counters.room_to_tent_gain,
+        baseline_room_temp_c=snapshot.counters.lung_cool_baseline_room_temp_c,
+        baseline_tent_temp_c=snapshot.counters.lung_cool_baseline_tent_temp_c,
+        room_temp_c=room_temp_c,
+        tent_temp_c=tent_temp_c,
+        cooling_active=gain_learning_active,
+    )
     desired_cool_room_temp, new_cool_offset = _compute_dynamic_cool_setpoint(
         base_cool_room_temp=base_cool_room_temp,
         room_min_t=room_min_t,
@@ -447,6 +539,10 @@ def build_lung_room_demand(
         temp_err=signals.temp_err,
         window_open=signals.window_open,
         dt_seconds=signals.dt_seconds,
+        room_to_tent_gain=next_gain,
+        cooler_at_capacity=room_cooler_at_capacity,
+        no_cooling_benefit=no_cooling_benefit
+        and snapshot.counters.lung_cool_setpoint_offset_c > 0.0,
     )
 
     # CG-18: Stage room humidification behind a tent humidifier unless blocked or deficit is large.
@@ -635,6 +731,10 @@ def build_lung_room_demand(
             target_room_temp_c=target_room_temp_c,
             target_room_rh_pct=target_room_rh_pct,
             target_room_dehum_rh_pct=target_room_dehum_rh_pct,
+            pre_cooling_offset_c=new_cool_offset if (req_cool and not signals.window_open) else 0.0,
+            base_cool_room_temp_c=(
+                base_cool_room_temp if (req_cool and not signals.window_open) else None
+            ),
             thermal_error_c=round(abs(signals.temp_err), 3),
             cooling_vs_humidity_share=room_cool_vs_hum_share,
             heat_vs_dehum_cold_outdoor=heat_vs_dehum_cold_outdoor,
@@ -644,6 +744,25 @@ def build_lung_room_demand(
         cool_assist_latched=new_cool_latch,
         dehum_assist_latched=new_dehum_latch,
         cool_setpoint_offset_c=new_cool_offset,
+        room_to_tent_gain=next_gain,
+        cool_baseline_room_temp_c=(
+            next_base_room_t
+            if new_cool_latch and next_base_room_t is not None
+            else (
+                round(room_temp_c, 2)
+                if new_cool_latch and room_temp_c is not None and math.isfinite(room_temp_c)
+                else None
+            )
+        ),
+        cool_baseline_tent_temp_c=(
+            next_base_tent_t
+            if new_cool_latch and next_base_tent_t is not None
+            else (
+                round(tent_temp_c, 2)
+                if new_cool_latch and tent_temp_c is not None and math.isfinite(tent_temp_c)
+                else None
+            )
+        ),
     )
 
 

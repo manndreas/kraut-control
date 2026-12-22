@@ -15,6 +15,7 @@ from ..const import (
     DEFAULT_LEVEL_DEADBAND_PCT,
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
     DEFAULT_LIMIT_MIN_DELTA_PCT,
+    DEFAULT_ROOM_TO_TENT_GAIN,
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -116,6 +117,9 @@ class ClimatePlanResult:
     lung_cool_assist_latched: bool = False
     lung_dehum_assist_latched: bool = False
     lung_cool_setpoint_offset_c: float = 0.0
+    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
+    lung_cool_baseline_room_temp_c: float | None = None
+    lung_cool_baseline_tent_temp_c: float | None = None
     heat_limited_light_cut_pct: float = 0.0
     effective_light_level_pct: float | None = None
     safety_events: tuple[SafetyEvent, ...] = ()
@@ -433,6 +437,7 @@ def _build_tending_plan(
         ),
         active_moisture_intervention=False,
         unmet_flags=UnmetDemandFlags(),
+        room_to_tent_gain=snapshot.counters.room_to_tent_gain,
         role_load=snapshot.counters.role_load,
     )
 
@@ -2266,6 +2271,9 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         lung_cool_assist_latched=lung_outcome.cool_assist_latched,
         lung_dehum_assist_latched=lung_outcome.dehum_assist_latched,
         lung_cool_setpoint_offset_c=lung_outcome.cool_setpoint_offset_c,
+        room_to_tent_gain=lung_outcome.room_to_tent_gain,
+        lung_cool_baseline_room_temp_c=lung_outcome.cool_baseline_room_temp_c,
+        lung_cool_baseline_tent_temp_c=lung_outcome.cool_baseline_tent_temp_c,
         heat_limited_light_cut_pct=heat_limited_light_cut_pct,
         effective_light_level_pct=effective_light_level_pct,
         lung_demand=lung_demand,

@@ -1,0 +1,831 @@
+"""Tests for phase-aware electricity forecasting (#34) and gain-aware Lung-Room pre-cooling (#39 S2)."""
+
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime, time, timedelta
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CONF_ELECTRICITY_PRICE_PER_KWH,
+    CONF_EXHAUST_FAN,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_MIN_ROOM_TEMP_C,
+    CONF_OPERATING_MODE,
+    CONF_POWER_SENSOR,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_TEMP_SENSORS,
+    DEFAULT_APPLIANCE_SATURATION_SECONDS,
+    DEFAULT_ROOM_TO_TENT_GAIN,
+    DOMAIN,
+    MAX_ROOM_TO_TENT_GAIN,
+    MIN_ROOM_TO_TENT_GAIN,
+    STORAGE_MINOR_VERSION,
+    SUBENTRY_TYPE_LUNG_ROOM,
+)
+from custom_components.kraut_control.coordinator.read_models import (
+    collect_completed_phase_rates,
+    collect_prior_phase_rates,
+    compute_run_energy_projection,
+)
+from custom_components.kraut_control.engine import (
+    DEFAULT_PHOTOPERIOD_PHASE_DAYS,
+    PHASE_PROFILES,
+    PLAN_PHASES,
+    ActuatorRole,
+    ActuatorStateSnapshot,
+    ControllerConfig,
+    GeneticsType,
+    GrowthPhase,
+    LungRoomDemand,
+    OperatingMode,
+    PersistentCounters,
+    PriorityTier,
+    SharedLungRoomTargets,
+    TickSnapshot,
+    ZoneEnvironment,
+    ZoneKind,
+    arbitrate_lung_room,
+    estimate_remaining_run_days,
+    evaluate_tick,
+    interpolate_dim_curve_watts,
+    phase_light_index,
+    project_run_electricity_cost,
+    resolve_effective_targets,
+)
+from custom_components.kraut_control.frontend.widgets.run_overview import (
+    build_run_overview_response,
+)
+from custom_components.kraut_control.persistence import (
+    LastRunSummary,
+    PhaseRecord,
+    StoredGrowboxState,
+)
+from custom_components.kraut_control.runs.export import async_build_growbox_export
+from custom_components.kraut_control.runs.lifecycle import (
+    apply_finish_run,
+    apply_phase_change,
+    apply_start_new_run,
+    archive_active_cultivation_run,
+)
+
+
+def _simulate_true_run_kwh_per_day(
+    phase: GrowthPhase,
+    *,
+    lamp_full_watts: float = 300.0,
+    baseline_watts: float = 45.0,
+) -> float:
+    """Return realistic daily kWh for one phase under a 300 W dimmable LED + 45 W constant fans."""
+    prof = PHASE_PROFILES[phase]
+    hours_on = 0.0 if prof.lock_light_off else prof.photoperiod_hours_on
+    light_w = lamp_full_watts * (prof.default_light_intensity_pct / 100.0)
+    return (light_w * hours_on + baseline_watts * 24.0) / 1000.0
+
+
+def test_multiphase_forecast_beats_flat_average_at_day_3_30_and_70() -> None:
+    """Phase-aware forecast (#34) strictly beats flat run-average at days 3, 30, 70 and stays monotonic."""
+    daily_kwh_by_phase = {p: _simulate_true_run_kwh_per_day(p) for p in PLAN_PHASES}
+    true_total_kwh = sum(
+        daily_kwh_by_phase[p] * DEFAULT_PHOTOPERIOD_PHASE_DAYS[p] for p in PLAN_PHASES
+    )
+
+    cumulative_kwh = 0.0
+    total_day = 0
+    completed_rates: dict[str, float] = {}
+    checkpoints: dict[int, tuple[float, float]] = {}
+
+    for phase in PLAN_PHASES:
+        planned = DEFAULT_PHOTOPERIOD_PHASE_DAYS[phase]
+        phase_kwh = 0.0
+        for p_day in range(1, planned + 1):
+            total_day += 1
+            day_kwh = daily_kwh_by_phase[phase]
+            cumulative_kwh += day_kwh
+            phase_kwh += day_kwh
+            elapsed_hours = total_day * 24.0
+
+            proj = project_run_electricity_cost(
+                current_energy_kwh=cumulative_kwh,
+                elapsed_hours=elapsed_hours,
+                price_per_kwh=0.32,
+                phase=phase,
+                genetics=GeneticsType.PHOTOPERIOD,
+                phase_day=p_day,
+                phase_energy_kwh=phase_kwh,
+                phase_energy_hours=p_day * 24.0,
+                completed_phase_rates=completed_rates or None,
+            )
+            assert proj is not None
+            # Monotonicity invariant: projected total can never drop below consumed energy.
+            assert proj.projected_total_kwh >= round(cumulative_kwh, 2) - 0.01
+            assert (
+                proj.projected_total_cost_low
+                <= proj.projected_total_cost
+                <= proj.projected_total_cost_high
+            )
+
+            if total_day in (3, 30, 70, 91):
+                rem = estimate_remaining_run_days(phase, GeneticsType.PHOTOPERIOD, phase_day=p_day)
+                flat_kwh = cumulative_kwh + (cumulative_kwh / total_day) * rem
+                checkpoints[total_day] = (
+                    abs(proj.projected_total_kwh - true_total_kwh),
+                    abs(flat_kwh - true_total_kwh),
+                )
+        completed_rates[phase.value] = phase_kwh / planned
+
+    for day in (3, 30, 70, 91):
+        phase_err, flat_err = checkpoints[day]
+        assert phase_err < flat_err, (
+            f"Day {day}: phase_err={phase_err:.2f} >= flat_err={flat_err:.2f}"
+        )
+
+
+def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() -> None:
+    """Per-role kWh skips unavailable ticks, groups shared sensors under other, and learns dim curve."""
+    t0 = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    cfg = ControllerConfig(lights_on_time=time(6, 0))
+    counters = PersistentCounters(run_started_at=t0, phase_started_at=t0, last_tick_utc=t0)
+
+    # 1) Mixed actuators: dedicated light (200 W @ 80%), exhaust (30 W), circ (15 W),
+    #    shared plug (100 W on both dehum + heater -> counted once as "other"), unavailable cooler.
+    actuators = (
+        ActuatorStateSnapshot(
+            "light.led",
+            ActuatorRole.GROW_LIGHT,
+            True,
+            level_pct=80.0,
+            power_w=200.0,
+            power_sensor_id="sensor.led_power",
+            power_sensor_shared=False,
+        ),
+        ActuatorStateSnapshot(
+            "fan.exhaust",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            level_pct=50.0,
+            power_w=30.0,
+            power_sensor_id="sensor.exh_power",
+        ),
+        ActuatorStateSnapshot(
+            "fan.circ",
+            ActuatorRole.CIRCULATION_FAN,
+            True,
+            level_pct=30.0,
+            power_w=15.0,
+            power_sensor_id="sensor.circ_power",
+        ),
+        ActuatorStateSnapshot(
+            "switch.dehum",
+            ActuatorRole.DEHUMIDIFIER,
+            True,
+            power_w=100.0,
+            power_sensor_id="sensor.shared_strip",
+            power_sensor_shared=True,
+        ),
+        ActuatorStateSnapshot(
+            "switch.heater",
+            ActuatorRole.HEATER,
+            False,
+            power_w=100.0,
+            power_sensor_id="sensor.shared_strip",
+            power_sensor_shared=True,
+        ),
+        ActuatorStateSnapshot(
+            "switch.cooler",
+            ActuatorRole.COOLER,
+            False,
+            power_w=None,
+            power_sensor_id="sensor.unavail_power",
+        ),
+        ActuatorStateSnapshot(
+            "switch.nan_act",
+            ActuatorRole.HUMIDIFIER,
+            False,
+            power_w=math.nan,
+        ),
+    )
+
+    # Tick 1 (+60 s): registers bucket 80% with 0 s stable so far (bucket transition)
+    res1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=60),
+            local_time=time(10, 1),
+            local_dt=t0 + timedelta(seconds=60),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=actuators,
+            counters=counters,
+            config=cfg,
+        )
+    )
+    c1 = res1.counters
+    # Total power = 200 + 30 + 15 + 100 = 345 W over 1/60 h = 0.00575 kWh
+    assert c1.energy_kwh_current_run == pytest.approx(0.00575, abs=1e-5)
+    assert c1.phase_energy_kwh == pytest.approx(0.00575, abs=1e-5)
+    assert c1.phase_energy_hours == pytest.approx(1.0 / 60.0, abs=1e-4)
+    role_map = dict(c1.role_energy_kwh)
+    assert role_map["grow_light"] == pytest.approx(200.0 / 60000.0, abs=1e-5)
+    assert role_map["exhaust_fan"] == pytest.approx(30.0 / 60000.0, abs=1e-5)
+    assert role_map["circulation_fan"] == pytest.approx(15.0 / 60000.0, abs=1e-5)
+    assert role_map["other"] == pytest.approx(100.0 / 60000.0, abs=1e-5)
+    assert "dehumidifier" not in role_map
+    assert c1.light_dim_stable_bucket == 80
+    assert c1.light_dim_stable_seconds == 0.0
+    assert c1.light_dim_curve == ()
+
+    # Tick 2 (+300 s): stable >= 5 min at bucket 80% -> records 200.0 W
+    res2 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=360),
+            local_time=time(10, 6),
+            local_dt=t0 + timedelta(seconds=360),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=actuators,
+            counters=c1,
+            config=cfg,
+        )
+    )
+    c2 = res2.counters
+    assert dict(c2.light_dim_curve) == {80: 200.0}
+
+    # Tick 3 (+60 s at 220 W): EMA updates bucket 80% toward 220 W (0.75*200 + 0.25*220 = 205 W)
+    actuators_warm = (
+        ActuatorStateSnapshot(
+            "light.led",
+            ActuatorRole.GROW_LIGHT,
+            True,
+            level_pct=80.0,
+            power_w=220.0,
+            power_sensor_id="sensor.led_power",
+            power_sensor_shared=False,
+        ),
+    )
+    res3 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=420),
+            local_time=time(10, 7),
+            local_dt=t0 + timedelta(seconds=420),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=actuators_warm,
+            counters=c2,
+            config=cfg,
+        )
+    )
+    assert dict(res3.counters.light_dim_curve) == {80: 205.0}
+
+    # Tick 4 (+60 s with all power sensors unavailable): must NOT advance phase_energy_hours or kWh
+    res4 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=480),
+            local_time=time(10, 8),
+            local_dt=t0 + timedelta(seconds=480),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0, None),
+            ),
+            counters=res3.counters,
+            config=cfg,
+        )
+    )
+    assert res4.counters.phase_energy_hours == res3.counters.phase_energy_hours
+    assert res4.counters.energy_kwh_current_run == res3.counters.energy_kwh_current_run
+    assert res4.counters.light_dim_stable_bucket is None
+    assert dict(res4.counters.light_dim_curve) == {80: 205.0}
+
+
+def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
+    """Cover dim-curve interpolation, prior-run blending, drying/curing modes, and edge guards."""
+    assert interpolate_dim_curve_watts({}, 50.0) is None
+    assert interpolate_dim_curve_watts({50: 140.0}, math.nan) is None
+    assert interpolate_dim_curve_watts({50: 140.0}, 0.0) == 0.0
+    assert interpolate_dim_curve_watts({50: 140.0, 100: 300.0}, 25.0) == pytest.approx(70.0)
+    assert interpolate_dim_curve_watts({50: 140.0, 100: 300.0}, 75.0) == pytest.approx(220.0)
+    assert interpolate_dim_curve_watts({50: 140.0}, 100.0) == pytest.approx(280.0)
+
+    # Light index for drying is 0 and autoflower uses custom hours_on
+    assert phase_light_index(GrowthPhase.DRYING, genetics=GeneticsType.PHOTOPERIOD) == 0.0
+    assert phase_light_index(
+        GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.AUTOFLOWER, autoflower_hours_on=20.0
+    ) == pytest.approx(20.0)
+
+    # Dim-curve projection
+    proj_dim = project_run_electricity_cost(
+        current_energy_kwh=8.0,
+        elapsed_hours=72.0,
+        price_per_kwh=0.35,
+        phase=GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        phase_energy_kwh=8.0,
+        phase_energy_hours=72.0,
+        role_energy_kwh=(("grow_light", 5.5), ("exhaust_fan", 2.5)),
+        light_dim_curve=((30, 90.0), (100, 320.0)),
+    )
+    assert proj_dim is not None
+    assert proj_dim.forecast_method == "dim_curve"
+    assert any(seg.source == "dim_curve" for seg in proj_dim.phase_breakdown)
+
+    # Prior-run phase_history blending (matching genetics preferred + drying included)
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    archived = (
+        LastRunSummary(
+            finished_at=now - timedelta(days=10),
+            total_days=90,
+            flower_days=48,
+            total_energy_kwh=250.0,
+            genetics_type="photoperiod",
+            phase_history=(
+                PhaseRecord(
+                    "early_veg",
+                    now - timedelta(days=90),
+                    now - timedelta(days=75),
+                    15,
+                    energy_kwh=37.5,
+                ),
+                PhaseRecord(
+                    "early_flower",
+                    now - timedelta(days=40),
+                    now - timedelta(days=20),
+                    21,
+                    energy_kwh=84.0,
+                ),
+            ),
+            drying_days=7,
+            drying_energy_kwh=7.0,
+        ),
+        LastRunSummary(
+            finished_at=now - timedelta(days=100),
+            total_days=72,
+            flower_days=31,
+            total_energy_kwh=180.0,
+            genetics_type="autoflower",
+            phase_history=(
+                PhaseRecord(
+                    "early_flower",
+                    now - timedelta(days=140),
+                    now - timedelta(days=126),
+                    14,
+                    energy_kwh=98.0,
+                ),
+            ),
+        ),
+    )
+    prior_photo = collect_prior_phase_rates(archived, genetics=GeneticsType.PHOTOPERIOD)
+    assert prior_photo["early_flower"] == pytest.approx(4.0)
+    assert prior_photo["drying"] == pytest.approx(1.0)
+    assert collect_completed_phase_rates(archived[0].phase_history)["early_veg"] == pytest.approx(
+        2.5
+    )
+
+    proj_prior = project_run_electricity_cost(
+        current_energy_kwh=6.0,
+        elapsed_hours=72.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        prior_phase_rates=prior_photo,
+    )
+    assert proj_prior is not None
+    assert proj_prior.forecast_method == "phase_history"
+    assert any(seg.source == "prior_history" for seg in proj_prior.phase_breakdown)
+
+    # Drying phase without direct rate uses prior drying rate or 20% baseline
+    proj_dry_prior = project_run_electricity_cost(
+        current_energy_kwh=200.0,
+        elapsed_hours=2000.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=1,
+        prior_phase_rates={"drying": 0.9},
+    )
+    assert proj_dry_prior is not None
+    assert proj_dry_prior.phase_breakdown[0].source == "prior_history"
+
+    proj_dry_fallback = project_run_electricity_cost(
+        current_energy_kwh=200.0,
+        elapsed_hours=2000.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+    )
+    assert proj_dry_fallback is not None
+    assert proj_dry_fallback.phase_breakdown[0].projected_daily_kwh < 1.0
+
+
+def test_store_v19_roundtrip_v18_upgrade_and_lifecycle_preservation(hass: HomeAssistant) -> None:
+    """v19 energy & gain fields roundtrip cleanly, v18 loads cleanly, and lifecycle archives them."""
+    assert STORAGE_MINOR_VERSION >= 19
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Forecast Tent",
+        data={CONF_GENETICS_TYPE: "photoperiod"},
+        options={CONF_ELECTRICITY_PRICE_PER_KWH: 0.32},
+    )
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        counters=PersistentCounters(
+            run_started_at=now - timedelta(days=20),
+            phase_started_at=now - timedelta(days=10),
+            energy_kwh_current_run=42.5,
+            lifetime_energy_kwh=142.5,
+            phase_energy_kwh=25.0,
+            phase_energy_hours=240.0,
+            role_energy_kwh=(("exhaust_fan", 7.5), ("grow_light", 35.0)),
+            light_dim_curve=((40, 120.0), (80, 240.0)),
+            light_dim_stable_bucket=80,
+            light_dim_stable_seconds=300.0,
+            room_to_tent_gain=0.62,
+            lung_cool_baseline_room_temp_c=21.5,
+            lung_cool_baseline_tent_temp_c=27.2,
+            last_tick_utc=now,
+        ),
+        current_run_phase_history=[
+            PhaseRecord(
+                phase="seedling",
+                started_at=now - timedelta(days=20),
+                ended_at=now - timedelta(days=10),
+                duration_days=10,
+                energy_kwh=17.5,
+            ),
+            PhaseRecord(
+                phase="early_veg",
+                started_at=now - timedelta(days=10),
+            ),
+        ],
+    )
+
+    raw = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(raw)
+    assert reloaded.counters.phase_energy_kwh == pytest.approx(25.0)
+    assert reloaded.counters.phase_energy_hours == pytest.approx(240.0)
+    assert dict(reloaded.counters.role_energy_kwh) == {"exhaust_fan": 7.5, "grow_light": 35.0}
+    assert dict(reloaded.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert reloaded.counters.light_dim_stable_bucket == 80
+    assert reloaded.counters.light_dim_stable_seconds == 300.0
+    assert reloaded.counters.room_to_tent_gain == pytest.approx(0.62)
+    assert reloaded.counters.lung_cool_baseline_room_temp_c == pytest.approx(21.5)
+    assert reloaded.counters.lung_cool_baseline_tent_temp_c == pytest.approx(27.2)
+    assert reloaded.current_run_phase_history[0].energy_kwh == pytest.approx(17.5)
+
+    # v18 upgrade (missing all v19 keys) + corrupt bounds clamping
+    v18_raw = dict(raw)
+    for k in (
+        "phase_energy_kwh",
+        "phase_energy_hours",
+        "role_energy_kwh",
+        "light_dim_curve",
+        "light_dim_stable_bucket",
+        "light_dim_stable_seconds",
+        "room_to_tent_gain",
+        "lung_cool_baseline_room_temp_c",
+        "lung_cool_baseline_tent_temp_c",
+    ):
+        v18_raw.pop(k, None)
+    upgraded = StoredGrowboxState.from_dict(v18_raw)
+    assert upgraded.counters.room_to_tent_gain == pytest.approx(DEFAULT_ROOM_TO_TENT_GAIN)
+    assert upgraded.counters.role_energy_kwh == ()
+    assert upgraded.counters.light_dim_curve == ()
+
+    corrupt = dict(raw)
+    corrupt["room_to_tent_gain"] = 9.0
+    corrupt["light_dim_curve"] = {"bad": 100.0, "0": 50.0, "50": 150.0, "150": 400.0}
+    corrupt["light_dim_stable_bucket"] = 200
+    clamped = StoredGrowboxState.from_dict(corrupt)
+    assert clamped.counters.room_to_tent_gain == pytest.approx(MAX_ROOM_TO_TENT_GAIN)
+    assert dict(clamped.counters.light_dim_curve) == {50: 150.0}
+    assert clamped.counters.light_dim_stable_bucket is None
+
+    # Phase transition records phase_energy_kwh on closed PhaseRecord & preserves dim curve / gain
+    apply_phase_change(state, now=now, next_phase=GrowthPhase.LATE_VEG)
+    assert state.current_run_phase_history[1].energy_kwh == pytest.approx(25.0)
+    assert state.counters.phase_energy_kwh == 0.0
+    assert state.counters.phase_energy_hours == 0.0
+    assert dict(state.counters.role_energy_kwh) == {"exhaust_fan": 7.5, "grow_light": 35.0}
+    assert dict(state.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert state.counters.room_to_tent_gain == pytest.approx(0.62)
+
+    # Archive & finish_run preserve dim curve + gain and persist role_energy_kwh on LastRunSummary
+    archived = archive_active_cultivation_run(hass, entry, state, now=now + timedelta(days=5))
+    assert dict(archived.role_energy_kwh) == {"exhaust_fan": 7.5, "grow_light": 35.0}
+    reloaded_archive = StoredGrowboxState.from_dict(state.to_dict())
+    assert reloaded_archive.last_run_summary is not None
+    assert dict(reloaded_archive.last_run_summary.role_energy_kwh) == {
+        "exhaust_fan": 7.5,
+        "grow_light": 35.0,
+    }
+
+    apply_finish_run(hass, entry, state, now=now + timedelta(days=6), next_phase=GrowthPhase.DRYING)
+    assert dict(state.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert state.counters.room_to_tent_gain == pytest.approx(0.62)
+    assert state.counters.role_energy_kwh == ()
+
+    apply_start_new_run(hass, entry, state, now=now + timedelta(days=14))
+    assert dict(state.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert state.counters.room_to_tent_gain == pytest.approx(0.62)
+
+
+def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
+    """Verify #39 Stage 2 gain learning, at_capacity freeze, poor-coupling taper, and hard floors."""
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 -> base cool 22.5 °C
+    exh = (ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=100.0),)
+
+    # 1) Gain learning EMA: room drops 1.0 °C (22.0 -> 21.0), tent drops 0.9 °C (27.5 -> 26.6)
+    c_start = PersistentCounters(
+        last_tick_utc=t0,
+        pi_integral_error=40.0,
+        exhaust_saturated_seconds=180.0,
+        lung_cool_assist_latched=True,
+        lung_cool_setpoint_offset_c=1.0,
+        room_to_tent_gain=0.75,
+        lung_cool_baseline_room_temp_c=22.0,
+        lung_cool_baseline_tent_temp_c=27.5,
+    )
+    res_learn = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=10),
+            local_time=time(12, 10),
+            local_dt=t0 + timedelta(minutes=10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.6, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=c_start,
+        )
+    )
+    # observed gain = 0.9 / 1.0 = 0.90 -> EMA = 0.8 * 0.75 + 0.2 * 0.90 = 0.78
+    assert res_learn.counters.room_to_tent_gain == pytest.approx(0.78)
+    assert res_learn.counters.lung_cool_baseline_room_temp_c == pytest.approx(21.0)
+    assert res_learn.counters.lung_cool_baseline_tent_temp_c == pytest.approx(26.6)
+    assert res_learn.lung_room_demand is not None
+    assert res_learn.lung_room_demand.pre_cooling_offset_c > 0.0
+    assert res_learn.lung_room_demand.base_cool_room_temp_c == pytest.approx(22.5)
+
+    # 2) Poor coupling (room drops 1.0 °C with 0 tent drop): gain drops & deeper stepping freezes
+    res_no_benefit = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=10),
+            local_time=time(12, 10),
+            local_dt=t0 + timedelta(minutes=10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.6, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=c_start,
+        )
+    )
+    assert res_no_benefit.counters.room_to_tent_gain < 0.75
+    assert res_no_benefit.counters.lung_cool_setpoint_offset_c == pytest.approx(1.0)
+
+    # 3) Room cooler at_capacity (#28): offset freezes at prev_offset instead of pushing deeper
+    c_at_cap = PersistentCounters(
+        last_tick_utc=t0,
+        pi_integral_error=40.0,
+        exhaust_saturated_seconds=180.0,
+        lung_cool_assist_latched=True,
+        lung_cool_setpoint_offset_c=1.5,
+        saturation_active_seconds=(("room_assist:cooler", DEFAULT_APPLIANCE_SATURATION_SECONDS),),
+    )
+    res_cap = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(minutes=10),
+            local_time=time(12, 10),
+            local_dt=t0 + timedelta(minutes=10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            actuators=exh,
+            counters=c_at_cap,
+        )
+    )
+    assert res_cap.counters.lung_cool_setpoint_offset_c == pytest.approx(1.5)
+
+    # 4) Low gain (< 0.5) tapers extra pre-cool depth vs high gain; hard floors always hold
+    c_low_gain = PersistentCounters(
+        last_tick_utc=t0,
+        pi_integral_error=40.0,
+        exhaust_saturated_seconds=180.0,
+        room_to_tent_gain=MIN_ROOM_TO_TENT_GAIN,
+    )
+    c_high_gain = PersistentCounters(
+        last_tick_utc=t0,
+        pi_integral_error=40.0,
+        exhaust_saturated_seconds=180.0,
+        room_to_tent_gain=MAX_ROOM_TO_TENT_GAIN,
+    )
+    # Run 60 min (6 steps of 10 min) so both converge to their respective targets
+    for step in range(1, 7):
+        now = t0 + timedelta(minutes=10 * step)
+        snap_args: dict[str, Any] = {
+            "now_utc": now,
+            "local_time": time(12 + (10 * step) // 60, (10 * step) % 60),
+            "local_dt": now,
+            "operating_mode": OperatingMode.AUTOPILOT,
+            "targets": targets,
+            "growbox": ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
+            "lung_room": ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 45.0),
+            "actuators": exh,
+        }
+        c_low_gain = evaluate_tick(TickSnapshot(counters=c_low_gain, **snap_args)).counters
+        c_high_gain = evaluate_tick(TickSnapshot(counters=c_high_gain, **snap_args)).counters
+    assert c_low_gain.lung_cool_setpoint_offset_c < 1.5
+    assert c_high_gain.lung_cool_setpoint_offset_c <= 1.0
+
+    # 5) Arbiter surfaces pre-cooling metadata when room cooler is engaged with offset > 0
+    arb = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                target_room_temp_c=19.5,
+                pre_cooling_offset_c=3.0,
+                base_cool_room_temp_c=22.5,
+            ),
+        ),
+        SharedLungRoomTargets(cooler_id="climate.room_ac"),
+    )
+    assert arb.pre_cooling_active is True
+    assert arb.pre_cooling_offset_c == pytest.approx(3.0)
+    assert arb.pre_cooling_target_temp_c == pytest.approx(19.5)
+    assert arb.pre_cooling_base_temp_c == pytest.approx(22.5)
+
+
+async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detail(
+    hass: HomeAssistant,
+) -> None:
+    """Verify HA sensors, Run widget, and export payload expose #34 + #39 S2 end-to-end."""
+    hass.states.async_set("sensor.tent_temp", "28.0")
+    hass.states.async_set("sensor.tent_rh", "50.0")
+    hass.states.async_set("sensor.room_temp", "21.0")
+    hass.states.async_set("sensor.room_rh", "48.0")
+    hass.states.async_set("sensor.tent_power", "240")
+    hass.states.async_set("light.grow_led", "on", {"brightness": 255})
+    hass.states.async_set("fan.exhaust", "on", {"percentage": 100})
+    hass.states.async_set("climate.room_ac", "cool", {"temperature": 21.0})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Energy Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.tent_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
+            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+            CONF_GROW_LIGHT: "light.grow_led",
+            CONF_EXHAUST_FAN: "fan.exhaust",
+        },
+        options={
+            CONF_POWER_SENSOR: "sensor.tent_power",
+            CONF_ELECTRICITY_PRICE_PER_KWH: 0.32,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement Room",
+                "unique_id": "basement_room",
+                "data": {
+                    CONF_ROOM_NAME: "Basement Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.room_temp"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_rh"],
+                    CONF_ROOM_CLIMATE: "climate.room_ac",
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                    CONF_MIN_ROOM_TEMP_C: 16.0,
+                },
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = coord.data.snapshot.now_utc
+    # Seed 48 h runtime + role energy + saturated exhaust + active pre-cooling offset
+    coord.stored_state.counters = PersistentCounters(
+        run_started_at=now - timedelta(hours=48),
+        phase_started_at=now - timedelta(hours=48),
+        energy_kwh_current_run=10.0,
+        lifetime_energy_kwh=10.0,
+        phase_energy_kwh=10.0,
+        phase_energy_hours=48.0,
+        role_energy_kwh=(("exhaust_fan", 2.0), ("grow_light", 7.5), ("other", 0.5)),
+        exhaust_saturated_seconds=180.0,
+        pi_integral_error=40.0,
+        lung_cool_assist_latched=True,
+        lung_cool_setpoint_offset_c=2.5,
+        room_to_tent_gain=0.82,
+        last_tick_utc=now - timedelta(seconds=60),
+    )
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+
+    # 1) Projected cost sensor attributes (#34)
+    proj_state = hass.states.get("sensor.energy_tent_projected_run_electricity_cost")
+    assert proj_state is not None
+    assert proj_state.attributes["warmup_complete"] is True
+    assert proj_state.attributes["forecast_method"] == "light_index"
+    assert (
+        proj_state.attributes["projected_total_cost_low"]
+        <= float(proj_state.state)
+        <= proj_state.attributes["projected_total_cost_high"]
+    )
+    assert proj_state.attributes["role_energy_kwh"]["grow_light"] >= 7.5
+    assert proj_state.attributes["role_energy_kwh"]["other"] >= 0.5
+    assert len(proj_state.attributes["phase_breakdown"]) >= 2
+
+    # 2) Lung-Room status sensor exposes pre-cooling detail in EN and DE (#39 S2)
+    lung_state = hass.states.get("sensor.basement_room_room_status")
+    assert lung_state is not None
+    assert lung_state.attributes["pre_cooling_active"] is True
+    assert lung_state.attributes["room_to_tent_gain"] == pytest.approx(0.82)
+    assert "Pre-cooling Lung Room" in str(lung_state.attributes["pre_cooling_detail"])
+    assert lung_state.attributes["status_reason"] == lung_state.attributes["pre_cooling_detail"]
+
+    hass.config.language = "de"
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    lung_state_de = hass.states.get("sensor.basement_room_room_status")
+    assert lung_state_de is not None
+    assert "Kühlt Lung Room vor" in str(lung_state_de.attributes["pre_cooling_detail"])
+    hass.config.language = "en"
+
+    # 3) Run widget payload exposes range, forecast_method, and role_breakdown
+    run_payload = build_run_overview_response(hass, language="en", growbox="Energy Tent")
+    assert run_payload["found"] is True
+    energy = run_payload["energy"]
+    assert energy is not None
+    assert energy["forecast_method"] == "light_index"
+    assert energy["projected_cost"] is not None
+    assert energy["projected_cost_low"] is not None
+    assert energy["projected_cost_high"] is not None
+    assert energy["projected_cost_low"] <= energy["projected_cost"] <= energy["projected_cost_high"]
+    roles = energy.get("role_breakdown") or []
+    assert roles[0]["role"] == "grow_light"
+    assert sum(r["pct"] for r in roles) == pytest.approx(100.0, abs=0.5)
+
+    # 4) Export includes phase energy_kwh and role_energy_kwh
+    export_payload = await async_build_growbox_export(
+        hass, entry, coord.stored_state, run_selection="current", include_statistics=False
+    )
+    run_export = export_payload["runs"][0]
+    assert run_export["role_energy_kwh"]["grow_light"] >= 7.5
+    phase_kwh = run_export["phase_history"][0].get("energy_kwh")
+    assert phase_kwh is not None
+    assert phase_kwh >= 10.0
+
+    # 5) compute_run_energy_projection directly with minimal args still works
+    direct = compute_run_energy_projection(
+        counters=coord.stored_state.counters,
+        now_utc=now,
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        price_per_kwh=0.32,
+    )
+    assert direct.projection is not None
+
+    # 6) Target-only pre-cooling detail fallback when room is already at target temp
+    from custom_components.kraut_control.sensor import _format_pre_cooling_detail
+
+    assert (
+        _format_pre_cooling_detail(
+            lang="en", room_temp_c=19.0, base_temp_c=19.0, target_temp_c=19.5
+        )
+        == "Pre-cooling Lung Room (19.5 °C) to assist tent"
+    )
+    assert (
+        _format_pre_cooling_detail(
+            lang="de", room_temp_c=None, base_temp_c=None, target_temp_c=None
+        )
+        is None
+    )

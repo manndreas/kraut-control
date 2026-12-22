@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`, `#37`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`, `#34`, `#37`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -38,10 +38,8 @@ and post-`v1.0` subsystems.
 | **P1** | **#7** | Release | Home Assistant Marketplace Default Repository submission | `S` | `Low` | Biggest reach lever for `v1.0` (after live burn-in) |
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P1** | **#26** | UX | Settings Hub: one searchable, tiered place for every setting backed by a declarative catalog | `M` / `L` | `Low` → `Medium` | Stage 0–1 read-only (`Low` risk); Stage 2 inline edit |
-| **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P2** | **#39** | Climate | Demand-derived Lung-Room cooling setpoint (pre-cool room further when exhaust is saturated) | `S` / `M` | `Low–Medium` | **Depends on** `CG-01`–`CG-03` (exhaust authority signal) |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
 | **P3** | **#23** | Sensors | Sensor placement (`canopy` / `upper` / `lower` / `controller_probe` / `monitor_only`) & stratification | `M`–`L` | `Medium` | Short-term doc fix is `UX-03`; pairs with `CG-13`, `#22` |
 | **P3** | **#24** | Media | Multiple cameras per growbox (named views, per-camera snapshots, journal, timelapse, AI) | `M`–`L` | `Medium` | Dark-period guard must cover every camera; pairs with `TD-37` |
@@ -549,54 +547,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Default to frozen context vs. refresh each turn? Is 6
   turns the right cap? Static follow-up chips vs. AI-generated suggestions?
 
-### 34. Phase-Aware Electricity Forecast (Light-Index Scaling & Per-Device History)
-
-- **Priority:** `P1` · **Effort:** Stage 1 `S` · Stage 2/2b `M` · Stage 3 `S` ·
-  Stage 4 `M` · **Risk:** `Low` (read model + attributes; Stage 2 needs
-  `STORAGE_MINOR_VERSION` bump)
-- **Problem:** `project_run_electricity_cost` (`engine/profiles.py`) projects
-  `kwh_so_far + avg_daily_kwh * remaining_days` using a flat run-to-date daily
-  average. Early in seedling (`35% × 18 h` light index `6.3`) this
-  systematically under-forecasts full-run energy (~35% low on default
-  profiles); in drying (`0%` light) it over-forecasts. Energy accounting
-  (`engine/tick_status.py::_compute_delta_kwh`) currently stores only a single
-  total without per-phase or per-device breakdowns.
-- **Model:** `kwh_day(phase) = baseline + k * L(phase)` with light index
-  `L = intensity% * hours_on / 100` (works without a PPFD sensor; refines with
-  PPFD/DLI when configured).
-- **Stages:**
-  1. **Light-index scaling (`S`, no storage change):** Estimate `baseline` and
-     `k` from the current phase (default ~75% light share) and sum remaining
-     phases using effective recipe/profile `L` (and a lights-off drying factor
-     ~20%). Pure function in `engine/profiles.py`.
-  2. **Per-phase & per-device learning (`M`):** Persist per-phase and per-role
-     (light, exhaust, circulation, dehum, hum, AC, other) `energy_kwh` in
-     `PhaseRecord` and archived `LastRunSummary.phase_history`. Works even for
-     manual-dial (non-dimmable) lights behind a power plug because measured
-     watts reflect the dial setting. Blend current-run measurements → prior-run
-     observations → Stage 1 fallback; also powers a *"where does my power go"*
-     breakdown on the Run card.
-  3. **Uncertainty band & transparency (`S`):** Expose
-     `projected_total_cost_low/high`, `forecast_method`, and per-phase table in
-     attributes / Run card while keeping the single central estimate as sensor
-     state. Reuse `expected_harvest_day` (`#29`) / phase plan (`#37`) and
-     dynamic tariffs (`#2`) when configured.
-  4. **Dim-curve calibration (`M`, optional):** Record `(dim %, median W)`
-     buckets (`10%` steps, stable `>= 5 min`) when the grow light has a power
-     sensor to replace the linear power assumption.
-- **Caveats & acceptance:** Skip `unavailable` ticks (never fill 0); keep
-  existing total as source of truth; simulator multi-phase runs must show lower
-  error than flat projection at day 3, day 30, and day 70 and never drop below
-  consumed energy.
-- **Change checklist:** `engine/{profiles,tick_status}.py`,
-  `coordinator/read_models.py`, `persistence/{store,codec,migration}.py`,
-  `sensor.py`, `frontend/schemas.py` → `ws_types.ts`, Run card, `runs/export.py`
-  and export schema (`TD-37`), `locale/{en,de}.json`,
-  `docs/{CONTROLS,DASHBOARD}.md`, Field Guide.
-- **Open questions:** Fixed 75% initial light share vs. learning after first
-  completed phase? Include non-light devices only when a total power sensor
-  exists?
-
 ### 35. Dedicated Camera Card (Live View, Snapshot Button, Photo Strip)
 
 - **Priority:** `P3` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `S` ·
@@ -687,38 +637,3 @@ and post-`v1.0` subsystems.
   `P1`/drying/floor invariant tests.
 - **Open questions:** Wind effect opt-in by default? Separate dark-period
   circulation setting? Relay wear threshold for duty-cycled on/off fans?
-
-### 39. Demand-Derived Lung-Room Cooling Setpoint
-
-- **Priority:** `P2` · **Effort:** Stage 1 `S` · Stage 2 `M` · **Risk:**
-  `Low–Medium` (`P3` assist inside user min/max & room dew-point guards)
-- **Prerequisite:** Fix `CG-01`–`CG-03` in
-  [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) first (today `cooling_saturated`
-  checks only temperature gradient, not exhaust saturation, so room cooling is
-  never even requested while the room is cooler than the tent).
-- **Problem:** Once room cooling *is* requested, `build_lung_room_demand` sends
-  a fixed setpoint `clamp(tent_band.low - 1.5 °C, room_min, room_max)`. If the
-  room is already at e.g. `21 °C` (below a `22 °C` setpoint) while the tent
-  sits at `26 °C` (target `25 °C`) with saturated exhaust, the room cooler stays
-  idle even though pre-cooling intake air to `19–20 °C` would close the gap.
-- **Stages:**
-  1. **Error-driven setpoint (`S` — done in `STORAGE_MINOR_VERSION` 12):**
-     Implemented in `engine/lung_demand.py` (`_compute_dynamic_cool_setpoint`,
-     persisted `lung_cool_setpoint_offset_c`): while exhaust authority is used
-     up and `temp_err >= 0.3 °C`, bridges any idle deadband above current
-     `room_temp_c` and steps the cooling setpoint down at `0.5 °C / 10 min`
-     (up to `-4.0 °C` below `day_temp_low - 1.5 °C`), hard-floored by
-     `lung_room_min_temp_c` and `room_dew_point_c + 2.5 °C` (`adapters/climate.py`
-     additionally clamps against the entity's `min_temp` attribute), holding
-     while recovering and releasing at `0.5 °C / 10 min` once back in band.
-  2. **Gain-aware pre-cooling (`M` — open):** Estimate room-to-tent thermal gain
-     from history to weigh energy cost (`#34`) vs. cooling benefit, respect room
-     cooler capacity (`#28`), and surface *"pre-cooling Lung Room (21 → 19 °C)
-     to assist tent"* in the Lung Room card.
-- **Change checklist:** `engine/{lung_demand,arbiter,models}.py`,
-  `tools/simulate_climate.py` (hot tent / saturated exhaust / cool room
-  scenario), unit tests (min-temp floor, dew-point margin, hysteresis),
-  `locale/{en,de}.json`, `docs/CONTROLS.md`, Field Guide.
-- **Open questions:** Max pre-cooling depth below room comfort minimum? Trigger
-  only after saturation or also during fast ramp? Clamp against the room
-  cooler entity's own `min_temp` attribute in the adapter?

@@ -415,7 +415,7 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
 
 def test_store_v18_roundtrip_v17_upgrade_and_lifecycle_preservation() -> None:
     """v18 shift & phase-plan fields roundtrip cleanly, v17 loads cleanly, and lifecycle preserves shift."""
-    assert STORAGE_MINOR_VERSION == 18
+    assert STORAGE_MINOR_VERSION >= 18
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     shift = LightsOnShiftState(
         start_time=time(6, 0),

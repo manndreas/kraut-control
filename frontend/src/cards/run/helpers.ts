@@ -51,6 +51,22 @@ const PHASE_ICONS: Readonly<Record<string, string>> = {
   curing: "mdi:bottle-tonic-outline",
 };
 
+const ROLE_ENERGY_COLORS: Readonly<Record<string, string>> = {
+  grow_light: "#f59e0b",
+  exhaust_fan: "#0ea5e9",
+  circulation_fan: "#14b8a6",
+  dehumidifier: "#6366f1",
+  humidifier: "#06b6d4",
+  cooler: "#3b82f6",
+  heater: "#f97316",
+  other: "#64748b",
+};
+
+/** Return a consistent semantic accent color for one device role in the energy breakdown bar. */
+export function roleEnergyColor(role: string | undefined): string {
+  return (role && ROLE_ENERGY_COLORS[role]) || "#64748b";
+}
+
 /** Return the semantic accent color matching Grow Journal phase bars. */
 export function phaseAccentColor(phase: string | undefined): string {
   return (phase && PHASE_COLORS[phase]) || "#64748b";

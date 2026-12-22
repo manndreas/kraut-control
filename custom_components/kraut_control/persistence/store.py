@@ -69,6 +69,7 @@ class PhaseRecord:
     ended_at: datetime | None = None
     duration_days: int | None = None
     custom_recipe_name: str | None = None
+    energy_kwh: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,7 @@ class LastRunSummary:
     estimated_cost: float | None = None
     currency: str | None = None
     phase_history: tuple[PhaseRecord, ...] = ()
+    role_energy_kwh: tuple[tuple[str, float], ...] = ()
     drying_days: int | None = None
     drying_energy_kwh: float | None = None
     drying_finished_at: datetime | None = None

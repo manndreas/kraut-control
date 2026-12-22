@@ -19,6 +19,7 @@ import {
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
+  roleEnergyColor,
   stabilityTone,
   statusToneIcon,
 } from "../src/cards/run/run-card.ts";
@@ -1024,6 +1025,58 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
     cancelShiftBtn.click();
     await settle(card);
     assert.ok(root.querySelector('[data-action-error-scope="shift"]'));
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card renders phase-aware forecast range, method tooltip, and role energy breakdown (#34)", async () => {
+  assert.equal(roleEnergyColor("grow_light"), "#f59e0b");
+  assert.equal(roleEnergyColor("exhaust_fan"), "#0ea5e9");
+  assert.equal(roleEnergyColor("unknown_role"), "#64748b");
+
+  const base = makePayload();
+  const payload = makePayload({
+    energy: {
+      ...base.energy!,
+      projected_cost: 68.93,
+      projected_cost_low: 62.1,
+      projected_cost_high: 75.8,
+      forecast_method: "dim_curve",
+      role_breakdown: [
+        { role: "grow_light", label: "Grow light", kwh: 138.4, pct: 75.0 },
+        { role: "exhaust_fan", label: "Exhaust fan", kwh: 31.4, pct: 17.0 },
+        { role: "other", label: "Other / shared", kwh: 14.8, pct: 8.0 },
+      ],
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Flower Tent 1" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
+    assert.ok(forecastBtn);
+    assert.ok((forecastBtn.textContent || "").includes("62.10"));
+    assert.ok((forecastBtn.textContent || "").includes("75.80"));
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("Calibrated dim-curve model"));
+
+    const roleBlock = root.querySelector('[data-energy-roles="true"]');
+    assert.ok(roleBlock);
+    assert.ok((roleBlock.textContent || "").includes("Where does my power go?"));
+    assert.ok((roleBlock.textContent || "").includes("Grow light"));
+    assert.ok((roleBlock.textContent || "").includes("75%"));
+    assert.equal(roleBlock.querySelectorAll(".run-role-seg").length, 3);
+    assert.ok(roleBlock.querySelector('[data-energy-role="exhaust_fan"]'));
   } finally {
     card.remove();
   }
