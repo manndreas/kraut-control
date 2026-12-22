@@ -1704,7 +1704,9 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert "fan.r4_exh" not in coord_a.override_tracker.active_holds()
     assert "fan.r4_exh" not in coord_a.stored_state.manual_holds
 
-    # R4-06c: Lung-Room commands dispatch P1 mold breach BEFORE P3 climate
+    # R4-06c: Lung-Room commands dispatch P1 mold breach BEFORE P3 climate (advance past 5-min
+    # min-off cycle guard so the P3 heater is eligible to turn on alongside P1 dehumidification).
+    freezer.tick(timedelta(minutes=6))
     hass.states.async_set("sensor.r4_t", "17.0")  # Cold tent -> P3 room heat demand
     hass.states.async_set("sensor.r4_rt", "16.0")  # Cold room -> P3 room heat demand
     hass.states.async_set("sensor.r4_rh", "75.0")  # P1 room_mold_breach dehumidify + KWL

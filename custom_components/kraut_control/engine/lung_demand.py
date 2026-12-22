@@ -424,10 +424,13 @@ def build_lung_room_demand(
         else snapshot.lung_room.relative_humidity_pct
     )
 
-    room_mold_breach = lung_metrics is not None and (
-        lung_metrics.relative_humidity_pct > cfg.lung_room_max_rh_pct
-        or lung_metrics.condensation_risk
-    )
+    # Decouple pure RH ceiling from full psychrometrics so a missing room temperature probe
+    # never blinds P1 room mold protection; dew-point condensation still requires lung_metrics.
+    room_mold_breach = (
+        room_rh_pct is not None
+        and math.isfinite(room_rh_pct)
+        and room_rh_pct > cfg.lung_room_max_rh_pct
+    ) or (lung_metrics is not None and lung_metrics.condensation_risk)
     if room_mold_breach:
         safety_events.append(
             SafetyEvent(
@@ -559,13 +562,14 @@ def build_lung_room_demand(
         and not req_dehum
     )
     # Request closed-room cooling/shading early when tent exhaust is throttled to preserve VPD,
-    # and latch assist until tent recovers or room reaches desired_cool_room_temp (CG-04).
+    # and latch assist until tent recovers or room reaches desired_cool_room_temp.
     req_cool_base = (
-        signals.need_cooling
+        (signals.need_cooling or signals.high_temp_override)
         and not signals.suppress_room_cool
         and not room_at_or_below_min_temp
         and (
             signals.cooling_saturated
+            or signals.high_temp_override
             or (
                 signals.dry_cooling_constrained
                 and (room_temp_c is None or room_temp_c > desired_cool_room_temp + 0.3)
@@ -574,7 +578,7 @@ def build_lung_room_demand(
     )
     cool_latch_hold = (
         snapshot.counters.lung_cool_assist_latched
-        and signals.need_cooling
+        and (signals.need_cooling or signals.high_temp_override)
         and not signals.suppress_room_cool
         and not room_at_or_below_min_temp
         and not signals.window_open
@@ -674,16 +678,31 @@ def build_lung_room_demand(
         and snapshot.outdoor.temperature_c >= 24.0
     )
 
-    prio = (
+    # Compute each axis priority independently so P1 on one axis never bleeds onto P3 axes.
+    moisture_prio = (
         PriorityTier.P1_CROP_AND_MOLD_GUARD
         if (
             room_mold_breach
             or signals.mold_risk
-            or (req_cool and signals.high_temp_override)
             or (req_dehum and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING))
         )
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
+    thermal_prio = (
+        PriorityTier.P1_CROP_AND_MOLD_GUARD
+        if (req_cool and signals.high_temp_override)
+        else PriorityTier.P3_AGRONOMIC_TARGET
+    )
+    if vent_boost_axis == "mold":
+        vent_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
+    elif vent_boost_axis == "dehumidify":
+        vent_prio = moisture_prio
+    elif vent_boost_axis == "cool":
+        vent_prio = thermal_prio
+    else:
+        vent_prio = PriorityTier.P3_AGRONOMIC_TARGET
+
+    prio = min((moisture_prio, thermal_prio, vent_prio), key=int)
 
     target_room_temp_c: float | None = None
     # Cool intake room dynamically below tent low target; raise heat setpoint with deficit (CG-18).
@@ -709,6 +728,9 @@ def build_lung_room_demand(
             operating_mode=snapshot.operating_mode,
             phase=targets.phase,
             priority=prio,
+            moisture_priority=moisture_prio,
+            thermal_priority=thermal_prio,
+            ventilation_priority=vent_prio,
             window_open=signals.window_open,
             request_dehumidify=req_dehum and not signals.window_open,
             request_humidify=req_hum and not signals.window_open,
@@ -779,6 +801,9 @@ def standby_lung_demand(
         operating_mode=OperatingMode.STANDBY,
         phase=phase,
         priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        moisture_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        thermal_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        ventilation_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
         window_open=window_open,
         max_room_rh_pct=max_room_rh_pct,
         reason_key="standby",

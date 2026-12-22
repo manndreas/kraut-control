@@ -136,11 +136,14 @@ def test_per_channel_thermal_mold_and_canopy_failure_fallback() -> None:
         strategy=FusionStrategy.AVERAGE,
         is_lights_on=True,
     )
-    # Note: 34.0 is > 4.0 C from median 26.0 so rejected as outlier; 63.0 RH is within 12% of 52%
-    assert temp_res.rejected_outlier_ids == ("upper_t",)
+    # Cross-stratum 8 C delta (upper 34 C vs canopy 26 C) stays within the coarse 10 C
+    # vertical plausibility ceiling so real hot upper / humid lower strata are never discarded,
+    # while thermal_temperature_c still isolates canopy (26 C) from hot upper (34 C).
+    assert temp_res.rejected_outlier_ids == ()
     assert env.thermal_temperature_c == pytest.approx(26.0)
     assert env.mold_temperature_c == pytest.approx(22.0)
     assert env.mold_relative_humidity_pct == pytest.approx(63.0)
+    assert temp_res.stratification_delta == pytest.approx(12.0)
     assert rh_res.top_value == pytest.approx(44.0)
     assert rh_res.bottom_value == pytest.approx(63.0)
     assert rh_res.stratification_delta == pytest.approx(-19.0)

@@ -374,9 +374,14 @@ def _evaluate_safety_lockouts(
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="leak_sensor_unavailable",
             ),
-            state=IrrigationZonePersistentState(
+            state=replace(
+                state,
                 daily_runtime_seconds=daily_s,
-                last_completed_watering_at=state.last_completed_watering_at,
+                pulse_started_at=None,
+                pulse_target_seconds=None,
+                pulse_is_manual=False,
+                locked_status=None,
+                manual_pulse_requested=False,
             ),
             target_vwc_band=vwc_band,
             safety_events=tuple(events),
@@ -501,9 +506,14 @@ def _evaluate_active_pulse(
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="pulse_complete",
             ),
-            state=IrrigationZonePersistentState(
+            state=replace(
+                state,
                 daily_runtime_seconds=daily_s,
-                last_completed_watering_at=state.last_completed_watering_at,
+                pulse_started_at=None,
+                pulse_target_seconds=None,
+                pulse_is_manual=False,
+                locked_status=None,
+                manual_pulse_requested=False,
             ),
             target_vwc_band=vwc_band,
             safety_events=tuple(events),
@@ -553,10 +563,14 @@ def _evaluate_active_pulse(
             next_transition_utc=end_at,
         )
 
+    # Cap persisted runtime to the daily budget on clean completion within jitter tolerance
+    # so the next idle tick (0.5 s tolerance) does not falsely latch LOCKED_DAILY_CAP.
+    persisted_daily_s = min(daily_s, safe_daily_max_s)
+
     # Manual and interval pulses finish to IDLE; Moisture Autopilot enters soak.
     if state.pulse_is_manual or config.mode is IrrigationMode.INTERVAL:
         done_state = IrrigationZonePersistentState(
-            daily_runtime_seconds=daily_s,
+            daily_runtime_seconds=persisted_daily_s,
             last_completed_watering_at=now_utc,
         )
         return IrrigationZoneResult(
@@ -577,7 +591,7 @@ def _evaluate_active_pulse(
 
     soak_end = now_utc + timedelta(minutes=soak_minutes)
     soak_state = IrrigationZonePersistentState(
-        daily_runtime_seconds=daily_s,
+        daily_runtime_seconds=persisted_daily_s,
         soak_until=soak_end,
         last_completed_watering_at=now_utc,
         cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
@@ -885,9 +899,14 @@ def evaluate_irrigation_zone(
                 priority=stop_priority,
                 reason_key="standby",
             ),
-            state=IrrigationZonePersistentState(
+            state=replace(
+                state,
                 daily_runtime_seconds=daily_s,
-                last_completed_watering_at=state.last_completed_watering_at,
+                pulse_started_at=None,
+                pulse_target_seconds=None,
+                pulse_is_manual=False,
+                locked_status=None,
+                manual_pulse_requested=False,
             ),
             target_vwc_band=vwc_band,
             safety_events=tuple(events),
@@ -910,9 +929,14 @@ def evaluate_irrigation_zone(
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 reason_key="advisor_observing",
             ),
-            state=IrrigationZonePersistentState(
+            state=replace(
+                state,
                 daily_runtime_seconds=daily_s,
-                last_completed_watering_at=state.last_completed_watering_at,
+                pulse_started_at=None,
+                pulse_target_seconds=None,
+                pulse_is_manual=False,
+                locked_status=None,
+                manual_pulse_requested=False,
             ),
             target_vwc_band=vwc_band,
             safety_events=tuple(events),
@@ -1222,7 +1246,8 @@ def _decide_pulse_trigger(
 
     if vwc is None:
         # Surface VWC sensor loss explicitly in Moisture Autopilot instead of silently
-        # reporting IDLE, while preserving ΔVWC watchdog baseline & pulse count (CG-14).
+        # reporting IDLE, while preserving soak_until and ΔVWC watchdog state so an expired
+        # soak evaluates ΔVWC on the first valid reading rather than firing an unguarded pulse.
         events.append(
             SafetyEvent(
                 code=f"irrigation_vwc_sensor_unavailable:{config.zone_id}",
@@ -1245,6 +1270,7 @@ def _decide_pulse_trigger(
                 ),
                 state=IrrigationZonePersistentState(
                     daily_runtime_seconds=daily_s,
+                    soak_until=state.soak_until,
                     last_completed_watering_at=state.last_completed_watering_at,
                     cycle_baseline_vwc_pct=active_baseline,
                     pulses_in_current_cycle=active_pulses,

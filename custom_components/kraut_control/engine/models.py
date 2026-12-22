@@ -694,6 +694,11 @@ class LungRoomDemand:
     operating_mode: OperatingMode
     phase: GrowthPhase
     priority: PriorityTier
+    # Per-axis priorities prevent a P1 emergency on one axis (e.g. mold dehumidification)
+    # from bleeding onto unrelated P3 axes and bypassing cycle guards or quiet-hours caps.
+    moisture_priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
+    thermal_priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
+    ventilation_priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
     window_open: bool = False
     request_dehumidify: bool = False
     request_humidify: bool = False

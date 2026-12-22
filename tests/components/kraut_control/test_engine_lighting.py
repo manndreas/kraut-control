@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
@@ -25,6 +26,7 @@ from custom_components.kraut_control.engine import (
     ZoneKind,
     arbitrate_lung_room,
     compute_light_schedule_decision,
+    compute_next_light_transition_utc,
     evaluate_light_and_dark_guards,
     evaluate_photoperiod_window,
     evaluate_tick,
@@ -1153,6 +1155,7 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
         operating_mode=OperatingMode.AUTOPILOT,
         phase=GrowthPhase.SEEDLING,
         priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
         request_humidify=True,
         quiet_hours_active=True,
         quiet_pause_appliances=True,
@@ -1340,3 +1343,248 @@ def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> 
     assert win_spring.is_lights_on is True
     assert win_spring.in_pre_dark_purge is False
     assert win_spring.minutes_until_transition > 60.0
+
+
+def test_non_finite_temp_power_and_hours_never_unlatch_thermal_shutoff_or_bypass_derating() -> None:
+    """NaN/Inf in canopy_temp_c, thresholds, hours_on, or power must never weaken P0/P1 guards."""
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
+
+    # 1) NaN / +/-Inf canopy_temp_c must NEVER unlatch P0 thermal shutoff.
+    for bad_temp in (math.nan, math.inf, -math.inf):
+        dec_latched = compute_light_schedule_decision(
+            win_mid,
+            hours_on=12.0,
+            canopy_temp_c=bad_temp,
+            thermal_shutoff_latched=True,
+        )
+        assert dec_latched.turn_on is False
+        assert dec_latched.thermal_shutoff_active is True
+        assert dec_latched.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # 2) NaN canopy_temp_c must trigger P1 missing-temp derating rather than full power.
+    dec_derate = compute_light_schedule_decision(
+        win_mid,
+        hours_on=12.0,
+        canopy_temp_c=math.nan,
+        missing_temp_light_cap_pct=70.0,
+    )
+    assert dec_derate.turn_on is True
+    assert dec_derate.level_pct == pytest.approx(70.0)
+    assert dec_derate.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert dec_derate.missing_temp_derating_active is True
+    assert dec_derate.reason_key == "missing_temp_light_derating"
+
+    # 3) Non-finite thresholds, hours_on, caps, and inspection dim sanitize cleanly.
+    dec_bad_params = compute_light_schedule_decision(
+        win_mid,
+        hours_on=math.nan,
+        canopy_temp_c=24.0,
+        thermal_dim_start_c=math.nan,
+        thermal_critical_shutoff_c=math.inf,
+        thermal_shutoff_recovery_hysteresis_c=math.nan,
+        missing_temp_light_cap_pct=math.nan,
+        inspection_dim_pct=math.nan,
+    )
+    assert dec_bad_params.turn_on is False
+    assert (
+        evaluate_photoperiod_window(
+            time(12, 0), lights_on_time=time(6, 0), hours_on=math.nan
+        ).is_lights_on
+        is False
+    )
+    assert (
+        compute_next_light_transition_utc(
+            now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            local_time=time(12, 0),
+            lights_on_time=time(6, 0),
+            hours_on=math.nan,
+        )
+        is None
+    )
+
+    # 4) Non-finite observed_power_w must not emit false stuck-on or no-power faults.
+    for bad_w in (math.nan, math.inf, -math.inf):
+        assert (
+            evaluate_light_and_dark_guards(
+                scheduled_on=False,
+                observed_power_w=bad_w,
+                dark_period_light_leak_guard=False,
+                tent_door_open=False,
+            )
+            == ()
+        )
+        assert (
+            evaluate_light_and_dark_guards(
+                scheduled_on=True,
+                observed_power_w=bad_w,
+                dark_period_light_leak_guard=False,
+                tent_door_open=False,
+            )
+            == ()
+        )
+
+
+def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guards() -> None:
+    """Scheduler enforces flowering dark guard directly; wattage guards inspect all grow lights."""
+    from custom_components.kraut_control.engine import (
+        LIGHT_LEAK_EVENT_CODES,
+        LightScheduleParams,
+        evaluate_light_schedule,
+    )
+
+    win_dark = evaluate_photoperiod_window(time(22, 0), lights_on_time=time(6, 0), hours_on=12.0)
+    win_day = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
+
+    # 1) Defense-in-depth: even if caller passes inspection_dim_pct during guarded flowering dark,
+    #    the light scheduler itself refuses to switch on the light.
+    refused = evaluate_light_schedule(
+        win_dark,
+        LightScheduleParams(
+            hours_on=12.0,
+            inspection_dim_pct=35.0,
+            dark_period_light_leak_guard=True,
+        ),
+    )
+    assert refused.turn_on is False
+    assert refused.level_pct == 0.0
+    assert refused.reason_key == "dark_period"
+
+    # Daytime guarded flower and unguarded drying dark still allow inspection light.
+    allowed_day = evaluate_light_schedule(
+        win_day,
+        LightScheduleParams(
+            hours_on=12.0,
+            inspection_dim_pct=35.0,
+            dark_period_light_leak_guard=True,
+        ),
+    )
+    assert allowed_day.turn_on is True
+    assert allowed_day.reason_key == "inspection_light_dim"
+
+    allowed_drying = evaluate_light_schedule(
+        win_dark,
+        LightScheduleParams(
+            hours_on=0.0,
+            lock_light_off=True,
+            inspection_dim_pct=25.0,
+            dark_period_light_leak_guard=False,
+        ),
+    )
+    assert allowed_drying.turn_on is True
+    assert allowed_drying.reason_key == "inspection_light_dim"
+
+    # 2) Unified dark-guard SSOT in evaluate_light_and_dark_guards emits flowering_dark_period_light_on
+    #    after the 2-minute grace window and stays quiet within grace.
+    evs_in_grace = evaluate_light_and_dark_guards(
+        scheduled_on=False,
+        observed_power_w=None,
+        dark_period_light_leak_guard=True,
+        tent_door_open=False,
+        in_dark_period=True,
+        observed_light_on=True,
+        minutes_into_period=1.0,
+    )
+    assert evs_in_grace == ()
+
+    evs_after_grace = evaluate_light_and_dark_guards(
+        scheduled_on=False,
+        observed_power_w=None,
+        dark_period_light_leak_guard=True,
+        tent_door_open=True,
+        in_dark_period=True,
+        observed_light_on=True,
+        minutes_into_period=3.0,
+    )
+    assert {ev.code for ev in evs_after_grace} == set(LIGHT_LEAK_EVENT_CODES)
+
+    # 3) Multi-lamp growbox: burnt 2nd lamp during day and stuck 2nd relay during night are caught,
+    #    while two burnt lamps emit a single deduplicated grow_light_no_power event.
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    settled = now - timedelta(minutes=10)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
+    day_second_burnt = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.grow_1",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=240.0,
+                    last_changed_at=settled,
+                ),
+                ActuatorStateSnapshot(
+                    "light.grow_2",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=settled,
+                ),
+            ),
+        )
+    )
+    assert any(ev.code == "grow_light_no_power" for ev in day_second_burnt.safety_events)
+
+    both_burnt = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.grow_1",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=settled,
+                ),
+                ActuatorStateSnapshot(
+                    "light.grow_2",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=settled,
+                ),
+            ),
+        )
+    )
+    assert sum(1 for ev in both_burnt.safety_events if ev.code == "grow_light_no_power") == 1
+
+    night_second_stuck = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(22, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.grow_1",
+                    ActuatorRole.GROW_LIGHT,
+                    False,
+                    0.0,
+                    power_w=0.0,
+                    last_changed_at=settled,
+                ),
+                ActuatorStateSnapshot(
+                    "light.grow_2",
+                    ActuatorRole.GROW_LIGHT,
+                    False,
+                    0.0,
+                    power_w=185.0,
+                    last_changed_at=settled,
+                ),
+            ),
+        )
+    )
+    assert any(ev.code == "grow_light_stuck_on" for ev in night_second_stuck.safety_events)

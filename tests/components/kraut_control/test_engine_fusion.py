@@ -184,11 +184,11 @@ def test_cg13_two_probe_spread_and_stale_sensor_isolation() -> None:
     assert ok_pair.probe_spread_detected is False
     assert ok_pair.degraded is False
 
-    # Beyond threshold (7.0 C > 4.0 C): keep fused reading so control stays active, flag degraded
+    # Beyond co-located threshold (7.0 C > 4.0 C): keep fused reading, flag degraded
     spread_pair = fuse_sensor_samples(
         [
-            SensorSample("canopy", 24.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower", 31.0, placement=SensorPlacement.LOWER),
+            SensorSample("canopy_a", 24.0, placement=SensorPlacement.CANOPY),
+            SensorSample("canopy_b", 31.0, placement=SensorPlacement.CANOPY),
         ],
         strategy=FusionStrategy.AVERAGE,
         min_valid=-40.0,
@@ -196,7 +196,7 @@ def test_cg13_two_probe_spread_and_stale_sensor_isolation() -> None:
         max_outlier_deviation=4.0,
     )
     assert spread_pair.value == pytest.approx(27.5)
-    assert spread_pair.active_sensor_ids == ("canopy", "lower")
+    assert spread_pair.active_sensor_ids == ("canopy_a", "canopy_b")
     assert spread_pair.probe_spread_detected is True
     assert spread_pair.degraded is True
 
@@ -226,3 +226,99 @@ def test_cg13_two_probe_spread_and_stale_sensor_isolation() -> None:
     assert all_stale.value is None
     assert all_stale.stale_sensor_ids == ("sole_probe",)
     assert all_stale.degraded is True
+
+
+def test_placement_aware_outlier_rejection_preserves_vertical_stratification() -> None:
+    """Tight thresholds apply within co-located placements; cross-stratum uses coarse bounds."""
+    # 1) 3-probe vertical RH setup: genuine humid lower botrytis hotspot (65% vs 48%/44%) survives.
+    env_rh, _, rh_res = fuse_zone_environment(
+        ZoneKind.GROWBOX,
+        temperature_samples=[
+            SensorSample("upper_t", 30.5, placement=SensorPlacement.UPPER),
+            SensorSample("canopy_t", 25.5, placement=SensorPlacement.CANOPY),
+            SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
+        ],
+        humidity_samples=[
+            SensorSample("upper_rh", 44.0, placement=SensorPlacement.UPPER),
+            SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
+            SensorSample("lower_rh", 65.0, placement=SensorPlacement.LOWER),
+        ],
+        strategy=FusionStrategy.AVERAGE,
+        is_lights_on=True,
+    )
+    assert rh_res.rejected_outlier_ids == ()
+    assert rh_res.degraded is False
+    assert env_rh.mold_relative_humidity_pct == pytest.approx(65.0)
+    assert env_rh.stratification_rh_delta_pct == pytest.approx(-21.0)
+    assert env_rh.thermal_temperature_c == pytest.approx(25.5)
+    assert env_rh.stratification_temp_delta_c == pytest.approx(8.5)
+
+    # 2) 2-probe vertical stratification (4.5 C temp, 14% RH) must not trigger false drift alarm.
+    strat_temp = fuse_sensor_samples(
+        [
+            SensorSample("canopy", 26.5, placement=SensorPlacement.CANOPY),
+            SensorSample("lower", 22.0, placement=SensorPlacement.LOWER),
+        ],
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert strat_temp.probe_spread_detected is False
+    assert strat_temp.degraded is False
+
+    strat_rh = fuse_sensor_samples(
+        [
+            SensorSample("canopy", 48.0, placement=SensorPlacement.CANOPY),
+            SensorSample("lower", 62.0, placement=SensorPlacement.LOWER),
+        ],
+        min_valid=1.0,
+        max_valid=100.0,
+        max_outlier_deviation=12.0,
+    )
+    assert strat_rh.probe_spread_detected is False
+    assert strat_rh.degraded is False
+
+    # 3) Gross cross-stratum fault (12 C > 10 C) still flags probe_spread_detected.
+    gross_cross = fuse_sensor_samples(
+        [
+            SensorSample("canopy", 24.0, placement=SensorPlacement.CANOPY),
+            SensorSample("lower", 36.0, placement=SensorPlacement.LOWER),
+        ],
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert gross_cross.probe_spread_detected is True
+    assert gross_cross.degraded is True
+
+    # 4) Co-located redundancy: 3 canopy probes drop the drifted 30.5 C probe tightly (> 4 C),
+    #    while preserving a valid cooler lower probe (21.0 C).
+    mixed_group = fuse_sensor_samples(
+        [
+            SensorSample("canopy_1", 24.0, placement=SensorPlacement.CANOPY),
+            SensorSample("canopy_2", 24.5, placement=SensorPlacement.CANOPY),
+            SensorSample("canopy_bad", 30.5, placement=SensorPlacement.CANOPY),
+            SensorSample("lower_1", 21.0, placement=SensorPlacement.LOWER),
+        ],
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert mixed_group.rejected_outlier_ids == ("canopy_bad",)
+    assert mixed_group.active_sensor_ids == ("canopy_1", "canopy_2", "lower_1")
+    assert mixed_group.degraded is True
+
+    # 5) Bimodal cross-stratum split (2 vs 2 beyond coarse bound) keeps all probes rather than blinding.
+    bimodal_cross = fuse_sensor_samples(
+        [
+            SensorSample("upper_1", 40.0, placement=SensorPlacement.UPPER),
+            SensorSample("upper_2", 40.0, placement=SensorPlacement.UPPER),
+            SensorSample("lower_1", 15.0, placement=SensorPlacement.LOWER),
+            SensorSample("lower_2", 15.0, placement=SensorPlacement.LOWER),
+        ],
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert bimodal_cross.rejected_outlier_ids == ()
+    assert bimodal_cross.value == pytest.approx(27.5)

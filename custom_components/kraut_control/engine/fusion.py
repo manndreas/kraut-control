@@ -10,6 +10,8 @@ from types import MappingProxyType
 from typing import Final
 
 from ..const import (
+    DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_RH_PCT,
+    DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_TEMP_C,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_IR_LEAF_CLAMP_DELTA_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
@@ -137,6 +139,71 @@ def _compute_fused_value(
     return sum(values) / len(values)
 
 
+_CROSS_STRATUM_DEVIATION_FACTOR: Final = 2.5
+
+
+def _reject_placement_aware_outliers(
+    plausible: Sequence[tuple[SensorSample, float]],
+    *,
+    max_outlier_deviation: float,
+    cross_placement_max_outlier_deviation: float | None,
+) -> tuple[list[tuple[SensorSample, float]], list[str], bool]:
+    """Filter outliers tightly within co-located placements and coarsely across vertical strata."""
+    by_placement: dict[SensorPlacement, list[tuple[int, SensorSample, float]]] = {}
+    for idx, (sample, val) in enumerate(plausible):
+        by_placement.setdefault(sample.placement, []).append((idx, sample, val))
+
+    rejected_ids: list[str] = []
+    probe_spread_detected = False
+    stage1_indexed: list[tuple[int, SensorSample, float]] = []
+
+    # Tight co-located rejection/spread checks preserve genuine vertical canopy/lower gradients.
+    for group in by_placement.values():
+        if len(group) >= 3:
+            med = median(val for _, _, val in group)
+            inliers = [item for item in group if abs(item[2] - med) <= max_outlier_deviation]
+            if inliers:
+                rejected_ids.extend(
+                    item[1].sensor_id
+                    for item in group
+                    if abs(item[2] - med) > max_outlier_deviation
+                )
+                stage1_indexed.extend(inliers)
+            else:
+                stage1_indexed.extend(group)
+        else:
+            if len(group) == 2 and abs(group[0][2] - group[1][2]) > max_outlier_deviation:
+                probe_spread_detected = True
+            stage1_indexed.extend(group)
+
+    stage1_indexed.sort(key=lambda item: item[0])
+    surviving = [(sample, val) for _, sample, val in stage1_indexed]
+
+    # Across distinct vertical strata, reject only gross plausibility outliers (e.g. probe on LED).
+    distinct_placements = {sample.placement for sample, _ in surviving}
+    if len(distinct_placements) >= 2:
+        cross_dev = (
+            cross_placement_max_outlier_deviation
+            if (
+                cross_placement_max_outlier_deviation is not None
+                and cross_placement_max_outlier_deviation > 0.0
+            )
+            else max_outlier_deviation * _CROSS_STRATUM_DEVIATION_FACTOR
+        )
+        if len(surviving) >= 3:
+            med = median(val for _, val in surviving)
+            inliers_cross = [(s, val) for s, val in surviving if abs(val - med) <= cross_dev]
+            if inliers_cross:
+                rejected_ids.extend(
+                    s.sensor_id for s, val in surviving if abs(val - med) > cross_dev
+                )
+                surviving = inliers_cross
+        elif len(surviving) == 2 and abs(surviving[0][1] - surviving[1][1]) > cross_dev:
+            probe_spread_detected = True
+
+    return surviving, rejected_ids, probe_spread_detected
+
+
 def fuse_sensor_samples(
     samples: Sequence[SensorSample],
     *,
@@ -144,6 +211,7 @@ def fuse_sensor_samples(
     min_valid: float,
     max_valid: float,
     max_outlier_deviation: float | None = None,
+    cross_placement_max_outlier_deviation: float | None = None,
     worst_case_high: bool = True,
     mold_worst_case_high: bool = True,
 ) -> FusedChannelResult:
@@ -199,25 +267,13 @@ def fuse_sensor_samples(
 
     surviving = plausible
     probe_spread_detected = False
-    # Median outlier rejection needs >=3 sensors (2 sensors have no majority); keep all if
-    # none survive (e.g. bimodal split) rather than blinding the controller.
-    if len(plausible) >= 3 and max_outlier_deviation is not None and max_outlier_deviation > 0.0:
-        med = median(val for _, val in plausible)
-        inliers = [(s, val) for s, val in plausible if abs(val - med) <= max_outlier_deviation]
-        if inliers:
-            rejected_in_pass = [
-                s.sensor_id for s, val in plausible if abs(val - med) > max_outlier_deviation
-            ]
-            outlier_ids.extend(rejected_in_pass)
-            surviving = inliers
-    elif (
-        len(plausible) == 2
-        and max_outlier_deviation is not None
-        and max_outlier_deviation > 0.0
-        and abs(plausible[0][1] - plausible[1][1]) > max_outlier_deviation
-    ):
-        # 2 probes have no majority to reject one; keep fused value but flag degradation (CG-13).
-        probe_spread_detected = True
+    if max_outlier_deviation is not None and max_outlier_deviation > 0.0:
+        surviving, rejected_in_pass, probe_spread_detected = _reject_placement_aware_outliers(
+            plausible,
+            max_outlier_deviation=max_outlier_deviation,
+            cross_placement_max_outlier_deviation=cross_placement_max_outlier_deviation,
+        )
+        outlier_ids.extend(rejected_in_pass)
 
     values = [val for _, val in surviving]
     fused_val = _compute_fused_value(surviving, strategy=strategy, worst_case_high=worst_case_high)
@@ -285,6 +341,7 @@ def fuse_zone_environment(
         min_valid=MIN_VALID_TEMP_C,
         max_valid=MAX_VALID_TEMP_C,
         max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
+        cross_placement_max_outlier_deviation=DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_TEMP_C,
         worst_case_high=True,
         mold_worst_case_high=False,
     )
@@ -294,6 +351,7 @@ def fuse_zone_environment(
         min_valid=MIN_VALID_RH_PCT,
         max_valid=MAX_VALID_RH_PCT,
         max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
+        cross_placement_max_outlier_deviation=DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_RH_PCT,
         worst_case_high=True,
         mold_worst_case_high=True,
     )
@@ -308,6 +366,7 @@ def fuse_zone_environment(
                 min_valid=MIN_VALID_TEMP_C,
                 max_valid=MAX_VALID_TEMP_C,
                 max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
+                cross_placement_max_outlier_deviation=DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_TEMP_C,
             )
             ir_fused = ir_result.value
 

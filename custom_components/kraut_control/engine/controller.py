@@ -279,6 +279,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
             missing_temp_light_cap_pct=cfg.missing_temp_light_cap_pct,
             inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
+            dark_period_light_leak_guard=targets.dark_period_light_leak_guard,
         ),
     )
     if light_decision.thermal_shutoff_active:
