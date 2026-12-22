@@ -130,8 +130,8 @@
         },
         "data_description": {
           "name": "Anzeigename für dieses Growzelt, Trockenzelt oder Anzuchtabteil.",
-          "temp_sensors": "Ein oder mehrere Temperatursensoren im Zelt.",
-          "humidity_sensors": "Ein oder mehrere Sensoren für die relative Luftfeuchte im Zelt.",
+          "temp_sensors": "Ein oder mehrere Temperatursensoren im Zelt. Bei der Fusion „Blätterdach-Priorität“ zählt die Reihenfolge (3× Gewicht): den Haupt-Blätterdachsensor zuerst wählen, tiefere Sonden danach.",
+          "humidity_sensors": "Ein oder mehrere Sensoren für die relative Luftfeuchte im Zelt. Die Reihenfolge gilt unabhängig von der Temperatur: den Haupt-Blätterdachsensor zuerst wählen (3× Gewicht bei Blätterdach-Priorität).",
           "genetics_type": "Photoperiodisch blüht bei 12/12-Licht; Autoflower (Selbstblüher) behält den Wachstums-Lichtzyklus auch in den Blütephasen bei.",
           "initial_phase": "Aktives Phasenprofil für VPD-, Temperatur- und Luftfeuchte-Sollwerte.",
           "phase_day": "Auf > 1 setzen, wenn ein bereits laufender Grow übernommen wird."
@@ -150,8 +150,8 @@
         },
         "data_description": {
           "name": "Anzeigename für dieses Growzelt, Trockenzelt oder Anzuchtabteil.",
-          "temp_sensors": "Ein oder mehrere Temperatursensoren im Zelt.",
-          "humidity_sensors": "Ein oder mehrere Sensoren für die relative Luftfeuchte im Zelt.",
+          "temp_sensors": "Ein oder mehrere Temperatursensoren im Zelt. Bei der Fusion „Blätterdach-Priorität“ zählt die Reihenfolge (3× Gewicht): den Haupt-Blätterdachsensor zuerst wählen, tiefere Sonden danach.",
+          "humidity_sensors": "Ein oder mehrere Sensoren für die relative Luftfeuchte im Zelt. Die Reihenfolge gilt unabhängig von der Temperatur: den Haupt-Blätterdachsensor zuerst wählen (3× Gewicht bei Blätterdach-Priorität).",
           "genetics_type": "Photoperiodisch blüht bei 12/12-Licht; Autoflower (Selbstblüher) behält den Wachstums-Lichtzyklus auch in den Blütephasen bei.",
           "initial_phase": "Aktives Phasenprofil für VPD-, Temperatur- und Luftfeuchte-Sollwerte.",
           "phase_day": "Auf > 1 setzen, wenn ein bereits laufender Grow übernommen wird."
@@ -250,7 +250,7 @@
           "electricity_price_per_kwh": "Strompreis pro kWh"
         },
         "data_description": {
-          "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt.",
+          "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt. „Blätterdach-Priorität“ gewichtet jeweils den ersten ausgewählten Temperatur- und Luftfeuchtesensor 3× stärker als weitere Sonden.",
           "autoflower_hours_on": "Lichtstunden pro Tag über alle Wachstums- und Blütephasen bei Autoflowers.",
           "propagation_dome_used": "Erlaubt höhere Sämlings-Sollwerte ohne Sättigung des Zelt-Aktivkohlefilters.",
           "manual_hold_minutes": "Minuten, für die ein manuell verstellter Aktor pausiert, bevor der Autopilot übernimmt.",
@@ -268,7 +268,7 @@
               "quiet_max_circulation_pct": "Maximale Umluftstufe während der Nachtruhe"
             },
             "data_description": {
-              "quiet_hours_enabled": "Begrenzt Abluft- und Umluftdrehzahl in Ruhezeiten, solange keine Sicherheitsgrenze greift.",
+              "quiet_hours_enabled": "Aktiviert den Nachtruhe-Zeitplan (die Lüfterbegrenzung greift nur im konfigurierten Start–Ende-Fenster; Sicherheitsgrenzen P0–P1 haben weiterhin Vorrang).",
               "quiet_hours_start": "Lokale Startzeit der Lüfterbegrenzung.",
               "quiet_hours_end": "Lokale Endzeit der Lüfterbegrenzung.",
               "quiet_max_fan_pct": "Maximale Abluftleistung während der Nachtruhe ohne Sicherheitsalarm.",
@@ -462,7 +462,7 @@
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
-                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
+                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. **Sicherheitshinweis:** Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
                 "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
@@ -515,7 +515,7 @@
                 "lung_room_quiet_pause_appliances": "Laute Raum-Klimageräte während Nachtruhe pausieren"
               },
               "data_description": {
-                "lung_room_quiet_hours_enabled": "Begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten während der Schlaf- oder Ruhezeit.",
+                "lung_room_quiet_hours_enabled": "Aktiviert den Lung-Room-Nachtruhe-Zeitplan (begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten nur im konfigurierten Start–Ende-Fenster).",
                 "lung_room_quiet_hours_start": "Lokale Startzeit der Lung-Room-Nachtruhe.",
                 "lung_room_quiet_hours_end": "Lokale Endzeit der Lung-Room-Nachtruhe.",
                 "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
@@ -554,7 +554,7 @@
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
-                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
+                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. **Sicherheitshinweis:** Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
                 "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
@@ -607,7 +607,7 @@
                 "lung_room_quiet_pause_appliances": "Laute Raum-Klimageräte während Nachtruhe pausieren"
               },
               "data_description": {
-                "lung_room_quiet_hours_enabled": "Begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten während der Schlaf- oder Ruhezeit.",
+                "lung_room_quiet_hours_enabled": "Aktiviert den Lung-Room-Nachtruhe-Zeitplan (begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten nur im konfigurierten Start–Ende-Fenster).",
                 "lung_room_quiet_hours_start": "Lokale Startzeit der Lung-Room-Nachtruhe.",
                 "lung_room_quiet_hours_end": "Lokale Endzeit der Lung-Room-Nachtruhe.",
                 "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
@@ -1201,10 +1201,10 @@
     },
     "switch": {
       "quiet_hours_enabled": {
-        "name": "Nachtruhe"
+        "name": "Nachtruhe-Zeitplan"
       },
       "lung_room_quiet_hours_enabled": {
-        "name": "Raum-Nachtruhe"
+        "name": "Raum-Nachtruhe-Zeitplan"
       },
       "auto_tending_enabled": {
         "name": "Tür-gesteuerter Pflegemodus"

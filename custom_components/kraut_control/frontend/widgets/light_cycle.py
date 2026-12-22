@@ -17,6 +17,7 @@ from ...engine import (
     is_manual_inspection_light_active,
     time_to_minutes,
 )
+from ...engine.photoperiod import is_time_in_window
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -248,6 +249,10 @@ def build_light_cycle_response(
         ),
         "in_pre_dark_purge": photo_win.in_pre_dark_purge,
         "quiet_hours_enabled": cfg.quiet_hours_enabled,
+        "quiet_hours_active_now": bool(
+            cfg.quiet_hours_enabled
+            and is_time_in_window(local_dt.time(), cfg.quiet_hours_start, cfg.quiet_hours_end)
+        ),
         "quiet_hours_start": _format_hhmm(quiet_start_min),
         "quiet_hours_end": _format_hhmm(quiet_end_min),
         "quiet_hours_start_minutes": quiet_start_min,

@@ -162,6 +162,8 @@
     "setup_col_tier": "Control tier",
     "setup_col_details": "Details",
     "setup_legend_title": "Control tiers:",
+    "setup_devices_hint_title": "Reading Regulated Devices (Actual → Target):",
+    "setup_devices_hint_body": "An arrow appears only while a device differs from the autopilot target (e.g. ramping or write-rate limited). A dashed target with a hand icon means manual hold or pause — your setting is kept and the autopilot target is not applied.",
     "setup_tiers": {
       "none": "Not configured",
       "passive": "Monitor only",
@@ -216,7 +218,7 @@
     "calc_tent_in": "Matches {tent} target ({band})",
     "calc_tent_low": "Below {tent} target ({band})",
     "calc_tent_high": "Above {tent} target ({band})",
-    "condensation_on": "Condensation risk ACTIVE!",
+    "condensation_on": "Condensation risk active!",
     "condensation_off": "No condensation risk",
     "ai_title": "AI Grow Check",
     "ai_readonly_badge": "Read-Only",
@@ -427,7 +429,7 @@
             "Check runoff EC and total nitrogen in base + Cal-Mag (many Cal-Mag bottles contain N!)."
           ],
           "action": "Dial back nitrogen feed immediately and switch to bloom ratios after stretch.",
-          "confused": "Wind burn (clawing ONLY on leaves directly in a clip fan's blast rather than uniformly across the canopy).",
+          "confused": "Wind burn (clawing **only** on leaves directly in a clip fan's blast rather than uniformly across the canopy).",
           "chapter": "07-diagnostics-pests-and-ipm.md"
         },
         {
@@ -492,10 +494,10 @@
           "tag": "Airflow Stress",
           "why": "Constant direct fan blast strips the leaf boundary layer faster than roots can replenish water, causing localized clawing and dry spots.",
           "check": [
-            "Check if symptoms occur ONLY on the side facing a clip fan while sheltered branches look normal."
+            "Check if symptoms occur **only** on the side facing a clip fan while sheltered branches look normal."
           ],
           "action": "Aim circulation fans indirectly (bouncing off tent walls or sweeping above the canopy) and lower max_circulation_speed so leaves only rustle gently.",
-          "confused": "Nitrogen (N) toxicity (affects the ENTIRE canopy uniformly with dark glossy green foliage).",
+          "confused": "Nitrogen (N) toxicity (affects the **entire** canopy uniformly with dark glossy green foliage).",
           "chapter": "07-diagnostics-pests-and-ipm.md"
         },
         {
@@ -581,7 +583,7 @@
           "tag": "Heat / Light / Genetics",
           "why": "Excessive radiant heat (> 28 °C) or late-flower PPFD directly under LEDs causes buds to keep throwing fresh white-pistil spires instead of ripening cleanly.",
           "check": [
-            "Check if foxtails appear ONLY on the tallest colas closest to the LED (stress) or uniformly across lower shaded buds too (normal cultivar genetics).",
+            "Check if foxtails appear **only** on the tallest colas closest to the LED (stress) or uniformly across lower shaded buds too (normal cultivar genetics).",
             "Verify Late-Flower canopy temp (22–24 °C) and DLI taper (35–45 mol/m²/d)."
           ],
           "action": "If localized at the top, dim LED 10–15% and cool canopy to 22–24 °C. Judge harvest ripeness on older inner bracts rather than fresh foxtail tips.",

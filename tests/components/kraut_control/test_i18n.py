@@ -314,3 +314,51 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     )
     term_errors = st.validate_terminology([bad_term_file])
     assert len(term_errors) == 1
+
+
+def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
+    """Enforce UX-05 UI Style Guide rule: use bold instead of ALL-CAPS emphasis."""
+    component_dir = _LOCALE_DIR.parent
+    allowed_acronyms = frozenset(
+        {
+            "PPFD",
+            "SCROG",
+            "HVAC",
+            "JPEG",
+            "JSON",
+            "YAML",
+            "HTML",
+            "HTTP",
+            "HTTPS",
+            "MQTT",
+            "RTSP",
+            "UUID",
+            "WCAG",
+        }
+    )
+    caps_re = re.compile(r"\b[A-ZÄÖÜ]{4,}\b")
+    paths = [
+        component_dir / "strings.json",
+        *sorted((component_dir / "translations").glob("*.json")),
+        *sorted(_LOCALE_DIR.glob("*.json")),
+        *sorted((_LOCALE_DIR / "field_guide").glob("*.json")),
+    ]
+
+    violations: list[str] = []
+
+    def _scan(obj: Any, rel: Path, dotted: str = "") -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                _scan(v, rel, f"{dotted}.{k}" if dotted else str(k))
+        elif isinstance(obj, list):
+            for idx, v in enumerate(obj):
+                _scan(v, rel, f"{dotted}[{idx}]")
+        elif isinstance(obj, str):
+            bad = [m.group(0) for m in caps_re.finditer(obj) if m.group(0) not in allowed_acronyms]
+            if bad:
+                violations.append(f"{rel}:{dotted} -> {bad}")
+
+    for path in paths:
+        _scan(json.loads(path.read_text(encoding="utf-8")), path.relative_to(component_dir))
+
+    assert not violations, f"Shouted ALL-CAPS words found (use **bold** instead): {violations}"

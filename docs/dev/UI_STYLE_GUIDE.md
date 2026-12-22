@@ -227,6 +227,12 @@ lowest urgency:
     `30×-Lupe`); style inline `` `code` `` spans in guidance text with
     `padding: 0; background: none; font-weight: 600; font-variant-numeric: tabular-nums`
     and typographic `≤` / `≥` symbols.
+  - **Emphasis = bold, never ALL-CAPS:** Emphasize words in prose, triage hints,
+    and warnings with bold (`**…**` / `<strong>`), never by shouting in
+    ALL-CAPS (screen readers may spell uppercase words letter by letter, and
+    German caps lose noun capitalization cues). Standard technical acronyms
+    (`PPFD`, `SCROG`, `HVAC`, `JSON`, `JPEG`, `YAML`, etc.) and CSS decorative
+    uppercase section headers (`.eyebrow`, `.ac-scope-heading`) are excepted.
   - **Wrap-safe external links (`mdi:open-in-new`):** Render multi-word external
     links as `display: inline` (never `display: inline-flex` around a wrapping
     `<span>` + `<ha-icon>`) and bind the trailing word + `<ha-icon>` inside a

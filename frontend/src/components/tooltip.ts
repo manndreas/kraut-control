@@ -112,6 +112,11 @@ export class KrautControlTooltip extends LitElement {
       transform: translateX(-50%) translateY(0);
     }
 
+    .kc-tip-bubble.is-rich {
+      max-width: min(300px, 84vw);
+      padding: 10px 12px;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .kc-tip-bubble,
       .kc-tip-btn {
@@ -124,12 +129,14 @@ export class KrautControlTooltip extends LitElement {
     text: { type: String },
     label: { type: String },
     position: { type: String },
+    rich: { type: Boolean },
     _open: { state: true },
   };
 
   declare text: string;
   declare label: string;
   declare position: "top" | "bottom";
+  declare rich: boolean;
   declare private _open: boolean;
 
   private _pinned = false;
@@ -140,7 +147,12 @@ export class KrautControlTooltip extends LitElement {
     this.text = "";
     this.label = "";
     this.position = "top";
+    this.rich = false;
     this._open = false;
+  }
+
+  private _hasContent(): boolean {
+    return this.rich || Boolean(this.text);
   }
 
   override disconnectedCallback(): void {
@@ -149,7 +161,7 @@ export class KrautControlTooltip extends LitElement {
   }
 
   protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
-    if (changed.has("text") && !this.text && this._open) {
+    if ((changed.has("text") || changed.has("rich")) && !this._hasContent() && this._open) {
       this._close();
     }
   }
@@ -228,9 +240,13 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _openTip(): void {
-    if (!this.text) return;
+    if (!this._hasContent()) return;
     this._open = true;
     this._addGlobalListeners();
+  }
+
+  public close(): void {
+    this._close();
   }
 
   private _close(): void {
@@ -277,8 +293,13 @@ export class KrautControlTooltip extends LitElement {
     }
   }
 
+  private _onBubbleClick(ev: Event): void {
+    // Keep interactive links/buttons inside rich tooltips from bubbling to parent clickable rows.
+    ev.stopPropagation();
+  }
+
   protected override render(): TemplateResult | typeof nothing {
-    if (!this.text) return nothing;
+    if (!this._hasContent()) return nothing;
     const pos = this.position === "bottom" ? "bottom" : "top";
     return html`
       <button
@@ -298,11 +319,12 @@ export class KrautControlTooltip extends LitElement {
       </button>
       <span
         id="kc-tip-bubble"
-        class="kc-tip-bubble is-${pos} ${this._open ? "is-open" : ""}"
+        class="kc-tip-bubble is-${pos} ${this.rich ? "is-rich" : ""} ${this._open ? "is-open" : ""}"
         role="tooltip"
         aria-hidden=${this._open ? "false" : "true"}
+        @click=${this._onBubbleClick}
       >
-        ${this.text}
+        ${this.rich ? html`<slot name="content">${this.text}</slot>` : this.text}
       </span>
     `;
   }

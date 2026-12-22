@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `report.json` / `kraut_control.export_run_data` payloads, documented all
   fields, units, and versioning rules in `docs/EXPORT_FORMAT.md`, and unified
   the AI Grow Check privacy allowlist with the same typed contract.
+- **Self-explanatory `P0`–`P4` priority badges (`<kc-priority-badge>`):**
+  Upgraded `P0`–`P4` priority pills across Status, Overview, and Regulated
+  Devices cards with an interactive 5-tier priority-stack tooltip (highlighting
+  the active tier and linking offline to Field Guide Chapter 10).
 
 ### Changed
 
@@ -63,6 +67,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry/snapshot delete confirmation bars to `ConfirmActionController` with
   `role="region"`, `Escape` dismissal (blocked while saving), Cancel auto-focus,
   and trigger focus restoration.
+- **Clearer Quiet-Hours schedule toggles, sensor-order docs & Actuators UX:**
+  Renamed the growbox and Lung-Room quiet-hours switches to **Quiet-hours
+  schedule** / **Nachtruhe-Zeitplan** (keeping `entity_id` and `unique_id`
+  unchanged), exposed `quiet_hours_start`, `quiet_hours_end`, and
+  `quiet_hours_active_now` attributes plus live *"active until"* / *"next"*
+  window status on the Light Cycle card; made diverging `Actual → Target` pills
+  in Regulated Devices state-aware (`ramping` / `held` / `fault`) with mobile
+  tooltips and narrow-screen labels; tightened vertical spacing on headerless
+  Lung-Room device cards; documented Canopy-priority sensor-order weighting; and
+  replaced shouted ALL-CAPS emphasis in Field Guide triage and safety warnings
+  with bold formatting.
 
 ### Fixed
 

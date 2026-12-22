@@ -84,7 +84,13 @@ describe("actuators/helpers", () => {
           target_hint: "Ramp",
         }),
       ),
-    ).toEqual({ primary: "Unavailable", target: null, hint: null, diverging: false });
+    ).toEqual({
+      primary: "Unavailable",
+      target: null,
+      hint: null,
+      diverging: false,
+      divergenceKind: "none",
+    });
 
     expect(
       formatDeviceStatusDisplay(
@@ -95,7 +101,13 @@ describe("actuators/helpers", () => {
           target_hint: "Cooling",
         }),
       ),
-    ).toEqual({ primary: "40%", target: "80%", hint: "Cooling", diverging: true });
+    ).toEqual({
+      primary: "40%",
+      target: "80%",
+      hint: "Cooling",
+      diverging: true,
+      divergenceKind: "ramping",
+    });
 
     // Implicit divergence when is_converged is omitted
     expect(
@@ -107,7 +119,13 @@ describe("actuators/helpers", () => {
           target_hint: undefined,
         }),
       ),
-    ).toEqual({ primary: "Off", target: "On", hint: null, diverging: true });
+    ).toEqual({
+      primary: "Off",
+      target: "On",
+      hint: null,
+      diverging: true,
+      divergenceKind: "ramping",
+    });
 
     // Implicit convergence when labels match or target is placeholder dash
     expect(
@@ -120,7 +138,13 @@ describe("actuators/helpers", () => {
           target_hint: "Steady",
         }),
       ),
-    ).toEqual({ primary: "60%", target: null, hint: "Steady", diverging: false });
+    ).toEqual({
+      primary: "60%",
+      target: null,
+      hint: "Steady",
+      diverging: false,
+      divergenceKind: "none",
+    });
 
     expect(
       formatDeviceStatusDisplay(
@@ -132,7 +156,13 @@ describe("actuators/helpers", () => {
           target_hint: undefined,
         }),
       ),
-    ).toEqual({ primary: "On", target: null, hint: null, diverging: false });
+    ).toEqual({
+      primary: "On",
+      target: null,
+      hint: null,
+      diverging: false,
+      divergenceKind: "none",
+    });
 
     // Off & converged suppresses target_hint
     expect(
@@ -145,7 +175,13 @@ describe("actuators/helpers", () => {
           target_hint: "Should hide when off",
         }),
       ),
-    ).toEqual({ primary: "Off", target: null, hint: null, diverging: false });
+    ).toEqual({
+      primary: "Off",
+      target: null,
+      hint: null,
+      diverging: false,
+      divergenceKind: "none",
+    });
   });
 
   it("groups devices by scope and role with shared reason/priority detection", () => {

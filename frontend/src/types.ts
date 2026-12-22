@@ -386,6 +386,8 @@ export interface FieldGuideUiStrings {
   chart_vwc_title?: string;
   setup_title: string;
   setup_legend_title?: string;
+  setup_devices_hint_title?: string;
+  setup_devices_hint_body?: string;
   setup_tiers?: Record<string, string>;
   setup_status_rec_one?: string;
   setup_status_recs: string;

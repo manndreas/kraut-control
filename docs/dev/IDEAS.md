@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -57,7 +57,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#38** | Climate | Circulation fan control: wind-effect variation (pulse/oscillation), stratification boost, clearer settings | `S` / `M` | `Low–Medium` | Single-probe heat boost is `CG-16`; stratification needs `#23` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#22 (Stage 2)** | Hardware | Unified device bindings: `device_binding` subentry for cross-device wiring (fan + smart plug) | `M` | `Medium` | `CONFIG_ENTRY_MINOR_VERSION` bump after Stage 1 |
-| **P3** | **#21** | UX | Self-explanatory `P0`–`P4` badge (full-stack tooltip with active tier highlighted + Field Guide link) | `S` | `Low` | Pure UI/i18n quick win; `prio_p0..p4` strings already exist |
 | **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Post-`v1.0`; requires dedicated `P0` flood-safety plan |
@@ -195,34 +194,6 @@ and post-`v1.0` subsystems.
 - **Open questions:**
   - Community locale review workflow and minimum completeness bar before
     shipping a new language.
-
-### 21. Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Learn-More Link)
-
-- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low`
-- **Problem:** The `P3` badge in the Status, Overview, and Actuators cards only
-  shows the *active* tier (`prio_pN`), without explaining that `P0`–`P4` is a
-  ranking where lower numbers always win. Actuator rows show the bare code with
-  no tooltip at all.
-- **Proposal (progressive disclosure):**
-  1. **Compact stack in tooltip:** List all five tiers as one line each
-     (`P0 Safety`, `P1 Crop & Mold Guard`, `P2 Equipment`, `P3 Optimization`,
-     `P4 Comfort & Energy`) with the active tier highlighted and a header such
-     as *"Priority 3 of 5 — lower numbers always win"*. Only the active tier
-     displays its detailed `prio_pN` sentence underneath (~7 lines total,
-     scannable on `360px` mobile).
-  2. **Learn-more link:** *"How the priority stack works"* navigating to the
-     in-dashboard Field Guide (Ch. 10 / glossary), staying 100% offline.
-  3. **Actuators card:** Reuse the same tooltip on every actuator row badge.
-- **Plumbing:** Extend `kc-tooltip` (`components/tooltip.ts`) with a rich
-  content slot (or dedicated `kc-priority-tip`) preserving hover/focus/tap-
-  toggle/`Escape`/outside-tap behavior without triggering parent row clicks.
-- **Rejected:** An always-visible 5-step segmented meter on the card (clutter)
-  or five long paragraphs per tooltip (unreadable on mobile).
-- **Change checklist:** `components/tooltip.ts`, Status/Overview/Actuators
-  cards, `locale/{en,de}.json` (`make i18n-sync` + `npm run build`),
-  `docs/DASHBOARD.md`, Vitest for highlight & navigation.
-- **Open questions:** Target Field Guide Ch. 10 vs. glossary? Include active
-  reason inside tooltip (card subtitle already shows it, so likely not)?
 
 ### 22. Unified Device Bindings (One Physical Device = One Actuator, Many Entities)
 

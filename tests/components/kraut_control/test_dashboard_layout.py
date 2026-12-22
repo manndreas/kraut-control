@@ -390,7 +390,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
 
     # Quiet hours exists for circ-only tent; speed sliders are omitted for binary switch.* fans
-    assert hass.states.get("switch.binary_circ_tent_quiet_hours") is not None
+    assert hass.states.get("switch.binary_circ_tent_quiet_hours_schedule") is not None
     assert hass.states.get("number.binary_circ_tent_minimum_circulation_speed") is None
     assert hass.states.get("number.binary_circ_tent_maximum_circulation_speed") is None
 

@@ -252,17 +252,17 @@ async def test_all_seven_entity_platforms_and_live_controls(
     await hass.services.async_call(
         "switch",
         SERVICE_TURN_ON,
-        {ATTR_ENTITY_ID: "switch.connoisseur_tent_quiet_hours"},
+        {ATTR_ENTITY_ID: "switch.connoisseur_tent_quiet_hours_schedule"},
         blocking=True,
     )
-    assert require_state(hass, "switch.connoisseur_tent_quiet_hours").state == "on"
+    assert require_state(hass, "switch.connoisseur_tent_quiet_hours_schedule").state == "on"
     await hass.services.async_call(
         "switch",
         SERVICE_TURN_OFF,
-        {ATTR_ENTITY_ID: "switch.connoisseur_tent_quiet_hours"},
+        {ATTR_ENTITY_ID: "switch.connoisseur_tent_quiet_hours_schedule"},
         blocking=True,
     )
-    assert require_state(hass, "switch.connoisseur_tent_quiet_hours").state == "off"
+    assert require_state(hass, "switch.connoisseur_tent_quiet_hours_schedule").state == "off"
 
     clim_id = "climate.connoisseur_tent_climate"
     clim_state = require_state(hass, clim_id)
@@ -1643,3 +1643,104 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     )
     assert clim_ent.hvac_action.value == HVACAction.FAN.value
     coord.data = orig_data
+
+
+async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify UX-04 quiet-hours schedule switch attributes and light_cycle active-now flag."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_EXHAUST_FAN,
+        CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
+        CONF_LUNG_ROOM_QUIET_HOURS_END,
+        CONF_LUNG_ROOM_QUIET_HOURS_START,
+        CONF_QUIET_HOURS_ENABLED,
+        CONF_QUIET_HOURS_END,
+        CONF_QUIET_HOURS_START,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.frontend import build_light_cycle_response
+
+    await hass.config.async_set_time_zone("UTC")
+    hass.states.async_set("sensor.qh_t", "24.0")
+    hass.states.async_set("sensor.qh_h", "55.0")
+    hass.states.async_set("fan.qh_exh", "on", {"percentage": 40})
+    hass.states.async_set("sensor.qh_rt", "21.0")
+    hass.states.async_set("sensor.qh_rh", "50.0")
+    hass.states.async_set("fan.qh_rv", "on", {"percentage": 30})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Quiet Tent",
+        data={
+            CONF_NAME: "Quiet Tent",
+            CONF_TEMP_SENSORS: ["sensor.qh_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.qh_h"],
+            CONF_EXHAUST_FAN: "fan.qh_exh",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_QUIET_HOURS_ENABLED: True,
+            CONF_QUIET_HOURS_START: "22:00:00",
+            CONF_QUIET_HOURS_END: "07:00:00",
+        },
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ROOM_NAME: "Quiet Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.qh_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.qh_rh"],
+                    CONF_ROOM_VENTILATION_ENTITY: "fan.qh_rv",
+                    CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: True,
+                    CONF_LUNG_ROOM_QUIET_HOURS_START: "23:00:00",
+                    CONF_LUNG_ROOM_QUIET_HOURS_END: "06:30:00",
+                },
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Quiet Room",
+                "unique_id": None,
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    # Inside both quiet windows (23:30 UTC)
+    freezer.move_to("2026-06-15T23:30:00+00:00")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    tent_sw = require_state(hass, "switch.quiet_tent_quiet_hours_schedule")
+    assert tent_sw.state == "on"
+    assert tent_sw.attributes["quiet_hours_start"] == "22:00"
+    assert tent_sw.attributes["quiet_hours_end"] == "07:00"
+    assert tent_sw.attributes["quiet_hours_active_now"] is True
+
+    room_sw = require_state(hass, "switch.quiet_room_room_quiet_hours_schedule")
+    assert room_sw.state == "on"
+    assert room_sw.attributes["quiet_hours_start"] == "23:00"
+    assert room_sw.attributes["quiet_hours_end"] == "06:30"
+    assert room_sw.attributes["quiet_hours_active_now"] is True
+
+    lc_night = build_light_cycle_response(hass, growbox="Quiet Tent", language="en")
+    assert lc_night["quiet_hours_active_now"] is True
+
+    # Outside both quiet windows (14:00 UTC)
+    freezer.move_to("2026-06-16T14:00:00+00:00")
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    tent_sw_day = require_state(hass, "switch.quiet_tent_quiet_hours_schedule")
+    assert tent_sw_day.attributes["quiet_hours_active_now"] is False
+    room_sw_day = require_state(hass, "switch.quiet_room_room_quiet_hours_schedule")
+    assert room_sw_day.attributes["quiet_hours_active_now"] is False
+
+    lc_day = build_light_cycle_response(hass, growbox="Quiet Tent", language="en")
+    assert lc_day["quiet_hours_active_now"] is False

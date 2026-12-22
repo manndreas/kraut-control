@@ -156,12 +156,34 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   const root = el.shadowRoot!;
   const normText = (root.textContent || "").replace(/\s+/g, " ");
   assert.ok(normText.includes("Exhaust Level"));
-  assert.ok(normText.includes("Level 2 (20%) → 25%"));
-  assert.ok(normText.includes("P3"));
+  assert.ok(normText.includes("Level 2 (20%) → target 25%"));
+  const prioBadge = root.querySelector("kc-priority-badge") as HTMLElement | null;
+  assert.ok(prioBadge, "expected kc-priority-badge on actuator row");
+  assert.ok((prioBadge.shadowRoot?.textContent || "").includes("P3"));
   assert.ok(normText.includes("minimum odor-control exhaust"));
   assert.ok(normText.includes("1 paused"));
   assert.ok(normText.includes("P0 emergency cutoffs"));
   assert.ok(root.querySelector("kc-tooltip"));
+
+  // UX-09: diverging pairs carry state-aware data-divergence, aria-label, and inline tooltip
+  const rampingPair = root.querySelector<HTMLElement>(
+    '[data-actuator-id="number.exhaust"] .ac-status-pair',
+  );
+  assert.equal(rampingPair?.dataset.divergence, "ramping");
+  assert.ok((rampingPair?.getAttribute("aria-label") || "").includes("25%"));
+  const heldPair = root.querySelector<HTMLElement>(
+    '[data-actuator-id="switch.clip_fan"] .ac-status-pair',
+  );
+  assert.equal(heldPair?.dataset.divergence, "held");
+  assert.ok((heldPair?.getAttribute("aria-label") || "").includes("Held"));
+
+  // UX-08: show_header=false applies compact no-header class on ha-card
+  assert.equal(root.querySelector("ha-card")?.classList.contains("no-header"), false);
+  el.setConfig({ growbox: "Main Tent", show_header: false });
+  await settle(el);
+  assert.equal(root.querySelector("ha-card")?.classList.contains("no-header"), true);
+  el.setConfig({ growbox: "Main Tent", show_header: true });
+  await settle(el);
 
   let moreInfoId = "";
   el.addEventListener("hass-more-info", (ev: Event) => {
@@ -472,6 +494,7 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
     target: null,
     hint: null,
     diverging: false,
+    divergenceKind: "none",
   });
 
   assert.deepEqual(
@@ -485,6 +508,7 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
       target: null,
       hint: "(Target 57% RH)",
       diverging: false,
+      divergenceKind: "none",
     },
   );
 
@@ -501,6 +525,43 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
       target: "50%",
       hint: null,
       diverging: true,
+      divergenceKind: "ramping",
+    },
+  );
+
+  assert.deepEqual(
+    formatDeviceStatusDisplay({
+      ...baseDev,
+      capability_kind: "variable",
+      actual_label: "20%",
+      target_label: "50%",
+      is_converged: false,
+      control_state: "manual_hold",
+    }),
+    {
+      primary: "20%",
+      target: "50%",
+      hint: null,
+      diverging: true,
+      divergenceKind: "held",
+    },
+  );
+
+  assert.deepEqual(
+    formatDeviceStatusDisplay({
+      ...baseDev,
+      capability_kind: "variable",
+      actual_label: "20%",
+      target_label: "50%",
+      is_converged: false,
+      control_state: "mode_conflict",
+    }),
+    {
+      primary: "20%",
+      target: "50%",
+      hint: null,
+      diverging: true,
+      divergenceKind: "fault",
     },
   );
 

@@ -17,6 +17,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { IntervalController } from "../../controllers/interval.ts";
 
+import "../../components/priority_badge.ts";
 import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { STATUS_CARD_I18N } from "../../generated/card_i18n.ts";
@@ -583,15 +584,12 @@ export class KrautControlStatusCard extends LitElement {
             prio
               ? html`
                 <span class="st-meta-badges">
-                  <span class="kc-prio st-prio prio-${prio.toLowerCase()}">
-                    <span class="kc-prio-dot st-prio-dot" aria-hidden="true"></span>
-                    <span>${prio}</span>
-                    ${
-                      prioTip
-                        ? html`<kc-tooltip label=${prio} text=${prioTip}></kc-tooltip>`
-                        : nothing
-                    }
-                  </span>
+                  <kc-priority-badge
+                    class="st-prio-wrap"
+                    .priority=${prio}
+                    .lang=${this._resolvedLang()}
+                    .detail=${prioTip || ""}
+                  ></kc-priority-badge>
                 </span>
               `
               : nothing

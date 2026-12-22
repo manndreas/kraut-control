@@ -866,8 +866,16 @@ export class KrautControlLightCycleCard extends LitElement {
                   d.quiet_hours_enabled
                     ? html`
                       <span class="lc-legend-item">
-                        ${
-                          d.quiet_hours_entity_id
+                        ${(() => {
+                          const windowStatus = d.quiet_hours_active_now
+                            ? this._lbl("quiet_hours_active_until", {
+                                time: d.quiet_hours_end || "",
+                              })
+                            : this._lbl("quiet_hours_next_at", {
+                                time: d.quiet_hours_start || "",
+                              });
+                          const quietText = `${this._lbl("quiet_hours_label")}: ${d.quiet_hours_start}–${d.quiet_hours_end} (${windowStatus})`;
+                          return d.quiet_hours_entity_id
                             ? html`
                               <button
                                 type="button"
@@ -876,10 +884,7 @@ export class KrautControlLightCycleCard extends LitElement {
                                 @click=${() => this._openEntityMoreInfo(d.quiet_hours_entity_id)}
                               >
                                 <span class="lc-dot" style="background:#9575cd"></span>
-                                <span>
-                                  ${this._lbl("quiet_hours_label")}:
-                                  ${d.quiet_hours_start}–${d.quiet_hours_end}
-                                </span>
+                                <span>${quietText}</span>
                                 <ha-icon
                                   class="lc-open-hint"
                                   icon="mdi:open-in-new"
@@ -889,12 +894,9 @@ export class KrautControlLightCycleCard extends LitElement {
                             `
                             : html`
                               <span class="lc-dot" style="background:#9575cd"></span>
-                              <span>
-                                ${this._lbl("quiet_hours_label")}:
-                                ${d.quiet_hours_start}–${d.quiet_hours_end}
-                              </span>
-                            `
-                        }
+                              <span>${quietText}</span>
+                            `;
+                        })()}
                         <kc-tooltip
                           label=${this._lbl("quiet_hours_label")}
                           text=${this._lbl("quiet_hours_tooltip")}

@@ -170,13 +170,19 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
     assert.ok(root.querySelector("ha-card.tone-amber"));
     assert.ok(root.textContent!.includes("Außerhalb Zielband"));
     assert.ok(root.textContent!.includes("Zu trocken · kein Befeuchter aktiv"));
-    assert.ok(root.textContent!.includes("P2"));
+    const p2Badge = root.querySelector("kc-priority-badge") as
+      | (HTMLElement & { updateComplete?: Promise<boolean> })
+      | null;
+    assert.ok(p2Badge, "expected kc-priority-badge");
+    await settle(p2Badge);
+    const p2Root = p2Badge.shadowRoot!;
+    assert.ok((p2Root.textContent || "").includes("P2"));
     assert.ok(root.textContent!.includes("1 pausiert"));
-    const p2Tooltip = root.querySelector("kc-tooltip") as (HTMLElement & { text?: string }) | null;
+    const p2Tooltip = p2Root.querySelector("kc-tooltip") as HTMLElement | null;
     assert.ok(p2Tooltip, "expected priority tooltip");
     // R15-02: P2 must describe equipment & filter protection (not climate/VPD)
     assert.ok(
-      String(p2Tooltip.getAttribute("text") || p2Tooltip.text || "").includes("Geräte-"),
+      (p2Root.textContent || "").includes("Geräte-"),
       "P2 tooltip must reflect equipment & filter protection",
     );
 
@@ -784,13 +790,18 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
 
     const root = el.shadowRoot!;
     const primaryBtn = root.querySelector(".st-primary-btn") as HTMLElement;
-    const tip = root.querySelector(".st-prio kc-tooltip") as HTMLElement;
+    const badge = root.querySelector("kc-priority-badge") as HTMLElement & {
+      updateComplete?: Promise<boolean>;
+    };
     assert.ok(primaryBtn);
+    assert.ok(badge);
+    await settle(badge);
+    const tip = badge.shadowRoot!.querySelector("kc-tooltip") as HTMLElement;
     assert.ok(tip);
     assert.equal(
-      primaryBtn.contains(tip),
+      primaryBtn.contains(badge),
       false,
-      "kc-tooltip must not be nested inside primary button",
+      "kc-priority-badge must not be nested inside primary button",
     );
 
     // Pressing Enter or Space on the tooltip trigger must NOT open hass-more-info

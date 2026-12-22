@@ -403,6 +403,7 @@ class LightCyclePayload(TypedDict):
     pre_dark_purge_minutes: NotRequired[float]
     in_pre_dark_purge: NotRequired[bool]
     quiet_hours_enabled: NotRequired[bool]
+    quiet_hours_active_now: NotRequired[bool]
     quiet_hours_start: NotRequired[str]
     quiet_hours_end: NotRequired[str]
     quiet_hours_start_minutes: NotRequired[float]

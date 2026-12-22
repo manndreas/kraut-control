@@ -489,6 +489,17 @@ export function renderSetupTab({
         )}
       </div>
 
+      ${
+        t.setup_devices_hint_body
+          ? html`
+            <div class="tier-legend setup-devices-hint">
+              <span class="tier-legend-title">${t.setup_devices_hint_title || ""}</span>
+              <span>${t.setup_devices_hint_body}</span>
+            </div>
+          `
+          : nothing
+      }
+
       <div class="result-footer setup-footer">
         ${
           /^https?:\/\//i.test(recipesUrl)

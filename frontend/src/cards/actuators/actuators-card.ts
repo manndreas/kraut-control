@@ -24,7 +24,6 @@ import {
   type GroupedDeviceItem,
   groupActuatorDevices,
   isFaultDevice,
-  priorityClass,
   type RoleGroupItem,
   roleAccentColor,
   type ScopeSection,
@@ -32,6 +31,7 @@ import {
   shouldShowPriorityBadge,
 } from "./helpers.ts";
 import { ACTUATORS_CARD_STYLES } from "./styles.ts";
+import "../../components/priority_badge.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
@@ -474,11 +474,24 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _renderPriorityBadge(priority: string): TemplateResult {
     return html`
-      <span class="kc-prio ac-prio ${priorityClass(priority)}">
-        <span class="kc-prio-dot ac-prio-dot" aria-hidden="true"></span>
-        <span>${priority}</span>
-      </span>
+      <kc-priority-badge
+        class="ac-prio-wrap"
+        .priority=${priority}
+        .lang=${this._resolvedLang()}
+      ></kc-priority-badge>
     `;
+  }
+
+  private _divergenceSummary(status: DeviceStatusDisplay): string {
+    if (!status.diverging || !status.target) return "";
+    const params = { actual: status.primary, target: status.target };
+    if (status.divergenceKind === "held") {
+      return this._lbl("status_held_tip", params);
+    }
+    if (status.divergenceKind === "fault") {
+      return this._lbl("status_fault_tip", params);
+    }
+    return this._lbl("status_ramping_tip", params);
   }
 
   private _renderDurationMenu(dev: ActuatorOverviewDevice, busy: boolean): TemplateResult {
@@ -602,6 +615,7 @@ export class KrautControlActuatorsCard extends LitElement {
     }
 
     const status = formatDeviceStatusDisplay(dev);
+    const divergenceTip = this._divergenceSummary(status);
     const hasPower = typeof dev.power_w === "number";
     // Group headers hoist shared reason/priority, but paused/faulted subrows still show theirs.
     const showReason = !opts?.hideSharedReason || isPausedOrHold || isFault;
@@ -658,14 +672,50 @@ export class KrautControlActuatorsCard extends LitElement {
           <div class="ac-telemetry">
             <div class="ac-status-cell">
               <span class="${dotClasses.join(" ")}" aria-hidden="true"></span>
-              <span class="ac-val-actual">${status.primary}</span>
               ${
                 status.diverging && status.target
                   ? html`
-                    <span class="ac-arrow" aria-hidden="true">→</span>
-                    <span class="ac-val-target">${status.target}</span>
+                    <span
+                      class="ac-status-pair is-${status.divergenceKind}"
+                      role="group"
+                      aria-label=${divergenceTip}
+                      data-divergence=${status.divergenceKind}
+                    >
+                      <span class="ac-val-actual">${status.primary}</span>
+                      <span class="ac-arrow" role="img" aria-label="→">→</span>
+                      <span class="ac-val-target is-${status.divergenceKind}">
+                        ${
+                          status.divergenceKind === "held"
+                            ? html`<ha-icon
+                                class="ac-target-icon"
+                                icon="mdi:hand-back-left-outline"
+                                aria-hidden="true"
+                              ></ha-icon>`
+                            : status.divergenceKind === "fault"
+                              ? html`<ha-icon
+                                  class="ac-target-icon"
+                                  icon="mdi:alert-outline"
+                                  aria-hidden="true"
+                                ></ha-icon>`
+                              : nothing
+                        }
+                        <span class="ac-target-prefix">
+                          ${
+                            status.divergenceKind === "held"
+                              ? this._lbl("status_held_prefix")
+                              : this._lbl("status_target_prefix")
+                          }
+                        </span>
+                        <span>${status.target}</span>
+                      </span>
+                      <kc-tooltip
+                        class="ac-val-tip"
+                        .text=${divergenceTip}
+                        .label=${this._lbl("status_value_tip_label")}
+                      ></kc-tooltip>
+                    </span>
                   `
-                  : nothing
+                  : html`<span class="ac-val-actual">${status.primary}</span>`
               }
               ${status.hint ? html`<span class="ac-val-hint">${status.hint}</span>` : nothing}
             </div>
@@ -866,7 +916,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const sections = groupActuatorDevices(devices);
 
     return html`
-      <ha-card>
+      <ha-card class=${showHeader ? "" : "no-header"}>
         <div class="ac-wrap">
           ${
             showHeader

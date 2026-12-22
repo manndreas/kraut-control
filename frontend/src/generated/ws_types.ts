@@ -327,6 +327,7 @@ export interface LightCyclePayload {
   pre_dark_purge_minutes?: number;
   in_pre_dark_purge?: boolean;
   quiet_hours_enabled?: boolean;
+  quiet_hours_active_now?: boolean;
   quiet_hours_start?: string;
   quiet_hours_end?: string;
   quiet_hours_start_minutes?: number;

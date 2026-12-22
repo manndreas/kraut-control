@@ -956,7 +956,7 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
 
     _entry_a, _entry_b, _coord_a, coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
 
-    sw_eid = "switch.bedroom_quiet_room_quiet_hours"
+    sw_eid = "switch.bedroom_quiet_room_quiet_hours_schedule"
     num_eid = "number.bedroom_quiet_maximum_room_ventilation_quiet_hours"
     assert require_state(hass, sw_eid).state == "off"
     assert float(require_state(hass, num_eid).state) == 25.0
