@@ -165,19 +165,18 @@ async def test_write_shared_room_settings_suppression_safety(hass: Any) -> None:
     from unittest.mock import MagicMock
 
     from homeassistant.config_entries import ConfigEntryState
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_MAX_ROOM_RH_PCT,
         CONF_ROOM_NAME,
-        DOMAIN,
         SUBENTRY_TYPE_LUNG_ROOM,
     )
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
-    origin_entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"name": "Origin"},
+    from ._helpers import make_growbox_entry
+
+    origin_entry = make_growbox_entry(
+        name="Origin",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -191,9 +190,8 @@ async def test_write_shared_room_settings_suppression_safety(hass: Any) -> None:
     origin_entry.mock_state(hass, ConfigEntryState.LOADED)
     origin_entry.add_update_listener(MagicMock())
 
-    sibling_entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"name": "Sibling"},
+    sibling_entry = make_growbox_entry(
+        name="Sibling",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -270,14 +268,8 @@ async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
     from unittest.mock import AsyncMock
 
     from homeassistant.config_entries import ConfigEntryState
-    from pytest_homeassistant.common import MockConfigEntry
 
-    from custom_components.kraut_control.const import (
-        CONF_GENETICS_TYPE,
-        CONF_INITIAL_PHASE,
-        CONF_OPERATING_MODE,
-        DOMAIN,
-    )
+    from custom_components.kraut_control.const import CONF_GENETICS_TYPE
     from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
     from custom_components.kraut_control.persistence import KrautControlStore
     from custom_components.kraut_control.runs.entry_runs import (
@@ -285,14 +277,13 @@ async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
         async_start_new_run_for_entry,
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={
-            "name": "Unloaded Box",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
-            CONF_OPERATING_MODE: OperatingMode.ADVISOR.value,
-        },
+    from ._helpers import make_growbox_entry
+
+    entry = make_growbox_entry(
+        name="Unloaded Box",
+        genetics_type="photoperiod",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        operating_mode=OperatingMode.ADVISOR.value,
     )
     entry.add_to_hass(hass)
     # Stale runtime_data while NOT LOADED must NOT be invoked
@@ -546,7 +537,7 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
     from custom_components.kraut_control.const import (
         CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
         CONF_CARBON_FILTER_INSTALLED,
-        CONF_EXHAUST_FAN,
+        CONF_DEVICE_BINDINGS,
     )
     from custom_components.kraut_control.coordinator.read_models import (
         compute_carbon_filter_wear,
@@ -556,7 +547,10 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
 
     coord_stub = SimpleNamespace(
         entry=SimpleNamespace(
-            data={CONF_EXHAUST_FAN: "fan.ex", CONF_CARBON_FILTER_INSTALLED: True}
+            data={
+                CONF_DEVICE_BINDINGS: [{"role": "exhaust_fan", "control": "fan.ex"}],
+                CONF_CARBON_FILTER_INSTALLED: True,
+            }
         ),
         lung_room_subentry=None,
         irrigation_zone_subentries=[],

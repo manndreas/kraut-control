@@ -11,18 +11,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.condition import ConditionConfig
 from homeassistant.helpers.trigger import TriggerConfig
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.advisors.setup import evaluate_setup_advisor
 from custom_components.kraut_control.condition import ActionHintActiveCondition
 from custom_components.kraut_control.const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_EXHAUST_FAN,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_TEMP_SENSORS,
     DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS,
     DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
     DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS,
@@ -65,6 +59,8 @@ from custom_components.kraut_control.runs.lifecycle import (
 )
 from custom_components.kraut_control.trigger import ActionHintActiveTrigger
 from tools.simulate_climate import run_simulation
+
+from ._helpers import make_growbox_entry
 
 
 def _snap(
@@ -631,9 +627,9 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
     assert "open_window_cool" not in cleared.counters.action_hint_dismissed_codes
 
 
-def test_store_v17_roundtrip_v16_upgrade_and_lifecycle_resets() -> None:
-    """v17 action_hint fields roundtrip cleanly, v16 loads cleanly, and phase/run resets behave properly."""
-    assert STORAGE_MINOR_VERSION >= 17
+def test_store_action_hints_roundtrip_and_lifecycle_resets() -> None:
+    """action_hint counter fields roundtrip cleanly and phase/run resets behave properly."""
+    assert STORAGE_MINOR_VERSION == 1
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     state = StoredGrowboxState(
         active_phase=GrowthPhase.EARLY_FLOWER,
@@ -666,18 +662,12 @@ def test_store_v17_roundtrip_v16_upgrade_and_lifecycle_resets() -> None:
     )
     assert count_climate_action_hints(reloaded.counters.action_hint_counts) == 6
 
-    # v16 legacy payload without any action_hint_* keys loads with clean empty defaults
-    legacy = dict(raw)
-    for key in (
-        "action_hint_pending_seconds",
-        "action_hint_snoozed_until",
-        "action_hint_dismissed_codes",
-        "action_hint_active_since",
-        "action_hint_baseline_error",
-        "action_hint_counts",
-    ):
-        legacy.pop(key, None)
-    upgraded = StoredGrowboxState.from_dict(legacy)
+    # Missing action_hint_* keys inside counters load with clean empty defaults
+    stripped = {
+        **raw,
+        "counters": {k: v for k, v in raw["counters"].items() if not k.startswith("action_hint_")},
+    }
+    upgraded = StoredGrowboxState.from_dict(stripped)
     assert not upgraded.counters.action_hint_pending_seconds
     assert not upgraded.counters.action_hint_counts
 
@@ -703,15 +693,12 @@ def test_simulator_reference_run_has_zero_false_positive_action_hints() -> None:
 
 def test_setup_advisor_stage3_frequent_manual_action_hints(hass: HomeAssistant) -> None:
     """Setup Advisor surfaces P4 info recommendation when >= 5 manual climate hints occurred."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Advisor Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h"],
-            CONF_GROW_LIGHT: "light.led",
-            CONF_EXHAUST_FAN: "fan.exh",
-        },
+    entry = make_growbox_entry(
+        name="Advisor Tent",
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        grow_light="light.led",
+        exhaust_fan="fan.exh",
     )
     entry.add_to_hass(hass)
     report = evaluate_setup_advisor(
@@ -740,14 +727,11 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
         "sunny",
         {"temperature": 17.0, "humidity": 45.0, "temperature_unit": "°C"},
     )
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Hint Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.tent_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
-            CONF_CARBON_FILTER_INSTALLED: True,
-        },
+    entry = make_growbox_entry(
+        name="Hint Tent",
+        temp_sensors=("sensor.tent_t",),
+        humidity_sensors=("sensor.tent_rh",),
+        carbon_filter_installed=True,
         options={
             CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
         },
@@ -948,15 +932,12 @@ def test_setup_advisor_emits_frequent_hints_alongside_p4_oversizing(hass: HomeAs
         "on",
         {"percentage": 20, "percentage_step": 1, "supported_features": 1},
     )
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Oversized Exhaust Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h"],
-            CONF_EXHAUST_FAN: "fan.ec_exhaust",
-            CONF_CARBON_FILTER_INSTALLED: False,
-        },
+    entry = make_growbox_entry(
+        name="Oversized Exhaust Tent",
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        exhaust_fan="fan.ec_exhaust",
+        carbon_filter_installed=False,
         options={},
     )
     entry.add_to_hass(hass)

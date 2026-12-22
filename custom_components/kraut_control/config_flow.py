@@ -15,13 +15,28 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .bindings import (
-    TENT_LEGACY_ACTUATOR_KEYS,
+    TENT_FORM_ACTUATOR_KEYS,
+    collect_entry_actuator_slots,
     form_draft_to_stored_bindings,
     stored_bindings_to_form_defaults,
+    tent_form_actuator_slots,
+    validate_actuator_uniqueness,
 )
 from .coercion import safe_int as _safe_int
 from .const import (
+    CONF_CIRCULATION_FANS,
+    CONF_COOLER,
+    CONF_DEHUMIDIFIER,
     CONF_DEVICE_BINDINGS,
+    CONF_EXHAUST_FAN,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
+    CONF_EXHAUST_POWER_SWITCH,
+    CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_MODE_SELECT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
@@ -57,6 +72,31 @@ from .identifiers import config_entry_unique_id
 from .persistence import StoredGrowboxState
 from .runs.entry_runs import async_load_live_entry_state, async_sync_reconfigured_state_for_entry
 from .telemetry import safe_enum as _safe_enum
+
+_STEP_ACTUATOR_OPT_KEYS = (
+    CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_MODE_SELECT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
+    CONF_EXHAUST_FAN,
+    CONF_CIRCULATION_FANS,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SWITCH,
+    CONF_EXHAUST_POWER_SENSOR,
+)
+_STEP_ACTUATOR_SECTION_FIELDS = frozenset(
+    {
+        CONF_GROW_LIGHT_MODE_SELECT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+        CONF_EXHAUST_MODE_SELECT,
+        CONF_EXHAUST_POWER_SWITCH,
+    }
+)
+_STEP_CLIMATE_OPT_KEYS = (
+    CONF_HUMIDIFIER,
+    CONF_DEHUMIDIFIER,
+    CONF_HEATER,
+    CONF_COOLER,
+)
 
 
 class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -189,29 +229,37 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         """Step 2 of 3: Core tent actuators and mid-run photoperiod anchor."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             # Cleared optional selectors are omitted by HA; drop old values first.
-            for opt_key in (
-                "grow_light",
-                "grow_light_mode_select",
-                "grow_light_power_switch",
-                "exhaust_fan",
-                "circulation_fans",
-                "exhaust_mode_select",
-                "exhaust_power_switch",
-                "exhaust_power_sensor",
-            ):
+            for opt_key in _STEP_ACTUATOR_OPT_KEYS:
                 self._draft.pop(opt_key, None)
             flat_input = flatten_sections(
                 user_input,
                 (SECTION_ADVANCED_LIGHT, SECTION_ADVANCED_EXHAUST),
             )
             self._draft.update({k: v for k, v in flat_input.items() if v not in ("", None)})
-            return await self.async_step_climate()
+            candidates = tent_form_actuator_slots(self._draft, keys=_STEP_ACTUATOR_OPT_KEYS)
+            existing = (
+                collect_entry_actuator_slots(
+                    self._get_reconfigure_entry(),
+                    include_tent=False,
+                )
+                if self._is_reconfigure
+                else []
+            )
+            errors = validate_actuator_uniqueness(
+                candidates,
+                existing,
+                section_fields=_STEP_ACTUATOR_SECTION_FIELDS,
+            )
+            if not errors:
+                return await self.async_step_climate()
 
         return self.async_show_form(
             step_id="actuators",
             data_schema=build_step_actuators_schema(self._draft),
+            errors=errors,
             last_step=False,
         )
 
@@ -220,49 +268,62 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         """Step 3 of 3: Optional climate appliances and initial operating mode."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             # Cleared optional selectors are omitted by HA; drop old values first.
-            for opt_key in ("humidifier", "dehumidifier", "heater", "cooler"):
+            for opt_key in _STEP_CLIMATE_OPT_KEYS:
                 self._draft.pop(opt_key, None)
             self._draft.update({k: v for k, v in user_input.items() if v not in ("", None)})
-            name = str(self._draft[CONF_NAME])
-            new_data = self._build_entry_data()
-
+            candidates = tent_form_actuator_slots(self._draft, keys=_STEP_CLIMATE_OPT_KEYS)
+            existing = tent_form_actuator_slots(self._draft, keys=_STEP_ACTUATOR_OPT_KEYS)
             if self._is_reconfigure:
-                entry = self._get_reconfigure_entry()
-                store_changed = await self._async_sync_reconfigured_store(entry)
-                new_uid = config_entry_unique_id(name)
-                entry_unchanged = (
-                    dict(entry.data) == new_data
-                    and entry.title == name
-                    and entry.unique_id == new_uid
+                existing.extend(
+                    collect_entry_actuator_slots(
+                        self._get_reconfigure_entry(),
+                        include_tent=False,
+                    )
                 )
-                # HA skips reload when entry fields are unchanged; push store edits live.
-                if store_changed and entry_unchanged:
-                    runtime = getattr(entry, "runtime_data", None)
-                    if runtime is not None:
-                        await runtime.coordinator.async_refresh()
-                # Loaded entries already reload via _async_reload_entry; avoid double reload.
-                if entry.update_listeners:
-                    return self.async_update_and_abort(
+            errors = validate_actuator_uniqueness(candidates, existing)
+            if not errors:
+                name = str(self._draft[CONF_NAME])
+                new_data = self._build_entry_data()
+
+                if self._is_reconfigure:
+                    entry = self._get_reconfigure_entry()
+                    store_changed = await self._async_sync_reconfigured_store(entry)
+                    new_uid = config_entry_unique_id(name)
+                    entry_unchanged = (
+                        dict(entry.data) == new_data
+                        and entry.title == name
+                        and entry.unique_id == new_uid
+                    )
+                    # HA skips reload when entry fields are unchanged; push store edits live.
+                    if store_changed and entry_unchanged:
+                        runtime = getattr(entry, "runtime_data", None)
+                        if runtime is not None:
+                            await runtime.coordinator.async_refresh()
+                    # Loaded entries already reload via _async_reload_entry; avoid double reload.
+                    if entry.update_listeners:
+                        return self.async_update_and_abort(
+                            entry,
+                            unique_id=new_uid,
+                            title=name,
+                            data=new_data,
+                        )
+                    return self.async_update_reload_and_abort(
                         entry,
                         unique_id=new_uid,
                         title=name,
                         data=new_data,
+                        reload_even_if_entry_is_unchanged=False,
                     )
-                return self.async_update_reload_and_abort(
-                    entry,
-                    unique_id=new_uid,
-                    title=name,
-                    data=new_data,
-                    reload_even_if_entry_is_unchanged=False,
-                )
 
-            return self.async_create_entry(title=name, data=new_data)
+                return self.async_create_entry(title=name, data=new_data)
 
         return self.async_show_form(
             step_id="climate",
             data_schema=build_step_climate_schema(self._draft),
+            errors=errors,
             last_step=True,
         )
 
@@ -272,7 +333,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             self._draft,
             existing_bindings=self._existing_bindings,
         )
-        entry_data = {k: v for k, v in self._draft.items() if k not in TENT_LEGACY_ACTUATOR_KEYS}
+        entry_data = {k: v for k, v in self._draft.items() if k not in TENT_FORM_ACTUATOR_KEYS}
         entry_data[CONF_DEVICE_BINDINGS] = stored_bindings
         return entry_data
 

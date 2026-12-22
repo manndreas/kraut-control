@@ -1511,7 +1511,6 @@ async def test_custom_vwc_band_coordinator_tick_and_irrigation_widget(
     from types import MappingProxyType
 
     from homeassistant.config_entries import ConfigSubentry
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_CUSTOM_VWC_HIGH_PCT,
@@ -1542,15 +1541,14 @@ async def test_custom_vwc_band_coordinator_tick_and_irrigation_widget(
         title="Custom Pot",
         unique_id="irrigation_zone:custom_pot",
     )
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Custom VWC Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.cv_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.cv_rh"],
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_OPERATING_MODE: OperatingMode.ADVISOR.value,
-        },
+    from ._helpers import make_growbox_entry
+
+    entry = make_growbox_entry(
+        name="Custom VWC Tent",
+        temp_sensors=("sensor.cv_temp",),
+        humidity_sensors=("sensor.cv_rh",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        operating_mode=OperatingMode.ADVISOR.value,
         subentries_data=[
             {
                 "data": dict(sub.data),

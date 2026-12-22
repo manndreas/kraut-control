@@ -15,7 +15,6 @@ import probatio as vol
 import pytest
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import ServiceValidationError
 from PIL import Image
@@ -26,18 +25,13 @@ from custom_components.kraut_control.const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_DRY_YIELD_GRAMS,
     CONF_GENETICS_TYPE,
-    CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
     CONF_NEXT_PHASE,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
     CONF_RUN_NAME,
     CONF_SAVE_EXPORT,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
+    CONF_TENT_CAMERAS,
     DEFAULT_AUTO_EXPORT_FORMAT,
     DOMAIN,
     EXPORT_DIR_NAME,
@@ -72,7 +66,6 @@ from custom_components.kraut_control.persistence import (
     RunJournalEntry,
     RunMetadata,
     StoredGrowboxState,
-    async_migrate_entry,
     compute_yield_grams_per_kwh,
 )
 from custom_components.kraut_control.runs.export import (
@@ -97,6 +90,8 @@ from custom_components.kraut_control.runs.snapshots import (
     timelapse_rel_path_for_run,
 )
 
+from ._helpers import make_growbox_entry
+
 
 def _jpeg_bytes(color: tuple[int, int, int] = (40, 140, 60)) -> bytes:
     buf = io.BytesIO()
@@ -117,23 +112,17 @@ async def _setup_journal_tent(
         hass.states.async_set("camera.journal_cam", "idle")
     opts: dict[str, Any] = {}
     if with_camera:
-        opts[CONF_TENT_CAMERA] = "camera.journal_cam"
+        opts[CONF_TENT_CAMERAS] = [{"entity_id": "camera.journal_cam"}]
         opts[CONF_CAMERA_SNAPSHOTS_PER_DAY] = 4
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title=name,
-        data={
-            CONF_NAME: name,
-            CONF_TEMP_SENSORS: ["sensor.journal_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.journal_rh"],
-            CONF_GENETICS_TYPE: genetics,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_PHASE_DAY: 1,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name=name,
+        temp_sensors=("sensor.journal_temp",),
+        humidity_sensors=("sensor.journal_rh",),
+        genetics_type=genetics,
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        phase_day=1,
+        lights_on_time="06:00:00",
+        operating_mode=OperatingMode.AUTOPILOT.value,
         options=opts,
     )
     entry.add_to_hass(hass)
@@ -191,27 +180,15 @@ async def _invoke_zip_view(
     return resp.status, dict(resp.headers), b"".join(chunks)
 
 
-def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
-    """Verify v1.7 -> v1.8 store migration, RunMetadata roundtrip, g/kWh, and archive sync."""
+def test_store_run_metadata_roundtrip_and_yield_efficiency() -> None:
+    """Verify RunMetadata roundtrip, g/kWh calculation, and archived-run update sync."""
     assert compute_yield_grams_per_kwh(180.0, 120.0) == 1.5
     assert compute_yield_grams_per_kwh(None, 120.0) is None
     assert compute_yield_grams_per_kwh(180.0, 0.0) is None
     assert compute_yield_grams_per_kwh(0.0, 100.0) is None
     assert compute_yield_grams_per_kwh(float("nan"), 100.0) is None
 
-    # v1.7 payload without current_run_metadata preserves current_run_name
-    v17_raw = {
-        "active_phase": "early_veg",
-        "operating_mode": "autopilot",
-        "current_run_name": "Legacy Haze",
-        "run_counter": 2,
-    }
-    loaded_v17 = StoredGrowboxState.from_dict(v17_raw)
-    assert loaded_v17.current_run_name == "Legacy Haze"
-    assert loaded_v17.current_run_metadata.run_name == "Legacy Haze"
-    assert loaded_v17.current_run_metadata.cultivar is None
-
-    # v1.8 roundtrip with full RunMetadata on active and archived runs
+    # Full RunMetadata roundtrip on active and archived runs
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     arch1 = LastRunSummary(
         finished_at=now - timedelta(days=30),
@@ -220,13 +197,15 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
         total_energy_kwh=100.0,
         run_id="run-001",
         run_number=1,
-        run_name="Winter Run",
-        genetics_type="photoperiod",
-        cultivar="Northern Lights #5",
-        breeder="Sensi",
-        plant_count=3,
-        substrate_note="11 L Bio-Erde",
-        dry_yield_grams=150.0,
+        metadata=RunMetadata(
+            run_name="Winter Run",
+            genetics_type="photoperiod",
+            cultivar="Northern Lights #5",
+            breeder="Sensi",
+            plant_count=3,
+            substrate_note="11 L Bio-Erde",
+            dry_yield_grams=150.0,
+        ),
     )
     arch2 = LastRunSummary(
         finished_at=now - timedelta(days=2),
@@ -235,8 +214,7 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
         total_energy_kwh=80.0,
         run_id="run-002",
         run_number=2,
-        run_name="Spring Run",
-        genetics_type="autoflower",
+        metadata=RunMetadata(run_name="Spring Run", genetics_type="autoflower"),
     )
     assert arch1.metadata.cultivar == "Northern Lights #5"
     assert arch1.yield_grams_per_kwh == 1.5
@@ -257,7 +235,7 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
     reloaded = StoredGrowboxState.from_dict(state.to_dict())
     assert reloaded.current_run_metadata.cultivar == "Amnesia"
     assert reloaded.current_run_metadata.plant_count == 2
-    assert reloaded.run_history[0].dry_yield_grams == 150.0
+    assert reloaded.run_history[0].metadata.dry_yield_grams == 150.0
     assert reloaded.run_history[0].yield_grams_per_kwh == 1.5
 
     # Updating older archived run does NOT overwrite last_run_summary
@@ -268,15 +246,14 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
         total_energy_kwh=arch1.total_energy_kwh,
         run_id="run-001",
         run_number=1,
-        run_name="Winter Run Edited",
-        dry_yield_grams=165.0,
+        metadata=RunMetadata(run_name="Winter Run Edited", dry_yield_grams=165.0),
     )
     assert reloaded.update_archived_run(updated_arch1) is True
-    assert reloaded.run_history[0].run_name == "Winter Run Edited"
+    assert reloaded.run_history[0].metadata.run_name == "Winter Run Edited"
     assert reloaded.last_run_summary is not None
     assert reloaded.last_run_summary.run_id == "run-002"
 
-    # Updating latest archived run updates BOTH run_history[-1] AND last_run_summary
+    # Updating latest archived run updates run_history[-1] (reflected by last_run_summary)
     updated_arch2 = LastRunSummary(
         finished_at=arch2.finished_at,
         total_days=arch2.total_days,
@@ -284,15 +261,14 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
         total_energy_kwh=arch2.total_energy_kwh,
         run_id="run-002",
         run_number=2,
-        run_name="Spring Run Edited",
-        dry_yield_grams=120.0,
+        metadata=RunMetadata(run_name="Spring Run Edited", dry_yield_grams=120.0),
     )
     assert reloaded.update_archived_run(updated_arch2) is True
-    assert reloaded.run_history[-1].dry_yield_grams == 120.0
+    assert reloaded.run_history[-1].metadata.dry_yield_grams == 120.0
     assert reloaded.last_run_summary is not None
-    assert reloaded.last_run_summary.dry_yield_grams == 120.0
+    assert reloaded.last_run_summary.metadata.dry_yield_grams == 120.0
 
-    # Solo last_run_summary backfills run_history on match; missing run_id returns False
+    # update_archived_run matches by run_id and returns False when missing
     solo_state = StoredGrowboxState(run_history=[arch1])
     assert solo_state.update_archived_run(updated_arch1) is True
     assert len(solo_state.run_history) == 1
@@ -400,41 +376,17 @@ async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify CSV option migrates to markdown, schema falls back, and csv service fails."""
+    """Verify unsupported CSV format falls back to markdown in schema/export and fails service."""
     hass.config.config_dir = str(tmp_path)
-    legacy = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=4,
-        title="Legacy CSV Tent",
-        data={
-            CONF_NAME: "Legacy CSV Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
-        options={CONF_AUTO_EXPORT_FORMAT: "csv"},
-    )
-    legacy.add_to_hass(hass)
-    assert await async_migrate_entry(hass, legacy) is True
-    assert legacy.minor_version == CONFIG_ENTRY_MINOR_VERSION
-    assert legacy.options[CONF_AUTO_EXPORT_FORMAT] == DEFAULT_AUTO_EXPORT_FORMAT
 
-    # Defensive fallback in options tuning schema when legacy csv is passed directly
+    # Defensive fallback in options tuning schema when invalid csv is passed directly
     schema = build_options_tuning_schema({CONF_AUTO_EXPORT_FORMAT: "csv"})
     validated = schema({"dashboard_export": {}})
     assert validated["dashboard_export"][CONF_AUTO_EXPORT_FORMAT] == DEFAULT_AUTO_EXPORT_FORMAT
 
-    # Defensive fallback if an already-migrated entry still carries legacy "csv"
-    stray_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Stray CSV",
-        data={
-            CONF_NAME: "Stray CSV",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
+    # Defensive fallback if an entry carries invalid export format "csv"
+    stray_entry = make_growbox_entry(
+        name="Stray CSV",
         options={CONF_AUTO_EXPORT_FORMAT: "csv"},
     )
     stray_entry.add_to_hass(hass)
@@ -525,8 +477,8 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     )
     archived = coord.stored_state.last_run_summary
     assert archived is not None
-    assert archived.cultivar == "Northern Lights #5"
-    assert archived.dry_yield_grams == 160.0
+    assert archived.metadata.cultivar == "Northern Lights #5"
+    assert archived.metadata.dry_yield_grams == 160.0
     assert archived.yield_grams_per_kwh == 1.6
 
     # Editing dry_yield_grams while in Drying (post-harvest bridge) updates archived run too
@@ -537,7 +489,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
         blocking=True,
     )
     assert coord.stored_state.last_run_summary is not None
-    assert coord.stored_state.last_run_summary.dry_yield_grams == 175.0
+    assert coord.stored_state.last_run_summary.metadata.dry_yield_grams == 175.0
 
     # 3) Start new run switching genetics back to photoperiod (archive stays autoflower!)
     with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as mock_reload:
@@ -561,7 +513,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
     assert coord.stored_state.current_run_id == "run-002"
     assert coord.stored_state.current_run_metadata.cultivar == "Super Silver Haze"
-    assert coord.stored_state.run_history[0].genetics_type == GeneticsType.AUTOFLOWER.value
+    assert coord.stored_state.run_history[0].metadata.genetics_type == GeneticsType.AUTOFLOWER.value
 
     # 4) Edit archived run-001 genetics_type -> updates BOTH run_history AND last_run_summary,
     #    and NEVER overwrites active entry.data[CONF_GENETICS_TYPE]!
@@ -582,9 +534,9 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert arch_resp["run"]["yield_grams_per_kwh"] == 2.0
     assert arch_resp["run"]["breeder"] is None
     assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
-    assert coord.stored_state.run_history[0].dry_yield_grams == 200.0
+    assert coord.stored_state.run_history[0].metadata.dry_yield_grams == 200.0
     assert coord.stored_state.last_run_summary is not None
-    assert coord.stored_state.last_run_summary.dry_yield_grams == 200.0
+    assert coord.stored_state.last_run_summary.metadata.dry_yield_grams == 200.0
 
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
@@ -654,7 +606,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     )
     assert opt_done2["type"] == "create_entry"
     assert coord.stored_state.last_run_summary is not None
-    assert coord.stored_state.last_run_summary.dry_yield_grams == 142.5
+    assert coord.stored_state.last_run_summary.metadata.dry_yield_grams == 142.5
 
     # Offline OptionsFlow path (unloaded entry) also persists genetics
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -1902,7 +1854,6 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
 ) -> None:
     """Verify multi-photo journal CRUD, partial unlink on snapshot delete, Markdown & WS cameras."""
     from custom_components.kraut_control.const import (
-        CONF_TENT_CAMERA,
         CONF_TENT_CAMERAS,
         SERVICE_ADD_JOURNAL_ENTRY,
         SERVICE_DELETE_SNAPSHOT,
@@ -1922,7 +1873,6 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
         entry,
         options={
             **entry.options,
-            CONF_TENT_CAMERA: "camera.main",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.main", "label": "Main"},
                 {"entity_id": "camera.close", "label": "Close-up"},

@@ -18,6 +18,7 @@ from ..activity_log import async_fire_command_event
 from ..bindings import (
     BINDING_ROLE_CONTROL_DOMAINS,
     ENTITY_BINDING_DOMAINS,
+    check_rebind_actuator_uniqueness,
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
     iter_stored_device_bindings,
@@ -38,7 +39,6 @@ from ..const import (
     CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
     CONF_TENT_CAMERAS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
@@ -279,8 +279,6 @@ def _replace_entity_in_mapping(
             )
             if cam_changed:
                 mapping[CONF_TENT_CAMERAS] = updated_cams
-                if updated_cams:
-                    mapping[CONF_TENT_CAMERA] = updated_cams[0]["entity_id"]
                 changed = True
         elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
             # Carry the old probe's placement onto the replacement unless already assigned.
@@ -322,10 +320,8 @@ def _remove_entity_in_mapping(
             if len(remaining_cams) != len(val):
                 if remaining_cams:
                     mapping[CONF_TENT_CAMERAS] = remaining_cams
-                    mapping[CONF_TENT_CAMERA] = remaining_cams[0]["entity_id"]
                 else:
                     mapping.pop(CONF_TENT_CAMERAS, None)
-                    mapping.pop(CONF_TENT_CAMERA, None)
                 changed = True
         elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
             updated = dict(val)
@@ -445,6 +441,13 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
                 or new_entity_id.split(".", maxsplit=1)[0] not in allowed_domains
             ):
                 errors[CONF_REPLACEMENT_ENTITY] = "invalid_replacement_entity"
+            elif not remove_requested and not check_rebind_actuator_uniqueness(
+                self.hass,
+                entry,
+                old_entity_id=old_entity_id,
+                new_entity_id=new_entity_id,
+            ):
+                errors[CONF_REPLACEMENT_ENTITY] = "actuator_already_assigned"
             else:
                 self._apply_entity_replacement_or_removal(
                     entry,

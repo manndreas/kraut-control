@@ -16,12 +16,6 @@ from custom_components.kraut_control.adapters import (
     build_tent_adapters,
 )
 from custom_components.kraut_control.const import (
-    CONF_CIRCULATION_FANS,
-    CONF_COOLER,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
-    CONF_GROW_LIGHT,
-    CONF_HEATER,
     CONF_IRRIGATION_ACTUATOR,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
@@ -197,10 +191,6 @@ async def test_power_sensor_auto_discovery_and_tent_adapter_uis_wiring(
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.adapters import discover_device_power_sensor
-    from custom_components.kraut_control.const import (
-        CONF_GROW_LIGHT,
-        CONF_GROW_LIGHT_POWER_SWITCH,
-    )
 
     entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity Mock")
     entry.add_to_hass(hass)
@@ -374,21 +364,29 @@ async def test_power_sensor_auto_discovery_and_tent_adapter_uis_wiring(
         unique_id="irrigation_zone:zone_1",
         data=MappingProxyType({CONF_IRRIGATION_ACTUATOR: "switch.strip_out1"}),
     )
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
     built = build_tent_adapters(
         hass,
         data={
-            CONF_GROW_LIGHT: "light.dimmer_bar",
-            CONF_GROW_LIGHT_POWER_SWITCH: "switch.light_relay",
-            CONF_EXHAUST_FAN: "number.hub_p1_on_power_level",
-            CONF_EXHAUST_MODE_SELECT: "select.manual_override_mode",
-            CONF_CIRCULATION_FANS: [
-                "number.lower_fan_on_power_level",
-                "number.upper_fan_on_power_level",
-                "switch.shared_circ_a",
-                "switch.shared_circ_b",
-            ],
-            CONF_HEATER: "climate.tent_ac_shared",
-            CONF_COOLER: "climate.tent_ac_shared",
+            CONF_DEVICE_BINDINGS: [
+                {
+                    "role": "grow_light",
+                    "control": "light.dimmer_bar",
+                    "power_switch": "switch.light_relay",
+                },
+                {
+                    "role": "exhaust_fan",
+                    "control": "number.hub_p1_on_power_level",
+                    "mode_select": "select.manual_override_mode",
+                },
+                {"role": "circulation_fan", "control": "number.lower_fan_on_power_level"},
+                {"role": "circulation_fan", "control": "number.upper_fan_on_power_level"},
+                {"role": "circulation_fan", "control": "switch.shared_circ_a"},
+                {"role": "circulation_fan", "control": "switch.shared_circ_b"},
+                {"role": "heater", "control": "climate.tent_ac_shared"},
+                {"role": "cooler", "control": "climate.tent_ac_shared"},
+            ]
         },
         options={},
         override_tracker=ManualOverrideTracker(hass),
@@ -587,10 +585,12 @@ async def test_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssistant) -
     )
     assert discover_uis_mode_select(hass, "number.grow_bar_dimmer") == "select.controller_port_mode"
 
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
     # build_tent_adapters passes min_dim_percent to UIS grow light
     built = build_tent_adapters(
         hass,
-        data={CONF_GROW_LIGHT: "number.grow_bar_dimmer"},
+        data={CONF_DEVICE_BINDINGS: [{"role": "grow_light", "control": "number.grow_bar_dimmer"}]},
         options={CONF_MIN_DIM_PERCENT: 25.0},
         override_tracker=ManualOverrideTracker(hass),
     )
@@ -823,11 +823,6 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
         NumberActuatorAdapter,
         SwitchedDimmerAdapter,
     )
-    from custom_components.kraut_control.const import (
-        CONF_CIRCULATION_FANS,
-        CONF_EXHAUST_FAN,
-        CONF_GROW_LIGHT_POWER_SWITCH,
-    )
 
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
     no_guard = WriteGuardConfig(min_command_interval_s=0.0)
@@ -1038,13 +1033,22 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
         {"options": ["Off", "On", "Auto", "Schedule"]},
     )
 
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
     built_sw = build_tent_adapters(
         hass,
         data={
-            CONF_GROW_LIGHT: "number.uis_bar_on_power",
-            CONF_GROW_LIGHT_POWER_SWITCH: "switch.uis_bar_relay",
-            CONF_EXHAUST_FAN: "fan.shared_exh",
-            CONF_CIRCULATION_FANS: ["fan.circ_dup", "fan.circ_dup", "fan.shared_exh"],
+            CONF_DEVICE_BINDINGS: [
+                {
+                    "role": "grow_light",
+                    "control": "number.uis_bar_on_power",
+                    "power_switch": "switch.uis_bar_relay",
+                },
+                {"role": "exhaust_fan", "control": "fan.shared_exh"},
+                {"role": "circulation_fan", "control": "fan.circ_dup"},
+                {"role": "circulation_fan", "control": "fan.circ_dup"},
+                {"role": "circulation_fan", "control": "fan.shared_exh"},
+            ]
         },
         options={},
         override_tracker=ManualOverrideTracker(hass),

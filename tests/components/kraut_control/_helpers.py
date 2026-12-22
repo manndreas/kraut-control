@@ -2,23 +2,34 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
+from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.bindings import (
+    form_draft_to_stored_bindings,
+    normalize_stored_device_bindings,
+)
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
+    CONF_DEVICE_BINDINGS,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
+    CONF_EXHAUST_POWER_SWITCH,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_MODE_SELECT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
@@ -32,11 +43,114 @@ from custom_components.kraut_control.const import (
     CONF_PPFD_SENSOR,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
     DOMAIN,
     SECTION_ADVANCED_EXHAUST,
     SECTION_POWER_AND_LUX,
 )
 from custom_components.kraut_control.engine import ActuatorRole, ActuatorStateSnapshot
+
+
+def _build_entry_device_bindings(
+    *,
+    device_bindings: Sequence[Mapping[str, Any]] | None,
+    single_fields: Mapping[str, str | None],
+    circulation_fans: Sequence[str],
+) -> list[dict[str, str]]:
+    """Build canonical ``device_bindings`` for ``make_growbox_entry``."""
+    if device_bindings is not None:
+        return normalize_stored_device_bindings(list(device_bindings))
+    draft: dict[str, Any] = {
+        key: value for key, value in single_fields.items() if value is not None
+    }
+    if circulation_fans:
+        draft[CONF_CIRCULATION_FANS] = list(circulation_fans)
+    return form_draft_to_stored_bindings(draft)
+
+
+def make_growbox_entry(
+    *,
+    name: str = "Test Growbox",
+    title: str | None = None,
+    entry_id: str | None = None,
+    unique_id: str | None = None,
+    temp_sensors: Sequence[str] = ("sensor.t1",),
+    humidity_sensors: Sequence[str] = ("sensor.h1",),
+    genetics_type: str = "photoperiod",
+    initial_phase: str = "early_veg",
+    phase_day: int = 1,
+    lights_on_time: str = "06:00:00",
+    carbon_filter_installed: bool = True,
+    operating_mode: str = "autopilot",
+    grow_light: str | None = None,
+    grow_light_mode_select: str | None = None,
+    grow_light_power_switch: str | None = None,
+    exhaust_fan: str | None = None,
+    exhaust_mode_select: str | None = None,
+    exhaust_power_switch: str | None = None,
+    exhaust_power_sensor: str | None = None,
+    circulation_fans: Sequence[str] = (),
+    humidifier: str | None = None,
+    dehumidifier: str | None = None,
+    heater: str | None = None,
+    cooler: str | None = None,
+    device_bindings: Sequence[Mapping[str, Any]] | None = None,
+    extra_data: Mapping[str, Any] | None = None,
+    options: Mapping[str, Any] | None = None,
+    subentries_data: Sequence[Mapping[str, Any]] | None = None,
+    version: int = CONFIG_ENTRY_VERSION,
+    minor_version: int = CONFIG_ENTRY_MINOR_VERSION,
+) -> MockConfigEntry:
+    """Build a canonical v1.1 ``MockConfigEntry`` with ``device_bindings``."""
+    bindings = _build_entry_device_bindings(
+        device_bindings=device_bindings,
+        single_fields={
+            CONF_GROW_LIGHT: grow_light,
+            CONF_GROW_LIGHT_MODE_SELECT: grow_light_mode_select,
+            CONF_GROW_LIGHT_POWER_SWITCH: grow_light_power_switch,
+            CONF_EXHAUST_FAN: exhaust_fan,
+            CONF_EXHAUST_MODE_SELECT: exhaust_mode_select,
+            CONF_EXHAUST_POWER_SWITCH: exhaust_power_switch,
+            CONF_EXHAUST_POWER_SENSOR: exhaust_power_sensor,
+            CONF_HUMIDIFIER: humidifier,
+            CONF_DEHUMIDIFIER: dehumidifier,
+            CONF_HEATER: heater,
+            CONF_COOLER: cooler,
+        },
+        circulation_fans=circulation_fans,
+    )
+
+    data: dict[str, Any] = {
+        CONF_NAME: name,
+        CONF_TEMP_SENSORS: list(temp_sensors),
+        CONF_HUMIDITY_SENSORS: list(humidity_sensors),
+        CONF_GENETICS_TYPE: genetics_type,
+        CONF_INITIAL_PHASE: initial_phase,
+        CONF_PHASE_DAY: phase_day,
+        CONF_LIGHTS_ON_TIME: lights_on_time,
+        CONF_CARBON_FILTER_INSTALLED: carbon_filter_installed,
+        CONF_OPERATING_MODE: operating_mode,
+        CONF_DEVICE_BINDINGS: bindings,
+    }
+    if extra_data:
+        data.update(extra_data)
+
+    kwargs: dict[str, Any] = {
+        "domain": DOMAIN,
+        "version": version,
+        "minor_version": minor_version,
+        "title": title if title is not None else name,
+        "data": data,
+        "options": dict(options) if options is not None else {},
+    }
+    if entry_id is not None:
+        kwargs["entry_id"] = entry_id
+    if unique_id is not None:
+        kwargs["unique_id"] = unique_id
+    if subentries_data is not None:
+        kwargs["subentries_data"] = subentries_data
+    return MockConfigEntry(**kwargs)
 
 
 def register_recording_services(

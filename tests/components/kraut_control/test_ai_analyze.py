@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant.common import MockConfigEntry
@@ -15,24 +15,15 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.kraut_control.coercion import days_since
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
+    CONF_TENT_CAMERAS,
     DOMAIN,
     SERVICE_ANALYZE_GROWBOX,
 )
+from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_CAMERA
 from custom_components.kraut_control.frontend import build_dashboard_config
 from custom_components.kraut_control.services import ai as ai_service_mod
+
+from ._helpers import make_growbox_entry
 
 
 @pytest.fixture(autouse=True)
@@ -58,26 +49,19 @@ async def _setup_tent(
     hass.states.async_set("sensor.ai_h", "52.0")
     hass.states.async_set("light.ai_led", "on")
     hass.states.async_set("camera.ai_cam", "idle")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry = make_growbox_entry(
         entry_id=entry_id,
         unique_id=entry_id.lower(),
-        title=name,
-        data={
-            CONF_NAME: name,
-            CONF_TEMP_SENSORS: ["sensor.ai_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ai_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 14,
-            CONF_GROW_LIGHT: "light.ai_led",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name=name,
+        temp_sensors=("sensor.ai_t",),
+        humidity_sensors=("sensor.ai_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=14,
+        grow_light="light.ai_led",
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options=options or {},
     )
     entry.add_to_hass(hass)
@@ -187,7 +171,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     )
     await hass.config_entries.options.async_configure(
         str(cam_f["flow_id"]),
-        {CONF_TENT_CAMERA: "camera.ai_cam"},
+        {FORM_PRIMARY_CAMERA: "camera.ai_cam"},
     )
     await hass.async_block_till_done()
 
@@ -401,29 +385,22 @@ async def _setup_full_ai_tent(
     hass.states.async_set("light.ai_led", "on")
     hass.states.async_set("camera.ai_cam", "idle")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry = make_growbox_entry(
         entry_id=entry_id,
         unique_id=entry_id.lower(),
-        title="Full AI Tent",
-        data={
-            CONF_NAME: "Full AI Tent",
-            CONF_TEMP_SENSORS: ["sensor.ai_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ai_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 21,
-            CONF_GROW_LIGHT: "light.ai_led",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="Full AI Tent",
+        temp_sensors=("sensor.ai_t",),
+        humidity_sensors=("sensor.ai_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=21,
+        grow_light="light.ai_led",
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={
             CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
-            CONF_TENT_CAMERA: "camera.ai_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ai_cam"}],
             CONF_PPFD_SENSOR: "sensor.ai_ppfd",
             CONF_POWER_SENSOR: "sensor.ai_power",
             OPT_DAY_TEMP_OFFSET_C: 0.5,
@@ -838,14 +815,12 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     freezer.move_to(now)
 
     hass.states.async_set("sensor.standalone_w", "125.5")
-    dummy_entry = MockConfigEntry(
-        domain=DOMAIN,
+    dummy_entry = make_growbox_entry(
         entry_id="01KRAUTAIEDGE00000000001",
-        title="Edge Tent",
-        data={
-            CONF_NAME: "Edge Tent",
-            CONF_CARBON_FILTER_INSTALLED: False,
-        },
+        name="Edge Tent",
+        temp_sensors=(),
+        humidity_sensors=(),
+        carbon_filter_installed=False,
         options={
             CONF_POWER_SENSOR: "sensor.standalone_w",
             CONF_PROPAGATION_DOME_USED: True,
@@ -878,7 +853,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     assert "125.5 W" in md_none
 
     coord_empty: Any = SimpleNamespace(
-        entry=MockConfigEntry(domain=DOMAIN, entry_id="01EMPTY", data={}, options={}),
+        entry=make_growbox_entry(entry_id="01EMPTY", temp_sensors=(), humidity_sensors=()),
         stored_state=StoredGrowboxState(),
         data=None,
         lung_room_subentry=None,
@@ -1087,7 +1062,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
         entry_id="01KRAUTSECTENT0000000001",
         options={
             CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
-            CONF_TENT_CAMERA: "camera.ai_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ai_cam"}],
             CONF_POWER_SENSOR: "sensor.sec_unavailable_power",
         },
     )
@@ -1572,7 +1547,6 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         entry_id="01KRAUTMULTICAMAI0000001",
         options={
             CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
-            CONF_TENT_CAMERA: "camera.ai_top",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.ai_top", "label": "Top View"},
                 {"entity_id": "image.ai_side", "label": "Side Canopy"},
@@ -1812,7 +1786,7 @@ async def test_ai_conversation_stateless_history_frozen_context_and_prompt_injec
         entry_id="01KRAUTAICHAT00000000001",
         options={
             CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
-            CONF_TENT_CAMERA: "camera.ai_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ai_cam"}],
         },
     )
 
@@ -2100,7 +2074,7 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
         entry_id="01KRAUTAISAVE00000000001",
         options={
             CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
-            CONF_TENT_CAMERA: "camera.ai_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ai_cam"}],
         },
     )
     coord = entry.runtime_data.coordinator
@@ -2853,7 +2827,7 @@ async def test_ai_camera_flag_and_followup_fail_closed(
         entry_id="01KRAUTAICAMGUARD0000001",
         options={
             CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
-            CONF_TENT_CAMERA: "camera.ai_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ai_cam"}],
         },
     )
 

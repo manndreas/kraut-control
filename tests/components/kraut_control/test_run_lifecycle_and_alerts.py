@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant import config_entries
-from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -22,23 +22,14 @@ from custom_components.kraut_control.condition import (
     DarkPeriodLightLeakCondition,
 )
 from custom_components.kraut_control.const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_DAILY_MAX_SECONDS,
-    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LIGHTS_ON_TIME,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
     CONF_PULSE_SECONDS,
     CONF_ROOM_HUMIDITY_SENSORS,
@@ -47,7 +38,6 @@ from custom_components.kraut_control.const import (
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
-    CONF_TEMP_SENSORS,
     CONF_ZONE_NAME,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
@@ -70,7 +60,7 @@ from custom_components.kraut_control.trigger import (
     DarkPeriodLightLeakTrigger,
 )
 
-from ._helpers import create_tent
+from ._helpers import create_tent, make_growbox_entry
 
 
 async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
@@ -266,7 +256,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
         },
         blocking=True,
     )
-    assert coord.stored_state.current_run_name == "Amnesia Haze #1"
+    assert coord.stored_state.current_run_metadata.run_name == "Amnesia Haze #1"
     assert int(hass.states.get("sensor.export_tent_phase_day").state) == 14  # type: ignore[union-attr]
 
     await coord.async_select_phase_option("late_flower")
@@ -294,7 +284,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert coord.stored_state.active_phase.value == "drying"
     archived = coord.stored_state.last_run_summary
     assert archived is not None
-    assert archived.run_name == "Amnesia Haze #1"
+    assert archived.metadata.run_name == "Amnesia Haze #1"
     assert archived.flower_days == 14
     assert archived.total_energy_kwh == pytest.approx(145.0)
     assert archived.notes == "Dense resinous colas"
@@ -331,7 +321,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert coord.stored_state.operating_mode.value == "standby"
     enriched = coord.stored_state.last_run_summary
     assert enriched is not None
-    assert enriched.run_name == "Amnesia Haze #1"
+    assert enriched.metadata.run_name == "Amnesia Haze #1"
     assert enriched.flower_days == 14
     assert enriched.drying_days == 9
     assert enriched.drying_energy_kwh == pytest.approx(6.5)
@@ -352,10 +342,10 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     )
     assert coord.stored_state.active_phase.value == "seedling"
     assert coord.stored_state.operating_mode.value == "autopilot"
-    assert coord.stored_state.current_run_name == "Northern Lights #2"
+    assert coord.stored_state.current_run_metadata.run_name == "Northern Lights #2"
     assert int(hass.states.get("sensor.export_tent_phase_day").state) == 3  # type: ignore[union-attr]
     assert coord.stored_state.last_run_summary is not None
-    assert coord.stored_state.last_run_summary.run_name == "Amnesia Haze #1"
+    assert coord.stored_state.last_run_summary.metadata.run_name == "Amnesia Haze #1"
 
     # Starting a new run while in Advisor mode preserves Advisor (does not force Autopilot)
     await coord.async_set_operating_mode(coord.stored_state.operating_mode.__class__("advisor"))
@@ -719,7 +709,6 @@ async def _setup_blueprint_alert_tent(
     from homeassistant.components.fan import FanEntityFeature
     from homeassistant.setup import async_setup_component
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_ROOM_DEHUMIDIFIER,
@@ -782,24 +771,20 @@ async def _setup_blueprint_alert_tent(
     hass.states.async_set("switch.bp_room_dehum", "off")
     hass.states.async_set("notify.grower_phone", "2026-12-10T10:00:00+00:00")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Blueprint Tent",
-        data={
-            CONF_NAME: "Blueprint Tent",
-            CONF_TEMP_SENSORS: ["sensor.bp_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.bp_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 10,
-            CONF_GROW_LIGHT: "light.bp_led",
-            CONF_LIGHTS_ON_TIME: "00:00:00",
-            CONF_EXHAUST_FAN: "fan.bp_exhaust",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_HUMIDIFIER: "humidifier.bp_hum",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Blueprint Tent",
+        temp_sensors=("sensor.bp_t",),
+        humidity_sensors=("sensor.bp_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=10,
+        grow_light="light.bp_led",
+        lights_on_time="00:00:00",
+        exhaust_fan="fan.bp_exhaust",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        humidifier="humidifier.bp_hum",
+        operating_mode="autopilot",
         options={
             CONF_POWER_SENSOR: "sensor.bp_power",
             CONF_TENT_DOOR_SENSOR: "binary_sensor.bp_door",
@@ -1243,8 +1228,8 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         initial_phase=coord.stored_state.active_phase.__class__("early_flower"),
     )
     assert len(coord.stored_state.run_history) == 2
-    assert coord.stored_state.run_history[0].run_name == "Run One"
-    assert coord.stored_state.run_history[1].run_name == "Run Two"
+    assert coord.stored_state.run_history[0].metadata.run_name == "Run One"
+    assert coord.stored_state.run_history[1].metadata.run_name == "Run Two"
     assert coord.stored_state.run_history[1].drying_days is not None
 
     # Direct dropdown -> drying -> start_new_run also archives Run Three
@@ -1537,21 +1522,10 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     from dataclasses import replace as dc_replace
     from unittest.mock import AsyncMock, MagicMock, patch
 
-    from pytest_homeassistant.common import MockConfigEntry
-
     from custom_components.kraut_control.const import (
-        CONF_GENETICS_TYPE,
-        CONF_GROW_LIGHT,
-        CONF_HUMIDITY_SENSORS,
-        CONF_INITIAL_PHASE,
         CONF_IRRIGATION_ACTUATOR,
-        CONF_OPERATING_MODE,
-        CONF_PHASE_DAY,
         CONF_SOIL_MOISTURE_SENSOR,
-        CONF_TEMP_SENSORS,
         CONF_ZONE_NAME,
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
     from custom_components.kraut_control.engine import GrowthPhase
@@ -1577,21 +1551,15 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     hass.states.async_set("sensor.r8_soil_1", "45.0")
     hass.states.async_set("sensor.r8_soil_2", "48.0")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="R8 Life Tent",
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        data={
-            CONF_NAME: "R8 Life Tent",
-            CONF_TEMP_SENSORS: ["sensor.r8_lc_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r8_lc_h"],
-            CONF_GROW_LIGHT: "light.r8_lc_l",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
-            CONF_PHASE_DAY: 40,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="R8 Life Tent",
+        temp_sensors=("sensor.r8_lc_t",),
+        humidity_sensors=("sensor.r8_lc_h",),
+        grow_light="light.r8_lc_l",
+        genetics_type="photoperiod",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        phase_day=40,
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "data": {
@@ -1819,7 +1787,7 @@ async def test_ux07_run_display_name_precedence_and_consumers(
         build_journal_response,
         build_run_overview_response,
     )
-    from custom_components.kraut_control.persistence import LastRunSummary
+    from custom_components.kraut_control.persistence import LastRunSummary, RunMetadata
     from custom_components.kraut_control.runs.export import (
         async_build_growbox_export,
         format_export_markdown,
@@ -1904,7 +1872,7 @@ async def test_ux07_run_display_name_precedence_and_consumers(
         total_energy_kwh=10.0,
         run_id="run-005",
         run_number=5,
-        cultivar="White Widow",
+        metadata=RunMetadata(cultivar="White Widow"),
     )
     assert run_display_name(archived_item, lang="de") == "White Widow · Mai 2026"
 

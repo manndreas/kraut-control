@@ -456,7 +456,7 @@ def build_run_overview_response(
     counters = data.result.counters if data is not None else stored.counters
 
     run_number = max(1, stored.run_counter)
-    raw_run_name = stored.current_run_name or stored.current_run_metadata.run_name
+    raw_run_name = stored.current_run_metadata.run_name
     display_name = resolve_run_display_name(
         run_name=raw_run_name,
         cultivar=stored.current_run_metadata.cultivar,

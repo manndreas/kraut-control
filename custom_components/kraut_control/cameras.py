@@ -1,4 +1,4 @@
-"""Multi-camera configuration normalization and display helpers (#24)."""
+"""Multi-camera configuration normalization and display helpers."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
 
 from .const import (
-    CONF_TENT_CAMERA,
     CONF_TENT_CAMERAS,
     MAX_CAMERA_LABEL_LENGTH,
     MAX_TENT_CAMERAS,
@@ -55,16 +54,8 @@ def _clean_camera_label(raw: Any) -> str | None:
     return cleaned or None
 
 
-def normalize_tent_cameras(
-    raw_cameras: Any,
-    *,
-    fallback_camera: Any = None,
-) -> list[dict[str, str]]:
-    """Normalize ordered ``tent_cameras`` option entries (max 4, deduplicated).
-
-    Falls back to ``fallback_camera`` (legacy ``CONF_TENT_CAMERA``) when ``raw_cameras``
-    is empty or invalid so pre-v8 config entries stay seamlessly compatible.
-    """
+def normalize_tent_cameras(raw_cameras: Any) -> list[dict[str, str]]:
+    """Normalize ordered ``tent_cameras`` option entries (max 4, deduplicated)."""
     result: list[dict[str, str]] = []
     seen: set[str] = set()
 
@@ -86,20 +77,12 @@ def normalize_tent_cameras(
                 entry_dict["label"] = label
             result.append(entry_dict)
 
-    if not result:
-        fallback_eid = _clean_camera_entity_id(fallback_camera)
-        if fallback_eid is not None:
-            result.append({"entity_id": fallback_eid})
-
     return result
 
 
 def resolve_configured_cameras(options: Mapping[str, Any]) -> tuple[ConfiguredCamera, ...]:
     """Return the ordered configured cameras for a growbox (index 0 is primary)."""
-    normalized = normalize_tent_cameras(
-        options.get(CONF_TENT_CAMERAS),
-        fallback_camera=options.get(CONF_TENT_CAMERA),
-    )
+    normalized = normalize_tent_cameras(options.get(CONF_TENT_CAMERAS))
     return tuple(
         ConfiguredCamera(
             entity_id=item["entity_id"],

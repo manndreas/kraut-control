@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 import probatio as vol
 from homeassistant.components.sensor import SensorDeviceClass
@@ -31,7 +31,6 @@ from ..const import (
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_DRY_YIELD_GRAMS,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXTRA_CAMERA_2,
@@ -43,7 +42,6 @@ from ..const import (
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -73,8 +71,8 @@ from ..const import (
     CONF_SENSOR_PLACEMENTS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
     CONF_TENT_CAMERA_LABEL,
+    CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTO_EXPORT_FORMAT,
@@ -691,8 +689,6 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
     nominal_val = _safe_float(power_defaults.get(CONF_NOMINAL_PPFD_UMOL), 0.0)
     has_power_or_lux = bool(
         power_defaults.get(CONF_POWER_SENSOR)
-        or power_defaults.get(CONF_HUMIDIFIER_POWER_SENSOR)
-        or power_defaults.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
         or nominal_val > 0.0
         or lux_factor != DEFAULT_LUX_TO_PPFD_FACTOR
     )
@@ -700,18 +696,6 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
         [
             opt_entity(
                 CONF_POWER_SENSOR,
-                power_defaults,
-                domain="sensor",
-                device_class=SensorDeviceClass.POWER,
-            ),
-            opt_entity(
-                CONF_HUMIDIFIER_POWER_SENSOR,
-                power_defaults,
-                domain="sensor",
-                device_class=SensorDeviceClass.POWER,
-            ),
-            opt_entity(
-                CONF_DEHUMIDIFIER_POWER_SENSOR,
                 power_defaults,
                 domain="sensor",
                 device_class=SensorDeviceClass.POWER,
@@ -768,9 +752,12 @@ def _opt_label_field(key: str, value: Any) -> tuple[Any, Any]:
     return vol_key, selector.TextSelector()
 
 
+FORM_PRIMARY_CAMERA: Final = "tent_camera"
+
+
 def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Options form 3: Dedicated native Home Assistant Camera & Timelapse settings."""
-    cam_domains = binding_domains(CONF_TENT_CAMERA)
+    cam_domains = binding_domains(CONF_TENT_CAMERAS)
     raw_extra = defaults.get(SECTION_ADDITIONAL_CAMERAS)
     if isinstance(raw_extra, Mapping):
         primary_defaults: Mapping[str, Any] = defaults
@@ -782,7 +769,7 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         )
     else:
         cameras = resolve_configured_cameras(defaults)
-        primary_defaults = {CONF_TENT_CAMERA: cameras[0].entity_id} if cameras else {}
+        primary_defaults = {FORM_PRIMARY_CAMERA: cameras[0].entity_id} if cameras else {}
         primary_label = cameras[0].label if cameras else None
         extra_map: dict[str, Any] = {}
         extra_slots = (
@@ -799,7 +786,7 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
 
     fields: dict[Any, Any] = dict(
         [
-            opt_entity(CONF_TENT_CAMERA, primary_defaults, domain=cam_domains),
+            opt_entity(FORM_PRIMARY_CAMERA, primary_defaults, domain=cam_domains),
             _opt_label_field(CONF_TENT_CAMERA_LABEL, primary_label),
         ]
     )

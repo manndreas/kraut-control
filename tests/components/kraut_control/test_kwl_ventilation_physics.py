@@ -10,29 +10,21 @@ from homeassistant.components.fan import FanEntityFeature
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.adapters.composite import RoomVentilationAdapter
 from custom_components.kraut_control.adapters.override import ManualOverrideTracker
 from custom_components.kraut_control.const import (
-    CONF_GENETICS_TYPE,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
     CONF_MAX_ROOM_VENTILATION_PCT,
     CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
     CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-    CONF_OPERATING_MODE,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
-    CONF_TEMP_SENSORS,
     CONF_VENTILATION_RECOVERY_TYPE,
-    DOMAIN,
     SECTION_LUNG_ROOM_LIMITS,
     SECTION_LUNG_ROOM_VENTILATION,
     SUBENTRY_TYPE_LUNG_ROOM,
@@ -614,19 +606,16 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
     )
     hass.states.async_set("climate.room_trv", "heat", {"hvac_modes": ["off", "heat"]})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Flower Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.tent_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.tent_h"],
-            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
-            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
-        version=1,
-        minor_version=5,
+    from ._helpers import make_growbox_entry
+
+    entry = make_growbox_entry(
+        name="Flower Tent",
+        temp_sensors=("sensor.tent_t",),
+        humidity_sensors=("sensor.tent_h",),
+        genetics_type=GeneticsType.PHOTOPERIOD.value,
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        lights_on_time="06:00:00",
+        operating_mode=OperatingMode.AUTOPILOT.value,
     )
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)

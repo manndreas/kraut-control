@@ -6,27 +6,16 @@ from datetime import UTC, datetime, time, timedelta
 from typing import cast
 
 import pytest
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.advisors.setup import evaluate_setup_advisor
 from custom_components.kraut_control.const import (
-    CONF_CIRCULATION_FANS,
-    CONF_EXHAUST_FAN,
     CONF_FUSION_STRATEGY,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
     CONF_SENSOR_PLACEMENTS,
-    CONF_TEMP_SENSORS,
-    DOMAIN,
     STORAGE_MINOR_VERSION,
 )
 from custom_components.kraut_control.coordinator import GrowboxCoordinatorData
@@ -66,6 +55,8 @@ from custom_components.kraut_control.persistence.codec import (
 )
 from custom_components.kraut_control.persistence.store import StoredGrowboxState
 from custom_components.kraut_control.telemetry import read_growbox_zone, resolve_sensor_placement
+
+from ._helpers import make_growbox_entry
 
 
 def test_sensor_placement_enum_and_monitor_only_isolation() -> None:
@@ -371,8 +362,8 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
 
 
 def test_storage_codec_roundtrips_stratification_hours() -> None:
-    """Verify STORAGE_MINOR_VERSION >= 20 and stratification_hours persistence roundtrip."""
-    assert STORAGE_MINOR_VERSION >= 20
+    """Verify stratification_hours persistence roundtrip and default on missing key."""
+    assert STORAGE_MINOR_VERSION == 1
     state = StoredGrowboxState(
         counters=PersistentCounters(
             unmet_demand=UnmetDemandCounters(observed_hours=80.0, stratification_hours=18.5)
@@ -387,36 +378,32 @@ def test_storage_codec_roundtrips_stratification_hours() -> None:
     )
     assert decoded.counters.unmet_demand.stratification_hours == pytest.approx(18.5)
 
-    # Legacy v19 payload without stratification_hours decodes cleanly to 0.0
-    del encoded["unmet_demand"]["stratification_hours"]
-    legacy_decoded = deserialize_stored_state(
+    # Missing stratification_hours decodes cleanly to 0.0
+    del encoded["counters"]["unmet_demand"]["stratification_hours"]
+    missing_decoded = deserialize_stored_state(
         StoredGrowboxState,
         encoded,
         default_phase=GrowthPhase.EARLY_VEG,
         default_mode=OperatingMode.AUTOPILOT,
     )
-    assert legacy_decoded.counters.unmet_demand.stratification_hours == 0.0
+    assert missing_decoded.counters.unmet_demand.stratification_hours == 0.0
 
 
 async def test_device_grouped_sensor_placement_options_advisor_faults_and_widgets(
     hass: HomeAssistant,
 ) -> None:
     """End-to-end test for device-grouped options step, advisor, monitor_only faults & widgets."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Placement Tent",
-        data={
-            CONF_NAME: "Placement Tent",
-            CONF_TEMP_SENSORS: ["sensor.probe_a_temp", "sensor.probe_b_temp", "sensor.mon_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.probe_a_rh", "sensor.probe_b_rh"],
-            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
-            CONF_GROW_LIGHT: "light.tent_led",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: "fan.tent_exhaust",
-            CONF_CIRCULATION_FANS: ["fan.tent_circ"],
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name="Placement Tent",
+        temp_sensors=("sensor.probe_a_temp", "sensor.probe_b_temp", "sensor.mon_temp"),
+        humidity_sensors=("sensor.probe_a_rh", "sensor.probe_b_rh"),
+        genetics_type=GeneticsType.PHOTOPERIOD.value,
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        grow_light="light.tent_led",
+        lights_on_time="06:00:00",
+        exhaust_fan="fan.tent_exhaust",
+        circulation_fans=("fan.tent_circ",),
+        operating_mode=OperatingMode.AUTOPILOT.value,
         options={CONF_FUSION_STRATEGY: FusionStrategy.CANOPY_PRIORITY.value},
     )
     entry.add_to_hass(hass)

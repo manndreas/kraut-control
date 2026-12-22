@@ -90,7 +90,12 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.coordinator import custom_recipe_label
 
-from ._helpers import require_state, setup_equipped_growbox, track_service_calls
+from ._helpers import (
+    make_growbox_entry,
+    require_state,
+    setup_equipped_growbox,
+    track_service_calls,
+)
 
 
 async def test_all_seven_entity_platforms_and_live_controls(
@@ -882,7 +887,6 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     from datetime import UTC, datetime
 
     from homeassistant.data_entry_flow import FlowResultType
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_LUX_TO_PPFD_FACTOR,
@@ -901,21 +905,17 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         {"supported_color_modes": ["onoff"], "friendly_name": "Steckdose Growlight"},
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="DLI Tent",
-        data={
-            CONF_NAME: "DLI Tent",
-            CONF_TEMP_SENSORS: ["sensor.dli_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.dli_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "seedling",
-            CONF_PHASE_DAY: 3,
-            CONF_GROW_LIGHT: "light.dli_onoff",
-            CONF_LIGHTS_ON_TIME: "00:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="DLI Tent",
+        temp_sensors=("sensor.dli_t",),
+        humidity_sensors=("sensor.dli_h",),
+        genetics_type="photoperiod",
+        initial_phase="seedling",
+        phase_day=3,
+        grow_light="light.dli_onoff",
+        lights_on_time="00:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={},
     )
     entry.add_to_hass(hass)
@@ -1028,13 +1028,11 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     from homeassistant.components.sensor import SensorStateClass
     from homeassistant.const import MATCH_ALL
     from homeassistant.helpers import device_registry as dr
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.binary_sensor import KrautControlBinarySensor
     from custom_components.kraut_control.const import (
         CONF_DAILY_MAX_SECONDS,
         CONF_EC_SENSOR,
-        CONF_EXHAUST_FAN,
         CONF_INTERVAL_HOURS,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
@@ -1084,23 +1082,19 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     hass.states.async_set("sensor.r6_room_h", "48.0")
     hass.states.async_set("sensor.r6_jar_rh", "62.0")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="R6 Guard Tent",
-        data={
-            CONF_NAME: "R6 Guard Tent",
-            CONF_TEMP_SENSORS: ["sensor.r6_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r6_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 5,
-            CONF_GROW_LIGHT: "light.r6_led",
-            CONF_LIGHTS_ON_TIME: "00:00:00",
-            CONF_EXHAUST_FAN: "fan.r6_exh",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="R6 Guard Tent",
+        temp_sensors=("sensor.r6_t",),
+        humidity_sensors=("sensor.r6_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=5,
+        grow_light="light.r6_led",
+        lights_on_time="00:00:00",
+        exhaust_fan="fan.r6_exh",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        operating_mode="autopilot",
         options={
             CONF_LEAK_SENSOR: "binary_sensor.r6_leak",
             CONF_POWER_SENSOR: "sensor.r6_power",
@@ -1386,7 +1380,6 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     )
     from custom_components.kraut_control.const import (
         CONF_ELECTRICITY_PRICE_PER_KWH,
-        CONF_EXHAUST_FAN,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
         CONF_SUBSTRATE_TYPE,
@@ -1450,23 +1443,19 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     hass.states.async_set("sensor.min_r6_rh", "50.0")
     hass.states.async_set("switch.min_r6_pump", "off")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
+    entry = make_growbox_entry(
         entry_id="01R6ORPHANCLEANUP00000000",
-        title="R6 Binary Tent",
-        data={
-            CONF_NAME: "R6 Binary Tent",
-            CONF_TEMP_SENSORS: ["sensor.min_r6_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.min_r6_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 2,
-            CONF_LIGHTS_ON_TIME: "00:00:00",
-            CONF_EXHAUST_FAN: "switch.min_r6_exh",
-            CONF_CARBON_FILTER_INSTALLED: False,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="R6 Binary Tent",
+        temp_sensors=("sensor.min_r6_t",),
+        humidity_sensors=("sensor.min_r6_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=2,
+        lights_on_time="00:00:00",
+        exhaust_fan="switch.min_r6_exh",
+        carbon_filter_installed=False,
+        circulation_fans=(),
+        operating_mode="autopilot",
         options={
             CONF_ELECTRICITY_PRICE_PER_KWH: None,
             OPT_DAY_TEMP_OFFSET_C: None,
@@ -1650,10 +1639,8 @@ async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify UX-04 quiet-hours schedule switch attributes and light_cycle active-now flag."""
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
-        CONF_EXHAUST_FAN,
         CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
         CONF_LUNG_ROOM_QUIET_HOURS_END,
         CONF_LUNG_ROOM_QUIET_HOURS_START,
@@ -1676,18 +1663,14 @@ async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now
     hass.states.async_set("sensor.qh_rh", "50.0")
     hass.states.async_set("fan.qh_rv", "on", {"percentage": 30})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Quiet Tent",
-        data={
-            CONF_NAME: "Quiet Tent",
-            CONF_TEMP_SENSORS: ["sensor.qh_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.qh_h"],
-            CONF_EXHAUST_FAN: "fan.qh_exh",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Quiet Tent",
+        temp_sensors=("sensor.qh_t",),
+        humidity_sensors=("sensor.qh_h",),
+        exhaust_fan="fan.qh_exh",
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         options={
             CONF_QUIET_HOURS_ENABLED: True,
             CONF_QUIET_HOURS_START: "22:00:00",
@@ -1751,12 +1734,8 @@ async def test_climate_entity_uses_planned_photoperiod_during_night_inspection_l
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Night inspection light must not switch climate target band or offset to daytime."""
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
-        CONF_EXHAUST_FAN,
-        CONF_GROW_LIGHT,
-        CONF_LIGHTS_ON_TIME,
         OPT_DAY_TEMP_OFFSET_C,
         OPT_NIGHT_TEMP_OFFSET_C,
     )
@@ -1771,20 +1750,16 @@ async def test_climate_entity_uses_planned_photoperiod_during_night_inspection_l
     hass.states.async_set("light.insp_lamp", "off")
     hass.states.async_set("fan.insp_exh", "on", {"percentage": 40})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Inspect Tent",
-        data={
-            CONF_NAME: "Inspect Tent",
-            CONF_TEMP_SENSORS: ["sensor.insp_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.insp_h"],
-            CONF_GROW_LIGHT: "light.insp_lamp",
-            CONF_EXHAUST_FAN: "fan.insp_exh",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Inspect Tent",
+        temp_sensors=("sensor.insp_t",),
+        humidity_sensors=("sensor.insp_h",),
+        grow_light="light.insp_lamp",
+        exhaust_fan="fan.insp_exh",
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        lights_on_time="06:00:00",
+        operating_mode="autopilot",
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

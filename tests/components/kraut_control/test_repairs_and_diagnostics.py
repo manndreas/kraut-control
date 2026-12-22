@@ -9,14 +9,16 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant import config_entries
 from homeassistant.components.diagnostics import REDACTED
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.condition import ConditionConfig
 from homeassistant.helpers.trigger import TriggerConfig
 
-from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
+from custom_components.kraut_control.bindings import (
+    collect_referenced_sensor_entities,
+    get_role_control,
+)
 from custom_components.kraut_control.condition import (
     CondensationRiskCondition,
     CuringBurpNeededCondition,
@@ -27,24 +29,16 @@ from custom_components.kraut_control.condition import (
 )
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
-    CONF_GENETICS_TYPE,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
+    CONF_DEVICE_BINDINGS,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
-    CONF_LIGHTS_ON_TIME,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
-    CONF_OPERATING_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_PHASE_DAY,
     CONF_PULSE_SECONDS,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
@@ -91,7 +85,7 @@ from custom_components.kraut_control.trigger import (
     async_get_triggers,
 )
 
-from ._helpers import create_tent
+from ._helpers import create_tent, make_growbox_entry
 
 
 async def test_repairs_triggers_conditions_diagnostics_and_system_health(
@@ -482,9 +476,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     from homeassistant.helpers import (
         label_registry as lr,
     )
-    from pytest_homeassistant.common import MockConfigEntry
 
-    from custom_components.kraut_control.const import CONF_EXHAUST_POWER_SENSOR
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.repairs.flows import (
         _replace_entity_in_mapping,
@@ -533,30 +525,33 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     # 2) Dashboard ULID prefix collision deduplication (shared entry_id[:6] = "01KRAU")
     hass.states.async_set("sensor.u_t", "24.0")
     hass.states.async_set("sensor.u_h", "50.0")
-    u1 = MockConfigEntry(
-        domain=DOMAIN,
+    u1 = make_growbox_entry(
         entry_id="01KRAUTSAMEPREFIX000AAAAAA",
         unique_id="dup_1",
-        title="Overview",
-        data={
-            CONF_NAME: "Overview",
-            CONF_TEMP_SENSORS: ["sensor.u_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.u_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="Overview",
+        temp_sensors=("sensor.u_t",),
+        humidity_sensors=("sensor.u_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=1,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        operating_mode="autopilot",
     )
-    u2 = MockConfigEntry(
-        domain=DOMAIN,
+    u2 = make_growbox_entry(
         entry_id="01KRAUTSAMEPREFIX000BBBBBB",
         unique_id="dup_2",
-        title="Overview",
-        data=dict(u1.data),
+        name="Overview",
+        temp_sensors=("sensor.u_t",),
+        humidity_sensors=("sensor.u_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=1,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        operating_mode="autopilot",
     )
     u1.add_to_hass(hass)
     u2.add_to_hass(hass)
@@ -566,10 +561,14 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     paths = [v["path"] for v in dash["views"]]
     assert len(paths) == len(set(paths))
 
-    # 3) Repairs: CONF_EXHAUST_POWER_SENSOR, deduplicated rebind, lowercase "on", Advisor empty tank
+    # 3) Repairs: binding power_sensor, deduplicated rebind, lowercase "on", Advisor empty tank
+    updated_bindings = [
+        {**b, "power_sensor": "sensor.missing_exh_w"} if b.get("role") == "exhaust_fan" else dict(b)
+        for b in t1.data.get(CONF_DEVICE_BINDINGS, ())
+    ]
     hass.config_entries.async_update_entry(
         t1,
-        data={**t1.data, CONF_EXHAUST_POWER_SENSOR: "sensor.missing_exh_w"},
+        data={**t1.data, CONF_DEVICE_BINDINGS: updated_bindings},
     )
     await hass.async_block_till_done()
     assert "sensor.missing_exh_w" in collect_referenced_sensor_entities(t1)
@@ -644,7 +643,6 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     """Verify Repair UX: cross-domain rebind, optional unbind, error handling, & localization."""
     from homeassistant.data_entry_flow import FlowResultType
     from homeassistant.exceptions import HomeAssistantError
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -679,17 +677,13 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     )
     from custom_components.kraut_control.repairs.issues import _localize_lockout_reason
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Repair Tent",
-        data={
-            CONF_NAME: "Repair Tent",
-            CONF_TEMP_SENSORS: ["sensor.t_req"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h_req"],
-            CONF_HUMIDIFIER: "switch.old_hum_plug",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Repair Tent",
+        temp_sensors=("sensor.t_req",),
+        humidity_sensors=("sensor.h_req",),
+        humidifier="switch.old_hum_plug",
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         options={
             CONF_IR_LEAF_TEMP_SENSOR: "sensor.old_ir_leaf",
         },
@@ -732,14 +726,10 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     )
     entry.add_to_hass(hass)
 
-    sibling = MockConfigEntry(
-        domain=DOMAIN,
-        title="Repair Sibling",
-        data={
-            CONF_NAME: "Repair Sibling",
-            CONF_TEMP_SENSORS: ["sensor.t_sib"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h_sib"],
-        },
+    sibling = make_growbox_entry(
+        name="Repair Sibling",
+        temp_sensors=("sensor.t_sib",),
+        humidity_sensors=("sensor.h_sib",),
         subentries_data=[
             {
                 "subentry_id": "sub_room_sib",
@@ -786,7 +776,9 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         {CONF_REPLACEMENT_ENTITY: "humidifier.new_smart_hum"}
     )
     assert done_cross.get("type") is FlowResultType.CREATE_ENTRY
-    assert entry.data[CONF_HUMIDIFIER] == "humidifier.new_smart_hum"
+    from custom_components.kraut_control.engine import ActuatorRole
+
+    assert get_role_control(entry.data, ActuatorRole.HUMIDIFIER) == "humidifier.new_smart_hum"
 
     # Optional entity unbind (options + shared Lung Room sibling subentry!)
     f_unbind_opt = RebindMissingEntityRepairFlow(
@@ -873,7 +865,6 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     """Verify R7 fixes: repairs, UIS switched dimmer, diagnostics, health, and conditions."""
     from homeassistant.data_entry_flow import FlowResultType
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.adapters import (
         AcInfinityUisAdapter,
@@ -902,14 +893,11 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     )
 
     # 1) R7-05: _resolve_allowed_domains ignores unknown keys without KeyError
-    unknown_key_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Unknown Key Tent",
-        data={
-            "custom_extra_field": "sensor.shared_x",
-            CONF_TEMP_SENSORS: ["sensor.shared_x"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h_u"],
-        },
+    unknown_key_entry = make_growbox_entry(
+        name="Unknown Key Tent",
+        temp_sensors=("sensor.shared_x",),
+        humidity_sensors=("sensor.h_u",),
+        extra_data={"custom_extra_field": "sensor.shared_x"},
         options={CONF_LEAK_SENSOR: "binary_sensor.u_leak"},
         subentries_data=[
             {
@@ -937,14 +925,10 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
         ],
     )
     unknown_key_entry.add_to_hass(hass)
-    sibling_guard = MockConfigEntry(
-        domain=DOMAIN,
-        title="Sibling Guard Tent",
-        data={
-            CONF_NAME: "Sibling Guard Tent",
-            CONF_TEMP_SENSORS: ["sensor.t_s"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h_s"],
-        },
+    sibling_guard = make_growbox_entry(
+        name="Sibling Guard Tent",
+        temp_sensors=("sensor.t_s",),
+        humidity_sensors=("sensor.h_s",),
         subentries_data=[
             {
                 "subentry_id": "sub_lr_b",
@@ -1147,8 +1131,8 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     diag = await async_get_config_entry_diagnostics(hass, tent)
     rt_state = diag["runtime"]["stored_state"]
     assert rt_state["current_run_journal"][0]["text"] == REDACTED
-    assert rt_state["last_run_summary"]["notes"] == REDACTED
-    assert rt_state["last_run_summary"]["export_path"] == REDACTED
+    assert rt_state["run_history"][0]["notes"] == REDACTED
+    assert rt_state["run_history"][0]["export_path"] == REDACTED
     assert _json_safe({"vals": frozenset({"b", "a"}), "nan": float("nan")}) == {
         "vals": ["a", "b"],
         "nan": None,
@@ -1177,7 +1161,7 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
 ) -> None:
     """Missing camera inside tent_cameras can be rebound or cleanly removed via Repairs."""
     from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
-    from custom_components.kraut_control.const import CONF_TENT_CAMERA, CONF_TENT_CAMERAS
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
     from custom_components.kraut_control.repairs.flows import (
         _matching_keys_in_mapping,
         _remove_entity_in_mapping,
@@ -1190,7 +1174,6 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
         tent,
         options={
             **tent.options,
-            CONF_TENT_CAMERA: "camera.prim",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.prim", "label": "Primary"},
                 {"entity_id": "image.sec", "label": "Secondary"},
@@ -1210,8 +1193,7 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
         {"entity_id": "camera.sec_new", "label": "Secondary"},
     ]
     # Replacing a camera onto an already-present camera deduplicates cleanly.
-    dup_opts = {
-        CONF_TENT_CAMERA: "camera.prim",
+    dup_opts: dict[str, Any] = {
         CONF_TENT_CAMERAS: [
             "bad_item",
             {"entity_id": ""},
@@ -1222,12 +1204,10 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
     assert _replace_entity_in_mapping(dup_opts, "image.sec", "camera.prim") is True
     assert dup_opts[CONF_TENT_CAMERAS] == [{"entity_id": "camera.prim", "label": "Primary"}]
 
-    # Removing primary camera promotes secondary into CONF_TENT_CAMERA; removing last clears both.
+    # Removing primary camera leaves secondary; removing the last camera clears CONF_TENT_CAMERAS.
     assert _remove_entity_in_mapping(opts_copy, "camera.prim") is True
-    assert opts_copy[CONF_TENT_CAMERA] == "camera.sec_new"
     assert opts_copy[CONF_TENT_CAMERAS] == [{"entity_id": "camera.sec_new", "label": "Secondary"}]
     assert _remove_entity_in_mapping(opts_copy, "camera.sec_new") is True
-    assert CONF_TENT_CAMERA not in opts_copy
     assert CONF_TENT_CAMERAS not in opts_copy
 
 
@@ -1240,14 +1220,8 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     from unittest.mock import AsyncMock
 
     from homeassistant.data_entry_flow import FlowResultType
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.adapters import AcInfinityUisAdapter
-    from custom_components.kraut_control.const import (
-        CONF_EXHAUST_FAN,
-        CONF_GROW_LIGHT,
-        CONF_GROW_LIGHT_MODE_SELECT,
-    )
     from custom_components.kraut_control.diagnostics import TO_REDACT
     from custom_components.kraut_control.engine import ActuatorRole
     from custom_components.kraut_control.persistence import (
@@ -1270,19 +1244,15 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     hass.states.async_set("number.dk_fan_lvl", "3", {"min": 0, "max": 10, "step": 1})
     hass.states.async_set("select.dk_fan_mode", "VPD", {"options": ["Off", "On", "Auto", "VPD"]})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Dark UIS Tent",
-        data={
-            CONF_NAME: "Dark UIS Tent",
-            CONF_TEMP_SENSORS: ["sensor.dk_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.dk_h"],
-            CONF_GROW_LIGHT: "number.dk_light_lvl",
-            CONF_GROW_LIGHT_MODE_SELECT: "select.dk_light_mode",
-            CONF_EXHAUST_FAN: "number.dk_fan_lvl",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Dark UIS Tent",
+        temp_sensors=("sensor.dk_t",),
+        humidity_sensors=("sensor.dk_h",),
+        grow_light="number.dk_light_lvl",
+        grow_light_mode_select="select.dk_light_mode",
+        exhaust_fan="number.dk_fan_lvl",
+        initial_phase="early_flower",
+        operating_mode="autopilot",
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1406,7 +1376,7 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
             total_days=60,
             flower_days=40,
             total_energy_kwh=90.0,
-            run_name="Archived Private Run",
+            metadata=RunMetadata(run_name="Archived Private Run"),
             timelapse_path="snapshots/tent/run_000/timelapse.gif",
             timelapse_paths=(("camera.top", "snapshots/tent/run_000/timelapse.gif"),),
         )
@@ -1424,7 +1394,7 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     s_dump = rt_state["current_run_snapshots"][0]
     assert s_dump["file_path"] == REDACTED
     assert s_dump["note"] == REDACTED
-    arch_dump = rt_state["last_run_summary"]
-    assert arch_dump["run_name"] == REDACTED
+    arch_dump = rt_state["run_history"][0]
+    assert arch_dump["metadata"]["run_name"] == REDACTED
     assert arch_dump["timelapse_path"] == REDACTED
     assert arch_dump["timelapse_paths"] == REDACTED

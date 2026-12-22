@@ -8,7 +8,6 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -36,7 +35,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 
-from ._helpers import create_growbox_entry
+from ._helpers import create_growbox_entry, make_growbox_entry
 
 
 async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) -> None:
@@ -354,13 +353,6 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(
     """Verify multi-step last_step flags, flowering inspection-light clear, and corrupt fallback."""
     from datetime import UTC, datetime, timedelta
 
-    from pytest_homeassistant.common import MockConfigEntry
-
-    from custom_components.kraut_control.const import (
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
-    )
-
     # Freeze during the 08:00-20:00 local dark window for create_growbox_entry (lights_on 20:00).
     freezer.move_to("2026-06-15T18:00:00Z")
 
@@ -413,20 +405,12 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(
     assert entry.runtime_data.state.inspection_light_until is None  # type: ignore[attr-defined]
 
     # Unloaded entry with obsolete enum values and phase_day=None does not crash reconfigure.
-    corrupt = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Corrupt Data Tent",
+    corrupt = make_growbox_entry(
+        name="Corrupt Data Tent",
         unique_id="corrupt_data_tent",
-        data={
-            CONF_NAME: "Corrupt Data Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_INITIAL_PHASE: "obsolete_phase",
-            CONF_OPERATING_MODE: "obsolete_mode",
-            CONF_PHASE_DAY: None,
-        },
+        initial_phase="obsolete_phase",
+        operating_mode="obsolete_mode",
+        extra_data={CONF_PHASE_DAY: None},
     )
     corrupt.add_to_hass(hass)
     rc_bad = await hass.config_entries.flow.async_init(
@@ -444,20 +428,10 @@ async def test_options_flow_auxiliary_outdoor_humidity_sensor_roundtrip(
     from custom_components.kraut_control.const import (
         CONF_OUTDOOR_HUMIDITY_SENSOR,
         CONF_OUTDOOR_WEATHER_ENTITY,
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Aux Outdoor Tent",
-        data={
-            CONF_NAME: "Aux Outdoor Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
+    entry = make_growbox_entry(
+        name="Aux Outdoor Tent",
         options={CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t"},
     )
     entry.add_to_hass(hass)

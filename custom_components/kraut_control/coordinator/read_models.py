@@ -299,7 +299,10 @@ def collect_prior_phase_rates(
     same_gen_samples: dict[str, list[float]] = {}
     all_samples: dict[str, list[float]] = {}
     for summary in run_history:
-        gen_match = getattr(summary, "genetics_type", None) == genetics.value
+        meta = getattr(summary, "metadata", None)
+        gen_match = (getattr(meta, "genetics_type", None) if meta is not None else None) == (
+            genetics.value
+        )
         has_drying_phase_record = False
         for rec in getattr(summary, "phase_history", ()) or ():
             kwh = getattr(rec, "energy_kwh", None)

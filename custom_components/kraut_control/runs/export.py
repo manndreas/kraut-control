@@ -1075,13 +1075,14 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
 
 
 def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
+    meta = run.metadata
     out: ExportRun = {
         "run_id": run.run_id,
         "run_number": run.run_number,
-        "run_name": run.run_name,
+        "run_name": meta.run_name,
         "display_name": resolve_run_display_name(
-            run_name=run.run_name,
-            cultivar=run.cultivar,
+            run_name=meta.run_name,
+            cultivar=meta.cultivar,
             started_at=run.started_at,
             run_number=run.run_number,
             run_id=run.run_id,
@@ -1089,13 +1090,13 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         ),
         "status": "completed",
         "genetics_type": (
-            cast(ExportGeneticsType, run.genetics_type) if run.genetics_type is not None else None
+            cast(ExportGeneticsType, meta.genetics_type) if meta.genetics_type is not None else None
         ),
-        "cultivar": run.cultivar,
-        "breeder": run.breeder,
-        "plant_count": run.plant_count,
-        "substrate_note": run.substrate_note,
-        "dry_yield_grams": run.dry_yield_grams,
+        "cultivar": meta.cultivar,
+        "breeder": meta.breeder,
+        "plant_count": meta.plant_count,
+        "substrate_note": meta.substrate_note,
+        "dry_yield_grams": meta.dry_yield_grams,
         "yield_grams_per_kwh": run.yield_grams_per_kwh,
         "started_at": run.started_at.isoformat() if run.started_at is not None else None,
         "finished_at": run.finished_at.isoformat(),
@@ -1129,8 +1130,8 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         out["role_energy_kwh"] = {
             role: round(kwh, 4) for role, kwh in run.role_energy_kwh if role and kwh > 0.0
         }
-    if run.expected_harvest_day is not None:
-        out["expected_harvest_day"] = run.expected_harvest_day
+    if meta.expected_harvest_day is not None:
+        out["expected_harvest_day"] = meta.expected_harvest_day
     return out
 
 
@@ -1156,7 +1157,7 @@ def _build_current_run_dict(
     if not phases and counters.phase_started_at is not None:
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=counters.phase_started_at)]
     meta = state.current_run_metadata
-    raw_run_name = state.current_run_name or meta.run_name
+    raw_run_name = meta.run_name
     run_number = max(1, state.run_counter)
     out: ExportRun = {
         "run_id": state.current_run_id,

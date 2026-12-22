@@ -18,13 +18,8 @@ from homeassistant.util import dt as dt_util
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
-    CONF_COOLER,
-    CONF_DEHUMIDIFIER,
-    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
@@ -49,7 +44,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 
-from ._helpers import require_state, track_service_calls
+from ._helpers import make_growbox_entry, require_state, track_service_calls
 
 
 async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hold(
@@ -265,17 +260,13 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
 
     from homeassistant.helpers import issue_registry as ir
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
     from custom_components.kraut_control.const import (
-        CONF_DEHUMIDIFIER_POWER_SENSOR,
-        CONF_HUMIDIFIER_POWER_SENSOR,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
         CONF_PUMP_POWER_SENSOR,
         CONF_SUBSTRATE_TYPE,
-        CONF_TEMP_SENSORS,
         CONF_ZONE_NAME,
         DOMAIN,
         IRRIGATION_MODE_INTERVAL,
@@ -294,26 +285,28 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     hass.states.async_set("switch.pwr_pump", "on")
     hass.states.async_set("sensor.pwr_pump_w", "1.2", {"unit_of_measurement": "W"})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Power Tent",
+    entry = make_growbox_entry(
+        name="Power Tent",
         unique_id="power_tent",
-        data={
-            CONF_NAME: "Power Tent",
-            CONF_TEMP_SENSORS: ["sensor.pwr_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.pwr_rh"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_HUMIDIFIER: "switch.pwr_hum",
-            CONF_DEHUMIDIFIER: "switch.pwr_dehum",
-            CONF_OPERATING_MODE: "autopilot",
-        },
-        options={
-            CONF_HUMIDIFIER_POWER_SENSOR: "sensor.pwr_hum_w",
-            CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.pwr_dehum_missing_w",
-        },
+        temp_sensors=("sensor.pwr_t",),
+        humidity_sensors=("sensor.pwr_rh",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=1,
+        lights_on_time="06:00:00",
+        operating_mode="autopilot",
+        device_bindings=[
+            {
+                "role": "humidifier",
+                "control": "switch.pwr_hum",
+                "power_sensor": "sensor.pwr_hum_w",
+            },
+            {
+                "role": "dehumidifier",
+                "control": "switch.pwr_dehum",
+                "power_sensor": "sensor.pwr_dehum_missing_w",
+            },
+        ],
         subentries_data=[
             {
                 "data": {
@@ -651,14 +644,11 @@ async def _setup_uis_and_quiet_room_tents(
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
-        CONF_EXHAUST_POWER_SENSOR,
         CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
         CONF_LUNG_ROOM_QUIET_HOURS_END,
         CONF_LUNG_ROOM_QUIET_HOURS_START,
         CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
         CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES,
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
     )
     from custom_components.kraut_control.engine import OperatingMode
 
@@ -824,22 +814,16 @@ async def _setup_uis_and_quiet_room_tents(
         CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT: 25.0,
         CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES: False,
     }
-    entry_a = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Fault Tent A",
-        data={
-            CONF_NAME: "Fault Tent A",
-            CONF_TEMP_SENSORS: ["sensor.fault_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.fault_h"],
-            CONF_EXHAUST_FAN: "fan.fault_exh",
-            CONF_EXHAUST_POWER_SENSOR: "sensor.fault_exh_power",
-            CONF_CIRCULATION_FANS: ["number.fault_circ_on_power_level", "switch.fault_circ2"],
-            CONF_HEATER: "switch.fault_heater",
-            CONF_COOLER: "switch.fault_cooler",
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry_a = make_growbox_entry(
+        name="Fault Tent A",
+        temp_sensors=("sensor.fault_t",),
+        humidity_sensors=("sensor.fault_h",),
+        exhaust_fan="fan.fault_exh",
+        exhaust_power_sensor="sensor.fault_exh_power",
+        circulation_fans=("number.fault_circ_on_power_level", "switch.fault_circ2"),
+        heater="switch.fault_heater",
+        cooler="switch.fault_cooler",
+        operating_mode=OperatingMode.AUTOPILOT.value,
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -849,17 +833,11 @@ async def _setup_uis_and_quiet_room_tents(
             }
         ],
     )
-    entry_b = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Fault Tent B",
-        data={
-            CONF_NAME: "Fault Tent B",
-            CONF_TEMP_SENSORS: ["sensor.fault_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.fault_h"],
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry_b = make_growbox_entry(
+        name="Fault Tent B",
+        temp_sensors=("sensor.fault_t",),
+        humidity_sensors=("sensor.fault_h",),
+        operating_mode=OperatingMode.AUTOPILOT.value,
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -1043,12 +1021,8 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
-        CONF_COOLER,
-        CONF_HEATER,
         CONF_ROOM_VENTILATION_ENTITY,
         CONF_STANDBY_RELEASE_POLICY,
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
     )
     from custom_components.kraut_control.coordinator.config import parse_time_value as _parse_time
     from custom_components.kraut_control.engine import OperatingMode
@@ -1121,43 +1095,31 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
             CONF_STANDBY_RELEASE_POLICY: "restore_baseline",
         },
     }
-    entry_a = MockConfigEntry(
-        domain=DOMAIN,
-        title="R1 Tent A",
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        data={
-            CONF_NAME: "R1 Tent A",
-            CONF_TEMP_SENSORS: ["sensor.r1_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r1_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 5,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_HEATER: "climate.dual_split",
-            CONF_COOLER: "climate.dual_split",
-            CONF_CARBON_FILTER_INSTALLED: False,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry_a = make_growbox_entry(
+        name="R1 Tent A",
+        temp_sensors=("sensor.r1_t",),
+        humidity_sensors=("sensor.r1_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=5,
+        lights_on_time="06:00:00",
+        heater="climate.dual_split",
+        cooler="climate.dual_split",
+        carbon_filter_installed=False,
+        operating_mode="autopilot",
         options={},
         subentries_data=[lung_sub],
     )
-    entry_b = MockConfigEntry(
-        domain=DOMAIN,
-        title="R1 Tent B",
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        data={
-            CONF_NAME: "R1 Tent B",
-            CONF_TEMP_SENSORS: ["sensor.r1_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r1_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 5,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: False,
-            CONF_OPERATING_MODE: "standby",
-        },
+    entry_b = make_growbox_entry(
+        name="R1 Tent B",
+        temp_sensors=("sensor.r1_t",),
+        humidity_sensors=("sensor.r1_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=5,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=False,
+        operating_mode="standby",
         options={},
         subentries_data=[lung_sub],
     )
@@ -1232,10 +1194,6 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.advisors.capabilities import grow_light_dimmable_status
-    from custom_components.kraut_control.const import (
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
-    )
     from custom_components.kraut_control.frontend import build_actuator_overview_response
     from custom_components.kraut_control.identifiers import entity_unique_id
     from custom_components.kraut_control.number import cleanup_orphaned_dimmable_light_entities
@@ -1294,27 +1252,21 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
         {"hvac_modes": ["off", "heat"], "temperature": 23.0, "supported_features": 1},
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry = make_growbox_entry(
         entry_id=entry_id,
         unique_id="cold_boot_tent",
-        title="Cold Boot Tent",
-        data={
-            CONF_NAME: "Cold Boot Tent",
-            CONF_TEMP_SENSORS: ["sensor.cold_boot_tent_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.cold_boot_tent_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 5,
-            CONF_GROW_LIGHT: "light.cold_boot_plug_growlight",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: "fan.cold_boot_exhaust",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="Cold Boot Tent",
+        temp_sensors=("sensor.cold_boot_tent_t",),
+        humidity_sensors=("sensor.cold_boot_tent_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=5,
+        grow_light="light.cold_boot_plug_growlight",
+        lights_on_time="06:00:00",
+        exhaust_fan="fan.cold_boot_exhaust",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_id": "01KRAUTCOLDBOOTLR0000001",
@@ -1377,9 +1329,8 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert trv_row["actual_is_on"] is True
 
     # Unknown cold-boot light returns 0 removed (does not destructively delete)
-    entry_unknown = MockConfigEntry(
-        domain=DOMAIN,
-        data={CONF_GROW_LIGHT: "light.cold_boot_unknown_cold"},
+    entry_unknown = make_growbox_entry(
+        grow_light="light.cold_boot_unknown_cold",
     )
     assert cleanup_orphaned_dimmable_light_entities(hass, entry_unknown) == 0
 
@@ -1404,7 +1355,6 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         CONF_DAILY_MAX_SECONDS,
         CONF_DAY_TEMP_HIGH_C,
         CONF_DAY_TEMP_LOW_C,
-        CONF_GROW_LIGHT_POWER_SWITCH,
         CONF_INTERVAL_HOURS,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
@@ -1512,23 +1462,19 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     # Climate starts UNAVAILABLE for Tent A cold-boot test (R4-05)
     hass.states.async_set("climate.r4_trv", "unavailable")
 
-    entry_a = MockConfigEntry(
-        domain=DOMAIN,
-        title="R4 Tent A",
+    entry_a = make_growbox_entry(
+        name="R4 Tent A",
         unique_id="r4_tent_a",
-        data={
-            CONF_NAME: "R4 Tent A",
-            CONF_TEMP_SENSORS: ["sensor.r4_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r4_h"],
-            CONF_GROW_LIGHT: "number.r4_light_on_power",
-            CONF_GROW_LIGHT_POWER_SWITCH: "switch.r4_light_relay",
-            CONF_EXHAUST_FAN: "fan.r4_exh",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 10,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.r4_t",),
+        humidity_sensors=("sensor.r4_h",),
+        grow_light="number.r4_light_on_power",
+        grow_light_power_switch="switch.r4_light_relay",
+        exhaust_fan="fan.r4_exh",
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=10,
+        lights_on_time="06:00:00",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -1594,20 +1540,16 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         "off",
         {"hvac_modes": ["off", "heat"], "supported_features": 1, "temperature": 20.0},
     )
-    entry_b = MockConfigEntry(
-        domain=DOMAIN,
-        title="R4 Tent B",
+    entry_b = make_growbox_entry(
+        name="R4 Tent B",
         unique_id="r4_tent_b",
-        data={
-            CONF_NAME: "R4 Tent B",
-            CONF_TEMP_SENSORS: ["sensor.r4_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r4_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 5,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_OPERATING_MODE: "standby",
-        },
+        temp_sensors=("sensor.r4_t",),
+        humidity_sensors=("sensor.r4_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=5,
+        lights_on_time="06:00:00",
+        operating_mode="standby",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -1862,7 +1804,6 @@ async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
 ) -> None:
     """R16-05 E2E: Multi-tent shared Lung Room + active manual overrides survive entry reload."""
     from homeassistant.core import Context
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.frontend import build_dashboard_config
 
@@ -1887,17 +1828,13 @@ async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
         }
     )
 
-    entry_a = MockConfigEntry(
-        domain=DOMAIN,
-        title="Tent Reload A",
-        data={
-            CONF_NAME: "Tent Reload A",
-            CONF_TEMP_SENSORS: ["sensor.rl_ta"],
-            CONF_HUMIDITY_SENSORS: ["sensor.rl_ha"],
-            CONF_INITIAL_PHASE: "late_flower",
-            CONF_EXHAUST_FAN: "fan.rl_exh_a",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry_a = make_growbox_entry(
+        name="Tent Reload A",
+        temp_sensors=("sensor.rl_ta",),
+        humidity_sensors=("sensor.rl_ha",),
+        initial_phase="late_flower",
+        exhaust_fan="fan.rl_exh_a",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_id": "rl_room_sub_a",
@@ -1908,17 +1845,13 @@ async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
             }
         ],
     )
-    entry_b = MockConfigEntry(
-        domain=DOMAIN,
-        title="Tent Reload B",
-        data={
-            CONF_NAME: "Tent Reload B",
-            CONF_TEMP_SENSORS: ["sensor.rl_tb"],
-            CONF_HUMIDITY_SENSORS: ["sensor.rl_hb"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_EXHAUST_FAN: "fan.rl_exh_b",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry_b = make_growbox_entry(
+        name="Tent Reload B",
+        temp_sensors=("sensor.rl_tb",),
+        humidity_sensors=("sensor.rl_hb",),
+        initial_phase="early_veg",
+        exhaust_fan="fan.rl_exh_b",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_id": "rl_room_sub_b",
@@ -2005,7 +1938,6 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
     import pytest
     from homeassistant.config_entries import ConfigSubentry
     from homeassistant.exceptions import ServiceValidationError
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.adapters import (
         AdapterWriteResult,
@@ -2088,17 +2020,13 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
         title="Jar 1",
         unique_id="sf_jar_1",
     )
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Safety Guard Tent",
-        data={
-            CONF_NAME: "Safety Guard Tent",
-            CONF_TEMP_SENSORS: ["sensor.sf_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.sf_h"],
-            CONF_GROW_LIGHT: "switch.sf_light",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Safety Guard Tent",
+        temp_sensors=("sensor.sf_t",),
+        humidity_sensors=("sensor.sf_h",),
+        grow_light="switch.sf_light",
+        initial_phase="early_flower",
+        operating_mode="autopilot",
         options={
             CONF_LEAK_SENSOR: "binary_sensor.sf_leak",
             CONF_CO2_SENSOR: "sensor.sf_co2",

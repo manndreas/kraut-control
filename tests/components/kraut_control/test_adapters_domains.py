@@ -37,17 +37,7 @@ from custom_components.kraut_control.adapters import (
     create_entity_adapter,
 )
 from custom_components.kraut_control.const import (
-    CONF_CIRCULATION_FANS,
-    CONF_COOLER,
-    CONF_DEHUMIDIFIER,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
-    CONF_EXHAUST_POWER_SENSOR,
-    CONF_GROW_LIGHT,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDIFIER_POWER_SENSOR,
+    CONF_DEVICE_BINDINGS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
@@ -560,20 +550,32 @@ def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> No
     built: dict[str, Any] = build_tent_adapters(
         hass,
         data={
-            CONF_GROW_LIGHT: "light.sanlight",
-            CONF_EXHAUST_FAN: "number.uis_speed",
-            CONF_EXHAUST_MODE_SELECT: "select.uis_mode",
-            CONF_EXHAUST_POWER_SENSOR: "sensor.uis_w",
-            CONF_CIRCULATION_FANS: ["fan.clip_upper", "fan.clip_lower"],
-            CONF_HUMIDIFIER: "humidifier.tent",
-            CONF_DEHUMIDIFIER: "switch.dehum",
-            CONF_HEATER: "climate.heater",
-            CONF_COOLER: "climate.ac",
+            CONF_DEVICE_BINDINGS: [
+                {"role": "grow_light", "control": "light.sanlight"},
+                {
+                    "role": "exhaust_fan",
+                    "control": "number.uis_speed",
+                    "mode_select": "select.uis_mode",
+                    "power_sensor": "sensor.uis_w",
+                },
+                {"role": "circulation_fan", "control": "fan.clip_upper"},
+                {"role": "circulation_fan", "control": "fan.clip_lower"},
+                {
+                    "role": "humidifier",
+                    "control": "humidifier.tent",
+                    "power_sensor": "sensor.hum_w",
+                },
+                {
+                    "role": "dehumidifier",
+                    "control": "switch.dehum",
+                    "power_sensor": "sensor.dehum_w",
+                },
+                {"role": "heater", "control": "climate.heater"},
+                {"role": "cooler", "control": "climate.ac"},
+            ]
         },
         options={
             CONF_POWER_SENSOR: "sensor.light_w",
-            CONF_HUMIDIFIER_POWER_SENSOR: "sensor.hum_w",
-            CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.dehum_w",
         },
         override_tracker=tracker,
         subentries=(irr_sub_with_power, irr_sub_shared_no_power),
@@ -590,7 +592,7 @@ def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> No
     empty_tracker.clear_hold("fan.exhaust")
     built_std = build_tent_adapters(
         hass,
-        data={CONF_EXHAUST_FAN: "fan.inline"},
+        data={CONF_DEVICE_BINDINGS: [{"role": "exhaust_fan", "control": "fan.inline"}]},
         options={},
         override_tracker=empty_tracker,
     )

@@ -12,10 +12,8 @@ from types import MappingProxyType
 from unittest.mock import MagicMock
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CAMERA_VIEW_LIVE,
@@ -23,8 +21,6 @@ from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
     CONF_CAMERA_VIEW,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
@@ -32,18 +28,13 @@ from custom_components.kraut_control.const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_GENETICS_TYPE,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
-    CONF_LIGHTS_ON_TIME,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
     CONF_PHOTOPERIOD_HOURS_ON,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
@@ -58,12 +49,8 @@ from custom_components.kraut_control.const import (
     CONF_TARGET_RH_LOW_PCT,
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     CONF_ZONE_NAME,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
-    DOMAIN,
     IRRIGATION_MODE_INTERVAL,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
@@ -111,6 +98,8 @@ from custom_components.kraut_control.frontend.field_guide import (
     serialize_phase_reference,
     serialize_substrate_reference,
 )
+
+from ._helpers import make_growbox_entry
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _GUIDE_DIR = _REPO_ROOT / "docs" / "guide"
@@ -425,24 +414,17 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     hass.states.async_set("valve.fg_pump", "closed", {"supported_features": 0})
 
     # Name the growbox "Field Guide" to exercise path reservation & fallback non-string genetics
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Field Guide",
+    entry = make_growbox_entry(
+        name="Field Guide",
         unique_id="field_guide_tent",
-        data={
-            CONF_NAME: "Field Guide",
-            CONF_TEMP_SENSORS: ["sensor.fg_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.fg_h"],
-            CONF_GENETICS_TYPE: 123,  # non-string fallback branch
-            CONF_INITIAL_PHASE: "seedling",
-            CONF_PHASE_DAY: 5,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.fg_t",),
+        humidity_sensors=("sensor.fg_h",),
+        initial_phase="seedling",
+        phase_day=5,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
+        extra_data={CONF_GENETICS_TYPE: 123},  # non-string fallback branch
         options={
             CONF_SHOW_FIELD_GUIDE: True,
             CONF_PPFD_SENSOR: "sensor.fg_ppfd",
@@ -514,24 +496,17 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert target_keys == ["temp", "rh", "vpd", "dli"]
     assert "65–68% rF" in live_tip["targets"][1]["value"]
 
-    entry2 = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Auto Tent",
+    entry2 = make_growbox_entry(
+        name="Auto Tent",
         unique_id="auto_tent_2",
-        data={
-            CONF_NAME: "Auto Tent",
-            CONF_TEMP_SENSORS: ["sensor.fg_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.fg_h"],
-            CONF_GENETICS_TYPE: "autoflower",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 10,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.fg_t",),
+        humidity_sensors=("sensor.fg_h",),
+        genetics_type="autoflower",
+        initial_phase="early_flower",
+        phase_day=10,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={
             CONF_SHOW_FIELD_GUIDE: True,
             CONF_AUTOFLOWER_HOURS_ON: 20.0,
@@ -769,27 +744,20 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     hass.states.async_set("valve.cam_pump", "closed", {"supported_features": 0})
     hass.states.async_set("camera.tent_live", "idle")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="WebRTC Tent",
+    entry = make_growbox_entry(
+        name="WebRTC Tent",
         unique_id="webrtc_tent",
-        data={
-            CONF_NAME: "WebRTC Tent",
-            CONF_TEMP_SENSORS: ["sensor.cam_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.cam_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 12,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.cam_t",),
+        humidity_sensors=("sensor.cam_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=12,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={
             CONF_SHOW_FIELD_GUIDE: True,
-            CONF_TENT_CAMERA: "camera.tent_live",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_live"}],
             CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
             OPT_DAY_TEMP_OFFSET_C: 1.5,
             OPT_NIGHT_TEMP_OFFSET_C: -0.5,
@@ -914,9 +882,9 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert cam_legacy["type"] == "custom:kraut-control-camera-card"
     assert cam_legacy["growbox"] == "WebRTC Tent"
 
-    # Without tent_camera entity, camera card is omitted cleanly even if legacy keys remain
+    # Without tent_cameras configured, camera card is omitted cleanly
     opts_none = dict(entry.options)
-    opts_none.pop(CONF_TENT_CAMERA, None)
+    opts_none.pop(CONF_TENT_CAMERAS, None)
     hass.config_entries.async_update_entry(entry, options=opts_none)
     await hass.async_block_till_done()
     dash_no_cam = build_dashboard_config(hass)
@@ -1008,24 +976,17 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     hass.states.async_set("valve.mod_pump", "closed", {"supported_features": 0})
     hass.states.async_set("sensor.mod_jar", "60.0")
 
-    entry1 = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Minimal Tent",
+    entry1 = make_growbox_entry(
+        name="Minimal Tent",
         unique_id="minimal_mod_tent",
-        data={
-            CONF_NAME: "Minimal Tent",
-            CONF_TEMP_SENSORS: ["sensor.mod_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.mod_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 3,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.mod_t",),
+        humidity_sensors=("sensor.mod_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=3,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={CONF_SHOW_FIELD_GUIDE: False},
     )
     entry1.add_to_hass(hass)
@@ -1048,24 +1009,17 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     )
     assert "not configured" in empty_irr["cards"][0]["content"]
 
-    entry2 = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Full Tent",
+    entry2 = make_growbox_entry(
+        name="Full Tent",
         unique_id="full_mod_tent",
-        data={
-            CONF_NAME: "Full Tent",
-            CONF_TEMP_SENSORS: ["sensor.mod_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.mod_h"],
-            CONF_GENETICS_TYPE: "autoflower",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 14,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.mod_t",),
+        humidity_sensors=("sensor.mod_h",),
+        genetics_type="autoflower",
+        initial_phase="early_flower",
+        phase_day=14,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={CONF_SHOW_FIELD_GUIDE: True},
         subentries_data=[
             {
@@ -1298,24 +1252,17 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     #        and tolerates None numeric options without crashing
     hass.states.async_set("sensor.r9_t", "24.0")
     hass.states.async_set("sensor.r9_h", "52.0")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="R9 Tip Tent",
+    entry = make_growbox_entry(
+        name="R9 Tip Tent",
         unique_id="r9_tip_tent",
-        data={
-            CONF_NAME: "R9 Tip Tent",
-            CONF_TEMP_SENSORS: ["sensor.r9_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r9_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 10,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.r9_t",),
+        humidity_sensors=("sensor.r9_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=10,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={
             CONF_SHOW_FIELD_GUIDE: True,
             OPT_DAY_TEMP_OFFSET_C: 2.0,

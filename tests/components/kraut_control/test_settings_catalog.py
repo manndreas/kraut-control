@@ -8,12 +8,10 @@ from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
@@ -30,38 +28,24 @@ from custom_components.kraut_control.const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CAMERA_VIEW,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
-    CONF_COOLER,
     CONF_CUSTOM_VWC_HIGH_PCT,
     CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
-    CONF_DEHUMIDIFIER,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_FAN,
     CONF_FUSION_STRATEGY,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDIFIER_POWER_SENSOR,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
-    CONF_LIGHTS_ON_TIME,
     CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
     CONF_LUNG_ROOM_QUIET_HOURS_END,
     CONF_LUNG_ROOM_QUIET_HOURS_START,
@@ -77,7 +61,6 @@ from custom_components.kraut_control.const import (
     CONF_NOMINAL_PPFD_UMOL,
     CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
     CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-    CONF_OPERATING_MODE,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
@@ -108,8 +91,7 @@ from custom_components.kraut_control.const import (
     CONF_SUBSTRATE_TYPE,
     CONF_TARGET_RH_HIGH_PCT,
     CONF_TARGET_RH_LOW_PCT,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     CONF_VENTILATION_RECOVERY_TYPE,
@@ -118,8 +100,6 @@ from custom_components.kraut_control.const import (
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
     DEFAULT_NOMINAL_PPFD_UMOL,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
@@ -168,7 +148,7 @@ from custom_components.kraut_control.settings_catalog import (
     validate_setting_value,
 )
 
-from ._helpers import create_tent
+from ._helpers import create_tent, make_growbox_entry
 
 
 class _FakeWsConn:
@@ -213,18 +193,13 @@ async def test_settings_catalog_empty_minimal_and_progressive_disclosure(
     assert empty_res["growboxes"] == []
 
     # Minimal sensor-only growbox (no light, no exhaust, no circulation, no appliances, no subentries)
-    minimal = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Settings",
-        data={
-            CONF_NAME: "Settings",
-            CONF_TEMP_SENSORS: ["sensor.min_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.min_h"],
-            CONF_INITIAL_PHASE: "drying",
-            CONF_OPERATING_MODE: "advisor",
-        },
+    minimal = make_growbox_entry(
+        name="Settings",
+        temp_sensors=("sensor.min_t",),
+        humidity_sensors=("sensor.min_h",),
+        initial_phase="drying",
+        operating_mode="advisor",
+        carbon_filter_installed=False,
         options={
             CONF_REGISTER_SIDEBAR_DASHBOARD: False,
             CONF_SHOW_FIELD_GUIDE: False,
@@ -349,28 +324,32 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
     ):
         hass.states.async_set(eid, state, attrs)
 
-    full_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Full Tent",
-        data={
-            CONF_NAME: "Full Tent",
-            CONF_TEMP_SENSORS: ["sensor.full_t1", "sensor.full_t2"],
-            CONF_HUMIDITY_SENSORS: ["sensor.full_h1"],
-            CONF_GENETICS_TYPE: "autoflower",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_GROW_LIGHT: "light.full_led",
-            CONF_LIGHTS_ON_TIME: "07:00:00",
-            CONF_EXHAUST_FAN: "fan.full_exhaust",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: ["fan.full_circ"],
-            CONF_HUMIDIFIER: "humidifier.full_hum",
-            CONF_DEHUMIDIFIER: "humidifier.full_dehum",
-            CONF_HEATER: "switch.full_heater",
-            CONF_COOLER: "switch.full_cooler",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    full_entry = make_growbox_entry(
+        name="Full Tent",
+        temp_sensors=("sensor.full_t1", "sensor.full_t2"),
+        humidity_sensors=("sensor.full_h1",),
+        genetics_type="autoflower",
+        initial_phase="early_veg",
+        lights_on_time="07:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
+        device_bindings=[
+            {"role": "grow_light", "control": "light.full_led"},
+            {"role": "exhaust_fan", "control": "fan.full_exhaust"},
+            {"role": "circulation_fan", "control": "fan.full_circ"},
+            {
+                "role": "humidifier",
+                "control": "humidifier.full_hum",
+                "power_sensor": "sensor.full_hum_pw",
+            },
+            {
+                "role": "dehumidifier",
+                "control": "humidifier.full_dehum",
+                "power_sensor": "sensor.full_dehum_pw",
+            },
+            {"role": "heater", "control": "switch.full_heater"},
+            {"role": "cooler", "control": "switch.full_cooler"},
+        ],
         options={
             CONF_FUSION_STRATEGY: "canopy_priority",
             CONF_SENSOR_PLACEMENTS: {"sensor.full_t2": "upper"},
@@ -397,11 +376,9 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
             CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.full_out_rh",
             CONF_AI_TASK_ENTITY: "ai_task.grow_ai",
             CONF_POWER_SENSOR: "sensor.full_power",
-            CONF_HUMIDIFIER_POWER_SENSOR: "sensor.full_hum_pw",
-            CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.full_dehum_pw",
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.40,
             CONF_MANUAL_HOLD_MINUTES: 45,
-            CONF_TENT_CAMERA: "camera.full_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.full_cam"}],
             CONF_CAMERA_VIEW: "live",
             CONF_CAMERA_SNAPSHOTS_PER_DAY: 2,
             CONF_CAMERA_TIMELAPSE_GIF: False,
@@ -520,18 +497,12 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
     assert await hass.config_entries.async_setup(full_entry.entry_id)
 
     # Sibling tent sharing the same Lung Room + opposite sidebar option -> exercises global_mixed & shared room
-    sibling = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Sibling Tent",
-        data={
-            CONF_NAME: "Sibling Tent",
-            CONF_TEMP_SENSORS: ["sensor.full_t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.full_h1"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    sibling = make_growbox_entry(
+        name="Sibling Tent",
+        temp_sensors=("sensor.full_t1",),
+        humidity_sensors=("sensor.full_h1",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         options={CONF_REGISTER_SIDEBAR_DASHBOARD: False},
         subentries_data=[
             {
@@ -764,21 +735,15 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     hass.states.async_set("valve.bin_z1", "closed", {"supported_features": 0})
 
     # Two entries both disabling global sidebar/field-guide + binary light/exhaust/circ + auto-export w/o camera
-    b1 = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Binary Tent 1",
-        data={
-            CONF_NAME: "Binary Tent 1",
-            CONF_TEMP_SENSORS: ["sensor.bin_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.bin_h"],
-            CONF_GROW_LIGHT: "switch.bin_light",
-            CONF_EXHAUST_FAN: "switch.bin_exhaust",
-            CONF_CIRCULATION_FANS: ["switch.bin_circ"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    b1 = make_growbox_entry(
+        name="Binary Tent 1",
+        temp_sensors=("sensor.bin_t",),
+        humidity_sensors=("sensor.bin_h",),
+        grow_light="switch.bin_light",
+        exhaust_fan="switch.bin_exhaust",
+        circulation_fans=("switch.bin_circ",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         options={
             CONF_REGISTER_SIDEBAR_DASHBOARD: False,
             CONF_SHOW_FIELD_GUIDE: False,
@@ -802,18 +767,12 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
             }
         ],
     )
-    b2 = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Binary Tent 2",
-        data={
-            CONF_NAME: "Binary Tent 2",
-            CONF_TEMP_SENSORS: ["sensor.bin_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.bin_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "standby",
-        },
+    b2 = make_growbox_entry(
+        name="Binary Tent 2",
+        temp_sensors=("sensor.bin_t",),
+        humidity_sensors=("sensor.bin_h",),
+        initial_phase="early_veg",
+        operating_mode="standby",
         options={
             CONF_REGISTER_SIDEBAR_DASHBOARD: False,
             CONF_SHOW_FIELD_GUIDE: False,
@@ -1222,7 +1181,7 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
         entry,
         options={
             **entry.options,
-            CONF_TENT_CAMERA: "camera.secret_tent",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.secret_tent"}],
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.45,
             CONF_QUIET_HOURS_START: "21:00:00",
         },
@@ -1439,18 +1398,12 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
     assert admin.errors[-1][1] == "not_editable"
 
     # Lung-room scalar update_setting via WS (both number and bool)
-    lr_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="LR Update Tent",
-        data={
-            CONF_NAME: "LR Update Tent",
-            CONF_TEMP_SENSORS: ["sensor.lr_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.lr_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    lr_entry = make_growbox_entry(
+        name="LR Update Tent",
+        temp_sensors=("sensor.lr_t",),
+        humidity_sensors=("sensor.lr_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_id": "sub_lr_upd",
@@ -1529,29 +1482,20 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
 
 
 async def test_settings_hub_multi_camera_row_display(hass: HomeAssistant) -> None:
-    """Settings Hub tent_camera row summarizes multi-camera labels & count in EN/DE (#24)."""
-    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
-
+    """Settings Hub tent_camera row summarizes multi-camera labels & count in EN/DE."""
     hass.states.async_set("sensor.mc_t", "24.0")
     hass.states.async_set("sensor.mc_h", "55.0")
     hass.states.async_set("camera.mc_top", "idle")
     hass.states.async_set("image.mc_side", "2026-06-15T12:00:00+00:00")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry = make_growbox_entry(
         entry_id="01KRAUTSETTINGSMCAM0001",
         unique_id="settings_multicam",
-        title="MultiCam Box",
-        data={
-            CONF_NAME: "MultiCam Box",
-            CONF_TEMP_SENSORS: ["sensor.mc_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.mc_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="MultiCam Box",
+        temp_sensors=("sensor.mc_t",),
+        humidity_sensors=("sensor.mc_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         options={
-            CONF_TENT_CAMERA: "camera.mc_top",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.mc_top", "label": "Top View"},
                 {"entity_id": "image.mc_side", "label": "Side Canopy"},

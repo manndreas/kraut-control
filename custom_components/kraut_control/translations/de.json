@@ -253,7 +253,8 @@
     },
     "error": {
       "invalid_name": "Bitte einen gültigen Namen eingeben.",
-      "sensors_required": "Bitte mindestens einen Sensor auswählen."
+      "sensors_required": "Bitte mindestens einen Sensor auswählen.",
+      "actuator_already_assigned": "Dieser Aktor ist bereits einem anderen Slot dieser Growbox zugewiesen. Nutze pro Aktor-Rolle eine eigene Entität, damit sich Regler nicht gegenseitig schalten."
     },
     "abort": {
       "already_configured": "Eine Growbox mit diesem Namen ist bereits eingerichtet.",
@@ -378,15 +379,11 @@
             "description": "Optionale Zwischenstecker-Leistungssensoren für Energie-/Tanküberwachung und Lux-zu-PPFD-Faktor.",
             "data": {
               "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
-              "humidifier_power_sensor": "Leistungssensor (Luftbefeuchter)",
-              "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
               "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD",
               "nominal_ppfd_umol": "Kalibrierter 100%-Blätterdach-PPFD (optional)"
             },
             "data_description": {
-              "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run.",
-              "humidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines leeren Befeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
-              "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
+              "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run. Gerätespezifische Zwischenstecker-Leistungssensoren (Befeuchter, Entfeuchter, Heizung, Lüfter) werden über Geräte-Verknüpfung-Untereinträge konfiguriert.",
               "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
               "nominal_ppfd_umol": "Leer lassen, sofern du den 100%-PPFD auf Blätterdachhöhe nicht selbst gemessen hast (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
             }
@@ -706,6 +703,7 @@
         "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen.",
         "invalid_ventilation_range": "Die minimale Raumlüftung darf die maximale Raumlüftung nicht überschreiten.",
         "extract_fan_required": "Geruchsschutz-Unterdruck erfordert sowohl eine primäre Raumlüftung als auch einen getrennten zweiten Abluftventilator.",
+        "actuator_already_assigned": "Einer der gewählten Raum-Aktoren ist bereits einem anderen Slot dieser Growbox oder dieses Lung Rooms zugewiesen. Nutze pro Rolle eine eigene Entität (Ausnahme: Split-Klima als Klimagerät + Entfeuchter).",
         "invalid_preset": "Bitte ein nicht-leeres Standby-Lüftungs-Preset auswählen oder eingeben."
       },
       "abort": {
@@ -857,7 +855,7 @@
         "invalid_name": "Bitte einen gültigen Zonennamen eingeben.",
         "name_already_exists": "Eine Bewässerungszone mit diesem Namen existiert für diese Growbox bereits.",
         "actuator_required": "Bitte einen Pumpenschalter oder ein Magnetventil auswählen.",
-        "actuator_already_assigned": "Diese Pumpe oder dieses Magnetventil ist bereits einer anderen Bewässerungszone zugewiesen. Nutze pro Zone eine eigene Pumpe oder ein eigenes Ventil, damit sich zwei Regler nicht gegenseitig schalten.",
+        "actuator_already_assigned": "Diese Pumpe oder dieses Magnetventil ist bereits einem anderen Aktor-Slot oder einer anderen Bewässerungszone zugewiesen. Nutze pro Zone eine eigene Pumpe oder ein eigenes Ventil, damit sich zwei Regler nicht gegenseitig schalten.",
         "moisture_sensor_required": "Bitte einen Bodenfeuchtesensor für den Bodenfeuchte-Autopiloten auswählen.",
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
         "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein.",
@@ -1083,7 +1081,8 @@
         "control_already_bound": "Für diesen Aktor existiert bereits eine Geräte-Verknüpfung. Bitte den vorhandenen Eintrag bearbeiten.",
         "wiring_slot_required": "Mindestens eine Hilfsentität (Modus-Auswahl, Netzschalter oder Leistungssensor) muss verknüpft werden.",
         "self_binding_not_allowed": "Eine Hilfsentität darf nicht mit der primären Steuerentität identisch sein.",
-        "power_switch_on_switch_control": "Ein vorgeschalteter Netzschalter kann nicht mit einer switch.*-Primärentität kombiniert werden."
+        "power_switch_on_switch_control": "Ein vorgeschalteter Netzschalter kann nicht mit einer switch.*-Primärentität kombiniert werden.",
+        "actuator_already_assigned": "Diese Hilfsentität ist bereits einem anderen Aktor-Slot dieser Growbox zugewiesen. Nutze eine eigene Entität, damit sich Regler nicht gegenseitig schalten."
       },
       "abort": {
         "no_actuators_configured": "Bitte zuerst mindestens einen Growbox-Aktor konfigurieren, bevor eine Geräte-Verknüpfung angelegt wird.",
@@ -2150,7 +2149,8 @@
         },
         "error": {
           "replacement_or_remove_required": "Bitte eine Ersatz-Entität auswählen oder das Entfernen für diese optionale Entität aktivieren.",
-          "invalid_replacement_entity": "Bitte eine andere, gültige Home-Assistant-Entität aus einer kompatiblen Domain auswählen."
+          "invalid_replacement_entity": "Bitte eine andere, gültige Home-Assistant-Entität aus einer kompatiblen Domain auswählen.",
+          "actuator_already_assigned": "Diese Aktor-Entität ist bereits einem anderen Slot zugewiesen. Wähle stattdessen eine freie kompatible Entität aus."
         },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."

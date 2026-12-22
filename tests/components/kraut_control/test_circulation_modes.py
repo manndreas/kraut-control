@@ -7,28 +7,15 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.fan import FanEntityFeature
-from homeassistant.const import CONF_NAME, STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.adapters import (
     FanActuatorAdapter,
     SwitchActuatorAdapter,
 )
 from custom_components.kraut_control.const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
-    CONF_EXHAUST_FAN,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_TEMP_SENSORS,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
     DOMAIN,
     OPT_CIRCULATION_BREEZE_VARIATION,
 )
@@ -51,6 +38,8 @@ from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
+
+from ._helpers import make_growbox_entry
 
 
 def _veg_snapshot(
@@ -412,25 +401,17 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
 
     # 2) Entry with variable circulation fan creates the switch, defaults OFF, persists ON,
     #    appears in Airflow dashboard section, and renders localized reason in Actuators payload.
-    entry_var = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry_var = make_growbox_entry(
         entry_id="01KRAUTCIRCVAR0000000000",
-        title="Variable Circ Tent",
-        data={
-            CONF_NAME: "Variable Circ Tent",
-            CONF_TEMP_SENSORS: ["sensor.circ_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.circ_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_GROW_LIGHT: None,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: None,
-            CONF_CARBON_FILTER_INSTALLED: False,
-            CONF_CIRCULATION_FANS: ["fan.circ_var"],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="Variable Circ Tent",
+        temp_sensors=("sensor.circ_t",),
+        humidity_sensors=("sensor.circ_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        lights_on_time="06:00:00",
+        carbon_filter_installed=False,
+        circulation_fans=("fan.circ_var",),
+        operating_mode="autopilot",
         options={},
     )
     entry_var.add_to_hass(hass)
@@ -475,25 +456,17 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
     assert await hass.config_entries.async_unload(entry_var.entry_id)
 
     # 3) Entry with ONLY a binary switch circulation fan does NOT create the breeze switch.
-    entry_bin = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry_bin = make_growbox_entry(
         entry_id="01KRAUTCIRCBIN0000000000",
-        title="Binary Circ Tent",
-        data={
-            CONF_NAME: "Binary Circ Tent",
-            CONF_TEMP_SENSORS: ["sensor.circ_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.circ_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_GROW_LIGHT: None,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: None,
-            CONF_CARBON_FILTER_INSTALLED: False,
-            CONF_CIRCULATION_FANS: ["switch.circ_bin"],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="Binary Circ Tent",
+        temp_sensors=("sensor.circ_t",),
+        humidity_sensors=("sensor.circ_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        lights_on_time="06:00:00",
+        carbon_filter_installed=False,
+        circulation_fans=("switch.circ_bin",),
+        operating_mode="autopilot",
         options={},
     )
     entry_bin.add_to_hass(hass)

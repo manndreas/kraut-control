@@ -281,7 +281,7 @@ def _build_active_run_summary(
     snap_count = len(state.current_run_snapshots)
     eligible_tl_count = len(filter_timelapse_snapshots(state.current_run_snapshots))
     cur_meta = state.current_run_metadata
-    raw_run_name = state.current_run_name or cur_meta.run_name
+    raw_run_name = cur_meta.run_name
     run_number = max(1, state.run_counter)
     display_name = resolve_run_display_name(
         run_name=raw_run_name,
@@ -359,9 +359,10 @@ def _build_archived_run_summary(
     default_tl_rel = tl_rel or f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
     snap_count = len(run.snapshots)
     eligible_tl_count = len(filter_timelapse_snapshots(run.snapshots))
+    meta = run.metadata
     display_name = resolve_run_display_name(
-        run_name=run.run_name,
-        cultivar=run.cultivar,
+        run_name=meta.run_name,
+        cultivar=meta.cultivar,
         started_at=run.started_at,
         run_number=run.run_number,
         run_id=run.run_id,
@@ -371,22 +372,22 @@ def _build_archived_run_summary(
         "run_id": run.run_id,
         "selector": run.run_id,
         "run_number": run.run_number,
-        "run_name": run.run_name,
+        "run_name": meta.run_name,
         "display_name": display_name,
         "status": "completed",
         "active_phase": None,
         "active_phase_label": None,
-        "genetics_type": run.genetics_type,
-        "cultivar": run.cultivar,
-        "breeder": run.breeder,
-        "plant_count": run.plant_count,
-        "substrate_note": run.substrate_note,
-        "dry_yield_grams": run.dry_yield_grams,
+        "genetics_type": meta.genetics_type,
+        "cultivar": meta.cultivar,
+        "breeder": meta.breeder,
+        "plant_count": meta.plant_count,
+        "substrate_note": meta.substrate_note,
+        "dry_yield_grams": meta.dry_yield_grams,
         "yield_grams_per_kwh": run.yield_grams_per_kwh,
-        "expected_harvest_day": run.expected_harvest_day,
+        "expected_harvest_day": meta.expected_harvest_day,
         "harvest_slot_preference": (
             "end_of_dark_period"
-            if run.harvest_slot_preference == "end_of_dark_period"
+            if meta.harvest_slot_preference == "end_of_dark_period"
             else "any_time"
         ),
         "started_at": run.started_at.isoformat() if run.started_at is not None else None,

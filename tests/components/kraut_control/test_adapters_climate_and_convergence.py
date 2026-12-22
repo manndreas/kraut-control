@@ -31,11 +31,6 @@ from custom_components.kraut_control.adapters import (
     build_tent_adapters,
 )
 from custom_components.kraut_control.const import (
-    CONF_COOLER,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_POWER_SENSOR,
-    CONF_GROW_LIGHT,
-    CONF_HEATER,
     CONF_POWER_SENSOR,
 )
 from custom_components.kraut_control.engine.models import (
@@ -321,10 +316,17 @@ async def test_climate_mode_mismatch_dry_safety_and_shared_entity_ids(
     assert dry_calls[0].data["hvac_mode"] == "dry"
     assert len(calls) > before_len
 
-    # Shared CONF_HEATER == CONF_COOLER in build_tent_adapters creates two distinct logical IDs
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
+    # Shared heater == cooler in build_tent_adapters creates two distinct logical IDs
     shared_built = build_tent_adapters(
         hass,
-        data={CONF_HEATER: "climate.split", CONF_COOLER: "climate.split"},
+        data={
+            CONF_DEVICE_BINDINGS: [
+                {"role": "heater", "control": "climate.split"},
+                {"role": "cooler", "control": "climate.split"},
+            ]
+        },
         options={},
         override_tracker=ManualOverrideTracker(hass),
     )
@@ -393,12 +395,19 @@ async def test_power_unit_normalization_shared_climate_roles_and_fahrenheit_unit
         )
     ).coalesced is True
 
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
     built_dedup = build_tent_adapters(
         hass,
         data={
-            CONF_GROW_LIGHT: "switch.lamp",
-            CONF_EXHAUST_FAN: "fan.exh",
-            CONF_EXHAUST_POWER_SENSOR: "sensor.lamp_kw",
+            CONF_DEVICE_BINDINGS: [
+                {"role": "grow_light", "control": "switch.lamp"},
+                {
+                    "role": "exhaust_fan",
+                    "control": "fan.exh",
+                    "power_sensor": "sensor.lamp_kw",
+                },
+            ]
         },
         options={CONF_POWER_SENSOR: "sensor.lamp_kw"},
         override_tracker=ManualOverrideTracker(hass),

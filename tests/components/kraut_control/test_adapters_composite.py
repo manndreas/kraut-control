@@ -23,9 +23,6 @@ from custom_components.kraut_control.adapters import (
     WriteGuardConfig,
     build_tent_adapters,
 )
-from custom_components.kraut_control.const import (
-    CONF_GROW_LIGHT,
-)
 from custom_components.kraut_control.engine.models import (
     ActuatorCommand,
     ActuatorRole,
@@ -638,7 +635,6 @@ async def test_select_safety_and_override_convergence_hardening(
 async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -> None:
     """Verify SwitchedDimmerAdapter coordinates relay + 0-10V dimmer for 0 W dark periods."""
     from custom_components.kraut_control.adapters import SwitchedDimmerAdapter
-    from custom_components.kraut_control.const import CONF_GROW_LIGHT_POWER_SWITCH
 
     calls = register_recording_services(
         hass,
@@ -650,11 +646,18 @@ async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     tracker = ManualOverrideTracker(hass)
 
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
     built = build_tent_adapters(
         hass,
         data={
-            CONF_GROW_LIGHT: "number.led_0_10v",
-            CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_plug",
+            CONF_DEVICE_BINDINGS: [
+                {
+                    "role": "grow_light",
+                    "control": "number.led_0_10v",
+                    "power_switch": "switch.led_plug",
+                }
+            ]
         },
         options={},
         override_tracker=tracker,

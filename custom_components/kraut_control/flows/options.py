@@ -16,7 +16,6 @@ from ..const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_DRY_YIELD_GRAMS,
     CONF_EXTRA_CAMERA_2,
     CONF_EXTRA_CAMERA_2_LABEL,
@@ -25,7 +24,6 @@ from ..const import (
     CONF_EXTRA_CAMERA_4,
     CONF_EXTRA_CAMERA_4_LABEL,
     CONF_GENETICS_TYPE,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
@@ -42,7 +40,6 @@ from ..const import (
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
     CONF_SENSOR_PLACEMENTS,
-    CONF_TENT_CAMERA,
     CONF_TENT_CAMERA_LABEL,
     CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
@@ -69,6 +66,7 @@ from .helpers import (
     build_options_tuning_schema,
     build_sensor_placement_groups,
 )
+from .options_schemas import FORM_PRIMARY_CAMERA
 from .selectors import flatten_sections
 
 _TUNING_SECTIONS = (
@@ -88,27 +86,17 @@ _AUX_TOP_ENTITY_KEYS = (
     CONF_AI_TASK_ENTITY,
 )
 
-_AUX_POWER_ENTITY_KEYS = (
-    CONF_POWER_SENSOR,
-    CONF_HUMIDIFIER_POWER_SENSOR,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
-)
-
-# Removed pre-native-camera keys pruned on save to keep entry.options clean.
-_LEGACY_CAMERA_OPTION_KEYS = (
-    "camera_card_type",
-    "camera_stream_url",
-)
-
+_AUX_POWER_ENTITY_KEYS = (CONF_POWER_SENSOR,)
 
 _CAMERA_FORM_SLOTS = (
-    (CONF_TENT_CAMERA, CONF_TENT_CAMERA_LABEL),
+    (FORM_PRIMARY_CAMERA, CONF_TENT_CAMERA_LABEL),
     (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_2_LABEL),
     (CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_3_LABEL),
     (CONF_EXTRA_CAMERA_4, CONF_EXTRA_CAMERA_4_LABEL),
 )
 
 _TRANSIENT_CAMERA_FORM_KEYS = (
+    FORM_PRIMARY_CAMERA,
     CONF_TENT_CAMERA_LABEL,
     CONF_EXTRA_CAMERA_2,
     CONF_EXTRA_CAMERA_2_LABEL,
@@ -244,15 +232,12 @@ class KrautControlOptionsFlow(OptionsFlow):
                 errors[CONF_CAMERA_SNAPSHOTS_PER_DAY] = "camera_required_for_snapshots"
             else:
                 cleaned = dict(self.config_entry.options)
-                for legacy_key in (*_LEGACY_CAMERA_OPTION_KEYS, *_TRANSIENT_CAMERA_FORM_KEYS):
-                    cleaned.pop(legacy_key, None)
+                for form_key in _TRANSIENT_CAMERA_FORM_KEYS:
+                    cleaned.pop(form_key, None)
                 if normalized_cameras:
                     cleaned[CONF_TENT_CAMERAS] = normalized_cameras
-                    # Mirror primary camera to CONF_TENT_CAMERA for backward compatibility.
-                    cleaned[CONF_TENT_CAMERA] = normalized_cameras[0]["entity_id"]
                 else:
                     cleaned.pop(CONF_TENT_CAMERAS, None)
-                    cleaned.pop(CONF_TENT_CAMERA, None)
                 cleaned[CONF_CAMERA_VIEW] = str(flat[CONF_CAMERA_VIEW])
                 cleaned[CONF_CAMERA_SNAPSHOTS_PER_DAY] = per_day
                 cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(flat[CONF_CAMERA_TIMELAPSE_GIF])
