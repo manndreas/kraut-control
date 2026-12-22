@@ -812,6 +812,7 @@ def apply_finish_run(
         last_tick_utc=now,
         stability_score_ema=100.0,
         role_load=prev.role_load,
+        action_hint_counts=prev.action_hint_counts,
         unmet_demand=prev.unmet_demand,
     )
     return summary

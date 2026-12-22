@@ -38,6 +38,7 @@ from custom_components.kraut_control.engine import (
     LungRoomAssistContext,
     OperatingMode,
     PersistentCounters,
+    RoleLoadCounters,
     SharedLungRoomTargets,
     TickSnapshot,
     UnmetDemandCounters,
@@ -57,7 +58,11 @@ from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_ac
 from custom_components.kraut_control.i18n import format_action_hint
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
-from custom_components.kraut_control.runs.lifecycle import apply_phase_change, apply_start_new_run
+from custom_components.kraut_control.runs.lifecycle import (
+    apply_finish_run,
+    apply_phase_change,
+    apply_start_new_run,
+)
 from custom_components.kraut_control.trigger import ActionHintActiveTrigger
 from tools.simulate_climate import run_simulation
 
@@ -880,10 +885,94 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
     assert bs_after is not None
     assert bs_after.state == "off"
 
-    # Also verify apply_start_new_run clears per-run action hint counts cleanly
+    # Verify apply_finish_run preserves action_hint_counts for post-harvest Setup Advisor/export,
+    # whereas apply_start_new_run clears per-run counts cleanly.
+    coord.stored_state.counters = PersistentCounters(
+        run_started_at=datetime.now(UTC) - timedelta(days=5),
+        phase_started_at=datetime.now(UTC) - timedelta(days=5),
+        last_tick_utc=datetime.now(UTC),
+        action_hint_counts=(("open_window_cool", 6),),
+    )
+    apply_finish_run(hass, entry, coord.stored_state, now=datetime.now(UTC))
+    assert coord.stored_state.counters.action_hint_counts == (("open_window_cool", 6),)
+
     apply_start_new_run(hass, entry, coord.stored_state, now=datetime.now(UTC))
     assert not coord.stored_state.counters.action_hint_counts
     assert not coord.stored_state.counters.action_hint_snoozed_until
 
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+def test_advisor_mode_emits_window_hints_when_appliances_only_planned() -> None:
+    """Monitor-Only (Advisor) mode does not dispatch appliances, so window hints still fire."""
+    start = datetime(2026, 7, 1, 14, 0, tzinfo=UTC)
+    actuators = (
+        ActuatorStateSnapshot(
+            actuator_id="switch.tent_cooler",
+            role=ActuatorRole.COOLER,
+            is_on=False,
+        ),
+        ActuatorStateSnapshot(
+            actuator_id="switch.tent_dehum",
+            role=ActuatorRole.DEHUMIDIFIER,
+            is_on=False,
+        ),
+    )
+    res, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            mode=OperatingMode.ADVISOR,
+            tent_temp=27.5,
+            tent_rh=64.0,
+            lung_temp=26.5,
+            lung_rh=62.0,
+            outdoor_temp=16.0,
+            outdoor_rh=40.0,
+            actuators=actuators,
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    codes = {h.code for h in res.action_hints}
+    assert "open_window_cool" in codes
+    assert "open_window_dry" in codes
+
+
+def test_setup_advisor_emits_frequent_hints_alongside_p4_oversizing(hass: HomeAssistant) -> None:
+    """P4 info-only oversizing hints must not suppress frequent_manual_action_hints."""
+    hass.states.async_set(
+        "fan.ec_exhaust",
+        "on",
+        {"percentage": 20, "percentage_step": 1, "supported_features": 1},
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Oversized Exhaust Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h"],
+            CONF_EXHAUST_FAN: "fan.ec_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: False,
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    report = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=200.0),
+        role_load=(
+            (
+                ActuatorRole.EXHAUST_FAN.value,
+                RoleLoadCounters(lights_on_hours=120.0, lights_on_min_hours=115.0),
+            ),
+        ),
+        action_hint_counts=(("open_window_cool", 6),),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    rec_codes = {r.code for r in report.recommendations}
+    assert "oversized_exhaust_fan" in rec_codes
+    assert "frequent_manual_action_hints" in rec_codes

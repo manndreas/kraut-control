@@ -132,7 +132,8 @@ def _is_drying_unhandled(
     mold_risk: bool,
 ) -> bool:
     """Return True when automation is not actively holding drying without saturation."""
-    cmds = result.planned_commands or result.commands
+    # Check dispatched commands only so Monitor-Only (Advisor) mode still gets manual hints.
+    cmds = result.commands
     tent_dehum_ok = (
         any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in cmds)
         and capacity_map.get(ActuatorRole.DEHUMIDIFIER.value) != "at_capacity"
@@ -162,7 +163,8 @@ def _is_cooling_unhandled(
     high_temp_override: bool,
 ) -> bool:
     """Return True when automation is not actively holding cooling without saturation."""
-    cmds = result.planned_commands or result.commands
+    # Check dispatched commands only so Monitor-Only (Advisor) mode still gets manual hints.
+    cmds = result.commands
     tent_cool_ok = (
         any(c.role is ActuatorRole.COOLER and c.turn_on for c in cmds)
         and capacity_map.get(ActuatorRole.COOLER.value) != "at_capacity"
@@ -621,10 +623,7 @@ def _reconcile_hint_codes(
             pending_map[code] = next_sec
 
         was_active_since = prev_active_since.get(code)
-        is_active = next_sec >= cand.persistence_seconds or (
-            was_active_since is not None and next_sec >= cand.persistence_seconds * 0.5
-        )
-        if not is_active:
+        if next_sec < cand.persistence_seconds:
             continue
 
         keep_active, since, next_baseline, cooldown_until = _evaluate_active_hint_window(

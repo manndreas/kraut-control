@@ -1128,7 +1128,7 @@ def evaluate_setup_advisor(
         )
         recs.extend(climate_recs)
         climate_hint_total = count_climate_action_hints(action_hint_counts)
-        if climate_hint_total >= 5 and not climate_recs:
+        if climate_hint_total >= 5 and not any(r.priority != "P4" for r in climate_recs):
             recs.append(
                 HardwareRecommendation(
                     code="frequent_manual_action_hints",
