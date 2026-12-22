@@ -87,10 +87,15 @@ def _subscribe_widget_payload(
     *,
     build_payload: Callable[[], Mapping[str, Any]],
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
+    resolve_target_entry_id: Callable[[], str | None] | None = None,
 ) -> None:
     """Send initial payload and push coalesced changed updates until client unsubscribes."""
     initial = build_payload()
-    target_entry_id = initial["entry_id"] if isinstance(initial.get("entry_id"), str) else None
+    target_entry_id = (
+        initial["entry_id"]
+        if isinstance(initial.get("entry_id"), str)
+        else (resolve_target_entry_id() if resolve_target_entry_id is not None else None)
+    )
     last_digest: bytes | None = _payload_digest(initial)
     wire_initial, sent_labels_digest = _prepare_wire_payload(initial, None)
 
@@ -112,7 +117,11 @@ def _subscribe_widget_payload(
                 exc_info=True,
             )
             return
-        target_entry_id = payload["entry_id"] if isinstance(payload.get("entry_id"), str) else None
+        target_entry_id = (
+            payload["entry_id"]
+            if isinstance(payload.get("entry_id"), str)
+            else (resolve_target_entry_id() if resolve_target_entry_id is not None else None)
+        )
         digest = _payload_digest(payload)
         if digest == last_digest:
             return
@@ -176,6 +185,7 @@ class _AsyncWidgetSubscription:
         *,
         topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
         on_non_tick_signal: Callable[[], None] | None = None,
+        resolve_target_entry_id: Callable[[], str | None] | None = None,
     ) -> None:
         self._hass = hass
         self._connection = connection
@@ -183,7 +193,12 @@ class _AsyncWidgetSubscription:
         self._build_payload = build_payload
         self._topics = topics
         self._on_non_tick_signal = on_non_tick_signal
-        self._target_entry_id: str | None = None
+        self._resolve_target_entry_id = resolve_target_entry_id
+        # Populate _target_entry_id before connecting so signals arriving during initial build
+        # are already scoped to the target growbox instead of acting as a wildcard.
+        self._target_entry_id: str | None = (
+            resolve_target_entry_id() if resolve_target_entry_id is not None else None
+        )
         self._last_digest: bytes | None = None
         self._sent_labels_digest: bytes | None = None
         self._pending_handle: asyncio.TimerHandle | None = None
@@ -204,6 +219,33 @@ class _AsyncWidgetSubscription:
     async def _run_push(self) -> None:
         try:
             payload = await self._build_payload()
+            if not self._active:
+                return
+            entry_id = payload.get("entry_id")
+            if isinstance(entry_id, str):
+                self._target_entry_id = entry_id
+            elif self._resolve_target_entry_id is not None:
+                self._target_entry_id = self._resolve_target_entry_id()
+            else:
+                self._target_entry_id = None
+            digest = _payload_digest(payload)
+            if digest != self._last_digest:
+                wire_payload, next_labels_digest = _prepare_wire_payload(
+                    payload, self._sent_labels_digest
+                )
+                try:
+                    self._connection.send_message(
+                        websocket_api.event_message(self._msg_id, wire_payload)
+                    )
+                except Exception:
+                    _LOGGER.debug(
+                        "Failed sending async WS push payload for subscription %s",
+                        self._msg_id,
+                        exc_info=True,
+                    )
+                    return
+                self._last_digest = digest
+                self._sent_labels_digest = next_labels_digest
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -212,36 +254,12 @@ class _AsyncWidgetSubscription:
                 self._msg_id,
                 exc_info=True,
             )
-            return
         finally:
             self._inflight_task = None
-
-        if not self._active:
-            return
-        entry_id = payload.get("entry_id")
-        self._target_entry_id = entry_id if isinstance(entry_id, str) else None
-        digest = _payload_digest(payload)
-        if digest != self._last_digest:
-            wire_payload, next_labels_digest = _prepare_wire_payload(
-                payload, self._sent_labels_digest
-            )
-            try:
-                self._connection.send_message(
-                    websocket_api.event_message(self._msg_id, wire_payload)
-                )
-            except Exception:
-                _LOGGER.debug(
-                    "Failed sending async WS push payload for subscription %s",
-                    self._msg_id,
-                    exc_info=True,
-                )
-                return
-            self._last_digest = digest
-            self._sent_labels_digest = next_labels_digest
-
-        if self._rerun_requested and self._active:
-            self._rerun_requested = False
-            self._schedule_coalesced()
+            # Drain any rerun requested while this build was in flight, even after errors.
+            if self._rerun_requested and self._active:
+                self._rerun_requested = False
+                self._schedule_coalesced()
 
     @callback
     def _start_push(self) -> None:
@@ -302,6 +320,7 @@ def _subscribe_async_widget_payload(
     build_payload: Callable[[], Awaitable[Mapping[str, Any]]],
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
     on_non_tick_signal: Callable[[], None] | None = None,
+    resolve_target_entry_id: Callable[[], str | None] | None = None,
 ) -> None:
     """Subscribe an async payload builder with coalesced updates and safe teardown."""
     _AsyncWidgetSubscription(
@@ -311,4 +330,5 @@ def _subscribe_async_widget_payload(
         build_payload,
         topics=topics,
         on_non_tick_signal=on_non_tick_signal,
+        resolve_target_entry_id=resolve_target_entry_id,
     ).start()

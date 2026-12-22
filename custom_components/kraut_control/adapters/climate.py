@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from ..engine.models import ActuatorCommand, ActuatorRole
+from ..entity_state import supported_features
 from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind
 
 
@@ -24,13 +25,6 @@ def _finite_num(raw: Any) -> float | None:
     if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
         return float(raw)
     return None
-
-
-def _supported_features(state: State | None) -> int:
-    if state is None:
-        return 0
-    raw = state.attributes.get("supported_features", 0)
-    return int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
 class ClimateActuatorAdapter(HardwareAdapter):
@@ -42,16 +36,23 @@ class ClimateActuatorAdapter(HardwareAdapter):
         *,
         entity_id: str,
         dual_mode: bool = False,
+        supports_dry: bool = False,
         **kwargs: Any,
     ) -> None:
         self._entity_id = entity_id
         self._dual_mode = dual_mode
         super().__init__(hass, **kwargs)
+        self._supports_dry = supports_dry or (self._role is ActuatorRole.DEHUMIDIFIER)
 
     @property
     def is_dual_mode(self) -> bool:
         """Return True when this climate entity serves both heating and cooling."""
         return self._dual_mode
+
+    @property
+    def supports_dry(self) -> bool:
+        """Return True when this climate entity also handles dehumidification (``dry`` mode)."""
+        return self._supports_dry
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return "temperature"
@@ -112,7 +113,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         if state is None:
             return True
         raw_modes = state.attributes.get("hvac_modes")
-        if isinstance(raw_modes, (list, tuple)) and raw_modes:
+        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
             return hvac_mode in {str(m) for m in raw_modes}
         return True
 
@@ -120,7 +121,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         return (
             state is None
             or "supported_features" not in state.attributes
-            or bool(_supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
+            or bool(supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
         )
 
     def _effective_setback_mode(
@@ -167,7 +168,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
             state is None
             or self._role not in (ActuatorRole.HEATER, ActuatorRole.COOLER)
             or "supported_features" not in state.attributes
-            or not bool(_supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
+            or not bool(supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
         ):
             return None
         min_t = _finite_num(state.attributes.get("min_temp"))
@@ -188,7 +189,10 @@ class ClimateActuatorAdapter(HardwareAdapter):
 
     def _read_preset_mode(self) -> str | None:
         state = self._hass.states.get(self._entity_id)
-        if state is not None and state.state in (HVACMode.HEAT, HVACMode.COOL):
+        if state is not None and (
+            state.state in (HVACMode.HEAT, HVACMode.COOL)
+            or (self._supports_dry and state.state == HVACMode.DRY)
+        ):
             return str(state.state)
         return None
 
@@ -197,12 +201,21 @@ class ClimateActuatorAdapter(HardwareAdapter):
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False, None, None
         if self._dual_mode:
-            is_on = state.state in (HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL, HVACMode.AUTO)
+            is_on = state.state in (
+                HVACMode.HEAT,
+                HVACMode.COOL,
+                HVACMode.HEAT_COOL,
+                HVACMode.AUTO,
+            ) or (self._supports_dry and state.state == HVACMode.DRY)
         else:
             target_mode = self._target_hvac_mode().value
-            is_on = state.state == target_mode or (
-                self._role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
-                and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
+            is_on = (
+                state.state == target_mode
+                or (self._supports_dry and state.state == HVACMode.DRY)
+                or (
+                    self._role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
+                    and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
+                )
             )
         raw_temp = _finite_num(state.attributes.get("temperature"))
         # Without HVACMode.OFF, units stay in heat/cool while idling at setback temperature;
@@ -281,20 +294,26 @@ class ClimateActuatorAdapter(HardwareAdapter):
             return AdapterWriteResult(dispatched=False, reason="unsupported_hvac_mode")
 
         # Order matters: switch HVAC mode before set_temperature, sharing one echo-window ctx.
-        ctx = self._new_context(expected_state=hvac_mode)
-        await self._hass.services.async_call(
-            "climate",
-            "set_hvac_mode",
-            {ATTR_ENTITY_ID: self._entity_id, "hvac_mode": hvac_mode},
-            blocking=True,
-            context=ctx,
-        )
+        # Skip redundant set_hvac_mode writes when the unit is already in the target mode.
+        already_in_mode = state is not None and state.state == hvac_mode
         level = _finite_num(command.level_pct)
-        if (
+        needs_temp = (
             level is not None
             and command.role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
             and self._can_set_target_temp(state)
-        ):
+        )
+        if already_in_mode and not needs_temp:
+            return AdapterWriteResult(dispatched=False, coalesced=True, reason="already_converged")
+        ctx = self._new_context(expected_state=None if already_in_mode else hvac_mode)
+        if not already_in_mode:
+            await self._hass.services.async_call(
+                "climate",
+                "set_hvac_mode",
+                {ATTR_ENTITY_ID: self._entity_id, "hvac_mode": hvac_mode},
+                blocking=True,
+                context=ctx,
+            )
+        if needs_temp and level is not None:
             await self._hass.services.async_call(
                 "climate",
                 "set_temperature",

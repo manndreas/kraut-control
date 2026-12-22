@@ -152,8 +152,8 @@ def build_camera_overview_response(
     )
     existing_tls = set(active_timelapse_rel_paths or ())
 
-    # Exclude user-uploaded AI close-ups from Cockpit camera strips & 7-day canopy compare.
-    camera_snapshots = [rec for rec in state.current_run_snapshots if rec.slot_key != "ai_upload"]
+    # Exclude user-uploaded photos from Cockpit camera strips & 7-day canopy compare.
+    camera_snapshots = [rec for rec in state.current_run_snapshots if rec.source == "camera"]
     buckets_by_id = {
         bucket.camera_id: bucket
         for bucket in group_snapshots_by_camera(

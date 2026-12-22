@@ -2181,3 +2181,222 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
             assert "timelapse.gif" in zf.read("report.md").decode("utf-8")
     finally:
         zip_path.unlink(missing_ok=True)
+
+
+async def test_journal_nan_trichomes_archived_uploads_and_atomic_orphan_cleanup(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify NaN/Inf trichome rejection, archived-run uploads, and partial-failure cleanup."""
+    from custom_components.kraut_control.runs.journal_service import _parse_trichome_reading
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Atomic Journal Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    # 1) Non-finite trichome values raise ServiceValidationError instead of ValueError/OverflowError
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ServiceValidationError) as exc_info:
+            _parse_trichome_reading(bad, 50, 50)
+        assert exc_info.value.translation_key == "invalid_trichome_reading"
+
+    # 2) Partial upload failure on active run cleans up all already-written JPEGs
+    written_before_fail: list[str] = []
+    orig_save_upload = __import__(
+        "custom_components.kraut_control.runs.journal_service",
+        fromlist=["async_save_uploaded_journal_photo"],
+    ).async_save_uploaded_journal_photo
+    call_count = 0
+
+    async def _fail_second_upload(*args: Any, **kwargs: Any) -> Any:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 2:
+            raise OSError("disk full on second photo")
+        rec = await orig_save_upload(*args, **kwargs)
+        assert rec is not None
+        written_before_fail.append(rec.file_path)
+        return rec
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_save_uploaded_journal_photo",
+            side_effect=_fail_second_upload,
+        ),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        await coord.async_add_journal_entry(
+            text="Two uploads where 2nd fails",
+            uploaded_photos=[_jpeg_bytes(), _jpeg_bytes()],
+        )
+    assert len(written_before_fail) == 1
+    assert not (export_dir / written_before_fail[0]).exists()
+
+    # 3) Archived run supports uploaded_photos and cleans up written JPEGs on save failure
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING)
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    arch_entry, _status, resolved_run_id = await coord.async_add_journal_entry(
+        text="Archived harvest macro",
+        run_id="run-001",
+        uploaded_photos=[_jpeg_bytes()],
+    )
+    assert resolved_run_id == "run-001"
+    assert len(arch_entry.snapshot_paths) == 1
+    saved_arch_path = arch_entry.snapshot_paths[0]
+    assert (export_dir / saved_arch_path).is_file()
+    arch_run = coord.find_archived_run("run-001")
+    assert arch_run is not None
+    assert any(s.file_path == saved_arch_path and s.source == "upload" for s in arch_run.snapshots)
+
+    arch_written: list[str] = []
+
+    async def _track_arch_upload(*args: Any, **kwargs: Any) -> Any:
+        rec = await orig_save_upload(*args, **kwargs)
+        assert rec is not None
+        arch_written.append(rec.file_path)
+        return rec
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_save_uploaded_journal_photo",
+            side_effect=_track_arch_upload,
+        ),
+        patch.object(coord.store, "async_save", side_effect=OSError("store write failed")),
+        pytest.raises(OSError, match="store write failed"),
+    ):
+        await coord.async_add_journal_entry(
+            text="Archived upload rolled back",
+            run_id="run-001",
+            uploaded_photos=[_jpeg_bytes()],
+        )
+    assert len(arch_written) == 1
+    assert not (export_dir / arch_written[0]).exists()
+
+
+async def test_export_zip_tmp_dir_cleanup_streaming_and_snapshot_file_response(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify export ZIP .tmp staging/cleanup, 256 KB single-handle streaming, and FileResponse."""
+    import asyncio
+
+    from aiohttp import web
+
+    from custom_components.kraut_control.frontend.export_zip_view import (
+        _STREAM_CHUNK_BYTES,
+        cleanup_stale_export_temp_files,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    assert _STREAM_CHUNK_BYTES == 256 * 1024
+
+    # 1) Stale temp ZIPs in <export_dir>/.tmp/ are removed while unrelated files/symlinks stay
+    tmp_dir = export_dir / ".tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    stale_zip = tmp_dir / "kraut_control_export_stale123.zip"
+    stale_zip.write_bytes(b"stale")
+    keep_note = tmp_dir / "unrelated.txt"
+    keep_note.write_text("keep", encoding="utf-8")
+    outside = tmp_path / "outside.zip"
+    outside.write_bytes(b"outside")
+    sym_zip = tmp_dir / "kraut_control_export_sym.zip"
+    sym_zip.symlink_to(outside)
+
+    removed = cleanup_stale_export_temp_files(export_dir)
+    assert removed == 1
+    assert not stale_zip.exists()
+    assert keep_note.exists()
+    assert outside.exists()
+
+    # Nonexistent .tmp/, unreadable .tmp/, and failing unlink return 0 safely.
+    assert cleanup_stale_export_temp_files(tmp_path / "missing_dir") == 0
+    stale_err = tmp_dir / "kraut_control_export_err.zip"
+    stale_err.write_bytes(b"err")
+    with patch.object(Path, "unlink", side_effect=OSError("locked")):
+        assert cleanup_stale_export_temp_files(export_dir) == 0
+    stale_err.unlink(missing_ok=True)
+    with patch.object(Path, "iterdir", side_effect=OSError("denied")):
+        assert cleanup_stale_export_temp_files(export_dir) == 0
+
+    # 2) _write_export_zip_to_tempfile stages inside <export_dir>/.tmp/
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    zip_path, _sz = _write_export_zip_to_tempfile(
+        export_dir=export_dir,
+        growbox_name="Tmp Stage Tent",
+        payload={
+            "exported_at": now.isoformat(),
+            "growbox": {
+                "name": "Tmp Stage Tent",
+                "genetics_type": "photoperiod",
+                "active_phase": "early_veg",
+            },
+            "runs": [
+                {
+                    "run_id": "run-001",
+                    "status": "active",
+                    "total_days": 2,
+                    "flower_days": 0,
+                }
+            ],
+        },
+        file_entries=[],
+    )
+    try:
+        assert zip_path.parent == tmp_dir.resolve()
+    finally:
+        zip_path.unlink(missing_ok=True)
+
+    # 3) KrautControlSnapshotView returns FileResponse with private/ETag/nosniff headers and 304
+    entry = await _setup_journal_tent(hass, name="Stream View Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=now),
+        patch(
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
+            return_value=_jpeg_bytes(),
+        ),
+    ):
+        rec = await coord.async_capture_snapshot()
+    assert rec is not None
+
+    snap_view = KrautControlSnapshotView()
+    req = _CaptureStreamRequest(hass)
+    resp = await snap_view.get(req, entry.entry_id, rec.file_path)  # type: ignore[arg-type]
+    assert isinstance(resp, web.FileResponse)
+    assert resp.status == 200
+    assert resp.content_type == "image/jpeg"
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["Cache-Control"] == "private, max-age=300"
+    etag = resp.headers["ETag"]
+
+    req_304 = _CaptureStreamRequest(hass)
+    req_304.headers["If-None-Match"] = etag
+    resp_304 = await snap_view.get(req_304, entry.entry_id, rec.file_path)  # type: ignore[arg-type]
+    assert resp_304.status == 304
+    assert resp_304.headers["ETag"] == etag
+
+    # 4) Export ZIP streaming cleans up temp ZIP even when client write raises CancelledError
+    async def _fake_prepare(self: web.StreamResponse, request: Any) -> Any:
+        del request
+        return self
+
+    zip_view = KrautControlExportZipView()
+    with (
+        patch.object(web.StreamResponse, "prepare", new=_fake_prepare),
+        patch.object(
+            web.StreamResponse, "write", new=AsyncMock(side_effect=asyncio.CancelledError)
+        ),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await zip_view.get(
+                _CaptureStreamRequest(hass),  # type: ignore[arg-type]
+                entry.entry_id,
+                "current",
+            )
+    # Only the intentionally-untouched symlink from step 1 remains; the cancelled temp ZIP was removed.
+    assert [p.name for p in tmp_dir.glob("kraut_control_export_*.zip")] == [
+        "kraut_control_export_sym.zip"
+    ]

@@ -6,7 +6,7 @@ import math
 from datetime import UTC, datetime, time
 from enum import Enum
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.util import dt as dt_util
 
@@ -534,6 +534,8 @@ def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
         payload["starred"] = True
     if rec.exclude_from_timelapse:
         payload["exclude_from_timelapse"] = True
+    if rec.source != "camera":
+        payload["source"] = rec.source
     return payload
 
 
@@ -547,13 +549,21 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
         return None
     raw_label = _optional_str(raw.get("camera_label"))
     raw_note = _optional_str(raw.get("note"))
+    raw_slot_key = _optional_str(raw.get("slot_key"))
+    raw_source = _optional_str(raw.get("source"))
+    source: Literal["camera", "upload"] = (
+        "upload"
+        if raw_source == "upload"
+        or (raw_source is None and raw_slot_key in ("ai_upload", "journal_upload"))
+        else "camera"
+    )
     return RunSnapshotRecord(
         captured_at=captured_at,
         file_path=file_path,
         run_day=max(1, _non_negative_int(raw.get("run_day"))),
         phase=phase,
         phase_day=max(1, _non_negative_int(raw.get("phase_day"))),
-        slot_key=_optional_str(raw.get("slot_key")),
+        slot_key=raw_slot_key,
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
@@ -562,6 +572,7 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
         note=raw_note[:MAX_SNAPSHOT_NOTE_LENGTH] if raw_note is not None else None,
         starred=bool(raw.get("starred", False)),
         exclude_from_timelapse=bool(raw.get("exclude_from_timelapse", False)),
+        source=source,
     )
 
 

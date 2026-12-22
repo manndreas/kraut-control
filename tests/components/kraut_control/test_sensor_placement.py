@@ -601,3 +601,70 @@ def test_repair_flow_migrates_and_prunes_sensor_placements() -> None:
     assert opts[CONF_SENSOR_PLACEMENTS] == {"sensor.keep_temp": "canopy"}
     assert _remove_entity_in_mapping(opts, "sensor.keep_temp") is True
     assert CONF_SENSOR_PLACEMENTS not in opts
+
+
+def test_sensor_placement_groups_avoid_literal_numbered_name_collisions(
+    hass: HomeAssistant,
+) -> None:
+    """Ensure a device literally named 'Sensor (2)' never collides with a duplicate 'Sensor'."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import CONF_TEMP_SENSORS
+    from custom_components.kraut_control.flows.options_schemas import (
+        build_options_sensor_placements_schema,
+        build_sensor_placement_groups,
+    )
+
+    ext = MockConfigEntry(domain="esphome", title="Sensors")
+    ext.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    dev_a = dev_reg.async_get_or_create(
+        config_entry_id=ext.entry_id,
+        identifiers={("esphome", "probe_a")},
+        name="Sensor",
+    )
+    dev_b = dev_reg.async_get_or_create(
+        config_entry_id=ext.entry_id,
+        identifiers={("esphome", "probe_b")},
+        name="Sensor (2)",
+    )
+    dev_c = dev_reg.async_get_or_create(
+        config_entry_id=ext.entry_id,
+        identifiers={("esphome", "probe_c")},
+        name="Sensor",
+    )
+
+    ent_a = ent_reg.async_get_or_create(
+        "sensor", "esphome", "uid_a", device_id=dev_a.id, config_entry=ext
+    )
+    ent_b = ent_reg.async_get_or_create(
+        "sensor", "esphome", "uid_b", device_id=dev_b.id, config_entry=ext
+    )
+    ent_c = ent_reg.async_get_or_create(
+        "sensor", "esphome", "uid_c", device_id=dev_c.id, config_entry=ext
+    )
+
+    groups_fwd = build_sensor_placement_groups(
+        hass,
+        {CONF_TEMP_SENSORS: [ent_a.entity_id, ent_b.entity_id, ent_c.entity_id]},
+        {},
+    )
+    keys_fwd = [g.field_key for g in groups_fwd]
+    assert keys_fwd == ["Sensor", "Sensor (2)", "Sensor (3)"]
+    assert len(set(keys_fwd)) == 3
+    schema_fwd = build_options_sensor_placements_schema(groups_fwd)
+    assert len(schema_fwd.schema) == 3
+
+    # Reverse order ("Sensor (2)" before two "Sensor" devices) also produces distinct keys
+    groups_rev = build_sensor_placement_groups(
+        hass,
+        {CONF_TEMP_SENSORS: [ent_b.entity_id, ent_a.entity_id, ent_c.entity_id]},
+        {},
+    )
+    keys_rev = [g.field_key for g in groups_rev]
+    assert keys_rev == ["Sensor (2)", "Sensor", "Sensor (3)"]
+    assert len(set(keys_rev)) == 3

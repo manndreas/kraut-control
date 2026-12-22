@@ -1900,3 +1900,276 @@ async def test_ux07_run_display_name_precedence_and_consumers(
     md = format_export_markdown([exp])
     assert "### Amnesia Haze · Dec 2026 (active)" in md
     assert "### run-001" not in md
+
+
+async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssistant) -> None:
+    """Verify _resolve_target_coordinators honors HA exclude targets and 'all'/'none' sentinels."""
+    from homeassistant.core import ServiceCall
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.services.targeting import _resolve_target_coordinators
+
+    tent_a = await create_tent(hass, "Target Tent Alpha")
+    tent_b = await create_tent(hass, "Target Tent Beta")
+    tent_c = await create_tent(hass, "Target Tent Gamma")
+
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    area_reg = ar.async_get(hass)
+
+    status_a = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{tent_a.entry_id}_status")
+    status_b = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{tent_b.entry_id}_status")
+    assert status_a is not None and status_b is not None
+
+    dev_b = next(iter(dr.async_entries_for_config_entry(dev_reg, tent_b.entry_id)))
+    dev_c = next(iter(dr.async_entries_for_config_entry(dev_reg, tent_c.entry_id)))
+    area_gamma = area_reg.async_create("Gamma Room")
+    dev_reg.async_update_device(dev_c.id, area_id=area_gamma.id)
+
+    def _call(data: dict[str, Any]) -> ServiceCall:
+        return ServiceCall(hass, DOMAIN, "set_phase_day", data)
+
+    # 'all' resolves every loaded growbox
+    all_coords = _resolve_target_coordinators(hass, _call({"entity_id": "all"}))
+    assert {c.entry.entry_id for c in all_coords} == {
+        tent_a.entry_id,
+        tent_b.entry_id,
+        tent_c.entry_id,
+    }
+
+    # 'none' resolves nothing and raises ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        _resolve_target_coordinators(hass, _call({"entity_id": "none"}))
+
+    # exclude by entity_id
+    excl_ent = _resolve_target_coordinators(
+        hass,
+        _call({"entity_id": "all", "exclude": {"entity_id": status_a}}),
+    )
+    assert {c.entry.entry_id for c in excl_ent} == {tent_b.entry_id, tent_c.entry_id}
+
+    # exclude by device_id
+    excl_dev = _resolve_target_coordinators(
+        hass,
+        _call({"entity_id": "all", "exclude": {"device_id": dev_b.id}}),
+    )
+    assert {c.entry.entry_id for c in excl_dev} == {tent_a.entry_id, tent_c.entry_id}
+
+    # exclude by area_id
+    excl_area = _resolve_target_coordinators(
+        hass,
+        _call({"entity_id": "all", "exclude": {"area_id": area_gamma.id}}),
+    )
+    assert {c.entry.entry_id for c in excl_area} == {tent_a.entry_id, tent_b.entry_id}
+
+    # exclude={"entity_id": "none"} excludes nothing; exclude={"entity_id": "all"} excludes all
+    excl_none = _resolve_target_coordinators(
+        hass,
+        _call({"entity_id": "all", "exclude": {"entity_id": "none"}}),
+    )
+    assert len(excl_none) == 3
+
+    with pytest.raises(ServiceValidationError):
+        _resolve_target_coordinators(
+            hass,
+            _call({"entity_id": "all", "exclude": {"entity_id": "all"}}),
+        )
+
+
+async def test_start_new_run_auto_export_retains_advisor_counters_and_targets_run_id(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Auto-export on start_new_run keeps pre-reset role_load/action hints and updates exact run."""
+    import json
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTO_EXPORT_FORMAT,
+        CONF_AUTO_EXPORT_ON_FINISH,
+        EXPORT_FORMAT_JSON,
+    )
+    from custom_components.kraut_control.engine.models import (
+        GrowthPhase,
+        PersistentCounters,
+        RoleLoadCounters,
+        UnmetDemandCounters,
+    )
+    from custom_components.kraut_control.persistence import LastRunSummary, StoredGrowboxState
+    from custom_components.kraut_control.runs.lifecycle import async_maybe_auto_export
+
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.adv_exp_t", "24.0")
+    hass.states.async_set("sensor.adv_exp_h", "55.0")
+    hass.states.async_set("fan.adv_exp_exhaust", "on", {"percentage": 80, "supported_features": 1})
+    entry = make_growbox_entry(
+        entry_id="01KRAUTADVEXP00000000001",
+        unique_id="advisor_auto_export_tent",
+        name="Advisor Export Tent",
+        temp_sensors=("sensor.adv_exp_t",),
+        humidity_sensors=("sensor.adv_exp_h",),
+        exhaust_fan="fan.adv_exp_exhaust",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        options={
+            CONF_AUTO_EXPORT_ON_FINISH: True,
+            CONF_AUTO_EXPORT_FORMAT: EXPORT_FORMAT_JSON,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 8, 20, 12, 0, tzinfo=UTC)
+    # Seed heavy exhaust saturation and repeated action hints on the finishing run.
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now - timedelta(days=30),
+        phase_started_at=now - timedelta(days=15),
+        last_tick_utc=now - timedelta(minutes=1),
+        energy_kwh_current_run=42.0,
+        unmet_demand=UnmetDemandCounters(observed_hours=200.0, unmet_dehumidify_hours=40.0),
+        role_load=(
+            (
+                "exhaust_fan",
+                RoleLoadCounters(
+                    demand_hours=120.0,
+                    saturated_hours=80.0,
+                ),
+            ),
+        ),
+        action_hint_counts=(("check_filter", 6),),
+    )
+
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING, run_name="Next Run")
+    archived = coord.stored_state.last_run_summary
+    assert archived is not None
+    assert archived.export_path is not None
+    export_text = await hass.async_add_executor_job(Path(archived.export_path).read_text, "utf-8")
+    exported = json.loads(export_text)
+    rec_codes = {rec["code"] for rec in exported["setup_advisor"]["recommendations"]}
+    assert "exhaust_at_capacity" in rec_codes
+
+    # async_maybe_auto_export updates the targeted run_id rather than clobbering a newer archive
+    run_old = LastRunSummary(
+        finished_at=now - timedelta(days=10),
+        total_days=20,
+        flower_days=10,
+        total_energy_kwh=15.0,
+        run_id="run-010",
+        run_number=10,
+    )
+    run_new = LastRunSummary(
+        finished_at=now,
+        total_days=25,
+        flower_days=12,
+        total_energy_kwh=18.0,
+        run_id="run-011",
+        run_number=11,
+    )
+    st = StoredGrowboxState(run_history=[run_old, run_new], counters=PersistentCounters())
+    saved_old = await async_maybe_auto_export(
+        hass,
+        entry,
+        st,
+        run_old,
+        save_export=True,
+        now=now,
+    )
+    assert saved_old is not None
+    assert st.run_history[0].export_path == saved_old
+    assert st.run_history[1].export_path is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_disjoint_drying_accounting_finish_timer_cleanup_and_lts_drying_end(
+    hass: HomeAssistant,
+) -> None:
+    """Verify unarchived drying subtraction, finish_run timer clearing, and drying_finished_at LTS end."""
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.engine.models import GrowthPhase, PersistentCounters
+    from custom_components.kraut_control.persistence import LastRunSummary, StoredGrowboxState
+    from custom_components.kraut_control.runs.export import async_build_growbox_export
+    from custom_components.kraut_control.runs.lifecycle import apply_finish_run
+
+    hass.states.async_set("sensor.dry_acc_t", "20.0")
+    hass.states.async_set("sensor.dry_acc_h", "60.0")
+    entry = make_growbox_entry(
+        entry_id="01KRAUTDRYACC00000000001",
+        unique_id="dry_acc_tent",
+        name="Dry Acc Tent",
+        temp_sensors=("sensor.dry_acc_t",),
+        humidity_sensors=("sensor.dry_acc_h",),
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    now = datetime(2026, 9, 20, 12, 0, tzinfo=UTC)
+    # Run entered DRYING directly via phase dropdown (not yet archived), with 80 kWh total
+    # including 12 kWh spent during 7 days of drying, plus active pause/inspection timers.
+    st = StoredGrowboxState(
+        active_phase=GrowthPhase.DRYING,
+        maintenance_pause_until=now + timedelta(minutes=20),
+        inspection_light_until=now + timedelta(minutes=10),
+        counters=PersistentCounters(
+            run_started_at=now - timedelta(days=56),
+            phase_started_at=now - timedelta(days=6),
+            last_tick_utc=now - timedelta(minutes=1),
+            energy_kwh_current_run=80.0,
+            phase_energy_kwh=12.0,
+        ),
+    )
+    summary = apply_finish_run(hass, entry, st, now=now, next_phase=GrowthPhase.CURING)
+    assert summary is not None
+    assert summary.drying_days == 7
+    assert summary.drying_energy_kwh == 12.0
+    assert summary.total_days == 50
+    assert summary.total_energy_kwh == 68.0
+    assert summary.drying_finished_at == now
+    assert st.maintenance_pause_until is None
+    assert st.inspection_light_until is None
+
+    # Archived run LTS query uses drying_finished_at when present
+    finished_at = now - timedelta(days=7)
+    drying_end = now
+    arch = LastRunSummary(
+        started_at=now - timedelta(days=56),
+        finished_at=finished_at,
+        drying_finished_at=drying_end,
+        total_days=50,
+        flower_days=30,
+        total_energy_kwh=68.0,
+        drying_days=7,
+        drying_energy_kwh=12.0,
+        run_id="run-001",
+    )
+    export_state = StoredGrowboxState(run_history=[arch])
+    captured_end: list[datetime] = []
+
+    async def _fake_stats(_hass: Any, **kwargs: Any) -> tuple[bool, dict[str, Any]]:
+        captured_end.append(kwargs["end_time"])
+        return True, {}
+
+    with patch(
+        "custom_components.kraut_control.runs.export._async_query_period_statistics",
+        side_effect=_fake_stats,
+    ):
+        await async_build_growbox_export(
+            hass,
+            entry,
+            replace(export_state),
+            run_selection="run-001",
+            include_statistics=True,
+            include_timelapse=False,
+            now_utc=now + timedelta(days=2),
+        )
+    assert captured_end == [drying_end]
+    assert await hass.config_entries.async_unload(entry.entry_id)

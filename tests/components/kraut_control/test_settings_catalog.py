@@ -1521,3 +1521,329 @@ async def test_settings_hub_multi_camera_row_display(hass: HomeAssistant) -> Non
     assert de_row["value_display"] == "2 Kameras · Top View, Side Canopy"
     assert "image.mc_side" in en_row["keywords"]
     assert "camera.mc_top" in en_row["keywords"]
+
+
+async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recovery(
+    hass: HomeAssistant,
+) -> None:
+    """Subscriptions resolve target entry_id up front, scope settings_catalog, and recover on error."""
+    import asyncio
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.frontend.subscriptions import (
+        FRONTEND_TOPIC_CONFIG,
+        FRONTEND_TOPIC_JOURNAL,
+        FRONTEND_TOPIC_TICK,
+        _AsyncWidgetSubscription,
+        async_notify_frontend_update,
+    )
+
+    box_a = await create_tent(hass, "Scope Box A")
+    box_b = await create_tent(hass, "Scope Box B")
+
+    with patch(
+        "custom_components.kraut_control.frontend.subscriptions._COALESCE_DELAY_SECONDS",
+        0.0,
+    ):
+        # 1. Settings catalog WS subscription ignores tick/journal and scopes growbox config updates.
+        handler, schema = hass.data["websocket_api"][WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG]
+        conn_a = _FakeWsConn(is_admin=True)
+        handler(
+            hass,
+            conn_a,
+            schema(
+                {
+                    "id": 101,
+                    "type": WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+                    "scope": "growbox",
+                    "growbox": "Scope Box A",
+                    "language": "en",
+                }
+            ),
+        )
+        assert len(conn_a.messages) == 1
+
+        # Tick, journal, and sibling-box config signals must NOT trigger a rebuild for Box A.
+        async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_TICK)
+        async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
+        async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_CONFIG)
+        await asyncio.sleep(0.01)
+        await hass.async_block_till_done()
+        assert len(conn_a.messages) == 1
+
+        # Config update for Box A triggers an updated push when payload changes.
+        hass.config_entries.async_update_entry(
+            box_a,
+            options={**box_a.options, CONF_FUSION_STRATEGY: "worst_case"},
+        )
+        async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_CONFIG)
+        await asyncio.sleep(0.01)
+        await hass.async_block_till_done()
+        assert len(conn_a.messages) == 2
+
+        # Global scope="all" ignores tick/journal and reacts to any box config change.
+        conn_all = _FakeWsConn(is_admin=True)
+        handler(
+            hass,
+            conn_all,
+            schema(
+                {
+                    "id": 102,
+                    "type": WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+                    "scope": "all",
+                    "language": "en",
+                }
+            ),
+        )
+        assert len(conn_all.messages) == 1
+        async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_TICK)
+        async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
+        await asyncio.sleep(0.01)
+        await hass.async_block_till_done()
+        assert len(conn_all.messages) == 1
+        hass.config_entries.async_update_entry(
+            box_b,
+            options={**box_b.options, CONF_FUSION_STRATEGY: "canopy_priority"},
+        )
+        async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_CONFIG)
+        await asyncio.sleep(0.01)
+        await hass.async_block_till_done()
+        assert len(conn_all.messages) == 2
+
+        # Implicit scope="growbox" (without growbox name) scopes to first loaded growbox.
+        conn_implicit = _FakeWsConn(is_admin=True)
+        handler(
+            hass,
+            conn_implicit,
+            schema(
+                {
+                    "id": 103,
+                    "type": WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+                    "scope": "growbox",
+                    "language": "en",
+                }
+            ),
+        )
+        assert len(conn_implicit.messages) == 1
+        conn_a.subscriptions[101]()
+        conn_all.subscriptions[102]()
+        conn_implicit.subscriptions[103]()
+
+        # 2. _AsyncWidgetSubscription pre-populates target_entry_id before startup and recovers
+        # after an exception when a rerun was requested mid-flight.
+        first_started = asyncio.Event()
+        release_first = asyncio.Event()
+        call_count = 0
+
+        async def _flaky_builder() -> dict[str, Any]:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                first_started.set()
+                await release_first.wait()
+                raise RuntimeError("transient build failure")
+            return {"found": True, "entry_id": box_a.entry_id, "step": call_count}
+
+        async_conn = _FakeWsConn(is_admin=True)
+        sub = _AsyncWidgetSubscription(
+            hass,
+            async_conn,  # type: ignore[arg-type]
+            msg_id=201,
+            build_payload=_flaky_builder,
+            topics=frozenset({FRONTEND_TOPIC_CONFIG}),
+            resolve_target_entry_id=lambda: box_a.entry_id,
+        )
+        sub.start()
+        await first_started.wait()
+        # Target entry_id is already set before the first push completes, so box_b is filtered out.
+        async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_CONFIG)
+        await asyncio.sleep(0.01)
+        assert sub._rerun_requested is False
+        # Matching box_a queues a rerun while call 1 is still in flight; call 1 then raises.
+        async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_CONFIG)
+        await asyncio.sleep(0.01)
+        assert sub._rerun_requested is True
+        release_first.set()
+        await asyncio.sleep(0.02)
+        await hass.async_block_till_done()
+
+        assert call_count == 2
+        assert len(async_conn.messages) == 1
+        assert async_conn.messages[0]["event"]["step"] == 2
+        async_conn.subscriptions[201]()
+
+
+async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_default(
+    hass: HomeAssistant,
+) -> None:
+    """Import rejects contradictory min > max pairs and reload-required unset_on_default unsets."""
+    from dataclasses import replace as dc_replace
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.const import (
+        OPT_MAX_CIRCULATION_PCT,
+        OPT_MAX_EXHAUST_PCT,
+        OPT_MIN_CIRCULATION_PCT,
+        OPT_MIN_EXHAUST_PCT,
+    )
+    from custom_components.kraut_control.frontend.widgets.settings_actions import (
+        async_update_setting_action,
+    )
+
+    entry = await create_tent(hass, "Coupled Bounds Tent")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            OPT_MIN_EXHAUST_PCT: 20.0,
+            OPT_MAX_EXHAUST_PCT: 50.0,
+            OPT_MIN_CIRCULATION_PCT: 30.0,
+            OPT_MAX_CIRCULATION_PCT: 60.0,
+        },
+    )
+    await hass.async_block_till_done()
+
+    imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
+    admin = _FakeWsConn(is_admin=True)
+
+    # 1. Paired contradictory min > max (exhaust & circulation) rejected in dry-run and apply.
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 1,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": True,
+                "settings": {
+                    "min_exhaust_speed": 80.0,
+                    "max_exhaust_speed": 40.0,
+                    "min_circulation_speed": 70.0,
+                    "max_circulation_speed": 30.0,
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    paired = admin.results[-1][1]
+    assert paired["ok"] is False
+    assert paired["changes"] == []
+    assert paired["invalid_keys"] == {
+        "min_exhaust_speed": "min_exceeds_max",
+        "max_exhaust_speed": "min_exceeds_max",
+        "min_circulation_speed": "min_exceeds_max",
+        "max_circulation_speed": "min_exceeds_max",
+    }
+
+    # 2. Single-sided import exceeding existing stored partner is also rejected cleanly,
+    # while unchanged values and already-invalid keys skip coupled comparison cleanly.
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 2,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": False,
+                "settings": {
+                    "min_exhaust_speed": 75.0,
+                    "max_circulation_speed": 15.0,
+                    "fusion_strategy": "average",
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    single = admin.results[-1][1]
+    assert single["ok"] is False
+    assert single["applied_count"] == 0
+    assert single["invalid_keys"] == {
+        "min_exhaust_speed": "min_exceeds_max",
+        "max_circulation_speed": "min_exceeds_max",
+    }
+    assert entry.options[OPT_MIN_EXHAUST_PCT] == pytest.approx(20.0)
+    assert entry.options[OPT_MAX_CIRCULATION_PCT] == pytest.approx(60.0)
+
+    # Out-of-range value on one side keeps its original validation code without overwriting.
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 21,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": True,
+                "settings": {
+                    "min_exhaust_speed": 999.0,
+                    "max_exhaust_speed": 45.0,
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    oor_res = admin.results[-1][1]
+    assert oor_res["invalid_keys"] == {"min_exhaust_speed": "out_of_range"}
+
+    # 3. Valid shifted range (new min > old max, new max >= new min) applies cleanly without clamping.
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 3,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": False,
+                "settings": {
+                    "min_exhaust_speed": 60.0,
+                    "max_exhaust_speed": 90.0,
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    shifted = admin.results[-1][1]
+    assert shifted["ok"] is True
+    assert shifted["applied_count"] == 2
+    assert entry.options[OPT_MIN_EXHAUST_PCT] == pytest.approx(60.0)
+    assert entry.options[OPT_MAX_EXHAUST_PCT] == pytest.approx(90.0)
+
+    # 4. requires_reload=True combined with unset_on_default=True removes the option key before reload.
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_NOMINAL_PPFD_UMOL: 900.0},
+    )
+    orig_defn = SETTING_DEFINITIONS_BY_KEY["nominal_ppfd_umol"]
+    reload_unset_defn = dc_replace(orig_defn, requires_reload=True)
+    patched_map = {**SETTING_DEFINITIONS_BY_KEY, "nominal_ppfd_umol": reload_unset_defn}
+    with patch(
+        "custom_components.kraut_control.frontend.widgets.settings_actions.SETTING_DEFINITIONS_BY_KEY",
+        patched_map,
+    ):
+        res = await async_update_setting_action(
+            hass,
+            entry_id=entry.entry_id,
+            key="nominal_ppfd_umol",
+            value=None,
+            reset=True,
+        )
+    assert res["ok"] is True
+    assert res["reloaded"] is True
+    assert CONF_NOMINAL_PPFD_UMOL not in entry.options
+
+    # 5. _apply_options_in_place consumes reload suppression cleanly on no-op or error.
+    from custom_components.kraut_control.frontend.widgets.settings_actions import (
+        _apply_options_in_place,
+    )
+
+    assert _apply_options_in_place(hass, entry, dict(entry.options)) is False
+    with (
+        patch.object(
+            hass.config_entries, "async_update_entry", side_effect=RuntimeError("write fail")
+        ),
+        pytest.raises(RuntimeError, match="write fail"),
+    ):
+        _apply_options_in_place(hass, entry, {**entry.options, CONF_FUSION_STRATEGY: "worst_case"})

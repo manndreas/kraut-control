@@ -34,7 +34,6 @@ from ..engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
-    UnmetDemandCounters,
 )
 from ..identifiers import entry_display_name
 from ..persistence import (
@@ -374,7 +373,7 @@ async def async_maybe_auto_export(
     *,
     save_export: bool | None,
     now: datetime,
-    unmet_demand_override: UnmetDemandCounters | None = None,
+    advisor_counters_override: PersistentCounters | None = None,
     advisor_phase_override: GrowthPhase | None = None,
 ) -> str | None:
     """Save an automatic run report when explicitly requested or enabled in options."""
@@ -436,7 +435,7 @@ async def async_maybe_auto_export(
                 summary,
                 timelapse_paths=next_tl_pairs,
             )
-            state.update_latest_archived_run(active_summary)
+            state.update_archived_run(active_summary)
 
     try:
         # include_timelapse=False avoids regenerating the GIF already persisted above.
@@ -448,7 +447,7 @@ async def async_maybe_auto_export(
             include_statistics=True,
             include_timelapse=False,
             now_utc=now,
-            unmet_demand_override=unmet_demand_override,
+            advisor_counters_override=advisor_counters_override,
             advisor_phase_override=advisor_phase_override,
         )
         saved_path = await async_save_export_file(
@@ -463,7 +462,7 @@ async def async_maybe_auto_export(
         _LOGGER.warning("Automatic grow run export failed for %s: %s", active_summary.run_id, err)
         return None
 
-    state.update_latest_archived_run(replace(active_summary, export_path=saved_path))
+    state.update_archived_run(replace(active_summary, export_path=saved_path))
     return saved_path
 
 
@@ -498,13 +497,24 @@ def _archive_unarchived_post_harvest_run(
             if state.counters.phase_energy_kwh > 0.0
             else None
         )
+        # Keep cultivation and drying accounting disjoint to match finish_run(DRYING -> CURING).
+        cultivation_kwh = round(max(0.0, summary.total_energy_kwh - (drying_kwh or 0.0)), 4)
+        cultivation_days = max(0, summary.total_days - drying_days)
+        estimated_cost = (
+            round(cultivation_kwh * max(0.0, summary.electricity_price_per_kwh), 2)
+            if summary.electricity_price_per_kwh is not None
+            else None
+        )
         summary = replace(
             summary,
+            total_days=cultivation_days,
+            total_energy_kwh=cultivation_kwh,
+            estimated_cost=estimated_cost,
             drying_days=drying_days,
             drying_energy_kwh=drying_kwh,
             drying_finished_at=now,
         )
-        state.update_latest_archived_run(summary)
+        state.update_archived_run(summary)
     return summary
 
 
@@ -887,6 +897,8 @@ def apply_finish_run(
     # archived run during Drying/Curing, letting later finish/edit/start calls enrich it.
     state.active_phase = next_phase
     state.custom_recipe_subentry_id = None
+    state.maintenance_pause_until = None
+    state.inspection_light_until = None
     state.flower_started_at = None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=now)]

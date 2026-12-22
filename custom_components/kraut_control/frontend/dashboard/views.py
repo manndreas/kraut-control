@@ -19,8 +19,10 @@ from .common import (
     _build_entry_paths,
     _build_shared_room_status_eids,
     _fallback_grid_section,
+    _has_sidebar_dashboard,
     _language_for_hass,
     _loaded_entries,
+    _resolve_dashboard_nav_path,
     _resolve_entry,
     _scoped_entity_registry_cache,
     _subview_paths_for,
@@ -59,6 +61,9 @@ class _SectionBuildContext:
     labels: dict[str, str]
     language: str
     shared_room_status_eids: dict[str, list[str]]
+    standalone: bool = True
+    sidebar_enabled: bool = True
+    journal_path: str | None = None
 
 
 _SectionBuilder = Callable[[_SectionBuildContext], dict[str, Any] | None]
@@ -84,6 +89,9 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         labels=ctx.labels,
         language=ctx.language,
         show_name=True,
+        journal_path=ctx.journal_path,
+        standalone=ctx.standalone,
+        sidebar_enabled=ctx.sidebar_enabled,
     ),
     "canopy": lambda ctx: _build_canopy_physics_section(
         ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
@@ -115,7 +123,11 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "phase_tip": lambda ctx: _build_field_guide_tip_section(
-        ctx.entry, language=ctx.language, force=True
+        ctx.entry,
+        language=ctx.language,
+        force=True,
+        standalone=ctx.standalone,
+        sidebar_enabled=ctx.sidebar_enabled,
     ),
     "activity": lambda ctx: _build_activity_log_section(
         ctx.entity_reg,
@@ -164,26 +176,29 @@ def _build_multi_tent_overview_view(
     entry_paths: dict[str, str],
     labels: dict[str, str],
     language: str,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
     """Build the Mission-Control All Growboxes view with one unified card per growbox."""
     sections: list[dict[str, Any]] = []
     for entry in entries:
         name = entry_display_name(entry)
-        sections.append(
-            {
-                "type": "grid",
-                "cards": [
-                    {
-                        "type": "custom:kraut-control-overview-card",
-                        "growbox": name,
-                        "language": language,
-                        "navigation_path": entry_paths[entry.entry_id],
-                        "show_camera": True,
-                        "grid_options": {"columns": "full", "rows": "auto"},
-                    }
-                ],
-            }
-        )
+        card: dict[str, Any] = {
+            "type": "custom:kraut-control-overview-card",
+            "growbox": name,
+            "language": language,
+            "show_camera": True,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+        if (
+            nav_path := _resolve_dashboard_nav_path(
+                entry_paths[entry.entry_id],
+                standalone=standalone,
+                sidebar_enabled=sidebar_enabled,
+            )
+        ) is not None:
+            card["navigation_path"] = nav_path
+        sections.append({"type": "grid", "cards": [card]})
 
     return {
         "type": "sections",
@@ -203,10 +218,18 @@ def _build_growbox_view(
     view_path: str,
     labels: dict[str, str],
     language: str,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
     """Build the clean 1-screen Growbox main tab with live subview jump tiles."""
     name = entry_display_name(entry)
-    journal_path, devices_path = _subview_paths_for(view_path)
+    raw_journal_path, raw_devices_path = _subview_paths_for(view_path)
+    journal_path = _resolve_dashboard_nav_path(
+        raw_journal_path, standalone=standalone, sidebar_enabled=sidebar_enabled
+    )
+    devices_path = _resolve_dashboard_nav_path(
+        raw_devices_path, standalone=standalone, sidebar_enabled=sidebar_enabled
+    )
 
     # Column 3 combines Lighting + compact Airflow so standard growboxes fill
     # 3 balanced desktop columns, while Subview Navigation sits prominently in Cockpit.
@@ -229,14 +252,18 @@ def _build_growbox_view(
     if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
         col3_cards.extend(airflow_sec["cards"])
 
-    nav_card: dict[str, Any] = {
-        "type": "custom:kraut-control-nav-card",
-        "growbox": name,
-        "language": language,
-        "journal_path": journal_path,
-        "devices_path": devices_path,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
+    nav_card: dict[str, Any] | None = None
+    if journal_path is not None or devices_path is not None:
+        nav_card = {
+            "type": "custom:kraut-control-nav-card",
+            "growbox": name,
+            "language": language,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+        if journal_path is not None:
+            nav_card["journal_path"] = journal_path
+        if devices_path is not None:
+            nav_card["devices_path"] = devices_path
 
     candidate_sections: list[dict[str, Any] | None] = [
         _build_cockpit_section(
@@ -248,6 +275,8 @@ def _build_growbox_view(
             show_name=False,
             nav_card=nav_card,
             journal_path=journal_path,
+            standalone=standalone,
+            sidebar_enabled=sidebar_enabled,
         ),
         _build_canopy_physics_section(
             entity_reg, entry, name=name, labels=labels, language=language
@@ -275,6 +304,8 @@ def _build_growbox_journal_subview(
     labels: dict[str, str],
     language: str,
     shared_room_status_eids: dict[str, list[str]],
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
     """Build Subview 1: Journal & History (wide 2-col Journal + right sidebar)."""
     name = entry_display_name(entry)
@@ -284,7 +315,12 @@ def _build_growbox_journal_subview(
 
     sidebar_cards: list[dict[str, Any]] = []
     for sub_sec in (
-        _build_field_guide_tip_section(entry, language=language),
+        _build_field_guide_tip_section(
+            entry,
+            language=language,
+            standalone=standalone,
+            sidebar_enabled=sidebar_enabled,
+        ),
         _build_run_lifecycle_section(name=name, labels=labels, language=language),
         _build_activity_log_section(
             entity_reg,
@@ -300,16 +336,18 @@ def _build_growbox_journal_subview(
     if sidebar_cards:
         sections.append({"type": "grid", "cards": sidebar_cards})
 
-    return {
+    view_cfg: dict[str, Any] = {
         "type": "sections",
-        "subview": True,
-        "back_path": view_path,
+        "subview": not standalone,
         "title": f"{name} · {labels['subview_journal']}",
         "path": journal_path,
         "icon": "mdi:notebook-edit-outline",
         "max_columns": 3,
         "sections": sections,
     }
+    if not standalone:
+        view_cfg["back_path"] = view_path
+    return view_cfg
 
 
 def _build_growbox_devices_subview(
@@ -319,6 +357,7 @@ def _build_growbox_devices_subview(
     view_path: str,
     labels: dict[str, str],
     language: str,
+    standalone: bool = False,
 ) -> dict[str, Any]:
     """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets)."""
     name = entry_display_name(entry)
@@ -336,16 +375,18 @@ def _build_growbox_devices_subview(
         _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2),
     )
     sections = [sec for sec in candidate_sections if sec is not None]
-    return {
+    view_cfg: dict[str, Any] = {
         "type": "sections",
-        "subview": True,
-        "back_path": view_path,
+        "subview": not standalone,
         "title": f"{name} · {labels['subview_devices']}",
         "path": devices_path,
         "icon": "mdi:devices",
         "max_columns": 2,
         "sections": sections,
     }
+    if not standalone:
+        view_cfg["back_path"] = view_path
+    return view_cfg
 
 
 def build_dashboard_config(
@@ -500,6 +541,7 @@ def build_view_config(
 
     with _scoped_entity_registry_cache():
         # Handle field_guide before the empty-entries check: it works standalone with 0 growboxes.
+        sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
         if view_key == "field_guide":
             if loaded_entries:
                 ordered = list(loaded_entries)
@@ -507,7 +549,14 @@ def build_view_config(
                     ordered.remove(matched)
                     ordered.insert(0, matched)
                 return build_field_guide_view(
-                    **_build_field_guide_kwargs(hass, entity_reg, ordered, language=resolved_lang)
+                    **_build_field_guide_kwargs(
+                        hass,
+                        entity_reg,
+                        ordered,
+                        language=resolved_lang,
+                        standalone=True,
+                        sidebar_enabled=sidebar_enabled,
+                    )
                 )
             return build_field_guide_view(language=resolved_lang)
 
@@ -519,7 +568,7 @@ def build_view_config(
             for entry in loaded_entries
         )
         show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
-        # Compute full dashboard paths so nav/back links match build_dashboard_config's URLs.
+        # Compute full dashboard paths so standalone links match build_dashboard_config's URLs.
         entry_paths = _build_entry_paths(
             loaded_entries,
             has_lung_rooms=has_lung_rooms,
@@ -533,6 +582,8 @@ def build_view_config(
                 entry_paths=entry_paths,
                 labels=labels,
                 language=resolved_lang,
+                standalone=True,
+                sidebar_enabled=sidebar_enabled,
             )
 
         if view_key == "settings":
@@ -582,6 +633,8 @@ def build_view_config(
                     labels=labels,
                     language=resolved_lang,
                     shared_room_status_eids=shared_room_status_eids,
+                    standalone=True,
+                    sidebar_enabled=sidebar_enabled,
                 )
             if view_key == "devices":
                 return _build_growbox_devices_subview(
@@ -590,6 +643,7 @@ def build_view_config(
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
+                    standalone=True,
                 )
             return _build_growbox_view(
                 entity_reg,
@@ -597,6 +651,8 @@ def build_view_config(
                 view_path=v_path,
                 labels=labels,
                 language=resolved_lang,
+                standalone=True,
+                sidebar_enabled=sidebar_enabled,
             )
 
         return _fallback_view(labels["strategy_unknown_view"].format(view=view_key))
@@ -680,6 +736,20 @@ def build_section_config(
                 labels["strategy_unknown_section"].format(section=section_key)
             )
 
+        sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
+        has_lung_rooms = any(
+            item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
+        )
+        show_guide_tab = any(_show_field_guide_for_entry(item) for item in loaded_entries)
+        entry_paths = _build_entry_paths(
+            loaded_entries,
+            has_lung_rooms=has_lung_rooms,
+            show_guide_tab=show_guide_tab,
+        )
+        raw_journal_path, _ = _subview_paths_for(entry_paths[entry.entry_id])
+        journal_nav = _resolve_dashboard_nav_path(
+            raw_journal_path, standalone=True, sidebar_enabled=sidebar_enabled
+        )
         name = entry_display_name(entry)
         built = builder(
             _SectionBuildContext(
@@ -689,6 +759,9 @@ def build_section_config(
                 labels=labels,
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
+                standalone=True,
+                sidebar_enabled=sidebar_enabled,
+                journal_path=journal_nav,
             )
         )
         if built is None:

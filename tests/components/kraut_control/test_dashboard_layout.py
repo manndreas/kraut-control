@@ -1125,7 +1125,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
             "type": "custom:kraut-control-overview-card",
             "growbox": "Flower Box",
             "language": "en",
-            "navigation_path": "flower_box",
+            "navigation_path": "/kraut-control/flower_box",
             "show_camera": True,
             "grid_options": {"columns": "full", "rows": "auto"},
         }
@@ -1280,3 +1280,227 @@ async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
+
+
+async def test_standalone_dashboard_navigation_urls_and_subview_flags(
+    hass: HomeAssistant,
+) -> None:
+    """Built-in views keep relative paths/subviews; standalone strategies resolve absolute paths or omit when sidebar disabled."""
+    from custom_components.kraut_control.const import (
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        CONF_SHOW_FIELD_GUIDE,
+    )
+    from custom_components.kraut_control.frontend.dashboard import (
+        build_dashboard_config,
+        build_section_config,
+        build_view_config,
+    )
+
+    dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
+
+    # 1. Built-in sidebar dashboard keeps relative paths and subview=True + back_path.
+    builtin_journal = next(v for v in dash["views"] if v["path"] == "flower_box-journal")
+    builtin_devices = next(v for v in dash["views"] if v["path"] == "flower_box-devices")
+    assert builtin_journal["subview"] is True
+    assert builtin_journal["back_path"] == "flower_box"
+    assert builtin_devices["subview"] is True
+    assert builtin_devices["back_path"] == "flower_box"
+
+    # 2. Standalone strategies with sidebar enabled emit /kraut-control/... URLs and subview=False.
+    standalone_journal = build_view_config(
+        hass, view="journal", growbox="Flower Box", language="en"
+    )
+    standalone_devices = build_view_config(
+        hass, view="devices", growbox="Flower Box", language="en"
+    )
+    assert standalone_journal["subview"] is False
+    assert "back_path" not in standalone_journal
+    assert standalone_devices["subview"] is False
+    assert "back_path" not in standalone_devices
+
+    growbox_view = build_view_config(hass, view="growbox", growbox="Flower Box", language="en")
+    nav_card = next(
+        c
+        for sec in growbox_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-nav-card"
+    )
+    assert nav_card["journal_path"] == "/kraut-control/flower_box-journal"
+    assert nav_card["devices_path"] == "/kraut-control/flower_box-devices"
+
+    tip_sec = build_section_config(hass, section="phase_tip", growbox="Flower Box", language="en")
+    assert tip_sec["cards"][0]["tap_action"]["navigation_path"] == "/kraut-control/field-guide"
+
+    # 3. Standalone with sidebar disabled omits broken navigation links and nav_card.
+    for entry in (t1, t2):
+        hass.config_entries.async_update_entry(
+            entry,
+            options={
+                **entry.options,
+                CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+                CONF_SHOW_FIELD_GUIDE: True,
+            },
+        )
+    await hass.async_block_till_done()
+
+    ov_disabled = build_view_config(hass, view="overview", language="en")
+    assert "navigation_path" not in ov_disabled["sections"][0]["cards"][0]
+
+    growbox_disabled = build_view_config(hass, view="growbox", growbox="Flower Box", language="en")
+    assert all(
+        c.get("type") != "custom:kraut-control-nav-card"
+        for sec in growbox_disabled["sections"]
+        for c in sec["cards"]
+    )
+
+    tip_disabled = build_section_config(
+        hass, section="phase_tip", growbox="Flower Box", language="en"
+    )
+    assert "tap_action" not in tip_disabled["cards"][0]
+
+    # Built-in dashboard still emits relative paths when constructed explicitly.
+    explicit_dash = build_dashboard_config(hass, language="en")
+    explicit_ov = next(v for v in explicit_dash["views"] if v["path"] == "overview")
+    assert explicit_ov["sections"][0]["cards"][0]["navigation_path"] == "flower_box"
+
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)
+
+
+async def test_cockpit_status_alerts_parity_and_device_binding_power_badges(
+    hass: HomeAssistant,
+) -> None:
+    """Cockpit status card wires all alert kinds and energy section reads device_bindings power."""
+    from types import MappingProxyType
+
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CONF_EC_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_LEAK_SENSOR,
+        CONF_PH_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.frontend.dashboard import build_section_config
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    for eid, val, attrs in (
+        ("sensor.alert_t", "24.0", {"unit_of_measurement": "°C"}),
+        ("sensor.alert_h", "55.0", {"unit_of_measurement": "%"}),
+        ("fan.alert_ex", "on", {"percentage": 40}),
+        ("light.alert_led", "on", {"brightness": 200, "supported_color_modes": ["brightness"]}),
+        ("binary_sensor.alert_leak", "off", {}),
+        ("switch.alert_pump", "off", {}),
+        ("sensor.alert_ec", "1.4", {"unit_of_measurement": "mS/cm"}),
+        ("sensor.alert_ph", "6.0", {}),
+        ("sensor.alert_jar_rh", "61.0", {"unit_of_measurement": "%"}),
+        ("sensor.alert_led_power", "240.0", {"unit_of_measurement": "W"}),
+    ):
+        hass.states.async_set(eid, val, attrs)
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTALERTPARITY00001",
+        unique_id="alert_parity_box",
+        name="Alert Parity Box",
+        temp_sensors=("sensor.alert_t",),
+        humidity_sensors=("sensor.alert_h",),
+        exhaust_fan="fan.alert_ex",
+        exhaust_power_sensor="sensor.alert_led_power",
+        grow_light="light.alert_led",
+        carbon_filter_installed=True,
+        initial_phase="early_flower",
+        operating_mode="autopilot",
+        options={CONF_LEAK_SENSOR: "binary_sensor.alert_leak"},
+        subentries_data=[
+            {
+                "subentry_id": "sub_irr_parity",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Drip Zone",
+                "unique_id": "drip_zone_parity",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Drip Zone",
+                        CONF_IRRIGATION_ACTUATOR: "switch.alert_pump",
+                        CONF_SUBSTRATE_TYPE: "coco_perlite",
+                        CONF_IRRIGATION_MODE: "interval",
+                        CONF_EC_SENSOR: "sensor.alert_ec",
+                        CONF_PH_SENSOR: "sensor.alert_ph",
+                    }
+                ),
+            },
+            {
+                "subentry_id": "sub_cure_parity",
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Cure Jar",
+                "unique_id": "cure_jar_parity",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Cure Jar",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.alert_jar_rh",
+                        CONF_BURP_ALERT_RH_PCT: 62.0,
+                    }
+                ),
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Enable carbon_filter_wear_hours so the carbon_filter_replace alert is wired.
+    ent_reg = er.async_get(hass)
+    akf_eid = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "carbon_filter_wear_hours")
+    )
+    assert akf_eid is not None
+    ent_reg.async_update_entity(akf_eid, disabled_by=None)
+
+    cockpit_sec = build_section_config(
+        hass, section="cockpit", growbox="Alert Parity Box", language="en"
+    )
+    status_card = next(
+        c for c in cockpit_sec["cards"] if c.get("type") == "custom:kraut-control-status-card"
+    )
+    alerts_by_kind = {a["kind"]: a for a in status_card["alerts"]}
+    assert "leak_sensor_unavailable" in alerts_by_kind
+    assert alerts_by_kind["leak_sensor_unavailable"]["active_state"] == "leak_sensor_unavailable"
+    assert "reservoir_nutrient_drift" in alerts_by_kind
+    assert alerts_by_kind["reservoir_nutrient_drift"]["context"] == "Drip Zone"
+    assert "curing_burp_needed" in alerts_by_kind
+    assert alerts_by_kind["curing_burp_needed"]["context"] == "Cure Jar"
+    assert "carbon_filter_replace" in alerts_by_kind
+    assert alerts_by_kind["carbon_filter_replace"]["above"] == pytest.approx(7600.0)
+    assert alerts_by_kind["carbon_filter_replace"]["navigation_path"] == (
+        "/kraut-control/alert_parity_box-journal"
+    )
+
+    # When sidebar is disabled, standalone cockpit carbon_filter_replace omits navigation_path.
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+    )
+    cockpit_no_sb = build_section_config(
+        hass, section="cockpit", growbox="Alert Parity Box", language="en"
+    )
+    status_no_sb = next(
+        c for c in cockpit_no_sb["cards"] if c.get("type") == "custom:kraut-control-status-card"
+    )
+    akf_no_sb = next(a for a in status_no_sb["alerts"] if a["kind"] == "carbon_filter_replace")
+    assert "navigation_path" not in akf_no_sb
+
+    # Energy section includes device_bindings power sensor in heading badges without CONF_POWER_SENSOR.
+    energy_sec = build_section_config(
+        hass, section="energy", growbox="Alert Parity Box", language="en"
+    )
+    heading = energy_sec["cards"][0]
+    assert heading["type"] == "heading"
+    badge_entities = [b["entity"] for b in heading.get("badges", [])]
+    assert "sensor.alert_led_power" in badge_entities
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

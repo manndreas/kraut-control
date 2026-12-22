@@ -740,19 +740,14 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
 
     ent_reg = er.async_get(hass)
 
-    # Diagnostic binary sensor exists and is disabled by default
+    # Diagnostic binary sensor exists and is enabled by default so triggers/conditions work out of the box
     hint_eid = ent_reg.async_get_entity_id(
         "binary_sensor", DOMAIN, f"{entry.entry_id}_action_hint_active"
     )
     assert hint_eid is not None
     reg_entry = ent_reg.async_get(hint_eid)
     assert reg_entry is not None
-    assert reg_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-
-    # Enable it and reload so we can observe live state + automation filter
-    ent_reg.async_update_entity(hint_eid, disabled_by=None)
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    assert reg_entry.disabled_by is None
     coord = entry.runtime_data.coordinator
 
     # Seed pending timer to threshold so next refresh immediately activates open_window_cool

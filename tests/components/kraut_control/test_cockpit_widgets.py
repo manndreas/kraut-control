@@ -4130,19 +4130,13 @@ async def test_idea28_capacity_states_in_actuators_widget_status_and_binary_sens
     coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
 
-    # actuator_at_capacity binary sensor is registered disabled by default (no new default entity!)
+    # actuator_at_capacity binary sensor is enabled by default so triggers/conditions work out of the box
     cap_bin_entry = next(
         ent
         for ent in er.async_entries_for_config_entry(entity_reg, entry.entry_id)
         if ent.unique_id.endswith("_actuator_at_capacity")
     )
-    assert cap_bin_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-
-    # Enable it explicitly and reload so its state & trigger/condition filter can be verified
-    entity_reg.async_update_entity(cap_bin_entry.entity_id, disabled_by=None)
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    coord = entry.runtime_data.coordinator
+    assert cap_bin_entry.disabled_by is None
 
     st_bin_off = hass.states.get(cap_bin_entry.entity_id)
     assert st_bin_off is not None
@@ -4267,7 +4261,8 @@ async def test_overview_widget_exposes_primary_last_snapshot_url_excluding_ai_up
             run_day=2,
             phase="early_flower",
             phase_day=2,
-            slot_key="ai_upload",
+            slot_key="journal_upload",
+            source="upload",
             camera_id="camera.primary_cam",
         ),
     ]

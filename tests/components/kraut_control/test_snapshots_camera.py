@@ -1938,3 +1938,244 @@ def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
         final_tl_path=None,
     )
     assert noop.timelapse_paths == named_primary.timelapse_paths
+
+
+async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_timelapse(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify upload bucket isolation, ring-buffer JPEG eviction cleanup, and note edit timelapse."""
+    from custom_components.kraut_control.const import (
+        CONF_TENT_CAMERAS,
+        EXPORT_DIR_NAME,
+        MAX_SNAPSHOTS_PER_RUN,
+    )
+    from custom_components.kraut_control.frontend.widgets.camera import (
+        build_camera_overview_response,
+    )
+    from custom_components.kraut_control.persistence import (
+        LastRunSummary,
+        RunJournalEntry,
+        RunSnapshotRecord,
+        StoredGrowboxState,
+        bound_run_snapshots,
+    )
+    from custom_components.kraut_control.runs.snapshots import (
+        build_timelapse_gif,
+        group_snapshots_by_camera,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+
+    # 1) Uploads live in their own bounded bucket and never consume primary camera quota
+    cam_recs = [
+        RunSnapshotRecord(
+            captured_at=now + timedelta(minutes=i),
+            file_path=f"snapshots/t/run_001/cam_{i}.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            camera_id="camera.primary",
+        )
+        for i in range(3)
+    ]
+    upload_recs = [
+        RunSnapshotRecord(
+            captured_at=now + timedelta(minutes=10 + i),
+            file_path=f"snapshots/t/run_001/up_{i}.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            slot_key="journal_upload",
+            exclude_from_timelapse=True,
+            source="upload",
+        )
+        for i in range(4)
+    ]
+    bounded = bound_run_snapshots([*cam_recs, *upload_recs], max_per_camera=3)
+    assert [r.file_path for r in bounded if r.source == "camera"] == [
+        "snapshots/t/run_001/cam_0.jpg",
+        "snapshots/t/run_001/cam_1.jpg",
+        "snapshots/t/run_001/cam_2.jpg",
+    ]
+    assert [r.file_path for r in bounded if r.source == "upload"] == [
+        "snapshots/t/run_001/up_1.jpg",
+        "snapshots/t/run_001/up_2.jpg",
+        "snapshots/t/run_001/up_3.jpg",
+    ]
+    assert all(
+        r.source == "camera"
+        for bucket in group_snapshots_by_camera(bounded)
+        for r in bucket.snapshots
+    )
+
+    # Legacy camera_id=None camera snapshots fold into the primary camera consistently
+    legacy_cam = RunSnapshotRecord(
+        captured_at=now - timedelta(minutes=5),
+        file_path="snapshots/t/run_001/legacy.jpg",
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        camera_id=None,
+        source="camera",
+    )
+    assert [
+        r.file_path for r in bound_run_snapshots([legacy_cam, *cam_recs], max_per_camera=3)
+    ] == [
+        "snapshots/t/run_001/cam_0.jpg",
+        "snapshots/t/run_001/cam_1.jpg",
+        "snapshots/t/run_001/cam_2.jpg",
+    ]
+
+    # Codec round-trips source="upload" and upgrades legacy slot_key="ai_upload" without source
+    st_ser = StoredGrowboxState(current_run_snapshots=[cam_recs[0], upload_recs[0]])
+    raw_dict = st_ser.to_dict()
+    assert "source" not in raw_dict["current_run_snapshots"][0]
+    assert raw_dict["current_run_snapshots"][1]["source"] == "upload"
+    raw_dict["current_run_snapshots"][1].pop("source")
+    raw_dict["current_run_snapshots"][1]["slot_key"] = "ai_upload"
+    reloaded = StoredGrowboxState.from_dict(raw_dict)
+    assert reloaded.current_run_snapshots[0].source == "camera"
+    assert reloaded.current_run_snapshots[1].source == "upload"
+
+    # 2) build_timelapse_gif rejects non-media extensions and traversal via verified validator
+    assert (
+        build_timelapse_gif(
+            export_dir,
+            ["snapshots/t/run_001/a.jpg", "snapshots/t/run_001/b.jpg"],
+            "snapshots/t/run_001/bad.txt",
+        )
+        is None
+    )
+
+    # 3) Ring-buffer eviction deletes unreferenced JPEGs on disk while preserving journal-linked JPEGs
+    hass.states.async_set("sensor.evict_t", "24.0")
+    hass.states.async_set("sensor.evict_h", "55.0")
+    hass.states.async_set("camera.evict_cam", "idle")
+    entry = make_growbox_entry(
+        entry_id="01KRAUTEVICT000000000001",
+        unique_id="evict_tent",
+        name="Evict Tent",
+        temp_sensors=("sensor.evict_t",),
+        humidity_sensors=("sensor.evict_h",),
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.evict_cam", "label": "Main"}]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    snaps_dir = export_dir / "snapshots" / "evict_tent" / "run_001"
+    snaps_dir.mkdir(parents=True, exist_ok=True)
+    oldest_unref_rel = "snapshots/evict_tent/run_001/old_unref.jpg"
+    oldest_ref_rel = "snapshots/evict_tent/run_001/old_ref.jpg"
+    (export_dir / oldest_unref_rel).write_bytes(_make_image_bytes(fmt="JPEG"))
+    (export_dir / oldest_ref_rel).write_bytes(_make_image_bytes(fmt="JPEG"))
+
+    seeded: list[RunSnapshotRecord] = [
+        RunSnapshotRecord(
+            captured_at=now - timedelta(hours=MAX_SNAPSHOTS_PER_RUN + 2),
+            file_path=oldest_unref_rel,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            camera_id="camera.evict_cam",
+        ),
+        RunSnapshotRecord(
+            captured_at=now - timedelta(hours=MAX_SNAPSHOTS_PER_RUN + 1),
+            file_path=oldest_ref_rel,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            camera_id="camera.evict_cam",
+        ),
+    ]
+    for idx in range(MAX_SNAPSHOTS_PER_RUN - 2):
+        seeded.append(
+            RunSnapshotRecord(
+                captured_at=now - timedelta(hours=MAX_SNAPSHOTS_PER_RUN - idx),
+                file_path=f"snapshots/evict_tent/run_001/mid_{idx}.jpg",
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                camera_id="camera.evict_cam",
+            )
+        )
+    coord.stored_state.current_run_snapshots = seeded
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="keepref",
+            timestamp_utc=now,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            category="note",
+            text="Keep referenced photo",
+            snapshot_paths=(oldest_ref_rel,),
+        )
+    ]
+
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=now),
+        patch(
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
+            return_value=_make_image_bytes(fmt="JPEG"),
+        ),
+    ):
+        rec_a = await coord.async_capture_snapshot()
+        rec_b = await coord.async_capture_snapshot()
+    assert rec_a is not None and rec_b is not None
+    # Unreferenced evicted JPEG was deleted; journal-referenced evicted JPEG was preserved!
+    assert not (export_dir / oldest_unref_rel).exists()
+    assert (export_dir / oldest_ref_rel).exists()
+
+    # Upload does not appear in camera overview gallery
+    await coord.async_add_journal_entry(
+        text="Upload close-up",
+        uploaded_photos=[_make_image_bytes(fmt="JPEG")],
+    )
+    cam_ov = build_camera_overview_response(hass, growbox="Evict Tent")
+    assert all("_upload" not in s["file_path"] for s in cam_ov["cameras"][0]["recent_snapshots"])
+
+    # 4) async_update_snapshot note/star edit preserves existing timelapse_path (active & archived)
+    active_tl_rel = "snapshots/evict_tent/run_001/timelapse.gif"
+    (export_dir / active_tl_rel).write_bytes(b"GIF89a")
+    upd_active = await coord.async_update_snapshot(
+        file_path=rec_a.file_path,
+        note="Active note edit",
+        starred=True,
+    )
+    assert upd_active["timelapse_path"] == active_tl_rel
+
+    arch_tl_rel = "snapshots/evict_tent/run_000/timelapse.gif"
+    arch_snap = RunSnapshotRecord(
+        captured_at=now - timedelta(days=5),
+        file_path="snapshots/evict_tent/run_000/frame1.jpg",
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        camera_id="camera.evict_cam",
+    )
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now - timedelta(days=1),
+            total_days=10,
+            flower_days=0,
+            total_energy_kwh=5.0,
+            run_id="run-000",
+            run_number=1,
+            snapshots=(arch_snap,),
+            timelapse_paths=(("camera.evict_cam", arch_tl_rel),),
+        )
+    )
+    upd_arch = await coord.async_update_snapshot(
+        file_path=arch_snap.file_path,
+        run_id="run-000",
+        note="Archived note edit",
+    )
+    assert upd_arch["timelapse_path"] == arch_tl_rel
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

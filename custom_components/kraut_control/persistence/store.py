@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -47,6 +47,49 @@ class RunSnapshotRecord:
     note: str | None = None
     starred: bool = False
     exclude_from_timelapse: bool = False
+    source: Literal["camera", "upload"] = "camera"
+
+
+_UPLOAD_BUCKET_KEY = "__upload__"
+
+
+def partition_bounded_snapshots(
+    snapshots: Sequence[RunSnapshotRecord],
+    *,
+    max_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
+    primary_camera_id: str | None = None,
+) -> tuple[list[RunSnapshotRecord], list[RunSnapshotRecord]]:
+    """Partition snapshots into ``(kept, evicted)`` bounded per camera and upload bucket."""
+    if max_per_camera <= 0:
+        return [], list(snapshots)
+    # Infer a deterministic primary camera when omitted (e.g. codec/lifecycle) so legacy
+    # camera_id=None camera snapshots bucket identically everywhere.
+    resolved_primary = primary_camera_id
+    if resolved_primary is None:
+        resolved_primary = next(
+            (rec.camera_id for rec in snapshots if rec.source == "camera" and rec.camera_id),
+            None,
+        )
+    # Walk from newest to oldest so each bucket keeps its most recent max_per_camera items
+    # while preserving original chronological order across all buckets.
+    counts: dict[str, int] = {}
+    kept_reversed: list[RunSnapshotRecord] = []
+    evicted_reversed: list[RunSnapshotRecord] = []
+    for rec in reversed(snapshots):
+        bucket = (
+            _UPLOAD_BUCKET_KEY
+            if rec.source == "upload"
+            else (rec.camera_id or resolved_primary or "")
+        )
+        cur = counts.get(bucket, 0)
+        if cur < max_per_camera:
+            counts[bucket] = cur + 1
+            kept_reversed.append(rec)
+        else:
+            evicted_reversed.append(rec)
+    kept_reversed.reverse()
+    evicted_reversed.reverse()
+    return kept_reversed, evicted_reversed
 
 
 def bound_run_snapshots(
@@ -55,21 +98,13 @@ def bound_run_snapshots(
     max_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
     primary_camera_id: str | None = None,
 ) -> list[RunSnapshotRecord]:
-    """Bound snapshots chronologically to ``max_per_camera`` per camera (excluded frames count)."""
-    if max_per_camera <= 0:
-        return []
-    # Walk from newest to oldest so each camera keeps its most recent max_per_camera frames
-    # while preserving original chronological order across all cameras.
-    counts: dict[str, int] = {}
-    kept_reversed: list[RunSnapshotRecord] = []
-    for rec in reversed(snapshots):
-        bucket = rec.camera_id or primary_camera_id or ""
-        cur = counts.get(bucket, 0)
-        if cur < max_per_camera:
-            counts[bucket] = cur + 1
-            kept_reversed.append(rec)
-    kept_reversed.reverse()
-    return kept_reversed
+    """Bound snapshots chronologically to ``max_per_camera`` per camera (and upload bucket)."""
+    kept, _evicted = partition_bounded_snapshots(
+        snapshots,
+        max_per_camera=max_per_camera,
+        primary_camera_id=primary_camera_id,
+    )
+    return kept
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,14 +284,16 @@ class StoredGrowboxState:
         record: RunSnapshotRecord,
         *,
         primary_camera_id: str | None = None,
-    ) -> None:
-        """Append ``record`` to ``current_run_snapshots`` (bounded per camera)."""
+    ) -> list[RunSnapshotRecord]:
+        """Append ``record`` to ``current_run_snapshots`` and return any evicted records."""
         self.current_run_snapshots.append(record)
-        self.current_run_snapshots = bound_run_snapshots(
+        kept, evicted = partition_bounded_snapshots(
             self.current_run_snapshots,
             max_per_camera=MAX_SNAPSHOTS_PER_RUN,
             primary_camera_id=primary_camera_id,
         )
+        self.current_run_snapshots = kept
+        return evicted
 
     def append_journal_entry(self, entry: RunJournalEntry) -> None:
         """Append ``entry`` to bounded ``current_run_journal``."""
@@ -278,10 +315,10 @@ class StoredGrowboxState:
             self.run_history.append(summary)
 
     def update_archived_run(self, summary: LastRunSummary) -> bool:
-        """Replace the archived run with the same ``run_id``; return False when not found."""
+        """Replace the most recent archived run matching ``run_id``; return False if absent."""
         target_id = summary.run_id.lower()
-        for idx, existing in enumerate(self.run_history):
-            if existing.run_id.lower() == target_id:
+        for idx in range(len(self.run_history) - 1, -1, -1):
+            if self.run_history[idx].run_id.lower() == target_id:
                 self.run_history[idx] = summary
                 return True
         return False

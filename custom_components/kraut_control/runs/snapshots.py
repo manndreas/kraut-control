@@ -27,7 +27,7 @@ from ..const import (
 )
 from ..engine.models import GrowthPhase
 from ..engine.photoperiod import PhotoperiodWindow, time_to_minutes
-from ..persistence import RunSnapshotRecord
+from ..persistence import RunJournalEntry, RunSnapshotRecord
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -334,11 +334,8 @@ def build_timelapse_gif(
     max_frames: int = MAX_TIMELAPSE_FRAMES,
 ) -> str | None:
     """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
-    base_dir = export_dir.resolve()
-    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
-    raw_target = base_dir / output_rel_path
-    target_path = raw_target.resolve()
-    if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
+    target_path = _resolve_verified_snapshot_target(export_dir, output_rel_path)
+    if target_path is None:
         _LOGGER.warning("Refusing timelapse output path outside snapshots dir: %s", output_rel_path)
         return None
 
@@ -353,9 +350,8 @@ def build_timelapse_gif(
 
     try:
         for rel in selected_paths:
-            raw_src = base_dir / rel
-            src = raw_src.resolve()
-            if raw_src.is_symlink() or not src.is_relative_to(snapshots_root) or not src.is_file():
+            src = _resolve_verified_snapshot_target(export_dir, rel)
+            if src is None or not src.is_file():
                 continue
             try:
                 frame, target_size = _load_timelapse_frame(
@@ -512,7 +508,7 @@ async def async_save_uploaded_journal_photo(
         run_day=max(1, run_day),
         phase=phase,
         phase_day=max(1, phase_day),
-        slot_key="ai_upload",
+        slot_key="journal_upload",
         canopy_temp_c=canopy_temp_c,
         canopy_rh_pct=canopy_rh_pct,
         leaf_vpd_kpa=leaf_vpd_kpa,
@@ -521,6 +517,7 @@ async def async_save_uploaded_journal_photo(
         note=note,
         # Close-up user uploads (leaves/trichomes) must not disrupt fixed-angle tent timelapses.
         exclude_from_timelapse=True,
+        source="upload",
     )
 
 
@@ -689,6 +686,8 @@ def group_snapshots_by_camera(
         labels_by_id[cam.entity_id] = cam.label
 
     for rec in snapshots:
+        if rec.source != "camera":
+            continue
         key = rec.camera_id
         if key is None and primary_cam is not None:
             key = primary_cam.entity_id
@@ -785,6 +784,17 @@ def delete_snapshot_file_safe(export_dir: Path, rel_path: str) -> bool:
 def _snapshot_file_exists_safe(export_dir: Path, rel_path: str) -> bool:
     target = _resolve_verified_snapshot_target(export_dir, rel_path)
     return target is not None and target.is_file()
+
+
+def unreferenced_evicted_snapshot_paths(
+    evicted: Sequence[RunSnapshotRecord],
+    journal: Sequence[RunJournalEntry],
+) -> list[str]:
+    """Return file paths of evicted snapshots that are not referenced by any journal entry."""
+    if not evicted:
+        return []
+    referenced = {path for entry in journal for path in entry.snapshot_paths}
+    return [rec.file_path for rec in evicted if rec.file_path and rec.file_path not in referenced]
 
 
 async def async_delete_snapshot_file(hass: HomeAssistant, rel_path: str) -> bool:

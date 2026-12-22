@@ -138,6 +138,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | Platform | Entity | Category | Source & Behavior |
 | --- | --- | --- | --- |
 | `sensor` | **Jar humidity** (`%`) | Primary | Live relative humidity read from the container's wireless/BLE `container_humidity_sensor`. |
+| `sensor` | **Jar temperature** (`°C`) | Primary | Live temperature read from the container's optional `container_temp_sensor` *(created only when linked)*. |
 | `binary_sensor` | **Burp jar needed** | Primary | `PROBLEM` sensor; turns `on` and fires `kraut_control.curing_burp_needed` whenever **Jar humidity** meets or exceeds `burp_alert_rh_pct` (default `64.0% RH`). |
 
 ## Cross-Device Wiring (`device_binding` Internal Subentry)
@@ -186,10 +187,10 @@ subentry under **Settings → Devices & services → KrautControl**:
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
 | `binary_sensor` | **Device or sensor fault** | Always | Turns `on` (after `90 s` startup grace) on degraded/offline primary or auxiliary sensors, unavailable actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), occluded PPFD probes, empty appliance tanks (`< 2.5 W`), or near-zero power draw on commanded-on grow lights, exhaust/circulation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room actuators (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `58–62% RH` for `24` continuous hours without active humidification/dehumidification. |
-| `binary_sensor` | **Actuator at capacity** | Always *(disabled by default)* | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
-| `binary_sensor` | **Action hint active** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
-| `binary_sensor` | **Phase plan end reached** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
-| `binary_sensor` | **Advisory harvest slot open** | Always *(disabled by default)* | Opt-in one-shot advisory diagnostic sensor (no `PROBLEM` class); turns `on` once during the final `2 h` before scheduled lights-on when the active run uses `harvest_slot_preference: end_of_dark_period` and **Mark ready for harvest** (`harvest_ready_marked`) is enabled. Never controls lights or switches phases automatically; turns `off` when the slot closes and stays `off` on subsequent mornings until re-armed. Enables the `kraut_control.harvest_slot_open` trigger and condition. |
+| `binary_sensor` | **Actuator at capacity** | Always | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
+| `binary_sensor` | **Action hint active** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
+| `binary_sensor` | **Phase plan end reached** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
+| `binary_sensor` | **Advisory harvest slot open** | Always | Opt-in one-shot advisory diagnostic sensor (no `PROBLEM` class); turns `on` once during the final `2 h` before scheduled lights-on when the active run uses `harvest_slot_preference: end_of_dark_period` and **Mark ready for harvest** (`harvest_ready_marked`) is enabled. Never controls lights or switches phases automatically; turns `off` when the slot closes and stays `off` on subsequent mornings until re-armed. Enables the `kraut_control.harvest_slot_open` trigger and condition. |
 
 ## Respectful Manual Override Tracking (`event.context`)
 
@@ -362,8 +363,8 @@ growbox configuration automatically.
 
 Sets editable per-phase planned durations (days) for the active grow run,
 powering the **Run & Maintenance** phase-plan timeline, remaining-days energy
-forecasts, and optional advisory reminders (including the disabled-by-default
-`binary_sensor.<growbox>_phase_plan_due` entity and
+forecasts, and optional advisory reminders (including
+`binary_sensor.<growbox>_phase_plan_due` and
 `kraut_control.phase_plan_due` trigger/condition). Growth phases **never**
 switch automatically.
 

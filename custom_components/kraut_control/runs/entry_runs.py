@@ -84,8 +84,8 @@ async def async_start_new_run_for_entry(
     store = KrautControlStore(hass, entry.entry_id)
     state = await async_load_entry_state(entry, hass)
     now = dt_util.utcnow()
-    # Capture pre-reset metrics/phase before apply_start_new_run clears state.
-    prev_unmet_demand = state.counters.unmet_demand
+    # Capture pre-reset counters/phase before apply_start_new_run clears state.
+    prev_counters = state.counters
     prev_phase = state.active_phase
     archived_summary = apply_start_new_run(
         hass,
@@ -111,7 +111,7 @@ async def async_start_new_run_for_entry(
             archived_summary,
             save_export=None,
             now=now,
-            unmet_demand_override=prev_unmet_demand,
+            advisor_counters_override=prev_counters,
             advisor_phase_override=prev_phase,
         )
     await store.async_save(state)
@@ -139,8 +139,8 @@ async def async_finish_run_for_entry(
     store = KrautControlStore(hass, entry.entry_id)
     state = await async_load_entry_state(entry, hass)
     now = dt_util.utcnow()
-    # Capture pre-reset metrics/phase before apply_finish_run clears state.
-    prev_unmet_demand = state.counters.unmet_demand
+    # Capture pre-reset counters/phase before apply_finish_run clears state.
+    prev_counters = state.counters
     prev_phase = state.active_phase
     summary = apply_finish_run(
         hass,
@@ -159,7 +159,7 @@ async def async_finish_run_for_entry(
             summary,
             save_export=save_export,
             now=now,
-            unmet_demand_override=prev_unmet_demand,
+            advisor_counters_override=prev_counters,
             advisor_phase_override=prev_phase,
         )
     await store.async_save(state)

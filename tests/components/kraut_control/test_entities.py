@@ -1794,3 +1794,216 @@ async def test_climate_entity_uses_planned_photoperiod_during_night_inspection_l
     await clim_entity.async_set_temperature(temperature=targets.night_temp_c.midpoint + 1.0)
     assert entry.options.get(OPT_NIGHT_TEMP_OFFSET_C) == 1.0
     assert entry.options.get(OPT_DAY_TEMP_OFFSET_C, 0.0) == 0.0
+
+
+async def test_recorder_hygiene_switch_snapshot_reuse_and_default_diagnostic_binary_sensors(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify _unrecorded_attributes, zero-rebuild switch attributes, and enabled diagnostic sensors."""
+    from homeassistant.config_entries import ConfigSubentryData
+    from homeassistant.const import MATCH_ALL, EntityCategory
+
+    from custom_components.kraut_control.binary_sensor import (
+        KrautControlBinarySensor,
+        KrautControlSubentryBinarySensor,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_QUIET_HOURS_ENABLED,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.switch import (
+        LUNG_ROOM_SWITCH_DESCRIPTIONS,
+        SWITCH_DESCRIPTIONS,
+        KrautControlConfigSwitch,
+        KrautControlLungRoomSwitch,
+    )
+
+    assert KrautControlBinarySensor._unrecorded_attributes == frozenset({MATCH_ALL})
+    assert KrautControlSubentryBinarySensor._unrecorded_attributes == frozenset({MATCH_ALL})
+    assert KrautControlConfigSwitch._unrecorded_attributes == frozenset({MATCH_ALL})
+    assert KrautControlLungRoomSwitch._unrecorded_attributes == frozenset({MATCH_ALL})
+
+    hass.states.async_set("sensor.rec_t", "24.0")
+    hass.states.async_set("sensor.rec_h", "55.0")
+    hass.states.async_set("sensor.rec_rt", "21.0")
+    hass.states.async_set("sensor.rec_rh", "50.0")
+    hass.states.async_set("fan.rec_exh", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("fan.rec_vent", "on", {"percentage": 30, "supported_features": 1})
+
+    lung_sub = ConfigSubentryData(
+        data={
+            CONF_ROOM_NAME: "Quiet Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rec_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rec_rh"],
+            CONF_ROOM_VENTILATION_ENTITY: "fan.rec_vent",
+        },
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Quiet Room",
+        unique_id="quiet_room_rec",
+    )
+    entry = make_growbox_entry(
+        name="Hygiene Tent",
+        temp_sensors=("sensor.rec_t",),
+        humidity_sensors=("sensor.rec_h",),
+        exhaust_fan="fan.rec_exh",
+        operating_mode="advisor",
+        options={CONF_QUIET_HOURS_ENABLED: True},
+        subentries_data=(lung_sub,),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # All 4 automation-backing diagnostic binary sensors are enabled by default
+    ent_reg = er.async_get(hass)
+    for key in (
+        "actuator_at_capacity",
+        "action_hint_active",
+        "phase_plan_due",
+        "harvest_slot_open",
+    ):
+        eid = ent_reg.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_{key}")
+        assert eid is not None
+        reg_entry = ent_reg.async_get(eid)
+        assert reg_entry is not None
+        assert reg_entry.disabled_by is None
+        assert reg_entry.entity_category is EntityCategory.DIAGNOSTIC
+        assert hass.states.get(eid) is not None
+
+    # Switch extra_state_attributes reuses snapshot.config & snapshot.local_time without rebuilding
+    coord = entry.runtime_data.coordinator
+    quiet_desc = next(d for d in SWITCH_DESCRIPTIONS if d.key == "quiet_hours_enabled")
+    room_desc = next(
+        d for d in LUNG_ROOM_SWITCH_DESCRIPTIONS if d.key == "lung_room_quiet_hours_enabled"
+    )
+    tent_sw = KrautControlConfigSwitch(coord, quiet_desc)
+    assert coord.lung_room_subentry is not None
+    lung_sw = KrautControlLungRoomSwitch(coord, room_desc, coord.lung_room_subentry)
+
+    build_calls = 0
+    orig_build = coord.build_controller_config
+
+    def _counting_build() -> Any:
+        nonlocal build_calls
+        build_calls += 1
+        return orig_build()
+
+    monkeypatch.setattr(coord, "build_controller_config", _counting_build)
+
+    attrs_tent = tent_sw.extra_state_attributes
+    attrs_lung = lung_sw.extra_state_attributes
+    assert attrs_tent is not None and "quiet_hours_start" in attrs_tent
+    assert attrs_lung is not None and "quiet_hours_start" in attrs_lung
+    assert build_calls == 0
+
+    # Fallback when coordinator.data is None still works cleanly
+    saved_data = coord.data
+    coord.data = None
+    try:
+        assert tent_sw.extra_state_attributes is not None
+        assert build_calls == 1
+    finally:
+        coord.data = saved_data
+
+
+async def test_curing_jar_temperature_sensor_capability_gated_and_orphan_cleanup(
+    hass: HomeAssistant,
+) -> None:
+    """Verify curing_jar_temperature is created only when linked, reads °C, and cleans up orphans."""
+    from homeassistant.config_entries import ConfigSubentryData
+
+    from custom_components.kraut_control.const import (
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_CONTAINER_TEMP_SENSOR,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+    )
+    from custom_components.kraut_control.number import cleanup_orphaned_capability_entities
+
+    hass.states.async_set("sensor.jar_t_tent", "21.0")
+    hass.states.async_set("sensor.jar_h_tent", "58.0")
+    hass.states.async_set("sensor.jar_a_rh", "62.0")
+    hass.states.async_set("sensor.jar_b_rh", "61.5")
+    hass.states.async_set("sensor.jar_b_temp", "68.0", {"unit_of_measurement": "°F"})
+
+    jar_no_temp = ConfigSubentryData(
+        data={
+            CONF_CONTAINER_NAME: "Jar A",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_a_rh",
+        },
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        title="Jar A",
+        unique_id="jar_a_uid",
+    )
+    jar_with_temp = ConfigSubentryData(
+        data={
+            CONF_CONTAINER_NAME: "Jar B",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_b_rh",
+            CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_b_temp",
+        },
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        title="Jar B",
+        unique_id="jar_b_uid",
+    )
+    entry = make_growbox_entry(
+        name="Curing Tent",
+        temp_sensors=("sensor.jar_t_tent",),
+        humidity_sensors=("sensor.jar_h_tent",),
+        operating_mode="advisor",
+        subentries_data=(jar_no_temp, jar_with_temp),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    ent_reg = er.async_get(hass)
+    subs_by_title = {sub.title: sub for sub in entry.subentries.values()}
+    sub_a = subs_by_title["Jar A"]
+    sub_b = subs_by_title["Jar B"]
+
+    # Jar A has no temp sensor -> only humidity created
+    assert (
+        ent_reg.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{sub_a.subentry_id}_curing_jar_humidity"
+        )
+        is not None
+    )
+    assert (
+        ent_reg.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{sub_a.subentry_id}_curing_jar_temperature"
+        )
+        is None
+    )
+
+    # Jar B has temp sensor -> temperature sensor created and normalized from °F to 20.0 °C
+    jar_b_temp_eid = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_{sub_b.subentry_id}_curing_jar_temperature"
+    )
+    assert jar_b_temp_eid is not None
+    st_temp = hass.states.get(jar_b_temp_eid)
+    assert st_temp is not None
+    assert float(st_temp.state) == pytest.approx(20.0)
+
+    # Removing container_temp_sensor from Jar B triggers orphan cleanup cleanly
+    hass.config_entries.async_update_subentry(
+        entry,
+        sub_b,
+        data={
+            CONF_CONTAINER_NAME: "Jar B",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_b_rh",
+        },
+    )
+    await hass.async_block_till_done()
+    assert (
+        ent_reg.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{sub_b.subentry_id}_curing_jar_temperature"
+        )
+        is None
+    )
+    # Direct cleanup call returns 0 when already clean
+    assert cleanup_orphaned_capability_entities(hass, entry, entry.runtime_data.coordinator) == 0

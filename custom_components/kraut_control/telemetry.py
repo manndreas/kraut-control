@@ -148,8 +148,7 @@ def read_ppfd_or_lux(
         unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
         # Match unit too; many Zigbee/ESPHome lux sensors omit device_class="illuminance".
         if dev_class == "illuminance" or unit in ("lx", "lux"):
-            raw_factor = float(options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
-            factor = raw_factor if math.isfinite(raw_factor) else DEFAULT_LUX_TO_PPFD_FACTOR
+            factor = safe_float(options.get(CONF_LUX_TO_PPFD_FACTOR), DEFAULT_LUX_TO_PPFD_FACTOR)
             return round(max(0.0, val) * max(0.0001, factor), 2)
     return val
 

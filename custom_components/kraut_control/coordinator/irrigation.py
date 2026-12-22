@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 from ..coercion import opt_float as _opt_float
 from ..coercion import opt_str as _opt_str
 from ..coercion import safe_enum as _safe_enum
+from ..coercion import safe_float as _safe_float
 from ..const import (
     CONF_CUSTOM_VWC_HIGH_PCT,
     CONF_CUSTOM_VWC_LOW_PCT,
@@ -126,12 +127,12 @@ def evaluate_all_irrigation_zones(
                 d.get(CONF_IRRIGATION_MODE),
                 IrrigationMode.INTERVAL,
             ),
-            interval_hours=float(d.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS)),
-            pulse_seconds=float(d.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS)),
-            max_pulse_watchdog_seconds=float(
-                d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
+            interval_hours=_safe_float(d.get(CONF_INTERVAL_HOURS), DEFAULT_INTERVAL_HOURS),
+            pulse_seconds=_safe_float(d.get(CONF_PULSE_SECONDS), DEFAULT_PULSE_SECONDS),
+            max_pulse_watchdog_seconds=_safe_float(
+                d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS), DEFAULT_MAX_PULSE_WATCHDOG_SECONDS
             ),
-            daily_max_seconds=float(d.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)),
+            daily_max_seconds=_safe_float(d.get(CONF_DAILY_MAX_SECONDS), DEFAULT_DAILY_MAX_SECONDS),
             custom_vwc_low_pct=_opt_float(d.get(CONF_CUSTOM_VWC_LOW_PCT)),
             custom_vwc_high_pct=_opt_float(d.get(CONF_CUSTOM_VWC_HIGH_PCT)),
         )

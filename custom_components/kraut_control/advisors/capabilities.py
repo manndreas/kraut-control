@@ -264,6 +264,7 @@ def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool 
     return False
 
 
+# Treat unknown (None) on cold boot as dimmable so light-dimming entities survive restarts.
 def has_dimmable_grow_light(coordinator: Any) -> bool:
     """Return True when a dimmable or stepped grow-light actuator is configured."""
     return (
@@ -271,7 +272,7 @@ def has_dimmable_grow_light(coordinator: Any) -> bool:
             coordinator.hass,
             get_role_control(coordinator.entry.data, ActuatorRole.GROW_LIGHT),
         )
-        is True
+        is not False
     )
 
 

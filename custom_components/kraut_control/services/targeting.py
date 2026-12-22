@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import probatio as vol
@@ -85,34 +86,68 @@ def _add_label_entries(
             matched.add(ent.config_entry_id)
 
 
+def _match_target_entries(
+    target_data: Mapping[str, Any],
+    *,
+    area_reg: ar.AreaRegistry,
+    dev_reg: dr.DeviceRegistry,
+    ent_reg: er.EntityRegistry,
+    loaded: dict[str, KrautControlCoordinator],
+) -> set[str]:
+    """Resolve one HA target or exclude mapping to matching loaded config entry IDs."""
+    matched: set[str] = set()
+    for field in ("device_id", "entity_id", "area_id", "floor_id", "label_id"):
+        for val in _as_str_list(target_data.get(field)):
+            norm = val.strip().lower()
+            if norm == "all":
+                matched.update(loaded)
+                continue
+            if norm == "none":
+                continue
+            if field == "device_id":
+                _add_device_entries(dev_reg.async_get(val), loaded, matched)
+            elif field == "entity_id":
+                ent = ent_reg.async_get(val)
+                if ent is not None and ent.config_entry_id in loaded:
+                    matched.add(ent.config_entry_id)
+            elif field == "area_id":
+                _add_area_entries(val, dev_reg, ent_reg, loaded, matched)
+            elif field == "floor_id":
+                for area in ar.async_entries_for_floor(area_reg, val):
+                    _add_area_entries(area.id, dev_reg, ent_reg, loaded, matched)
+            elif field == "label_id":
+                _add_label_entries(val, area_reg, dev_reg, ent_reg, loaded, matched)
+    return matched
+
+
 def _resolve_target_coordinators(
     hass: HomeAssistant,
     call: ServiceCall,
 ) -> list[KrautControlCoordinator]:
-    """Resolve targeted growbox coordinators from HA service target fields."""
+    """Resolve targeted growbox coordinators from HA service target and exclude fields."""
     loaded = _loaded_coordinators(hass)
-    matched_entry_ids: set[str] = set()
     area_reg = ar.async_get(hass)
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
-    for dev_id in _as_str_list(call.data.get("device_id")):
-        _add_device_entries(dev_reg.async_get(dev_id), loaded, matched_entry_ids)
+    matched_entry_ids = _match_target_entries(
+        call.data,
+        area_reg=area_reg,
+        dev_reg=dev_reg,
+        ent_reg=ent_reg,
+        loaded=loaded,
+    )
 
-    for ent_id in _as_str_list(call.data.get("entity_id")):
-        ent = ent_reg.async_get(ent_id)
-        if ent is not None and ent.config_entry_id in loaded:
-            matched_entry_ids.add(ent.config_entry_id)
-
-    for area_id in _as_str_list(call.data.get("area_id")):
-        _add_area_entries(area_id, dev_reg, ent_reg, loaded, matched_entry_ids)
-
-    for floor_id in _as_str_list(call.data.get("floor_id")):
-        for area in ar.async_entries_for_floor(area_reg, floor_id):
-            _add_area_entries(area.id, dev_reg, ent_reg, loaded, matched_entry_ids)
-
-    for label_id in _as_str_list(call.data.get("label_id")):
-        _add_label_entries(label_id, area_reg, dev_reg, ent_reg, loaded, matched_entry_ids)
+    raw_exclude = call.data.get("exclude")
+    if isinstance(raw_exclude, Mapping):
+        excluded_entry_ids = _match_target_entries(
+            raw_exclude,
+            area_reg=area_reg,
+            dev_reg=dev_reg,
+            ent_reg=ent_reg,
+            loaded=loaded,
+        )
+        matched_entry_ids -= excluded_entry_ids
 
     if not matched_entry_ids:
         raise ServiceValidationError(

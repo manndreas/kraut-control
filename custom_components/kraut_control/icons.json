@@ -166,6 +166,9 @@
       "curing_jar_humidity": {
         "default": "mdi:bottle-tonic-outline"
       },
+      "curing_jar_temperature": {
+        "default": "mdi:thermometer"
+      },
       "daily_light_integral": {
         "default": "mdi:brightness-7"
       },

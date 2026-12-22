@@ -21,7 +21,11 @@ export type StatusAlertKind =
   | "sensor_degraded"
   | "condensation_risk"
   | "lung_room_mold_risk"
-  | "irrigation_lockout";
+  | "irrigation_lockout"
+  | "leak_sensor_unavailable"
+  | "reservoir_nutrient_drift"
+  | "curing_burp_needed"
+  | "carbon_filter_replace";
 
 export interface StatusAlertConfig {
   entity: string;
@@ -32,6 +36,8 @@ export interface StatusAlertConfig {
   icon?: string;
   detail_attribute?: string;
   navigation_path?: string;
+  active_state?: string;
+  above?: number;
 }
 
 export interface ResolvedStatusAlert {
@@ -356,6 +362,14 @@ export function resolveAlertMeta(kind: StatusAlertKind | undefined): {
       return { severity: "error", icon: "mdi:home-alert-outline" };
     case "irrigation_lockout":
       return { severity: "error", icon: "mdi:water-off-outline" };
+    case "leak_sensor_unavailable":
+      return { severity: "warning", icon: "mdi:pipe-disconnected" };
+    case "reservoir_nutrient_drift":
+      return { severity: "warning", icon: "mdi:flask-outline" };
+    case "curing_burp_needed":
+      return { severity: "warning", icon: "mdi:bottle-tonic-outline" };
+    case "carbon_filter_replace":
+      return { severity: "warning", icon: "mdi:air-filter" };
     case "sensor_degraded":
       return { severity: "warning", icon: "mdi:thermometer-alert" };
     default:
@@ -363,7 +377,18 @@ export function resolveAlertMeta(kind: StatusAlertKind | undefined): {
   }
 }
 
-/** Collect all currently active (`state === "on"`) problem alerts sorted by severity. */
+function _isAlertStateActive(state: string, cfg: StatusAlertConfig): boolean {
+  if (typeof cfg.active_state === "string" && cfg.active_state) {
+    return state === cfg.active_state;
+  }
+  if (typeof cfg.above === "number" && Number.isFinite(cfg.above)) {
+    const num = Number(state);
+    return Number.isFinite(num) && num >= cfg.above;
+  }
+  return state === "on";
+}
+
+/** Collect all currently active problem alerts sorted by severity. */
 export function collectActiveAlerts(
   alertsConfig: readonly StatusAlertConfig[] | undefined,
   states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
@@ -375,7 +400,7 @@ export function collectActiveAlerts(
   for (const cfg of alertsConfig) {
     if (!cfg?.entity) continue;
     const st = states[cfg.entity];
-    if (st?.state !== "on") continue;
+    if (!st || !_isAlertStateActive(st.state, cfg)) continue;
 
     const defaults = resolveAlertMeta(cfg.kind);
     const severity: StatusAlertSeverity = cfg.severity ?? defaults.severity;

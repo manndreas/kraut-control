@@ -274,7 +274,6 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="actuator_at_capacity",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         is_on_fn=lambda d: any(state == "at_capacity" for _, state in d.result.capacity_states),
         extra_attrs_fn=_actuator_at_capacity_attributes,
     ),
@@ -282,7 +281,6 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         key="action_hint_active",
         translation_key="action_hint_active",
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         is_on_fn=lambda d: bool(d.result.action_hints),
         extra_attrs_fn=_action_hint_active_attributes,
     ),
@@ -290,7 +288,6 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         key="phase_plan_due",
         translation_key="phase_plan_due",
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         is_on_fn=lambda _d: False,
         coord_is_on_fn=lambda c: _phase_plan_due_state(c)[0],
         extra_attrs_fn=_phase_plan_due_attributes,
@@ -299,7 +296,6 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         key="harvest_slot_open",
         translation_key="harvest_slot_open",
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         is_on_fn=lambda _d: False,
         coord_is_on_fn=_harvest_slot_open_state,
         extra_attrs_fn=_harvest_slot_open_attributes,
@@ -422,6 +418,8 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
     """Subentry-scoped safety or diagnostic binary sensor driven by a description."""
 
     entity_description: KrautControlSubentryBinarySensorDescription
+    # Keep localized diagnostic attributes (e.g. lung-room mold detail) out of HA Recorder DB.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,

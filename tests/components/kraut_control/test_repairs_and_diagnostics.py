@@ -1397,3 +1397,227 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     assert arch_dump["metadata"]["run_name"] == REDACTED
     assert "timelapse_path" not in arch_dump
     assert arch_dump["timelapse_paths"] == REDACTED
+
+
+async def test_optional_auxiliary_entities_do_not_trigger_growbox_device_fault(
+    hass: HomeAssistant,
+) -> None:
+    """Offline cameras, weather, or curing jars do not raise growbox device_fault; critical sensors do."""
+    from homeassistant.config_entries import ConfigSubentryData
+    from homeassistant.const import STATE_UNAVAILABLE
+
+    from custom_components.kraut_control.const import (
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_CONTAINER_TEMP_SENSOR,
+        CONF_LEAK_SENSOR,
+        CONF_OUTDOOR_HUMIDITY_SENSOR,
+        CONF_OUTDOOR_WEATHER_ENTITY,
+        CONF_TENT_CAMERAS,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+    )
+
+    hass.states.async_set("sensor.aux_t", "24.0")
+    hass.states.async_set("sensor.aux_h", "55.0")
+    hass.states.async_set("binary_sensor.aux_leak", "off")
+    hass.states.async_set("camera.aux_cam", STATE_UNAVAILABLE)
+    hass.states.async_set("image.aux_img", STATE_UNAVAILABLE)
+    hass.states.async_set("weather.aux_home", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.aux_outdoor_rh", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.aux_jar_rh", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.aux_jar_t", STATE_UNAVAILABLE)
+
+    jar_sub = ConfigSubentryData(
+        data={
+            CONF_CONTAINER_NAME: "BLE Jar",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.aux_jar_rh",
+            CONF_CONTAINER_TEMP_SENSOR: "sensor.aux_jar_t",
+        },
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        title="BLE Jar",
+        unique_id="aux_jar_uid",
+    )
+    entry = make_growbox_entry(
+        name="Aux Fault Tent",
+        temp_sensors=("sensor.aux_t",),
+        humidity_sensors=("sensor.aux_h",),
+        operating_mode="advisor",
+        options={
+            CONF_LEAK_SENSOR: "binary_sensor.aux_leak",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.aux_home",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.aux_outdoor_rh",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.aux_cam"},
+                {"entity_id": "image.aux_img"},
+            ],
+        },
+        subentries_data=(jar_sub,),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    coord = entry.runtime_data.coordinator
+    await coord.async_refresh()
+
+    # Optional auxiliary entities are still tracked for missing-entity repairs via SSOT
+    all_refs = collect_referenced_sensor_entities(entry)
+    assert {
+        "camera.aux_cam",
+        "image.aux_img",
+        "weather.aux_home",
+        "sensor.aux_outdoor_rh",
+        "sensor.aux_jar_rh",
+        "sensor.aux_jar_t",
+    } <= all_refs
+
+    # But their unavailability does NOT raise growbox-level device_fault sensor_unavailable
+    assert "sensor_unavailable" not in coord.data.device_fault_reasons
+    assert coord.data.device_fault_entities == ()
+
+    # Conversely, an unavailable control-critical leak sensor DOES trigger sensor_unavailable
+    hass.states.async_set("binary_sensor.aux_leak", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    assert "sensor_unavailable" in coord.data.device_fault_reasons
+    assert "binary_sensor.aux_leak" in coord.data.device_fault_entities
+
+
+async def test_rebind_repair_cleans_orphaned_device_bindings_camera_cadence_and_checks_irrigation_dups(
+    hass: HomeAssistant,
+) -> None:
+    """Verify device_binding subentry cleanup, camera cadence reset, and irrigation duplicate rejection."""
+    from homeassistant.config_entries import ConfigSubentryData
+    from homeassistant.data_entry_flow import FlowResultType
+
+    from custom_components.kraut_control.const import (
+        CONF_BINDING_CONTROL_ENTITY,
+        CONF_BINDING_MODE_SELECT,
+        CONF_BINDING_POWER_SENSOR,
+        CONF_BINDING_POWER_SWITCH,
+        CONF_CAMERA_SNAPSHOTS_PER_DAY,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_TENT_CAMERAS,
+        CONF_ZONE_NAME,
+        SUBENTRY_TYPE_DEVICE_BINDING,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.repairs import (
+        CONF_REMOVE_ENTITY,
+        CONF_REPLACEMENT_ENTITY,
+        ISSUE_MISSING_ENTITY_PREFIX,
+        async_create_fix_flow,
+    )
+
+    hass.states.async_set("sensor.rb_t", "24.0")
+    hass.states.async_set("sensor.rb_h", "55.0")
+    hass.states.async_set("switch.rb_pump1", "off")
+    hass.states.async_set("switch.rb_plug_a", "on")
+    hass.states.async_set("fan.rb_circ_b", "on")
+    hass.states.async_set("select.rb_mode_c", "On")
+    hass.states.async_set("fan.rb_circ_c", "on")
+    # Missing entities: fan.rb_circ_a, switch.rb_plug_b, switch.rb_plug_c, camera.rb_last, switch.rb_pump2_gone
+
+    bind_a = ConfigSubentryData(
+        data={
+            CONF_BINDING_CONTROL_ENTITY: "fan.rb_circ_a",
+            CONF_BINDING_POWER_SWITCH: "switch.rb_plug_a",
+        },
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+        title="Bind A",
+        unique_id="bind_a",
+    )
+    bind_b = ConfigSubentryData(
+        data={
+            CONF_BINDING_CONTROL_ENTITY: "fan.rb_circ_b",
+            CONF_BINDING_POWER_SWITCH: "switch.rb_plug_b",
+        },
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+        title="Bind B",
+        unique_id="bind_b",
+    )
+    bind_c = ConfigSubentryData(
+        data={
+            CONF_BINDING_CONTROL_ENTITY: "fan.rb_circ_c",
+            CONF_BINDING_MODE_SELECT: "select.rb_mode_c",
+            CONF_BINDING_POWER_SENSOR: "sensor.rb_watt_c_gone",
+        },
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+        title="Bind C",
+        unique_id="bind_c",
+    )
+    irr_z1 = ConfigSubentryData(
+        data={CONF_ZONE_NAME: "Zone 1", CONF_IRRIGATION_ACTUATOR: "switch.rb_pump1"},
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Zone 1",
+        unique_id="rb_z1",
+    )
+    irr_z2 = ConfigSubentryData(
+        data={CONF_ZONE_NAME: "Zone 2", CONF_IRRIGATION_ACTUATOR: "switch.rb_pump2_gone"},
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Zone 2",
+        unique_id="rb_z2",
+    )
+    entry = make_growbox_entry(
+        name="Rebind Consistency Tent",
+        temp_sensors=("sensor.rb_t",),
+        humidity_sensors=("sensor.rb_h",),
+        circulation_fans=("fan.rb_circ_a", "fan.rb_circ_b", "fan.rb_circ_c"),
+        operating_mode="advisor",
+        options={
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.rb_last"}],
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: 2,
+        },
+        subentries_data=(bind_a, bind_b, bind_c, irr_z1, irr_z2),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    from custom_components.kraut_control.repairs.flows import RebindMissingEntityRepairFlow
+
+    async def _run_repair(missing_eid: str, payload: dict[str, Any]) -> Any:
+        flow = await async_create_fix_flow(
+            hass,
+            f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_{missing_eid}",
+            {"entry_id": entry.entry_id, "missing_entity_id": missing_eid},
+        )
+        assert isinstance(flow, RebindMissingEntityRepairFlow)
+        flow.hass = hass
+        return await flow.async_step_init(payload)
+
+    # 1) Unbinding optional tent actuator fan.rb_circ_a removes orphaned device_binding Bind A
+    res_a = await _run_repair("fan.rb_circ_a", {CONF_REMOVE_ENTITY: True})
+    assert res_a["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert not any(sub.title == "Bind A" for sub in entry.subentries.values())
+
+    # 2) Unbinding last aux slot switch.rb_plug_b removes now-empty device_binding Bind B
+    res_b = await _run_repair("switch.rb_plug_b", {CONF_REMOVE_ENTITY: True})
+    assert res_b["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert not any(sub.title == "Bind B" for sub in entry.subentries.values())
+
+    # 3) Unbinding one of two aux slots on Bind C preserves Bind C with its remaining mode_select
+    res_c = await _run_repair("sensor.rb_watt_c_gone", {CONF_REMOVE_ENTITY: True})
+    assert res_c["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    surviving_c = next((s for s in entry.subentries.values() if s.title == "Bind C"), None)
+    assert surviving_c is not None
+    assert surviving_c.data.get(CONF_BINDING_MODE_SELECT) == "select.rb_mode_c"
+    assert CONF_BINDING_POWER_SENSOR not in surviving_c.data
+
+    # 4) Unbinding last camera resets CONF_CAMERA_SNAPSHOTS_PER_DAY to 0
+    res_cam = await _run_repair("camera.rb_last", {CONF_REMOVE_ENTITY: True})
+    assert res_cam["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert CONF_TENT_CAMERAS not in entry.options
+    assert entry.options[CONF_CAMERA_SNAPSHOTS_PER_DAY] == 0
+
+    # 5) Rebinding Zone 2's missing irrigation actuator to Zone 1's active actuator is rejected
+    res_dup = await _run_repair(
+        "switch.rb_pump2_gone",
+        {CONF_REPLACEMENT_ENTITY: "switch.rb_pump1"},
+    )
+    assert res_dup["type"] is FlowResultType.FORM
+    assert res_dup["errors"] == {CONF_REPLACEMENT_ENTITY: "actuator_already_assigned"}

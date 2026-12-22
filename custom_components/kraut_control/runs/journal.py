@@ -137,6 +137,21 @@ def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> floa
     return best_after[1] if best_after is not None else None
 
 
+def parse_stat_start_utc(raw_start: Any) -> datetime | None:
+    """Parse a Recorder Long-Term Statistics ``start`` timestamp (epoch or datetime) to UTC."""
+    if (
+        isinstance(raw_start, (int, float))
+        and not isinstance(raw_start, bool)
+        and math.isfinite(raw_start)
+    ):
+        return datetime.fromtimestamp(float(raw_start), tz=UTC)
+    if isinstance(raw_start, datetime):
+        return (
+            raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start.astimezone(UTC)
+        )
+    return None
+
+
 def _pick_closest_stat_mean(
     rows: Sequence[Mapping[str, Any]], target_utc: datetime
 ) -> float | None:
@@ -147,20 +162,10 @@ def _pick_closest_stat_mean(
         num = _parse_numeric_state(row.get("mean"))
         if num is None:
             continue
-        # LTS "start" is a float epoch on newer HA versions and a datetime on older ones.
-        raw_start = row.get("start")
-        if (
-            isinstance(raw_start, (int, float))
-            and not isinstance(raw_start, bool)
-            and math.isfinite(raw_start)
-        ):
-            row_epoch = float(raw_start)
-        elif isinstance(raw_start, datetime):
-            aware = raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start
-            row_epoch = aware.timestamp()
-        else:
+        start_utc = parse_stat_start_utc(row.get("start"))
+        if start_utc is None:
             continue
-        dist = abs(row_epoch - target_epoch)
+        dist = abs(start_utc.timestamp() - target_epoch)
         if best is None or dist < best[0]:
             best = (dist, num)
     return best[1] if best is not None else None

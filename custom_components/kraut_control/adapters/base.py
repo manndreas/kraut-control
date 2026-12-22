@@ -26,7 +26,7 @@ from ..engine.models import (
     ActuatorStateSnapshot,
     PriorityTier,
 )
-from ..entity_state import is_state_unavailable, power_watts_from_state
+from ..entity_state import is_state_unavailable, power_watts_from_state, supported_features
 from .override import ManualOverrideTracker
 
 _LOGGER = logging.getLogger(__name__)
@@ -71,8 +71,7 @@ def variable_if_feature(
         ):
             return "variable" if bool(reg_entry.supported_features & feature_flag) else "binary"
         return missing_default
-    raw = state.attributes.get("supported_features", 0)
-    features = int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0
+    features = supported_features(state)
     has_feature = bool(features & feature_flag)
     # Some integrations omit supported_features flags while still reporting position/percentage.
     if attr_fallback is not None:
@@ -188,6 +187,11 @@ class HardwareAdapter(ABC):
     def mode_entity_id(self) -> str | None:
         """Return optional external controller mode select entity ID (e.g. AC Infinity UIS)."""
         return None
+
+    @property
+    def auto_takeover_mode(self) -> bool:
+        """Return True when this adapter automatically takes over conflicting external modes."""
+        return False
 
     def has_controller_mode_conflict(self) -> bool:
         """Return True when an external controller mode blocks KrautControl speed writes."""

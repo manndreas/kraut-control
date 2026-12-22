@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from homeassistant.config_entries import ConfigEntry
 
+from .cameras import resolve_configured_cameras
 from .const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
@@ -499,65 +500,94 @@ def form_draft_to_stored_bindings(
     return merged
 
 
-def _collect_camera_entities(options: Mapping[str, Any]) -> set[str]:
-    refs: set[str] = set()
-    raw_cameras = options.get(CONF_TENT_CAMERAS)
-    if isinstance(raw_cameras, (list, tuple)):
-        for item in raw_cameras:
-            if isinstance(item, Mapping):
-                cam_eid = item.get("entity_id")
-                if isinstance(cam_eid, str) and cam_eid.strip():
-                    refs.add(cam_eid.strip())
-    return refs
+_CONTROL_CRITICAL_OPTION_SENSOR_KEYS: Final[tuple[str, ...]] = (
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_LEAK_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_CO2_SENSOR,
+    CONF_POWER_SENSOR,
+)
+_OPTIONAL_OPTION_SENSOR_KEYS: Final[tuple[str, ...]] = (
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
+)
+_CONTROL_CRITICAL_SUBENTRY_SENSOR_KEYS: Final[tuple[str, ...]] = (
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_PUMP_POWER_SENSOR,
+    CONF_EC_SENSOR,
+    CONF_PH_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
+    CONF_BINDING_POWER_SENSOR,
+)
+_OPTIONAL_SUBENTRY_SENSOR_KEYS: Final[tuple[str, ...]] = (
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_TEMP_SENSOR,
+)
 
 
-def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
-    """Collect all non-actuator source entity IDs referenced by ``entry`` and subentries."""
-    refs: set[str] = set()
-    for list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
-        for item in entry.data.get(list_key, ()):
+def _add_mapping_entity_refs(
+    refs: set[str],
+    mapping: Mapping[str, Any],
+    *,
+    single_keys: tuple[str, ...] = (),
+    list_keys: tuple[str, ...] = (),
+) -> None:
+    for key in single_keys:
+        val = mapping.get(key)
+        if isinstance(val, str) and val:
+            refs.add(val)
+    for list_key in list_keys:
+        for item in mapping.get(list_key, ()):
             if isinstance(item, str) and item:
                 refs.add(item)
 
-    for binding in iter_stored_device_bindings(entry.data):
-        if binding.power_sensor is not None:
-            refs.add(binding.power_sensor)
 
-    for opt_key in (
-        CONF_IR_LEAF_TEMP_SENSOR,
-        CONF_TENT_DOOR_SENSOR,
-        CONF_LEAK_SENSOR,
-        CONF_PPFD_SENSOR,
-        CONF_CO2_SENSOR,
-        CONF_POWER_SENSOR,
-        CONF_OUTDOOR_WEATHER_ENTITY,
-        CONF_OUTDOOR_HUMIDITY_SENSOR,
-    ):
-        val = entry.options.get(opt_key)
-        if isinstance(val, str) and val:
-            refs.add(val)
+def collect_referenced_sensor_entities(
+    entry: ConfigEntry[Any],
+    *,
+    include_optional_auxiliary: bool = True,
+) -> set[str]:
+    """Collect non-actuator source entity IDs referenced by ``entry`` and subentries.
 
-    refs.update(_collect_camera_entities(entry.options))
+    When ``include_optional_auxiliary`` is ``False``, comfort/advisory entities that do not
+    govern growbox climate control (cameras, outdoor weather/humidity, and external curing
+    jar probes) are omitted so transient outages do not raise a growbox ``device_fault``.
+    """
+    refs: set[str] = set()
+    _add_mapping_entity_refs(
+        refs,
+        entry.data,
+        list_keys=(CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS),
+    )
+    refs.update(
+        binding.power_sensor
+        for binding in iter_stored_device_bindings(entry.data)
+        if binding.power_sensor is not None
+    )
 
+    opt_keys = (
+        (*_CONTROL_CRITICAL_OPTION_SENSOR_KEYS, *_OPTIONAL_OPTION_SENSOR_KEYS)
+        if include_optional_auxiliary
+        else _CONTROL_CRITICAL_OPTION_SENSOR_KEYS
+    )
+    _add_mapping_entity_refs(refs, entry.options, single_keys=opt_keys)
+    if include_optional_auxiliary:
+        refs.update(cam.entity_id for cam in resolve_configured_cameras(entry.options))
+
+    sub_single_keys = (
+        (*_CONTROL_CRITICAL_SUBENTRY_SENSOR_KEYS, *_OPTIONAL_SUBENTRY_SENSOR_KEYS)
+        if include_optional_auxiliary
+        else _CONTROL_CRITICAL_SUBENTRY_SENSOR_KEYS
+    )
     for sub in entry.subentries.values():
-        for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS, CONF_WINDOW_SENSORS):
-            for item in sub.data.get(list_key, ()):
-                if isinstance(item, str) and item:
-                    refs.add(item)
-        for single_key in (
-            CONF_SOIL_MOISTURE_SENSOR,
-            CONF_RESERVOIR_EMPTY_SENSOR,
-            CONF_PUMP_POWER_SENSOR,
-            CONF_EC_SENSOR,
-            CONF_PH_SENSOR,
-            CONF_WATER_TEMP_SENSOR,
-            CONF_CONTAINER_HUMIDITY_SENSOR,
-            CONF_CONTAINER_TEMP_SENSOR,
-            CONF_BINDING_POWER_SENSOR,
-        ):
-            val = sub.data.get(single_key)
-            if isinstance(val, str) and val:
-                refs.add(val)
+        _add_mapping_entity_refs(
+            refs,
+            sub.data,
+            single_keys=sub_single_keys,
+            list_keys=(CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS, CONF_WINDOW_SENSORS),
+        )
 
     return refs
 

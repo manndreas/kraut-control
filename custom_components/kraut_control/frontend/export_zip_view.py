@@ -11,7 +11,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, tzinfo
 from pathlib import Path, PurePosixPath
-from typing import Any, Final, cast
+from typing import Any, BinaryIO, Final, cast
 
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
@@ -46,7 +46,38 @@ from .snapshots_view import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_STREAM_CHUNK_BYTES: Final = 64 * 1024
+_STREAM_CHUNK_BYTES: Final = 256 * 1024
+_TMP_SUBDIR_NAME: Final = ".tmp"
+_TMP_ZIP_PREFIX: Final = "kraut_control_export_"
+
+
+def cleanup_stale_export_temp_files(export_dir: Path) -> int:
+    """Remove leftover temporary ZIP files from ``<export_dir>/.tmp/`` after abrupt restarts."""
+    tmp_dir = export_dir / _TMP_SUBDIR_NAME
+    if tmp_dir.is_symlink() or not tmp_dir.is_dir():
+        return 0
+    removed = 0
+    try:
+        entries = list(tmp_dir.iterdir())
+    except OSError:
+        return 0
+    for item in entries:
+        if item.is_symlink() or not item.is_file():
+            continue
+        if not item.name.startswith(_TMP_ZIP_PREFIX) or item.suffix != ".zip":
+            continue
+        try:
+            item.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            _LOGGER.debug("Failed removing stale export temp file %s", item)
+    return removed
+
+
+async def async_cleanup_stale_export_temp_files(hass: HomeAssistant) -> int:
+    """Clean up stale temporary ZIP archives off the event loop during startup."""
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    return await hass.async_add_executor_job(cleanup_stale_export_temp_files, export_dir)
 
 
 def _zip_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
@@ -222,9 +253,14 @@ def _write_export_zip_to_tempfile(
     """Write ``report.md``, ``report.json``, optional ``climate.csv``, and verified media files."""
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    tmp_dir = base_dir / _TMP_SUBDIR_NAME
+    tmp_dir.mkdir(parents=True, exist_ok=True)
 
+    # Stage temp ZIPs under <export_dir>/.tmp/ instead of OS /tmp tmpfs so large exports
+    # cannot exhaust RAM-backed temp partitions.
     with tempfile.NamedTemporaryFile(
-        prefix="kraut_control_export_",
+        dir=tmp_dir,
+        prefix=_TMP_ZIP_PREFIX,
         suffix=".zip",
         delete=False,
     ) as tmp:
@@ -309,10 +345,20 @@ def _write_export_zip_to_tempfile(
         raise
 
 
-def _read_file_chunk(path: Path, offset: int, size: int) -> bytes:
-    with path.open("rb") as fh:
-        fh.seek(offset)
-        return fh.read(size)
+def _open_binary_file(path: Path) -> BinaryIO:
+    return path.open("rb")
+
+
+def _read_handle_chunk(fh: BinaryIO, size: int) -> bytes:
+    return fh.read(size)
+
+
+def _close_and_unlink(fh: BinaryIO | None, path: Path) -> None:
+    try:
+        if fh is not None:
+            fh.close()
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def _unlink_file(path: Path) -> None:
@@ -500,21 +546,21 @@ class KrautControlExportZipView(HomeAssistantView):
                 "X-Content-Type-Options": "nosniff",
             },
         )
+        fh: BinaryIO | None = None
         try:
             await response.prepare(request)
-            offset = 0
-            while offset < total_size:
+            fh = await hass.async_add_executor_job(_open_binary_file, tmp_path)
+            while True:
                 chunk = await hass.async_add_executor_job(
-                    _read_file_chunk,
-                    tmp_path,
-                    offset,
+                    _read_handle_chunk,
+                    fh,
                     _STREAM_CHUNK_BYTES,
                 )
                 if not chunk:
                     break
                 await response.write(chunk)
-                offset += len(chunk)
             await response.write_eof()
             return response
         finally:
-            await hass.async_add_executor_job(_unlink_file, tmp_path)
+            # Shield cleanup so client disconnects/task cancellation still close and unlink.
+            await asyncio.shield(hass.async_add_executor_job(_close_and_unlink, fh, tmp_path))

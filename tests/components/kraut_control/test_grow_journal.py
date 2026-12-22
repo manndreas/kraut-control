@@ -730,7 +730,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     )
     resp_last_only = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
     assert resp_last_only.status == 200
-    with patch.object(Path, "read_bytes", side_effect=OSError("disk error")):
+    with patch.object(Path, "stat", side_effect=OSError("disk error")):
         resp_ioerr = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
         assert resp_ioerr.status == 404
 
@@ -1055,11 +1055,13 @@ async def test_ux06_active_run_zip_and_snapshot_view_timelapse_generation(
     snap_req = MagicMock()
     snap_req.app = {KEY_HASS: hass}
     snap_req.headers = {}
+    from aiohttp import web
+
     snap_resp = await snap_view.get(snap_req, tent.entry_id, tl_rel)
+    assert isinstance(snap_resp, web.FileResponse)
     assert snap_resp.status == 200
     assert snap_resp.content_type == "image/gif"
-    assert isinstance(snap_resp.body, (bytes, bytearray))
-    assert bytes(snap_resp.body).startswith(b"GIF8")
+    assert (await hass.async_add_executor_job(tl_path.read_bytes)).startswith(b"GIF8")
 
     # 6) Disabling CONF_CAMERA_TIMELAPSE_GIF omits timelapse from ZIP & journal generation URL
     hass.config_entries.async_update_entry(

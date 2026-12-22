@@ -6,8 +6,12 @@ from typing import Any
 
 from homeassistant.helpers import entity_registry as er
 
+from ...bindings import iter_stored_device_bindings
+from ...coercion import opt_str
 from ...const import (
+    CONF_BINDING_POWER_SENSOR,
     CONF_POWER_SENSOR,
+    CONF_PUMP_POWER_SENSOR,
     CONF_ROOM_NAME,
 )
 from ...identifiers import config_entry_unique_id, entry_display_name
@@ -18,6 +22,7 @@ from .common import (
     _LOGBOOK_ROWS,
     _lookup_entity_id,
     _pack_tile_pair,
+    _resolve_dashboard_nav_path,
     _tile_if_present,
 )
 from .guide_context import _show_field_guide_for_entry
@@ -165,9 +170,22 @@ def _build_energy_section(
         "heading_style": "title",
         "icon": "mdi:lightning-bolt-outline",
     }
-    raw_power = entry.options.get(CONF_POWER_SENSOR)
-    if isinstance(raw_power, str) and raw_power.strip():
-        heading["badges"] = [{"type": "entity", "entity": raw_power.strip()}]
+    power_sensors: list[str] = []
+
+    def _add_power(raw_eid: Any) -> None:
+        if (eid := opt_str(raw_eid)) is not None and eid not in power_sensors:
+            power_sensors.append(eid)
+
+    _add_power(entry.options.get(CONF_POWER_SENSOR))
+    for binding in iter_stored_device_bindings(entry.data):
+        _add_power(binding.power_sensor)
+    coord = entry.runtime_data.coordinator
+    for irr_sub in coord.irrigation_zone_subentries:
+        _add_power(irr_sub.data.get(CONF_PUMP_POWER_SENSOR))
+    for bind_sub in coord.device_binding_subentries:
+        _add_power(bind_sub.data.get(CONF_BINDING_POWER_SENSOR))
+    if power_sensors:
+        heading["badges"] = [{"type": "entity", "entity": eid} for eid in power_sensors]
     return {
         "type": "grid",
         "cards": [heading, *energy_cards],
@@ -210,24 +228,34 @@ def _build_field_guide_tip_section(
     *,
     language: str,
     force: bool = False,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any] | None:
     """Build contextual live Field Guide Phase Tip section when enabled or requested."""
     if not force and not _show_field_guide_for_entry(entry):
         return None
     name = entry_display_name(entry)
+    heading: dict[str, Any] = {
+        "type": "heading",
+        "heading": cockpit_guide_heading(language),
+        "heading_style": "title",
+        "icon": "mdi:book-open-page-variant-outline",
+    }
+    if (
+        guide_nav := _resolve_dashboard_nav_path(
+            FIELD_GUIDE_VIEW_PATH,
+            standalone=standalone,
+            sidebar_enabled=sidebar_enabled,
+        )
+    ) is not None:
+        heading["tap_action"] = {
+            "action": "navigate",
+            "navigation_path": guide_nav,
+        }
     return {
         "type": "grid",
         "cards": [
-            {
-                "type": "heading",
-                "heading": cockpit_guide_heading(language),
-                "heading_style": "title",
-                "icon": "mdi:book-open-page-variant-outline",
-                "tap_action": {
-                    "action": "navigate",
-                    "navigation_path": FIELD_GUIDE_VIEW_PATH,
-                },
-            },
+            heading,
             {
                 "type": "custom:kraut-control-phase-tip-card",
                 "growbox": name,
