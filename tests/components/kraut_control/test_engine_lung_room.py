@@ -13,6 +13,7 @@ from custom_components.kraut_control.engine import (
     ControllerConfig,
     ControllerStatus,
     GrowthPhase,
+    LungRoomAssistContext,
     LungRoomDemand,
     LungRoomStatus,
     OperatingMode,
@@ -25,6 +26,7 @@ from custom_components.kraut_control.engine import (
     ZoneKind,
     arbitrate_lung_room,
     evaluate_tick,
+    reconcile_lung_room_assist,
     resolve_effective_targets,
 )
 
@@ -2340,3 +2342,114 @@ def test_idea8_stage1_co2_kwl_fresh_air_boost() -> None:
     arb_quiet = arbitrate_lung_room((high_co2.lung_room_demand,), kwl_targets)
     assert arb_quiet.commands[0].level_pct == pytest.approx(30.0)
     assert arb_quiet.commands[0].reason_key == "arbiter_quiet_hours_cap"
+
+
+def test_kwl_free_heat_and_hum_assist_reconciliation_and_co2_no_false_credit() -> None:
+    """Verify KWL heat/hum boosts reconcile assist status while CO2-only boosts never fake climate credit."""
+    t0 = datetime(2026, 6, 15, 11, 59, tzinfo=UTC)
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)  # day 22-26 °C, RH 55-70
+    kwl_only = SharedLungRoomTargets(ventilation_id="fan.kwl")
+    cfg = ControllerConfig(min_room_ventilation_pct=15.0, max_room_ventilation_pct=75.0)
+    prev_counters = PersistentCounters(last_tick_utc=t0)
+
+    # 1) Cold tent (19 °C), room 19 °C, warm outdoor 26 °C -> KWL free heating assist
+    heat_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 55.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 26.0, 45.0),
+        config=cfg,
+        counters=prev_counters,
+    )
+    heat_res = evaluate_tick(heat_snap)
+    assert heat_res.status is ControllerStatus.OUT_OF_RANGE
+    assert heat_res.reason_key == "out_of_range_too_cold"
+    assert heat_res.lung_room_demand is not None
+    assert heat_res.lung_room_demand.ventilation_boost_axis == "heat"
+    assert heat_res.counters.unmet_demand.unmet_heating_hours > 0.0
+    arb_heat = arbitrate_lung_room((heat_res.lung_room_demand,), kwl_only)
+    rec_heat = reconcile_lung_room_assist(
+        heat_res,
+        snapshot=heat_snap,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_heat),
+    )
+    assert rec_heat.status is ControllerStatus.HEATING
+    assert rec_heat.reason_key == "lung_room_heating_assist"
+    assert rec_heat.counters.unmet_demand.unmet_heating_hours == 0.0
+
+    # 2) Dry tent (25.5 °C, 35% RH), room 24 °C / 35%, humid outdoor 22 °C / 70% -> KWL humidify assist
+    hum_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.5, 35.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 35.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 22.0, 70.0),
+        config=cfg,
+        counters=prev_counters,
+    )
+    hum_res = evaluate_tick(hum_snap)
+    assert hum_res.status is ControllerStatus.OUT_OF_RANGE
+    assert hum_res.reason_key == "out_of_range_too_dry"
+    assert hum_res.lung_room_demand is not None
+    assert hum_res.lung_room_demand.ventilation_boost_axis == "humidify"
+    assert hum_res.counters.unmet_demand.unmet_humidify_hours > 0.0
+    arb_hum = arbitrate_lung_room((hum_res.lung_room_demand,), kwl_only)
+    rec_hum = reconcile_lung_room_assist(
+        hum_res,
+        snapshot=hum_snap,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_hum),
+    )
+    assert rec_hum.status is ControllerStatus.HUMIDIFYING
+    assert rec_hum.reason_key == "lung_room_humidifying_assist"
+    assert rec_hum.counters.unmet_demand.unmet_humidify_hours == 0.0
+
+    # 3) Hot tent (28 °C) requesting cooling on hot outdoor day (32 °C > room 27 °C, KWL cannot cool)
+    #    with low CO2 (350 ppm): KWL boosts strictly for CO2 -> labeled arbiter_co2_fresh_air_boost
+    #    and never falsely credits cool_assisted (even if quiet-hours cap changes reason_key).
+    hot_co2_cfg = ControllerConfig(
+        min_room_ventilation_pct=15.0,
+        max_room_ventilation_pct=75.0,
+        lung_room_quiet_hours_enabled=True,
+        lung_room_quiet_hours_start=time(11, 0),
+        lung_room_quiet_hours_end=time(14, 0),
+        lung_room_quiet_max_ventilation_pct=30.0,
+    )
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C, RH 45-55
+    co2_hot_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 52.0, co2_ppm=350.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.0, 50.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 32.0, 45.0),
+        config=cfg,
+        counters=prev_counters,
+    )
+    co2_hot_res = evaluate_tick(co2_hot_snap)
+    assert co2_hot_res.lung_room_demand is not None
+    assert co2_hot_res.lung_room_demand.request_cool is True
+    assert co2_hot_res.lung_room_demand.ventilation_boost_axis == "co2"
+    arb_co2 = arbitrate_lung_room((co2_hot_res.lung_room_demand,), kwl_only)
+    assert arb_co2.commands[0].reason_key == "arbiter_co2_fresh_air_boost"
+
+    # Under quiet-hours cap, arbiter emits arbiter_quiet_hours_cap; reconcile must still NOT fake cool assist.
+    co2_hot_quiet_snap = replace(co2_hot_snap, config=hot_co2_cfg)
+    co2_hot_quiet_res = evaluate_tick(co2_hot_quiet_snap)
+    assert co2_hot_quiet_res.lung_room_demand is not None
+    arb_co2_quiet = arbitrate_lung_room((co2_hot_quiet_res.lung_room_demand,), kwl_only)
+    assert arb_co2_quiet.commands[0].reason_key == "arbiter_quiet_hours_cap"
+    rec_co2_quiet = reconcile_lung_room_assist(
+        co2_hot_quiet_res,
+        snapshot=co2_hot_quiet_snap,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_co2_quiet),
+    )
+    assert rec_co2_quiet.status is ControllerStatus.OUT_OF_RANGE
+    assert rec_co2_quiet.reason_key == "out_of_range_too_warm"
+    assert rec_co2_quiet.counters.unmet_demand.unmet_cooling_hours > 0.0

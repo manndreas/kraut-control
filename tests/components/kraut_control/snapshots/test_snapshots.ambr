@@ -267,6 +267,7 @@
           'target_room_temp_c': None,
           'thermal_error_c': 3.5,
           'throttle_ventilation': False,
+          'ventilation_boost_axis': None,
           'window_open': False,
         }),
         'lung_room_metrics': dict({

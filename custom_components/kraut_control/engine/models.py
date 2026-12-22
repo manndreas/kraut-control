@@ -582,6 +582,9 @@ class LungRoomDemand:
     request_co2_ventilation: bool = False
     throttle_ventilation: bool = False
     desired_ventilation_pct: float | None = None
+    ventilation_boost_axis: (
+        Literal["mold", "dehumidify", "cool", "heat", "humidify", "co2"] | None
+    ) = None
     close_shading: bool = False
     room_mold_breach: bool = False
     max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT

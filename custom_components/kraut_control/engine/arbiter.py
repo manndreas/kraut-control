@@ -779,12 +779,16 @@ def _build_ventilation_commands(
         )
         has_p1_mold = any(d.room_mold_breach for d in boost_demands)
         co2_only_boost = all(
-            d.request_co2_ventilation
-            and not d.request_dehumidify
-            and not d.request_cool
-            and not d.request_heat
-            and not d.request_humidify
-            and not d.room_mold_breach
+            d.ventilation_boost_axis == "co2"
+            or (
+                d.ventilation_boost_axis is None
+                and d.request_co2_ventilation
+                and not d.request_dehumidify
+                and not d.request_cool
+                and not d.request_heat
+                and not d.request_humidify
+                and not d.room_mold_breach
+            )
             for d in boost_demands
         )
         reason_key = (

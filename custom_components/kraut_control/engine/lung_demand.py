@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from ..const import (
     DEFAULT_CO2_DEPLETION_PPM,
@@ -137,6 +138,9 @@ def _is_cold_outdoor_blocked(
     )
 
 
+_VentilationBoostAxis = Literal["mold", "dehumidify", "cool", "heat", "humidify", "co2"]
+
+
 def _select_desired_room_vent_pct(
     *,
     room_mold_breach: bool,
@@ -152,17 +156,17 @@ def _select_desired_room_vent_pct(
     outdoor_feas: VentilationFeasibility | None,
     min_vent: float,
     max_vent: float,
-) -> float | None:
+) -> tuple[float | None, _VentilationBoostAxis | None]:
     if room_mold_breach and (
         outdoor_feas is None
         or not outdoor_feas.humidity_axis_known
         or outdoor_feas.can_dehumidify_target
     ):
         # P1 mold guard overrides comfort KWL ceiling up to 100%
-        return 100.0
+        return 100.0, "mold"
     # P3 cooling yields to humidification throttling; P1 high_temp_override clears throttle_vent.
     if throttle_vent:
-        return min_vent
+        return min_vent, None
     if (
         req_dehum
         and not cold_outdoor_blocked
@@ -170,7 +174,7 @@ def _select_desired_room_vent_pct(
         and outdoor_feas.humidity_axis_known
         and outdoor_feas.can_dehumidify_target
     ):
-        return max_vent
+        return max_vent, "dehumidify"
     if (
         req_cool
         and not cold_outdoor_blocked
@@ -178,7 +182,7 @@ def _select_desired_room_vent_pct(
         and outdoor_feas.temp_axis_known
         and outdoor_feas.can_cool_target
     ):
-        return max_vent
+        return max_vent, "cool"
     # CG-18: Use free outdoor heat or moisture via KWL when safe against room limits.
     if (
         req_heat
@@ -192,7 +196,7 @@ def _select_desired_room_vent_pct(
             and outdoor_feas.can_humidify_target
         )
     ):
-        return max_vent
+        return max_vent, "heat"
     if (
         req_hum
         and not cold_outdoor_blocked
@@ -201,11 +205,11 @@ def _select_desired_room_vent_pct(
         and outdoor_feas.humidity_axis_known
         and outdoor_feas.can_humidify_target
     ):
-        return max_vent
+        return max_vent, "humidify"
     # #8 Stage 1: Gentle P3 fresh-air boost on daytime CO2 depletion or high occupied-room CO2.
     if req_co2_vent and not cold_outdoor_blocked:
-        return round(max(min_vent, min(max_vent, DEFAULT_CO2_VENT_BOOST_PCT)), 1)
-    return None
+        return round(max(min_vent, min(max_vent, DEFAULT_CO2_VENT_BOOST_PCT)), 1), "co2"
+    return None, None
 
 
 def _project_room_rh_targets(
@@ -546,7 +550,7 @@ def build_lung_room_demand(
         min(max_vent, max(0.0, min(100.0, cfg.lung_room_quiet_max_ventilation_pct))),
     )
 
-    desired_vent_pct = _select_desired_room_vent_pct(
+    desired_vent_pct, vent_boost_axis = _select_desired_room_vent_pct(
         room_mold_breach=room_mold_breach,
         throttle_vent=throttle_vent,
         req_dehum=req_dehum,
@@ -614,6 +618,7 @@ def build_lung_room_demand(
             request_co2_ventilation=req_co2_vent and not signals.window_open,
             throttle_ventilation=throttle_vent,
             desired_ventilation_pct=desired_vent_pct,
+            ventilation_boost_axis=vent_boost_axis,
             close_shading=close_shading,
             room_mold_breach=room_mold_breach,
             max_room_rh_pct=cfg.lung_room_max_rh_pct,
@@ -655,6 +660,41 @@ def standby_lung_demand(
         window_open=window_open,
         max_room_rh_pct=max_room_rh_pct,
         reason_key="standby",
+    )
+
+
+def _vent_boost_assists_axes(
+    demand: LungRoomDemand | None,
+    *,
+    vent_boost_assisted: bool,
+    vent_requested_boost: bool,
+) -> tuple[bool, bool, bool, bool]:
+    """Return ``(heat, cool, hum, dehum)`` axes actively assisted by a Lung-Room KWL boost."""
+    if not (vent_boost_assisted and vent_requested_boost and demand is not None):
+        return False, False, False, False
+    axis = demand.ventilation_boost_axis
+    if axis is not None:
+        # CO2-only boosts must never credit thermal or moisture assist on unmet-demand counters.
+        return (
+            axis == "heat",
+            axis == "cool",
+            axis == "humidify",
+            axis in ("dehumidify", "mold"),
+        )
+    return (
+        bool(
+            demand.request_heat
+            and not demand.request_dehumidify
+            and not demand.cold_outdoor_unrecovered
+        ),
+        bool(demand.request_cool),
+        bool(
+            demand.request_humidify
+            and not demand.throttle_ventilation
+            and not demand.request_cool
+            and not demand.request_dehumidify
+        ),
+        bool(demand.request_dehumidify),
     )
 
 
@@ -701,14 +741,15 @@ def reconcile_lung_room_assist(
         and demand.desired_ventilation_pct is not None
         and demand.desired_ventilation_pct > 0.0
     )
-    heat_assisted = ActuatorRole.HEATER in active_roles
-    cool_assisted = ActuatorRole.COOLER in active_roles or (
-        vent_boost_assisted and vent_requested_boost and bool(demand and demand.request_cool)
+    heat_via_vent, cool_via_vent, hum_via_vent, dehum_via_vent = _vent_boost_assists_axes(
+        demand,
+        vent_boost_assisted=vent_boost_assisted,
+        vent_requested_boost=vent_requested_boost,
     )
-    hum_assisted = ActuatorRole.HUMIDIFIER in active_roles
-    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles or (
-        vent_boost_assisted and vent_requested_boost and bool(demand and demand.request_dehumidify)
-    )
+    heat_assisted = ActuatorRole.HEATER in active_roles or heat_via_vent
+    cool_assisted = ActuatorRole.COOLER in active_roles or cool_via_vent
+    hum_assisted = ActuatorRole.HUMIDIFIER in active_roles or hum_via_vent
+    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles or dehum_via_vent
 
     # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room,
     # and credit room-side saturation when a running room humidifier/cooler still cannot hold target.
