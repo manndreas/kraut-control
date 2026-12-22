@@ -15,6 +15,7 @@ from ..bindings import has_role_binding
 from ..cameras import resolve_configured_cameras
 from ..coercion import days_since as _days_since
 from ..coercion import opt_str as _opt_str
+from ..coercion import safe_float
 from ..const import (
     AI_CONVERSATION_MAX_TURNS,
     AI_HISTORY_MAX_MESSAGE_CHARS,
@@ -42,7 +43,6 @@ from ..engine.psychrometrics import evaluate_ventilation_feasibility
 from ..i18n import t
 from ..identifiers import entry_display_name, friendly_entity_name
 from ..runs.repository import runs_of
-from ..telemetry import safe_float
 from .capabilities import compute_live_growbox_power_watts, has_energy_data
 from .setup import evaluate_setup_advisor
 

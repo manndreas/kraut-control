@@ -7,22 +7,22 @@ import math
 import pytest
 
 from custom_components.kraut_control.engine import (
-    ActuatorRole,
-    MoistureEffect,
-    ThermalEffect,
     ZoneKind,
     absolute_humidity_g_m3,
-    actual_vapor_pressure_kpa,
-    actuator_side_effect_profile,
-    air_vpd_kpa,
     carbon_filter_wear_multiplier,
     compute_psychrometrics,
+    evaluate_ventilation_feasibility,
+    saturation_vapor_pressure_kpa,
+)
+from custom_components.kraut_control.engine.psychrometrics import (
+    actual_vapor_pressure_kpa,
+    air_vpd_kpa,
+    clamp_rh_pct,
     dew_point_c,
+    does_intake_worsen_dryness,
     effective_leaf_temperature_c,
     estimate_rh_at_temperature_pct,
-    evaluate_ventilation_feasibility,
     leaf_vpd_kpa,
-    saturation_vapor_pressure_kpa,
     would_dehumidifier_breach_temp_ceiling,
 )
 
@@ -147,13 +147,8 @@ def test_ventilation_feasibility_muggy_summer_and_anti_windup_authority() -> Non
     assert saturated.drying_authority_exhausted is True
 
 
-def test_actuator_side_effects_and_carbon_filter_humidity_wear() -> None:
+def test_dehumidifier_heat_trap_and_carbon_filter_humidity_wear() -> None:
     """Verify dehumidifier heat-trap detection during 60/60 drying and AKF wear curve."""
-    dehum = actuator_side_effect_profile(ActuatorRole.DEHUMIDIFIER)
-    assert dehum.thermal_effect is ThermalEffect.HEATS
-    assert dehum.moisture_effect is MoistureEffect.DEHUMIDIFIES
-    assert dehum.causes_heat_trap_in_closed_zone is True
-
     # In a 19.2 °C drying tent (max 20.0 °C), starting an in-tent compressor dehumidifier overheats
     assert would_dehumidifier_breach_temp_ceiling(19.2, 20.0, estimated_temp_rise_c=1.5) is True
     assert would_dehumidifier_breach_temp_ceiling(17.8, 20.0, estimated_temp_rise_c=1.5) is False
@@ -166,8 +161,6 @@ def test_actuator_side_effects_and_carbon_filter_humidity_wear() -> None:
 
 def test_psychrometrics_non_finite_rh_clamps_safely() -> None:
     """Non-finite RH inputs must clamp safely without relying on NaN comparison order."""
-    from custom_components.kraut_control.engine import clamp_rh_pct
-
     assert clamp_rh_pct(math.nan) == 1.0
     assert clamp_rh_pct(math.inf) == 100.0
     assert clamp_rh_pct(-math.inf) == 1.0
@@ -175,8 +168,6 @@ def test_psychrometrics_non_finite_rh_clamps_safely() -> None:
 
 def test_does_intake_worsen_dryness_distinguishes_dry_vs_synergistic_intake() -> None:
     """Distinguish dry-air cooling conflicts from cool/moist basement cooling synergy."""
-    from custom_components.kraut_control.engine import does_intake_worsen_dryness
-
     # Warm & dry tent (27.5 C / 45% RH) with dry room (23.5 C / 32% RH) -> worsens dryness
     assert (
         does_intake_worsen_dryness(

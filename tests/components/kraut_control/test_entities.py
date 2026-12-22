@@ -746,8 +746,12 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     await coord.async_refresh()
     # 0.3 kW * 0.1 h = 0.03 kWh
     assert coord.data.result.counters.energy_kwh_current_run == pytest.approx(0.03, abs=1e-3)
+    from custom_components.kraut_control.telemetry import read_standalone_power_watts_optional
+
     hass.states.async_set("sensor.tent_total_kw", "500", {"unit_of_measurement": "mW"})
-    assert coord._read_standalone_power_watts() == pytest.approx(0.5)
+    assert read_standalone_power_watts_optional(
+        hass, coord.entry.options, coord.adapters
+    ) == pytest.approx(0.5)
 
     # Resume Autopilot clears shared Lung-Room override tracker holds too
     room_rt = coord._domain_arbiter._rooms[coord._room_key]

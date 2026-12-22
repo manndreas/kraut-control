@@ -3,11 +3,12 @@
  */
 
 export { AI_MAX_PHOTOS } from "./constants.ts";
-export const AI_MAX_IMAGE_EDGE_PX = 1600;
-export const AI_JPEG_QUALITY = 0.84;
-export const AI_RETRY_JPEG_QUALITY = 0.68;
+
+const AI_MAX_IMAGE_EDGE_PX = 1600;
+const AI_JPEG_QUALITY = 0.84;
+const AI_RETRY_JPEG_QUALITY = 0.68;
 // Matches the backend kraut_control/ai_upload_photo 2 MB decoded-image cap.
-export const AI_MAX_FALLBACK_BYTES = 2 * 1024 * 1024;
+const AI_MAX_FALLBACK_BYTES = 2 * 1024 * 1024;
 
 const ALLOWED_FALLBACK_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 

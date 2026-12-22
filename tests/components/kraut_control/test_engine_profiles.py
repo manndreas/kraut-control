@@ -21,18 +21,17 @@ from custom_components.kraut_control.engine import (
     PersistentCounters,
     PriorityTier,
     RangeBand,
-    SafetyEvent,
     SubstrateType,
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
-    dli_from_ppfd,
     get_phase_profile,
     get_substrate_profile,
-    ppfd_from_dli,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.models import SafetyEvent
+from custom_components.kraut_control.engine.profiles import ppfd_from_dli
 
 
 def test_engine_and_const_are_pure_and_clock_free() -> None:
@@ -119,7 +118,7 @@ def test_photoperiod_vs_autoflower_decoupling_and_dli_ppfd_scaling() -> None:
     assert photo_flower.target_ppfd_umol is not None
     assert auto_flower.target_ppfd_umol is not None
     assert auto_flower.target_ppfd_umol.high < photo_flower.target_ppfd_umol.high
-    assert dli_from_ppfd(auto_flower.target_ppfd_umol.low, 20.0) == pytest.approx(40.0, abs=0.1)
+    assert auto_flower.target_ppfd_umol.low == pytest.approx(ppfd_from_dli(40.0, 20.0), abs=0.5)
 
     # Explicit schedule override and zero-boundary DLI/PPFD helpers
     overridden = resolve_effective_targets(
@@ -130,7 +129,6 @@ def test_photoperiod_vs_autoflower_decoupling_and_dli_ppfd_scaling() -> None:
     )
     assert overridden.hours_on == 19.0
     assert overridden.day_temp_c == RangeBand(25.5, 26.5)
-    assert dli_from_ppfd(0.0, 18.0) == 0.0
     assert ppfd_from_dli(35.0, 0.0) == 0.0
 
 
@@ -338,8 +336,6 @@ def test_non_finite_guards_and_immutable_fault_policy_table() -> None:
     with pytest.raises(ValueError, match="finite"):
         RangeBand(20.0, math.inf)
 
-    assert dli_from_ppfd(math.nan, 18.0) == 0.0
-    assert dli_from_ppfd(math.inf, 18.0) == 0.0
     assert ppfd_from_dli(math.nan, 18.0) == 0.0
     assert ppfd_from_dli(35.0, math.inf) == 0.0
     assert (

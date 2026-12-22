@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ...cameras import resolve_configured_cameras
+from ...coercion import safe_float
 from ...const import CONF_PPFD_SENSOR
 from ...coordinator.config import compute_clamped_option_update
 from ...engine import LightIntensityMode
@@ -27,7 +28,6 @@ from ...settings_catalog import (
     normalize_time_str,
     validate_setting_value,
 )
-from ...telemetry import safe_float
 from ..panel import async_sync_sidebar_dashboard
 from ..schemas import (
     SettingsExportPayload,

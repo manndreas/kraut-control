@@ -34,6 +34,7 @@ from ..const import (
 )
 from ..engine.models import ActuatorRole
 from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, WriteGuardConfig
+from .climate import ClimateActuatorAdapter
 from .composite import (
     UIS_CONFLICTING_MODES,
     AcInfinityUisAdapter,
@@ -41,7 +42,6 @@ from .composite import (
     SwitchedPowerAdapter,
 )
 from .entities import (
-    ClimateActuatorAdapter,
     CoverActuatorAdapter,
     FanActuatorAdapter,
     HumidifierActuatorAdapter,

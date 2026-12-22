@@ -25,15 +25,18 @@ from custom_components.kraut_control.engine import (
     ZoneEnvironment,
     ZoneKind,
     arbitrate_lung_room,
-    compute_light_schedule_decision,
-    compute_next_light_transition_utc,
-    evaluate_light_and_dark_guards,
-    evaluate_photoperiod_window,
     evaluate_tick,
-    integrate_dli_step,
     is_manual_inspection_light_active,
     is_time_in_window,
     resolve_effective_targets,
+)
+from custom_components.kraut_control.engine.photoperiod import (
+    LightScheduleParams,
+    compute_next_light_transition_utc,
+    evaluate_light_and_dark_guards,
+    evaluate_light_schedule,
+    evaluate_photoperiod_window,
+    integrate_dli_step,
 )
 
 from ._helpers import full_actuators
@@ -94,8 +97,9 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
 
     # Sunrise midpoint (10 min into 20-min ramp with min_dim=10% -> 55%)
     win_sunrise = evaluate_photoperiod_window(time(6, 10), lights_on_time=time(6, 0), hours_on=12.0)
-    dec_sunrise = compute_light_schedule_decision(
-        win_sunrise, hours_on=12.0, min_dim_percent=10.0, sunrise_ramp_minutes=20.0
+    dec_sunrise = evaluate_light_schedule(
+        win_sunrise,
+        LightScheduleParams(hours_on=12.0, min_dim_percent=10.0, sunrise_ramp_minutes=20.0),
     )
     assert dec_sunrise.turn_on is True
     assert dec_sunrise.level_pct == pytest.approx(55.0)
@@ -106,20 +110,25 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
         time(17, 50), lights_on_time=time(6, 0), hours_on=12.0, pre_dark_purge_minutes=20.0
     )
     assert win_sunset.in_pre_dark_purge is True
-    dec_sunset = compute_light_schedule_decision(
-        win_sunset, hours_on=12.0, min_dim_percent=10.0, sunset_ramp_minutes=20.0
+    dec_sunset = evaluate_light_schedule(
+        win_sunset,
+        LightScheduleParams(hours_on=12.0, min_dim_percent=10.0, sunset_ramp_minutes=20.0),
     )
     assert dec_sunset.level_pct == pytest.approx(55.0)
     assert dec_sunset.reason_key == "sunset_ramp"
 
     # Thermal linear dimming at 37 °C (halfway between 31 and 43 °C -> 55%) & P0 shutoff at 43.5 °C
     win_midday = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
-    dec_dim = compute_light_schedule_decision(win_midday, hours_on=12.0, canopy_temp_c=37.0)
+    dec_dim = evaluate_light_schedule(
+        win_midday, LightScheduleParams(hours_on=12.0, canopy_temp_c=37.0)
+    )
     assert dec_dim.thermal_dimming_active is True
     assert dec_dim.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert dec_dim.level_pct == pytest.approx(55.0)
 
-    dec_cutoff = compute_light_schedule_decision(win_midday, hours_on=12.0, canopy_temp_c=43.5)
+    dec_cutoff = evaluate_light_schedule(
+        win_midday, LightScheduleParams(hours_on=12.0, canopy_temp_c=43.5)
+    )
     assert dec_cutoff.turn_on is False
     assert dec_cutoff.thermal_shutoff_active is True
     assert dec_cutoff.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
@@ -329,59 +338,69 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
     win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
     band = seedling_targets.target_ppfd_umol
     assert band is not None
-    dec_hold = compute_light_schedule_decision(
+    dec_hold = evaluate_light_schedule(
         win_mid,
-        hours_on=18.0,
-        intensity_mode=LightIntensityMode.PPFD_TARGET,
-        phase_default_pct=35.0,
-        measured_ppfd_umol=band.midpoint,
-        target_ppfd_band=band,
-        current_light_pct=40.0,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            phase_default_pct=35.0,
+            measured_ppfd_umol=band.midpoint,
+            target_ppfd_band=band,
+            current_light_pct=40.0,
+        ),
     )
     assert dec_hold.level_pct == pytest.approx(40.0)
 
-    dec_up = compute_light_schedule_decision(
+    dec_up = evaluate_light_schedule(
         win_mid,
-        hours_on=18.0,
-        intensity_mode=LightIntensityMode.PPFD_TARGET,
-        phase_default_pct=35.0,
-        measured_ppfd_umol=band.low - 80.0,
-        target_ppfd_band=band,
-        current_light_pct=40.0,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            phase_default_pct=35.0,
+            measured_ppfd_umol=band.low - 80.0,
+            target_ppfd_band=band,
+            current_light_pct=40.0,
+        ),
     )
     assert 40.0 < dec_up.level_pct <= 42.0
 
-    dec_down = compute_light_schedule_decision(
+    dec_down = evaluate_light_schedule(
         win_mid,
-        hours_on=18.0,
-        intensity_mode=LightIntensityMode.PPFD_TARGET,
-        phase_default_pct=35.0,
-        measured_ppfd_umol=band.high + 100.0,
-        target_ppfd_band=band,
-        current_light_pct=40.0,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            phase_default_pct=35.0,
+            measured_ppfd_umol=band.high + 100.0,
+            target_ppfd_band=band,
+            current_light_pct=40.0,
+        ),
     )
     assert 38.0 <= dec_down.level_pct < 40.0
 
-    dec_shadow_cap = compute_light_schedule_decision(
+    dec_shadow_cap = evaluate_light_schedule(
         win_mid,
-        hours_on=18.0,
-        intensity_mode=LightIntensityMode.PPFD_TARGET,
-        phase_default_pct=35.0,
-        measured_ppfd_umol=10.0,
-        target_ppfd_band=band,
-        current_light_pct=60.0,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            phase_default_pct=35.0,
+            measured_ppfd_umol=10.0,
+            target_ppfd_band=band,
+            current_light_pct=60.0,
+        ),
     )
     assert dec_shadow_cap.level_pct == pytest.approx(60.0)
 
-    dec_frozen = compute_light_schedule_decision(
+    dec_frozen = evaluate_light_schedule(
         win_mid,
-        hours_on=18.0,
-        intensity_mode=LightIntensityMode.PPFD_TARGET,
-        phase_default_pct=35.0,
-        measured_ppfd_umol=10.0,
-        target_ppfd_band=band,
-        current_light_pct=None,
-        freeze_ppfd_loop=True,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            phase_default_pct=35.0,
+            measured_ppfd_umol=10.0,
+            target_ppfd_band=band,
+            current_light_pct=None,
+            freeze_ppfd_loop=True,
+        ),
     )
     assert dec_frozen.level_pct == pytest.approx(35.0)
 
@@ -873,8 +892,9 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
 
     # Overlapping sunrise & sunset ramps on ultra-short custom window pick min(sunrise, sunset)
     short_win = evaluate_photoperiod_window(time(6, 20), lights_on_time=time(6, 0), hours_on=0.5)
-    short_dec = compute_light_schedule_decision(
-        short_win, hours_on=0.5, sunrise_ramp_minutes=25.0, sunset_ramp_minutes=25.0
+    short_dec = evaluate_light_schedule(
+        short_win,
+        LightScheduleParams(hours_on=0.5, sunrise_ramp_minutes=25.0, sunset_ramp_minutes=25.0),
     )
     assert short_dec.reason_key == "sunset_ramp"
 
@@ -1319,15 +1339,17 @@ def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> 
         == 5.0
     )
     win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
-    dec_inf_ppfd = compute_light_schedule_decision(
+    dec_inf_ppfd = evaluate_light_schedule(
         win_mid,
-        hours_on=18.0,
-        intensity_mode=LightIntensityMode.PPFD_TARGET,
-        phase_default_pct=55.0,
-        measured_ppfd_umol=math.inf,
-        target_ppfd_band=veg.target_ppfd_umol,
-        current_light_pct=55.0,
-        ppfd_target_dim_pct=55.0,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            phase_default_pct=55.0,
+            measured_ppfd_umol=math.inf,
+            target_ppfd_band=veg.target_ppfd_umol,
+            current_light_pct=55.0,
+            ppfd_target_dim_pct=55.0,
+        ),
     )
     assert dec_inf_ppfd.level_pct == pytest.approx(55.0)
 
@@ -1351,22 +1373,26 @@ def test_non_finite_temp_power_and_hours_never_unlatch_thermal_shutoff_or_bypass
 
     # 1) NaN / +/-Inf canopy_temp_c must NEVER unlatch P0 thermal shutoff.
     for bad_temp in (math.nan, math.inf, -math.inf):
-        dec_latched = compute_light_schedule_decision(
+        dec_latched = evaluate_light_schedule(
             win_mid,
-            hours_on=12.0,
-            canopy_temp_c=bad_temp,
-            thermal_shutoff_latched=True,
+            LightScheduleParams(
+                hours_on=12.0,
+                canopy_temp_c=bad_temp,
+                thermal_shutoff_latched=True,
+            ),
         )
         assert dec_latched.turn_on is False
         assert dec_latched.thermal_shutoff_active is True
         assert dec_latched.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
 
     # 2) NaN canopy_temp_c must trigger P1 missing-temp derating rather than full power.
-    dec_derate = compute_light_schedule_decision(
+    dec_derate = evaluate_light_schedule(
         win_mid,
-        hours_on=12.0,
-        canopy_temp_c=math.nan,
-        missing_temp_light_cap_pct=70.0,
+        LightScheduleParams(
+            hours_on=12.0,
+            canopy_temp_c=math.nan,
+            missing_temp_light_cap_pct=70.0,
+        ),
     )
     assert dec_derate.turn_on is True
     assert dec_derate.level_pct == pytest.approx(70.0)
@@ -1375,15 +1401,17 @@ def test_non_finite_temp_power_and_hours_never_unlatch_thermal_shutoff_or_bypass
     assert dec_derate.reason_key == "missing_temp_light_derating"
 
     # 3) Non-finite thresholds, hours_on, caps, and inspection dim sanitize cleanly.
-    dec_bad_params = compute_light_schedule_decision(
+    dec_bad_params = evaluate_light_schedule(
         win_mid,
-        hours_on=math.nan,
-        canopy_temp_c=24.0,
-        thermal_dim_start_c=math.nan,
-        thermal_critical_shutoff_c=math.inf,
-        thermal_shutoff_recovery_hysteresis_c=math.nan,
-        missing_temp_light_cap_pct=math.nan,
-        inspection_dim_pct=math.nan,
+        LightScheduleParams(
+            hours_on=math.nan,
+            canopy_temp_c=24.0,
+            thermal_dim_start_c=math.nan,
+            thermal_critical_shutoff_c=math.inf,
+            thermal_shutoff_recovery_hysteresis_c=math.nan,
+            missing_temp_light_cap_pct=math.nan,
+            inspection_dim_pct=math.nan,
+        ),
     )
     assert dec_bad_params.turn_on is False
     assert (
@@ -1426,11 +1454,7 @@ def test_non_finite_temp_power_and_hours_never_unlatch_thermal_shutoff_or_bypass
 
 def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guards() -> None:
     """Scheduler enforces flowering dark guard directly; wattage guards inspect all grow lights."""
-    from custom_components.kraut_control.engine import (
-        LIGHT_LEAK_EVENT_CODES,
-        LightScheduleParams,
-        evaluate_light_schedule,
-    )
+    from custom_components.kraut_control.engine import LIGHT_LEAK_EVENT_CODES
 
     win_dark = evaluate_photoperiod_window(time(22, 0), lights_on_time=time(6, 0), hours_on=12.0)
     win_day = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)

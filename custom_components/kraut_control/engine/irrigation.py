@@ -228,7 +228,7 @@ def _evaluate_safety_lockouts(
     if telemetry.leak_detected or state.locked_status is IrrigationZoneStatus.LOCKED_LEAK:
         events.append(
             SafetyEvent(
-                code=f"irrigation_leak_lockout:{config.zone_id}",
+                code="irrigation_leak_lockout",
                 priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
                 message_key="irrigation_emergency_leak_cutoff",
                 zone=ZoneKind.GROWBOX,
@@ -266,7 +266,7 @@ def _evaluate_safety_lockouts(
     ):
         events.append(
             SafetyEvent(
-                code=f"irrigation_pulse_watchdog:{config.zone_id}",
+                code="irrigation_pulse_watchdog",
                 priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
                 message_key="irrigation_max_pulse_watchdog_tripped",
                 target_id=config.zone_id,
@@ -306,7 +306,7 @@ def _evaluate_safety_lockouts(
     ):
         events.append(
             SafetyEvent(
-                code=f"irrigation_daily_cap:{config.zone_id}",
+                code="irrigation_daily_cap",
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="irrigation_daily_runtime_cap_reached",
                 target_id=config.zone_id,
@@ -328,7 +328,7 @@ def _evaluate_safety_lockouts(
     if state.locked_status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE:
         events.append(
             SafetyEvent(
-                code=f"irrigation_no_vwc_response:{config.zone_id}",
+                code="irrigation_no_vwc_response",
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="irrigation_no_soil_moisture_response",
                 target_id=config.zone_id,
@@ -356,7 +356,7 @@ def _evaluate_safety_lockouts(
     ):
         events.append(
             SafetyEvent(
-                code=f"irrigation_leak_sensor_unavailable:{config.zone_id}",
+                code="irrigation_leak_sensor_unavailable",
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="irrigation_leak_sensor_unavailable",
                 zone=ZoneKind.GROWBOX,
@@ -403,7 +403,7 @@ def _evaluate_safety_lockouts(
     ):
         events.append(
             SafetyEvent(
-                code=f"irrigation_empty_reservoir:{config.zone_id}",
+                code="irrigation_empty_reservoir",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="irrigation_reservoir_empty_or_dry_run",
                 target_id=config.zone_id,
@@ -710,9 +710,10 @@ def _evaluate_soak_window(
         elif active_pulses >= max_unresponsive_pulses:
             events.append(
                 SafetyEvent(
-                    code=f"irrigation_no_vwc_response:{config.zone_id}",
+                    code="irrigation_no_vwc_response",
                     priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                     message_key="irrigation_no_soil_moisture_response",
+                    target_id=config.zone_id,
                 )
             )
             return (
@@ -1035,9 +1036,10 @@ def evaluate_irrigation_zone(
         if remaining_budget <= 0.0:
             events.append(
                 SafetyEvent(
-                    code=f"irrigation_daily_cap:{config.zone_id}",
+                    code="irrigation_daily_cap",
                     priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                     message_key="irrigation_daily_runtime_cap_reached",
+                    target_id=config.zone_id,
                 )
             )
             return _locked_result(
@@ -1137,7 +1139,7 @@ def _check_reservoir_telemetry(
         drift = True
         events.append(
             SafetyEvent(
-                code=f"reservoir_ec_drift:{config.zone_id}",
+                code="reservoir_ec_drift",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="reservoir_ec_out_of_range",
                 target_id=config.zone_id,
@@ -1147,7 +1149,7 @@ def _check_reservoir_telemetry(
         drift = True
         events.append(
             SafetyEvent(
-                code=f"reservoir_ph_drift:{config.zone_id}",
+                code="reservoir_ph_drift",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="reservoir_ph_out_of_range",
                 target_id=config.zone_id,
@@ -1159,7 +1161,7 @@ def _check_reservoir_telemetry(
         drift = True
         events.append(
             SafetyEvent(
-                code=f"reservoir_temp_drift:{config.zone_id}",
+                code="reservoir_temp_drift",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="reservoir_water_temp_out_of_range",
                 target_id=config.zone_id,
@@ -1250,7 +1252,7 @@ def _decide_pulse_trigger(
         # soak evaluates ΔVWC on the first valid reading rather than firing an unguarded pulse.
         events.append(
             SafetyEvent(
-                code=f"irrigation_vwc_sensor_unavailable:{config.zone_id}",
+                code="irrigation_vwc_sensor_unavailable",
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 message_key="irrigation_vwc_sensor_unavailable",
                 zone=ZoneKind.GROWBOX,

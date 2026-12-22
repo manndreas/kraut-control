@@ -85,7 +85,6 @@ class TickContext:
     empty_tank_detected: bool
     empty_tank_actuator_ids: frozenset[str]
     burp_ids: tuple[str, ...]
-    dry_jar_ids: tuple[str, ...]
     next_wakeup: datetime
     next_light_transition_utc: datetime | None
     safety_events: tuple[SafetyEvent, ...]
@@ -311,7 +310,7 @@ def evaluate_actuator_power_faults(
         if act.power_w < min_watts:
             events.append(
                 SafetyEvent(
-                    code=f"{code_base}:{act.actuator_id}",
+                    code=code_base,
                     priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                     message_key=message_key,
                     zone=zone,
@@ -358,10 +357,9 @@ def check_empty_tank_wattage(
 def evaluate_curing_containers(
     containers: tuple[CuringContainerSnapshot, ...],
     safety_events: list[SafetyEvent],
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Emit P1 high-RH burp alerts and P3 low-RH over-dry hints for curing containers (CG-27)."""
+) -> tuple[str, ...]:
+    """Emit P1 high-RH burp alerts and P3 low-RH over-dry hints for curing containers."""
     burp: list[str] = []
-    dry: list[str] = []
     for jar in containers:
         if jar.humidity_pct is None:
             continue
@@ -369,23 +367,22 @@ def evaluate_curing_containers(
             burp.append(jar.container_id)
             safety_events.append(
                 SafetyEvent(
-                    code=f"curing_burp_needed:{jar.container_id}",
+                    code="curing_burp_needed",
                     priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                     message_key="curing_jar_humidity_high_burp_needed",
                     target_id=jar.container_id,
                 )
             )
         elif jar.humidity_pct < jar.dry_alert_rh_pct:
-            dry.append(jar.container_id)
             safety_events.append(
                 SafetyEvent(
-                    code=f"curing_jar_too_dry:{jar.container_id}",
+                    code="curing_jar_too_dry",
                     priority=PriorityTier.P3_AGRONOMIC_TARGET,
                     message_key="curing_jar_humidity_low_rehydrate",
                     target_id=jar.container_id,
                 )
             )
-    return tuple(burp), tuple(dry)
+    return tuple(burp)
 
 
 def resolve_headline_status(
@@ -1005,12 +1002,6 @@ def update_counters(
                 ),
                 unmet_cooling_hours=round(
                     unmet.unmet_cooling_hours + (dt_hours if flags.cool else 0.0), 4
-                ),
-                saturated_humidify_hours=round(
-                    unmet.saturated_humidify_hours + (dt_hours if flags.saturated_hum else 0.0), 4
-                ),
-                saturated_cooling_hours=round(
-                    unmet.saturated_cooling_hours + (dt_hours if flags.saturated_cool else 0.0), 4
                 ),
                 heat_humidity_conflict_hours=round(
                     unmet.heat_humidity_conflict_hours

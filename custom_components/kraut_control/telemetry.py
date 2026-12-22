@@ -18,9 +18,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .adapters import HardwareAdapter
-from .coercion import opt_str as opt_str
-from .coercion import safe_enum as safe_enum
-from .coercion import safe_float as safe_float
+from .coercion import opt_str, safe_enum, safe_float
 from .const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CO2_SENSOR,
@@ -292,16 +290,6 @@ def read_standalone_power_watts_optional(
     ):
         return None
     return read_power_watts(hass, power_eid)
-
-
-def read_standalone_power_watts(
-    hass: HomeAssistant,
-    options: Mapping[str, Any],
-    adapters: Mapping[str, HardwareAdapter],
-) -> float:
-    """Read ``CONF_POWER_SENSOR`` in Watts when no configured adapter owns it."""
-    watts = read_standalone_power_watts_optional(hass, options, adapters)
-    return watts if watts is not None else 0.0
 
 
 def read_growbox_zone(

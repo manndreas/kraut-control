@@ -22,10 +22,12 @@ from custom_components.kraut_control.engine import (
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
-    evaluate_photoperiod_window,
     evaluate_tick,
-    integrate_dli_step,
     resolve_effective_targets,
+)
+from custom_components.kraut_control.engine.photoperiod import (
+    evaluate_photoperiod_window,
+    integrate_dli_step,
 )
 from tools.simulate_climate import main as sim_main
 from tools.simulate_climate import run_simulation
@@ -474,8 +476,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert len(stby_leak.commands) == 1
     assert stby_leak.commands[0].turn_on is False
 
-    # 5) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms,
-    # and CO2 injection pauses while tent door is open.
+    # 5) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms.
     boundary_res = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -487,13 +488,10 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
                 ActuatorStateSnapshot(
                     "light.led", ActuatorRole.GROW_LIGHT, False, 0.0, power_w=0.0
                 ),
-                ActuatorStateSnapshot("switch.co2", ActuatorRole.CO2_VALVE, False),
             ),
         )
     )
     assert not any(ev.code == "grow_light_no_power" for ev in boundary_res.safety_events)
-    co2_open = next(c for c in boundary_res.commands if c.role is ActuatorRole.CO2_VALVE)
-    assert co2_open.turn_on is False
 
     # 6) Drying equilibrium survives a transient sensor blip without resetting to 0h,
     # and Advisor mode tracks observed OFF light without integrating fake DLI
@@ -1250,13 +1248,13 @@ def test_actuator_power_loss_watchdogs() -> None:
             ),
         )
     )
-    codes = {ev.code for ev in res_fans.safety_events}
-    assert "exhaust_fan_failure:fan.exh" in codes
-    assert "circulation_fan_failure:fan.circ_dead" in codes
-    assert "circulation_fan_failure:fan.circ_ok" not in codes
-    assert "circulation_fan_failure:fan.circ_settling" not in codes
-    assert "circulation_fan_failure:fan.circ_held" not in codes
-    assert "circulation_fan_failure:fan.circ_shared" not in codes
+    fan_pairs = {(ev.code, ev.target_id) for ev in res_fans.safety_events}
+    assert ("exhaust_fan_failure", "fan.exh") in fan_pairs
+    assert ("circulation_fan_failure", "fan.circ_dead") in fan_pairs
+    assert ("circulation_fan_failure", "fan.circ_ok") not in fan_pairs
+    assert ("circulation_fan_failure", "fan.circ_settling") not in fan_pairs
+    assert ("circulation_fan_failure", "fan.circ_held") not in fan_pairs
+    assert ("circulation_fan_failure", "fan.circ_shared") not in fan_pairs
 
     # 2) Thermostatic heater/cooler: 1.5 W standby does NOT fault; 0.1 W after 90 s DOES fault
     res_heat = evaluate_tick(
@@ -1286,9 +1284,9 @@ def test_actuator_power_loss_watchdogs() -> None:
             ),
         )
     )
-    heat_codes = {ev.code for ev in res_heat.safety_events}
-    assert "heater_no_power:switch.heater_dead" in heat_codes
-    assert "heater_no_power:switch.heater_standby" not in heat_codes
+    heat_pairs = {(ev.code, ev.target_id) for ev in res_heat.safety_events}
+    assert ("heater_no_power", "switch.heater_dead") in heat_pairs
+    assert ("heater_no_power", "switch.heater_standby") not in heat_pairs
 
     # 3) Lung-Room power faults (shading covers and commanded-off actuators excluded)
     room_events = evaluate_actuator_power_faults(
@@ -1332,9 +1330,9 @@ def test_actuator_power_loss_watchdogs() -> None:
         now,
         zone=ZoneKind.LUNG_ROOM,
     )
-    assert {ev.code for ev in room_events} == {
-        "lung_room_actuator_no_power:select.kwl",
-        "lung_room_actuator_no_power:switch.room_dehum",
+    assert {(ev.code, ev.target_id) for ev in room_events} == {
+        ("lung_room_actuator_no_power", "select.kwl"),
+        ("lung_room_actuator_no_power", "switch.room_dehum"),
     }
 
     # 4) Cooler dead-power fault in growbox
@@ -1352,7 +1350,9 @@ def test_actuator_power_loss_watchdogs() -> None:
         now,
         zone=ZoneKind.GROWBOX,
     )
-    assert [ev.code for ev in cool_events] == ["cooler_no_power:climate.tent_ac"]
+    assert [(ev.code, ev.target_id) for ev in cool_events] == [
+        ("cooler_no_power", "climate.tent_ac")
+    ]
 
 
 def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() -> None:
@@ -1728,7 +1728,7 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     assert a_cmds[ActuatorRole.HUMIDIFIER].turn_on is True
     assert case_a.climate_conflict == "cooling_vs_humidifying"
     assert case_a.counters.unmet_demand.heat_humidity_conflict_hours > 0.0
-    assert case_a.counters.unmet_demand.saturated_humidify_hours > 0.0
+    assert dict(case_a.counters.role_load)["humidifier"].demand_hours > 0.0
 
     # Case A2: Stronger heat pushes exhaust above humidifier hysteresis cutoff -> truthful pause
     # reason "humidifier_suspended_for_exhaust" (never "idle") and cooler stages early.
@@ -1753,7 +1753,7 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     assert a_hot_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
     assert a_hot_cmds[ActuatorRole.HUMIDIFIER].reason_key == "humidifier_suspended_for_exhaust"
     assert a_hot_cmds[ActuatorRole.COOLER].turn_on is True
-    assert case_a_hot.counters.unmet_demand.saturated_cooling_hours > 0.0
+    assert dict(case_a_hot.counters.role_load)["cooler"].demand_hours > 0.0
 
     # Case A3: Cool, moist basement intake is synergistic -> no conflict, full passive cooling!
     case_a_synergy = evaluate_tick(
@@ -3318,11 +3318,10 @@ def test_cg27_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
         )
     )
     assert res.curing_burp_container_ids == ("jar_wet",)
-    assert res.curing_dry_container_ids == ("jar_dry",)
-    dry_events = [ev for ev in res.safety_events if ev.base_code == "curing_jar_too_dry"]
+    dry_events = [ev for ev in res.safety_events if ev.code == "curing_jar_too_dry"]
     assert len(dry_events) == 1
     assert dry_events[0].priority is PriorityTier.P3_AGRONOMIC_TARGET
-    assert dry_events[0].resolved_target_id == "jar_dry"
+    assert dry_events[0].target_id == "jar_dry"
     assert dry_events[0].message_key == "curing_jar_humidity_low_rehydrate"
 
 

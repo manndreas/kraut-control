@@ -273,10 +273,10 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     assert exh_cmd.level_pct == 100.0
     assert exh_cmd.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    # 3) CO2 solenoid valve turns OFF immediately during maintenance pause (no min_on_cycle_guard!)
-    co2_just_on = ActuatorStateSnapshot(
-        "switch.co2",
-        ActuatorRole.CO2_VALVE,
+    # 3) Negative power_w reading during maintenance pause must not decrement run energy
+    heater_just_on = ActuatorStateSnapshot(
+        "heater.tent",
+        ActuatorRole.HEATER,
         True,
         power_w=-5.0,
         last_changed_at=now - timedelta(seconds=10),
@@ -288,7 +288,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
             operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
-            actuators=(co2_just_on,),
+            actuators=(heater_just_on,),
             counters=PersistentCounters(
                 energy_kwh_current_run=1.0,
                 last_tick_utc=now - timedelta(seconds=60),
@@ -296,9 +296,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
             maintenance_pause_until=now + timedelta(minutes=10),
         )
     )
-    co2_cmd = next(c for c in tend_res.commands if c.role is ActuatorRole.CO2_VALVE)
-    assert co2_cmd.turn_on is False
-    assert co2_cmd.reason_key == "paused_tending"
+    assert tend_res.status is ControllerStatus.PAUSED_MAINTENANCE
     # Negative power_w reading must not decrement run energy
     assert tend_res.counters.energy_kwh_current_run == pytest.approx(1.0)
 
@@ -1363,14 +1361,18 @@ def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attri
     arb_quiet_floor = arbitrate_lung_room((quiet_floor_demand,), targets_kwl_only)
     assert arb_quiet_floor.transient_ventilation_throttled is True
 
-    # Reconciling room humidification & AC assist credits room-side saturation counters when severe
+    # Reconciling room humidification & AC assist rolls back unmet cooling/humidify demand
     rec_sat = reconcile_lung_room_assist(
         tick_a,
         snapshot=snap_conflict,
         assist=LungRoomAssistContext(targets=targets_with_ac, arbitration=arb_with_ac),
     )
-    assert rec_sat.counters.unmet_demand.saturated_humidify_hours > 0.0
-    assert rec_sat.counters.unmet_demand.saturated_cooling_hours > 0.0
+    assert rec_sat.counters.unmet_demand.unmet_cooling_hours == pytest.approx(
+        snap_conflict.counters.unmet_demand.unmet_cooling_hours
+    )
+    assert rec_sat.counters.unmet_demand.unmet_humidify_hours == pytest.approx(
+        snap_conflict.counters.unmet_demand.unmet_humidify_hours
+    )
 
     # Case B in Lung Room: unrecovered ventilation (NONE) defers cold outdoor air when room
     # dehumidifier handles P3 drying alongside heating, and caps at mid-speed without a dehum.

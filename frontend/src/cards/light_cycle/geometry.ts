@@ -51,12 +51,7 @@ export interface TimelineInspection {
 }
 
 export const MINUTES_PER_DAY = 1440;
-// SVG 600px viewBox geometry (4px side inset keeps rounded bar edges crisp inside the frame);
 // MIN_RAMP_VISUAL_W keeps short sunrise/sunset ramps visible on a 24h scale.
-export const BAR_X = 4;
-export const BAR_W = 592;
-export const BAR_Y = 7;
-export const BAR_H = 26;
 export const MIN_RAMP_VISUAL_W = 18;
 
 /** Split a cyclic interval `[startMin, startMin + durationMin)` over 24h into 1–2 segments. */
@@ -206,12 +201,7 @@ export function computeMinutesUntilTransition(
   return data.minutes_until_transition ?? null;
 }
 
-export function minToX(minutes: number): number {
-  const clamped = Math.max(0, Math.min(MINUTES_PER_DAY, minutes));
-  return BAR_X + (clamped / MINUTES_PER_DAY) * BAR_W;
-}
-
-/** Convert a local minute `0..1440` into a bar percentage `0..100` matching `minToX`. */
+/** Convert a local minute `0..1440` into a bar percentage `0..100`. */
 export function minToPct(minutes: number): number {
   const clamped = Math.max(0, Math.min(MINUTES_PER_DAY, minutes));
   return (clamped / MINUTES_PER_DAY) * 100;

@@ -156,11 +156,6 @@ export const STATUS_CARD_STYLES = css`
     gap: 6px;
   }
 
-  /* Priority badge builds on KC_PRIO_BADGE_STYLES (.kc-prio, .kc-prio-dot) */
-  .st-prio {
-    padding: 3px 8px;
-  }
-
   /* Tier 3 — Active Context Chips (Timers & Paused Devices) + Resume Action */
   .st-footer {
     margin-top: 10px;

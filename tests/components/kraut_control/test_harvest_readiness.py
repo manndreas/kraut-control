@@ -35,10 +35,12 @@ from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
     TrichomeSample,
+    evaluate_harvest_readiness,
+)
+from custom_components.kraut_control.engine.harvest import (
     classify_trichome_stage,
     default_harvest_reference_window,
     evaluate_drying_readiness,
-    evaluate_harvest_readiness,
     evaluate_harvest_slot_window,
     evaluate_trichome_trend,
     normalize_harvest_slot_preference,

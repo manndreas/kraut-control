@@ -632,9 +632,9 @@ async def test_select_safety_and_override_convergence_hardening(
     assert no_off_ac.read_snapshot(now_utc=now).is_on is False
 
 
-async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -> None:
-    """Verify SwitchedDimmerAdapter coordinates relay + 0-10V dimmer for 0 W dark periods."""
-    from custom_components.kraut_control.adapters import SwitchedDimmerAdapter
+async def test_switched_power_adapter_and_factory_wiring(hass: HomeAssistant) -> None:
+    """Verify SwitchedPowerAdapter coordinates relay + 0-10V dimmer for 0 W dark periods."""
+    from custom_components.kraut_control.adapters import SwitchedPowerAdapter
 
     calls = register_recording_services(
         hass,
@@ -663,7 +663,7 @@ async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -
         override_tracker=tracker,
     )
     ad = built["number.led_0_10v"]
-    assert isinstance(ad, SwitchedDimmerAdapter)
+    assert isinstance(ad, SwitchedPowerAdapter)
     assert ad.watched_entity_ids == ("switch.led_plug", "number.led_0_10v")
 
     # Unavailable power switch reports offline and is not converged
@@ -750,7 +750,7 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
     """Verify SwitchedDimmer relay-off resilience, Select no-off safety, and ServiceNotFound."""
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.adapters import SwitchedDimmerAdapter
+    from custom_components.kraut_control.adapters import SwitchedPowerAdapter
 
     now = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
     no_guard = WriteGuardConfig(min_command_interval_s=0.0)
@@ -779,12 +779,12 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
         entity_id="light.broken_dimmer",
         write_guard=no_guard,
     )
-    switched = SwitchedDimmerAdapter(
+    switched = SwitchedPowerAdapter(
         hass,
         actuator_id="light.broken_dimmer",
         role=ActuatorRole.GROW_LIGHT,
         power_switch_entity_id="switch.light_relay",
-        dimmer_adapter=dimmer,
+        control_adapter=dimmer,
         write_guard=no_guard,
     )
     res_off = await switched.async_apply(
@@ -841,7 +841,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
 
     from custom_components.kraut_control.adapters import (
         NumberActuatorAdapter,
-        SwitchedDimmerAdapter,
+        SwitchedPowerAdapter,
     )
     from custom_components.kraut_control.adapters.override import _control_state_changed
 
@@ -986,12 +986,12 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         entity_id="number.r3_dimmer",
         write_guard=no_guard,
     )
-    switched_ad = SwitchedDimmerAdapter(
+    switched_ad = SwitchedPowerAdapter(
         hass,
         actuator_id="number.r3_dimmer",
         role=ActuatorRole.GROW_LIGHT,
         power_switch_entity_id="switch.r3_relay",
-        dimmer_adapter=dimmer_inner,
+        control_adapter=dimmer_inner,
         override_tracker=tracker,
         write_guard=no_guard,
     )

@@ -36,6 +36,8 @@ from custom_components.kraut_control.const import (
 from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
+)
+from custom_components.kraut_control.engine.climate_series import (
     HourlyMetricSample,
     PhasePhotoperiodWindow,
     aggregate_day_night_series,

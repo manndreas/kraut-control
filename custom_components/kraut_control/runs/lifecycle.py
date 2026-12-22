@@ -12,6 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from ..cameras import resolve_configured_cameras
+from ..coercion import safe_float
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
@@ -45,7 +46,6 @@ from ..persistence import (
     StoredGrowboxState,
     bound_run_snapshots,
 )
-from ..telemetry import safe_float
 from .export import async_build_growbox_export, async_save_export_file
 from .journal import sort_and_bound_journal
 from .metrics import FLOWER_PHASES, compute_run_summary_view, run_display_name

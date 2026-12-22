@@ -778,7 +778,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     """Verify MD table escaping, read-only export, & legacy URL redaction."""
     from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.frontend.widgets import _timeline_sort_key
+    from custom_components.kraut_control.frontend.widgets.journal import _timeline_sort_key
     from custom_components.kraut_control.persistence import RunSnapshotRecord
     from custom_components.kraut_control.runs.export import _md_table_cell
 

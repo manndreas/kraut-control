@@ -11,6 +11,8 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from ..coercion import opt_float as _opt_float
+from ..coercion import opt_str as _opt_str
+from ..coercion import safe_enum as _safe_enum
 from ..const import (
     CONF_CUSTOM_VWC_HIGH_PCT,
     CONF_CUSTOM_VWC_LOW_PCT,
@@ -53,12 +55,6 @@ from ..telemetry import (
     read_binary,
     read_numeric,
     read_temperature_c,
-)
-from ..telemetry import (
-    opt_str as _opt_str,
-)
-from ..telemetry import (
-    safe_enum as _safe_enum,
 )
 
 if TYPE_CHECKING:

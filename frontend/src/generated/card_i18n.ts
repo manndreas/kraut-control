@@ -21,7 +21,6 @@ export const NAV_CARD_I18N = {
     "note_plural": "{count} notes",
     "akf_replace_badge": "Filter due",
     "akf_warning_badge": "Filter {pct}%",
-    "active_count": "{count} active",
     "active_of_total": "{active} / {total} active",
     "paused_count": "{count} paused",
     "paused_badge": "{count} paused",
@@ -47,7 +46,6 @@ export const NAV_CARD_I18N = {
     "note_plural": "{count} Notizen",
     "akf_replace_badge": "AKF fällig",
     "akf_warning_badge": "AKF {pct} %",
-    "active_count": "{count} aktiv",
     "active_of_total": "{active} / {total} aktiv",
     "paused_count": "{count} pausiert",
     "paused_badge": "{count} pausiert",
@@ -404,7 +402,6 @@ export const JOURNAL_CARD_I18N = {
     "saved_photo_blocked_flower": "Entry saved — live photo blocked during flowering dark period.",
     "saved_photo_blocked_dark": "Entry saved — live photo skipped during lights-off.",
     "save_error": "Could not save entry:",
-    "photos_heading": "Photo Timeline",
     "play_timelapse": "Play Timelapse GIF",
     "timelapse_title": "Run Timelapse",
     "open_photo": "Open photo",
@@ -468,8 +465,6 @@ export const JOURNAL_CARD_I18N = {
     "export_scope_all": "All runs",
     "timeline_bar_heading": "Grow Timeline",
     "calendar_toggle": "Calendar",
-    "all_days_label": "All days",
-    "day_summary_heading": "Daily summary",
     "day_climate_label": "Day climate",
     "day_no_climate": "No climate samples recorded on this day.",
     "day_photos_count": "{count} photo(s)",
@@ -514,7 +509,6 @@ export const JOURNAL_CARD_I18N = {
     "snapshot_updated": "Photo updated.",
     "add_note_for_photo": "Add note about this photo",
     "pick_photos_btn": "Pick photos",
-    "picked_photos_count": "{count} selected",
     "remove_photo_link": "Remove photo",
     "photo_picker_hint": "Select up to {max} run photos to link with this note.",
     "photo_picker_max_reached": "Maximum {max} photos linked"
@@ -576,7 +570,6 @@ export const JOURNAL_CARD_I18N = {
     "saved_photo_blocked_flower": "Eintrag gespeichert — Live-Foto in Blüte-Dunkelphase blockiert.",
     "saved_photo_blocked_dark": "Eintrag gespeichert — Live-Foto während Dunkelphase übersprungen.",
     "save_error": "Speichern fehlgeschlagen:",
-    "photos_heading": "Foto-Timeline",
     "play_timelapse": "Timelapse-GIF abspielen",
     "timelapse_title": "Durchgangs-Timelapse",
     "open_photo": "Foto öffnen",
@@ -640,8 +633,6 @@ export const JOURNAL_CARD_I18N = {
     "export_scope_all": "Alle Runs",
     "timeline_bar_heading": "Grow-Verlauf",
     "calendar_toggle": "Kalender",
-    "all_days_label": "Alle Tage",
-    "day_summary_heading": "Tagesübersicht",
     "day_climate_label": "Tagesklima",
     "day_no_climate": "Keine Klimadaten an diesem Tag aufgezeichnet.",
     "day_photos_count": "{count} Foto(s)",
@@ -686,7 +677,6 @@ export const JOURNAL_CARD_I18N = {
     "snapshot_updated": "Foto aktualisiert.",
     "add_note_for_photo": "Notiz zu diesem Foto",
     "pick_photos_btn": "Fotos auswählen",
-    "picked_photos_count": "{count} ausgewählt",
     "remove_photo_link": "Foto entfernen",
     "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs mit der Notiz verknüpfen.",
     "photo_picker_max_reached": "Maximal {max} Fotos verknüpft"
@@ -717,7 +707,6 @@ export const CLIMATE_CHART_I18N = {
     "stratification_rh_chip": "ΔRH {delta}",
     "stratification_tip": "Vertical gradient between upper/canopy and lower probes: {detail}",
     "stratification_top_bottom": "Top {top} ↔ Bottom {bottom}",
-    "tooltip_probes": "Probes",
     "tooltip_day": "Day",
     "tooltip_night": "Night",
     "tooltip_target": "Target",
@@ -775,7 +764,6 @@ export const CLIMATE_CHART_I18N = {
     "stratification_rh_chip": "ΔrF {delta}",
     "stratification_tip": "Vertikaler Gradient zwischen oberer/Blätterdach- und unterer Sonde: {detail}",
     "stratification_top_bottom": "Oben {top} ↔ Unten {bottom}",
-    "tooltip_probes": "Sensoren",
     "tooltip_day": "Tag",
     "tooltip_night": "Nacht",
     "tooltip_target": "Ziel",
@@ -1142,10 +1130,7 @@ export const IRRIGATION_CARD_I18N = {
     "chip_range_hint": "Safe range {min}–{max}{unit}",
     "chip_unavailable": "Unavailable",
     "drift_low": "below range",
-    "drift_high": "above range",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_header": "Show card header",
-    "config_entity": "Growbox entity (optional)"
+    "drift_high": "above range"
   },
   "de": {
     "heading": "Bewässerung & Substrat",
@@ -1248,10 +1233,7 @@ export const IRRIGATION_CARD_I18N = {
     "chip_range_hint": "Bereich {min}–{max}{unit}",
     "chip_unavailable": "Nicht verfügbar",
     "drift_low": "unter Bereich",
-    "drift_high": "über Bereich",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_header": "Kartenkopf anzeigen",
-    "config_entity": "Growbox-Entität (optional)"
+    "drift_high": "über Bereich"
   }
 } as const;
 export type IrrigationCardI18nKey = keyof typeof IRRIGATION_CARD_I18N.en;
@@ -1330,11 +1312,7 @@ export const CURING_CARD_I18N = {
     "log_burp_note_prefix": "Burped curing jars",
     "log_burp_note_single": "Burped {name}",
     "log_burp_toast": "Burp logged to Grow Journal.",
-    "log_burp_error": "Could not log burp entry:",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_header": "Show card header",
-    "config_journal_path": "Journal navigation path (optional)",
-    "config_entity": "Growbox entity (optional)"
+    "log_burp_error": "Could not log burp entry:"
   },
   "de": {
     "title": "Trocknung & Curing",
@@ -1409,11 +1387,7 @@ export const CURING_CARD_I18N = {
     "log_burp_note_prefix": "Curing-Gläser gelüftet",
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Journal protokolliert.",
-    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_header": "Kartenkopf anzeigen",
-    "config_journal_path": "Tagebuch-Navigationspfad (optional)",
-    "config_entity": "Growbox-Entität (optional)"
+    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:"
   }
 } as const;
 export type CuringCardI18nKey = keyof typeof CURING_CARD_I18N.en;
@@ -1569,10 +1543,7 @@ export const RUN_CARD_I18N = {
     "toast_finish_drying": "Run archived — switched {growbox} to 60/60 Drying.",
     "toast_finish_curing": "Drying recorded — switched {growbox} to Curing.",
     "toast_start_new": "Started a new grow run in {growbox}.",
-    "action_error": "Action failed:",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_header": "Show card header",
-    "config_entity": "Growbox entity (optional)"
+    "action_error": "Action failed:"
   },
   "de": {
     "title": "Durchgang & Wartung",
@@ -1724,10 +1695,7 @@ export const RUN_CARD_I18N = {
     "toast_finish_drying": "Durchgang archiviert — {growbox} auf 60/60-Trocknung umgestellt.",
     "toast_finish_curing": "Trocknung gespeichert — {growbox} auf Curing umgestellt.",
     "toast_start_new": "Neuer Grow-Durchgang in {growbox} gestartet.",
-    "action_error": "Aktion fehlgeschlagen:",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_header": "Kartenkopf anzeigen",
-    "config_entity": "Growbox-Entität (optional)"
+    "action_error": "Aktion fehlgeschlagen:"
   }
 } as const;
 export type RunCardI18nKey = keyof typeof RUN_CARD_I18N.en;
@@ -1780,16 +1748,11 @@ export const OVERVIEW_CARD_I18N = {
     "curing_jar_singular": "1 jar",
     "curing_jar_plural": "{count} jars",
     "stability_label": "Stability {pct}",
-    "camera_alt": "{growbox} camera preview",
     "camera_unavailable": "Camera unavailable",
     "camera_dark_period": "Dark period",
     "camera_dark_protected": "Dark period protected — live camera paused",
     "camera_last_snapshot": "Last snapshot",
-    "camera_stale": "Snapshot delayed",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_camera": "Show camera preview",
-    "config_navigation_path": "Navigation path (optional)",
-    "config_entity": "Growbox entity (optional)"
+    "camera_stale": "Snapshot delayed"
   },
   "de": {
     "loading": "Lade Growbox-Übersicht…",
@@ -1838,16 +1801,11 @@ export const OVERVIEW_CARD_I18N = {
     "curing_jar_singular": "1 Glas",
     "curing_jar_plural": "{count} Gläser",
     "stability_label": "Stabilität {pct}",
-    "camera_alt": "{growbox} Kamera-Vorschau",
     "camera_unavailable": "Kamera nicht verfügbar",
     "camera_dark_period": "Dunkelphase",
     "camera_dark_protected": "Dunkelphase geschützt — Live-Kamera pausiert",
     "camera_last_snapshot": "Letzter Snapshot",
-    "camera_stale": "Vorschau verzögert",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_camera": "Kamera-Vorschau anzeigen",
-    "config_navigation_path": "Navigationspfad (optional)",
-    "config_entity": "Growbox-Entität (optional)"
+    "camera_stale": "Vorschau verzögert"
   }
 } as const;
 export type OverviewCardI18nKey = keyof typeof OVERVIEW_CARD_I18N.en;
@@ -1982,7 +1940,6 @@ export const SETTINGS_CARD_I18N = {
     "badge_expert": "Expert",
     "badge_reload": "Reloads",
     "default_prefix": "Default: {value}",
-    "open_integration": "Open in Integration",
     "open_integration_short": "Integration",
     "open_entity_details": "Open entity details",
     "unconfigured_heading": "Optional modules not yet configured ({count})",
@@ -2061,7 +2018,6 @@ export const SETTINGS_CARD_I18N = {
     "badge_expert": "Experte",
     "badge_reload": "Lädt neu",
     "default_prefix": "Standard: {value}",
-    "open_integration": "In Integration öffnen",
     "open_integration_short": "Integration",
     "open_entity_details": "Entitätsdetails öffnen",
     "unconfigured_heading": "Optionale Module noch nicht eingerichtet ({count})",

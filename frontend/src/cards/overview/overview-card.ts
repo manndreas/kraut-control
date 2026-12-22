@@ -31,7 +31,6 @@ import {
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_KPI_TILE_STYLES,
-  KC_PRIO_BADGE_STYLES,
   KC_STATUS_TONE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
@@ -55,7 +54,6 @@ import {
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
-  formatOverviewTargetBand,
   formatOverviewTargetBandParts,
   formatOverviewWholePct,
   formatPriorityBadge,
@@ -69,7 +67,6 @@ import {
   resolveActionHintChip,
   resolveCameraPreviewUrl,
   resolveClimateConflictChip,
-  resolveConfigFormLang,
   resolveLimitedSettingsChip,
   resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
@@ -87,14 +84,12 @@ export {
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
-  formatOverviewTargetBand,
   formatOverviewTargetBandParts,
   formatOverviewWholePct,
   operatingModeIcon,
   overviewMetricStatusIcon,
   overviewStabilityIcon,
   resolveCameraPreviewUrl,
-  resolveConfigFormLang,
   resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
   resolveOverviewCardTone,
@@ -110,7 +105,6 @@ export class KrautControlOverviewCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_STATUS_TONE_STYLES,
     KC_ALERT_STYLES,
-    KC_PRIO_BADGE_STYLES,
     KC_CHIP_STYLES,
     KC_KPI_TILE_STYLES,
     OVERVIEW_CARD_STYLES,
@@ -974,9 +968,6 @@ export class KrautControlOverviewCard extends LitElement {
     const alerts = data.alerts ?? [];
     const effectiveTone = resolveOverviewCardTone(pres.tone, alerts);
     const prio = formatPriorityBadge(data.status.priority);
-    const prioTip = prio
-      ? (statusLabels as Readonly<Record<string, string>>)[`prio_${prio.toLowerCase()}`] || ""
-      : "";
 
     const manualOverrideNames = data.status.manual_override_names ?? [];
     const rawSubtitle =
@@ -1077,7 +1068,6 @@ export class KrautControlOverviewCard extends LitElement {
                     class="ov-prio-wrap"
                     .priority=${prio}
                     .lang=${lang}
-                    .detail=${prioTip || ""}
                   ></kc-priority-badge>`
                 : nothing
             }

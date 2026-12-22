@@ -6,7 +6,6 @@ import {
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
-  formatOverviewTargetBand,
   formatOverviewTargetBandParts,
   formatOverviewWholePct,
   KrautControlOverviewCard,
@@ -14,7 +13,6 @@ import {
   overviewMetricStatusIcon,
   overviewStabilityIcon,
   resolveCameraPreviewUrl,
-  resolveConfigFormLang,
   resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
   resolveOverviewCardTone,
@@ -178,10 +176,11 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
     range: "40–50",
     unit: " %",
   });
-  assert.equal(formatOverviewTargetBand("temp", [22.0, 26.0], "en"), "22–26 °C");
-  assert.equal(formatOverviewTargetBand("rh", [40.0, 50.0], "de"), "40–50 %");
-  assert.equal(formatOverviewTargetBand("vpd", [1.1, 1.5], "de"), "1,1–1,5 kPa");
-  assert.equal(formatOverviewTargetBand("vpd", null, "en"), null);
+  assert.deepEqual(formatOverviewTargetBandParts("vpd", [1.1, 1.5], "de"), {
+    range: "1,1–1,5",
+    unit: " kPa",
+  });
+  assert.equal(formatOverviewTargetBandParts("vpd", null, "en"), null);
 
   assert.equal(formatOverviewCuringRange(60.2, 65.1, "en"), "60–65%");
   assert.equal(formatOverviewCuringRange(60.2, 65.1, "de"), "60–65 %");
@@ -280,11 +279,6 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(shouldPollCameraPreview("camera.tent", true), false);
   assert.equal(shouldPollCameraPreview("image.tent_snap", false), false);
   assert.equal(shouldPollCameraPreview(null, false), false);
-
-  document.documentElement.lang = "de";
-  assert.equal(resolveConfigFormLang(), "de");
-  document.documentElement.lang = "";
-  assert.equal(resolveConfigFormLang(), "en");
 
   const nowMs = Date.parse("2026-06-15T12:00:00Z");
   const timers = resolveOverviewTimers(

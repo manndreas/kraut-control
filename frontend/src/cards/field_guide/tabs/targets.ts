@@ -311,16 +311,20 @@ export function renderTargetsTab({
                 const dli = p.dli_mol_m2_d
                   ? `${fmtNum(p.dli_mol_m2_d[0], sep)}–${fmtNum(p.dli_mol_m2_d[1], sep)}`
                   : "—";
-                // Derive PPFD (µmol/m²/s) from DLI (mol/m²/d) for custom autoflower hours.
-                const autoPpfdFallback: readonly [number, number] | null =
-                  isAuto && !p.ppfd_auto && p.dli_mol_m2_d && autoHrs > 0
+                // Derive PPFD (µmol/m²/s) from DLI (mol/m²/d) whenever custom autoflower hours
+                // differ from the precomputed phase reference (e.g. offline FALLBACK_PHASES at 18h).
+                const autoPpfdComputed: readonly [number, number] | null =
+                  isAuto &&
+                  (!p.ppfd_auto || (p.autoflower_h !== undefined && p.autoflower_h !== autoHrs)) &&
+                  p.dli_mol_m2_d &&
+                  autoHrs > 0
                     ? [
                         Math.round((p.dli_mol_m2_d[0] * 1_000_000) / (autoHrs * 3600)),
                         Math.round((p.dli_mol_m2_d[1] * 1_000_000) / (autoHrs * 3600)),
                       ]
                     : null;
                 const ppfdPair = isAuto
-                  ? p.ppfd_auto || autoPpfdFallback || p.ppfd_18h
+                  ? autoPpfdComputed || p.ppfd_auto || p.ppfd_18h
                   : p.ppfd_12h || p.ppfd_18h;
                 const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
 

@@ -24,7 +24,6 @@ from .const import (
     DASHBOARD_URL_PATH,
     FRONTEND_CHUNKS_STATIC_URL,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
-    FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
 )
 from .dashboard import build_dashboard_config
@@ -87,16 +86,11 @@ async def async_register_static_assets(hass: HomeAssistant) -> None:
         hass.http.register_view(KrautControlSnapshotView())
         hass.http.register_view(KrautControlExportZipView())
         # Entrypoint JS and locales disable HTTP caching (cache-busted via ?v=); chunks are
-        # content-hashed so immutable caching is safe. Field-guide URL aliases the same bundle.
+        # content-hashed so immutable caching is safe.
         await hass.http.async_register_static_paths(
             [
                 StaticPathConfig(
                     FRONTEND_STATIC_URL,
-                    str(_JS_FILE),
-                    cache_headers=False,
-                ),
-                StaticPathConfig(
-                    FRONTEND_FIELD_GUIDE_STATIC_URL,
                     str(_JS_FILE),
                     cache_headers=False,
                 ),

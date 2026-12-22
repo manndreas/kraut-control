@@ -26,6 +26,7 @@ from ...bindings import (
     has_role_binding,
 )
 from ...cameras import camera_display_label, resolve_configured_cameras
+from ...coercion import safe_enum, safe_float
 from ...const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_FORMAT,
@@ -170,7 +171,6 @@ from ...settings_catalog import (
     SettingScalarValue,
     normalize_time_str,
 )
-from ...telemetry import safe_enum, safe_float
 from ..schemas import (
     SettingsCatalogPayload,
     SettingsEntityControl,

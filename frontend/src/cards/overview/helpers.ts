@@ -149,11 +149,6 @@ export function overviewStabilityIcon(tone: RunTone): string {
   }
 }
 
-/** Format a number with locale-appropriate decimal separator (`1.25` EN / `1,25` DE). */
-export function formatOverviewNumber(value: number, decimals: number, lang: string): string {
-  return formatDecimal(value, decimals, lang);
-}
-
 /** Trim trailing `.0` / `,0` when a target-band bound is an integer so mobile tiles stay crisp. */
 export function formatCompactBound(value: number, maxDecimals: number, lang: string): string {
   return formatCompactDecimal(value, maxDecimals, lang);
@@ -198,16 +193,6 @@ export function formatOverviewTargetBandParts(
     range: `${formatCompactBound(band[0], 2, lang)}–${formatCompactBound(band[1], 2, lang)}`,
     unit: " kPa",
   };
-}
-
-/** Format a compact target-band subtitle (`22–26 °C`, `40–50%`, `1.1–1.5 kPa`). */
-export function formatOverviewTargetBand(
-  metric: "temp" | "rh" | "vpd",
-  band: NumberBand | null | undefined,
-  lang: string,
-): string | null {
-  const parts = formatOverviewTargetBandParts(metric, band, lang);
-  return parts ? `${parts.range}${parts.unit}` : null;
 }
 
 /** Format a compact curing jar RH range (`60–65%` EN / `60–65 %` DE, or single `61%`). */
@@ -275,14 +260,6 @@ export function resolveOverviewTimers(
     }
   }
   return out;
-}
-
-/** Resolve document UI language for static `getConfigForm()` label localization. */
-export function resolveConfigFormLang(): string {
-  if (typeof document !== "undefined" && document.documentElement?.lang) {
-    return document.documentElement.lang;
-  }
-  return "en";
 }
 
 /**

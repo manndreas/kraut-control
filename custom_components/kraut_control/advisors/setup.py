@@ -45,8 +45,6 @@ from ..const import (
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
-    docs_guide_base_url,
-    docs_hardware_recipes_url,
 )
 from ..engine.action_hints import count_climate_action_hints
 from ..engine.capacity import is_appliance_oversized, is_exhaust_oversized
@@ -1007,19 +1005,13 @@ def _collect_climate_recommendations(
     hum_pct = _bounded_pct(unmet_demand.unmet_humidify_hours, observed)
     heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
     cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
-    sat_hum_pct = max(
-        _bounded_pct(unmet_demand.saturated_humidify_hours, observed),
-        _bounded_pct(
-            role_load_map.get(ActuatorRole.HUMIDIFIER.value, RoleLoadCounters()).saturated_hours,
-            observed,
-        ),
+    sat_hum_pct = _bounded_pct(
+        role_load_map.get(ActuatorRole.HUMIDIFIER.value, RoleLoadCounters()).saturated_hours,
+        observed,
     )
-    sat_cool_pct = max(
-        _bounded_pct(unmet_demand.saturated_cooling_hours, observed),
-        _bounded_pct(
-            role_load_map.get(ActuatorRole.COOLER.value, RoleLoadCounters()).saturated_hours,
-            observed,
-        ),
+    sat_cool_pct = _bounded_pct(
+        role_load_map.get(ActuatorRole.COOLER.value, RoleLoadCounters()).saturated_hours,
+        observed,
     )
     conflict_pct = _bounded_pct(unmet_demand.heat_humidity_conflict_hours, observed)
     cap_exh_pct = _bounded_pct(unmet_demand.user_capped_exhaust_hours, observed)
@@ -1304,84 +1296,6 @@ def evaluate_setup_advisor(
         active_phase=active_phase.value,
         status_entity_id=status_entity_id,
     )
-
-
-def format_setup_advisor_markdown(
-    reports: list[SetupAdvisorReport],
-    *,
-    language: str = "en",
-) -> str:
-    """Render capability matrices and hardware recommendations as clean Markdown."""
-    lang = normalize_language(language)
-    ch00_file = t(lang, "guide.chapters.planning.file")
-    ch00_url = f"{docs_guide_base_url()}/{lang}/{ch00_file}"
-    lines: list[str] = []
-
-    for rep in reports:
-        stage_label = t(lang, f"advisor.stages.{rep.setup_stage}")
-        if len(reports) > 1:
-            safe_name = " ".join(rep.growbox_name.splitlines()).strip()
-            lines.append(f"### {safe_name} — {stage_label}")
-            lines.append("")
-        else:
-            lines.append(f"**{t(lang, 'advisor.ui.stage_label')}:** `{stage_label}`")
-            lines.append("")
-        lines.append(
-            f"| {t(lang, 'advisor.ui.col_importance')} "
-            f"| {t(lang, 'advisor.ui.col_subsystem')} "
-            f"| {t(lang, 'advisor.ui.col_tier')} "
-            f"| {t(lang, 'advisor.ui.col_details')} |"
-        )
-        lines.append("| --- | --- | --- | --- |")
-        for cap in rep.capabilities:
-            item = cap.to_dict(lang=lang)
-            detail_parts = [p for p in (item["detail"], item["advisor_status_label"]) if p]
-            detail_text = " · ".join(detail_parts)
-            lines.append(
-                f"| {item['importance_label']} "
-                f"| **{item['label']}** "
-                f"| `{item['tier_code']} · {item['tier_label']}` "
-                f"| {detail_text} |"
-            )
-        lines.append("")
-
-        if rep.recommendations:
-            lines.append(f"**{t(lang, 'advisor.ui.rec_heading')}:**")
-            for rec in rep.recommendations:
-                lines.append(
-                    f"- **[{rec.priority}] {rec.title(lang=lang)}:** {rec.reason(lang=lang)}"
-                )
-            lines.append("")
-
-        if not rep.warmup_complete:
-            lines.append(
-                "*"
-                + t(
-                    lang,
-                    "advisor.ui.warmup_note",
-                    observed=format_number(rep.observed_hours, lang, decimals=1),
-                    warmup=format_number(rep.warmup_hours, lang, decimals=0),
-                )
-                + "*"
-            )
-            lines.append("")
-        elif not rep.recommendations:
-            lines.append(
-                "**"
-                + t(
-                    lang,
-                    "advisor.ui.all_good",
-                    observed=format_number(rep.observed_hours, lang, decimals=0),
-                )
-                + "**"
-            )
-            lines.append("")
-
-    lines.append(
-        f"[{t(lang, 'advisor.ui.recipes_link')}]({docs_hardware_recipes_url()}) · "
-        f"[{t(lang, 'advisor.ui.ch00_link')}]({ch00_url})"
-    )
-    return "\n".join(lines).strip()
 
 
 def serialize_setup_advisor_reports(

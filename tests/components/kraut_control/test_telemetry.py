@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 
+from custom_components.kraut_control.coercion import opt_str, safe_enum
 from custom_components.kraut_control.const import (
     CONF_LUX_TO_PPFD_FACTOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
@@ -14,16 +15,14 @@ from custom_components.kraut_control.engine import GrowthPhase
 from custom_components.kraut_control.telemetry import (
     convert_to_celsius,
     is_binary_unavailable,
-    opt_str,
     read_binary,
     read_binary_with_since,
     read_numeric,
     read_outdoor_zone,
     read_ppfd_or_lux,
     read_sensor_list,
-    read_standalone_power_watts,
+    read_standalone_power_watts_optional,
     read_temperature_c,
-    safe_enum,
 )
 
 
@@ -89,10 +88,18 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
     samples = read_sensor_list(hass, ["sensor.ok_temp_k", "", 42], is_temperature=True)
     assert len(samples) == 1 and samples[0].value == 25.0
 
-    assert read_standalone_power_watts(hass, {}, {}) == 0.0
-    assert read_standalone_power_watts(hass, {CONF_POWER_SENSOR: "sensor.pwr_kw"}, {}) == 250.0
-    assert read_standalone_power_watts(hass, {CONF_POWER_SENSOR: "sensor.pwr_mw"}, {}) == 0.5
-    assert read_standalone_power_watts(hass, {CONF_POWER_SENSOR: "sensor.pwr_neg"}, {}) == 0.0
+    assert read_standalone_power_watts_optional(hass, {}, {}) is None
+    assert (
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_kw"}, {})
+        == 250.0
+    )
+    assert (
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_mw"}, {}) == 0.5
+    )
+    assert (
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_neg"}, {})
+        is None
+    )
 
     out_rh = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_rh"})
     assert out_rh is not None and out_rh.relative_humidity_pct == 48.5

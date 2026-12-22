@@ -158,7 +158,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     )
 
     safety_events: list[SafetyEvent] = []
-    burp_ids, dry_jar_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
+    burp_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
 
     debounced_lung_window_open, lung_win_wakeup = debounced_contact_open(
         snapshot.lung_room,
@@ -369,7 +369,6 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         empty_tank_detected=bool(empty_tank_actuator_ids),
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         burp_ids=burp_ids,
-        dry_jar_ids=dry_jar_ids,
         next_wakeup=next_wakeup,
         next_light_transition_utc=next_light_transition_utc,
         safety_events=tuple(safety_events),
@@ -536,7 +535,6 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         drying_equilibrium_reached=standby_drying_eq,
         active_moisture_intervention=standby_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
-        curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
         completed_lights_on_time=ctx.completed_lights_on_time,
     )
@@ -709,7 +707,6 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             drying_equilibrium_reached=drying_eq,
             active_moisture_intervention=observed_moisture_on,
             curing_burp_container_ids=ctx.burp_ids,
-            curing_dry_container_ids=ctx.dry_jar_ids,
             stability_breakdown=stability_breakdown,
             climate_conflict=plan.climate_conflict,
             limited_actuators=plan.limited_actuators,
@@ -736,7 +733,6 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         drying_equilibrium_reached=drying_eq,
         active_moisture_intervention=observed_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
-        curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
         climate_conflict=plan.climate_conflict,
         limited_actuators=plan.limited_actuators,

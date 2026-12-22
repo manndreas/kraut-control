@@ -192,19 +192,6 @@ def get_substrate_profile(substrate: SubstrateType) -> SubstrateProfile:
     return SUBSTRATE_PROFILES[substrate]
 
 
-def dli_from_ppfd(ppfd_umol: float, hours_on: float) -> float:
-    """Compute Daily Light Integral (``mol/m²/d``) from instantaneous PPFD and hours on."""
-    if (
-        not math.isfinite(ppfd_umol)
-        or not math.isfinite(hours_on)
-        or ppfd_umol <= 0.0
-        or hours_on <= 0.0
-    ):
-        return 0.0
-    clamped_hours = min(24.0, hours_on)
-    return round((ppfd_umol * clamped_hours * _SECONDS_PER_HOUR) / _UMOL_PER_MOL, 3)
-
-
 def ppfd_from_dli(dli_mol_m2_d: float, hours_on: float) -> float:
     """Compute target canopy PPFD (``µmol/m²/s``) required to reach ``dli_mol_m2_d``."""
     if (

@@ -183,7 +183,6 @@ class ActuatorRole(StrEnum):
     COOLER = "cooler"
     ROOM_VENTILATION = "room_ventilation"
     SHADING_COVER = "shading_cover"
-    CO2_VALVE = "co2_valve"
     IRRIGATION_VALVE = "irrigation_valve"
 
 
@@ -200,23 +199,6 @@ class VentilationRecoveryType(StrEnum):
     NONE = "none"
     HEAT_RECOVERY = "heat_recovery"
     ENTHALPY = "enthalpy"
-
-
-class ThermalEffect(StrEnum):
-    """Direction of sensible thermal side effects caused by an actuator."""
-
-    HEATS = "heats"
-    COOLS = "cools"
-    NEUTRAL = "neutral"
-
-
-class MoistureEffect(StrEnum):
-    """Direction of absolute-humidity change caused by an actuator."""
-
-    HUMIDIFIES = "humidifies"
-    DEHUMIDIFIES = "dehumidifies"
-    EXCHANGES_AIR = "exchanges_air"
-    NEUTRAL = "neutral"
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,17 +249,6 @@ class RangeBand:
 
 
 @dataclass(frozen=True, slots=True)
-class ActuatorSideEffectProfile:
-    """Coupled thermodynamic impact of running an actuator."""
-
-    role: ActuatorRole
-    thermal_effect: ThermalEffect
-    moisture_effect: MoistureEffect
-    sensible_heat_factor: float = 0.0
-    causes_heat_trap_in_closed_zone: bool = False
-
-
-@dataclass(frozen=True, slots=True)
 class SensorSample:
     """Single environmental sensor input prior to fusion."""
 
@@ -307,7 +278,6 @@ class FusedChannelResult:
     stratification_delta: float | None = None
     thermal_value: float | None = None
     mold_value: float | None = None
-    canopy_fallback_active: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,10 +297,6 @@ class ZoneEnvironment:
     thermal_temperature_c: float | None = None
     mold_relative_humidity_pct: float | None = None
     mold_temperature_c: float | None = None
-    temp_min_c: float | None = None
-    temp_max_c: float | None = None
-    rh_min_pct: float | None = None
-    rh_max_pct: float | None = None
     stratification_temp_delta_c: float | None = None
     stratification_rh_delta_pct: float | None = None
 
@@ -589,8 +555,6 @@ class UnmetDemandFlags:
     hum: bool = False
     heat: bool = False
     cool: bool = False
-    saturated_hum: bool = False
-    saturated_cool: bool = False
     heat_humidity_conflict: bool = False
     user_capped_exhaust: bool = False
     user_capped_circulation: bool = False
@@ -607,18 +571,6 @@ class SafetyEvent:
     message_key: str
     zone: ZoneKind = ZoneKind.GROWBOX
     target_id: str | None = None
-
-    @property
-    def base_code(self) -> str:
-        """Return the safety event code without any ``:<target_id>`` suffix."""
-        return self.code.partition(":")[0]
-
-    @property
-    def resolved_target_id(self) -> str:
-        """Return explicit ``target_id`` or fall back to legacy ``<code>:<target>`` suffix."""
-        if self.target_id:
-            return self.target_id
-        return self.code.partition(":")[2]
 
 
 @dataclass(frozen=True, slots=True)
@@ -741,8 +693,6 @@ class UnmetDemandCounters:
     unmet_humidify_hours: float = 0.0
     unmet_heating_hours: float = 0.0
     unmet_cooling_hours: float = 0.0
-    saturated_humidify_hours: float = 0.0
-    saturated_cooling_hours: float = 0.0
     heat_humidity_conflict_hours: float = 0.0
     user_capped_exhaust_hours: float = 0.0
     user_capped_circulation_hours: float = 0.0
@@ -834,7 +784,6 @@ class TickSnapshot:
     counters: PersistentCounters = field(default_factory=PersistentCounters)
     config: ControllerConfig = field(default_factory=ControllerConfig)
     curing_containers: tuple[CuringContainerSnapshot, ...] = ()
-    irrigation_hint_zones: tuple[IrrigationHintZone, ...] = ()
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
     local_dt: datetime | None = None
@@ -872,7 +821,6 @@ class TickResult:
     drying_equilibrium_reached: bool = False
     active_moisture_intervention: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
-    curing_dry_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
     climate_conflict: ClimateConflict | None = None
     limited_actuators: tuple[LimitedActuatorSummary, ...] = ()

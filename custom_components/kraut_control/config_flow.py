@@ -22,6 +22,7 @@ from .bindings import (
     tent_form_actuator_slots,
     validate_actuator_uniqueness,
 )
+from .coercion import safe_enum as _safe_enum
 from .coercion import safe_int as _safe_int
 from .const import (
     CONF_CIRCULATION_FANS,
@@ -71,7 +72,6 @@ from .flows.selectors import flatten_sections
 from .identifiers import config_entry_unique_id
 from .persistence import StoredGrowboxState
 from .runs.entry_runs import async_load_live_entry_state, async_sync_reconfigured_state_for_entry
-from .telemetry import safe_enum as _safe_enum
 
 _STEP_ACTUATOR_OPT_KEYS = (
     CONF_GROW_LIGHT,

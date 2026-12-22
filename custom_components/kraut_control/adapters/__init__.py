@@ -9,7 +9,6 @@ from .composite import (
     ModeGuardedAdapter,
     RoomVentilationAdapter,
     RoomVentilationSnapshot,
-    SwitchedDimmerAdapter,
     SwitchedPowerAdapter,
 )
 from .entities import (
@@ -51,7 +50,6 @@ __all__ = [
     "SelectActuatorAdapter",
     "StartupGraceTracker",
     "SwitchActuatorAdapter",
-    "SwitchedDimmerAdapter",
     "SwitchedPowerAdapter",
     "UiCapabilityKind",
     "ValveActuatorAdapter",

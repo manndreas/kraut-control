@@ -10,7 +10,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
-
+import { renderSafeMarkdownHtml } from "../../../markdown.ts";
 import type {
   AiCameraScope,
   AiChatMessage,
@@ -23,7 +23,6 @@ import type {
   TriageSymptom,
 } from "../../../types.ts";
 import { AI_MAX_PHOTOS, AI_MAX_TURNS, buildSymptomPromptText } from "../constants.ts";
-import { renderSafeMarkdownHtml } from "../markdown.ts";
 
 export { AI_CHECK_TAB_STYLES as TAB_STYLES } from "./styles_ai_check.ts";
 export { buildSymptomPromptText };

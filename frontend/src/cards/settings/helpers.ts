@@ -53,7 +53,7 @@ export function isAdminAccessBlocked(
 }
 
 /** Return true when `row` matches the selected filter chip and multi-token search query. */
-export function rowMatchesFilterAndSearch(
+function rowMatchesFilterAndSearch(
   row: SettingsRowItem,
   filterMode: SettingsFilterMode,
   query: string,

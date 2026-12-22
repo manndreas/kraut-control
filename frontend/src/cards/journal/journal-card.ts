@@ -90,8 +90,8 @@ export {
   MAX_CONCURRENT_MEDIA_FETCHES,
 };
 
-export const TIMELINE_PAGE_SIZE = 15;
-export const PHOTOS_PAGE_SIZE = 16;
+const TIMELINE_PAGE_SIZE = 15;
+const PHOTOS_PAGE_SIZE = 16;
 
 export class KrautControlJournalCard extends LitElement {
   static override styles = [

@@ -48,9 +48,9 @@ from custom_components.kraut_control.engine import (
     arbitrate_lung_room,
     evaluate_tick,
     evaluate_ventilation_feasibility,
-    recovery_efficiencies,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.psychrometrics import recovery_efficiencies
 from custom_components.kraut_control.frontend.widgets import build_actuator_overview_response
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator

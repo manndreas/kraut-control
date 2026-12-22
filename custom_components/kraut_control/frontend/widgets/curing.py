@@ -9,6 +9,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...coercion import days_since as _days_since
+from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
@@ -27,7 +28,6 @@ from ...engine import (
 from ...engine.tick_status import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH
 from ..dashboard.common import _loaded_entries

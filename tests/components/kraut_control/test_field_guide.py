@@ -89,7 +89,7 @@ from custom_components.kraut_control.frontend.field_guide import (
     CHAPTERS,
     build_field_guide_card_config,
     build_field_guide_view,
-    build_phase_tip_markdown,
+    build_phase_tip_payload,
     chapter_file,
     chapter_url,
     cockpit_guide_heading,
@@ -216,7 +216,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         )
 
     # Verify TS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
-    assert "export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in ts_physics
+    assert "const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in ts_physics
     assert "export function absHumidityGm3(" in ts_physics
     assert "export function estimateRhAtTemp(" in ts_physics
     assert "export function calcRoMix(" in ts_physics
@@ -307,36 +307,44 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / Organisch"
 
     # Regression: .5 rounding, DE commas, AKF capping, 60/60 note, and advance cues
-    veg_en = build_phase_tip_markdown(
-        GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        substrates=[],
-        language="en",
+    veg_en = str(
+        build_phase_tip_payload(
+            GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            substrates=[],
+            language="en",
+        )["markdown"]
     )
-    veg_de = build_phase_tip_markdown(
-        GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        substrates=[],
-        language="de",
+    veg_de = str(
+        build_phase_tip_payload(
+            GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            substrates=[],
+            language="de",
+        )["markdown"]
     )
     assert "24.5–25.5 °C" in veg_en
     assert "0.80–1.00 kPa" in veg_en
     assert "24,5–25,5 °C" in veg_de
     assert "0,80–1,00 kPa" in veg_de
 
-    seedling_akf = build_phase_tip_markdown(
-        GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        substrates=[],
-        language="en",
-        carbon_filter_installed=True,
+    seedling_akf = str(
+        build_phase_tip_payload(
+            GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            substrates=[],
+            language="en",
+            carbon_filter_installed=True,
+        )["markdown"]
     )
-    seedling_unclipped = build_phase_tip_markdown(
-        GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        substrates=[],
-        language="en",
-        carbon_filter_installed=False,
+    seedling_unclipped = str(
+        build_phase_tip_payload(
+            GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            substrates=[],
+            language="en",
+            carbon_filter_installed=False,
+        )["markdown"]
     )
     assert "65–68% RH" in seedling_akf
     assert "65–72% RH" in seedling_unclipped
@@ -344,20 +352,24 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     for lang in ("en", "de"):
         advance_marker = "**When to advance:**" if lang == "en" else "**Wann weiter:**"
         for phase in GrowthPhase:
-            tip_photo = build_phase_tip_markdown(
-                phase,
-                genetics=GeneticsType.PHOTOPERIOD,
-                substrates=[SubstrateType.COCO_ROCKWOOL, SubstrateType.COCO_ROCKWOOL],
-                language=lang,
+            tip_photo = str(
+                build_phase_tip_payload(
+                    phase,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                    substrates=[SubstrateType.COCO_ROCKWOOL, SubstrateType.COCO_ROCKWOOL],
+                    language=lang,
+                )["markdown"]
             )
-            tip_auto = build_phase_tip_markdown(
-                phase,
-                genetics=GeneticsType.AUTOFLOWER,
-                substrates=[SubstrateType.LIVING_SOIL, SubstrateType.STANDARD_SOIL],
-                language=lang,
-                autoflower_hours_on=20.0,
-                custom_recipe_name="Custom Kush",
-                propagation_dome_used=True,
+            tip_auto = str(
+                build_phase_tip_payload(
+                    phase,
+                    genetics=GeneticsType.AUTOFLOWER,
+                    substrates=[SubstrateType.LIVING_SOIL, SubstrateType.STANDARD_SOIL],
+                    language=lang,
+                    autoflower_hours_on=20.0,
+                    custom_recipe_name="Custom Kush",
+                    propagation_dome_used=True,
+                )["markdown"]
             )
             assert "Coco" in tip_photo
             assert "Living Soil" in tip_auto
@@ -718,19 +730,23 @@ def test_tent_guide_deviations_and_cockpit_comparison() -> None:
         "Curing burp (Jar A)",
     }
 
-    tip_en = build_phase_tip_markdown(
-        GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.AUTOFLOWER,
-        substrates=[],
-        language="en",
-        effective_targets=custom_targets,
+    tip_en = str(
+        build_phase_tip_payload(
+            GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.AUTOFLOWER,
+            substrates=[],
+            language="en",
+            effective_targets=custom_targets,
+        )["markdown"]
     )
-    tip_de = build_phase_tip_markdown(
-        GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.AUTOFLOWER,
-        substrates=[],
-        language="de",
-        effective_targets=custom_targets,
+    tip_de = str(
+        build_phase_tip_payload(
+            GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.AUTOFLOWER,
+            substrates=[],
+            language="de",
+            effective_targets=custom_targets,
+        )["markdown"]
     )
     assert "Customized vs. recommendation" in tip_en
     assert "Abweichend von der Empfehlung" in tip_de
@@ -1199,15 +1215,9 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     """Verify R9-04/R9-08: effective_targets with data=None, safe floats, and VPD diff."""
     from dataclasses import replace as _dc_replace
 
-    from custom_components.kraut_control.const import DOCS_GUIDE_BASE_URL as CONST_GUIDE_URL
     from custom_components.kraut_control.engine.models import RangeBand
-    from custom_components.kraut_control.frontend.field_guide import (
-        DOCS_GUIDE_BASE_URL as FG_GUIDE_URL,
-    )
 
-    assert FG_GUIDE_URL == CONST_GUIDE_URL
-
-    # R9-08: VPD deviation reported even when baseline is None (curing) and custom recipe sets VPD
+    # VPD deviation reported even when baseline is None (curing) and custom recipe sets VPD
     curing_base = resolve_effective_targets(GrowthPhase.CURING)
     curing_custom_vpd = _dc_replace(curing_base, target_leaf_vpd_kpa=RangeBand(0.7, 0.9))
     vpd_devs = compute_tent_guide_deviations(
@@ -1218,22 +1228,23 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     )
     assert any(d["key"] == "leaf_vpd" for d in vpd_devs)
 
-    # R9-08: Multiline recipe / zone / jar names stay single-line in phase tip Markdown
-    md_safe = build_phase_tip_markdown(
-        GrowthPhase.CURING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        substrates=[],
-        language="en",
-        effective_targets=curing_custom_vpd,
-        custom_recipe_name="Custom\nCure",
-        curing_burp_thresholds=[("Jar\n1", 60.0)],
+    # Multiline recipe / zone / jar names stay single-line in phase tip Markdown
+    md_safe = str(
+        build_phase_tip_payload(
+            GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            substrates=[],
+            language="en",
+            effective_targets=curing_custom_vpd,
+            custom_recipe_name="Custom\nCure",
+            curing_burp_thresholds=[("Jar\n1", 60.0)],
+        )["markdown"]
     )
     first_line = md_safe.splitlines()[0]
     assert "Custom Cure" in first_line
     assert "Jar 1" in md_safe
 
     # Lit phase where day_temp == night_temp omits redundant night/dark detail on temp target
-    from custom_components.kraut_control.frontend.field_guide import build_phase_tip_payload
 
     flat_veg = _dc_replace(
         resolve_effective_targets(GrowthPhase.EARLY_VEG),

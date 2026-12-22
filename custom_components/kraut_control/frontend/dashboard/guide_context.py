@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from ...advisors.ai import available_ai_sections
 from ...advisors.setup import evaluate_setup_advisor, serialize_setup_advisor_reports
 from ...cameras import resolve_configured_cameras
+from ...coercion import safe_float
 from ...const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
@@ -39,7 +40,6 @@ from ...engine.models import GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language, t_section
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
-from ...telemetry import safe_float
 from ..field_guide import (
     build_field_guide_card_config,
     build_phase_tip_payload,

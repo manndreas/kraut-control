@@ -26,12 +26,9 @@
       "heater": "Heizung",
       "cooler": "Kühlung",
       "irrigation_valve": "Bewässerung",
-      "co2_valve": "CO2-Ventil",
       "room_ventilation": "Raumlüftung",
       "room_humidifier": "Raum-Befeuchter",
       "room_dehumidifier": "Raum-Entfeuchter",
-      "room_cooler": "Raum-Kühlung",
-      "room_heater": "Raum-Heizung",
       "room_climate": "Raum-Klima",
       "shading_cover": "Sonnenschutz-Rollo"
     },
@@ -44,7 +41,6 @@
       "sunset_ramp": "Sonnenuntergangs-Rampe",
       "photoperiod_day": "Lichtphase (Tag)",
       "phase_light_preset": "Phasen-Lichtvorgabe",
-      "ppfd_target_loop": "PPFD-Zielregelung",
       "ppfd_closed_loop": "PPFD-Zielregelung",
       "dark_period": "Dunkelphase",
       "dark_period_light_leak_guard": "Dunkelphasen-Lichtschutz",
@@ -59,7 +55,6 @@
       "emergency_thermal_cutoff": "Notabschaltung wegen Übertemperatur",
       "emergency_thermal_purge": "Notlüftung wegen Übertemperatur",
       "mold_guard_purge": "Schimmel- & Taupunktschutz",
-      "mold_guard_circulation": "Umluft-Schub gegen Schimmelrisiko",
       "humidity_spike_canopy_boost": "Umluft-Schub bei Feuchtespitze",
       "heat_spike_canopy_boost": "Umluft-Schub bei Hitzespitze",
       "pre_dark_purge": "Feuchte wird vor Dunkelphase abgesenkt",
@@ -70,14 +65,11 @@
       "balanced_exhaust_cooling_vs_humidity": "Abluft-Kompromiss (Kühlen vs. Feuchte halten)",
       "balanced_exhaust_drying_vs_heat": "Abluft-Kompromiss (Entfeuchten vs. warme Zuluft)",
       "balanced_exhaust_drying_vs_cold": "Abluft-Kompromiss (Entfeuchten vs. kühle Zuluft)",
-      "passive_exhaust_modulation": "passive VPD-/Feuchteregelung",
       "odor_baseline": "Grundabluft für Geruchsschutz",
       "retain_heat_or_moisture": "Abluft reduziert (Wärme/Feuchte halten)",
-      "canopy_circulation": "Blätterdach-Umluft",
       "canopy_baseline_breeze": "Blätterdach-Grundumluft",
       "canopy_breeze_variation": "Umluft-Windvariation",
       "stratification_mixing_boost": "Umluft-Boost gegen Schichtung",
-      "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
       "drying_gentle_anti_case_hardening": "sanfte Trocknungs-Umluft",
       "vpd_humidifying": "VPD-Befeuchtung",
       "vpd_dehumidifying": "VPD- / Feuchteabfuhr",
@@ -151,7 +143,6 @@
       "critical_over_temperature": "kritische Übertemperatur am Blätterdach",
       "grow_light_stuck_on": "Grow-Lampe zieht Leistung in Dunkelphase",
       "grow_light_no_power": "Grow-Lampe zieht keine Leistung trotz Lichtphase",
-      "grow_light_failure": "Leistungsabfall an eingeschalteter Grow-Lampe",
       "exhaust_fan_failure": "Leistungsausfall der Abluft",
       "circulation_fan_failure": "Umluftlüfter zieht trotz Betrieb keine Leistung",
       "heater_no_power": "Heizung zieht trotz Betrieb keine Leistung",
@@ -161,8 +152,6 @@
       "humidifier_tank_empty_or_idle": "Befeuchter-Tank leer oder im Leerlauf",
       "humidifier_suspended_for_exhaust": "pausiert bei hoher Abluft",
       "dehumidifier_tank_empty_or_idle": "Entfeuchter-Tank voll oder im Leerlauf",
-      "co2_enrichment": "CO2-Anreicherung",
-      "co2_suspended_for_exhaust": "CO2 bei hoher Abluft pausiert",
       "vpd_and_climate_in_target_band": "VPD & Klima im Zielband",
       "manual_actuator_hold_active": "Manuelle Haltezeit aktiv",
       "appliance_tank_likely_empty": "Wassertank vermutlich leer oder voll",
@@ -250,7 +239,6 @@
     "tile_temp_offset_climate": "Temporärer Phasen-Offset",
     "subview_journal": "Durchgang & Tagebuch",
     "subview_devices": "Geräte & Regelung",
-    "more_views": "Weitere Ansichten",
     "settings_tab": "Einstellungen",
     "lung_room": "Lung Room · {title}",
     "lung_rooms_tab": "Lung Rooms",
@@ -275,8 +263,6 @@
     "confirm_finish_curing": "Trocknungsdauer für {name} speichern, auf Curing umstellen und die Growbox in Standby schalten?",
     "btn_start_new": "Neuen Durchgang starten",
     "confirm_start_new": "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten.",
-    "confirm_water_now": "Einen einzelnen Watchdog-begrenzten Bewässerungspuls in {zone} auslösen?",
-    "confirm_reset_lockout": "Bewässerungs-Sicherheitssperre für {zone} zurücksetzen? Bitte vorher Tropfer, Sensor und Wassertank prüfen.",
     "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Ratgeber und Standby wirkt sofort auf alle geregelten Geräte.",
     "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
     "tile_pause": "Pause (30m)",
@@ -297,14 +283,10 @@
     "tile_max_vent": "Max. Lüftung",
     "tile_quiet_hours": "Nachtruhe-Zeitplan",
     "tile_quiet_max_vent": "Max. Lüftung (Ruhe)",
-    "tile_water_now": "Jetzt gießen",
-    "tile_today_runtime": "Dauer heute",
-    "tile_stability": "Stabilität (aktuell)",
     "tile_run_energy": "Energie (Run)",
     "tile_total_energy": "Gesamtenergie",
     "tile_run_cost": "Stromkosten",
     "tile_projected_cost": "Prognose (Ø)",
-    "tile_water_temp": "Wassertemp.",
     "strategy_growbox_not_found": "Keine KrautControl-Growbox mit dem Namen `{growbox}` gefunden.",
     "strategy_section_empty": "Die Sektion `{section}` ist für **{growbox}** derzeit nicht konfiguriert.",
     "strategy_unknown_section": "Unbekannte KrautControl-Sektion `{section}`. Verfügbare Sektionen: `cockpit`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`, `settings`.",
@@ -321,7 +303,6 @@
     "note_plural": "{count} Notizen",
     "akf_replace_badge": "AKF fällig",
     "akf_warning_badge": "AKF {pct} %",
-    "active_count": "{count} aktiv",
     "active_of_total": "{active} / {total} aktiv",
     "paused_count": "{count} pausiert",
     "paused_badge": "{count} pausiert",
@@ -537,7 +518,6 @@
     "saved_photo_blocked_flower": "Eintrag gespeichert — Live-Foto in Blüte-Dunkelphase blockiert.",
     "saved_photo_blocked_dark": "Eintrag gespeichert — Live-Foto während Dunkelphase übersprungen.",
     "save_error": "Speichern fehlgeschlagen:",
-    "photos_heading": "Foto-Timeline",
     "play_timelapse": "Timelapse-GIF abspielen",
     "timelapse_title": "Durchgangs-Timelapse",
     "open_photo": "Foto öffnen",
@@ -601,8 +581,6 @@
     "export_scope_all": "Alle Runs",
     "timeline_bar_heading": "Grow-Verlauf",
     "calendar_toggle": "Kalender",
-    "all_days_label": "Alle Tage",
-    "day_summary_heading": "Tagesübersicht",
     "day_climate_label": "Tagesklima",
     "day_no_climate": "Keine Klimadaten an diesem Tag aufgezeichnet.",
     "day_photos_count": "{count} Foto(s)",
@@ -647,7 +625,6 @@
     "snapshot_updated": "Foto aktualisiert.",
     "add_note_for_photo": "Notiz zu diesem Foto",
     "pick_photos_btn": "Fotos auswählen",
-    "picked_photos_count": "{count} ausgewählt",
     "remove_photo_link": "Foto entfernen",
     "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs mit der Notiz verknüpfen.",
     "photo_picker_max_reached": "Maximal {max} Fotos verknüpft"
@@ -675,7 +652,7 @@
     },
     "row_status": {
       "not_needed": "In dieser Phase nicht benötigt",
-      "room_ok": "Für deinen Raum nicht nötig ✓",
+      "room_ok": "Für deinen Raum nicht nötig",
       "bottleneck": "Engpass erkannt — siehe Empfehlung"
     },
     "subsystems": {
@@ -691,7 +668,6 @@
       "safety_sensors": "Sicherheit & Sensoren"
     },
     "ui": {
-      "section_heading": "Mein Setup & Hardware-Empfehlungen",
       "stage_label": "Setup-Stufe",
       "col_importance": "Wichtigkeit",
       "col_subsystem": "Fähigkeit",
@@ -699,7 +675,7 @@
       "col_details": "Details",
       "rec_heading": "Datengetriebene Anschaffungs-Empfehlungen",
       "warmup_note": "Klimaanalyse in der Lernphase: `{observed} / {warmup} h` beobachtet (ohne Wartungs-/Tür-offen-Zeiten) — klimabasierte Hardware-Empfehlungen erscheinen ab `{warmup} h` Betriebsdaten.",
-      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed} h` beobachtet) — kein Upgrade nötig ✓",
+      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed} h` beobachtet) — kein Upgrade nötig",
       "recipes_link": "Markenneutrale Hardware-Rezepte",
       "ch00_link": "Kapitel 00 — Planung & Setup-Basics"
     },
@@ -1066,7 +1042,6 @@
     "stratification_rh_chip": "ΔrF {delta}",
     "stratification_tip": "Vertikaler Gradient zwischen oberer/Blätterdach- und unterer Sonde: {detail}",
     "stratification_top_bottom": "Oben {top} ↔ Unten {bottom}",
-    "tooltip_probes": "Sensoren",
     "tooltip_day": "Tag",
     "tooltip_night": "Nacht",
     "tooltip_target": "Ziel",
@@ -1312,10 +1287,7 @@
     "chip_range_hint": "Bereich {min}–{max}{unit}",
     "chip_unavailable": "Nicht verfügbar",
     "drift_low": "unter Bereich",
-    "drift_high": "über Bereich",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_header": "Kartenkopf anzeigen",
-    "config_entity": "Growbox-Entität (optional)"
+    "drift_high": "über Bereich"
   },
   "curing_card": {
     "title": "Trocknung & Curing",
@@ -1390,11 +1362,7 @@
     "log_burp_note_prefix": "Curing-Gläser gelüftet",
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Journal protokolliert.",
-    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_header": "Kartenkopf anzeigen",
-    "config_journal_path": "Tagebuch-Navigationspfad (optional)",
-    "config_entity": "Growbox-Entität (optional)"
+    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:"
   },
   "run_card": {
     "title": "Durchgang & Wartung",
@@ -1546,10 +1514,7 @@
     "toast_finish_drying": "Durchgang archiviert — {growbox} auf 60/60-Trocknung umgestellt.",
     "toast_finish_curing": "Trocknung gespeichert — {growbox} auf Curing umgestellt.",
     "toast_start_new": "Neuer Grow-Durchgang in {growbox} gestartet.",
-    "action_error": "Aktion fehlgeschlagen:",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_header": "Kartenkopf anzeigen",
-    "config_entity": "Growbox-Entität (optional)"
+    "action_error": "Aktion fehlgeschlagen:"
   },
   "overview_card": {
     "loading": "Lade Growbox-Übersicht…",
@@ -1598,16 +1563,11 @@
     "curing_jar_singular": "1 Glas",
     "curing_jar_plural": "{count} Gläser",
     "stability_label": "Stabilität {pct}",
-    "camera_alt": "{growbox} Kamera-Vorschau",
     "camera_unavailable": "Kamera nicht verfügbar",
     "camera_dark_period": "Dunkelphase",
     "camera_dark_protected": "Dunkelphase geschützt — Live-Kamera pausiert",
     "camera_last_snapshot": "Letzter Snapshot",
-    "camera_stale": "Vorschau verzögert",
-    "config_growbox": "Growbox-Name (optional)",
-    "config_show_camera": "Kamera-Vorschau anzeigen",
-    "config_navigation_path": "Navigationspfad (optional)",
-    "config_entity": "Growbox-Entität (optional)"
+    "camera_stale": "Vorschau verzögert"
   },
   "settings_card": {
     "heading": "Einstellungs-Hub",
@@ -1634,7 +1594,6 @@
     "badge_expert": "Experte",
     "badge_reload": "Lädt neu",
     "default_prefix": "Standard: {value}",
-    "open_integration": "In Integration öffnen",
     "open_integration_short": "Integration",
     "open_entity_details": "Entitätsdetails öffnen",
     "unconfigured_heading": "Optionale Module noch nicht eingerichtet ({count})",
@@ -1789,13 +1748,12 @@
       },
       "ventilation_recovery_type": {
         "none": "Keine Wärmerückgewinnung",
-        "wrg": "Wärmerückgewinnung (WRG)",
-        "erv": "Enthalpierückgewinnung (ERV)"
+        "heat_recovery": "Wärmerückgewinnung (WRG)",
+        "enthalpy": "Enthalpierückgewinnung (ERV)"
       },
       "standby_release_policy": {
         "release_only": "Steuerung nur freigeben",
-        "apply_baseline_preset": "Grundstufe / Preset setzen",
-        "restore_previous": "Vorherigen Zustand herstellen"
+        "apply_baseline_preset": "Grundstufe / Preset setzen"
       },
       "irrigation_mode": {
         "interval": "Intervall-Zeitplan",

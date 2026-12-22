@@ -25,12 +25,7 @@ export const KC_TOKENS = css`
     --kc-font-m: var(--ha-font-size-m, 0.875rem);
     --kc-font-subhead: 0.9375rem;
     --kc-font-l: var(--ha-font-size-l, 1rem);
-    --kc-font-xl: var(--ha-font-size-xl, 1.25rem);
     --kc-card-title-size: var(--ha-font-size-l, 1rem);
-    --kc-hero-title-size: min(
-      1.35rem,
-      var(--ha-card-header-font-size, var(--ha-font-size-xl, 1.25rem))
-    );
 
     --kc-lh-tight: var(--ha-line-height-condensed, 1.28);
     --kc-lh-normal: var(--ha-line-height-normal, 1.45);

@@ -19,7 +19,6 @@ from ...const import (
     CONF_ZONE_NAME,
     DOMAIN,
 )
-from ...engine.models import ControllerStatus
 from ...i18n import normalize_language
 from ...identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
@@ -35,40 +34,6 @@ _ENTITY_REG_CACHE: ContextVar[dict[tuple[int, str], dict[str, er.RegistryEntry]]
 
 def _language_for_hass(hass: HomeAssistant) -> str:
     return normalize_language(getattr(hass.config, "language", "en"))
-
-
-def status_tile_color(status: ControllerStatus | None) -> str:
-    """Return a truthful Lovelace tile accent color for ``status``."""
-    if status in (
-        ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
-        ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
-        ControllerStatus.FAULT_EMPTY_TANK,
-    ):
-        return "red"
-    if status is ControllerStatus.MANUAL_OVERRIDE:
-        return "orange"
-    if status in (
-        ControllerStatus.OUT_OF_RANGE,
-        ControllerStatus.PAUSED_MAINTENANCE,
-        ControllerStatus.PAUSED_DOOR_OPEN,
-        ControllerStatus.PAUSED_WINDOW_OPEN,
-        ControllerStatus.INSPECTION_LIGHT,
-    ):
-        return "amber"
-    if status in (
-        ControllerStatus.COOLING_PASSIVE,
-        ControllerStatus.COOLING_ACTIVE,
-        ControllerStatus.HEATING,
-        ControllerStatus.HUMIDIFYING,
-        ControllerStatus.DEHUMIDIFYING,
-        ControllerStatus.PRE_DARK_PURGE,
-    ):
-        return "blue"
-    if status is ControllerStatus.ADVISOR_OBSERVING:
-        return "cyan"
-    if status is ControllerStatus.STANDBY:
-        return "grey"
-    return "green"
 
 
 def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:

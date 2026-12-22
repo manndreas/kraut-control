@@ -20,14 +20,6 @@ export function resolveCardLang(
   return configLanguage || hass?.locale?.language || hass?.language || "en";
 }
 
-/** Resolve and normalize the card's effective UI language to `"de"` or `"en"`. */
-export function resolveCardLangKey(
-  hass: HomeAssistant | null | undefined,
-  configLanguage?: string,
-): "en" | "de" {
-  return isGermanLang(resolveCardLang(hass, configLanguage)) ? "de" : "en";
-}
-
 /** Normalize an arbitrary language tag (`de-AT`, `en_US`) to a supported `CardLocale`. */
 export function normalizeCardLocale(lang: string | null | undefined): CardLocale {
   return isGermanLang(lang) ? "de" : "en";

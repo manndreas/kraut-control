@@ -26,12 +26,9 @@
       "heater": "Heater",
       "cooler": "Cooler",
       "irrigation_valve": "Irrigation",
-      "co2_valve": "CO2 valve",
       "room_ventilation": "Room ventilation",
       "room_humidifier": "Room humidifier",
       "room_dehumidifier": "Room dehumidifier",
-      "room_cooler": "Room cooler",
-      "room_heater": "Room heater",
       "room_climate": "Room climate",
       "shading_cover": "Shading cover"
     },
@@ -44,7 +41,6 @@
       "sunset_ramp": "sunset ramp",
       "photoperiod_day": "daytime photoperiod",
       "phase_light_preset": "phase light preset",
-      "ppfd_target_loop": "PPFD target loop",
       "ppfd_closed_loop": "PPFD target loop",
       "dark_period": "dark period",
       "dark_period_light_leak_guard": "dark period light-leak guard",
@@ -59,7 +55,6 @@
       "emergency_thermal_cutoff": "emergency over-temperature cutoff",
       "emergency_thermal_purge": "emergency thermal exhaust purge",
       "mold_guard_purge": "mold & dew-point guard purge",
-      "mold_guard_circulation": "mold-guard airflow boost",
       "humidity_spike_canopy_boost": "humidity-spike canopy airflow boost",
       "heat_spike_canopy_boost": "heat-spike canopy airflow boost",
       "pre_dark_purge": "lowering humidity ahead of dark period",
@@ -70,14 +65,11 @@
       "balanced_exhaust_cooling_vs_humidity": "balanced exhaust (cooling vs. preserving humidity)",
       "balanced_exhaust_drying_vs_heat": "balanced exhaust (drying vs. warm intake air)",
       "balanced_exhaust_drying_vs_cold": "balanced exhaust (drying vs. cool intake air)",
-      "passive_exhaust_modulation": "passive humidity/VPD modulation",
       "odor_baseline": "minimum odor-control exhaust",
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
-      "canopy_circulation": "canopy airflow",
       "canopy_baseline_breeze": "canopy baseline airflow",
       "canopy_breeze_variation": "canopy wind-effect variation",
       "stratification_mixing_boost": "vertical stratification mixing boost",
-      "drying_gentle_circulation": "gentle drying circulation",
       "drying_gentle_anti_case_hardening": "gentle drying circulation",
       "vpd_humidifying": "VPD humidification",
       "vpd_dehumidifying": "VPD / humidity removal",
@@ -151,7 +143,6 @@
       "critical_over_temperature": "critical canopy over-temperature",
       "grow_light_stuck_on": "grow light still drawing power in dark period",
       "grow_light_no_power": "grow light drawing no power while scheduled on",
-      "grow_light_failure": "grow light power drop while commanded on",
       "exhaust_fan_failure": "exhaust fan wattage failure",
       "circulation_fan_failure": "circulation fan drawing no power while active",
       "heater_no_power": "heater drawing no power while active",
@@ -161,8 +152,6 @@
       "humidifier_tank_empty_or_idle": "humidifier tank empty or idle",
       "humidifier_suspended_for_exhaust": "paused during high exhaust airflow",
       "dehumidifier_tank_empty_or_idle": "dehumidifier tank full or idle",
-      "co2_enrichment": "CO2 enrichment",
-      "co2_suspended_for_exhaust": "CO2 paused during high exhaust",
       "vpd_and_climate_in_target_band": "VPD & climate in target band",
       "manual_actuator_hold_active": "Manual hold active",
       "appliance_tank_likely_empty": "Water tank likely empty or full",
@@ -250,7 +239,6 @@
     "tile_temp_offset_climate": "Temporary phase offset",
     "subview_journal": "Run & Journal",
     "subview_devices": "Devices & Control",
-    "more_views": "More views",
     "settings_tab": "Settings",
     "lung_room": "Lung Room · {title}",
     "lung_rooms_tab": "Lung Rooms",
@@ -275,8 +263,6 @@
     "confirm_finish_curing": "Record drying duration for {name}, move to Curing, and switch the growbox to Standby?",
     "btn_start_new": "Start new run",
     "confirm_start_new": "Start a fresh grow run in {name} at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved.",
-    "confirm_water_now": "Run a single watchdog-bounded watering pulse in {zone}?",
-    "confirm_reset_lockout": "Clear the irrigation safety lockout for {zone}? Confirm drippers, probe, and reservoir were inspected first.",
     "confirm_change_operating_mode": "Change operating mode for {name}? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.",
     "confirm_change_growth_phase": "Change growth phase for {name}? Switching phases immediately updates climate, VPD, and lighting targets.",
     "tile_pause": "Pause (30m)",
@@ -297,14 +283,10 @@
     "tile_max_vent": "Max vent.",
     "tile_quiet_hours": "Quiet-hours schedule",
     "tile_quiet_max_vent": "Quiet max vent.",
-    "tile_water_now": "Water now",
-    "tile_today_runtime": "Today runtime",
-    "tile_stability": "Current stability",
     "tile_run_energy": "Run energy",
     "tile_total_energy": "Total energy",
     "tile_run_cost": "Run cost",
     "tile_projected_cost": "Forecast (avg)",
-    "tile_water_temp": "Water temp",
     "strategy_growbox_not_found": "No KrautControl growbox matching `{growbox}` was found.",
     "strategy_section_empty": "Section `{section}` is currently not configured for **{growbox}**.",
     "strategy_unknown_section": "Unknown KrautControl section `{section}`. Available sections: `cockpit`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`, `settings`.",
@@ -321,7 +303,6 @@
     "note_plural": "{count} notes",
     "akf_replace_badge": "Filter due",
     "akf_warning_badge": "Filter {pct}%",
-    "active_count": "{count} active",
     "active_of_total": "{active} / {total} active",
     "paused_count": "{count} paused",
     "paused_badge": "{count} paused",
@@ -537,7 +518,6 @@
     "saved_photo_blocked_flower": "Entry saved — live photo blocked during flowering dark period.",
     "saved_photo_blocked_dark": "Entry saved — live photo skipped during lights-off.",
     "save_error": "Could not save entry:",
-    "photos_heading": "Photo Timeline",
     "play_timelapse": "Play Timelapse GIF",
     "timelapse_title": "Run Timelapse",
     "open_photo": "Open photo",
@@ -601,8 +581,6 @@
     "export_scope_all": "All runs",
     "timeline_bar_heading": "Grow Timeline",
     "calendar_toggle": "Calendar",
-    "all_days_label": "All days",
-    "day_summary_heading": "Daily summary",
     "day_climate_label": "Day climate",
     "day_no_climate": "No climate samples recorded on this day.",
     "day_photos_count": "{count} photo(s)",
@@ -647,7 +625,6 @@
     "snapshot_updated": "Photo updated.",
     "add_note_for_photo": "Add note about this photo",
     "pick_photos_btn": "Pick photos",
-    "picked_photos_count": "{count} selected",
     "remove_photo_link": "Remove photo",
     "photo_picker_hint": "Select up to {max} run photos to link with this note.",
     "photo_picker_max_reached": "Maximum {max} photos linked"
@@ -675,7 +652,7 @@
     },
     "row_status": {
       "not_needed": "Not needed for this phase",
-      "room_ok": "Not needed for your room ✓",
+      "room_ok": "Not needed for your room",
       "bottleneck": "Bottleneck detected — see recommendation"
     },
     "subsystems": {
@@ -691,7 +668,6 @@
       "safety_sensors": "Safety & Sensors"
     },
     "ui": {
-      "section_heading": "My Setup & Hardware Advisor",
       "stage_label": "Setup stage",
       "col_importance": "Importance",
       "col_subsystem": "Subsystem",
@@ -699,7 +675,7 @@
       "col_details": "Details",
       "rec_heading": "Evidence-based upgrade recommendations",
       "warmup_note": "Climate analysis warming up: `{observed} / {warmup} h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `{warmup} h` of telemetry are collected.",
-      "all_good": "Your current setup covers your room environment well (`{observed} h` observed) — no hardware upgrade needed ✓",
+      "all_good": "Your current setup covers your room environment well (`{observed} h` observed) — no hardware upgrade needed",
       "recipes_link": "Brand-neutral Hardware Recipes",
       "ch00_link": "Chapter 00 — Planning & Setup Basics"
     },
@@ -1066,7 +1042,6 @@
     "stratification_rh_chip": "ΔRH {delta}",
     "stratification_tip": "Vertical gradient between upper/canopy and lower probes: {detail}",
     "stratification_top_bottom": "Top {top} ↔ Bottom {bottom}",
-    "tooltip_probes": "Probes",
     "tooltip_day": "Day",
     "tooltip_night": "Night",
     "tooltip_target": "Target",
@@ -1312,10 +1287,7 @@
     "chip_range_hint": "Safe range {min}–{max}{unit}",
     "chip_unavailable": "Unavailable",
     "drift_low": "below range",
-    "drift_high": "above range",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_header": "Show card header",
-    "config_entity": "Growbox entity (optional)"
+    "drift_high": "above range"
   },
   "curing_card": {
     "title": "Drying & Curing",
@@ -1390,11 +1362,7 @@
     "log_burp_note_prefix": "Burped curing jars",
     "log_burp_note_single": "Burped {name}",
     "log_burp_toast": "Burp logged to Grow Journal.",
-    "log_burp_error": "Could not log burp entry:",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_header": "Show card header",
-    "config_journal_path": "Journal navigation path (optional)",
-    "config_entity": "Growbox entity (optional)"
+    "log_burp_error": "Could not log burp entry:"
   },
   "run_card": {
     "title": "Run & Maintenance",
@@ -1546,10 +1514,7 @@
     "toast_finish_drying": "Run archived — switched {growbox} to 60/60 Drying.",
     "toast_finish_curing": "Drying recorded — switched {growbox} to Curing.",
     "toast_start_new": "Started a new grow run in {growbox}.",
-    "action_error": "Action failed:",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_header": "Show card header",
-    "config_entity": "Growbox entity (optional)"
+    "action_error": "Action failed:"
   },
   "overview_card": {
     "loading": "Loading growbox overview…",
@@ -1598,16 +1563,11 @@
     "curing_jar_singular": "1 jar",
     "curing_jar_plural": "{count} jars",
     "stability_label": "Stability {pct}",
-    "camera_alt": "{growbox} camera preview",
     "camera_unavailable": "Camera unavailable",
     "camera_dark_period": "Dark period",
     "camera_dark_protected": "Dark period protected — live camera paused",
     "camera_last_snapshot": "Last snapshot",
-    "camera_stale": "Snapshot delayed",
-    "config_growbox": "Growbox name (optional)",
-    "config_show_camera": "Show camera preview",
-    "config_navigation_path": "Navigation path (optional)",
-    "config_entity": "Growbox entity (optional)"
+    "camera_stale": "Snapshot delayed"
   },
   "settings_card": {
     "heading": "Settings Hub",
@@ -1634,7 +1594,6 @@
     "badge_expert": "Expert",
     "badge_reload": "Reloads",
     "default_prefix": "Default: {value}",
-    "open_integration": "Open in Integration",
     "open_integration_short": "Integration",
     "open_entity_details": "Open entity details",
     "unconfigured_heading": "Optional modules not yet configured ({count})",
@@ -1789,13 +1748,12 @@
       },
       "ventilation_recovery_type": {
         "none": "No heat recovery",
-        "wrg": "Heat recovery (HRV)",
-        "erv": "Enthalpy recovery (ERV)"
+        "heat_recovery": "Heat recovery (HRV)",
+        "enthalpy": "Enthalpy recovery (ERV)"
       },
       "standby_release_policy": {
         "release_only": "Release control only",
-        "apply_baseline_preset": "Apply baseline preset / speed",
-        "restore_previous": "Restore previous state"
+        "apply_baseline_preset": "Apply baseline preset / speed"
       },
       "irrigation_mode": {
         "interval": "Interval schedule",

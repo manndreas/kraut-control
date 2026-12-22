@@ -108,9 +108,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed the legacy curing burp-note regex scraper, pruned 28 unused WebSocket
   payload fields, streamlined Growbox Options to its 4 configuration steps (run
   lifecycle lives in the Run card and service actions), raised translated
-  `ServiceValidationError`s on invalid select options, and added cross-flow
+  `ServiceValidationError`s on invalid select options, added cross-flow
   actuator uniqueness validation across ConfigFlow, subentries, and entity
-  rebind repairs (while permitting reversible split-AC `climate.*` dual-use).
+  rebind repairs (while permitting reversible split-AC `climate.*` dual-use),
+  and removed pre-v1.0 dead prototypes, compatibility shims, unused re-exports,
+  and 45 orphaned i18n keys (while fixing Settings Hub ventilation recovery
+  enum labels for `heat_recovery` / `enthalpy` and making offline Field Guide
+  fallback phases symmetric across all 8 phases).
 - **Smarter Climate, Transition & Multi-Tent Control:**
   - **Unified exhaust authority & hysteresis:** Eliminated exhaust dead zones
     and limit-cycling near Lung-Room temperature, added manual-hold awareness,

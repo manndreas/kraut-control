@@ -43,7 +43,6 @@ from .i18n import format_action_hint, format_mold_alert_detail, normalize_langua
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
-_format_mold_alert_detail = format_mold_alert_detail
 
 
 def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
@@ -52,7 +51,7 @@ def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str
         return {}
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
     return {
-        "detail": _format_mold_alert_detail(
+        "detail": format_mold_alert_detail(
             lang=lang,
             rh_pct=mold.rh_pct,
             max_rh_pct=mold.max_rh_pct,
@@ -167,7 +166,7 @@ def _lung_room_mold_risk_attributes(
         return {}
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
     return {
-        "detail": _format_mold_alert_detail(
+        "detail": format_mold_alert_detail(
             lang=lang,
             rh_pct=mold.rh_pct,
             max_rh_pct=mold.max_rh_pct,
@@ -360,7 +359,11 @@ async def async_setup_entry(
 
     if (lung_sub := coordinator.lung_room_subentry) is not None:
         async_add_entities(
-            [KrautControlLungRoomMoldRiskBinarySensor(coordinator, lung_sub)],
+            [
+                KrautControlSubentryBinarySensor(
+                    coordinator, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub
+                )
+            ],
             config_subentry_id=lung_sub.subentry_id,
         )
 
@@ -446,10 +449,3 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
         if self.entity_description.extra_attrs_fn is None:
             return None
         return self.entity_description.extra_attrs_fn(self.coordinator, self._subentry_id)
-
-
-class KrautControlLungRoomMoldRiskBinarySensor(KrautControlSubentryBinarySensor):
-    """Alert indicating the Coupled Lung Room exceeded its mold ceiling or dew-point margin."""
-
-    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
-        super().__init__(coordinator, LUNG_ROOM_MOLD_RISK_DESCRIPTION, subentry)

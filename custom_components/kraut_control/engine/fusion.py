@@ -308,7 +308,6 @@ def fuse_sensor_samples(
         stratification_delta=strat_delta,
         thermal_value=thermal_val,
         mold_value=mold_val,
-        canopy_fallback_active=canopy_fallback_active,
     )
 
 
@@ -398,10 +397,6 @@ def fuse_zone_environment(
         thermal_temperature_c=temp_result.thermal_value,
         mold_relative_humidity_pct=rh_result.mold_value,
         mold_temperature_c=temp_result.mold_value,
-        temp_min_c=temp_result.min_value,
-        temp_max_c=temp_result.max_value,
-        rh_min_pct=rh_result.min_value,
-        rh_max_pct=rh_result.max_value,
         stratification_temp_delta_c=temp_result.stratification_delta,
         stratification_rh_delta_pct=rh_result.stratification_delta,
     )

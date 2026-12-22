@@ -32,8 +32,6 @@ from custom_components.kraut_control.coordinator.read_models import (
     compute_run_energy_projection,
 )
 from custom_components.kraut_control.engine import (
-    DEFAULT_PHOTOPERIOD_PHASE_DAYS,
-    PHASE_PROFILES,
     PLAN_PHASES,
     ActuatorRole,
     ActuatorStateSnapshot,
@@ -51,10 +49,14 @@ from custom_components.kraut_control.engine import (
     arbitrate_lung_room,
     estimate_remaining_run_days,
     evaluate_tick,
-    interpolate_dim_curve_watts,
-    phase_light_index,
     project_run_electricity_cost,
     resolve_effective_targets,
+)
+from custom_components.kraut_control.engine.profiles import (
+    DEFAULT_PHOTOPERIOD_PHASE_DAYS,
+    PHASE_PROFILES,
+    interpolate_dim_curve_watts,
+    phase_light_index,
 )
 from custom_components.kraut_control.frontend.widgets.run_overview import (
     build_run_overview_response,

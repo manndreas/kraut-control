@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Final
 
 from ..const import (
@@ -28,11 +26,7 @@ from ..const import (
     WRG_THERMAL_RECOVERY_EFFICIENCY,
 )
 from .models import (
-    ActuatorRole,
-    ActuatorSideEffectProfile,
-    MoistureEffect,
     PsychrometricMetrics,
-    ThermalEffect,
     VentilationFeasibility,
     VentilationRecoveryType,
     ZoneKind,
@@ -46,74 +40,6 @@ _MAGNUS_C: Final = 243.04
 # Ideal gas constant ratio for water vapor: (M_w / R) * 1000 = (18.01528 / 8.314462618) * 1000
 _WATER_VAPOR_DENSITY_FACTOR: Final = 2166.74
 _KELVIN_OFFSET: Final = 273.15
-
-_SIDE_EFFECT_PROFILES: Final[Mapping[ActuatorRole, ActuatorSideEffectProfile]] = MappingProxyType(
-    {
-        ActuatorRole.GROW_LIGHT: ActuatorSideEffectProfile(
-            role=ActuatorRole.GROW_LIGHT,
-            thermal_effect=ThermalEffect.HEATS,
-            moisture_effect=MoistureEffect.NEUTRAL,
-            sensible_heat_factor=0.75,
-        ),
-        ActuatorRole.EXHAUST_FAN: ActuatorSideEffectProfile(
-            role=ActuatorRole.EXHAUST_FAN,
-            thermal_effect=ThermalEffect.NEUTRAL,
-            moisture_effect=MoistureEffect.EXCHANGES_AIR,
-        ),
-        ActuatorRole.CIRCULATION_FAN: ActuatorSideEffectProfile(
-            role=ActuatorRole.CIRCULATION_FAN,
-            thermal_effect=ThermalEffect.NEUTRAL,
-            moisture_effect=MoistureEffect.NEUTRAL,
-        ),
-        ActuatorRole.HUMIDIFIER: ActuatorSideEffectProfile(
-            role=ActuatorRole.HUMIDIFIER,
-            thermal_effect=ThermalEffect.COOLS,
-            moisture_effect=MoistureEffect.HUMIDIFIES,
-            sensible_heat_factor=-0.15,
-        ),
-        ActuatorRole.DEHUMIDIFIER: ActuatorSideEffectProfile(
-            role=ActuatorRole.DEHUMIDIFIER,
-            thermal_effect=ThermalEffect.HEATS,
-            moisture_effect=MoistureEffect.DEHUMIDIFIES,
-            # >1.0: compressor electrical waste plus latent heat of condensation warms the air.
-            sensible_heat_factor=1.35,
-            causes_heat_trap_in_closed_zone=True,
-        ),
-        ActuatorRole.HEATER: ActuatorSideEffectProfile(
-            role=ActuatorRole.HEATER,
-            thermal_effect=ThermalEffect.HEATS,
-            moisture_effect=MoistureEffect.NEUTRAL,
-            sensible_heat_factor=1.0,
-            causes_heat_trap_in_closed_zone=True,
-        ),
-        ActuatorRole.COOLER: ActuatorSideEffectProfile(
-            role=ActuatorRole.COOLER,
-            thermal_effect=ThermalEffect.COOLS,
-            moisture_effect=MoistureEffect.DEHUMIDIFIES,
-            sensible_heat_factor=-1.0,
-        ),
-        ActuatorRole.ROOM_VENTILATION: ActuatorSideEffectProfile(
-            role=ActuatorRole.ROOM_VENTILATION,
-            thermal_effect=ThermalEffect.NEUTRAL,
-            moisture_effect=MoistureEffect.EXCHANGES_AIR,
-        ),
-        ActuatorRole.SHADING_COVER: ActuatorSideEffectProfile(
-            role=ActuatorRole.SHADING_COVER,
-            thermal_effect=ThermalEffect.COOLS,
-            moisture_effect=MoistureEffect.NEUTRAL,
-        ),
-        ActuatorRole.CO2_VALVE: ActuatorSideEffectProfile(
-            role=ActuatorRole.CO2_VALVE,
-            thermal_effect=ThermalEffect.NEUTRAL,
-            moisture_effect=MoistureEffect.NEUTRAL,
-        ),
-        ActuatorRole.IRRIGATION_VALVE: ActuatorSideEffectProfile(
-            role=ActuatorRole.IRRIGATION_VALVE,
-            thermal_effect=ThermalEffect.NEUTRAL,
-            moisture_effect=MoistureEffect.HUMIDIFIES,
-        ),
-    }
-)
 
 
 def clamp_rh_pct(rh_pct: float) -> float:
@@ -368,11 +294,6 @@ def evaluate_ventilation_feasibility(
         temp_axis_known=temp_known,
         humidity_axis_known=humidity_known,
     )
-
-
-def actuator_side_effect_profile(role: ActuatorRole) -> ActuatorSideEffectProfile:
-    """Return the thermodynamic side-effect model for ``role``."""
-    return _SIDE_EFFECT_PROFILES[role]
 
 
 def would_dehumidifier_breach_temp_ceiling(

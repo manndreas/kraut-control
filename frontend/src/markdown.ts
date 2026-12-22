@@ -11,7 +11,7 @@
 // biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly forbid ASCII control chars including NUL in URLs
 const SAFE_URL_RE = /^https?:\/\/[^\s<>"'\u0000-\u001f\u007f]+$/i;
 
-export function escapeHtml(val: unknown): string {
+function escapeHtml(val: unknown): string {
   return String(val ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

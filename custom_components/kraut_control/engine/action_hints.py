@@ -462,9 +462,9 @@ def _evaluate_equipment_candidates(
 
     tank_roles: list[str] = []
     for ev in result.safety_events:
-        if ev.base_code == "humidifier_tank_empty_or_idle" and "humidifier" not in tank_roles:
+        if ev.code == "humidifier_tank_empty_or_idle" and "humidifier" not in tank_roles:
             tank_roles.append("humidifier")
-        elif ev.base_code == "dehumidifier_tank_empty_or_idle" and "dehumidifier" not in tank_roles:
+        elif ev.code == "dehumidifier_tank_empty_or_idle" and "dehumidifier" not in tank_roles:
             tank_roles.append("dehumidifier")
     if tank_roles:
         target = "both" if len(tank_roles) > 1 else tank_roles[0]
@@ -705,8 +705,10 @@ def compute_action_hints(
         )
     )
     candidates.update(_evaluate_equipment_candidates(snapshot, result))
-    zones = snapshot.irrigation_hint_zones if irrigation_zones is None else irrigation_zones
-    if (irr_cand := _evaluate_irrigation_candidate(snapshot, zones)) is not None:
+    if (
+        irrigation_zones
+        and (irr_cand := _evaluate_irrigation_candidate(snapshot, irrigation_zones)) is not None
+    ):
         candidates["water_manually"] = irr_cand
 
     emitted, updated_counters = _reconcile_hint_codes(

@@ -821,7 +821,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     from custom_components.kraut_control.adapters import (
         AdapterWriteResult,
         NumberActuatorAdapter,
-        SwitchedDimmerAdapter,
+        SwitchedPowerAdapter,
     )
 
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
@@ -1054,7 +1054,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
         override_tracker=ManualOverrideTracker(hass),
     )
     sw_light = built_sw["number.uis_bar_on_power"]
-    assert isinstance(sw_light, SwitchedDimmerAdapter)
+    assert isinstance(sw_light, SwitchedPowerAdapter)
     assert sw_light.has_controller_mode_conflict() is True
     assert sw_light.mode_entity_id == "select.uis_bar_active_mode"
     assert "select.uis_bar_active_mode" in sw_light.watched_entity_ids
