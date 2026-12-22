@@ -536,6 +536,21 @@ export const JOURNAL_CARD_STYLES = css`
     padding: 0 13px;
   }
 
+  .jr-zip-wrap,
+  .jr-timelapse-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .jr-zip-wrap kc-tooltip,
+  .jr-timelapse-wrap kc-tooltip {
+    --kc-tip-size: 16px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: 0px;
+  }
+
   /* Feedback Alert & Closing Notes (alert body uses KC_ALERT_STYLES .kc-alert-body) */
   .jr-feedback {
     margin-top: 0;

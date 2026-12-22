@@ -49,8 +49,8 @@ Go to **Settings → Devices & services → Add integration → KrautControl**.
 | Field | Description |
 | --- | --- |
 | **Growbox name** | Display name for this tent, cabinet, or drying space (e.g. `Flower Tent`). |
-| **Tent temperature sensor(s)** | Select one probe, or multiple probes (canopy + lower zone) for automatic sensor fusion. |
-| **Tent humidity sensor(s)** | Select one or more relative humidity sensors inside the tent. |
+| **Tent temperature sensor(s)** | Select one probe, or multiple probes (canopy + lower zone) for automatic sensor fusion. **Order matters under Canopy priority (`3×` weight):** put your main canopy sensor first and lower-zone probes after it. |
+| **Tent humidity sensor(s)** | Select one or more relative humidity sensors inside the tent. **Order matters independently of temperature:** select your primary canopy humidity probe first for `3×` Canopy priority weight. |
 | **Plant genetics** | **Photoperiod** (`12/12` flowering + dark-period light-leak guard) or **Autoflower** (retains veg light schedule across flowering phases). |
 | **Current growth phase** | Initial lifecycle profile (*Seedling* through *Drying* & *Curing*). |
 | **Current day in phase** | Defaults to `1`. Increase this when onboarding a tent that is already mid-grow (e.g. Flower Day `21`). |

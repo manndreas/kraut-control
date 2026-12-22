@@ -14,11 +14,14 @@ export interface ActuatorsCardConfig {
   language?: string;
 }
 
+export type DivergenceKind = "none" | "ramping" | "held" | "fault";
+
 export interface DeviceStatusDisplay {
   primary: string;
   target: string | null;
   hint: string | null;
   diverging: boolean;
+  divergenceKind: DivergenceKind;
 }
 
 export interface SingleDeviceItem {
@@ -151,6 +154,7 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
       target: null,
       hint: null,
       diverging: false,
+      divergenceKind: "none",
     };
   }
   const hasTarget = Boolean(dev.has_command && dev.target_label && dev.target_label !== "—");
@@ -161,11 +165,18 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
 
   // Guard against identical labels even when backend `is_converged` is false (rounding noise).
   if (hasTarget && !converged && dev.actual_label !== dev.target_label) {
+    let divergenceKind: DivergenceKind = "ramping";
+    if (isFaultDevice(dev)) {
+      divergenceKind = "fault";
+    } else if (dev.excluded || dev.control_state === "manual_hold") {
+      divergenceKind = "held";
+    }
     return {
       primary: dev.actual_label,
       target: dev.target_label,
       hint: dev.target_hint ?? null,
       diverging: true,
+      divergenceKind,
     };
   }
   return {
@@ -173,6 +184,7 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
     target: null,
     hint: dev.actual_is_on ? (dev.target_hint ?? null) : null,
     diverging: false,
+    divergenceKind: "none",
   };
 }
 

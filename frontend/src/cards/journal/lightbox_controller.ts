@@ -14,7 +14,12 @@ import type {
   JournalSnapshotItem,
   JournalTimelineItem,
 } from "../../types.ts";
-import { formatClimateContext, formatJournalTimestamp, type LightboxMedia } from "./formatters.ts";
+import {
+  formatClimateContext,
+  formatJournalTimestamp,
+  type LightboxMedia,
+  runDisplayLabel,
+} from "./formatters.ts";
 
 export type JournalLightboxHost = ReactiveControllerHost & {
   isConnected: boolean;
@@ -25,7 +30,7 @@ export interface JournalLightboxOptions {
   getPayload: () => JournalPayload | null;
   getLang: () => string;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
-  enqueueMediaFetch: (path: string, opts?: { priority?: boolean }) => void;
+  enqueueMediaFetch: (path: string, opts?: { priority?: boolean; forceRefresh?: boolean }) => void;
 }
 
 export class JournalLightboxController implements ReactiveController {
@@ -150,13 +155,14 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   openTimelapse(run: JournalRunSummary): void {
-    if (!run.timelapse_url) return;
-    this._options.enqueueMediaFetch(run.timelapse_url, { priority: true });
+    const tlUrl = run.timelapse_url || run.timelapse_generate_url;
+    if (!tlUrl) return;
+    this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
     const L = this._options.getLabels();
     this._setMedia({
-      path: run.timelapse_url,
+      path: tlUrl,
       filePath: null,
-      title: `${L.timelapse_title} · ${run.run_name || run.run_id}`,
+      title: `${L.timelapse_title} · ${runDisplayLabel(run)}`,
       subtitle: `${run.snapshot_count} ${L.photos_unit}`,
       snapshotIndex: null,
     });

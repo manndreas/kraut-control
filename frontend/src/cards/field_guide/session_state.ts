@@ -17,6 +17,50 @@ import type { SerializedTentAiState } from "./ai_controller.ts";
 import { VALID_CALC_KINDS } from "./constants.ts";
 
 const _SESSION_STATE_KEY = "kraut_control_field_guide_state_v1";
+const _DEEPLINK_KEY = "kraut_control_field_guide_deeplink_v1";
+
+export interface FieldGuideDeepLink {
+  tab: FieldGuideTabKey;
+  handbookMode?: HandbookMode;
+  chapterNum?: string;
+}
+
+export function requestFieldGuideDeepLink(link: FieldGuideDeepLink): void {
+  try {
+    const storage = typeof window !== "undefined" ? window.sessionStorage : null;
+    if (!storage?.setItem) return;
+    storage.setItem(_DEEPLINK_KEY, JSON.stringify(link));
+  } catch {
+    // Ignore storage quota or private-browsing exceptions.
+  }
+}
+
+export function consumeFieldGuideDeepLink(): FieldGuideDeepLink | null {
+  try {
+    const storage = typeof window !== "undefined" ? window.sessionStorage : null;
+    const raw = storage?.getItem?.(_DEEPLINK_KEY);
+    if (!raw) return null;
+    storage?.removeItem?.(_DEEPLINK_KEY);
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (
+      typeof parsed.tab !== "string" ||
+      !VALID_FIELD_GUIDE_TABS.includes(parsed.tab as FieldGuideTabKey)
+    ) {
+      return null;
+    }
+    const result: FieldGuideDeepLink = { tab: parsed.tab as FieldGuideTabKey };
+    if (parsed.handbookMode === "chapters" || parsed.handbookMode === "glossary") {
+      result.handbookMode = parsed.handbookMode;
+    }
+    if (typeof parsed.chapterNum === "string" && /^\d{2}$/.test(parsed.chapterNum)) {
+      result.chapterNum = parsed.chapterNum;
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
 
 export const VALID_FIELD_GUIDE_TABS: readonly FieldGuideTabKey[] = [
   "diagnostics",

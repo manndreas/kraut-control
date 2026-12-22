@@ -130,8 +130,8 @@
         },
         "data_description": {
           "name": "Display name for this growbox, drying tent, or propagation cabinet.",
-          "temp_sensors": "One or more temperature sensors inside the growbox.",
-          "humidity_sensors": "One or more relative humidity sensors inside the growbox.",
+          "temp_sensors": "One or more temperature sensors inside the growbox. Order matters under Canopy priority fusion (3x weight): select your main canopy sensor first and lower-zone probes after it.",
+          "humidity_sensors": "One or more relative humidity sensors inside the growbox. Order matters independently of temperature: select your primary canopy humidity probe first for 3x Canopy priority weight.",
           "genetics_type": "Photoperiod switches to 12/12 light for bloom; Autoflower (self-flowering) keeps your vegetative light schedule across flowering phases.",
           "initial_phase": "Active lifecycle recipe providing VPD, temperature, and humidity targets.",
           "phase_day": "Set higher than 1 when onboarding a growbox that is already mid-run."
@@ -150,8 +150,8 @@
         },
         "data_description": {
           "name": "Display name for this growbox, drying tent, or propagation cabinet.",
-          "temp_sensors": "One or more temperature sensors inside the growbox.",
-          "humidity_sensors": "One or more relative humidity sensors inside the growbox.",
+          "temp_sensors": "One or more temperature sensors inside the growbox. Order matters under Canopy priority fusion (3x weight): select your main canopy sensor first and lower-zone probes after it.",
+          "humidity_sensors": "One or more relative humidity sensors inside the growbox. Order matters independently of temperature: select your primary canopy humidity probe first for 3x Canopy priority weight.",
           "genetics_type": "Photoperiod switches to 12/12 light for bloom; Autoflower (self-flowering) keeps your vegetative light schedule across flowering phases.",
           "initial_phase": "Active lifecycle recipe providing VPD, temperature, and humidity targets.",
           "phase_day": "Set higher than 1 when onboarding a growbox that is already mid-run."
@@ -250,7 +250,7 @@
           "electricity_price_per_kwh": "Electricity price per kWh"
         },
         "data_description": {
-          "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted.",
+          "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted. Canopy priority gives the first selected temperature sensor and the first selected humidity sensor 3x weight over additional probes.",
           "autoflower_hours_on": "Daily light hours maintained across all veg and flower phases for autoflowers.",
           "propagation_dome_used": "Allows higher seedling humidity presets without saturating the tent carbon filter.",
           "manual_hold_minutes": "Minutes an actuator pauses automatic control after you adjust it manually.",
@@ -268,7 +268,7 @@
               "quiet_max_circulation_pct": "Maximum circulation speed during quiet hours"
             },
             "data_description": {
-              "quiet_hours_enabled": "Caps non-emergency exhaust and circulation speed during sleep or work hours.",
+              "quiet_hours_enabled": "Arms the scheduled quiet-hours fan cap (only active inside the start–end window below; P0–P1 safety guards still override).",
               "quiet_hours_start": "Local start time of the quiet-hours fan cap.",
               "quiet_hours_end": "Local end time of the quiet-hours fan cap.",
               "quiet_max_fan_pct": "Upper exhaust fan ceiling during quiet hours unless safety limits are exceeded.",
@@ -462,7 +462,7 @@
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
-                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. SAFETY WARNING: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
+                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. **Safety warning:** Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
                 "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
                 "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
                 "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
@@ -515,7 +515,7 @@
                 "lung_room_quiet_pause_appliances": "Pause noisy room climate appliances during quiet hours"
               },
               "data_description": {
-                "lung_room_quiet_hours_enabled": "Caps P3 room ventilation speed and suppresses automated shading cover movement during sleep or quiet hours.",
+                "lung_room_quiet_hours_enabled": "Arms the scheduled Lung-Room quiet window (caps P3 room ventilation and suppresses automated shading moves only inside the start–end window below).",
                 "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
                 "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
                 "lung_room_quiet_max_ventilation_pct": "Upper HRV/ERV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
@@ -554,7 +554,7 @@
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
-                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. SAFETY WARNING: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
+                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. **Safety warning:** Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
                 "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
                 "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
                 "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
@@ -607,7 +607,7 @@
                 "lung_room_quiet_pause_appliances": "Pause noisy room climate appliances during quiet hours"
               },
               "data_description": {
-                "lung_room_quiet_hours_enabled": "Caps P3 room ventilation speed and suppresses automated shading cover movement during sleep or quiet hours.",
+                "lung_room_quiet_hours_enabled": "Arms the scheduled Lung-Room quiet window (caps P3 room ventilation and suppresses automated shading moves only inside the start–end window below).",
                 "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
                 "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
                 "lung_room_quiet_max_ventilation_pct": "Upper HRV/ERV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
@@ -1201,10 +1201,10 @@
     },
     "switch": {
       "quiet_hours_enabled": {
-        "name": "Quiet hours"
+        "name": "Quiet-hours schedule"
       },
       "lung_room_quiet_hours_enabled": {
-        "name": "Room quiet hours"
+        "name": "Room quiet-hours schedule"
       },
       "auto_tending_enabled": {
         "name": "Door-triggered auto-tending"
@@ -1317,7 +1317,7 @@
       "fields": {
         "run_id": {
           "name": "Run ID (optional)",
-          "description": "Target run ID (e.g. run-001) or leave empty to edit the currently active run."
+          "description": "Target run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics), current, or leave empty to edit the currently active run."
         },
         "run_name": {
           "name": "Run name",
@@ -1365,7 +1365,7 @@
       "fields": {
         "run_selection": {
           "name": "Run selection",
-          "description": "Choose latest archived run, current active run, all runs, or enter a specific run ID (e.g. run-001)."
+          "description": "Choose latest archived run, current active run, all runs, or enter a specific run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics)."
         },
         "format": {
           "name": "Export format",
@@ -1405,7 +1405,7 @@
         },
         "run_id": {
           "name": "Run ID (optional)",
-          "description": "Optional target run ID (defaults to searching the active run and then archived runs)."
+          "description": "Optional target run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics) or current (defaults to searching the active run and then archived runs)."
         }
       }
     },
@@ -1487,7 +1487,7 @@
         },
         "run_id": {
           "name": "Run ID (optional)",
-          "description": "Optional archived run ID to add a retroactive note (defaults to the active run)."
+          "description": "Optional archived run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics) or current to target a specific run (defaults to the active run)."
         },
         "curing_container_ids": {
           "name": "Burped curing container IDs (optional)",

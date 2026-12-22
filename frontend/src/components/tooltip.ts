@@ -112,6 +112,28 @@ export class KrautControlTooltip extends LitElement {
       transform: translateX(-50%) translateY(0);
     }
 
+    .kc-tip-bubble.is-rich {
+      max-width: min(300px, 84vw);
+      padding: 10px 12px;
+    }
+
+    /* Invisible bridge across the 7px gap so hover transfers cleanly into interactive rich tips. */
+    .kc-tip-bubble.is-rich::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 10px;
+    }
+
+    .kc-tip-bubble.is-rich.is-top::before {
+      top: 100%;
+    }
+
+    .kc-tip-bubble.is-rich.is-bottom::before {
+      bottom: 100%;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .kc-tip-bubble,
       .kc-tip-btn {
@@ -124,12 +146,14 @@ export class KrautControlTooltip extends LitElement {
     text: { type: String },
     label: { type: String },
     position: { type: String },
+    rich: { type: Boolean },
     _open: { state: true },
   };
 
   declare text: string;
   declare label: string;
   declare position: "top" | "bottom";
+  declare rich: boolean;
   declare private _open: boolean;
 
   private _pinned = false;
@@ -140,7 +164,12 @@ export class KrautControlTooltip extends LitElement {
     this.text = "";
     this.label = "";
     this.position = "top";
+    this.rich = false;
     this._open = false;
+  }
+
+  private _hasContent(): boolean {
+    return this.rich || Boolean(this.text);
   }
 
   override disconnectedCallback(): void {
@@ -149,7 +178,7 @@ export class KrautControlTooltip extends LitElement {
   }
 
   protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
-    if (changed.has("text") && !this.text && this._open) {
+    if ((changed.has("text") || changed.has("rich")) && !this._hasContent() && this._open) {
       this._close();
     }
   }
@@ -228,9 +257,13 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _openTip(): void {
-    if (!this.text) return;
+    if (!this._hasContent()) return;
     this._open = true;
     this._addGlobalListeners();
+  }
+
+  public close(): void {
+    this._close();
   }
 
   private _close(): void {
@@ -239,24 +272,29 @@ export class KrautControlTooltip extends LitElement {
     this._removeGlobalListeners();
   }
 
+  private _isInsideTooltip(node: EventTarget | null): boolean {
+    if (!(node instanceof Node)) return false;
+    return this.contains(node) || Boolean(this.shadowRoot?.contains(node));
+  }
+
   private _onMouseEnter(): void {
     this._openTip();
   }
 
-  private _onMouseLeave(): void {
-    if (!this._pinned) {
-      this._close();
-    }
+  private _onMouseLeave(ev: MouseEvent): void {
+    if (this._pinned) return;
+    if (this.rich && this._isInsideTooltip(ev.relatedTarget)) return;
+    this._close();
   }
 
   private _onFocus(): void {
     this._openTip();
   }
 
-  private _onBlur(): void {
-    if (!this._pinned) {
-      this._close();
-    }
+  private _onBlur(ev: FocusEvent): void {
+    if (this._pinned) return;
+    if (this.rich && this._isInsideTooltip(ev.relatedTarget)) return;
+    this._close();
   }
 
   private _onToggleClick(ev: Event): void {
@@ -277,8 +315,13 @@ export class KrautControlTooltip extends LitElement {
     }
   }
 
+  private _onBubbleClick(ev: Event): void {
+    // Keep interactive links/buttons inside rich tooltips from bubbling to parent clickable rows.
+    ev.stopPropagation();
+  }
+
   protected override render(): TemplateResult | typeof nothing {
-    if (!this.text) return nothing;
+    if (!this._hasContent()) return nothing;
     const pos = this.position === "bottom" ? "bottom" : "top";
     return html`
       <button
@@ -298,11 +341,15 @@ export class KrautControlTooltip extends LitElement {
       </button>
       <span
         id="kc-tip-bubble"
-        class="kc-tip-bubble is-${pos} ${this._open ? "is-open" : ""}"
+        class="kc-tip-bubble is-${pos} ${this.rich ? "is-rich" : ""} ${this._open ? "is-open" : ""}"
         role="tooltip"
         aria-hidden=${this._open ? "false" : "true"}
+        @mouseenter=${this._onMouseEnter}
+        @mouseleave=${this._onMouseLeave}
+        @focusout=${this._onBlur}
+        @click=${this._onBubbleClick}
       >
-        ${this.text}
+        ${this.rich ? html`<slot name="content">${this.text}</slot>` : this.text}
       </span>
     `;
   }

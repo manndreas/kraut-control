@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -27,6 +28,7 @@ from ..const import (
     EXPORT_FORMAT_MARKDOWN,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
+    export_schema_url,
 )
 from ..engine.models import GrowthPhase, UnmetDemandCounters
 from ..identifiers import entity_unique_id, entry_display_name
@@ -38,14 +40,32 @@ from ..persistence import (
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
 )
+from .export_schema import (
+    AiExportGrowbox,
+    AiExportPayload,
+    AiExportRun,
+    AiExportRunBase,
+    AiExportRunEnergy,
+    ExportDailyStatRow,
+    ExportGeneticsType,
+    ExportGrowbox,
+    ExportGrowthPhase,
+    ExportMetricStatistics,
+    ExportPayload,
+    ExportPhase,
+    ExportRun,
+    ExportSetupAdvisor,
+    ExportSnapshot,
+    ExportStatistics,
+)
 from .journal import journal_entry_to_dict
-from .metrics import compute_run_summary_view
+from .metrics import compute_run_summary_view, resolve_run_display_name, run_display_name
 from .repository import runs_of
 from .snapshots import async_generate_run_timelapse
 
 _LOGGER = logging.getLogger(__name__)
 
-EXPORT_SCHEMA_VERSION: Final = 1
+EXPORT_SCHEMA_VERSION: Final[Literal[1]] = 1
 RUN_SELECTION_LATEST: Final = "latest"
 RUN_SELECTION_CURRENT: Final = "current"
 RUN_SELECTION_ALL: Final = "all"
@@ -65,36 +85,11 @@ _LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
     "lung_room_humidity",
 )
 
-# AI allowlists (see build_ai_export_view): journal, snapshots, notes, tariffs, and local
-# file paths are deliberately absent and only travel with a dedicated opt-in section.
-_AI_GROWBOX_KEYS: Final[tuple[str, ...]] = ("name", "genetics_type", "active_phase")
-_AI_RUN_BASE_KEYS: Final[tuple[str, ...]] = (
-    "run_id",
-    "run_number",
-    "run_name",
-    "status",
-    "active_phase",
-    "genetics_type",
-    "cultivar",
-    "breeder",
-    "plant_count",
-    "substrate_note",
-    "dry_yield_grams",
-    "started_at",
-    "finished_at",
-    "total_days",
-    "flower_days",
-    "drying_days",
-    "average_stability_score",
-    "phase_history",
-)
-_AI_RUN_ENERGY_KEYS: Final[tuple[str, ...]] = (
-    "total_energy_kwh",
-    "drying_energy_kwh",
-    "estimated_cost",
-    "currency",
-    "yield_grams_per_kwh",
-)
+# AI allowlists derived from export_schema.py TypedDicts so privacy filtering cannot drift
+# from ExportPayload/ExportRun: journal, snapshots, notes, tariffs, and paths stay excluded.
+_AI_GROWBOX_KEYS: Final[tuple[str, ...]] = tuple(AiExportGrowbox.__annotations__)
+_AI_RUN_BASE_KEYS: Final[tuple[str, ...]] = tuple(AiExportRunBase.__annotations__)
+_AI_RUN_ENERGY_KEYS: Final[tuple[str, ...]] = tuple(AiExportRunEnergy.__annotations__)
 _AI_STAT_BASE_KEYS: Final[tuple[str, ...]] = tuple(
     key for key in _TENT_STAT_KEYS if key != "run_energy"
 )
@@ -113,9 +108,9 @@ def _select_runs_for_export(
     growbox_name: str,
     state: StoredGrowboxState,
     archived_runs: list[LastRunSummary],
-    current_run_dict: dict[str, Any],
+    current_run_dict: ExportRun,
     currency: str,
-) -> list[dict[str, Any]]:
+) -> list[ExportRun]:
     if selection == RUN_SELECTION_CURRENT:
         return [current_run_dict]
     if selection == RUN_SELECTION_LATEST:
@@ -152,7 +147,7 @@ async def _async_attach_export_timelapses(
     hass: HomeAssistant,
     *,
     growbox_name: str,
-    selected_runs: list[dict[str, Any]],
+    selected_runs: list[ExportRun],
 ) -> None:
     for run_dict in selected_runs:
         snaps = run_dict.get("snapshots") or []
@@ -186,7 +181,7 @@ async def async_build_growbox_export(
     unmet_demand_override: UnmetDemandCounters | None = None,
     advisor_phase_override: GrowthPhase | None = None,
     include_setup_advisor: bool = True,
-) -> dict[str, Any]:
+) -> ExportPayload:
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
     growbox_name = entry_display_name(entry)
@@ -253,7 +248,7 @@ async def async_build_growbox_export(
             selected_runs=selected_runs,
         )
 
-    advisor_dict: dict[str, Any] | None = None
+    advisor_dict: ExportSetupAdvisor | None = None
     if include_setup_advisor:
         advisor_dict = evaluate_setup_advisor(
             hass,
@@ -268,34 +263,38 @@ async def async_build_growbox_export(
             ),
         ).to_dict(lang="en")
 
-    payload: dict[str, Any] = {
+    growbox: ExportGrowbox = {
+        "entry_id": entry.entry_id,
+        "name": growbox_name,
+        "genetics_type": cast(
+            ExportGeneticsType, str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod"))
+        ),
+        "active_phase": state.active_phase.value,
+        "operating_mode": state.operating_mode.value,
+        "archived_runs_count": len(archived_runs),
+    }
+    payload: ExportPayload = {
+        "$schema": export_schema_url(EXPORT_SCHEMA_VERSION),
         "schema_version": EXPORT_SCHEMA_VERSION,
         "exported_at": now.isoformat(),
-        "growbox": {
-            "entry_id": entry.entry_id,
-            "name": growbox_name,
-            "genetics_type": str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
-            "active_phase": state.active_phase.value,
-            "operating_mode": state.operating_mode.value,
-            "archived_runs_count": len(archived_runs),
-        },
+        "growbox": growbox,
         "run_selection": selection,
         "statistics_available": statistics_available,
+        "runs": selected_runs,
     }
     if advisor_dict is not None:
         # Standardize export reports on English for portable, deterministic output.
         payload["setup_advisor"] = advisor_dict
-    payload["runs"] = selected_runs
     return payload
 
 
 def build_ai_export_view(
-    payload: dict[str, Any],
+    payload: ExportPayload | Mapping[str, Any],
     *,
     include_energy: bool,
     include_lung_room: bool,
     include_irrigation: bool,
-) -> dict[str, Any]:
+) -> AiExportPayload:
     """Return a privacy-minimal copy of an export payload for an external AI task.
 
     Allowlist on purpose: a field newly added to the export stays out of AI prompts until it
@@ -310,25 +309,28 @@ def build_ai_export_view(
     if include_energy:
         run_keys.update(_AI_RUN_ENERGY_KEYS)
 
-    runs: list[dict[str, Any]] = []
+    runs: list[AiExportRun] = []
     for run in payload.get("runs") or ():
-        view = {key: run[key] for key in run_keys if key in run}
-        stats = run.get("statistics") or {}
+        run_map: Mapping[str, Any] = run
+        view: dict[str, Any] = {key: run_map[key] for key in run_keys if key in run_map}
+        stats = run_map.get("statistics") or {}
         view["statistics"] = {
             key: value
             for key, value in stats.items()
             if key in stat_keys or (include_irrigation and key.startswith(_AI_SOIL_STAT_PREFIX))
         }
-        runs.append(view)
-    gb = payload["growbox"]
+        runs.append(cast(AiExportRun, view))
+    gb_map: Mapping[str, Any] = payload["growbox"]
     return {
-        "exported_at": payload["exported_at"],
-        "growbox": {key: gb[key] for key in _AI_GROWBOX_KEYS if key in gb},
+        "exported_at": str(payload["exported_at"]),
+        "growbox": cast(
+            AiExportGrowbox, {key: gb_map[key] for key in _AI_GROWBOX_KEYS if key in gb_map}
+        ),
         "runs": runs,
     }
 
 
-def _format_climate_metric_triplet(item: dict[str, Any]) -> str | None:
+def _format_climate_metric_triplet(item: Mapping[str, Any]) -> str | None:
     metrics: list[str] = []
     if item.get("canopy_temp_c") is not None:
         metrics.append(f"{item['canopy_temp_c']} °C")
@@ -339,7 +341,7 @@ def _format_climate_metric_triplet(item: dict[str, Any]) -> str | None:
     return " / ".join(metrics) if metrics else None
 
 
-def _append_run_summary_table(lines: list[str], run: dict[str, Any]) -> None:
+def _append_run_summary_table(lines: list[str], run: Mapping[str, Any]) -> None:
     lines.extend(["| Metric | Value |", "| --- | --- |"])
     if run.get("cultivar"):
         lines.append(f"| Cultivar | {_md_table_cell(run['cultivar'])} |")
@@ -373,7 +375,7 @@ def _append_run_summary_table(lines: list[str], run: dict[str, Any]) -> None:
     lines.append("")
 
 
-def _append_run_phases_and_stats(lines: list[str], run: dict[str, Any]) -> None:
+def _append_run_phases_and_stats(lines: list[str], run: Mapping[str, Any]) -> None:
     phases = run.get("phase_history") or []
     if phases:
         lines.extend(
@@ -415,7 +417,7 @@ def _append_run_phases_and_stats(lines: list[str], run: dict[str, Any]) -> None:
 
 def _append_run_journal_and_media(
     lines: list[str],
-    run: dict[str, Any],
+    run: Mapping[str, Any],
     *,
     photo_path_map: dict[str, str] | None,
 ) -> None:
@@ -450,11 +452,12 @@ def _append_run_journal_and_media(
         lines.append("")
 
     if run.get("timelapse_path"):
+        tl_title = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
         lines.extend(
             [
                 "#### Timelapse",
                 "",
-                f"![Timelapse — {run['run_id']}](./{_map_media(str(run['timelapse_path']))})",
+                f"![Timelapse — {tl_title}](./{_map_media(str(run['timelapse_path']))})",
                 "",
             ]
         )
@@ -474,7 +477,7 @@ def _append_run_journal_and_media(
             lines.append("")
 
 
-def _append_setup_advisor_markdown(lines: list[str], advisor: dict[str, Any]) -> None:
+def _append_setup_advisor_markdown(lines: list[str], advisor: Mapping[str, Any]) -> None:
     lines.extend(
         [
             "### Setup Capabilities & Hardware Recommendations",
@@ -507,7 +510,7 @@ def _append_setup_advisor_markdown(lines: list[str], advisor: dict[str, Any]) ->
 
 
 def format_export_markdown(
-    growbox_exports: list[dict[str, Any]],
+    growbox_exports: Sequence[ExportPayload | AiExportPayload | Mapping[str, Any]],
     *,
     photo_path_map: dict[str, str] | None = None,
 ) -> str:
@@ -527,8 +530,8 @@ def format_export_markdown(
         )
 
         for run in gb_export.get("runs", ()):
-            title_suffix = f" — {_md_inline(run['run_name'])}" if run.get("run_name") else ""
-            lines.extend([f"### {run['run_id']}{title_suffix} ({run['status']})", ""])
+            heading_name = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
+            lines.extend([f"### {heading_name} ({run['status']})", ""])
             _append_run_summary_table(lines, run)
             _append_run_phases_and_stats(lines, run)
             _append_run_journal_and_media(lines, run, photo_path_map=photo_path_map)
@@ -555,13 +558,13 @@ def _md_table_cell(value: Any) -> str:
 
 
 def _merge_post_harvest_export_media(
-    archived_dict: dict[str, Any],
-    current_run_dict: dict[str, Any],
+    archived_dict: ExportRun,
+    current_run_dict: ExportRun,
 ) -> None:
     """Fold unmerged post-harvest snapshots & journal entries into the archived export copy."""
     extra_snaps = current_run_dict.get("snapshots") or []
     if extra_snaps:
-        existing_snaps: list[dict[str, Any]] = list(archived_dict.get("snapshots") or ())
+        existing_snaps = list(archived_dict.get("snapshots") or ())
         seen_paths = {str(s.get("file_path") or "") for s in existing_snaps}
         for snap in extra_snaps:
             fp = str(snap.get("file_path") or "")
@@ -572,7 +575,7 @@ def _merge_post_harvest_export_media(
 
     extra_journal = current_run_dict.get("journal") or []
     if extra_journal:
-        existing_journal: list[dict[str, Any]] = list(archived_dict.get("journal") or ())
+        existing_journal = list(archived_dict.get("journal") or ())
         seen_ids = {str(item.get("entry_id") or "") for item in existing_journal}
         for item in extra_journal:
             eid = str(item.get("entry_id") or "")
@@ -592,7 +595,7 @@ async def async_save_export_file(
     growbox_name: str,
     run_label: str,
     export_format: str,
-    payload: dict[str, Any],
+    payload: ExportPayload | Mapping[str, Any],
     now_utc: datetime | None = None,
 ) -> str:
     """Write a run export safely under ``<config>/kraut_control_exports/``."""
@@ -643,13 +646,13 @@ def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
     return runs_of(state).archived
 
 
-def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> dict[str, Any]:
+def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> ExportPhase:
     duration = rec.duration_days
     if duration is None:
         end_ref = rec.ended_at or now
         duration = max(1, int((end_ref - rec.started_at).total_seconds() // 86400) + 1)
     return {
-        "phase": rec.phase,
+        "phase": cast(ExportGrowthPhase, rec.phase),
         "started_at": rec.started_at.isoformat(),
         "ended_at": rec.ended_at.isoformat() if rec.ended_at is not None else None,
         "duration_days": duration,
@@ -657,12 +660,12 @@ def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> dict[str
     }
 
 
-def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
+def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
     return {
         "captured_at": rec.captured_at.isoformat(),
         "file_path": rec.file_path,
         "run_day": rec.run_day,
-        "phase": rec.phase,
+        "phase": cast(ExportGrowthPhase, rec.phase),
         "phase_day": rec.phase_day,
         "slot_key": rec.slot_key,
         "canopy_temp_c": rec.canopy_temp_c,
@@ -671,13 +674,23 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
     }
 
 
-def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, Any]:
+def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
     return {
         "run_id": run.run_id,
         "run_number": run.run_number,
         "run_name": run.run_name,
+        "display_name": resolve_run_display_name(
+            run_name=run.run_name,
+            cultivar=run.cultivar,
+            started_at=run.started_at,
+            run_number=run.run_number,
+            run_id=run.run_id,
+            lang="en",
+        ),
         "status": "completed",
-        "genetics_type": run.genetics_type,
+        "genetics_type": (
+            cast(ExportGeneticsType, run.genetics_type) if run.genetics_type is not None else None
+        ),
         "cultivar": run.cultivar,
         "breeder": run.breeder,
         "plant_count": run.plant_count,
@@ -706,6 +719,7 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, An
         "timelapse_path": run.timelapse_path,
         "notes": run.notes,
         "export_path": run.export_path,
+        "statistics": {},
     }
 
 
@@ -716,7 +730,7 @@ def _build_current_run_dict(
     now: datetime,
     price_per_kwh: float,
     currency: str,
-) -> dict[str, Any]:
+) -> ExportRun:
     counters = state.counters
     view = compute_run_summary_view(
         now=now,
@@ -731,14 +745,25 @@ def _build_current_run_dict(
     if not phases and counters.phase_started_at is not None:
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=counters.phase_started_at)]
     meta = state.current_run_metadata
+    raw_run_name = state.current_run_name or meta.run_name
+    run_number = max(1, state.run_counter)
     return {
         "run_id": state.current_run_id,
-        "run_number": max(1, state.run_counter),
-        "run_name": state.current_run_name or meta.run_name,
+        "run_number": run_number,
+        "run_name": raw_run_name,
+        "display_name": resolve_run_display_name(
+            run_name=raw_run_name,
+            cultivar=meta.cultivar,
+            started_at=counters.run_started_at,
+            run_number=run_number,
+            run_id=state.current_run_id,
+            lang="en",
+        ),
         "status": "active",
         "active_phase": state.active_phase.value,
-        "genetics_type": str(
-            meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")
+        "genetics_type": cast(
+            ExportGeneticsType,
+            str(meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
         ),
         "cultivar": meta.cultivar,
         "breeder": meta.breeder,
@@ -766,6 +791,7 @@ def _build_current_run_dict(
         "timelapse_path": None,
         "notes": None,
         "export_path": None,
+        "statistics": {},
     }
 
 
@@ -807,7 +833,7 @@ async def _async_query_period_statistics(
     start_time: datetime,
     end_time: datetime,
     metric_entities: dict[str, str],
-) -> tuple[bool, dict[str, dict[str, Any]]]:
+) -> tuple[bool, ExportStatistics]:
     """Query Home Assistant Recorder Long-Term Statistics without blocking the event loop."""
     try:
         from homeassistant.components.recorder import get_instance
@@ -835,7 +861,7 @@ async def _async_query_period_statistics(
         _LOGGER.debug("Recorder statistics query unavailable: %s", err)
         return False, {}
 
-    result: dict[str, dict[str, Any]] = {}
+    result: ExportStatistics = {}
     for metric_key, entity_id in metric_entities.items():
         rows = raw_stats.get(entity_id)
         if not rows:
@@ -844,9 +870,9 @@ async def _async_query_period_statistics(
         maxs: list[float] = []
         means: list[float] = []
         changes: list[float] = []
-        daily_rows: list[dict[str, Any]] = []
+        daily_rows: list[ExportDailyStatRow] = []
         for row in rows:
-            entry_row: dict[str, Any] = {}
+            entry_row: ExportDailyStatRow = {}
             raw_start = row.get("start")
             # LTS "start" is a float epoch on newer HA versions and datetime on older ones.
             if (
@@ -876,7 +902,7 @@ async def _async_query_period_statistics(
                 ):
                     fval = float(val)
                     bucket.append(fval)
-                    entry_row[col] = round(fval, 3)
+                    entry_row[col] = round(fval, 3)  # type: ignore[literal-required]
             if entry_row:
                 daily_rows.append(entry_row)
 
@@ -886,7 +912,7 @@ async def _async_query_period_statistics(
             if state_obj is not None and state_obj.attributes.get("unit_of_measurement") is not None
             else None
         )
-        result[metric_key] = {
+        metric_summary: ExportMetricStatistics = {
             "entity_id": entity_id,
             "unit": unit,
             "samples": len(daily_rows),
@@ -896,6 +922,7 @@ async def _async_query_period_statistics(
             "total_change": round(sum(changes), 3) if changes else None,
             "daily": daily_rows,
         }
+        result[metric_key] = metric_summary
 
     return True, result
 

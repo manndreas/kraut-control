@@ -21,7 +21,7 @@
     "diag_action": "Empfohlene Maßnahme",
     "diag_confused": "Oft verwechselt mit",
     "diag_svg_caption": "Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium.",
-    "diag_note": "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am NEUAUSTRIEB.",
+    "diag_note": "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am **Neuaustrieb**.",
     "diag_ask_ai_btn": "Mit KI-Check prüfen",
     "read_chapter": "Kapitel auf GitHub öffnen",
     "calc_tabs": {
@@ -162,6 +162,8 @@
     "setup_col_tier": "Steuerungsstufe",
     "setup_col_details": "Details",
     "setup_legend_title": "Regelungsstufen:",
+    "setup_devices_hint_title": "Werte in „Geregelte Geräte“ lesen (Ist → Soll):",
+    "setup_devices_hint_body": "Ein Pfeil erscheint nur, solange der Messwert vom Autopilot-Ziel abweicht (z. B. beim Hochregeln). Ein gestricheltes Ziel mit Hand-Symbol steht für manuelles Halten oder Pause — deine Einstellung bleibt aktiv und das Autopilot-Ziel wird nicht gesetzt.",
     "setup_tiers": {
       "none": "Nicht vorhanden",
       "passive": "Nur Messung",
@@ -216,7 +218,7 @@
     "calc_tent_in": "Im Zielband von {tent} ({band})",
     "calc_tent_low": "Unter Zielband von {tent} ({band})",
     "calc_tent_high": "Über Zielband von {tent} ({band})",
-    "condensation_on": "Kondensationsrisiko AKTIV!",
+    "condensation_on": "Kondensationsrisiko aktiv!",
     "condensation_off": "Kein Kondensationsrisiko",
     "ai_title": "KI-Grow-Check",
     "ai_readonly_badge": "Nur Lesen",
@@ -290,7 +292,7 @@
             "Phase beachten: leichtes Aufhellen in den letzten 2 Blütewochen ist normale Reifung."
           ],
           "action": "Basisdünger in Vegi/Frühblüte moderat erhöhen; in der Spätblüte keinen starken Stickstoff-Schub mehr geben.",
-          "confused": "Normales Herbsteln in den letzten 2 Blütewochen oder Schwefel-Mangel (startet an NEUEN oberen Blättern statt unten).",
+          "confused": "Normales Herbsteln in den letzten 2 Blütewochen oder Schwefel-Mangel (startet an **neuen** oberen Blättern statt unten).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -304,7 +306,7 @@
             "Prüfen, ob PK-Booster oder sehr kalkreiches Wasser Mg verdrängen."
           ],
           "action": "Zuerst pH korrigieren, dann 0,5–1,0 g/L Bittersalz (MgSO₄) oder ausgewogenes Cal-Mag ergänzen.",
-          "confused": "Eisen-Lockout (Fe — leuchtend gelb an NEUEN oberen Trieben, während Mg unten/in der Mitte startet).",
+          "confused": "Eisen-Lockout (Fe — leuchtend gelb an **neuen** oberen Trieben, während Mg unten/in der Mitte startet).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -394,7 +396,7 @@
             "Prüfen, ob reines Osmosewasser ohne Bittersalz (MgSO₄) oder schwefelhaltigen Basisdünger genutzt wird."
           ],
           "action": "Zuerst pH stabilisieren, dann 0,5 g/L Bittersalz (Magnesiumsulfat) oder einen vollständigen Basisdünger ergänzen.",
-          "confused": "Stickstoff-Mangel (N — startet an ALTEN unteren Blättern) oder Eisen-Lockout (Fe — scharf grüne Adern).",
+          "confused": "Stickstoff-Mangel (N — startet an **alten** unteren Blättern) oder Eisen-Lockout (Fe — scharf grüne Adern).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -407,7 +409,7 @@
             "pH-Messgerät sofort mit frischen 4,01-/7,01-Pufferlösungen kalibrieren.",
             "Sowohl Gieß-pH als auch Drain-/Slurry-pH messen (Erde 6,0–6,8 · Coco/Hydro 5,6–6,2)."
           ],
-          "action": "KEINE extra Booster zugeben! Wurzel-pH ruhig mit sauber eingestellter, moderater Basis-Nährlösung zurückführen und Neuaustrieb beobachten.",
+          "action": "**Keine** extra Booster zugeben! Wurzel-pH ruhig mit sauber eingestellter, moderater Basis-Nährlösung zurückführen und Neuaustrieb beobachten.",
           "confused": "Kalzium- + Magnesium-Mangel oder K-Brand — das Korrigieren des pH löst meist alle Symptome gemeinsam.",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         }
@@ -495,7 +497,7 @@
             "Prüfen, ob die Krallen NUR auf der dem Clip-Ventilator zugewandten Seite auftreten, während der Rest normal aussieht."
           ],
           "action": "Umluft indirekt über Zeltwände oder über das Blätterdach richten und max_circulation_speed senken, sodass Blätter nur sanft rascheln.",
-          "confused": "Stickstoff-Überschuss (N — betrifft die GESAMTE Pflanze gleichmäßig mit dunkel-glänzendem Laub).",
+          "confused": "Stickstoff-Überschuss (N — betrifft die **gesamte** Pflanze gleichmäßig mit dunkel-glänzendem Laub).",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
         {

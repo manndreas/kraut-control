@@ -182,44 +182,64 @@ export const LIGHT_CYCLE_STYLES = css`
     height: 100%;
   }
 
-  /* Crisp HTML/CSS Live Wall-Clock Cursor with High-Contrast Halo */
+  /* Device-pixel-snapped 4px halo housing a centered 2px line: symmetric at DPR 1/2/3 (UX-02). */
   .lc-now-cursor {
     position: absolute;
     top: -4px;
     bottom: -4px;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--primary-text-color, #111);
-    box-shadow: 0 0 0 1.5px var(--ha-card-background, var(--card-background-color, #fff));
-    border-radius: 1px;
+    width: 4px;
+    box-sizing: border-box;
+    transform: translateX(-50%);
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+    border-radius: 2px;
     pointer-events: none;
     z-index: 4;
+  }
+  .lc-now-cursor::after {
+    content: "";
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    left: 1px;
+    width: 2px;
+    background: var(--primary-text-color, #111);
+    border-radius: 1px;
   }
   .lc-now-cursor::before {
     content: "";
     position: absolute;
     top: -3px;
-    left: 50%;
+    left: -2px;
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    transform: translateX(-50%);
     background: var(--primary-color, #03a9f4);
-    border: 1.5px solid var(--ha-card-background, var(--card-background-color, #fff));
+    border: 1px solid var(--ha-card-background, var(--card-background-color, #fff));
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     box-sizing: border-box;
+    z-index: 1;
   }
   .lc-scrub-cursor {
     position: absolute;
     top: -2px;
     bottom: -2px;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--primary-color, #03a9f4);
-    box-shadow: 0 0 0 1px var(--ha-card-background, var(--card-background-color, #fff));
-    border-radius: 1px;
+    width: 4px;
+    box-sizing: border-box;
+    transform: translateX(-50%);
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+    border-radius: 2px;
     pointer-events: none;
     z-index: 5;
+  }
+  .lc-scrub-cursor::after {
+    content: "";
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    left: 1px;
+    width: 2px;
+    background: var(--primary-color, #03a9f4);
+    border-radius: 1px;
   }
 
   /* Dedicated Sub-Tracks for Purge & Quiet Hours (no mobile collapse, no ramp overlap) */

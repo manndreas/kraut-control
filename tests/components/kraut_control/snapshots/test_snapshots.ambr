@@ -934,12 +934,12 @@
               }),
               dict({
                 'color': 'indigo',
-                'entity': 'switch.snapshot_growbox_quiet_hours',
+                'entity': 'switch.snapshot_growbox_quiet_hours_schedule',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Quiet hours',
+                'name': 'Quiet-hours schedule',
                 'type': 'tile',
               }),
             ]),
@@ -5662,7 +5662,7 @@
     'state': 'unknown',
   })
 # ---
-# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_quiet_hours-entry]
+# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_quiet_hours_schedule-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -5676,7 +5676,7 @@
     'disabled_by': None,
     'domain': 'switch',
     'entity_category': <EntityCategory.CONFIG: 'config'>,
-    'entity_id': 'switch.snapshot_growbox_quiet_hours',
+    'entity_id': 'switch.snapshot_growbox_quiet_hours_schedule',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -5684,12 +5684,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Quiet hours',
+    'object_id_base': 'Quiet-hours schedule',
     'options': dict({
     }),
     'original_device_class': None,
     'original_icon': None,
-    'original_name': 'Quiet hours',
+    'original_name': 'Quiet-hours schedule',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -5699,13 +5699,16 @@
     'unit_of_measurement': None,
   })
 # ---
-# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_quiet_hours-state]
+# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_quiet_hours_schedule-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Quiet hours',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Quiet-hours schedule',
+      'quiet_hours_active_now': False,
+      'quiet_hours_end': '07:00',
+      'quiet_hours_start': '22:00',
     }),
     'context': <ANY>,
-    'entity_id': 'switch.snapshot_growbox_quiet_hours',
+    'entity_id': 'switch.snapshot_growbox_quiet_hours_schedule',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,

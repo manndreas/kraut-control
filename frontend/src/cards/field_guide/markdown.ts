@@ -90,6 +90,19 @@ function isTableSeparator(line: string): boolean {
   return cells.length >= 2 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
 }
 
+export function renderSafeInlineMarkdownHtml(raw: string): string {
+  const normalized = String(raw || "")
+    .split("\u0000")
+    .join("")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (!normalized) return "";
+  return normalized
+    .split("\n")
+    .map((line) => renderInline(line))
+    .join("<br>");
+}
+
 export function renderSafeMarkdownHtml(raw: string): string {
   const normalized = String(raw || "")
     .split("\u0000")

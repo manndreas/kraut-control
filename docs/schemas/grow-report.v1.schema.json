@@ -1,0 +1,790 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/manndreas/kraut-control/main/docs/schemas/grow-report.v1.schema.json",
+  "title": "KrautControl Grow Report Export (v1)",
+  "description": "Auto-generated from custom_components/kraut_control/runs/export_schema.py. Additive changes stay within schema_version 1; breaking changes bump schema_version.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "exported_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "growbox": {
+      "$ref": "#/$defs/ExportGrowbox"
+    },
+    "run_selection": {
+      "type": "string"
+    },
+    "statistics_available": {
+      "type": "boolean"
+    },
+    "setup_advisor": {
+      "$ref": "#/$defs/ExportSetupAdvisor"
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ExportRun"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "exported_at",
+    "growbox",
+    "run_selection",
+    "statistics_available",
+    "runs"
+  ],
+  "$defs": {
+    "ExportRunStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "completed"
+      ]
+    },
+    "ExportGrowthPhase": {
+      "type": "string",
+      "enum": [
+        "seedling",
+        "early_veg",
+        "late_veg",
+        "stretch",
+        "early_flower",
+        "late_flower",
+        "drying",
+        "curing"
+      ]
+    },
+    "ExportOperatingMode": {
+      "type": "string",
+      "enum": [
+        "autopilot",
+        "advisor",
+        "standby"
+      ]
+    },
+    "ExportGeneticsType": {
+      "type": "string",
+      "enum": [
+        "photoperiod",
+        "autoflower"
+      ]
+    },
+    "ExportJournalCategory": {
+      "type": "string",
+      "enum": [
+        "note",
+        "watering_feeding",
+        "training",
+        "defoliation",
+        "transplant",
+        "ipm",
+        "milestone"
+      ]
+    },
+    "ExportSetupTier": {
+      "type": "string",
+      "enum": [
+        "none",
+        "passive",
+        "on_off",
+        "stepped",
+        "variable"
+      ]
+    },
+    "ExportSetupTierCode": {
+      "type": "string",
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3",
+        "T4"
+      ]
+    },
+    "ExportSetupImportance": {
+      "type": "string",
+      "enum": [
+        "core",
+        "high",
+        "situational",
+        "optional",
+        "not_needed"
+      ]
+    },
+    "ExportSetupAdvisorStatus": {
+      "type": "string",
+      "enum": [
+        "",
+        "not_needed",
+        "room_ok",
+        "bottleneck"
+      ]
+    },
+    "ExportSetupStage": {
+      "type": "string",
+      "enum": [
+        "monitoring",
+        "starter",
+        "precision",
+        "full"
+      ]
+    },
+    "ExportRecommendationPriority": {
+      "type": "string",
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ]
+    },
+    "ExportGrowbox": {
+      "description": "Growbox metadata envelope included in every export payload.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "entry_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "genetics_type": {
+          "$ref": "#/$defs/ExportGeneticsType"
+        },
+        "active_phase": {
+          "$ref": "#/$defs/ExportGrowthPhase"
+        },
+        "operating_mode": {
+          "$ref": "#/$defs/ExportOperatingMode"
+        },
+        "archived_runs_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "entry_id",
+        "name",
+        "genetics_type",
+        "active_phase",
+        "operating_mode",
+        "archived_runs_count"
+      ]
+    },
+    "ExportPhase": {
+      "description": "Single lifecycle phase segment inside a run's ``phase_history``.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/ExportGrowthPhase"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "duration_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "custom_recipe_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "phase",
+        "started_at",
+        "ended_at",
+        "duration_days",
+        "custom_recipe_name"
+      ]
+    },
+    "ExportSnapshot": {
+      "description": "Single camera JPEG snapshot recorded during a grow run.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "run_day": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "phase": {
+          "$ref": "#/$defs/ExportGrowthPhase"
+        },
+        "phase_day": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slot_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canopy_temp_c": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "canopy_rh_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "leaf_vpd_kpa": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "captured_at",
+        "file_path",
+        "run_day",
+        "phase",
+        "phase_day",
+        "slot_key",
+        "canopy_temp_c",
+        "canopy_rh_pct",
+        "leaf_vpd_kpa"
+      ]
+    },
+    "ExportJournalEntry": {
+      "description": "Single timestamped grower journal note inside a grow run.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "entry_id": {
+          "type": "string"
+        },
+        "timestamp_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "run_day": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "phase": {
+          "$ref": "#/$defs/ExportGrowthPhase"
+        },
+        "phase_day": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "category": {
+          "$ref": "#/$defs/ExportJournalCategory"
+        },
+        "text": {
+          "type": "string"
+        },
+        "canopy_temp_c": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "canopy_rh_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "leaf_vpd_kpa": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "snapshot_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entry_id",
+        "timestamp_utc",
+        "run_day",
+        "phase",
+        "phase_day",
+        "category",
+        "text",
+        "canopy_temp_c",
+        "canopy_rh_pct",
+        "leaf_vpd_kpa",
+        "snapshot_path"
+      ]
+    },
+    "ExportDailyStatRow": {
+      "description": "One daily Home Assistant Long-Term Statistics bucket.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "min": {
+          "type": "number"
+        },
+        "mean": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "change": {
+          "type": "number"
+        }
+      }
+    },
+    "ExportMetricStatistics": {
+      "description": "Per-metric Long-Term Statistics summary and daily series.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "entity_id": {
+          "type": "string"
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total_change": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "daily": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportDailyStatRow"
+          }
+        }
+      },
+      "required": [
+        "entity_id",
+        "unit",
+        "samples",
+        "min",
+        "mean",
+        "max",
+        "total_change",
+        "daily"
+      ]
+    },
+    "ExportStatistics": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ExportMetricStatistics"
+      }
+    },
+    "ExportSetupCapability": {
+      "description": "One hardware subsystem capability row in the Setup Advisor export.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "subsystem": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/$defs/ExportSetupTier"
+        },
+        "tier_code": {
+          "$ref": "#/$defs/ExportSetupTierCode"
+        },
+        "tier_label": {
+          "type": "string"
+        },
+        "importance": {
+          "$ref": "#/$defs/ExportSetupImportance"
+        },
+        "importance_label": {
+          "type": "string"
+        },
+        "advisor_status": {
+          "$ref": "#/$defs/ExportSetupAdvisorStatus"
+        },
+        "advisor_status_label": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "recommendation_code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subsystem",
+        "label",
+        "tier",
+        "tier_code",
+        "tier_label",
+        "importance",
+        "importance_label",
+        "advisor_status",
+        "advisor_status_label",
+        "detail"
+      ]
+    },
+    "ExportSetupRecommendation": {
+      "description": "One telemetry-backed hardware upgrade recommendation.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "priority": {
+          "$ref": "#/$defs/ExportRecommendationPriority"
+        },
+        "title": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "observed_pct": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "code",
+        "priority",
+        "title",
+        "reason"
+      ]
+    },
+    "ExportSetupAdvisor": {
+      "description": "English Setup Advisor capability matrix and recommendations snapshot.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "growbox": {
+          "type": "string"
+        },
+        "setup_stage": {
+          "$ref": "#/$defs/ExportSetupStage"
+        },
+        "setup_stage_label": {
+          "type": "string"
+        },
+        "observed_hours": {
+          "type": "number"
+        },
+        "warmup_hours": {
+          "type": "number"
+        },
+        "warmup_complete": {
+          "type": "boolean"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportSetupCapability"
+          }
+        },
+        "recommendations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportSetupRecommendation"
+          }
+        },
+        "active_phase": {
+          "$ref": "#/$defs/ExportGrowthPhase"
+        }
+      },
+      "required": [
+        "growbox",
+        "setup_stage",
+        "setup_stage_label",
+        "observed_hours",
+        "warmup_hours",
+        "warmup_complete",
+        "capabilities",
+        "recommendations"
+      ]
+    },
+    "ExportRun": {
+      "description": "Exported telemetry, media, and metadata for one active or archived grow run.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "run_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "run_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ExportRunStatus"
+        },
+        "active_phase": {
+          "$ref": "#/$defs/ExportGrowthPhase"
+        },
+        "genetics_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportGeneticsType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cultivar": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "breeder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plant_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "substrate_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_yield_grams": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "yield_grams_per_kwh": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "total_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flower_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "drying_days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "drying_energy_kwh": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "drying_finished_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "total_energy_kwh": {
+          "type": "number"
+        },
+        "electricity_price_per_kwh": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "estimated_cost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "average_stability_score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "phase_history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportPhase"
+          }
+        },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportSnapshot"
+          }
+        },
+        "journal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportJournalEntry"
+          }
+        },
+        "timelapse_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "export_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statistics": {
+          "$ref": "#/$defs/ExportStatistics"
+        }
+      },
+      "required": [
+        "run_id",
+        "run_number",
+        "run_name",
+        "display_name",
+        "status",
+        "genetics_type",
+        "cultivar",
+        "breeder",
+        "plant_count",
+        "substrate_note",
+        "dry_yield_grams",
+        "yield_grams_per_kwh",
+        "started_at",
+        "finished_at",
+        "total_days",
+        "flower_days",
+        "drying_days",
+        "drying_energy_kwh",
+        "drying_finished_at",
+        "total_energy_kwh",
+        "electricity_price_per_kwh",
+        "estimated_cost",
+        "currency",
+        "average_stability_score",
+        "phase_history",
+        "snapshots",
+        "journal",
+        "timelapse_path",
+        "notes",
+        "export_path",
+        "statistics"
+      ]
+    }
+  }
+}

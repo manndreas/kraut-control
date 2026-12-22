@@ -22,6 +22,7 @@ import {
   MINUTES_PER_DAY,
   minToPct,
   minToX,
+  snapCursorLeftCss,
   splitIntervalSegments,
   splitWindowSegments,
 } from "../src/cards/light_cycle/geometry.ts";
@@ -603,5 +604,28 @@ describe("light_cycle/geometry formatting helpers", () => {
         "en",
       ),
     ).toContain("Dark period");
+  });
+
+  it("snaps cursor left positions to whole device pixels across DPR 1, 2, and 3 (UX-02)", () => {
+    // Fallback before stage width is measured
+    expect(snapCursorLeftCss(43.26, null, 2, 4)).toBe("clamp(4px, 43.26%, calc(100% - 4px))");
+    expect(snapCursorLeftCss(43.26, null, 2, 0)).toBe("43.26%");
+    expect(snapCursorLeftCss(50, 6, 2, 4)).toBe("clamp(4px, 50.00%, calc(100% - 4px))");
+
+    // DPR 1: integer CSS pixels
+    expect(snapCursorLeftCss(43.26, 320, 1, 4)).toBe("138px");
+    // DPR 2: half-CSS-pixel (whole device pixel) snapping
+    expect(snapCursorLeftCss(43.26, 320, 2, 4)).toBe("138.5px");
+    // DPR 3: 1/3 CSS-pixel snapping -> exact integer device pixel
+    const dpr3 = snapCursorLeftCss(43.26, 320, 3, 4);
+    expect(dpr3.endsWith("px")).toBe(true);
+    const num3 = Number.parseFloat(dpr3);
+    expect(Math.abs(Math.round(num3 * 3) - num3 * 3)).toBeLessThan(1e-6);
+
+    // Clamps to edge insets
+    expect(snapCursorLeftCss(0, 320, 2, 4)).toBe("4px");
+    expect(snapCursorLeftCss(100, 320, 2, 4)).toBe("316px");
+    // Invalid DPR falls back to 1
+    expect(snapCursorLeftCss(50, 321, 0, 4)).toBe("161px");
   });
 });

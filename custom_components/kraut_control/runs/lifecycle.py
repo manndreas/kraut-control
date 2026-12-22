@@ -43,7 +43,7 @@ from ..persistence import (
 from ..telemetry import safe_float
 from .export import async_build_growbox_export, async_save_export_file
 from .journal import sort_and_bound_journal
-from .metrics import FLOWER_PHASES, compute_run_summary_view
+from .metrics import FLOWER_PHASES, compute_run_summary_view, run_display_name
 from .repository import runs_of
 from .snapshots import async_generate_run_timelapse
 
@@ -380,7 +380,7 @@ async def async_maybe_auto_export(
         saved_path = await async_save_export_file(
             hass,
             growbox_name=growbox_name,
-            run_label=active_summary.run_name or active_summary.run_id,
+            run_label=run_display_name(active_summary, lang="en"),
             export_format=export_format,
             payload=payload,
             now_utc=now,

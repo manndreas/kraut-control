@@ -29,6 +29,7 @@ from ...engine import (
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
+from ...runs.metrics import resolve_run_display_name
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import safe_float
 from ..schemas import (
@@ -228,11 +229,15 @@ def build_run_overview_response(
 
     run_number = max(1, stored.run_counter)
     raw_run_name = stored.current_run_name or stored.current_run_metadata.run_name
-    run_name = (
-        raw_run_name.strip()
-        if isinstance(raw_run_name, str) and raw_run_name.strip()
-        else run_labels["default_run_name"].format(num=run_number)
+    display_name = resolve_run_display_name(
+        run_name=raw_run_name,
+        cultivar=stored.current_run_metadata.cultivar,
+        started_at=counters.run_started_at,
+        run_number=run_number,
+        run_id=stored.current_run_id,
+        lang=resolved_lang,
     )
+    run_name = display_name
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_day = _days_since(counters.run_started_at, now_utc)
 
@@ -286,6 +291,7 @@ def build_run_overview_response(
         "run_id": stored.current_run_id,
         "run_number": run_number,
         "run_name": run_name,
+        "display_name": display_name,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
         "phase_day": phase_day,

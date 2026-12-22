@@ -8,6 +8,7 @@ import json
 import logging
 import tempfile
 import zipfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
@@ -18,40 +19,37 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ..const import (
-    DOMAIN,
+    CONF_CAMERA_TIMELAPSE_GIF,
+    DEFAULT_CAMERA_TIMELAPSE_GIF,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
 from ..identifiers import entry_display_name
 from ..runs.export import async_build_growbox_export, format_export_markdown
-from ..runs.snapshots import timelapse_rel_path_for_run
+from ..runs.export_schema import ExportPayload, ExportRun
+from ..runs.snapshots import async_ensure_run_timelapse, timelapse_rel_path_for_run
 from .const import API_EXPORT_ZIP_BASE_URL
 from .snapshots_view import (
     _find_loaded_entry,
     _normalize_relative_path,
     collect_entry_allowed_snapshot_paths,
+    media_build_semaphore,
 )
 
 _LOGGER = logging.getLogger(__name__)
 _STREAM_CHUNK_BYTES: Final = 64 * 1024
-# Cap concurrent ZIP builds to bound executor thread and temporary-disk usage.
-_MAX_CONCURRENT_ZIP_BUILDS: Final = 2
-_ZIP_SEMAPHORE_KEY: Final = f"{DOMAIN}_export_zip_semaphore"
 
 
 def _zip_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
-    sem = hass.data.get(_ZIP_SEMAPHORE_KEY)
-    if not isinstance(sem, asyncio.Semaphore):
-        sem = asyncio.Semaphore(_MAX_CONCURRENT_ZIP_BUILDS)
-        hass.data[_ZIP_SEMAPHORE_KEY] = sem
-    return sem
+    return media_build_semaphore(hass)
 
 
 def _build_media_archive_plan(
     *,
     growbox_name: str,
-    runs: list[dict[str, Any]],
+    runs: Sequence[Mapping[str, Any]],
     allowed_paths: set[str],
+    include_timelapse: bool = True,
 ) -> tuple[dict[str, str], list[tuple[str, str]]]:
     """Map allowed relative snapshot & timelapse paths to clean archive member names.
 
@@ -98,10 +96,18 @@ def _build_media_archive_plan(
                 pref = f"photos/{run_slug}/{base}" if multi_run else f"photos/{base}"
                 _register(rel, pref)
 
-        # Fall back to the deterministic run path when active-run export omits timelapse_path.
-        tl_rel = str(run.get("timelapse_path") or timelapse_rel_path_for_run(growbox_name, run_id))
-        tl_arc = f"{run_slug}/timelapse.gif" if multi_run else "timelapse.gif"
-        _register(tl_rel, tl_arc)
+        snap_paths = [
+            str(snap["file_path"])
+            for snap in (run.get("snapshots") or ())
+            if isinstance(snap, dict) and snap.get("file_path")
+        ]
+        if include_timelapse and len(snap_paths) >= 2:
+            # Fall back to the deterministic run path when active-run export omits timelapse_path.
+            tl_rel = str(
+                run.get("timelapse_path") or timelapse_rel_path_for_run(growbox_name, run_id)
+            )
+            tl_arc = f"{run_slug}/timelapse.gif" if multi_run else "timelapse.gif"
+            _register(tl_rel, tl_arc)
 
     return photo_path_map, file_entries
 
@@ -110,7 +116,7 @@ def _write_export_zip_to_tempfile(
     *,
     export_dir: Path,
     growbox_name: str,
-    payload: dict[str, Any],
+    payload: ExportPayload | Mapping[str, Any],
     file_entries: list[tuple[str, str]],
 ) -> tuple[Path, int]:
     """Write ``report.md``, ``report.json``, and verified media files into a disk temp ZIP."""
@@ -182,6 +188,56 @@ def _unlink_file(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
+async def _async_prepare_zip_timelapses(
+    hass: HomeAssistant,
+    *,
+    growbox_name: str,
+    runs_list: Sequence[ExportRun],
+    timelapse_enabled: bool,
+) -> bool:
+    """Ensure fresh timelapses for eligible runs (or strip links when disabled); returns rebuilt flag."""
+    if not timelapse_enabled:
+        for run in runs_list:
+            run["timelapse_path"] = None
+        return False
+    rebuilt_any = False
+    for run in runs_list:
+        rel_paths = [
+            str(s["file_path"])
+            for s in (run.get("snapshots") or ())
+            if isinstance(s, dict) and s.get("file_path")
+        ]
+        if len(rel_paths) < 2:
+            continue
+        tl_rel, rebuilt = await async_ensure_run_timelapse(
+            hass,
+            growbox_name=growbox_name,
+            run_id=str(run.get("run_id") or "run"),
+            snapshot_rel_paths=rel_paths,
+        )
+        if tl_rel is not None:
+            run["timelapse_path"] = tl_rel
+        rebuilt_any = rebuilt_any or rebuilt
+    return rebuilt_any
+
+
+def _build_zip_filename(
+    growbox_name: str,
+    runs_list: Sequence[Mapping[str, Any]],
+    clean_sel: str,
+) -> str:
+    gb_slug = slugify(growbox_name) or "growbox"
+    if len(runs_list) == 1:
+        run_label = str(
+            runs_list[0].get("display_name") or runs_list[0].get("run_name") or clean_sel
+        )
+        sel_slug = slugify(run_label) or "run"
+    else:
+        sel_slug = slugify(clean_sel) or "run"
+    date_str = dt_util.utcnow().strftime("%Y-%m-%d")
+    return f"kraut-control-{gb_slug}-{sel_slug}-{date_str}.zip"
+
+
 class KrautControlExportZipView(HomeAssistantView):
     """Stream an authenticated ZIP bundle (Markdown, JSON, photos, existing timelapse)."""
 
@@ -220,17 +276,32 @@ class KrautControlExportZipView(HomeAssistantView):
             return web.Response(status=404, text="Run not found")
 
         gb_name = entry_display_name(entry)
-        allowed_paths = collect_entry_allowed_snapshot_paths(entry)
-        runs_list = [r for r in (payload.get("runs") or ()) if isinstance(r, dict)]
-        _photo_path_map, file_entries = _build_media_archive_plan(
-            growbox_name=gb_name,
-            runs=runs_list,
-            allowed_paths=allowed_paths,
+        timelapse_enabled = bool(
+            entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
         )
-
+        runs_list = [r for r in (payload.get("runs") or ()) if isinstance(r, dict)]
         export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
         sem = _zip_build_semaphore(hass)
+        rebuilt_any = False
+
         async with sem:
+            # Generate or refresh stale timelapses inside the build semaphore (UX-06),
+            # keeping include_timelapse=False above to avoid duplicate work.
+            rebuilt_any = await _async_prepare_zip_timelapses(
+                hass,
+                growbox_name=gb_name,
+                runs_list=runs_list,
+                timelapse_enabled=timelapse_enabled,
+            )
+
+            allowed_paths = collect_entry_allowed_snapshot_paths(entry)
+            _photo_path_map, file_entries = _build_media_archive_plan(
+                growbox_name=gb_name,
+                runs=runs_list,
+                allowed_paths=allowed_paths,
+                include_timelapse=timelapse_enabled,
+            )
+
             build_future = hass.async_add_executor_job(
                 functools.partial(
                     _write_export_zip_to_tempfile,
@@ -254,10 +325,10 @@ class KrautControlExportZipView(HomeAssistantView):
                 build_future.add_done_callback(_cleanup_orphaned_zip)
                 raise
 
-        gb_slug = slugify(gb_name) or "growbox"
-        sel_slug = slugify(clean_sel) or "run"
-        date_str = dt_util.utcnow().strftime("%Y-%m-%d")
-        filename = f"kraut-control-{gb_slug}-{sel_slug}-{date_str}.zip"
+        if rebuilt_any:
+            coord.async_notify_journal_updated()
+
+        filename = _build_zip_filename(gb_name, runs_list, clean_sel)
 
         response = web.StreamResponse(
             status=200,

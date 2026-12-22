@@ -5,7 +5,7 @@ MYPY := $(shell if [ -x "$(VENV)/bin/mypy" ]; then echo "$(VENV)/bin/mypy"; else
 PYTEST := $(shell if [ -x "$(VENV)/bin/pytest" ]; then echo "$(VENV)/bin/pytest"; else echo pytest; fi)
 SCREENSHOT_PYTHON ?= .venv-screenshots/bin/python
 
-.PHONY: help check lint format mypy test frontend-build js-check test-browser docs-lint svg-gen brand-assets ws-types i18n-sync i18n-check simulate screenshots
+.PHONY: help check lint format mypy test frontend-build js-check test-browser docs-lint svg-gen brand-assets ws-types export-schema export-schema-check i18n-sync i18n-check simulate screenshots
 
 help:
 	@echo "KrautControl developer targets:"
@@ -20,13 +20,14 @@ help:
 	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg from frontend/src/cards/field_guide/svgs.ts"
 	@echo "  make brand-assets    Regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs"
 	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py"
+	@echo "  make export-schema   Regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py"
 	@echo "  make i18n-sync       Sync translations/en.json & card_i18n.ts and validate locale parity"
 	@echo "  make i18n-check      Verify translations, Hassfest rules, locale parity, and card_i18n.ts without writing"
 	@echo "  make test-browser    Run real-Chromium Vitest Browser Mode Lit component tests"
 	@echo "  make simulate        Run the standalone 24h coupled climate simulator"
 	@echo "  make screenshots     Regenerate README screenshots using .venv-screenshots"
 
-check: lint mypy i18n-check js-check docs-lint simulate test
+check: lint mypy export-schema-check i18n-check js-check docs-lint simulate test
 
 lint:
 	$(RUFF) format --check custom_components tests tools
@@ -65,6 +66,12 @@ brand-assets:
 
 ws-types:
 	$(PYTHON) tools/generate_ws_types.py
+
+export-schema:
+	$(PYTHON) tools/generate_export_schema.py
+
+export-schema-check:
+	$(PYTHON) tools/generate_export_schema.py --check
 
 i18n-sync:
 	$(PYTHON) tools/sync_translations.py

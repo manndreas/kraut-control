@@ -3062,3 +3062,121 @@ test("Lit Journal run switcher separates the active and archived run sharing a r
 
   card.remove();
 });
+
+test("Lit Journal uses display_name everywhere (UX-07) and shows dynamic ZIP tooltip & active Play Timelapse (UX-06)", async () => {
+  const activeRun = {
+    ...makeJournalPayload().selected_run!,
+    run_id: "run-002",
+    selector: "current",
+    run_number: 2,
+    run_name: null,
+    display_name: "Northern Lights · Jun 2026",
+    snapshot_count: 3,
+    has_timelapse: false,
+    timelapse_url: null,
+    timelapse_generate_url:
+      "/api/kraut_control/snapshots/e1/snapshots/main_tent/run_002/timelapse.gif",
+  };
+  const archivedRun = {
+    ...makeJournalPayload().runs[1],
+    run_id: "run-001",
+    selector: "run-001",
+    run_number: 1,
+    run_name: null,
+    display_name: "Run #1",
+    snapshot_count: 1,
+    has_timelapse: false,
+    timelapse_url: null,
+    timelapse_generate_url: null,
+  };
+
+  let timelapseEnabled = true;
+  let selected: typeof activeRun | typeof archivedRun = activeRun;
+  const fetchedMedia: string[] = [];
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        return makeJournalPayload({
+          timelapse_enabled: timelapseEnabled,
+          runs: [activeRun, archivedRun],
+          selected_run: selected,
+        }) as T;
+      }
+      return {} as T;
+    },
+    async fetchWithAuth(path: string): Promise<Response> {
+      fetchedMedia.push(path);
+      return new Response(new Blob(["GIF89a"], { type: "image/gif" }), { status: 200 });
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+
+  const root = card.shadowRoot!;
+  // Run switcher shows display_name (never raw run-002), while title tooltip preserves run_id
+  const select = root.querySelector<HTMLSelectElement>("#jr-run-select")!;
+  assert.ok(select.options[0].textContent!.includes("Northern Lights · Jun 2026"));
+  assert.ok(!select.options[0].textContent!.includes("run-002"));
+  assert.equal(select.getAttribute("title"), "Northern Lights · Jun 2026 (run-002)");
+
+  // Edit run panel subtitle shows display_name with run_id in title attribute
+  root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+  await settle(card);
+  const sub = root.querySelector<HTMLElement>(".jr-panel-sub")!;
+  assert.equal(sub.textContent?.trim(), "Northern Lights · Jun 2026");
+  assert.equal(sub.getAttribute("title"), "run-002");
+
+  // Export panel replaces permanent .jr-field-hint with dynamic <kc-tooltip> next to ZIP button
+  root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-export-panel="true"] .jr-field-hint'), null);
+  const zipTip = root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]');
+  assert.ok(zipTip);
+  assert.ok((zipTip!.getAttribute("text") || "").includes("3 photos"));
+  assert.ok((zipTip!.getAttribute("text") || "").includes("timelapse"));
+
+  // Photos tab exposes Play Timelapse on active run via timelapse_generate_url and uses display_name
+  root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+  await settle(card);
+  const playBtn = root.querySelector<HTMLButtonElement>('[data-open-timelapse="true"]');
+  assert.ok(playBtn);
+  playBtn!.click();
+  await settle(card);
+  assert.ok(
+    (root.querySelector("#jr-lb-title")?.textContent || "").includes("Northern Lights · Jun 2026"),
+  );
+  assert.ok(fetchedMedia.some((p) => p.endsWith("/timelapse.gif")));
+  root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.click();
+  await settle(card);
+
+  // Run with only 1 photo shows disabled Play Timelapse + tooltip and truthful ZIP tooltip
+  selected = archivedRun;
+  card.setConfig({ growbox: "Main Tent" });
+  await settle(card);
+  assert.ok(root.querySelector('[data-timelapse-unavailable="true"]'));
+  root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+  await settle(card);
+  const tipOnePhoto = root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]');
+  assert.ok((tipOnePhoto?.getAttribute("text") || "").includes("needs ≥ 2 photos"));
+
+  // Disabling camera_timelapse_gif hides Play Timelapse claim and updates ZIP tooltip
+  timelapseEnabled = false;
+  selected = activeRun;
+  card.setConfig({ growbox: "Main Tent" });
+  await settle(card);
+  assert.equal(root.querySelector('[data-open-timelapse="true"]'), null);
+  assert.equal(root.querySelector('[data-timelapse-unavailable="true"]'), null);
+  root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+  await settle(card);
+  const tipDisabled = root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]');
+  assert.ok((tipDisabled?.getAttribute("text") || "").includes("disabled in options"));
+
+  card.remove();
+});

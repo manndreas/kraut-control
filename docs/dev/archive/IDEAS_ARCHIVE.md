@@ -23,6 +23,7 @@ Original idea numbers are preserved so references from
 | **17** | Schematic SVG Symptom Illustrations for Field Guide Diagnostics | `M` | `v0.10.0` |
 | **18** | Setup Capabilities Overview & Data-Driven Hardware Recommendations | `M` | `v0.10.0` |
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
+| **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
 
 ---
 
@@ -178,3 +179,13 @@ Original idea numbers are preserved so references from
   menu step (`6` camera/WebRTC/timelapse fields) and organized `tuning` and
   `auxiliary_sensors` using collapsible `section(...)` blocks while keeping all
   flattened `entry.options` keys 100% backwards-compatible.
+
+### 21. Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link)
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `S`
+- **Summary:** Extended `<kc-tooltip>` with a rich `content` slot and
+  introduced `<kc-priority-badge>` across Status, Overview, and Regulated
+  Devices cards, displaying a compact 5-tier priority stack (`P0`–`P4`) with the
+  active tier highlighted, its detailed explanation, and an offline deep-link
+  to Field Guide Handbook Chapter 10.

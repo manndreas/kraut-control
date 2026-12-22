@@ -304,8 +304,8 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok((tooltips[0].getAttribute("text") || "").includes("0.3245"));
     assert.ok((tooltips[0].getAttribute("text") || "").includes("Photoperiod"));
 
-    // Run name exposes title tooltip, clickable stability & AKF hours expose open-in-new affordance
-    assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4");
+    // Run name exposes run_id in title tooltip (UX-07); clickable stability & AKF expose open-in-new
+    assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4 (run-4)");
     assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
     assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
     const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;

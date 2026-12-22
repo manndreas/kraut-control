@@ -22,6 +22,7 @@ import {
   type LightboxMedia,
   type PhotoAttachMode,
   type RunMetadataDraft,
+  runDisplayLabel,
 } from "./formatters.ts";
 
 export interface EditRunPanelProps {
@@ -50,7 +51,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
         <span class="jr-panel-title">
           <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
           <span>${L.edit_run_btn}</span>
-          <span class="jr-panel-sub">${props.run.run_id}</span>
+          <span class="jr-panel-sub" title=${props.run.run_id}>${runDisplayLabel(props.run)}</span>
         </span>
         <button
           type="button"
@@ -407,6 +408,7 @@ export interface ExportPanelProps {
   exportScope: ExportScope;
   exportDisabled: boolean;
   zipAvailable: boolean;
+  zipContentsText?: string;
   downloading: boolean;
   downloadingFormat: ReportFormat | "zip" | null;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
@@ -505,33 +507,34 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
           ${
             props.zipAvailable
               ? html`
-                <button
-                  type="button"
-                  class="kc-btn-secondary"
-                  data-journal-export="zip"
-                  ?disabled=${props.downloading}
-                  @click=${() => props.onDownload("zip")}
-                >
-                  <ha-icon
-                    class=${props.downloadingFormat === "zip" ? "jr-spin" : ""}
-                    icon=${
-                      props.downloadingFormat === "zip" ? "mdi:loading" : "mdi:folder-zip-outline"
-                    }
-                    aria-hidden="true"
-                  ></ha-icon>
-                  ${L.export_zip_btn}
-                </button>
+                <span class="jr-zip-wrap">
+                  <button
+                    type="button"
+                    class="kc-btn-secondary"
+                    data-journal-export="zip"
+                    ?disabled=${props.downloading}
+                    @click=${() => props.onDownload("zip")}
+                  >
+                    <ha-icon
+                      class=${props.downloadingFormat === "zip" ? "jr-spin" : ""}
+                      icon=${
+                        props.downloadingFormat === "zip" ? "mdi:loading" : "mdi:folder-zip-outline"
+                      }
+                      aria-hidden="true"
+                    ></ha-icon>
+                    ${L.export_zip_btn}
+                  </button>
+                  <kc-tooltip
+                    data-zip-info-tooltip="true"
+                    label=${L.export_zip_info_label}
+                    text=${props.zipContentsText || L.export_zip_tooltip}
+                  ></kc-tooltip>
+                </span>
               `
               : nothing
           }
         </div>
       </div>
-
-      ${
-        props.zipAvailable
-          ? html`<div class="jr-field-hint">${L.export_zip_tooltip}</div>`
-          : nothing
-      }
     </div>
   `;
 }

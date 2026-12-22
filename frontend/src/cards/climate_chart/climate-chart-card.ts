@@ -149,6 +149,10 @@ export class KrautControlClimateChartCard extends LitElement {
   private _retryAfterMs = 0;
   private _metricChosenByUser = false;
   private _forceNextSeriesRefresh = false;
+  private _seriesMetric: ClimateChartMetric = "vpd";
+  private _seriesRange: ClimateChartRange = "24h";
+  private _seriesWindowStartMs: number;
+  private _seriesWindowEndMs: number;
   private readonly _poll = new IntervalController(this);
   private _wsSub: WsSubscriptionController<ClimateTargetsPayload>;
 
@@ -176,6 +180,8 @@ export class KrautControlClimateChartCard extends LitElement {
     const now = Date.now();
     this._windowEndMs = now;
     this._windowStartMs = now - 24 * 3_600_000;
+    this._seriesWindowEndMs = this._windowEndMs;
+    this._seriesWindowStartMs = this._windowStartMs;
     this._loadingMeta = false;
     this._loadingSeries = false;
     this._recorderUnavailable = false;
@@ -415,16 +421,16 @@ export class KrautControlClimateChartCard extends LitElement {
       return;
     }
 
-    const seriesKey = `${entityId}|${this._range}`;
+    const reqMetric = this._metric;
+    const reqRange = this._range;
+    const seriesKey = `${entityId}|${reqRange}`;
     const keyChanged = seriesKey !== this._lastSeriesKey;
     if (!force && !keyChanged && this._series.length > 0) {
       return;
     }
     this._lastSeriesKey = seriesKey;
-    // Clear stale points on metric/range switch, but keep them during background refreshes.
-    if (keyChanged) {
-      this._series = [];
-    }
+    // Keep previous points dimmed (stale-while-revalidate) during metric/range switches
+    // so the card never collapses to a skeleton and causes mobile scroll jumps (UX-01).
 
     const seq = ++this._seriesSeq;
     this._loadingSeries = true;
@@ -437,13 +443,13 @@ export class KrautControlClimateChartCard extends LitElement {
       : Date.now();
     // Anchor end to the fresher of server_now_utc or local clock so live appends stay right-aligned
     const endMs = Math.max(nowMs, Date.now());
-    const startMs = endMs - RANGE_HOURS[this._range] * 3_600_000;
+    const startMs = endMs - RANGE_HOURS[reqRange] * 3_600_000;
     this._windowStartMs = startMs;
     this._windowEndMs = endMs;
 
     try {
       let parsed: ClimateChartPoint[];
-      if (this._range === "7d") {
+      if (reqRange === "7d") {
         const res = await this._hass.callWS<Record<string, unknown>>({
           type: "recorder/statistics_during_period",
           start_time: new Date(startMs).toISOString(),
@@ -467,9 +473,17 @@ export class KrautControlClimateChartCard extends LitElement {
         if (seq !== this._seriesSeq) return;
         parsed = downsampleSeries(parseHistorySeries(res, entityId), MAX_DOWNSAMPLE_BUCKETS);
       }
+      this._seriesMetric = reqMetric;
+      this._seriesRange = reqRange;
+      this._seriesWindowStartMs = startMs;
+      this._seriesWindowEndMs = endMs;
       this._series = parsed;
     } catch (err) {
       if (seq !== this._seriesSeq) return;
+      this._seriesMetric = reqMetric;
+      this._seriesRange = reqRange;
+      this._seriesWindowStartMs = startMs;
+      this._seriesWindowEndMs = endMs;
       this._series = [];
       if (isRecorderUnavailableError(err)) {
         this._recorderUnavailable = true;
@@ -517,22 +531,25 @@ export class KrautControlClimateChartCard extends LitElement {
 
   private _effectiveSeries(): ClimateChartPoint[] {
     const pts = [...this._series];
-    const reading = this._readingFor(this._metric);
-    if (!reading.unavailable && reading.value !== null && pts.length > 0) {
-      const lastPt = pts[pts.length - 1];
-      const nowMs = Math.max(this._windowEndMs, lastPt.t);
-      // Extend the curve to "now" with the live reading if history lags by >15s.
-      if (nowMs - lastPt.t > 15_000) {
-        pts.push({ t: nowMs, v: reading.value });
+    const plotMetric = this._series.length > 0 ? this._seriesMetric : this._metric;
+    // Only append the active live reading when the cached series matches the active metric.
+    if (plotMetric === this._metric && pts.length > 0) {
+      const reading = this._readingFor(this._metric);
+      if (!reading.unavailable && reading.value !== null) {
+        const lastPt = pts[pts.length - 1];
+        const nowMs = Math.max(this._seriesWindowEndMs, lastPt.t);
+        // Extend the curve to "now" with the live reading if history lags by >15s.
+        if (nowMs - lastPt.t > 15_000) {
+          pts.push({ t: nowMs, v: reading.value });
+        }
       }
     }
     return pts;
   }
 
   private _effectiveEndMs(points: readonly ClimateChartPoint[]): number {
-    return points.length > 0
-      ? Math.max(this._windowEndMs, points[points.length - 1].t)
-      : this._windowEndMs;
+    const endBase = this._series.length > 0 ? this._seriesWindowEndMs : this._windowEndMs;
+    return points.length > 0 ? Math.max(endBase, points[points.length - 1].t) : endBase;
   }
 
   private _handlePointer(ev: PointerEvent, points: ClimateChartPoint[]): void {
@@ -542,8 +559,9 @@ export class KrautControlClimateChartCard extends LitElement {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
     const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const startMs = this._series.length > 0 ? this._seriesWindowStartMs : this._windowStartMs;
     const endMs = this._effectiveEndMs(points);
-    const targetMs = this._windowStartMs + frac * (endMs - this._windowStartMs);
+    const targetMs = startMs + frac * (endMs - startMs);
     this._hoverIdx = findNearestPointIndex(points, targetMs);
   }
 
@@ -680,7 +698,10 @@ export class KrautControlClimateChartCard extends LitElement {
       isLightsOn,
       reading.unavailable,
     );
-    if (!bullet) return nothing;
+    // Reserve the 14px + 14px bullet slot even when a metric has no target band (UX-01).
+    if (!bullet) {
+      return html`<div class="cc-bullet is-placeholder" aria-hidden="true"></div>`;
+    }
 
     const metricName = this._lbl(`tab_${this._metric}`);
     const valText = reading.unavailable
@@ -791,48 +812,74 @@ export class KrautControlClimateChartCard extends LitElement {
     targetSummary: string,
     points: ClimateChartPoint[],
     bounds: SeriesBounds | null,
-  ): TemplateResult | typeof nothing {
+  ): TemplateResult {
     const meta = this._meta!;
-    const accent = METRIC_COLORS[this._metric];
+    const isStale = this._loadingSeries && points.length > 0;
+    const plotMetric = points.length > 0 ? this._seriesMetric : this._metric;
+    const plotRange = points.length > 0 ? this._seriesRange : this._range;
+    const accent = METRIC_COLORS[plotMetric];
+    const errorOverlay = this._error
+      ? html`<div class="cc-series-error-overlay">${this._renderErrorBox("cc-series-error")}</div>`
+      : nothing;
 
     if (this._recorderUnavailable) {
       return html`
-        <div class="kc-empty-box cc-empty-box" data-state="recorder-unavailable">
-          <ha-icon icon="mdi:database-off-outline" aria-hidden="true"></ha-icon>
-          <span>${this._lbl("recorder_unavailable")}</span>
+        <div class="cc-chart-stage" aria-busy="false">
+          <div class="cc-plot-area">
+            <div class="kc-empty-box cc-empty-box" data-state="recorder-unavailable">
+              <ha-icon icon="mdi:database-off-outline" aria-hidden="true"></ha-icon>
+              <span>${this._lbl("recorder_unavailable")}</span>
+            </div>
+            ${errorOverlay}
+          </div>
+          <div class="cc-legend is-placeholder" aria-hidden="true"></div>
         </div>
       `;
     }
 
     if (this._loadingSeries && points.length === 0) {
       return html`
-        <div class="cc-chart-shell" aria-busy="true">
-          <div class="cc-y-axis" aria-hidden="true"></div>
-          <div class="kc-skel-box cc-plot-skeleton" data-state="loading"></div>
-          <div class="cc-x-wrap" aria-hidden="true">
-            <div class="cc-x-ticks"></div>
-            <div class="cc-x-axis"></div>
+        <div class="cc-chart-stage" aria-busy="true">
+          <div class="cc-plot-area">
+            <div class="cc-chart-shell">
+              <div class="cc-y-axis" aria-hidden="true"></div>
+              <div class="kc-skel-box cc-plot-skeleton" data-state="loading"></div>
+              <div class="cc-x-wrap" aria-hidden="true">
+                <div class="cc-x-ticks"></div>
+                <div class="cc-x-axis"></div>
+              </div>
+            </div>
           </div>
+          <div class="cc-legend is-placeholder" aria-hidden="true"></div>
         </div>
       `;
     }
 
     if (points.length === 0) {
-      if (this._error) {
-        return nothing;
-      }
       return html`
-        <div class="kc-empty-box cc-empty-box" data-state="empty">
-          <ha-icon icon="mdi:chart-timeline-variant" aria-hidden="true"></ha-icon>
-          <span>${this._lbl("no_history")}</span>
+        <div class="cc-chart-stage" aria-busy="false">
+          <div class="cc-plot-area">
+            ${
+              this._error
+                ? nothing
+                : html`
+                    <div class="kc-empty-box cc-empty-box" data-state="empty">
+                      <ha-icon icon="mdi:chart-timeline-variant" aria-hidden="true"></ha-icon>
+                      <span>${this._lbl("no_history")}</span>
+                    </div>
+                  `
+            }
+            ${errorOverlay}
+          </div>
+          <div class="cc-legend is-placeholder" aria-hidden="true"></div>
         </div>
       `;
     }
 
-    const startMs = this._windowStartMs;
+    const startMs = this._seriesWindowStartMs;
     const endMs = this._effectiveEndMs(points);
     const spanMs = Math.max(1, endMs - startMs);
-    const domain = computeYDomain(this._metric, points, meta.targets);
+    const domain = computeYDomain(plotMetric, points, meta.targets);
     const ySpan = Math.max(0.0001, domain.max - domain.min);
 
     const xOf = (t: number): number =>
@@ -853,7 +900,7 @@ export class KrautControlClimateChartCard extends LitElement {
     }> = [];
     const targets = meta.targets;
     if (targets) {
-      if (this._metric === "temp") {
+      if (plotMetric === "temp") {
         for (const seg of lightDarkSegs) {
           const band = seg.isDark ? targets.night_temp_c : targets.day_temp_c;
           const x1 = xOf(seg.startMs);
@@ -871,7 +918,7 @@ export class KrautControlClimateChartCard extends LitElement {
           }
         }
       } else {
-        const band = this._metric === "vpd" ? targets.vpd_kpa : targets.rh_pct;
+        const band = plotMetric === "vpd" ? targets.vpd_kpa : targets.rh_pct;
         if (band) {
           const yTop = yOf(band[1]);
           const yBot = yOf(band[0]);
@@ -899,7 +946,7 @@ export class KrautControlClimateChartCard extends LitElement {
     const areaPath = `${linePath} L${lastX},${PLOT_H} L${firstX},${PLOT_H} Z`;
 
     const hasMinMax =
-      this._range === "7d" && points.some((pt) => pt.min !== undefined && pt.max !== undefined);
+      plotRange === "7d" && points.some((pt) => pt.min !== undefined && pt.max !== undefined);
     let minMaxPath = "";
     if (hasMinMax) {
       const upper = points.map(
@@ -912,14 +959,14 @@ export class KrautControlClimateChartCard extends LitElement {
       minMaxPath = `${upper.join(" ")} ${lower.join(" ")} Z`;
     }
 
-    const hardMaxRh = this._metric === "rh" && targets ? targets.hard_max_rh_pct : null;
+    const hardMaxRh = plotMetric === "rh" && targets ? targets.hard_max_rh_pct : null;
     const hardMaxY =
       hardMaxRh !== null && hardMaxRh >= domain.min && hardMaxRh <= domain.max
         ? yOf(hardMaxRh)
         : null;
 
     const hoverPt =
-      this._hoverIdx !== null && this._hoverIdx >= 0 && this._hoverIdx < points.length
+      !isStale && this._hoverIdx !== null && this._hoverIdx >= 0 && this._hoverIdx < points.length
         ? points[this._hoverIdx]
         : null;
     const hoverX = hoverPt ? xOf(hoverPt.t) : 0;
@@ -927,9 +974,9 @@ export class KrautControlClimateChartCard extends LitElement {
     const hoverDark = hoverPt ? isTimestampDark(hoverPt.t, darkIntervals) : false;
     const hoverTargetBand: NumberBand | null = !targets
       ? null
-      : this._metric === "vpd"
+      : plotMetric === "vpd"
         ? targets.vpd_kpa
-        : this._metric === "rh"
+        : plotMetric === "rh"
           ? targets.rh_pct
           : hoverDark
             ? targets.night_temp_c
@@ -942,16 +989,16 @@ export class KrautControlClimateChartCard extends LitElement {
       const pct = (i / (xCount - 1)) * 100;
       const ts = startMs + (spanMs * i) / (xCount - 1);
       const align = i === 0 ? "start" : i === xCount - 1 ? "end" : "mid";
-      xTicks.push({ pct, label: formatAxisTime(ts, this._range, lang), align });
+      xTicks.push({ pct, label: formatAxisTime(ts, plotRange, lang), align });
     }
 
-    const yDecimals = resolveYTickDecimals(this._metric, domain.ticks);
+    const yDecimals = resolveYTickDecimals(plotMetric, domain.ticks);
     const yTickLabels = domain.ticks.map((tick) => formatNum(tick, lang, yDecimals));
     const widestYTick = yTickLabels.reduce((a, b) => (b.length > a.length ? b : a), "");
-    const gradId = `cc-area-${this._metric}`;
+    const gradId = `cc-area-${plotMetric}`;
 
     const showDayNightLegend =
-      this._metric === "temp" &&
+      plotMetric === "temp" &&
       targets &&
       (targets.day_temp_c[0] !== targets.night_temp_c[0] ||
         targets.day_temp_c[1] !== targets.night_temp_c[1]);
@@ -961,7 +1008,7 @@ export class KrautControlClimateChartCard extends LitElement {
       isLightsOn,
       reading,
       targetSummary,
-      bounds,
+      this._seriesMetric === this._metric ? bounds : null,
     );
 
     const clampDotPos = (pctX: number, pctY: number): string =>
@@ -970,333 +1017,341 @@ export class KrautControlClimateChartCard extends LitElement {
     // The SVG uses preserveAspectRatio="none" to fill any card width, so axis labels
     // and circular point markers are rendered as HTML overlays to prevent distortion.
     return html`
-      <div class="cc-chart-shell" style="--cc-accent:${accent}">
-        <div class="cc-y-axis" aria-hidden="true">
-          <span class="cc-y-sizer">${widestYTick}</span>
-          ${domain.ticks.map((tick, idx) => {
-            const topPct = ((domain.max - tick) / ySpan) * 100;
-            const edgeCls =
-              idx === 0 && topPct < 3
-                ? "is-top"
-                : idx === domain.ticks.length - 1 && topPct > 97
-                  ? "is-bottom"
-                  : "";
-            return html`
-              <span class="cc-y-tick ${edgeCls}" style="top:${topPct.toFixed(1)}%">
-                ${yTickLabels[idx]}
-              </span>
-            `;
-          })}
+      <div
+        class="cc-chart-stage ${isStale ? "is-stale" : ""}"
+        aria-busy=${isStale ? "true" : "false"}
+      >
+        <div class="cc-plot-area">
+          <div class="cc-chart-shell" style="--cc-accent:${accent}">
+            <div class="cc-y-axis" aria-hidden="true">
+              <span class="cc-y-sizer">${widestYTick}</span>
+              ${domain.ticks.map((tick, idx) => {
+                const topPct = ((domain.max - tick) / ySpan) * 100;
+                const edgeCls =
+                  idx === 0 && topPct < 3
+                    ? "is-top"
+                    : idx === domain.ticks.length - 1 && topPct > 97
+                      ? "is-bottom"
+                      : "";
+                return html`
+                  <span class="cc-y-tick ${edgeCls}" style="top:${topPct.toFixed(1)}%">
+                    ${yTickLabels[idx]}
+                  </span>
+                `;
+              })}
+            </div>
+
+            <div
+              class="cc-plot-wrap"
+              tabindex="0"
+              role="img"
+              aria-label=${chartAriaLabel}
+              @pointermove=${(e: PointerEvent) => this._handlePointer(e, points)}
+              @pointerdown=${(e: PointerEvent) => this._handlePointer(e, points)}
+              @pointerleave=${() => {
+                this._hoverIdx = null;
+              }}
+              @pointercancel=${() => {
+                this._hoverIdx = null;
+              }}
+              @blur=${() => {
+                this._hoverIdx = null;
+              }}
+              @keydown=${(e: KeyboardEvent) => this._handlePlotKeydown(e, points)}
+            >
+              <svg
+                class="cc-plot-svg"
+                viewBox="0 0 ${PLOT_W} ${PLOT_H}"
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient id=${gradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color=${accent} stop-opacity="0.22" />
+                    <stop offset="100%" stop-color=${accent} stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+
+                ${darkIntervals.map((iv) => {
+                  const x1 = xOf(iv.startMs);
+                  const x2 = xOf(iv.endMs);
+                  return svg`
+                    <rect
+                      class="cc-dark-band"
+                      x=${x1.toFixed(1)}
+                      y="0"
+                      width=${Math.max(0, x2 - x1).toFixed(1)}
+                      height=${PLOT_H}
+                      fill="rgba(92, 107, 192, 0.14)"
+                    />
+                  `;
+                })}
+
+                ${domain.ticks.map((tick) => {
+                  const y = yOf(tick);
+                  return svg`
+                    <line
+                      x1="0"
+                      y1=${y.toFixed(1)}
+                      x2=${PLOT_W}
+                      y2=${y.toFixed(1)}
+                      stroke="rgba(127, 127, 127, 0.2)"
+                      stroke-width="1"
+                      vector-effect="non-scaling-stroke"
+                    />
+                  `;
+                })}
+
+                ${targetRects.map(
+                  (r) => svg`
+                    <rect
+                      class="cc-target-band ${r.isNight ? "is-night" : "is-day"}"
+                      x=${r.x.toFixed(1)}
+                      y=${r.yTop.toFixed(1)}
+                      width=${r.w.toFixed(1)}
+                      height=${r.h.toFixed(1)}
+                      fill="rgba(16, 185, 129, 0.17)"
+                    />
+                    <line
+                      x1=${r.x.toFixed(1)}
+                      y1=${r.yTop.toFixed(1)}
+                      x2=${(r.x + r.w).toFixed(1)}
+                      y2=${r.yTop.toFixed(1)}
+                      stroke="rgba(16, 185, 129, 0.58)"
+                      stroke-width="1"
+                      vector-effect="non-scaling-stroke"
+                    />
+                    <line
+                      x1=${r.x.toFixed(1)}
+                      y1=${(r.yTop + r.h).toFixed(1)}
+                      x2=${(r.x + r.w).toFixed(1)}
+                      y2=${(r.yTop + r.h).toFixed(1)}
+                      stroke="rgba(16, 185, 129, 0.58)"
+                      stroke-width="1"
+                      vector-effect="non-scaling-stroke"
+                    />
+                  `,
+                )}
+
+                ${
+                  hardMaxY !== null
+                    ? svg`
+                      <line
+                        class="cc-hard-max-line"
+                        x1="0"
+                        y1=${hardMaxY.toFixed(1)}
+                        x2=${PLOT_W}
+                        y2=${hardMaxY.toFixed(1)}
+                        stroke="var(--error-color, #e53935)"
+                        stroke-opacity="0.88"
+                        stroke-width="1.5"
+                        stroke-dasharray="5 4"
+                        vector-effect="non-scaling-stroke"
+                      />
+                    `
+                    : nothing
+                }
+
+                ${
+                  minMaxPath
+                    ? svg`
+                      <path
+                        class="cc-minmax-area"
+                        d=${minMaxPath}
+                        fill=${accent}
+                        fill-opacity="0.18"
+                      />
+                    `
+                    : nothing
+                }
+
+                <path class="cc-area" d=${areaPath} fill="url(#${gradId})" />
+                <path
+                  class="cc-line"
+                  d=${linePath}
+                  fill="none"
+                  stroke=${accent}
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                  vector-effect="non-scaling-stroke"
+                />
+
+                ${
+                  hoverPt
+                    ? svg`
+                      <line
+                        class="cc-crosshair"
+                        x1=${hoverX.toFixed(1)}
+                        y1="0"
+                        x2=${hoverX.toFixed(1)}
+                        y2=${PLOT_H}
+                        stroke="var(--primary-text-color)"
+                        stroke-opacity="0.45"
+                        stroke-width="1"
+                        stroke-dasharray="3 3"
+                        vector-effect="non-scaling-stroke"
+                      />
+                    `
+                    : nothing
+                }
+              </svg>
+
+              ${
+                hoverPt
+                  ? html`
+                    <span
+                      class="cc-dot-marker is-hover"
+                      style=${clampDotPos((hoverX / PLOT_W) * 100, (hoverY / PLOT_H) * 100)}
+                      aria-hidden="true"
+                    ></span>
+                    <div
+                      class="cc-tooltip"
+                      role="status"
+                      aria-live="polite"
+                      style=${tooltipOnLeft ? "left: 8px;" : "right: 8px;"}
+                    >
+                      <div class="cc-tt-time">
+                        <span>${formatTooltipTime(hoverPt.t, plotRange, lang)}</span>
+                        <span class="cc-tt-period ${hoverDark ? "is-night" : "is-day"}">
+                          <ha-icon
+                            icon=${hoverDark ? "mdi:weather-night" : "mdi:white-balance-sunny"}
+                            aria-hidden="true"
+                          ></ha-icon>
+                          <span>
+                            ${hoverDark ? this._lbl("tooltip_night") : this._lbl("tooltip_day")}
+                          </span>
+                        </span>
+                      </div>
+                      <div class="cc-tt-val">
+                        ${formatMetricValue(hoverPt.v, plotMetric, lang)}
+                      </div>
+                      ${
+                        hoverPt.min !== undefined && hoverPt.max !== undefined
+                          ? html`
+                            <div class="cc-tt-meta">
+                              ${this._lbl("tooltip_min_max")}:
+                              ${formatMetricValue(hoverPt.min, plotMetric, lang)} –
+                              ${formatMetricValue(hoverPt.max, plotMetric, lang)}
+                            </div>
+                          `
+                          : nothing
+                      }
+                      ${
+                        hoverTargetBand
+                          ? html`
+                            <div class="cc-tt-meta">
+                              ${this._lbl("tooltip_target")}:
+                              ${formatBandShort(hoverTargetBand, plotMetric, lang)}
+                            </div>
+                          `
+                          : nothing
+                      }
+                    </div>
+                  `
+                  : html`
+                    <span
+                      class="cc-dot-marker is-live"
+                      style=${clampDotPos((lastXNum / PLOT_W) * 100, (lastYNum / PLOT_H) * 100)}
+                      aria-hidden="true"
+                    ></span>
+                  `
+              }
+            </div>
+
+            <div class="cc-x-wrap" aria-hidden="true">
+              <div class="cc-x-ticks">
+                ${xTicks.map(
+                  (tk) => html`
+                    <span
+                      class="cc-x-tick ${tk.align === "end" ? "is-end" : ""}"
+                      style="left:${tk.pct.toFixed(1)}%"
+                    ></span>
+                  `,
+                )}
+              </div>
+              <div class="cc-x-axis">
+                ${xTicks.map(
+                  (tk) => html`
+                    <span
+                      class="cc-x-lbl is-${tk.align}"
+                      style=${tk.align === "mid" ? `left:${tk.pct.toFixed(1)}%` : ""}
+                    >
+                      ${tk.label}
+                    </span>
+                  `,
+                )}
+              </div>
+            </div>
+          </div>
+          ${errorOverlay}
         </div>
 
-        <div
-          class="cc-plot-wrap"
-          tabindex="0"
-          role="img"
-          aria-label=${chartAriaLabel}
-          @pointermove=${(e: PointerEvent) => this._handlePointer(e, points)}
-          @pointerdown=${(e: PointerEvent) => this._handlePointer(e, points)}
-          @pointerleave=${() => {
-            this._hoverIdx = null;
-          }}
-          @pointercancel=${() => {
-            this._hoverIdx = null;
-          }}
-          @blur=${() => {
-            this._hoverIdx = null;
-          }}
-          @keydown=${(e: KeyboardEvent) => this._handlePlotKeydown(e, points)}
-        >
-          <svg
-            class="cc-plot-svg"
-            viewBox="0 0 ${PLOT_W} ${PLOT_H}"
-            preserveAspectRatio="none"
-          >
-            <defs>
-              <linearGradient id=${gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color=${accent} stop-opacity="0.22" />
-                <stop offset="100%" stop-color=${accent} stop-opacity="0.01" />
-              </linearGradient>
-            </defs>
-
-            ${darkIntervals.map((iv) => {
-              const x1 = xOf(iv.startMs);
-              const x2 = xOf(iv.endMs);
-              return svg`
-                <rect
-                  class="cc-dark-band"
-                  x=${x1.toFixed(1)}
-                  y="0"
-                  width=${Math.max(0, x2 - x1).toFixed(1)}
-                  height=${PLOT_H}
-                  fill="rgba(92, 107, 192, 0.14)"
-                />
-              `;
-            })}
-
-            ${domain.ticks.map((tick) => {
-              const y = yOf(tick);
-              return svg`
-                <line
-                  x1="0"
-                  y1=${y.toFixed(1)}
-                  x2=${PLOT_W}
-                  y2=${y.toFixed(1)}
-                  stroke="rgba(127, 127, 127, 0.2)"
-                  stroke-width="1"
-                  vector-effect="non-scaling-stroke"
-                />
-              `;
-            })}
-
-            ${targetRects.map(
-              (r) => svg`
-                <rect
-                  class="cc-target-band ${r.isNight ? "is-night" : "is-day"}"
-                  x=${r.x.toFixed(1)}
-                  y=${r.yTop.toFixed(1)}
-                  width=${r.w.toFixed(1)}
-                  height=${r.h.toFixed(1)}
-                  fill="rgba(16, 185, 129, 0.17)"
-                />
-                <line
-                  x1=${r.x.toFixed(1)}
-                  y1=${r.yTop.toFixed(1)}
-                  x2=${(r.x + r.w).toFixed(1)}
-                  y2=${r.yTop.toFixed(1)}
-                  stroke="rgba(16, 185, 129, 0.58)"
-                  stroke-width="1"
-                  vector-effect="non-scaling-stroke"
-                />
-                <line
-                  x1=${r.x.toFixed(1)}
-                  y1=${(r.yTop + r.h).toFixed(1)}
-                  x2=${(r.x + r.w).toFixed(1)}
-                  y2=${(r.yTop + r.h).toFixed(1)}
-                  stroke="rgba(16, 185, 129, 0.58)"
-                  stroke-width="1"
-                  vector-effect="non-scaling-stroke"
-                />
-              `,
-            )}
-
-            ${
-              hardMaxY !== null
-                ? svg`
-                  <line
-                    class="cc-hard-max-line"
-                    x1="0"
-                    y1=${hardMaxY.toFixed(1)}
-                    x2=${PLOT_W}
-                    y2=${hardMaxY.toFixed(1)}
-                    stroke="var(--error-color, #e53935)"
-                    stroke-opacity="0.88"
-                    stroke-width="1.5"
-                    stroke-dasharray="5 4"
-                    vector-effect="non-scaling-stroke"
-                  />
-                `
-                : nothing
-            }
-
-            ${
-              minMaxPath
-                ? svg`
-                  <path
-                    class="cc-minmax-area"
-                    d=${minMaxPath}
-                    fill=${accent}
-                    fill-opacity="0.18"
-                  />
-                `
-                : nothing
-            }
-
-            <path class="cc-area" d=${areaPath} fill="url(#${gradId})" />
-            <path
-              class="cc-line"
-              d=${linePath}
-              fill="none"
-              stroke=${accent}
-              stroke-width="2"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-              vector-effect="non-scaling-stroke"
-            />
-
-            ${
-              hoverPt
-                ? svg`
-                  <line
-                    class="cc-crosshair"
-                    x1=${hoverX.toFixed(1)}
-                    y1="0"
-                    x2=${hoverX.toFixed(1)}
-                    y2=${PLOT_H}
-                    stroke="var(--primary-text-color)"
-                    stroke-opacity="0.45"
-                    stroke-width="1"
-                    stroke-dasharray="3 3"
-                    vector-effect="non-scaling-stroke"
-                  />
-                `
-                : nothing
-            }
-          </svg>
-
+        <div class="cc-legend" style="--cc-accent:${accent}">
+          <span class="cc-leg-item">
+            <span class="cc-swatch is-line"></span>
+            <span>
+              ${hasMinMax ? this._lbl("legend_hourly_mean") : this._lbl("legend_measured")}
+            </span>
+          </span>
           ${
-            hoverPt
+            hasMinMax
               ? html`
-                <span
-                  class="cc-dot-marker is-hover"
-                  style=${clampDotPos((hoverX / PLOT_W) * 100, (hoverY / PLOT_H) * 100)}
-                  aria-hidden="true"
-                ></span>
-                <div
-                  class="cc-tooltip"
-                  role="status"
-                  aria-live="polite"
-                  style=${tooltipOnLeft ? "left: 8px;" : "right: 8px;"}
-                >
-                  <div class="cc-tt-time">
-                    <span>${formatTooltipTime(hoverPt.t, this._range, lang)}</span>
-                    <span class="cc-tt-period ${hoverDark ? "is-night" : "is-day"}">
-                      <ha-icon
-                        icon=${hoverDark ? "mdi:weather-night" : "mdi:white-balance-sunny"}
-                        aria-hidden="true"
-                      ></ha-icon>
-                      <span>
-                        ${hoverDark ? this._lbl("tooltip_night") : this._lbl("tooltip_day")}
-                      </span>
-                    </span>
-                  </div>
-                  <div class="cc-tt-val">
-                    ${formatMetricValue(hoverPt.v, this._metric, lang)}
-                  </div>
-                  ${
-                    hoverPt.min !== undefined && hoverPt.max !== undefined
-                      ? html`
-                        <div class="cc-tt-meta">
-                          ${this._lbl("tooltip_min_max")}:
-                          ${formatMetricValue(hoverPt.min, this._metric, lang)} –
-                          ${formatMetricValue(hoverPt.max, this._metric, lang)}
-                        </div>
-                      `
-                      : nothing
-                  }
-                  ${
-                    hoverTargetBand
-                      ? html`
-                        <div class="cc-tt-meta">
-                          ${this._lbl("tooltip_target")}:
-                          ${formatBandShort(hoverTargetBand, this._metric, lang)}
-                        </div>
-                      `
-                      : nothing
-                  }
-                </div>
+                <span class="cc-leg-item">
+                  <span class="cc-swatch is-minmax"></span>
+                  <span>${this._lbl("legend_min_max")}</span>
+                </span>
               `
-              : html`
-                <span
-                  class="cc-dot-marker is-live"
-                  style=${clampDotPos((lastXNum / PLOT_W) * 100, (lastYNum / PLOT_H) * 100)}
-                  aria-hidden="true"
-                ></span>
+              : nothing
+          }
+          ${
+            targetRects.length > 0
+              ? html`
+                <span class="cc-leg-item">
+                  <span class="cc-swatch is-band"></span>
+                  <span>
+                    ${
+                      showDayNightLegend
+                        ? this._lbl("legend_day_night_band")
+                        : this._lbl("legend_target_band")
+                    }
+                  </span>
+                </span>
               `
+              : nothing
+          }
+          ${
+            darkIntervals.length > 0
+              ? html`
+                <span class="cc-leg-item">
+                  <span class="cc-swatch is-dark"></span>
+                  <span>${this._lbl("legend_dark_period")}</span>
+                </span>
+              `
+              : nothing
+          }
+          ${
+            hardMaxY !== null && hardMaxRh !== null
+              ? html`
+                <span class="cc-leg-item">
+                  <span class="cc-swatch is-ceil"></span>
+                  <span>
+                    ${
+                      targets?.akf_cap_active
+                        ? this._lbl("legend_akf_max_rh")
+                        : this._lbl("legend_hard_max_rh")
+                    }
+                    (${formatMetricValue(hardMaxRh, "rh", lang)})
+                  </span>
+                  <kc-tooltip
+                    .text=${this._lbl(
+                      targets?.akf_cap_active ? "tip_akf_ceiling" : "tip_mold_ceiling",
+                    )}
+                  ></kc-tooltip>
+                </span>
+              `
+              : nothing
           }
         </div>
-
-        <div class="cc-x-wrap" aria-hidden="true">
-          <div class="cc-x-ticks">
-            ${xTicks.map(
-              (tk) => html`
-                <span
-                  class="cc-x-tick ${tk.align === "end" ? "is-end" : ""}"
-                  style="left:${tk.pct.toFixed(1)}%"
-                ></span>
-              `,
-            )}
-          </div>
-          <div class="cc-x-axis">
-            ${xTicks.map(
-              (tk) => html`
-                <span
-                  class="cc-x-lbl is-${tk.align}"
-                  style=${tk.align === "mid" ? `left:${tk.pct.toFixed(1)}%` : ""}
-                >
-                  ${tk.label}
-                </span>
-              `,
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div class="cc-legend" style="--cc-accent:${accent}">
-        <span class="cc-leg-item">
-          <span class="cc-swatch is-line"></span>
-          <span>
-            ${hasMinMax ? this._lbl("legend_hourly_mean") : this._lbl("legend_measured")}
-          </span>
-        </span>
-        ${
-          hasMinMax
-            ? html`
-              <span class="cc-leg-item">
-                <span class="cc-swatch is-minmax"></span>
-                <span>${this._lbl("legend_min_max")}</span>
-              </span>
-            `
-            : nothing
-        }
-        ${
-          targetRects.length > 0
-            ? html`
-              <span class="cc-leg-item">
-                <span class="cc-swatch is-band"></span>
-                <span>
-                  ${
-                    showDayNightLegend
-                      ? this._lbl("legend_day_night_band")
-                      : this._lbl("legend_target_band")
-                  }
-                </span>
-              </span>
-            `
-            : nothing
-        }
-        ${
-          darkIntervals.length > 0
-            ? html`
-              <span class="cc-leg-item">
-                <span class="cc-swatch is-dark"></span>
-                <span>${this._lbl("legend_dark_period")}</span>
-              </span>
-            `
-            : nothing
-        }
-        ${
-          hardMaxY !== null && hardMaxRh !== null
-            ? html`
-              <span class="cc-leg-item">
-                <span class="cc-swatch is-ceil"></span>
-                <span>
-                  ${
-                    targets?.akf_cap_active
-                      ? this._lbl("legend_akf_max_rh")
-                      : this._lbl("legend_hard_max_rh")
-                  }
-                  (${formatMetricValue(hardMaxRh, "rh", lang)})
-                </span>
-                <kc-tooltip
-                  .text=${this._lbl(
-                    targets?.akf_cap_active ? "tip_akf_ceiling" : "tip_mold_ceiling",
-                  )}
-                ></kc-tooltip>
-              </span>
-            `
-            : nothing
-        }
       </div>
     `;
   }
@@ -1492,18 +1547,14 @@ export class KrautControlClimateChartCard extends LitElement {
                 ? html`<span>${targetSummary}</span><kc-tooltip .text=${this._metricTipText()}></kc-tooltip>`
                 : nothing
             }</span>
-            ${
-              bounds
-                ? html`
-                  <span class="cc-window-span">
-                    ${this._lbl("window_span", {
-                      range: this._lbl(`range_${this._range}`),
-                      band: formatBandShort([bounds.min, bounds.max], this._metric, lang),
-                    })}
-                  </span>
-                `
+            <span class="cc-window-span">${
+              bounds && this._seriesMetric === this._metric
+                ? this._lbl("window_span", {
+                    range: this._lbl(`range_${this._seriesRange}`),
+                    band: formatBandShort([bounds.min, bounds.max], this._metric, lang),
+                  })
                 : nothing
-            }
+            }</span>
           </div>
 
           <div class="cc-controls">
@@ -1547,7 +1598,6 @@ export class KrautControlClimateChartCard extends LitElement {
 
         ${this._renderBulletGauge(lang, isLightsOn, activeReading)}
         ${this._renderChart(lang, isLightsOn, activeReading, targetSummary, points, bounds)}
-        ${this._error ? this._renderErrorBox("cc-series-error") : nothing}
       </ha-card>
     `;
   }

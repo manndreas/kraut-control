@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .advisors.capabilities import has_dimmable_grow_light
 from .const import (
@@ -28,6 +29,7 @@ from .const import (
     OPT_INSPECTION_DIM_ENABLED,
 )
 from .coordinator import KrautControlCoordinator
+from .engine.photoperiod import is_time_in_window
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
@@ -166,6 +168,22 @@ class KrautControlConfigSwitch(KrautControlEntity, SwitchEntity):
         """Return True if the option toggle is enabled."""
         return bool(self._read_raw_value())
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Expose configured window bounds and active-now state for quiet-hours schedules."""
+        if self.entity_description.option_key != CONF_QUIET_HOURS_ENABLED:
+            return None
+        cfg = self.coordinator.build_controller_config()
+        local_now = dt_util.as_local(dt_util.utcnow()).time()
+        return {
+            "quiet_hours_start": cfg.quiet_hours_start.strftime("%H:%M"),
+            "quiet_hours_end": cfg.quiet_hours_end.strftime("%H:%M"),
+            "quiet_hours_active_now": bool(
+                self.is_on
+                and is_time_in_window(local_now, cfg.quiet_hours_start, cfg.quiet_hours_end)
+            ),
+        }
+
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable the toggle."""
         del kwargs
@@ -207,3 +225,23 @@ class KrautControlLungRoomSwitch(KrautControlConfigSwitch):
             self.entity_description.option_key,
             enabled,
         )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Expose configured window bounds and active-now state for Lung-Room quiet hours."""
+        if self.entity_description.option_key != CONF_LUNG_ROOM_QUIET_HOURS_ENABLED:
+            return None
+        cfg = self.coordinator.build_controller_config()
+        local_now = dt_util.as_local(dt_util.utcnow()).time()
+        return {
+            "quiet_hours_start": cfg.lung_room_quiet_hours_start.strftime("%H:%M"),
+            "quiet_hours_end": cfg.lung_room_quiet_hours_end.strftime("%H:%M"),
+            "quiet_hours_active_now": bool(
+                self.is_on
+                and is_time_in_window(
+                    local_now,
+                    cfg.lung_room_quiet_hours_start,
+                    cfg.lung_room_quiet_hours_end,
+                )
+            ),
+        }

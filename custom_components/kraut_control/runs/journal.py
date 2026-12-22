@@ -6,7 +6,7 @@ import logging
 import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
 from ..identifiers import entity_unique_id
 from ..persistence import RunJournalEntry
+from .export_schema import ExportGrowthPhase, ExportJournalCategory, ExportJournalEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -262,31 +263,18 @@ async def async_backfill_climate_context(
     return temp_c, rh_pct, vpd_kpa
 
 
-class JournalEntryDict(TypedDict):
-    """Canonical serialized dictionary of one ``RunJournalEntry``."""
-
-    entry_id: str
-    timestamp_utc: str
-    run_day: int
-    phase: str
-    phase_day: int
-    category: str
-    text: str
-    canopy_temp_c: float | None
-    canopy_rh_pct: float | None
-    leaf_vpd_kpa: float | None
-    snapshot_path: str | None
+type JournalEntryDict = ExportJournalEntry
 
 
-def journal_entry_to_dict(entry: RunJournalEntry) -> JournalEntryDict:
+def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
     """Return the canonical public dict of one journal entry (export, services, widgets)."""
     return {
         "entry_id": entry.entry_id,
         "timestamp_utc": entry.timestamp_utc.isoformat(),
         "run_day": entry.run_day,
-        "phase": entry.phase,
+        "phase": cast(ExportGrowthPhase, entry.phase),
         "phase_day": entry.phase_day,
-        "category": entry.category,
+        "category": cast(ExportJournalCategory, entry.category),
         "text": entry.text,
         "canopy_temp_c": entry.canopy_temp_c,
         "canopy_rh_pct": entry.canopy_rh_pct,

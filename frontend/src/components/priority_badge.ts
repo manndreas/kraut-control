@@ -1,0 +1,250 @@
+/**
+ * Self-explanatory `P0`–`P4` priority badge with a compact 5-tier stack tooltip
+ * and offline Field Guide Chapter 10 navigation link (`#21`).
+ */
+
+import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+
+import { requestFieldGuideDeepLink } from "../cards/field_guide/session_state.ts";
+import { navigateToLovelacePath, tCard } from "../cards/shared.ts";
+import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/card_i18n.ts";
+import { defineElementOnce } from "../registry.ts";
+import { KC_PRIO_BADGE_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import type { KrautControlTooltip } from "./tooltip.ts";
+
+import "./tooltip.ts";
+
+interface PriorityTierSpec {
+  code: "P0" | "P1" | "P2" | "P3" | "P4";
+  rank: number;
+  cls: string;
+  shortKey: StatusCardI18nKey;
+  detailKey: StatusCardI18nKey;
+}
+
+const _PRIORITY_TIERS: readonly PriorityTierSpec[] = [
+  { code: "P0", rank: 1, cls: "prio-p0", shortKey: "prio_p0_short", detailKey: "prio_p0" },
+  { code: "P1", rank: 2, cls: "prio-p1", shortKey: "prio_p1_short", detailKey: "prio_p1" },
+  { code: "P2", rank: 3, cls: "prio-p2", shortKey: "prio_p2_short", detailKey: "prio_p2" },
+  { code: "P3", rank: 4, cls: "prio-p3", shortKey: "prio_p3_short", detailKey: "prio_p3" },
+  { code: "P4", rank: 5, cls: "prio-p4", shortKey: "prio_p4_short", detailKey: "prio_p4" },
+];
+
+export class KrautControlPriorityBadge extends LitElement {
+  static override styles = [
+    KC_TOKENS,
+    KC_PRIO_BADGE_STYLES,
+    css`
+      :host {
+        display: inline-flex;
+        align-items: center;
+        vertical-align: middle;
+      }
+
+      .kc-prio kc-tooltip {
+        --kc-tip-size: 14px;
+        --kc-tip-font-size: 9.5px;
+        --kc-tip-gap: 2px;
+      }
+
+      .kc-prio-tip-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 210px;
+      }
+
+      .kc-prio-tip-head {
+        font-size: var(--kc-font-xs);
+        font-weight: 700;
+        color: var(--primary-text-color);
+        line-height: 1.3;
+      }
+
+      .kc-prio-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .kc-prio-stack-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-size: var(--kc-font-xs);
+        line-height: 1.3;
+        color: var(--secondary-text-color);
+      }
+
+      .kc-prio-stack-row.is-active {
+        font-weight: 700;
+        color: var(--primary-text-color);
+        background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
+      }
+
+      .kc-prio-stack-code {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        min-width: 20px;
+      }
+
+      .kc-prio-stack-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: currentColor;
+      }
+
+      .kc-prio-stack-row.prio-p0 .kc-prio-stack-dot {
+        background: var(--error-color, #e53935);
+      }
+      .kc-prio-stack-row.prio-p1 .kc-prio-stack-dot {
+        background: var(--warning-color, #f59e0b);
+      }
+      .kc-prio-stack-row.prio-p2 .kc-prio-stack-dot {
+        background: #fb8c00;
+      }
+      .kc-prio-stack-row.prio-p3 .kc-prio-stack-dot {
+        background: var(--primary-color, #03a9f4);
+      }
+      .kc-prio-stack-row.prio-p4 .kc-prio-stack-dot {
+        background: var(--secondary-text-color, #888);
+      }
+
+      .kc-prio-tip-detail {
+        font-size: var(--kc-font-xs);
+        line-height: 1.35;
+        color: var(--secondary-text-color);
+        padding-top: 5px;
+        border-top: 1px solid var(--kc-divider);
+      }
+
+      .kc-prio-tip-link {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        align-self: flex-start;
+        padding: 2px 0;
+        border: none;
+        background: none;
+        color: var(--primary-color, #03a9f4);
+        font-family: inherit;
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+      }
+
+      .kc-prio-tip-link:hover {
+        text-decoration: underline;
+      }
+
+      .kc-prio-tip-link:focus-visible {
+        outline: 2px solid var(--primary-color, #03a9f4);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      .kc-prio-tip-link ha-icon {
+        --mdc-icon-size: 13px;
+      }
+    `,
+  ];
+
+  static override properties = {
+    priority: { type: String },
+    lang: { type: String },
+    position: { type: String },
+    detail: { type: String },
+  };
+
+  declare priority: string;
+  declare lang: string;
+  declare position: "top" | "bottom";
+  declare detail: string;
+
+  constructor() {
+    super();
+    this.priority = "";
+    this.lang = "en";
+    this.position = "top";
+    this.detail = "";
+  }
+
+  private _t(key: StatusCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
+    return tCard(STATUS_CARD_I18N, this.lang || "en", key, undefined, params);
+  }
+
+  private _onLearnMoreClick(ev: Event): void {
+    ev.stopPropagation();
+    const tip = this.shadowRoot?.querySelector("kc-tooltip") as KrautControlTooltip | null;
+    tip?.close();
+    requestFieldGuideDeepLink({
+      tab: "chapters",
+      handbookMode: "chapters",
+      chapterNum: "10",
+    });
+    navigateToLovelacePath("field-guide");
+  }
+
+  protected override render(): TemplateResult | typeof nothing {
+    const code = (this.priority || "").trim().toUpperCase();
+    if (!code) return nothing;
+    const activeTier = _PRIORITY_TIERS.find((tier) => tier.code === code) ?? null;
+    const badgeCls = activeTier ? activeTier.cls : "prio-none";
+    const detailText = this.detail || (activeTier ? this._t(activeTier.detailKey) : "");
+
+    return html`
+      <span class="kc-prio ${badgeCls}">
+        <span class="kc-prio-dot" aria-hidden="true"></span>
+        <span>${code}</span>
+        ${
+          activeTier
+            ? html`
+              <kc-tooltip rich label=${code} position=${this.position === "bottom" ? "bottom" : "top"}>
+                <div slot="content" class="kc-prio-tip-wrap">
+                  <div class="kc-prio-tip-head">
+                    ${this._t("prio_stack_header", { rank: activeTier.rank })}
+                  </div>
+                  <ol class="kc-prio-stack">
+                    ${_PRIORITY_TIERS.map(
+                      (tier) => html`
+                        <li
+                          class="kc-prio-stack-row ${tier.cls} ${tier.code === code ? "is-active" : ""}"
+                          aria-current=${tier.code === code ? "true" : nothing}
+                        >
+                          <span class="kc-prio-stack-dot" aria-hidden="true"></span>
+                          <span class="kc-prio-stack-code">${tier.code}</span>
+                          <span>${this._t(tier.shortKey)}</span>
+                        </li>
+                      `,
+                    )}
+                  </ol>
+                  ${detailText ? html`<div class="kc-prio-tip-detail">${detailText}</div>` : nothing}
+                  <button
+                    type="button"
+                    class="kc-prio-tip-link"
+                    data-action="open-priority-guide"
+                    @click=${this._onLearnMoreClick}
+                  >
+                    <ha-icon icon="mdi:book-open-page-variant-outline" aria-hidden="true"></ha-icon>
+                    <span>${this._t("prio_learn_more")}</span>
+                  </button>
+                </div>
+              </kc-tooltip>
+            `
+            : nothing
+        }
+      </span>
+    `;
+  }
+}
+
+defineElementOnce("kc-priority-badge", KrautControlPriorityBadge);

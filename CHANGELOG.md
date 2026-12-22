@@ -26,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `heat_humidity_conflict_hours` so Setup Advisor detects humidifiers or
   coolers running at capacity after the 72 h warmup instead of reporting no
   bottleneck.
+- **Versioned Grow Report JSON Schema (`v1`) & export format docs:** Added a
+  formal JSON Schema Draft 2020-12 contract
+  (`docs/schemas/grow-report.v1.schema.json`) generated from
+  `runs/export_schema.py`, added the release-pinned `"$schema"` reference to
+  `report.json` / `kraut_control.export_run_data` payloads, documented all
+  fields, units, and versioning rules in `docs/EXPORT_FORMAT.md`, and unified
+  the AI Grow Check privacy allowlist with the same typed contract.
+- **Self-explanatory `P0`–`P4` priority badges (`<kc-priority-badge>`):**
+  Upgraded `P0`–`P4` priority pills across Status, Overview, and Regulated
+  Devices cards with an interactive 5-tier priority-stack tooltip (highlighting
+  the active tier and linking offline to Field Guide Chapter 10).
 
 ### Changed
 
@@ -56,6 +67,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry/snapshot delete confirmation bars to `ConfirmActionController` with
   `role="region"`, `Escape` dismissal (blocked while saving), Cancel auto-focus,
   and trigger focus restoration.
+- **Clearer Quiet-Hours schedule toggles, sensor-order docs & Actuators UX:**
+  Renamed the growbox and Lung-Room quiet-hours switches to **Quiet-hours
+  schedule** / **Nachtruhe-Zeitplan** (keeping `entity_id` and `unique_id`
+  unchanged), exposed `quiet_hours_start`, `quiet_hours_end`, and
+  `quiet_hours_active_now` attributes plus live *"active until"* / *"next"*
+  window status on the Light Cycle card; made diverging `Actual → Target` pills
+  in Regulated Devices state-aware (`ramping` / `held` / `fault`) with mobile
+  tooltips and narrow-screen labels; tightened vertical spacing on headerless
+  Lung-Room device cards; documented Canopy-priority sensor-order weighting; and
+  replaced shouted ALL-CAPS emphasis in Field Guide triage and safety warnings
+  with bold formatting.
+- **Unified run display names across UI & exports:** Replaced raw `run-001`
+  identifiers in the Grow Journal switcher, edit-run drawer, timelapse
+  lightbox, Run card, Markdown report headings, and export filenames with a
+  single canonical display-name resolver (`run_name` →
+  `"{cultivar} · {Mon YYYY}"` → localized `Run #N` / `Durchgang #N`), keeping
+  `run_id` available in title tooltips, `report.json`, diagnostics, and service
+  descriptions.
+- **Zero-CLS Climate History switching, crisp mobile Light Cycle cursor &
+  active-run ZIP timelapses:** Kept previous series dimmed
+  (stale-while-revalidate) with fixed toolbar/bullet/chart/legend heights and
+  inline error overlays in `kraut-control-climate-chart-card` so switching
+  metrics or ranges no longer jumps the mobile viewport; snapped the
+  `kraut-control-light-cycle-card` live cursor to whole device pixels with a
+  symmetric `4 px` halo across DPR 1–3; and added cached, on-demand timelapse
+  GIF generation for active runs (`>= 2` photos) on both Grow Journal ZIP
+  downloads and *Play Timelapse* playback, paired with a dynamic `<kc-tooltip>`
+  listing exact bundle contents.
 
 ### Fixed
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -53,6 +53,18 @@ from ..const import (
 from ..engine.models import GrowthPhase, UnmetDemandCounters
 from ..i18n import format_number, normalize_language, t
 from ..identifiers import entry_display_name
+from ..runs.export_schema import (
+    ExportGrowthPhase,
+    ExportRecommendationPriority,
+    ExportSetupAdvisor,
+    ExportSetupAdvisorStatus,
+    ExportSetupCapability,
+    ExportSetupImportance,
+    ExportSetupRecommendation,
+    ExportSetupStage,
+    ExportSetupTier,
+    ExportSetupTierCode,
+)
 from .capabilities import (
     TIER_NONE,
     TIER_ON_OFF,
@@ -149,18 +161,18 @@ class CapabilityItem:
         """Render localized comma-separated capability details."""
         return ", ".join(part.render(lang) for part in self.details)
 
-    def to_dict(self, *, lang: str = "en") -> dict[str, str]:
+    def to_dict(self, *, lang: str = "en") -> ExportSetupCapability:
         """Serialize capability item for JSON exports or frontend display."""
         norm = normalize_language(lang)
-        payload: dict[str, str] = {
+        payload: ExportSetupCapability = {
             "subsystem": self.key,
             "label": t(norm, f"advisor.subsystems.{self.key}"),
-            "tier": self.tier,
-            "tier_code": self.tier_code,
+            "tier": cast(ExportSetupTier, self.tier),
+            "tier_code": cast(ExportSetupTierCode, self.tier_code),
             "tier_label": t(norm, f"advisor.tiers.{self.tier}"),
-            "importance": self.importance,
+            "importance": cast(ExportSetupImportance, self.importance),
             "importance_label": t(norm, f"advisor.importance.{self.importance}"),
-            "advisor_status": self.advisor_status,
+            "advisor_status": cast(ExportSetupAdvisorStatus, self.advisor_status),
             "advisor_status_label": (
                 t(norm, f"advisor.row_status.{self.advisor_status}") if self.advisor_status else ""
             ),
@@ -201,12 +213,12 @@ class HardwareRecommendation:
             ),
         )
 
-    def to_dict(self, *, lang: str = "en") -> dict[str, Any]:
+    def to_dict(self, *, lang: str = "en") -> ExportSetupRecommendation:
         """Serialize recommendation for JSON exports."""
         norm = normalize_language(lang)
-        payload: dict[str, Any] = {
+        payload: ExportSetupRecommendation = {
             "code": self.code,
-            "priority": self.priority,
+            "priority": cast(ExportRecommendationPriority, self.priority),
             "title": self.title(lang=norm),
             "reason": self.reason(lang=norm),
         }
@@ -233,12 +245,12 @@ class SetupAdvisorReport:
         """Return True once enough tending-free runtime has accumulated for climate advice."""
         return self.observed_hours > 0.0 and self.observed_hours >= self.warmup_hours
 
-    def to_dict(self, *, lang: str = "en") -> dict[str, Any]:
+    def to_dict(self, *, lang: str = "en") -> ExportSetupAdvisor:
         """Serialize full report for JSON grow-run exports."""
         norm = normalize_language(lang)
-        payload: dict[str, Any] = {
+        payload: ExportSetupAdvisor = {
             "growbox": self.growbox_name,
-            "setup_stage": self.setup_stage,
+            "setup_stage": cast(ExportSetupStage, self.setup_stage),
             "setup_stage_label": t(norm, f"advisor.stages.{self.setup_stage}"),
             "observed_hours": round(self.observed_hours, 1),
             "warmup_hours": self.warmup_hours,
@@ -247,7 +259,7 @@ class SetupAdvisorReport:
             "recommendations": [r.to_dict(lang=norm) for r in self.recommendations],
         }
         if self.active_phase:
-            payload["active_phase"] = self.active_phase
+            payload["active_phase"] = cast(ExportGrowthPhase, self.active_phase)
         return payload
 
 

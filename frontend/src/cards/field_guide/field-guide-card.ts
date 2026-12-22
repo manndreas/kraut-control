@@ -52,6 +52,7 @@ import { readLiveTent } from "./live.ts";
 import { FieldGuideLocaleController } from "./locale_controller.ts";
 import { ScrollStripController } from "./scroll_strip_controller.ts";
 import {
+  consumeFieldGuideDeepLink,
   type FieldGuideSessionSnapshot,
   normalizeScopeKey,
   readFieldGuideSession,
@@ -173,6 +174,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _rawConfig: FieldGuideConfig = {};
+  private _pendingChapterNum: string | null = null;
   private _hass: HomeAssistant | null = null;
   private _geneticsManual = false;
   private _restoredTabFromSession = false;
@@ -420,9 +422,25 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
   }
 
+  private _applyPendingDeepLink(): void {
+    const link = consumeFieldGuideDeepLink();
+    if (!link) return;
+    this._tab = link.tab;
+    this._restoredTabFromSession = true;
+    if (link.handbookMode) {
+      this._handbookMode = link.handbookMode;
+    }
+    if (link.chapterNum) {
+      this._search = "";
+      this._pendingChapterNum = link.chapterNum;
+    }
+    this._persistSessionState();
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     this._disconnected = false;
+    this._applyPendingDeepLink();
     if (!this._hydrated && this._hass && !this._hydrating) {
       this._hydrateFailed = false;
       void this._hydrateFromBackend();
@@ -850,6 +868,17 @@ export class KrautControlFieldGuideCard extends LitElement {
         changed.has("_phaseChartMetric"))
     ) {
       this._centerActivePhaseChart();
+    }
+    if (this._pendingChapterNum && this._tab === "chapters" && this._handbookMode === "chapters") {
+      const chapterEl = this.shadowRoot?.querySelector<HTMLElement>(
+        `[data-chapter-num="${this._pendingChapterNum}"]`,
+      );
+      if (chapterEl) {
+        this._pendingChapterNum = null;
+        if (typeof chapterEl.scrollIntoView === "function") {
+          chapterEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
     }
   }
 

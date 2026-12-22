@@ -3,6 +3,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 
 import type {
@@ -12,6 +13,7 @@ import type {
   TriageSymptom,
 } from "../../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
+import { renderSafeInlineMarkdownHtml } from "../markdown.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
 
 export { DIAGNOSTICS_TAB_STYLES as TAB_STYLES } from "./styles_diagnostics.ts";
@@ -164,7 +166,7 @@ export function renderDiagnosticsTab({
           <div class="result-header diag-detail-header">
             <div class="diag-detail-title-wrap">
               <div class="eyebrow">${t.diag_cause}</div>
-              <div class="result-title">${symptom.cause}</div>
+              <div class="result-title">${unsafeHTML(renderSafeInlineMarkdownHtml(symptom.cause))}</div>
             </div>
             <span class="kc-badge diag-tag-badge">${symptom.tag}</span>
           </div>
@@ -178,7 +180,7 @@ export function renderDiagnosticsTab({
               <div class="diag-section-head">
                 <span>${t.diag_why}</span>
               </div>
-              <p class="diag-body-text">${symptom.why}</p>
+              <p class="diag-body-text">${unsafeHTML(renderSafeInlineMarkdownHtml(symptom.why))}</p>
             </div>
           </div>
 
@@ -191,7 +193,7 @@ export function renderDiagnosticsTab({
               ${renderDiagLiveTemplate(activeCtx, live, symptom.id, t, sep, callbacks.onOpenEntity)}
             </div>
             <ul class="diag-check-list">
-              ${symptom.check.map((item) => html`<li>${item}</li>`)}
+              ${symptom.check.map((item) => html`<li>${unsafeHTML(renderSafeInlineMarkdownHtml(item))}</li>`)}
             </ul>
           </div>
 
@@ -200,7 +202,7 @@ export function renderDiagnosticsTab({
               <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
               <span>${t.diag_action}</span>
             </div>
-            <p class="diag-body-text">${symptom.action}</p>
+            <p class="diag-body-text">${unsafeHTML(renderSafeInlineMarkdownHtml(symptom.action))}</p>
           </div>
 
           ${
@@ -211,7 +213,7 @@ export function renderDiagnosticsTab({
                     <ha-icon icon="mdi:compare-horizontal" aria-hidden="true"></ha-icon>
                     <span>${t.diag_confused}</span>
                   </div>
-                  <p class="diag-body-text diag-muted-text">${symptom.confused}</p>
+                  <p class="diag-body-text diag-muted-text">${unsafeHTML(renderSafeInlineMarkdownHtml(symptom.confused))}</p>
                 </div>
               `
               : nothing
@@ -220,7 +222,7 @@ export function renderDiagnosticsTab({
           <div class="diag-result-footer">
             <div class="diag-note-row">
               <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-              <span>${t.diag_note}</span>
+              <span>${unsafeHTML(renderSafeInlineMarkdownHtml(t.diag_note))}</span>
             </div>
             <div class="diag-footer-actions">
               ${

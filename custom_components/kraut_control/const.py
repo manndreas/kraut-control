@@ -146,6 +146,7 @@ JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
 )
 SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
 _REPO_BLOB_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob"
+_REPO_RAW_BASE_URL: Final = "https://raw.githubusercontent.com/manndreas/kraut-control"
 _SEMVER_RELEASE_RE: Final = re.compile(r"^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z]+)*$")
 
 
@@ -188,6 +189,11 @@ def docs_guide_base_url() -> str:
 def docs_hardware_recipes_url() -> str:
     """Return the release-pinned GitHub URL for ``docs/HARDWARE_RECIPES.md``."""
     return f"{_REPO_BLOB_BASE_URL}/{docs_git_ref()}/docs/HARDWARE_RECIPES.md"
+
+
+def export_schema_url(schema_version: int = 1) -> str:
+    """Return the release-pinned raw GitHub URL for the grow-report JSON Schema."""
+    return f"{_REPO_RAW_BASE_URL}/{docs_git_ref()}/docs/schemas/grow-report.v{schema_version}.schema.json"
 
 
 if not TYPE_CHECKING:

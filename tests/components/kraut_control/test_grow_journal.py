@@ -898,3 +898,279 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         )
         assert j_entry.snapshot_path is None
         assert resolved_run_id == coord.stored_state.current_run_id
+
+
+async def test_ux06_active_run_zip_and_snapshot_view_timelapse_generation(
+    hass: HomeAssistant,
+    tmp_path: Any,
+) -> None:
+    """UX-06: ZIP & Play Timelapse build/refresh active-run GIFs, honor options, and cache fresh GIFs."""
+    import io
+    import os
+    import zipfile
+    from pathlib import Path
+    from unittest.mock import MagicMock, patch
+
+    from homeassistant.components.http import KEY_HASS
+    from PIL import Image
+
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_TIMELAPSE_GIF,
+        EXPORT_DIR_NAME,
+    )
+    from custom_components.kraut_control.frontend.export_zip_view import (
+        KrautControlExportZipView,
+    )
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
+    from custom_components.kraut_control.runs.snapshots import (
+        async_ensure_run_timelapse,
+        ensure_run_timelapse_sync,
+        is_timelapse_fresh,
+        timelapse_rel_path_for_run,
+    )
+
+    from ._helpers import create_tent
+
+    hass.config.config_dir = str(tmp_path)
+    tent = await create_tent(hass, "Timelapse Zip Tent")
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    def _write_jpeg(rel_path: str, color: tuple[int, int, int]) -> Path:
+        target = export_dir / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        img = Image.new("RGB", (64, 48), color)
+        img.save(target, format="JPEG", quality=85)
+        return target
+
+    # Helper to stream KrautControlExportZipView into raw bytes + headers
+    async def _fetch_zip(run_sel: str) -> tuple[int, dict[str, str], bytes]:
+        view = KrautControlExportZipView()
+        chunks = bytearray()
+
+        class _FakeResponse:
+            pass
+
+        req = MagicMock()
+        req.app = {KEY_HASS: hass}
+        req.headers = {}
+
+        async def _fake_prepare(self: Any, _req: Any) -> None:
+            return None
+
+        async def _fake_write(self: Any, data: bytes) -> None:
+            chunks.extend(data)
+
+        async def _fake_write_eof(self: Any) -> None:
+            return None
+
+        with (
+            patch("aiohttp.web.StreamResponse.prepare", _fake_prepare),
+            patch("aiohttp.web.StreamResponse.write", _fake_write),
+            patch("aiohttp.web.StreamResponse.write_eof", _fake_write_eof),
+        ):
+            resp = await view.get(req, tent.entry_id, run_sel)
+        return resp.status, dict(resp.headers), bytes(chunks)
+
+    # 1) Single snapshot (< 2 photos): ZIP succeeds WITHOUT timelapse.gif
+    s1_rel = "snapshots/timelapse_zip_tent/run_001/day001.jpg"
+    await hass.async_add_executor_job(_write_jpeg, s1_rel, (120, 40, 40))
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now - timedelta(hours=2),
+            file_path=s1_rel,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+        )
+    ]
+    status, headers, raw_zip = await _fetch_zip("current")
+    assert status == 200
+    assert "run_1" in headers["Content-Disposition"]
+    assert "run_001" not in headers["Content-Disposition"]
+    with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+        assert "timelapse.gif" not in zf.namelist()
+        assert "#### Timelapse" not in zf.read("report.md").decode("utf-8")
+
+    # 2) Three snapshots on active run: ZIP generates & packs timelapse.gif + links it in report.md
+    s2_rel = "snapshots/timelapse_zip_tent/run_001/day002.jpg"
+    s3_rel = "snapshots/timelapse_zip_tent/run_001/day003.jpg"
+    p2 = await hass.async_add_executor_job(_write_jpeg, s2_rel, (40, 120, 40))
+    p3 = await hass.async_add_executor_job(_write_jpeg, s3_rel, (40, 40, 120))
+    coord.stored_state.current_run_snapshots.extend(
+        [
+            RunSnapshotRecord(
+                captured_at=now - timedelta(hours=1),
+                file_path=s2_rel,
+                run_day=2,
+                phase="early_veg",
+                phase_day=2,
+            ),
+            RunSnapshotRecord(
+                captured_at=now,
+                file_path=s3_rel,
+                run_day=3,
+                phase="early_veg",
+                phase_day=3,
+            ),
+        ]
+    )
+    # Journal payload exposes timelapse_enabled + timelapse_generate_url even before GIF exists on disk
+    j_before = build_journal_response(hass, growbox=tent.title, language="en")
+    assert j_before["timelapse_enabled"] is True
+    assert j_before["selected_run"]["has_timelapse"] is False
+    assert j_before["selected_run"]["timelapse_generate_url"] is not None
+
+    status, _headers, raw_zip = await _fetch_zip("current")
+    assert status == 200
+    with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+        assert "timelapse.gif" in zf.namelist()
+        assert zf.read("timelapse.gif").startswith(b"GIF8")
+        md_text = zf.read("report.md").decode("utf-8")
+        assert "#### Timelapse" in md_text
+        assert "![Timelapse — Run #1](./timelapse.gif)" in md_text
+
+    tl_rel = timelapse_rel_path_for_run(tent.title, coord.stored_state.current_run_id)
+    tl_path = export_dir / tl_rel
+    assert await hass.async_add_executor_job(
+        is_timelapse_fresh, export_dir, tl_rel, [s1_rel, s2_rel, s3_rel]
+    )
+
+    # 3) Second download reuses cached fresh GIF without rebuilding
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.build_timelapse_gif",
+    ) as mock_build:
+        rel_out, rebuilt = await hass.async_add_executor_job(
+            ensure_run_timelapse_sync, export_dir, [s1_rel, s2_rel, s3_rel], tl_rel
+        )
+        assert rel_out == tl_rel
+        assert rebuilt is False
+        mock_build.assert_not_called()
+
+    # 4) Stale GIF (mtime older than newest snapshot) is regenerated on download
+    stale_ts = p3.stat().st_mtime - 120.0
+    await hass.async_add_executor_job(os.utime, tl_path, (stale_ts, stale_ts))
+    assert not await hass.async_add_executor_job(
+        is_timelapse_fresh, export_dir, tl_rel, [s1_rel, s2_rel, s3_rel]
+    )
+    rel_out, rebuilt = await hass.async_add_executor_job(
+        ensure_run_timelapse_sync, export_dir, [s1_rel, s2_rel, s3_rel], tl_rel
+    )
+    assert rel_out == tl_rel
+    assert rebuilt is True
+    assert p2.exists()
+
+    # 5) Play Timelapse on-demand hook in KrautControlSnapshotView generates missing GIF
+    await hass.async_add_executor_job(tl_path.unlink)
+    snap_view = KrautControlSnapshotView()
+    snap_req = MagicMock()
+    snap_req.app = {KEY_HASS: hass}
+    snap_req.headers = {}
+    snap_resp = await snap_view.get(snap_req, tent.entry_id, tl_rel)
+    assert snap_resp.status == 200
+    assert snap_resp.content_type == "image/gif"
+    assert isinstance(snap_resp.body, (bytes, bytearray))
+    assert bytes(snap_resp.body).startswith(b"GIF8")
+
+    # 6) Disabling CONF_CAMERA_TIMELAPSE_GIF omits timelapse from ZIP & journal generation URL
+    hass.config_entries.async_update_entry(
+        tent,
+        options={**tent.options, CONF_CAMERA_TIMELAPSE_GIF: False},
+    )
+    j_off = build_journal_response(hass, growbox=tent.title, language="en")
+    assert j_off["timelapse_enabled"] is False
+    assert j_off["selected_run"]["timelapse_generate_url"] is None
+
+    status, _headers, raw_zip_off = await _fetch_zip("current")
+    assert status == 200
+    with zipfile.ZipFile(io.BytesIO(raw_zip_off)) as zf:
+        assert "timelapse.gif" not in zf.namelist()
+        assert "#### Timelapse" not in zf.read("report.md").decode("utf-8")
+
+    # 7) Edge cases: < 2 photos, subsampling, timeout & executor failure return cleanly
+    assert ensure_run_timelapse_sync(export_dir, [s1_rel], tl_rel) == (None, False)
+    assert not is_timelapse_fresh(export_dir, tl_rel, [s1_rel, "snapshots/missing.jpg"])
+    assert await async_ensure_run_timelapse(
+        hass, growbox_name=tent.title, run_id="run-001", snapshot_rel_paths=[s1_rel]
+    ) == (None, False)
+    # Even frame subsampling caps frames while preserving first and last frames
+    subsampled_rel, subsampled_rebuilt = await hass.async_add_executor_job(
+        lambda: ensure_run_timelapse_sync(
+            export_dir,
+            [s1_rel, s2_rel, s3_rel, s2_rel, s3_rel],
+            tl_rel,
+            max_frames=3,
+        )
+    )
+    assert subsampled_rel == tl_rel
+    assert subsampled_rebuilt is False or (export_dir / tl_rel).exists()
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.asyncio.wait_for",
+        side_effect=TimeoutError,
+    ):
+        assert await async_ensure_run_timelapse(
+            hass,
+            growbox_name=tent.title,
+            run_id="run-001",
+            snapshot_rel_paths=[s1_rel, s2_rel],
+        ) == (None, False)
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.asyncio.wait_for",
+        side_effect=RuntimeError("pil failed"),
+    ):
+        assert await async_ensure_run_timelapse(
+            hass,
+            growbox_name=tent.title,
+            run_id="run-001",
+            snapshot_rel_paths=[s1_rel, s2_rel],
+        ) == (None, False)
+
+    # 8) Archived run with legacy renamed-growbox timelapse_path rebuilds at exact requested path
+    hass.config_entries.async_update_entry(
+        tent,
+        options={**tent.options, CONF_CAMERA_TIMELAPSE_GIF: True},
+    )
+    await hass.async_block_till_done()
+    coord = tent.runtime_data.coordinator
+    legacy_tl_rel = "snapshots/old_tent_name/run_000/timelapse.gif"
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now,
+            total_days=40,
+            flower_days=20,
+            total_energy_kwh=30.0,
+            run_id="run-000",
+            run_number=0,
+            timelapse_path=legacy_tl_rel,
+            snapshots=(
+                RunSnapshotRecord(
+                    captured_at=now, file_path=s1_rel, run_day=1, phase="early_veg", phase_day=1
+                ),
+                RunSnapshotRecord(
+                    captured_at=now, file_path=s2_rel, run_day=2, phase="early_veg", phase_day=2
+                ),
+            ),
+        )
+    )
+    legacy_resp = await snap_view.get(snap_req, tent.entry_id, legacy_tl_rel)
+    assert legacy_resp.status == 200
+    assert legacy_resp.content_type == "image/gif"
+    assert (export_dir / legacy_tl_rel).is_file()
+
+    # 9) Orphaned timelapse.gif on disk is NOT packed when a run has < 2 photos
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now - timedelta(hours=2),
+            file_path=s1_rel,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+        )
+    ]
+    assert (export_dir / tl_rel).is_file()
+    status_1p, _headers_1p, raw_zip_1p = await _fetch_zip("current")
+    assert status_1p == 200
+    with zipfile.ZipFile(io.BytesIO(raw_zip_1p)) as zf:
+        assert "timelapse.gif" not in zf.namelist()
+        assert "#### Timelapse" not in zf.read("report.md").decode("utf-8")

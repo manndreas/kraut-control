@@ -217,6 +217,30 @@ export function minToPct(minutes: number): number {
   return (clamped / MINUTES_PER_DAY) * 100;
 }
 
+/**
+ * Snap a horizontal cursor position to whole device pixels for symmetric DPR 1/2/3 rendering.
+ * Falls back to a CSS percentage `clamp(...)` before `ResizeObserver` reports the stage width.
+ */
+export function snapCursorLeftCss(
+  pct: number,
+  stageWidthPx: number | null,
+  dpr = 1,
+  edgeInsetPx = 4,
+): string {
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  if (stageWidthPx === null || !Number.isFinite(stageWidthPx) || stageWidthPx <= edgeInsetPx * 2) {
+    return edgeInsetPx > 0
+      ? `clamp(${edgeInsetPx}px, ${clampedPct.toFixed(2)}%, calc(100% - ${edgeInsetPx}px))`
+      : `${clampedPct.toFixed(2)}%`;
+  }
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const rawPx = (clampedPct / 100) * stageWidthPx;
+  const clampedPx = Math.max(edgeInsetPx, Math.min(stageWidthPx - edgeInsetPx, rawPx));
+  // Align cursor center to an exact device pixel so even-width halo+line stay symmetric.
+  const snappedPx = Math.round(clampedPx * safeDpr) / safeDpr;
+  return `${snappedPx}px`;
+}
+
 export function formatHHMM(minutes: number): string {
   const total = ((Math.floor(minutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const h = String(Math.floor(total / 60)).padStart(2, "0");

@@ -47,8 +47,10 @@ import {
   type ExportScope,
   formatClimateContext,
   formatJournalTimestamp,
+  formatZipContentsSummary,
   type JournalCardConfig,
   type PhotoAttachMode,
+  runDisplayLabel,
   type TimelineFilter,
 } from "./formatters.ts";
 import { JournalLightboxController } from "./lightbox_controller.ts";
@@ -565,7 +567,7 @@ export class KrautControlJournalCard extends LitElement {
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): string {
     const statusText = run.status === "active" ? L.status_active : L.status_completed;
-    const primary = run.run_name ? run.run_name : run.run_id;
+    const primary = runDisplayLabel(run);
     return `${primary} · ${statusText} (${run.total_days} ${L.days_unit})`;
   }
 
@@ -931,6 +933,14 @@ export class KrautControlJournalCard extends LitElement {
     const exportDisabled =
       this._exportCtrl.downloading || !(payload.status_entity_id || this._config.entity);
     const zipAvailable = Boolean(run.export_zip_url || payload.export_zip_url || payload.entry_id);
+    const timelapseEnabled = payload.timelapse_enabled !== false;
+    const zipContentsText = formatZipContentsSummary({
+      runs,
+      selectedRun: run,
+      scope: this._exportCtrl.scope,
+      timelapseEnabled,
+      labels: L,
+    });
     const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
     const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
     const guardTip = payload.dark_period_light_leak_guard
@@ -981,6 +991,7 @@ export class KrautControlJournalCard extends LitElement {
             class="jr-select kc-select"
             id="jr-run-select"
             aria-label=${L.run_switcher_label}
+            title=${`${runDisplayLabel(run)} (${run.run_id})`}
             .value=${run.selector}
             @change=${this._onRunSwitch}
           >
@@ -1075,6 +1086,7 @@ export class KrautControlJournalCard extends LitElement {
           exportScope: this._exportCtrl.scope,
           exportDisabled,
           zipAvailable,
+          zipContentsText,
           downloading: this._exportCtrl.downloading,
           downloadingFormat: this._exportCtrl.downloadingFormat,
           labels: L,
@@ -1273,6 +1285,7 @@ export class KrautControlJournalCard extends LitElement {
           this._filter === "snapshot"
             ? renderPhotoGallery({
                 run,
+                timelapseEnabled,
                 snapshots: visibleSnapshots,
                 totalMatchingCount: orderedSnapshots.length,
                 totalSnapshotCount: allSnapshots.length,

@@ -16,6 +16,7 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import "../../components/priority_badge.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
@@ -972,15 +973,12 @@ export class KrautControlOverviewCard extends LitElement {
             </button>
             ${
               prio
-                ? html`<span class="kc-prio ov-prio prio-${prio.toLowerCase()}">
-                    <span class="kc-prio-dot ov-prio-dot" aria-hidden="true"></span>
-                    <span>${prio}</span>
-                    ${
-                      prioTip
-                        ? html`<kc-tooltip label=${prio} text=${prioTip}></kc-tooltip>`
-                        : nothing
-                    }
-                  </span>`
+                ? html`<kc-priority-badge
+                    class="ov-prio-wrap"
+                    .priority=${prio}
+                    .lang=${lang}
+                    .detail=${prioTip || ""}
+                  ></kc-priority-badge>`
                 : nothing
             }
           </div>

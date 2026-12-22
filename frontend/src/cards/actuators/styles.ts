@@ -15,6 +15,21 @@ export const ACTUATORS_CARD_STYLES = css`
     container-name: ac-card;
   }
 
+  /* Compact chrome when mounted below a section heading card (show_header: false, UX-08). */
+  ha-card.no-header {
+    padding: 6px 16px 8px;
+  }
+
+  ha-card.no-header .ac-wrap > .ac-scope-section:first-child .ac-list > .ac-row:first-child,
+  ha-card.no-header .ac-wrap > .ac-scope-section:first-child .ac-list > .ac-group:first-child > .ac-group-head {
+    padding-top: 4px;
+  }
+
+  ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-row:last-child,
+  ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-group:last-child > .ac-row:last-child {
+    padding-bottom: 4px;
+  }
+
   .ac-wrap {
     display: flex;
     flex-direction: column;
@@ -426,6 +441,14 @@ export const ACTUATORS_CARD_STYLES = css`
     }
   }
 
+  .ac-status-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
   .ac-val-actual {
     color: var(--primary-text-color);
   }
@@ -435,16 +458,51 @@ export const ACTUATORS_CARD_STYLES = css`
     font-weight: 600;
   }
 
-  /* WCAG AA divergence target pill (high contrast in both Light & Dark themes) */
+  /* State-aware WCAG AA divergence target pill (UX-09) */
   .ac-val-target {
     display: inline-flex;
     align-items: center;
+    gap: 3px;
     padding: 1px 6px;
     border-radius: var(--kc-radius-s);
     color: var(--primary-text-color);
     font-weight: 600;
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, transparent);
+  }
+
+  .ac-val-target.is-held {
+    background: var(--kc-surface-subtle);
+    border: 1px dashed var(--kc-border-strong);
+    color: var(--secondary-text-color);
+    font-weight: 500;
+  }
+
+  .ac-val-target.is-fault {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 44%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
+    color: var(--primary-text-color);
+  }
+
+  .ac-target-icon {
+    --mdc-icon-size: 13px;
+    flex-shrink: 0;
+  }
+
+  .ac-val-target.is-fault .ac-target-icon {
+    color: var(--warning-color, #f59e0b);
+  }
+
+  .ac-target-prefix {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
+
+  .ac-val-tip {
+    --kc-tip-size: 15px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 1px;
   }
 
   .ac-val-hint {
@@ -712,6 +770,11 @@ export const ACTUATORS_CARD_STYLES = css`
 
     .ac-status-cell {
       grid-area: status;
+    }
+
+    /* Desktop shows the "Actual / Target" column header, so hide narrow-only micro-prefix. */
+    .ac-target-prefix {
+      display: none;
     }
 
     .ac-power-cell {

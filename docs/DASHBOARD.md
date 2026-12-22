@@ -52,7 +52,9 @@ hashed card chunks on demand):
     bar, collapsible monthly calendar, unified `Timeline | Notes | Photos |
     Phases` tabs with a responsive Photos gallery grid, search/category filter,
     progressive pagination, lightbox & timelapse GIF viewer, and contextual
-    `MD` / `JSON` / `ZIP` export drawer — paired with a right sidebar holding
+    `MD` / `JSON` / `ZIP` export drawer (see
+    [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md) for the versioned `report.json`
+    schema) — paired with a right sidebar holding
     the live **Field Guide · Phase Tip** card (`custom:kraut-control-phase-tip-card`),
     the consolidated **Run & Maintenance** card (`custom:kraut-control-run-card`
     with run/phase days, **Current** vs. **Run average** stability, energy &
@@ -61,18 +63,23 @@ hashed card chunks on demand):
     `logbook` card.
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` grouped by role (with composite HRV
-    supply/extract row, actual → target, localized reason, `P0`–`P4` priority,
-    pause/extend/resume controls, fault/pause badges, and `Resume all`), plus
-    clearly labeled **Fine Offsets** (phase temperature/VPD offsets).
+    supply/extract row, state-aware **Actual → Target** display — showing an
+    arrow with tooltip only while ramping, held manually, or lagging —
+    localized reason, interactive `P0`–`P4` full-stack priority tooltip linking
+    to Field Guide Ch. 10, pause/extend/resume controls, fault/pause badges, and
+    `Resume all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
+    offsets).
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing a unified `custom:kraut-control-status-card`
   (with integrated `lung_room_mold_risk` alerts and participating growboxes),
   window contacts, 24-hour room climate sparklines, a room-scoped **Regulated
   Devices** card (showing composite HRV `In % · Out %` supply/extract targets
-  when odor negative pressure is active), and live room `CONFIG` inline tuning
+  when odor negative pressure is active and the same state-aware **Actual →
+  Target** divergence indicator), and live room `CONFIG` inline tuning
   controls (mold RH ceiling, min/max room comfort temperatures, min/max HRV
-  ventilation speeds, and room quiet-hours toggle + quiet ventilation ceiling).
+  ventilation speeds, and room quiet-hours schedule toggle + quiet ventilation
+  ceiling).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` with a Home Assistant–native tab bar
