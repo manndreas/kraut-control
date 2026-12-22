@@ -37,6 +37,8 @@ import {
 } from "./formatters.ts";
 import { isoToDatetimeLocal } from "./timeline.ts";
 
+export const COMPOSER_PICKER_PAGE_SIZE = 24;
+
 export interface JournalComposerOptions {
   getHass: () => HomeAssistant | null;
   getPayload: () => JournalPayload | null;
@@ -74,6 +76,7 @@ export class JournalComposerController implements ReactiveController {
   public photoMode: PhotoAttachMode = "none";
   public selectedSnapshotPaths: string[] = [];
   public photoPickerOpen = false;
+  public photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
 
   public editRunOpen = false;
   public runDraft: RunMetadataDraft | null = null;
@@ -137,6 +140,7 @@ export class JournalComposerController implements ReactiveController {
     this.photoMode = "none";
     this.selectedSnapshotPaths = [];
     this.photoPickerOpen = false;
+    this.photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
     this.editRunOpen = false;
     this.runDraft = null;
     this.editingEntry = null;
@@ -192,6 +196,7 @@ export class JournalComposerController implements ReactiveController {
       this._options.onPanelOpen();
       this.backdateOpen = false;
       this.photoPickerOpen = false;
+      this.photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
       this.noteTimestamp =
         run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
       if (run.status === "completed") {
@@ -236,6 +241,14 @@ export class JournalComposerController implements ReactiveController {
 
   togglePhotoPicker(): void {
     this.photoPickerOpen = !this.photoPickerOpen;
+    if (this.photoPickerOpen) {
+      this.photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
+    }
+    this._host.requestUpdate();
+  }
+
+  loadMorePickerPhotos(): void {
+    this.photoPickerVisibleCount += COMPOSER_PICKER_PAGE_SIZE;
     this._host.requestUpdate();
   }
 

@@ -1,5 +1,5 @@
 /**
- * Admin-only Searchable Settings Hub Card (`custom:kraut-control-settings-card`, #26).
+ * Admin-only Searchable Settings Hub Card (`custom:kraut-control-settings-card`).
  *
  * Presents global settings, per-growbox topic groups, and sub-entry blocks in one
  * searchable view with inline editing for `EntityCategory.CONFIG` entities (`number`,
@@ -14,6 +14,7 @@ import { live } from "lit/directives/live.js";
 import "../../components/tooltip.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
+import { triggerBlobDownload } from "../../export_client.ts";
 import { SETTINGS_CARD_I18N, type SettingsCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -21,6 +22,7 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
+  KC_CONFIRM_BAR_STYLES,
   KC_DIVIDER_LIST_STYLES,
   KC_INPUT_STYLES,
   KC_SELECT_STYLES,
@@ -89,6 +91,7 @@ export class KrautControlSettingsCard extends LitElement {
     KC_SELECT_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
+    KC_CONFIRM_BAR_STYLES,
     KC_DIVIDER_LIST_STYLES,
     SETTINGS_CARD_STYLES,
   ];
@@ -108,6 +111,7 @@ export class KrautControlSettingsCard extends LitElement {
     _importParseError: { state: true },
     _importPreview: { state: true },
     _importBusy: { state: true },
+    _importConfirmPending: { state: true },
   };
 
   static getStubConfig(): SettingsCardConfig {
@@ -120,6 +124,9 @@ export class KrautControlSettingsCard extends LitElement {
 
   private _rawHass: HomeAssistant | null = null;
   private readonly _widget: WidgetDataController<SettingsCatalogPayload>;
+  private _exportReqSeq = 0;
+  private _importReqSeq = 0;
+  private _lastLiveWatchKey = "";
 
   declare private _config: SettingsCardConfig;
   declare private _query: string;
@@ -135,6 +142,7 @@ export class KrautControlSettingsCard extends LitElement {
   declare private _importParseError: string | null;
   declare private _importPreview: SettingsImportResultPayload | null;
   declare private _importBusy: boolean;
+  declare private _importConfirmPending: boolean;
 
   constructor() {
     super();
@@ -152,15 +160,23 @@ export class KrautControlSettingsCard extends LitElement {
     this._importParseError = null;
     this._importPreview = null;
     this._importBusy = false;
+    this._importConfirmPending = false;
     this._widget = new WidgetDataController<SettingsCatalogPayload>(this, {
       subscribeType: "kraut_control/subscribe_settings_catalog",
       fallbackType: "kraut_control/settings_catalog",
       retryCooldownMs: 15_000,
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
+      onData: () => {
+        this._lastLiveWatchKey = this._computeWatchKey();
+      },
       onSubscribedHass: () => {
-        // Re-render when live HA entity states change so inline controls stay in sync.
-        this.requestUpdate();
+        // Re-render only when tracked live entity states actually changed.
+        const nextKey = this._computeWatchKey();
+        if (nextKey !== this._lastLiveWatchKey) {
+          this._lastLiveWatchKey = nextKey;
+          this.requestUpdate();
+        }
       },
     });
   }
@@ -174,6 +190,16 @@ export class KrautControlSettingsCard extends LitElement {
       this._selectedTier = "all";
       this._pendingConfirm = null;
       this._openDrawerEntryId = null;
+      this._exportData = null;
+      this._exportBusy = false;
+      this._importText = "";
+      this._importParseError = null;
+      this._importPreview = null;
+      this._importBusy = false;
+      this._importConfirmPending = false;
+      this._lastLiveWatchKey = "";
+      this._exportReqSeq += 1;
+      this._importReqSeq += 1;
     }
     const adminBlocked = isAdminAccessBlocked(this._rawHass, null);
     this._widget.resetForConfig(targetChanged, true, { resync: !adminBlocked });
@@ -399,6 +425,11 @@ export class KrautControlSettingsCard extends LitElement {
   }
 
   private async _togglePortabilityDrawer(box: SettingsGrowboxPayload): Promise<void> {
+    this._exportReqSeq += 1;
+    this._importReqSeq += 1;
+    this._exportBusy = false;
+    this._importBusy = false;
+    this._importConfirmPending = false;
     if (this._openDrawerEntryId === box.entry_id) {
       this._openDrawerEntryId = null;
       this._exportData = null;
@@ -417,17 +448,27 @@ export class KrautControlSettingsCard extends LitElement {
   private async _loadExportData(entryId: string): Promise<void> {
     const hass = this._rawHass;
     if (!hass) return;
+    const seq = ++this._exportReqSeq;
     this._exportBusy = true;
     this._actionError = null;
     try {
-      this._exportData = await hass.callWS<SettingsExportPayload>({
+      const data = await hass.callWS<SettingsExportPayload>({
         type: "kraut_control/export_settings",
         entry_id: entryId,
       });
+      if (!this.isConnected || this._openDrawerEntryId !== entryId || seq !== this._exportReqSeq) {
+        return;
+      }
+      this._exportData = data;
     } catch (err) {
+      if (!this.isConnected || this._openDrawerEntryId !== entryId || seq !== this._exportReqSeq) {
+        return;
+      }
       this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
     } finally {
-      this._exportBusy = false;
+      if (seq === this._exportReqSeq) {
+        this._exportBusy = false;
+      }
     }
   }
 
@@ -436,13 +477,10 @@ export class KrautControlSettingsCard extends LitElement {
     if (!data) return;
     const json = JSON.stringify(data, null, 2);
     const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = buildExportFilename(box.name);
-    link.click();
-    URL.revokeObjectURL(url);
-    showToast(this._t("export_downloaded_toast", { growbox: box.name }));
+    triggerBlobDownload(blob, buildExportFilename(box.name));
+    if (this.isConnected) {
+      showToast(this._t("export_downloaded_toast", { growbox: box.name }));
+    }
   }
 
   private async _copyExportJson(): Promise<void> {
@@ -451,7 +489,9 @@ export class KrautControlSettingsCard extends LitElement {
     const json = JSON.stringify(data, null, 2);
     try {
       await navigator.clipboard.writeText(json);
-      showToast(this._t("export_copied_toast"));
+      if (this.isConnected) {
+        showToast(this._t("export_copied_toast"));
+      }
     } catch (err) {
       this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
     }
@@ -464,19 +504,33 @@ export class KrautControlSettingsCard extends LitElement {
     this._importText = await file.text();
     this._importParseError = null;
     this._importPreview = null;
+    this._importConfirmPending = false;
+    this._importReqSeq += 1;
     input.value = "";
+  }
+
+  private _requestImportApply(entryId: string, preview: SettingsImportResultPayload): void {
+    if (preview.has_mid_run_risky || preview.requires_reload) {
+      this._importConfirmPending = true;
+      return;
+    }
+    void this._runImport(entryId, false);
   }
 
   private async _runImport(entryId: string, dryRun: boolean): Promise<void> {
     const hass = this._rawHass;
     if (!hass) return;
-    const parsed = parseImportJson(this._importText);
+    const submittedText = this._importText;
+    const parsed = parseImportJson(submittedText);
     if (!parsed.ok) {
       this._importParseError = `${this._t("import_invalid_json")} ${parsed.error}`;
       this._importPreview = null;
+      this._importConfirmPending = false;
       return;
     }
+    const seq = ++this._importReqSeq;
     this._importParseError = null;
+    this._importConfirmPending = false;
     this._importBusy = true;
     this._actionError = null;
     try {
@@ -487,6 +541,14 @@ export class KrautControlSettingsCard extends LitElement {
         dry_run: dryRun,
         language: this._lang(),
       });
+      if (
+        !this.isConnected ||
+        this._openDrawerEntryId !== entryId ||
+        seq !== this._importReqSeq ||
+        submittedText !== this._importText
+      ) {
+        return;
+      }
       this._importPreview = res;
       if (!dryRun && res.ok) {
         showToast(
@@ -496,15 +558,26 @@ export class KrautControlSettingsCard extends LitElement {
         );
         this._importText = "";
         this._importPreview = null;
+        this._importConfirmPending = false;
         void this._loadExportData(entryId);
         if (!this._widget.isSubscribed) {
           void this._widget.refresh();
         }
       }
     } catch (err) {
+      if (
+        !this.isConnected ||
+        this._openDrawerEntryId !== entryId ||
+        seq !== this._importReqSeq ||
+        submittedText !== this._importText
+      ) {
+        return;
+      }
       this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
     } finally {
-      this._importBusy = false;
+      if (seq === this._importReqSeq) {
+        this._importBusy = false;
+      }
     }
   }
 
@@ -520,12 +593,12 @@ export class KrautControlSettingsCard extends LitElement {
     if (this._config.show_header === false) return nothing;
     return html`
       <div class="kc-card-header">
-        <div class="kc-card-header-left">
-          <ha-icon class="kc-card-header-icon" icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
-          <div>
-            <div class="kc-card-title">${this._t("heading")}</div>
-            <div class="sh-header-sub">${this._t("subtitle")}</div>
+        <div class="sh-header-main">
+          <div class="kc-card-title">
+            <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
+            <span>${this._t("heading")}</span>
           </div>
+          <div class="sh-header-sub">${this._t("subtitle")}</div>
         </div>
         ${
           integrationUrl
@@ -916,7 +989,7 @@ export class KrautControlSettingsCard extends LitElement {
         <div class="sh-confirm-actions">
           <button
             type="button"
-            class="kc-btn-primary"
+            class="kc-btn-tonal"
             data-confirm-apply
             @click=${() =>
               void this._applyOptionUpdate({
@@ -1097,6 +1170,8 @@ export class KrautControlSettingsCard extends LitElement {
               this._importText = (ev.target as HTMLTextAreaElement).value;
               this._importParseError = null;
               this._importPreview = null;
+              this._importConfirmPending = false;
+              this._importReqSeq += 1;
             }}
           ></textarea>
           <div class="sh-drawer-actions">
@@ -1121,14 +1196,14 @@ export class KrautControlSettingsCard extends LitElement {
               ${this._t("import_preview_btn")}
             </button>
             ${
-              preview?.ok && changeCount > 0
+              preview?.ok && changeCount > 0 && !this._importConfirmPending
                 ? html`
                   <button
                     type="button"
-                    class="kc-btn-primary"
+                    class="kc-btn-tonal"
                     data-import-apply-btn
                     ?disabled=${this._importBusy}
-                    @click=${() => void this._runImport(box.entry_id, false)}
+                    @click=${() => this._requestImportApply(box.entry_id, preview)}
                   >
                     ${
                       changeCount === 1
@@ -1140,6 +1215,56 @@ export class KrautControlSettingsCard extends LitElement {
                 : nothing
             }
           </div>
+
+          ${
+            this._importConfirmPending && preview?.ok && changeCount > 0
+              ? html`
+                <div class="kc-confirm-bar is-warn" role="status" data-import-confirm-bar>
+                  <div class="sh-confirm-text">
+                    <span class="sh-confirm-title">
+                      ${
+                        changeCount === 1
+                          ? this._t("import_confirm_risky_one_title")
+                          : this._t("import_confirm_risky_title", { count: changeCount })
+                      }
+                    </span>
+                    ${
+                      preview.has_mid_run_risky
+                        ? html`<span class="sh-confirm-note">${this._t("confirm_mid_run_note")}</span>`
+                        : nothing
+                    }
+                    ${
+                      preview.requires_reload
+                        ? html`<span class="sh-confirm-note">${this._t("confirm_reload_note")}</span>`
+                        : nothing
+                    }
+                  </div>
+                  <div class="kc-confirm-actions">
+                    <button
+                      type="button"
+                      class="kc-btn-tonal"
+                      data-import-confirm-apply
+                      ?disabled=${this._importBusy}
+                      @click=${() => void this._runImport(box.entry_id, false)}
+                    >
+                      ${this._t("confirm_apply")}
+                    </button>
+                    <button
+                      type="button"
+                      class="kc-btn-secondary"
+                      data-import-confirm-cancel
+                      ?disabled=${this._importBusy}
+                      @click=${() => {
+                        this._importConfirmPending = false;
+                      }}
+                    >
+                      ${this._t("confirm_cancel")}
+                    </button>
+                  </div>
+                </div>
+              `
+              : nothing
+          }
 
           ${
             this._importParseError
@@ -1168,7 +1293,13 @@ export class KrautControlSettingsCard extends LitElement {
                         </div>
                       </div>
                     `
-                    : nothing
+                    : !preview.ok
+                      ? html`
+                        <div class="kc-alert is-error" role="alert" data-import-failed>
+                          <span>${this._t("import_failed_note")}</span>
+                        </div>
+                      `
+                      : nothing
                 }
                 ${
                   preview.skipped_keys.length > 0
@@ -1185,7 +1316,7 @@ export class KrautControlSettingsCard extends LitElement {
                     : nothing
                 }
                 ${
-                  changeCount === 0 && invalidEntries.length === 0
+                  preview.ok && changeCount === 0 && invalidEntries.length === 0
                     ? html`
                       <div class="sh-hint is-ok" data-import-no-changes>
                         <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
@@ -1468,10 +1599,10 @@ export class KrautControlSettingsCard extends LitElement {
         <ha-card>
           <div class="sh-wrap">
             ${this._renderHeader()}
-            <div class="kc-skeleton" aria-busy="true" aria-label=${this._t("loading")}>
-              <div class="kc-skel-line is-wide"></div>
-              <div class="kc-skel-line"></div>
-              <div class="kc-skel-line is-short"></div>
+            <div class="sh-skel-rows" aria-busy="true" aria-label=${this._t("loading")}>
+              <div class="kc-skel-box sh-skel-h-lg"></div>
+              <div class="kc-skel-box sh-skel-h-md"></div>
+              <div class="kc-skel-box sh-skel-h-sm"></div>
             </div>
           </div>
         </ha-card>
@@ -1484,8 +1615,9 @@ export class KrautControlSettingsCard extends LitElement {
           <div class="sh-wrap">
             ${this._renderHeader()}
             <div class="kc-error-box" role="alert">
-              <div class="kc-error-text">${this._t("load_error")} ${this._widget.error}</div>
-              <button type="button" class="kc-btn-secondary" @click=${this._widget.retry}>
+              <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+              <div class="kc-error-msg">${this._t("load_error")} ${this._widget.error}</div>
+              <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
                 ${this._t("retry")}
               </button>
             </div>

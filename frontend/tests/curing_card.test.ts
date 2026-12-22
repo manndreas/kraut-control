@@ -936,3 +936,57 @@ test("curing-card runs 60s age timer, honors journal_path override, avoids dupli
     card.remove();
   }
 });
+
+test("curing-card shows too_dry warning inside burp picker, uses server clock offset, and refreshes when unsubscribed", async () => {
+  const card = new KrautControlCuringCard();
+  card.setConfig({ growbox: "Dry Box", language: "en" });
+  document.body.appendChild(card);
+  let wsCalls = 0;
+  try {
+    const skewedServerIso = new Date(Date.now() + 60_000).toISOString();
+    const payload = makePayload({
+      server_now_utc: skewedServerIso,
+      containers: [
+        makeContainer({
+          container_id: "jar_dry",
+          name: "Dry Jar",
+          humidity_pct: 51.2,
+          rh_status: "too_dry",
+          burp_needed: false,
+          last_burped_at: null,
+        }),
+      ],
+      burp_needed_count: 0,
+    });
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/curing_overview") {
+          wsCalls += 1;
+          return payload as unknown as T;
+        }
+        return {} as T;
+      },
+      callService: async () => {},
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+    const callsBeforeBurp = wsCalls;
+
+    // Single-jar too_dry setup still displays the low-humidity warning inside the burp picker
+    root.querySelector<HTMLButtonElement>('[data-log-burp="true"]')!.click();
+    await settle(card);
+    const dryWarn = root.querySelector('[data-burp-too-dry-warn="true"]');
+    assert.ok(dryWarn);
+    assert.ok((dryWarn.textContent || "").includes("55%"));
+
+    // Confirming burp triggers fallback refresh when unsubscribed and shows optimistic timestamp
+    root.querySelector<HTMLButtonElement>('[data-burp-confirm="true"]')!.click();
+    await settle(card);
+    assert.ok(wsCalls > callsBeforeBurp);
+    assert.ok(root.querySelector('[data-jar-last-burped="jar_dry"]'));
+  } finally {
+    card.remove();
+  }
+});

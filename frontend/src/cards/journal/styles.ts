@@ -465,7 +465,7 @@ export const JOURNAL_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
-  /* AI Grow Check journal entries (#32) */
+  /* AI Grow Check journal entries */
   .jr-ai-badge {
     display: inline-flex;
     align-items: center;
@@ -475,7 +475,7 @@ export const JOURNAL_CARD_STYLES = css`
     border: 1px solid color-mix(in srgb, #7e57c2 40%, var(--kc-divider));
     background: color-mix(in srgb, #7e57c2 12%, var(--kc-surface-card));
     color: var(--primary-text-color);
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.3;
     --mdc-icon-size: 12px;
@@ -1575,7 +1575,7 @@ export const JOURNAL_CARD_STYLES = css`
   }
 
   .jr-photo-cam-label {
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     font-weight: 500;
     overflow: hidden;
@@ -1599,7 +1599,7 @@ export const JOURNAL_CARD_STYLES = css`
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
     color: var(--secondary-text-color);
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.4;
     margin-left: 6px;
@@ -1776,11 +1776,37 @@ export const JOURNAL_CARD_STYLES = css`
   }
 
   .jr-picker-caption {
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .jr-picker-more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 4px;
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+
+  .jr-lightbox-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px 16px;
+    text-align: center;
+    color: var(--primary-text-color);
+    --mdc-icon-size: 28px;
+  }
+
+  .jr-inline-error {
+    margin-bottom: 10px;
   }
 
   .jr-lightbox-title-wrap {

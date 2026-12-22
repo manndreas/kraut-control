@@ -179,7 +179,7 @@ export const AI_CHECK_TAB_STYLES = css`
     border: 1px solid color-mix(in srgb, #7e57c2 38%, var(--kc-divider));
     background: color-mix(in srgb, #7e57c2 11%, var(--kc-surface-card));
     color: var(--primary-text-color);
-    font-size: 11px;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     --mdc-icon-size: 13px;
   }

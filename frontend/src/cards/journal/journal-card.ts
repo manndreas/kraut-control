@@ -17,8 +17,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
-import { WsSubscriptionController } from "../../controllers/ws_subscription.ts";
-import { extractHaErrorMessage } from "../../errors.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -109,7 +108,6 @@ export class KrautControlJournalCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _payload: { state: true },
     _selectedRunId: { state: true },
     _filter: { state: true },
     _newestFirst: { state: true },
@@ -127,7 +125,6 @@ export class KrautControlJournalCard extends LitElement {
     _visiblePhotosCount: { state: true },
     _feedbackText: { state: true },
     _feedbackKind: { state: true },
-    _error: { state: true },
     _mediaUrls: { state: true },
     _expandedAiBodyIds: { state: true },
   };
@@ -140,21 +137,15 @@ export class KrautControlJournalCard extends LitElement {
     return cardConfigForm("kraut-control-journal-card");
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _loading = false;
-  private _fetchSeq = 0;
-  private _lastSignature = "";
-  private _lastPushKey = "";
-  private _lastPushConnection: HomeAssistant["connection"] | null = null;
-  private _retryAfterMs = 0;
+  private _lastAppliedRunSelector: string | null = null;
   private _macroCachePayload: JournalPayload | null = null;
   private _macroCacheModel: MacroTimelineModel | null = null;
-  private _wsSub: WsSubscriptionController<JournalPayload>;
+  private readonly _widget: WidgetDataController<JournalPayload>;
   private readonly _lightboxCtrl: JournalLightboxController;
   private readonly _exportCtrl: JournalExportController;
   private readonly _composerCtrl: JournalComposerController;
   private readonly _mediaLoader: JournalMediaLoader = new JournalMediaLoader({
-    getHass: () => this._hass,
+    getHass: () => this._widget.hass,
     isConnected: () => this.isConnected,
     getShadowRoot: () => this.shadowRoot,
     // Pin the currently open Lightbox image against LRU Blob-URL eviction.
@@ -163,10 +154,12 @@ export class KrautControlJournalCard extends LitElement {
     setMediaUrls: (urls) => {
       this._mediaUrls = urls;
     },
+    onMediaFailedChange: () => {
+      this.requestUpdate();
+    },
   });
 
   declare private _config: JournalCardConfig;
-  declare private _payload: JournalPayload | null;
   declare private _selectedRunId: string | null;
   declare private _filter: TimelineFilter;
   declare private _newestFirst: boolean;
@@ -184,7 +177,6 @@ export class KrautControlJournalCard extends LitElement {
   declare private _visiblePhotosCount: number;
   declare private _feedbackText: string;
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
-  declare private _error: string | null;
   declare private _mediaUrls: Record<string, string>;
   declare private _expandedAiBodyIds: ReadonlySet<string>;
 
@@ -192,7 +184,6 @@ export class KrautControlJournalCard extends LitElement {
     super();
     const now = new Date();
     this._config = {};
-    this._payload = null;
     this._selectedRunId = null;
     this._filter = "all";
     this._newestFirst = true;
@@ -210,18 +201,27 @@ export class KrautControlJournalCard extends LitElement {
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
     this._feedbackText = "";
     this._feedbackKind = "";
-    this._error = null;
     this._mediaUrls = {};
     this._expandedAiBodyIds = new Set();
+    this._widget = new WidgetDataController<JournalPayload>(this, {
+      subscribeType: "kraut_control/subscribe_journal",
+      fallbackType: "kraut_control/journal",
+      retryCooldownMs: 15_000,
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
+      onData: (payload) => {
+        this._applyJournalPayload(payload);
+      },
+    });
     this._lightboxCtrl = new JournalLightboxController(this, {
-      getPayload: () => this._payload,
+      getPayload: () => this._widget.data,
       getLang: () => this._resolvedLang(),
       getLabels: () => this._labels(),
       enqueueMediaFetch: (path, opts) => this._enqueueMediaFetch(path, opts),
     });
     this._exportCtrl = new JournalExportController(this, {
-      getHass: () => this._hass,
-      getPayload: () => this._payload,
+      getHass: () => this._widget.hass,
+      getPayload: () => this._widget.data,
       getFallbackEntity: () => this._config.entity,
       getLabels: () => this._labels(),
       isActiveMutationTarget: (runSelector) => this._isActiveMutationTarget(runSelector),
@@ -232,8 +232,8 @@ export class KrautControlJournalCard extends LitElement {
       },
     });
     this._composerCtrl = new JournalComposerController(this, {
-      getHass: () => this._hass,
-      getPayload: () => this._payload,
+      getHass: () => this._widget.hass,
+      getPayload: () => this._widget.data,
       getFallbackEntity: () => this._config.entity,
       getLabels: () => this._labels(),
       isActiveMutationTarget: (runSelector) => this._isActiveMutationTarget(runSelector),
@@ -250,25 +250,12 @@ export class KrautControlJournalCard extends LitElement {
         }
       },
     });
-    this._wsSub = new WsSubscriptionController<JournalPayload>(this, {
-      subscribeType: "kraut_control/subscribe_journal",
-      fallbackType: "kraut_control/journal",
-      onData: (payload) => {
-        this._applyJournalPayload(payload);
-        this._loading = false;
-      },
-      onError: (err) => {
-        this._loading = false;
-        this._error = extractHaErrorMessage(err);
-        this._retryAfterMs = Date.now() + 15_000;
-      },
-    });
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
     // HA view switches detach/re-attach existing card instances; re-attach media observers.
-    if (this._payload?.found) {
+    if (this._widget.data?.found) {
       void this.updateComplete.then(() => {
         if (this.isConnected) {
           this._observeOrHydrateMedia();
@@ -278,18 +265,13 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   protected override updated(): void {
-    if (this.isConnected && this._payload?.found) {
+    if (this.isConnected && this._widget.data?.found) {
       this._observeOrHydrateMedia();
     }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Cancel in-flight fetches, clear push state, and revoke Blob URLs on detach.
-    this._fetchSeq += 1;
-    this._loading = false;
-    this._lastPushKey = "";
-    this._lastPushConnection = null;
     this._teardownMediaLoader();
   }
 
@@ -298,38 +280,36 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   setConfig(config: JournalCardConfig): void {
-    this._config = config || {};
-    this._lastSignature = "";
-    this._retryAfterMs = 0;
-    if (this._hass) {
-      void this._loadJournal(undefined, true);
+    const nextConfig: JournalCardConfig = { ...(config || {}) };
+    const targetChanged =
+      (nextConfig.growbox || "") !== (this._config.growbox || "") ||
+      (nextConfig.entity || "") !== (this._config.entity || "");
+    this._config = nextConfig;
+    if (targetChanged) {
+      this._selectedRunId = null;
+      this._lastAppliedRunSelector = null;
+      this._macroCachePayload = null;
+      this._macroCacheModel = null;
+      this._feedbackText = "";
+      this._feedbackKind = "";
+      this._resetRunScopedState();
+      this._teardownMediaLoader();
+    }
+    this._widget.resetForConfig(targetChanged, true);
+    if (this._widget.hass && !targetChanged && this._widget.isSubscribed) {
+      void this._widget.refresh();
     }
   }
 
-  set hass(hass: HomeAssistant | null) {
-    this._hass = hass;
-    // Mirror disconnect teardown when hass is cleared before detach (e.g. HA teardown or tests).
+  set hass(hass: HomeAssistant | null | undefined) {
     if (!hass) {
-      this._fetchSeq += 1;
-      this._loading = false;
-      this._lastPushKey = "";
-      this._lastPushConnection = null;
-      this._wsSub.sync(null, "", {});
       this._teardownMediaLoader();
-      return;
     }
-    const sig = this._stateSignature(hass);
-    if (
-      sig !== this._lastSignature ||
-      (!this._payload && !this._loading && Date.now() >= this._retryAfterMs)
-    ) {
-      this._lastSignature = sig;
-      void this._loadJournal();
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
@@ -341,20 +321,42 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return resolveCardLang(this._hass, this._config.language);
+    return resolveCardLang(this._widget.hass, this._config.language);
   }
 
   private _labels(): Readonly<Record<JournalCardI18nKey, string>> {
-    return resolveCardLabels(JOURNAL_CARD_I18N, this._resolvedLang(), this._payload?.labels);
+    return resolveCardLabels(JOURNAL_CARD_I18N, this._resolvedLang(), this._widget.data?.labels);
+  }
+
+  private _wsParams(): Record<string, unknown> {
+    const lang = this._resolvedLang();
+    const payload = this._widget.data;
+    const rawRunId = this._selectedRunId;
+    const activeRunId =
+      payload?.runs?.find((item) => item.status === "active")?.selector ||
+      (payload?.selected_run?.status === "active" ? payload.selected_run.selector : null);
+    // Omit run_id when push-subscribed to the active run so the stream follows future run rollovers
+    // without churning the subscription key on post-mutation reloads.
+    const targetRunId =
+      rawRunId && activeRunId && rawRunId === activeRunId && this._widget.isSubscribed
+        ? null
+        : rawRunId;
+    const params: Record<string, unknown> = { language: lang };
+    if (this._config.growbox) params.growbox = this._config.growbox;
+    if (this._config.entity) params.entity_id = this._config.entity;
+    if (targetRunId) params.run_id = targetRunId;
+    return params;
   }
 
   // Gate reloads on growbox-relevant fields; HA replaces the hass object on every entity update.
-  private _stateSignature(hass: HomeAssistant): string {
+  private _computeWatchKey(): string {
+    const hass = this._widget.hass;
+    const payload = this._widget.data;
     const lang = this._resolvedLang();
-    const statusEid = this._payload?.status_entity_id || this._config.entity || "";
-    const phaseEid = this._payload?.phase_entity_id || "";
-    const st = statusEid ? hass.states?.[statusEid]?.state || "" : "";
-    const ph = phaseEid ? hass.states?.[phaseEid]?.state || "" : "";
+    const statusEid = payload?.status_entity_id || this._config.entity || "";
+    const phaseEid = payload?.phase_entity_id || "";
+    const st = statusEid ? hass?.states?.[statusEid]?.state || "" : "";
+    const ph = phaseEid ? hass?.states?.[phaseEid]?.state || "" : "";
     return `${lang}|${this._selectedRunId || ""}|${st}|${ph}`;
   }
 
@@ -413,6 +415,7 @@ export class KrautControlJournalCard extends LitElement {
     this._searchQuery = "";
     this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
+    this._expandedAiBodyIds = new Set();
   }
 
   // Reconcile local UI state against fresh push payloads (e.g. deletions from another client).
@@ -444,19 +447,19 @@ export class KrautControlJournalCard extends LitElement {
 
   private _applyJournalPayload(payload: JournalPayload): void {
     // Compare selectors, not run_ids: post-harvest the active and archived run share a run_id.
-    const prevRunId = this._payload?.selected_run?.selector || null;
+    const prevRunId = this._lastAppliedRunSelector;
     const nextRunId = payload.selected_run?.selector || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
       this._teardownMediaLoader();
       this._resetRunScopedState();
     }
+    this._lastAppliedRunSelector = nextRunId;
     this._macroCachePayload = null;
     this._macroCacheModel = null;
-    this._payload = payload;
-    this._error = null;
-    this._retryAfterMs = 0;
     if (payload.found && payload.selected_run) {
-      this._selectedRunId = payload.selected_run.selector;
+      if (this._selectedRunId !== null || payload.selected_run.status !== "active") {
+        this._selectedRunId = payload.selected_run.selector;
+      }
       const macro = this._getMacroTimeline(payload, payload.selected_run);
       // Only re-anchor the calendar on initial load or run switch so user browsing persists.
       if (!prevRunId || prevRunId !== nextRunId) {
@@ -469,88 +472,24 @@ export class KrautControlJournalCard extends LitElement {
         this._hydrateMediaUrls(payload);
       }
     }
-    // Sync signature after applying payload so the next hass tick skips a redundant load.
-    if (this._hass) {
-      this._lastSignature = this._stateSignature(this._hass);
-    }
-  }
-
-  private async _syncPushSubscription(runIdOverride?: string | null, force = false): Promise<void> {
-    if (!this._hass?.connection?.subscribeMessage) return;
-    const lang = this._resolvedLang();
-    const rawRunId = runIdOverride !== undefined ? runIdOverride : this._selectedRunId;
-    const activeRunId =
-      this._payload?.runs?.find((item) => item.status === "active")?.selector ||
-      (this._payload?.selected_run?.status === "active"
-        ? this._payload.selected_run.selector
-        : null);
-    // Omit run_id when viewing the active run so the push stream follows future run rollovers.
-    const targetRunId = rawRunId && activeRunId && rawRunId === activeRunId ? null : rawRunId;
-    const params: Record<string, unknown> = { language: lang };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    if (targetRunId) params.run_id = targetRunId;
-    const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}|${targetRunId || ""}`;
-    const conn = this._hass.connection;
-    const changed = key !== this._lastPushKey || conn !== this._lastPushConnection;
-    this._lastPushKey = key;
-    this._lastPushConnection = conn;
-    this._wsSub.sync(this._hass, key, params);
-    // Only force-refresh when sync() did not already resubscribe, avoiding duplicate fetches.
-    if (force && !changed) {
-      await this._wsSub.refresh();
-    }
   }
 
   private async _loadJournal(runIdOverride?: string | null, force = false): Promise<void> {
-    if (this._hass?.connection?.subscribeMessage) {
-      await this._syncPushSubscription(runIdOverride, force);
-      return;
+    if (runIdOverride !== undefined) {
+      this._selectedRunId = runIdOverride;
     }
-    this._lastPushKey = "";
-    this._lastPushConnection = null;
-    if (!this._hass || typeof this._hass.callWS !== "function") {
-      return;
-    }
-    if (!force && this._loading && runIdOverride === undefined) {
-      return;
-    }
-    // Sequence guard drops stale responses if a newer load or disconnect occurred mid-flight.
-    const seq = ++this._fetchSeq;
-    this._loading = true;
-    try {
-      const msg: Record<string, unknown> = {
-        type: "kraut_control/journal",
-        language: this._resolvedLang(),
-      };
-      if (this._config.growbox) msg.growbox = this._config.growbox;
-      if (this._config.entity) msg.entity_id = this._config.entity;
-      const targetRunId = runIdOverride !== undefined ? runIdOverride : this._selectedRunId;
-      if (targetRunId) msg.run_id = targetRunId;
-
-      const payload = await this._hass.callWS<JournalPayload>(msg);
-      if (seq !== this._fetchSeq) return;
-      this._applyJournalPayload(payload);
-    } catch (err) {
-      if (seq !== this._fetchSeq) return;
-      this._error = extractHaErrorMessage(err);
-      this._retryAfterMs = Date.now() + 15000;
-    } finally {
-      if (seq === this._fetchSeq) {
-        this._loading = false;
-      }
+    const started = this._widget.sync(false);
+    if (force && !started) {
+      await this._widget.refresh();
     }
   }
 
-  private _onRetry(): void {
-    this._error = null;
-    this._retryAfterMs = 0;
-    this._lastSignature = "";
-    void this._loadJournal(undefined, true);
-  }
+  private _onRetry = (): void => {
+    this._widget.retry();
+  };
 
   private _observeOrHydrateMedia(): void {
-    this._mediaLoader.observeOrHydrate(this._payload);
+    this._mediaLoader.observeOrHydrate(this._widget.data);
   }
 
   private _hydrateMediaUrls(payload: JournalPayload): void {
@@ -709,6 +648,7 @@ export class KrautControlJournalCard extends LitElement {
       photoMode: c.photoMode,
       selectedSnapshotPaths: c.selectedSnapshotPaths,
       photoPickerOpen: c.photoPickerOpen,
+      photoPickerVisibleCount: c.photoPickerVisibleCount,
       mediaUrls: this._mediaUrls,
       submitting: c.submitting,
       labels: L,
@@ -738,6 +678,9 @@ export class KrautControlJournalCard extends LitElement {
       },
       onTogglePhotoPicker: () => {
         c.togglePhotoPicker();
+      },
+      onLoadMorePickerPhotos: () => {
+        c.loadMorePickerPhotos();
       },
       onToggleSnapshotPath: (fp) => {
         c.toggleSnapshotSelection(fp);
@@ -862,10 +805,12 @@ export class KrautControlJournalCard extends LitElement {
     run: JournalRunSummary | undefined,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
+    const lb = this._lightboxCtrl.media;
     return renderLightbox({
-      lightbox: this._lightboxCtrl.media,
-      snapshots: this._payload?.snapshots || [],
+      lightbox: lb,
+      snapshots: this._lightboxCtrl.activeSnapshots,
       mediaUrls: this._mediaUrls,
+      mediaFailed: this._mediaLoader.hasFailed(lb?.path),
       confirmDelete: this._lightboxCtrl.confirmDelete,
       captionDraft: this._lightboxCtrl.captionDraft,
       updatingSnapshot: this._composerCtrl.updatingSnapshot,
@@ -884,7 +829,7 @@ export class KrautControlJournalCard extends LitElement {
       onSaveCaption: (filePath) => {
         const nextNote = this._lightboxCtrl.captionDraft.trim();
         void this._composerCtrl.updateSnapshot(filePath, { note: nextNote }, () => {
-          this._lightboxCtrl.markCaptionSaved(nextNote);
+          this._lightboxCtrl.markCaptionSaved(filePath, nextNote);
         });
       },
       onAddNoteForPhoto: (filePath, capturedAt) => {
@@ -899,6 +844,7 @@ export class KrautControlJournalCard extends LitElement {
       },
       onStep: (delta) => this._lightboxCtrl.step(delta),
       onImageError: (path) => this._onImageError(path),
+      onRetryMedia: (path) => this._mediaLoader.retry(path),
     });
   }
 
@@ -938,17 +884,18 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    const payload = this._payload;
+    const payload = this._widget.data;
+    const error = this._widget.error;
     const L = this._labels();
     const showHeader = this._config.show_header !== false;
 
-    if (this._error) {
+    if (error && !payload) {
       return html`
         <ha-card>
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._error}</span>
+              <span>${error}</span>
             </span>
             <button
               type="button"
@@ -1103,6 +1050,28 @@ export class KrautControlJournalCard extends LitElement {
                     `
                     : nothing
                 }
+              </div>
+            `
+            : nothing
+        }
+
+        ${
+          error
+            ? html`
+              <div class="kc-alert is-error jr-inline-error" role="alert" data-journal-inline-error="true">
+                <span class="kc-alert-body">
+                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                  <span>${error}</span>
+                </span>
+                <button
+                  type="button"
+                  class="kc-btn-secondary"
+                  data-journal-retry="true"
+                  @click=${this._onRetry}
+                >
+                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                  <span>${L.retry}</span>
+                </button>
               </div>
             `
             : nothing
@@ -1464,7 +1433,17 @@ export class KrautControlJournalCard extends LitElement {
                 },
                 onOpenTimelapse: (r) => this._lightboxCtrl.openTimelapse(r),
                 onOpenCameraTimelapse: (r, cam) => this._lightboxCtrl.openCameraTimelapse(r, cam),
-                onOpenSnapshot: (idx) => this._lightboxCtrl.openSnapshot(idx),
+                onOpenSnapshot: (globalIndex) => {
+                  const filteredList = indexedSnapshots.map((entry) => entry.snap);
+                  const filteredIdx = indexedSnapshots.findIndex(
+                    (entry) => entry.globalIndex === globalIndex,
+                  );
+                  if (filteredIdx >= 0) {
+                    this._lightboxCtrl.openSnapshotFromList(filteredList, filteredIdx);
+                  } else {
+                    this._lightboxCtrl.openSnapshot(globalIndex);
+                  }
+                },
                 onClearFilters: () => this._clearAllFilters(),
                 onLoadMore: () => {
                   this._visiblePhotosCount += PHOTOS_PAGE_SIZE;

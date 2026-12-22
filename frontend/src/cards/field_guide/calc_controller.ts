@@ -133,7 +133,11 @@ export class FieldGuideCalcController {
     apply("rh", live?.rh ?? fallback.rh_pct, 30, 85, 1);
     apply("leafOffset", live?.leafOffset ?? fallback.leaf_offset_c, -3, 1, 0.5);
     apply("ppfd", live?.ppfd ?? fallback.ppfd, 100, 1400, 10);
-    apply("hours", live?.hoursOn ?? fallback.hours_on, 6, 24, 1);
+    // Skip 0h schedules (Drying/Curing dark periods) so they do not clamp to 6h in the DLI tool.
+    const rawHours = live?.hoursOn ?? fallback.hours_on;
+    if (typeof rawHours === "number" && Number.isFinite(rawHours) && rawHours > 0) {
+      apply("hours", rawHours, 6, 24, 1);
+    }
     apply("roomTemp", live?.roomTemp ?? fallback.room_temp_c, 12, 30, 0.5);
     apply("roomRh", live?.roomRh ?? fallback.room_rh_pct, 25, 85, 1);
     if (changed) {

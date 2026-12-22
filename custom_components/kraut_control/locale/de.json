@@ -627,7 +627,8 @@
     "pick_photos_btn": "Fotos auswählen",
     "remove_photo_link": "Foto entfernen",
     "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs mit der Notiz verknüpfen.",
-    "photo_picker_max_reached": "Maximal {max} Fotos verknüpft"
+    "photo_picker_max_reached": "Maximal {max} Fotos verknüpft",
+    "media_load_error": "Medium konnte nicht geladen werden."
   },
   "advisor": {
     "tiers": {
@@ -1366,7 +1367,8 @@
     "log_burp_note_prefix": "Curing-Gläser gelüftet",
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Journal protokolliert.",
-    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:"
+    "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:",
+    "log_burp_too_dry_warn": "Hinweis: Mindestens ein gewählter Behälter liegt unter 55 % rF — Lüften trocknet weiter aus."
   },
   "run_card": {
     "title": "Durchgang & Wartung",
@@ -1512,6 +1514,10 @@
     "confirm_finish_drying_yes": "Auf Trocknung",
     "confirm_finish_curing_yes": "Auf Curing",
     "confirm_start_new_yes": "Neu starten",
+    "confirm_reset_plan": "Phasenplan für {growbox} auf die Genetik-Standardwerte zurücksetzen?",
+    "confirm_reset_plan_yes": "Zurücksetzen",
+    "confirm_cancel_shift": "Aktive sanfte Licht-Verschiebung für {growbox} abbrechen und aktuellen Zeitplan behalten?",
+    "confirm_cancel_shift_yes": "Shift abbrechen",
     "working_btn": "Wird ausgeführt…",
     "cancel_btn": "Abbrechen",
     "dismiss_btn": "Schließen",
@@ -1649,7 +1655,10 @@
     "import_col_current": "Aktuell",
     "import_col_next": "Neu",
     "import_done_toast": "{count} importierte Einstellungen angewendet.",
-    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu."
+    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu.",
+    "import_confirm_risky_title": "{count} importierte Änderungen anwenden?",
+    "import_confirm_risky_one_title": "1 importierte Änderung anwenden?",
+    "import_failed_note": "Import konnte nicht angewendet werden."
   },
   "settings_hub": {
     "groups": {
@@ -1677,16 +1686,17 @@
     "menus": {
       "live_device_config": "Live-Konfigurationsentität (direkt änderbar)",
       "live_lung_room_config": "Lung-Room-Konfigurationsentität (direkt änderbar)",
-      "options_tuning": "Integration → Konfigurieren → Klima, Licht & Dashboard",
-      "options_placements": "Integration → Konfigurieren → Sensor-Platzierung",
-      "options_auxiliary": "Integration → Konfigurieren → Zusatzsensoren, Energie & KI",
-      "options_camera": "Integration → Konfigurieren → Kamera & Snapshots",
+      "options_tuning": "Integration → Konfigurieren → Regelung, Nachtruhe, Experten-Offsets & Dashboard",
+      "options_placements": "Integration → Konfigurieren → Sensorpositionierung (Blätterdach / Oben / Unten / Monitor)",
+      "options_auxiliary": "Integration → Konfigurieren → Zusatzsensoren, Leistungsmessung & KI-Check",
+      "options_camera": "Integration → Konfigurieren → Kamera & Zeitraffer",
       "reconfigure_sensors": "Integration → Neu konfigurieren → Schritt 1 (Sensoren & Genetik)",
       "reconfigure_actuators": "Integration → Neu konfigurieren → Schritt 2 (Aktoren & Licht)",
+      "reconfigure_climate": "Integration → Neu konfigurieren → Schritt 3 (Klimageräte & Modus)",
       "subentry_lung_room": "Integration → Untereintrag Lung Room",
       "subentry_irrigation": "Integration → Untereintrag Bewässerungszone",
       "subentry_phase_recipe": "Integration → Untereintrag Phasen-Rezept",
-      "subentry_curing": "Integration → Untereintrag Curing-Behälter",
+      "subentry_curing": "Integration → Untereintrag Curing-Glas / Grove Bag",
       "subentry_device_wiring": "Integration → Untereintrag Geräte-Verknüpfung",
       "ha_profile": "Home-Assistant-Benutzerprofil → Sprache"
     },
@@ -2147,6 +2157,7 @@
     "prev": "Zurück",
     "next": "Weiter",
     "close": "Schließen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "media_load_error": "Medium konnte nicht geladen werden."
   }
 }

@@ -54,6 +54,7 @@ export interface CustomCardRegistration {
 }
 
 declare global {
+  const __KC_BUILD_VERSION__: string | undefined;
   interface Window {
     customCards?: CustomCardRegistration[];
   }
@@ -278,6 +279,9 @@ export interface FieldGuideUiStrings {
   diag_confused: string;
   diag_note: string;
   diag_ask_ai_btn?: string;
+  diag_search_placeholder?: string;
+  diag_search_clear?: string;
+  diag_search_no_matches?: string;
   ai_title: string;
   ai_readonly_badge?: string;
   ai_readonly_tip?: string;
@@ -293,6 +297,8 @@ export interface FieldGuideUiStrings {
   ai_copy_btn?: string;
   ai_copied?: string;
   ai_clear_result?: string;
+  ai_close_btn?: string;
+  ai_timeout_error?: string;
   ai_cam_yes: string;
   ai_cam_yes_multi?: string;
   ai_cam_dark: string;
@@ -314,6 +320,13 @@ export interface FieldGuideUiStrings {
   ai_photo_ephemeral?: string;
   ai_photo_remove?: string;
   ai_photo_error?: string;
+  ai_photo_err_empty?: string;
+  ai_photo_err_read?: string;
+  ai_photo_err_decode?: string;
+  ai_photo_err_type?: string;
+  ai_photo_err_type_hint?: string;
+  ai_photo_err_too_large?: string;
+  ai_photo_err_encode?: string;
   ai_user_label?: string;
   ai_general_check_label?: string;
   ai_assistant_label?: string;
@@ -335,6 +348,7 @@ export interface FieldGuideUiStrings {
   ai_save_single_btn?: string;
   ai_save_panel_title?: string;
   ai_save_scope_latest?: string;
+  ai_save_scope_selected?: string;
   ai_save_scope_thread?: string;
   ai_save_title_label?: string;
   ai_save_title_placeholder?: string;
@@ -629,6 +643,7 @@ export interface TentAiState {
   turnCount: number;
   maxTurns: number;
   error: string | null;
+  photoError: string | null;
   selectedSections: string[] | null;
   cameraScope: AiCameraScope;
   photos: AiPhotoDraft[];
@@ -642,6 +657,7 @@ export interface TentAiState {
   saving: boolean;
   saveError: string | null;
   savedEntry: LastAiCheckInfo | null;
+  savedCurrentThread: boolean;
 }
 
 export interface ReportDownloadUiState {

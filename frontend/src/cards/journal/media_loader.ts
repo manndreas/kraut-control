@@ -20,6 +20,7 @@ export interface JournalMediaHost {
   getProtectedPath(): string | null;
   getMediaUrls(): Record<string, string>;
   setMediaUrls(urls: Record<string, string>): void;
+  onMediaFailedChange?: () => void;
 }
 
 export class JournalMediaLoader {
@@ -28,6 +29,7 @@ export class JournalMediaLoader {
   private _signedUrls = new Map<string, string>();
   private _mediaExpiry = new Map<string, number>();
   private _retriedPaths = new Set<string>();
+  private _failedPaths = new Set<string>();
   private _fetchQueue: string[] = [];
   private _queuedPaths = new Set<string>();
   private _inFlightPaths = new Set<string>();
@@ -42,6 +44,24 @@ export class JournalMediaLoader {
     this._host = host;
   }
 
+  get failedPaths(): ReadonlySet<string> {
+    return this._failedPaths;
+  }
+
+  hasFailed(path: string | null | undefined): boolean {
+    return Boolean(path && this._failedPaths.has(path));
+  }
+
+  retry(path: string): void {
+    if (!path) return;
+    const hadFailed = this._failedPaths.delete(path);
+    this._retriedPaths.delete(path);
+    if (hadFailed) {
+      this._host.onMediaFailedChange?.();
+    }
+    this.enqueue(path, { priority: true, forceRefresh: true });
+  }
+
   teardown(): void {
     // Bump generation and abort before revoking URLs so settling fetches cannot leak new Blobs.
     this._mediaGeneration += 1;
@@ -53,6 +73,8 @@ export class JournalMediaLoader {
     this._queuedPaths.clear();
     this._inFlightPaths.clear();
     this._retriedPaths.clear();
+    const hadFailed = this._failedPaths.size > 0;
+    this._failedPaths.clear();
     this._visiblePaths.clear();
     if (this._intersectionObserver) {
       this._intersectionObserver.disconnect();
@@ -60,6 +82,9 @@ export class JournalMediaLoader {
     }
     this._observedElementPaths = new WeakMap<Element, string>();
     this._revokeAndClearMedia();
+    if (hadFailed) {
+      this._host.onMediaFailedChange?.();
+    }
   }
 
   observeOrHydrate(payload: JournalPayload | null): void {
@@ -118,6 +143,12 @@ export class JournalMediaLoader {
     if (!this._host.getHass() || !this._host.isConnected() || !path) return;
     const priority = Boolean(opts?.priority);
     const forceRefresh = Boolean(opts?.forceRefresh);
+    if (!forceRefresh && this._failedPaths.has(path)) {
+      return;
+    }
+    if (forceRefresh && this._failedPaths.delete(path)) {
+      this._host.onMediaFailedChange?.();
+    }
     if (!forceRefresh && this._isMediaFresh(path)) {
       this._touchObjectUrl(path);
       return;
@@ -148,6 +179,20 @@ export class JournalMediaLoader {
     if (!path || this._retriedPaths.has(path)) return;
     this._retriedPaths.add(path);
     this.enqueue(path, { priority: true, forceRefresh: true });
+  }
+
+  private _markFailed(path: string, gen: number): void {
+    if (gen !== this._mediaGeneration || !this._host.isConnected()) return;
+    if (!this._failedPaths.has(path)) {
+      this._failedPaths.add(path);
+      this._host.onMediaFailedChange?.();
+    }
+  }
+
+  private _clearFailed(path: string): void {
+    if (this._failedPaths.delete(path)) {
+      this._host.onMediaFailedChange?.();
+    }
   }
 
   private _revokeAndClearMedia(): void {
@@ -254,6 +299,7 @@ export class JournalMediaLoader {
 
     this._mediaExpiry.delete(path);
     this._retriedPaths.delete(path);
+    this._clearFailed(path);
     this._host.setMediaUrls(nextMedia);
   }
 
@@ -278,6 +324,7 @@ export class JournalMediaLoader {
     }
 
     this._retriedPaths.delete(path);
+    this._clearFailed(path);
     this._host.setMediaUrls(nextMedia);
   }
 
@@ -347,10 +394,15 @@ export class JournalMediaLoader {
         const resp = signal
           ? await hass.fetchWithAuth(path, { signal })
           : await hass.fetchWithAuth(path);
-        if (!resp.ok || gen !== this._mediaGeneration || !this._host.isConnected()) {
+        if (gen !== this._mediaGeneration || !this._host.isConnected()) {
+          return null;
+        }
+        if (!resp.ok) {
+          this._markFailed(path, gen);
           return null;
         }
         if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+          this._markFailed(path, gen);
           return null;
         }
         const blob = await resp.blob();
@@ -375,19 +427,20 @@ export class JournalMediaLoader {
           path,
           expires: _SIGNED_URL_TTL_SECONDS,
         });
-        if (
-          gen === this._mediaGeneration &&
-          this._host.isConnected() &&
-          signed &&
-          typeof signed.path === "string" &&
-          signed.path
-        ) {
+        if (gen !== this._mediaGeneration || !this._host.isConnected()) {
+          return null;
+        }
+        if (signed && typeof signed.path === "string" && signed.path) {
           this._storeSignedUrl(path, signed.path);
           return signed.path;
         }
+        this._markFailed(path, gen);
+        return null;
       }
+      this._markFailed(path, gen);
       return null;
     } catch {
+      this._markFailed(path, gen);
       return null;
     }
   }

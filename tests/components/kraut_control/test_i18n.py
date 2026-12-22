@@ -278,6 +278,27 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
             for field in ("topic", "path", "examples", "keywords", "effect"):
                 assert isinstance(item[field], str) and item[field].strip()
 
+    # Settings Hub menu breadcrumbs stay aligned with the real HA options/subentry labels
+    comp_dir = _LOCALE_DIR.parent
+    for lang, strings_path in (
+        ("en", comp_dir / "strings.json"),
+        ("de", comp_dir / "translations" / "de.json"),
+    ):
+        ha_strings = json.loads(strings_path.read_text(encoding="utf-8"))
+        menu_opts = ha_strings["options"]["step"]["init"]["menu_options"]
+        menus = t_section(lang, "settings_hub")["menus"]
+        assert menus["options_tuning"].endswith(menu_opts["tuning"])
+        assert menus["options_placements"].endswith(menu_opts["sensor_placements"])
+        assert menus["options_auxiliary"].endswith(menu_opts["auxiliary_sensors"])
+        assert menus["options_camera"].endswith(menu_opts["camera"])
+        curing_type = ha_strings["config_subentries"]["curing_container"]["entry_type"]
+        assert curing_type in menus["subentry_curing"]
+
+    # German Field Guide uses unified "Geräte-Verknüpfung" terminology matching translations/de.json
+    de_fg_raw = (fg_dir / "de.json").read_text(encoding="utf-8")
+    assert "Geräte-Kopplung" not in de_fg_raw
+    assert "Geräte-Verknüpfung" in de_fg_raw
+
 
 def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     tmp_path: Path,

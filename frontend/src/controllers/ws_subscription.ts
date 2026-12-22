@@ -16,6 +16,8 @@ export interface WsSubscriptionOptions<T> {
   fallbackType: string;
   onData: (payload: T) => void;
   onError?: (err: unknown) => void;
+  /** Cooldown in ms between automatic fallback `callWS` retries (default `15_000`). */
+  fallbackRetryCooldownMs?: number;
 }
 
 // Rate-limit fallback `callWS` refreshes since cards invoke `sync()` on every `hass` tick.
@@ -53,6 +55,20 @@ export class WsSubscriptionController<T> implements ReactiveController {
     return this._state === "subscribed";
   }
 
+  /** True while a subscription handshake or fallback fetch is currently in flight. */
+  get isInFlight(): boolean {
+    return this._state === "subscribing" || this._fallbackInFlight;
+  }
+
+  /** Epoch ms until automatic fallback retries are suppressed (0 when idle/subscribed). */
+  get retryAfterMs(): number {
+    return this._retryAfterMs;
+  }
+
+  private _fallbackCooldownMs(): number {
+    return this._options.fallbackRetryCooldownMs ?? _FALLBACK_RETRY_COOLDOWN_MS;
+  }
+
   hostConnected(): void {
     this._connected = true;
     if (
@@ -83,6 +99,8 @@ export class WsSubscriptionController<T> implements ReactiveController {
   ): boolean {
     if (!hass) {
       this._hass = null;
+      this._key = "";
+      this._params = null;
       this._teardown();
       return false;
     }
@@ -96,6 +114,14 @@ export class WsSubscriptionController<T> implements ReactiveController {
     this._params = params;
 
     if (!this._connected) {
+      return false;
+    }
+
+    const hasTransport =
+      typeof hass.connection?.subscribeMessage === "function" || typeof hass.callWS === "function";
+    if (!hasTransport) {
+      // Do not enter fallback cooldown on a transport-less stub hass; start immediately once WS attaches.
+      this._teardown();
       return false;
     }
 
@@ -129,7 +155,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
       });
       if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
         if (this._state === "fallback") {
-          this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+          this._retryAfterMs = Date.now() + this._fallbackCooldownMs();
         }
         this._options.onData(this._hydrateLabels(data));
         this._host.requestUpdate();
@@ -137,7 +163,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
     } catch (err) {
       if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
         if (this._state === "fallback") {
-          this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+          this._retryAfterMs = Date.now() + this._fallbackCooldownMs();
         }
         this._options.onError?.(err);
       }
@@ -188,6 +214,12 @@ export class WsSubscriptionController<T> implements ReactiveController {
           hass.connection,
           (payload: unknown) => {
             if (gen !== this._gen || !this._connected) return;
+            // HA delivers the initial push before subscribeMessage() resolves; promote state
+            // immediately so onData callbacks and first renders see isSubscribed === true.
+            if (this._state === "subscribing") {
+              this._state = "subscribed";
+              this._retryAfterMs = 0;
+            }
             this._options.onData(this._hydrateLabels(payload));
             this._host.requestUpdate();
           },
@@ -213,7 +245,7 @@ export class WsSubscriptionController<T> implements ReactiveController {
 
     this._state = "fallback";
     if (typeof hass.callWS !== "function") {
-      this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+      this._retryAfterMs = Date.now() + this._fallbackCooldownMs();
       return;
     }
     this._fallbackInFlight = true;
@@ -227,13 +259,13 @@ export class WsSubscriptionController<T> implements ReactiveController {
         ...params,
       });
       if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
-        this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+        this._retryAfterMs = Date.now() + this._fallbackCooldownMs();
         this._options.onData(this._hydrateLabels(data));
         this._host.requestUpdate();
       }
     } catch (err) {
       if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
-        this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+        this._retryAfterMs = Date.now() + this._fallbackCooldownMs();
         this._options.onError?.(err);
       }
     } finally {

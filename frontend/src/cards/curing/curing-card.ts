@@ -159,8 +159,8 @@ export class KrautControlCuringCard extends LitElement {
       fallbackType: "kraut_control/curing_overview",
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
-      onData: (payload, receivedAtMs) => {
-        this._nowMs = receivedAtMs;
+      onData: (payload) => {
+        this._nowMs = this._widget.serverNowMs();
         this._reconcileOptimisticBurps(payload.containers || []);
         this._reconcileBurpSelection(payload.containers || []);
         this._syncAgeTimer();
@@ -269,7 +269,7 @@ export class KrautControlCuringCard extends LitElement {
     if (needsTick && !this._ageTimer.running) {
       this._ageTimer.ensure(() => {
         if (typeof document !== "undefined" && document.hidden) return;
-        this._nowMs = Date.now();
+        this._nowMs = this._widget.serverNowMs();
       }, _AGE_TICK_MS);
     } else if (!needsTick && this._ageTimer.running) {
       this._stopAgeTimer();
@@ -380,17 +380,23 @@ export class KrautControlCuringCard extends LitElement {
         },
         { entity_id: statusEid },
       );
-      const nowIso = new Date().toISOString();
+      const serverNowMs = this._widget.serverNowMs();
+      const nowIso = new Date(serverNowMs).toISOString();
       const updatedRecent = { ...this._recentBurpedAt };
       for (const cid of selectedIds) {
         updatedRecent[cid] = nowIso;
       }
       this._recentBurpedAt = updatedRecent;
       this._lastLoggedAt = nowIso;
-      this._nowMs = Date.now();
+      this._nowMs = serverNowMs;
       this._burpConfirm.close(true);
       this._syncAgeTimer();
-      showToast(this._t("log_burp_toast"), { host: this, kind: "success" });
+      if (this.isConnected) {
+        showToast(this._t("log_burp_toast"), { host: this, kind: "success" });
+      }
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
     } catch (err) {
       this._actionError = `${this._t("log_burp_error")} ${extractHaErrorMessage(err)}`;
     } finally {
@@ -938,6 +944,9 @@ export class KrautControlCuringCard extends LitElement {
     const labels = this._labels();
     const previewNote = buildBurpJournalNote(containers, lang, labels, this._selectedBurpIds);
     const hasSelection = this._selectedBurpIds.length > 0;
+    const hasTooDrySelected = containers.some(
+      (jar) => this._selectedBurpIds.includes(jar.container_id) && jar.rh_status === "too_dry",
+    );
     return html`
       <div
         class="cur-burp-panel"
@@ -967,6 +976,16 @@ export class KrautControlCuringCard extends LitElement {
             `;
           })}
         </div>
+        ${
+          hasTooDrySelected
+            ? html`
+                <div class="kc-alert is-warn" role="status" data-burp-too-dry-warn="true">
+                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                  <span>${this._t("log_burp_too_dry_warn")}</span>
+                </div>
+              `
+            : nothing
+        }
         ${
           hasSelection
             ? html`<span class="cur-burp-preview" data-burp-preview="true">${previewNote}</span>`

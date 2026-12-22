@@ -102,19 +102,19 @@ export class KrautControlPriorityBadge extends LitElement {
       }
 
       .kc-prio-stack-row.prio-p0 .kc-prio-stack-dot {
-        background: var(--error-color, #e53935);
+        background: var(--kc-prio-p0);
       }
       .kc-prio-stack-row.prio-p1 .kc-prio-stack-dot {
-        background: var(--warning-color, #f59e0b);
+        background: var(--kc-prio-p1);
       }
       .kc-prio-stack-row.prio-p2 .kc-prio-stack-dot {
-        background: #fb8c00;
+        background: var(--kc-prio-p2);
       }
       .kc-prio-stack-row.prio-p3 .kc-prio-stack-dot {
-        background: var(--primary-color, #03a9f4);
+        background: var(--kc-prio-p3);
       }
       .kc-prio-stack-row.prio-p4 .kc-prio-stack-dot {
-        background: var(--secondary-text-color, #888);
+        background: var(--kc-prio-p4);
       }
 
       .kc-prio-tip-detail {
@@ -191,7 +191,10 @@ export class KrautControlPriorityBadge extends LitElement {
       handbookMode: "chapters",
       chapterNum: "10",
     });
-    navigateToLovelacePath("field-guide");
+    const inDashboard =
+      typeof window !== "undefined" &&
+      /^\/kraut-control(?:\/|$)/.test(window.location.pathname || "");
+    navigateToLovelacePath(inDashboard ? "field-guide" : "/kraut-control/field-guide");
   }
 
   protected override render(): TemplateResult | typeof nothing {

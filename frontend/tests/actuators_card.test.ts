@@ -1948,10 +1948,106 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
     assert.ok(monRow.querySelector(".ac-sensor-ui-note")?.textContent?.includes("UI only"));
     assert.ok(monRow.querySelector(".ac-sensor-val.is-fault"));
 
-    canopyRow.querySelector<HTMLButtonElement>(".ac-name-btn")!.click();
+    const nameBtn = canopyRow.querySelector<HTMLButtonElement>(".ac-name-btn")!;
+    assert.ok(nameBtn.querySelector(".kc-drill-icon"));
+    nameBtn.click();
     assert.equal(moreInfoIds.at(-1), "sensor.canopy_t");
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     el.remove();
+  }
+});
+
+test("Lit Actuators card applies serverNowMs clock skew, localizes DE watts, and preserves loaded devices on transient refresh error", async () => {
+  vi.useFakeTimers();
+  // Client clock is 20 minutes ahead of server clock
+  vi.setSystemTime(Date.parse("2026-06-15T12:20:00Z"));
+  let failNext = false;
+
+  const payload = {
+    found: true,
+    language: "de",
+    growbox: "Zelt 1",
+    status_entity_id: "sensor.zelt_status",
+    server_now_utc: "2026-06-15T12:00:00Z",
+    excluded_count: 1,
+    manual_hold_count: 0,
+    devices: [
+      {
+        actuator_id: "fan.abluft",
+        name: "Abluft",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "exhaust_fan",
+        role_label: "Abluft",
+        icon: "mdi:fan",
+        actual_is_on: true,
+        actual_label: "40 %",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_label: "40 %",
+        priority: "P3",
+        reason_key: "paused",
+        reason_label: "Pausiert",
+        control_state: "excluded",
+        control_state_label: "Pausiert",
+        excluded: true,
+        // Expires at 12:15 UTC: server-adjusted remaining is 15 Min. (not expired!)
+        excluded_until: "2026-06-15T12:15:00Z",
+        manual_hold_until: null,
+        power_w: 12.4,
+      },
+    ],
+  };
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ language: "de", show_header: true });
+    el.hass = {
+      language: "de",
+      states: { "sensor.zelt_status": { state: "paused_maintenance", last_updated: "t1" } },
+      callWS: async <T>() => {
+        if (failNext) throw new Error("backend hiccup");
+        return payload as unknown as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    // Server-skew-adjusted countdown shows 15 Min. and wattage uses German decimal comma
+    assert.ok(root.textContent?.includes("15 Min."));
+    assert.ok(root.textContent?.includes("12,4 W"));
+
+    // Transient refresh failure preserves device rows and renders inline retry banner
+    failNext = true;
+    el.hass = {
+      language: "de",
+      states: { "sensor.zelt_status": { state: "paused_maintenance", last_updated: "t2" } },
+      callWS: async <T>() => {
+        if (failNext) throw new Error("backend hiccup");
+        return payload as unknown as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+
+    assert.ok(root.querySelector(".ac-refresh-error")?.textContent?.includes("backend hiccup"));
+    assert.ok(root.querySelector('[data-actuator-id="fan.abluft"]'));
+
+    // Retry button clears inline error
+    failNext = false;
+    root.querySelector<HTMLButtonElement>(".ac-refresh-error .kc-retry-btn")!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+    assert.equal(root.querySelector(".ac-refresh-error"), null);
+  } finally {
+    el.remove();
+    vi.useRealTimers();
   }
 });

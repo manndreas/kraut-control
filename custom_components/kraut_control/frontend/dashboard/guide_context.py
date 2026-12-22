@@ -64,6 +64,7 @@ _VALID_SUBSTRATES: Final[dict[str, SubstrateType]] = {s.value: s for s in Substr
 # Slot names are an implicit contract with the frontend field-guide card JS.
 _TENT_GUIDE_ENTITY_SLOTS: Final[tuple[tuple[str, str], ...]] = (
     ("status", "status"),
+    ("phase", "growth_phase"),
     ("temp", "canopy_temperature"),
     ("rh", "canopy_humidity"),
     ("vpd", "leaf_vpd"),

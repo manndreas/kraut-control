@@ -323,13 +323,14 @@ export class KrautControlTooltip extends LitElement {
   protected override render(): TemplateResult | typeof nothing {
     if (!this._hasContent()) return nothing;
     const pos = this.position === "bottom" ? "bottom" : "top";
+    const tipLabel = this.label || "Info";
     return html`
       <button
         type="button"
         class="kc-tip-btn"
-        aria-label=${this.label || "Info"}
+        aria-label=${tipLabel}
         aria-expanded=${this._open ? "true" : "false"}
-        aria-describedby=${this._open ? "kc-tip-bubble" : nothing}
+        aria-describedby=${this._open && !this.rich ? "kc-tip-bubble" : nothing}
         @mouseenter=${this._onMouseEnter}
         @mouseleave=${this._onMouseLeave}
         @focus=${this._onFocus}
@@ -342,7 +343,8 @@ export class KrautControlTooltip extends LitElement {
       <span
         id="kc-tip-bubble"
         class="kc-tip-bubble is-${pos} ${this.rich ? "is-rich" : ""} ${this._open ? "is-open" : ""}"
-        role="tooltip"
+        role=${this.rich ? "region" : "tooltip"}
+        aria-label=${this.rich ? tipLabel : nothing}
         aria-hidden=${this._open ? "false" : "true"}
         @mouseenter=${this._onMouseEnter}
         @mouseleave=${this._onMouseLeave}

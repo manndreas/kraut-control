@@ -17,7 +17,6 @@ export const CAMERA_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 12px 14px 14px;
     min-width: 0;
   }
 
@@ -236,7 +235,7 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-dark-sub {
-    font-size: 11.5px;
+    font-size: var(--kc-font-xs);
     color: rgba(255, 255, 255, 0.78);
   }
 
@@ -279,7 +278,7 @@ export const CAMERA_CARD_STYLES = css`
     background: rgba(12, 16, 22, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.18);
     color: #fff;
-    font-size: 11.5px;
+    font-size: var(--kc-font-xs);
     font-weight: 500;
   }
 
@@ -332,7 +331,7 @@ export const CAMERA_CARD_STYLES = css`
     padding: 6px 8px;
     background: linear-gradient(180deg, transparent 0%, rgba(10, 14, 20, 0.86) 45%);
     color: #fff;
-    font-size: 11.5px;
+    font-size: var(--kc-font-xs);
     line-height: 1.25;
   }
 
@@ -457,7 +456,7 @@ export const CAMERA_CARD_STYLES = css`
     min-width: 0;
   }
 
-  @media (max-width: 440px) {
+  @container (max-width: 440px) {
     .cam-strip {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -510,7 +509,7 @@ export const CAMERA_CARD_STYLES = css`
     border-radius: 4px;
     background: rgba(12, 16, 22, 0.76);
     color: #fff;
-    font-size: 10.5px;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
@@ -638,14 +637,25 @@ export const CAMERA_CARD_STYLES = css`
   /* Skeleton state */
   .cam-skel-stage {
     width: 100%;
+    height: auto;
     aspect-ratio: 16 / 9;
     border-radius: var(--kc-radius-m);
-    background: var(--kc-surface-subtle);
   }
 
   .cam-skel-row {
+    width: 55%;
     height: 24px;
     border-radius: var(--kc-radius-s);
-    background: var(--kc-surface-subtle);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cam-spin {
+      animation: none;
+    }
+
+    .cam-tab,
+    .cam-thumb-btn {
+      transition: none;
+    }
   }
 `;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   buildExportFilename,
@@ -1182,6 +1182,14 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
 
     (root.querySelector("[data-import-apply-btn]") as HTMLButtonElement).click();
     await settle(card);
+    // Risky/reloading preview requires explicit warning confirmation before calling apply
+    assert.ok(root.querySelector("[data-import-confirm-bar]"));
+    assert.equal(
+      wsCalls.find((c) => c.type === "kraut_control/import_settings" && c.dry_run === false),
+      undefined,
+    );
+    (root.querySelector("[data-import-confirm-apply]") as HTMLButtonElement).click();
+    await settle(card);
     const applyCall = wsCalls.find(
       (c) => c.type === "kraut_control/import_settings" && c.dry_run === false,
     );
@@ -1375,5 +1383,159 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
     );
   } finally {
     card.remove();
+  }
+});
+
+test("settings-card guards export races, surfaces non-ok import errors, diffs subscribed hass, and delays blob revoke", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  const revokedUrls: string[] = [];
+  URL.createObjectURL = () => "blob:settings-export";
+  URL.revokeObjectURL = (url: string) => {
+    revokedUrls.push(url);
+  };
+
+  const catalog = makeCatalogPayload();
+  const entryA = catalog.growboxes[0];
+  const entryB = catalog.growboxes[1];
+  const entryAId = entryA.entry_id;
+  const entryBId = entryB.entry_id;
+
+  let resolveExportA: ((v: unknown) => void) | null = null;
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      user: { is_admin: true },
+      states: { "sensor.unrelated": { state: "1" } },
+      connection: {
+        subscribeMessage: async (cb) => {
+          (cb as (p: SettingsCatalogPayload) => void)(catalog);
+          return () => {};
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/export_settings") {
+          if (msg.entry_id === entryAId) {
+            return (await new Promise<unknown>((res) => {
+              resolveExportA = res;
+            })) as T;
+          }
+          return {
+            schema_version: 1,
+            exported_at: "2026-06-15T12:00:00+00:00",
+            growbox_name: entryB.name,
+            diff_count: 1,
+            options: { fusion_strategy: "median" },
+            excluded_entity_keys: [],
+          } as T;
+        }
+        if (msg.type === "kraut_control/import_settings") {
+          if (msg.dry_run) {
+            return {
+              ok: true,
+              dry_run: true,
+              entry_id: entryBId,
+              applied_count: 1,
+              skipped_keys: [],
+              invalid_keys: {},
+              changes: [
+                {
+                  key: "fusion_strategy",
+                  old: "average",
+                  new: "median",
+                  requires_reload: false,
+                  mid_run_risky: false,
+                },
+              ],
+              requires_reload: false,
+              has_mid_run_risky: false,
+            } as T;
+          }
+          // Non-ok apply response with empty invalid_keys must show explicit error alert
+          return {
+            ok: false,
+            dry_run: false,
+            entry_id: entryBId,
+            applied_count: 0,
+            skipped_keys: [],
+            invalid_keys: {},
+            changes: [],
+            requires_reload: false,
+            has_mid_run_risky: false,
+          } as T;
+        }
+        return catalog as unknown as T;
+      },
+    };
+    await card.updateComplete;
+    const root = card.shadowRoot!;
+
+    // 1) Subscribed hass tick with unrelated entity must NOT trigger redundant re-renders
+    let renderCalls = 0;
+    const origUpdate = card.requestUpdate.bind(card);
+    card.requestUpdate = ((...args: Parameters<typeof card.requestUpdate>) => {
+      renderCalls += 1;
+      return origUpdate(...args);
+    }) as typeof card.requestUpdate;
+    card.hass = {
+      ...card.hass!,
+      states: { "sensor.unrelated": { state: "2" } },
+    };
+    assert.equal(renderCalls, 0);
+    card.requestUpdate = origUpdate;
+
+    // 2) Cross-growbox export race: opening Tent B before Tent A resolves ignores Tent A payload
+    (root.querySelector(`[data-portability-toggle="${entryAId}"]`) as HTMLButtonElement).click();
+    await card.updateComplete;
+    (root.querySelector(`[data-portability-toggle="${entryBId}"]`) as HTMLButtonElement).click();
+    await card.updateComplete;
+    await Promise.resolve();
+    await card.updateComplete;
+    (resolveExportA as ((v: unknown) => void) | null)?.({
+      schema_version: 1,
+      exported_at: "2026-06-15T12:00:00+00:00",
+      growbox_name: entryA.name,
+      diff_count: 5,
+      options: { fusion_strategy: "trimmed_mean" },
+      excluded_entity_keys: [],
+    });
+    await Promise.resolve();
+    await card.updateComplete;
+    const summaryEl = root.querySelector(
+      `[data-portability-drawer="${entryBId}"] [data-export-summary]`,
+    );
+    assert.ok(summaryEl?.textContent?.includes("1"));
+    assert.ok(!summaryEl?.textContent?.includes("5"));
+
+    // 3) Export download delays URL.revokeObjectURL by 1000ms for Safari/iOS compatibility
+    (root.querySelector("[data-export-download]") as HTMLButtonElement).click();
+    assert.equal(revokedUrls.length, 0);
+    vi.advanceTimersByTime(1000);
+    assert.deepEqual(revokedUrls, ["blob:settings-export"]);
+
+    // 4) Non-ok apply response with empty invalid_keys surfaces explicit error (not no-changes)
+    const ta = root.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
+    ta.value = JSON.stringify({ fusion_strategy: "median" });
+    ta.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    (root.querySelector("[data-import-preview-btn]") as HTMLButtonElement).click();
+    await Promise.resolve();
+    await Promise.resolve();
+    await card.updateComplete;
+    (root.querySelector("[data-import-apply-btn]") as HTMLButtonElement).click();
+    await Promise.resolve();
+    await Promise.resolve();
+    await card.updateComplete;
+    assert.ok(root.querySelector("[data-import-failed]"));
+  } finally {
+    card.remove();
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+    vi.useRealTimers();
   }
 });

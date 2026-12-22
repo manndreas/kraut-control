@@ -15,6 +15,7 @@ import { build } from "esbuild";
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const entryPoint = path.join(repoRoot, "frontend/src/index.ts");
 const outdir = path.join(repoRoot, "custom_components/kraut_control/frontend/bundle");
+const manifestPath = path.join(repoRoot, "custom_components/kraut_control/manifest.json");
 
 const _REGEX_PRECEDING_KEYWORDS = new Set([
   "return",
@@ -390,6 +391,9 @@ export async function runBuild() {
   // Wipe prior content-hashed chunks so stale files never linger in the bundle dir.
   fs.rmSync(outdir, { recursive: true, force: true });
 
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const buildVersion = typeof manifest.version === "string" ? manifest.version.trim() : "";
+
   const result = await build({
     entryPoints: { "kraut-control-strategy": entryPoint },
     outdir,
@@ -402,6 +406,9 @@ export async function runBuild() {
     minify: true,
     legalComments: "none",
     metafile: true,
+    define: {
+      __KC_BUILD_VERSION__: JSON.stringify(buildVersion),
+    },
     plugins: [litTemplateMinifyPlugin],
     banner: {
       js: "// KrautControl Frontend Bundle (TypeScript + Lit + esbuild). Edit frontend/src/ and run `npm run build`.",

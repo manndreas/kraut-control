@@ -98,7 +98,8 @@ export function formatRemainingUntil(
   const targetMs = Date.parse(isoUntil);
   if (!Number.isFinite(targetMs)) return null;
   const diffMs = targetMs - nowMs;
-  if (lessThanMinuteLabel && diffMs > 0 && diffMs < 60_000) {
+  if (diffMs <= 0) return null;
+  if (lessThanMinuteLabel && diffMs < 60_000) {
     return lessThanMinuteLabel;
   }
   const diffMin = Math.max(1, Math.ceil(diffMs / 60_000));

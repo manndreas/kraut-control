@@ -58,6 +58,10 @@ describe("Slice 0.2 UX & #21 components", () => {
     tipBtn.dispatchEvent(new MouseEvent("mouseenter"));
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
+    // Rich interactive tooltips expose role="region" + aria-label and omit aria-describedby on trigger
+    expect(tipBubble.getAttribute("role")).toBe("region");
+    expect(tipBubble.getAttribute("aria-label")).toBe("P1");
+    expect(tipBtn.getAttribute("aria-describedby")).toBeNull();
     // Moving pointer from trigger onto rich bubble keeps it open
     tipBtn.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: tipBubble }));
     await settle(tip);
@@ -79,7 +83,9 @@ describe("Slice 0.2 UX & #21 components", () => {
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("false");
 
-    // Open tooltip and click learn-more link -> writes Field Guide Ch. 10 deep-link
+    // Open tooltip and click learn-more link outside /kraut-control -> absolute /kraut-control/field-guide path
+    const origPath = window.location.pathname;
+    window.history.replaceState(null, "", "/lovelace/0");
     tipBtn.click();
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
@@ -87,6 +93,7 @@ describe("Slice 0.2 UX & #21 components", () => {
     learnMoreBtn.click();
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(window.location.pathname).toBe("/kraut-control/field-guide");
 
     const deepLink = consumeFieldGuideDeepLink();
     expect(deepLink).toEqual({
@@ -95,6 +102,16 @@ describe("Slice 0.2 UX & #21 components", () => {
       chapterNum: "10",
     });
     expect(consumeFieldGuideDeepLink()).toBeNull();
+
+    // Clicking learn-more from inside /kraut-control resolves relative "field-guide" under the dashboard
+    window.history.replaceState(null, "", "/kraut-control/tent-1");
+    tipBtn.click();
+    await settle(tip);
+    learnMoreBtn.click();
+    await settle(tip);
+    expect(window.location.pathname).toBe("/kraut-control/field-guide");
+    expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("10");
+    window.history.replaceState(null, "", origPath || "/");
 
     // German localization check & unknown/empty priority fallbacks
     badge.priority = "P3";

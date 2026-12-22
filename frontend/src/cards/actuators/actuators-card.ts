@@ -38,6 +38,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { ACTUATORS_CARD_I18N, type ActuatorsCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatCompactDecimal } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -205,7 +206,7 @@ export class KrautControlActuatorsCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     if (!this._poll.running) {
-      this._poll.ensure(() => {
+      const tick = (): void => {
         // Only tick _nowMs when countdown badges exist to avoid idle 30s re-renders;
         // when push is inactive/dropped, also retry subscription or fallback poll.
         if (this._hasExpiringTimers()) {
@@ -225,7 +226,11 @@ export class KrautControlActuatorsCard extends LitElement {
             void this._widget.refresh();
           }
         }
-      }, _PERIODIC_REFRESH_MS);
+      };
+      this._poll.ensure(tick, _PERIODIC_REFRESH_MS, {
+        pauseWhenHidden: true,
+        onVisible: tick,
+      });
     }
   }
 
@@ -673,10 +678,11 @@ export class KrautControlActuatorsCard extends LitElement {
     }
 
     const lang = this._resolvedLang();
+    const serverNow = this._widget.serverNowMs(this._nowMs);
     const lessThanMin = this._lbl("less_than_minute");
     let ctrlPill: TemplateResult | typeof nothing = nothing;
     if (isExcluded) {
-      const rem = formatRemainingUntil(dev.excluded_until, this._nowMs, lang, lessThanMin);
+      const rem = formatRemainingUntil(dev.excluded_until, serverNow, lang, lessThanMin);
       const text = rem
         ? this._lbl("paused_remaining", { duration: rem })
         : this._lbl("paused_indefinite");
@@ -687,7 +693,7 @@ export class KrautControlActuatorsCard extends LitElement {
         </span>
       `;
     } else if (isHold) {
-      const rem = formatRemainingUntil(dev.manual_hold_until, this._nowMs, lang, lessThanMin);
+      const rem = formatRemainingUntil(dev.manual_hold_until, serverNow, lang, lessThanMin);
       const text = rem ? this._lbl("hold_remaining", { duration: rem }) : dev.control_state_label;
       ctrlPill = html`
         <span class="ac-ctrl-pill">
@@ -805,7 +811,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
             <div class="ac-telemetry-right">
               <div class="ac-power-cell ${hasPower ? "" : "is-empty"}">
-                ${hasPower ? `${dev.power_w} W` : "—"}
+                ${hasPower ? `${formatCompactDecimal(dev.power_w!, 1, lang)} W` : "—"}
               </div>
 
               <div class="ac-prio-cell ${showPrio ? "" : "is-empty"}">
@@ -973,7 +979,12 @@ export class KrautControlActuatorsCard extends LitElement {
                     title=${this._lbl("open_details")}
                     @click=${() => this._openMoreInfo(sensor.entity_id)}
                   >
-                    ${sensor.name}
+                    <span class="ac-name">${sensor.name}</span>
+                    <ha-icon
+                      class="kc-drill-icon ac-drill-icon"
+                      icon="mdi:open-in-new"
+                      aria-hidden="true"
+                    ></ha-icon>
                   </button>
                 </div>
                 <div class="ac-sensor-meta">
@@ -999,13 +1010,14 @@ export class KrautControlActuatorsCard extends LitElement {
 
   protected override render(): TemplateResult {
     const data = this._widget.data;
-    if (this._widget.error) {
+    const error = this._widget.error;
+    if (error && !data?.found) {
       return html`
         <ha-card>
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._widget.error}</span>
+              <span>${error}</span>
             </span>
             <button
               type="button"
@@ -1074,6 +1086,27 @@ export class KrautControlActuatorsCard extends LitElement {
                       `
                       : nothing
                   }
+                </div>
+              `
+              : nothing
+          }
+
+          ${
+            error
+              ? html`
+                <div class="kc-error-box ac-refresh-error" role="alert">
+                  <span class="kc-error-msg">
+                    <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                    <span>${error}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="kc-retry-btn"
+                    @click=${this._widget.retry}
+                  >
+                    <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                    <span>${this._lbl("retry_btn")}</span>
+                  </button>
                 </div>
               `
               : nothing

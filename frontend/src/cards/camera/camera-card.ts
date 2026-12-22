@@ -1,5 +1,5 @@
 /**
- * Dedicated KrautControl Camera Card (`custom:kraut-control-camera-card`, #35).
+ * Dedicated KrautControl Camera Card (`custom:kraut-control-camera-card`).
  *
  * Replaces Home Assistant's plain `picture-entity` in Cockpit with:
  * - Live / periodic camera view (with native `<ha-camera-stream>` in live mode when available)
@@ -18,6 +18,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
+import { extractHaErrorMessage } from "../../errors.ts";
 import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -123,6 +124,7 @@ export class KrautControlCameraCard extends LitElement {
   private readonly _media: JournalMediaLoader;
   private readonly _pollInterval = new IntervalController(this);
   private readonly _cooldownInterval = new IntervalController(this);
+  private _cooldownUntilMs = 0;
   private _lastCamWatchKey = "";
   private _visibilityAttached = false;
   private _keydownAttached = false;
@@ -201,6 +203,9 @@ export class KrautControlCameraCard extends LitElement {
       setMediaUrls: (urls) => {
         this._mediaUrls = urls;
       },
+      onMediaFailedChange: () => {
+        this.requestUpdate();
+      },
     });
 
     this._widget = new WidgetDataController<CameraOverviewPayload>(this, {
@@ -260,6 +265,9 @@ export class KrautControlCameraCard extends LitElement {
       this._camStale = false;
       this._lightbox = null;
       this._toast = null;
+      this._cooldownUntilMs = 0;
+      this._cooldownSec = 0;
+      this._cooldownInterval.stop();
       this._media.teardown();
     }
     this._lastCamWatchKey = "";
@@ -297,6 +305,7 @@ export class KrautControlCameraCard extends LitElement {
       this._keydownAttached = true;
     }
     this._syncPollTimer();
+    this._syncCooldownTimer();
     const activeCam = this._activeCamera();
     if (activeCam) {
       this._hydrateCameraMedia(activeCam);
@@ -453,13 +462,31 @@ export class KrautControlCameraCard extends LitElement {
   }
 
   private _startCooldown(): void {
-    this._cooldownSec = SNAPSHOT_COOLDOWN_SECONDS;
+    this._cooldownUntilMs = Date.now() + SNAPSHOT_COOLDOWN_SECONDS * 1000;
+    this._syncCooldownTimer();
+  }
+
+  private _syncCooldownTimer(): void {
+    const remainingMs = this._cooldownUntilMs - Date.now();
+    if (remainingMs <= 0) {
+      this._cooldownUntilMs = 0;
+      this._cooldownSec = 0;
+      this._cooldownInterval.stop();
+      return;
+    }
+    this._cooldownSec = Math.ceil(remainingMs / 1000);
+    if (!this.isConnected) {
+      this._cooldownInterval.stop();
+      return;
+    }
     this._cooldownInterval.ensure(() => {
-      if (this._cooldownSec <= 1) {
+      const leftMs = this._cooldownUntilMs - Date.now();
+      if (leftMs <= 0) {
+        this._cooldownUntilMs = 0;
         this._cooldownSec = 0;
         this._cooldownInterval.stop();
       } else {
-        this._cooldownSec -= 1;
+        this._cooldownSec = Math.ceil(leftMs / 1000);
       }
     }, _COOLDOWN_TICK_MS);
   }
@@ -506,10 +533,9 @@ export class KrautControlCameraCard extends LitElement {
       void this._widget.refresh();
     } catch (err) {
       if (!this.isConnected) return;
-      const msg = err instanceof Error ? err.message : String(err);
       this._toast = {
         kind: "error",
-        text: `${this._t("snapshot_error")} ${msg}`,
+        text: `${this._t("snapshot_error")} ${extractHaErrorMessage(err)}`,
       };
     } finally {
       this._capturing = false;
@@ -535,14 +561,16 @@ export class KrautControlCameraCard extends LitElement {
         this._serviceTarget(),
       );
       if (!this.isConnected) return;
-      this._lightbox = { ...lb, starred: nextStar };
+      // Only update the open lightbox when it still points to the same snapshot.
+      if (this._lightbox?.kind === "snapshot" && this._lightbox.filePath === lb.filePath) {
+        this._lightbox = { ...this._lightbox, starred: nextStar };
+      }
       void this._widget.refresh();
     } catch (err) {
       if (!this.isConnected) return;
-      const msg = err instanceof Error ? err.message : String(err);
       this._toast = {
         kind: "error",
-        text: `${this._t("star_error")} ${msg}`,
+        text: `${this._t("star_error")} ${extractHaErrorMessage(err)}`,
       };
     } finally {
       this._updatingStar = false;
@@ -648,8 +676,8 @@ export class KrautControlCameraCard extends LitElement {
     return html`
       <ha-card class="is-chrome-state">
         <div class="cam-wrap" aria-busy="true" aria-label=${this._t("loading")}>
-          <div class="cam-skel-row"></div>
-          <div class="cam-skel-stage"></div>
+          <div class="kc-skel-box cam-skel-row"></div>
+          <div class="kc-skel-box cam-skel-stage"></div>
         </div>
       </ha-card>
     `;
@@ -999,24 +1027,38 @@ export class KrautControlCameraCard extends LitElement {
 
           <div class="cam-lb-stage">
             ${
-              mediaSrc
-                ? html`<img
-                    src=${mediaSrc}
-                    alt=${lb.title}
-                    @error=${() => this._media.onImageError(lb.path)}
-                  />`
-                : html`<div class="cam-stage-placeholder">
-                    <ha-icon
-                      class=${lb.kind === "timelapse" ? "cam-spin" : ""}
-                      icon=${lb.kind === "timelapse" ? "mdi:loading" : "mdi:camera-outline"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    ${
-                      lb.kind === "timelapse"
-                        ? html`<span>${this._t("timelapse_generating")}</span>`
-                        : nothing
-                    }
+              this._media.hasFailed(lb.path)
+                ? html`<div class="cam-stage-placeholder" role="alert" data-lightbox-error="true">
+                    <ha-icon icon="mdi:image-broken-variant" aria-hidden="true"></ha-icon>
+                    <span class="cam-stage-placeholder-title">${this._t("media_load_error")}</span>
+                    <button
+                      type="button"
+                      class="kc-btn-secondary"
+                      data-lightbox-retry="true"
+                      @click=${() => this._media.retry(lb.path)}
+                    >
+                      <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                      <span>${this._t("retry")}</span>
+                    </button>
                   </div>`
+                : mediaSrc
+                  ? html`<img
+                      src=${mediaSrc}
+                      alt=${lb.title}
+                      @error=${() => this._media.onImageError(lb.path)}
+                    />`
+                  : html`<div class="cam-stage-placeholder">
+                      <ha-icon
+                        class=${lb.kind === "timelapse" ? "cam-spin" : ""}
+                        icon=${lb.kind === "timelapse" ? "mdi:loading" : "mdi:camera-outline"}
+                        aria-hidden="true"
+                      ></ha-icon>
+                      ${
+                        lb.kind === "timelapse"
+                          ? html`<span>${this._t("timelapse_generating")}</span>`
+                          : nothing
+                      }
+                    </div>`
             }
           </div>
 

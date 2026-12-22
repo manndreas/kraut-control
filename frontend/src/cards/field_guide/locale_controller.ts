@@ -9,9 +9,39 @@ import { extractHaErrorMessage } from "../../errors.ts";
 import type { FieldGuideConfig, FieldGuideLocale } from "../../types.ts";
 
 const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
-// Forward the bundle's cache-busting query string (?v=...) to static locale JSON fetches.
-const _VERSION_QUERY =
-  typeof import.meta !== "undefined" && import.meta.url ? new URL(import.meta.url).search : "";
+
+let _overrideVersionQuery: string | null = null;
+
+/** Override the version query appended to Field Guide locale JSON fetches (for tests/runtime). */
+export function setLocaleVersionQuery(query: string | null): void {
+  _overrideVersionQuery = query;
+}
+
+/**
+ * Resolve the cache-busting query string (`?v=...`) for Field Guide locale JSON fetches.
+ * Lazy card chunks are content-hashed without query params, so prefer the entry bundle's
+ * captured query or the build-time manifest version injected by esbuild.
+ */
+export function resolveLocaleVersionQuery(): string {
+  if (_overrideVersionQuery !== null) {
+    return _overrideVersionQuery;
+  }
+  const entryQuery = (globalThis as { __kcBundleVersionQuery?: string }).__kcBundleVersionQuery;
+  if (typeof entryQuery === "string" && entryQuery) {
+    return entryQuery;
+  }
+  if (typeof __KC_BUILD_VERSION__ === "string" && __KC_BUILD_VERSION__) {
+    return `?v=${encodeURIComponent(__KC_BUILD_VERSION__)}`;
+  }
+  if (typeof import.meta !== "undefined" && import.meta.url) {
+    try {
+      return new URL(import.meta.url).search;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
 
 const _LOCALE_CACHE = new Map<string, FieldGuideLocale>();
 const _LOCALE_INFLIGHT = new Map<string, Promise<FieldGuideLocale>>();
@@ -133,7 +163,7 @@ export class FieldGuideLocaleController implements ReactiveController {
     if (!promise) {
       const base = this.localeBaseUrl();
       const fetchJson = async (code: string): Promise<FieldGuideLocale> => {
-        const url = `${base}/${encodeURIComponent(code)}.json${_VERSION_QUERY}`;
+        const url = `${base}/${encodeURIComponent(code)}.json${resolveLocaleVersionQuery()}`;
         const resp = await fetch(url);
         if (!resp.ok) {
           throw new Error(`HTTP ${resp.status} (${code}.json)`);

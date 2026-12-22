@@ -29,6 +29,16 @@ export interface PreparedPhotoPayload {
   mimeType: string;
 }
 
+export interface ImageResizeErrorStrings {
+  empty?: string;
+  read?: string;
+  decode?: string;
+  type?: string;
+  typeHint?: string;
+  tooLarge?: string;
+  encode?: string;
+}
+
 export function computeScaledDimensions(
   width: number,
   height: number,
@@ -59,7 +69,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(chunks.join(""));
 }
 
-async function readBlobAsDataUrl(file: Blob): Promise<string> {
+async function readBlobAsDataUrl(file: Blob, readErrorMsg: string): Promise<string> {
   if (typeof FileReader !== "undefined") {
     return await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -67,10 +77,10 @@ async function readBlobAsDataUrl(file: Blob): Promise<string> {
         if (typeof reader.result === "string") {
           resolve(reader.result);
         } else {
-          reject(new Error("Could not read image file."));
+          reject(new Error(readErrorMsg));
         }
       };
-      reader.onerror = () => reject(new Error("Could not read image file."));
+      reader.onerror = () => reject(new Error(readErrorMsg));
       reader.readAsDataURL(file);
     });
   }
@@ -93,11 +103,11 @@ function extractBase64FromDataUrl(dataUrl: string): {
   return { mimeType: "image/jpeg", base64: "" };
 }
 
-function loadImageElement(src: string): Promise<HTMLImageElement> {
+function loadImageElement(src: string, decodeErrorMsg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Failed to decode image."));
+    img.onerror = () => reject(new Error(decodeErrorMsg));
     img.src = src;
   });
 }
@@ -106,14 +116,26 @@ export async function resizeImageFileToJpegBase64(
   file: Blob,
   maxEdge = AI_MAX_IMAGE_EDGE_PX,
   quality = AI_JPEG_QUALITY,
+  errors?: ImageResizeErrorStrings,
 ): Promise<PreparedPhotoPayload> {
+  const errEmpty = errors?.empty || "Image file is empty.";
+  const errRead = errors?.read || "Could not read image file.";
+  const errDecode = errors?.decode || "Failed to decode image.";
+  const errType = errors?.type || "Unsupported file type ({type}).";
+  const errTypeHint = errors?.typeHint || "Use JPEG, PNG, or WebP.";
+  const errTooLarge = (errors?.tooLarge || "Image exceeds the {max_mb} MB upload limit.").replace(
+    "{max_mb}",
+    "2",
+  );
+  const errEncode = errors?.encode || "Image file could not be encoded.";
+
   if (!file || file.size <= 0) {
-    throw new Error("Image file is empty.");
+    throw new Error(errEmpty);
   }
   const declaredType = (file.type || "").toLowerCase();
   // Block non-images and SVG (can carry active script payloads) before decoding or fallback.
   if (declaredType && (!declaredType.startsWith("image/") || declaredType === "image/svg+xml")) {
-    throw new Error(`Unsupported file type (${file.type}).`);
+    throw new Error(errType.replace("{type}", file.type));
   }
 
   // Attempt browser <canvas> downscaling via object URL to avoid allocating a full
@@ -132,10 +154,10 @@ export async function resizeImageFileToJpegBase64(
           objectUrl = URL.createObjectURL(file);
           decodeSrc = objectUrl;
         } else {
-          cachedRawDataUrl = await readBlobAsDataUrl(file);
+          cachedRawDataUrl = await readBlobAsDataUrl(file, errRead);
           decodeSrc = cachedRawDataUrl;
         }
-        const img = await loadImageElement(decodeSrc);
+        const img = await loadImageElement(decodeSrc, errDecode);
         const natW = img.naturalWidth || img.width;
         const natH = img.naturalHeight || img.height;
         const scaled = computeScaledDimensions(natW, natH, maxEdge);
@@ -188,16 +210,16 @@ export async function resizeImageFileToJpegBase64(
 
   // Do not fall back to raw bytes if even the downscaled/retried JPEG exceeded the 2 MB cap.
   if (canvasTooLarge || file.size > AI_MAX_FALLBACK_BYTES) {
-    throw new Error("Image exceeds the 2 MB upload limit.");
+    throw new Error(errTooLarge);
   }
 
-  const rawDataUrl = cachedRawDataUrl ?? (await readBlobAsDataUrl(file));
+  const rawDataUrl = cachedRawDataUrl ?? (await readBlobAsDataUrl(file, errRead));
   const rawParsed = extractBase64FromDataUrl(rawDataUrl);
   if (!rawParsed.base64) {
-    throw new Error("Image file could not be encoded.");
+    throw new Error(errEncode);
   }
   if (!ALLOWED_FALLBACK_MIMES.has(rawParsed.mimeType)) {
-    throw new Error(`Unsupported file type (${rawParsed.mimeType}). Use JPEG, PNG, or WebP.`);
+    throw new Error(`${errType.replace("{type}", rawParsed.mimeType)} ${errTypeHint}`);
   }
   if (estimateBase64ByteLength(rawParsed.base64) > AI_MAX_FALLBACK_BYTES) {
     throw new Error("Image exceeds the 2 MB upload limit.");

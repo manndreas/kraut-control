@@ -45,6 +45,25 @@ function readBoolEntity(
   return st.state === "on";
 }
 
+function substratePhBand(substrate: string): NumberBand {
+  if (substrate === "coco_rockwool") return [5.6, 6.2];
+  if (substrate === "living_soil") return [6.2, 6.8];
+  return [6.0, 6.8];
+}
+
+export function canCaptureAiSnapshotNow(
+  ctx: TentContext | null,
+  live: LiveTentReading | null,
+): boolean {
+  if (!ctx || (ctx.camera_count ?? 0) <= 0) return false;
+  if (live) {
+    // Enforce live dark-period protection immediately when lights go off.
+    if (!live.isLightsOn) return false;
+    if (ctx.is_lights_on === false && live.isLightsOn) return true;
+  }
+  return Boolean(ctx.can_capture_snapshot_now);
+}
+
 export function readLiveTent(
   ctx: TentContext | null,
   hass: HomeAssistant | null | undefined,
@@ -52,25 +71,38 @@ export function readLiveTent(
   if (!ctx) return null;
   const e = ctx.entities || {};
   const snap = ctx.snapshot || {};
-  // Prefer live HA entity states; fall back to hydration-time ctx.snapshot when unavailable.
-  const temp =
-    readNumEntity(hass, e.temp) ??
-    (Number.isFinite(snap.air_temp_c) ? Number(snap.air_temp_c) : null);
-  const rh =
-    readNumEntity(hass, e.rh) ?? (Number.isFinite(snap.rh_pct) ? Number(snap.rh_pct) : null);
+  // Fall back to hydration-time ctx.snapshot only when no entity ID is configured;
+  // configured sensors that are unavailable/unknown return null honestly.
+  const temp = e.temp
+    ? readNumEntity(hass, e.temp)
+    : Number.isFinite(snap.air_temp_c)
+      ? Number(snap.air_temp_c)
+      : null;
+  const rh = e.rh
+    ? readNumEntity(hass, e.rh)
+    : Number.isFinite(snap.rh_pct)
+      ? Number(snap.rh_pct)
+      : null;
   const vpd = readNumEntity(hass, e.vpd);
   const dpSpread = readNumEntity(hass, e.dp_spread);
   const condRisk = readBoolEntity(hass, e.condensation_risk);
   const dli = readNumEntity(hass, e.dli);
-  const ppfd =
-    readNumEntity(hass, e.ppfd) ?? (Number.isFinite(snap.ppfd) ? Number(snap.ppfd) : null);
+  const ppfd = e.ppfd
+    ? readNumEntity(hass, e.ppfd)
+    : Number.isFinite(snap.ppfd)
+      ? Number(snap.ppfd)
+      : null;
   const dryingEq = readBoolEntity(hass, e.drying_eq);
-  const roomTemp =
-    readNumEntity(hass, e.room_temp) ??
-    (Number.isFinite(snap.room_temp_c) ? Number(snap.room_temp_c) : null);
-  const roomRh =
-    readNumEntity(hass, e.room_rh) ??
-    (Number.isFinite(snap.room_rh_pct) ? Number(snap.room_rh_pct) : null);
+  const roomTemp = e.room_temp
+    ? readNumEntity(hass, e.room_temp)
+    : Number.isFinite(snap.room_temp_c)
+      ? Number(snap.room_temp_c)
+      : null;
+  const roomRh = e.room_rh
+    ? readNumEntity(hass, e.room_rh)
+    : Number.isFinite(snap.room_rh_pct)
+      ? Number(snap.room_rh_pct)
+      : null;
   const statusSt = e.status && hass?.states ? hass.states[e.status] : undefined;
   const attrLightsOn = statusSt?.attributes?.is_lights_on;
   const isLightsOn =
@@ -271,7 +303,7 @@ export function renderTargetsExtraLiveBar(
       });
     }
     if (z.ph !== null) {
-      const phBand: NumberBand = z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
+      const phBand = substratePhBand(z.substrate);
       chips.push({
         label: `${z.name} · pH`,
         valStr: fmtNum(z.ph, sep, 2),
@@ -396,7 +428,7 @@ export function renderDiagLiveTemplate(
         label: t.col_dli,
         valStr: `${fmtNum(live.dli, sep, 1)} mol/m²/d`,
         targetStr: fmtBandTarget(tgt.dli, " mol/m²/d", 0, sep, targetPrefix),
-        cls: bandClass(live.dli, tgt.dli, 5),
+        cls: dliLiveBadgeClass(live.dli, tgt.dli),
         entityId: ent.dli,
       });
     }
@@ -413,7 +445,7 @@ export function renderDiagLiveTemplate(
     live.zones.forEach((z, idx) => {
       const ez = entZones[idx];
       if (z.ph !== null) {
-        const phBand: NumberBand = z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
+        const phBand = substratePhBand(z.substrate);
         chips.push({
           label: `${z.name} · pH`,
           valStr: fmtNum(z.ph, sep, 2),

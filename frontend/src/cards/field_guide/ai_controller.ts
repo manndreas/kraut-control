@@ -20,10 +20,14 @@ import type {
   TentContext,
 } from "../../types.ts";
 import { AI_MAX_PHOTOS, AI_MAX_TURNS } from "./constants.ts";
+import { canCaptureAiSnapshotNow, readLiveTent } from "./live.ts";
 
 export interface SerializedTentAiState {
   focus: string;
   result: AiAnalysisResult | null;
+  messages?: AiChatMessage[];
+  turnCount?: number;
+  maxTurns?: number;
   error: string | null;
   selectedSections: string[] | null;
   cameraScope?: AiCameraScope;
@@ -149,6 +153,7 @@ function createEmptyTentAiState(): TentAiState {
     turnCount: 0,
     maxTurns: AI_MAX_TURNS,
     error: null,
+    photoError: null,
     selectedSections: null,
     cameraScope: "primary",
     photos: [],
@@ -162,6 +167,7 @@ function createEmptyTentAiState(): TentAiState {
     saving: false,
     saveError: null,
     savedEntry: null,
+    savedCurrentThread: false,
   };
 }
 
@@ -170,6 +176,7 @@ export class FieldGuideAiController implements ReactiveController {
   private readonly _options: FieldGuideAiOptions;
   private readonly _stateByTent: Record<string, TentAiState> = {};
   private readonly _reqSeqByTent: Record<string, number> = {};
+  private readonly _abortByTent: Record<string, AbortController> = {};
   private _disconnected = false;
   private _copyTimer: ReturnType<typeof setTimeout> | null = null;
   public sourcesOpen = false;
@@ -188,7 +195,26 @@ export class FieldGuideAiController implements ReactiveController {
 
   hostDisconnected(): void {
     this._disconnected = true;
+    for (const key of Object.keys(this._abortByTent)) {
+      this._abortTent(key);
+    }
     this.clearCopyState();
+  }
+
+  private _abortTent(key: string): void {
+    const ctrl = this._abortByTent[key];
+    if (ctrl) {
+      delete this._abortByTent[key];
+      ctrl.abort();
+    }
+  }
+
+  private _startAbortController(key: string): AbortController | null {
+    this._abortTent(key);
+    if (typeof AbortController !== "function") return null;
+    const ctrl = new AbortController();
+    this._abortByTent[key] = ctrl;
+    return ctrl;
   }
 
   private _tentKey(ctx: TentContext | null): string {
@@ -268,10 +294,26 @@ export class FieldGuideAiController implements ReactiveController {
     const t = this._options.getLocale()?.ui;
     const { resizeImageFileToJpegBase64 } = await import("./image_resize.ts");
     if (this._disconnected || ai.busy) return;
+    const resizeErrors = t
+      ? {
+          empty: t.ai_photo_err_empty,
+          read: t.ai_photo_err_read,
+          decode: t.ai_photo_err_decode,
+          type: t.ai_photo_err_type,
+          typeHint: t.ai_photo_err_type_hint,
+          tooLarge: t.ai_photo_err_too_large,
+          encode: t.ai_photo_err_encode,
+        }
+      : undefined;
     for (const file of list) {
       if (this._disconnected || ai.busy || ai.photos.length >= AI_MAX_PHOTOS) break;
       try {
-        const prepared = await resizeImageFileToJpegBase64(file);
+        const prepared = await resizeImageFileToJpegBase64(
+          file,
+          undefined,
+          undefined,
+          resizeErrors,
+        );
         // Re-check after async resize in case disconnect, AI run, or concurrent drops occurred.
         if (this._disconnected || ai.busy || ai.photos.length >= AI_MAX_PHOTOS) break;
         ai.photos.push({
@@ -281,16 +323,23 @@ export class FieldGuideAiController implements ReactiveController {
           base64: prepared.base64,
           mimeType: prepared.mimeType,
         });
-        ai.error = null;
+        ai.photoError = null;
       } catch (err) {
         if (this._disconnected) break;
         const msg = extractHaErrorMessage(err);
-        ai.error = `${t?.ai_photo_error || "Could not attach photo:"} ${msg}`;
+        ai.photoError = `${t?.ai_photo_error || "Could not attach photo:"} ${msg}`;
       }
     }
     if (!this._disconnected) {
       this._host.requestUpdate();
     }
+  }
+
+  clearPhotoError(ctx: TentContext): void {
+    const ai = this.stateFor(ctx);
+    if (!ai.photoError) return;
+    ai.photoError = null;
+    this._host.requestUpdate();
   }
 
   removePhoto(ctx: TentContext, photoId: string): void {
@@ -347,10 +396,12 @@ export class FieldGuideAiController implements ReactiveController {
     ai.refreshContext = false;
     ai.turnCount = 0;
     ai.error = null;
+    ai.photoError = null;
     ai.lastRunPhotos = [];
     ai.saveOpen = false;
     ai.saveTargetMessageId = null;
     ai.saveError = null;
+    ai.savedCurrentThread = false;
     this.clearCopyState();
     this._options.persistSession();
     this._host.requestUpdate();
@@ -360,8 +411,9 @@ export class FieldGuideAiController implements ReactiveController {
     const key = this._tentKey(ctx);
     const ai = this.stateFor(ctx);
     if (!ai.busy) return;
-    // Bumping the sequence token drops any late WS response from the cancelled turn.
+    // Abort in-flight photo uploads / LLM invocation and bump sequence to drop any late response.
     this._reqSeqByTent[key] = (this._reqSeqByTent[key] || 0) + 1;
+    this._abortTent(key);
     ai.busy = false;
     this._host.requestUpdate();
   }
@@ -406,10 +458,8 @@ export class FieldGuideAiController implements ReactiveController {
 
   setSaveMode(ctx: TentContext, mode: AiSaveMode): void {
     const ai = this.stateFor(ctx);
+    // Preserve saveTargetMessageId so toggling Selected -> Full thread -> Selected keeps the chosen turn.
     ai.saveMode = mode;
-    if (mode === "thread") {
-      ai.saveTargetMessageId = null;
-    }
     this._host.requestUpdate();
   }
 
@@ -421,7 +471,8 @@ export class FieldGuideAiController implements ReactiveController {
 
   setSaveCameraPhoto(ctx: TentContext, checked: boolean): void {
     const ai = this.stateFor(ctx);
-    ai.saveCameraPhoto = Boolean(checked && ctx.can_capture_snapshot_now);
+    const canCapture = canCaptureAiSnapshotNow(ctx, readLiveTent(ctx, this._options.getHass()));
+    ai.saveCameraPhoto = Boolean(checked && canCapture);
     this._host.requestUpdate();
   }
 
@@ -458,7 +509,8 @@ export class FieldGuideAiController implements ReactiveController {
       saveThread ? undefined : targetMsg,
       ai.result?.focus ?? ai.focus,
     );
-    const effectiveSaveCamera = Boolean(ai.saveCameraPhoto && ctx.can_capture_snapshot_now);
+    const canCaptureNow = canCaptureAiSnapshotNow(ctx, readLiveTent(ctx, hass));
+    const effectiveSaveCamera = Boolean(ai.saveCameraPhoto && canCaptureNow);
     const aiMetadata: JournalAiMetadata = {
       source: "ai",
       ai_task_entity: targetMsg?.aiTaskEntity ?? ai.result?.ai_task_entity ?? ctx.ai_task_entity,
@@ -495,6 +547,7 @@ export class FieldGuideAiController implements ReactiveController {
         run_day: saved.run_day,
         text: saved.text,
       };
+      ai.savedCurrentThread = true;
       ai.saveOpen = false;
       ai.saveTargetMessageId = null;
       ai.saveCameraPhoto = false;
@@ -519,52 +572,66 @@ export class FieldGuideAiController implements ReactiveController {
     if (ai.busy || ai.saving) return;
     const seq = (this._reqSeqByTent[key] || 0) + 1;
     this._reqSeqByTent[key] = seq;
+    const abortCtrl = this._startAbortController(key);
 
     this.sourcesOpen = false;
     this.clearCopyState();
     const photosToUpload = [...ai.photos];
     const uploadedPhotoIds = new Set(photosToUpload.map((p) => p.id));
     const submittedFocus = ai.focus.trim();
+    const timeoutMessage = this._options.getLocale()?.ui?.ai_timeout_error;
     ai.busy = true;
     ai.error = null;
+    ai.photoError = null;
     ai.saveOpen = false;
     ai.saveError = null;
+    ai.savedCurrentThread = false;
     this._host.requestUpdate();
     try {
-      const { runGrowboxAiAnalysis } = await import("./ai_client.ts");
+      const { isAbortError, runGrowboxAiAnalysis } = await import("./ai_client.ts");
       if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
-      const result = await runGrowboxAiAnalysis(hass, {
-        statusEntityId: ctx.entities.status,
-        focus: submittedFocus,
-        selectedSections: ai.selectedSections,
-        availableSections: this.availableSections(ctx),
-        cameraScope: ai.cameraScope,
-        cameraCount: ctx.camera_count ?? 0,
-        photos: photosToUpload,
-      });
-      if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
-      ai.result = result;
-      ai.messages = buildTurnPair({
-        result,
-        question: submittedFocus,
-        timestamp: result?.generated_at ?? new Date().toISOString(),
-        fallbackAiEntity: ctx.ai_task_entity,
-        fallbackUserPhotos: photosToUpload.length,
-        contextRefreshed: true,
-        includeMediaMeta: true,
-      });
-      ai.frozenContext = result?.context_markdown ?? null;
-      ai.turnCount = Number(result?.turn_number ?? 1);
-      ai.maxTurns = Number(result?.max_turns ?? AI_MAX_TURNS);
-      ai.followupText = "";
-      // Retain turn-1 resized photos in memory only for optional user opt-in on Save to journal.
-      ai.lastRunPhotos = photosToUpload;
-      // Remove submitted drafts from the composer strip; retain on error for easy retry.
-      ai.photos = ai.photos.filter((p) => !uploadedPhotoIds.has(p.id));
+      try {
+        const result = await runGrowboxAiAnalysis(hass, {
+          statusEntityId: ctx.entities.status,
+          focus: submittedFocus,
+          selectedSections: ai.selectedSections,
+          availableSections: this.availableSections(ctx),
+          cameraScope: ai.cameraScope,
+          cameraCount: ctx.camera_count ?? 0,
+          photos: photosToUpload,
+          timeoutMessage,
+          signal: abortCtrl?.signal,
+        });
+        if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
+        ai.result = result;
+        ai.messages = buildTurnPair({
+          result,
+          question: submittedFocus,
+          timestamp: result?.generated_at ?? new Date().toISOString(),
+          fallbackAiEntity: ctx.ai_task_entity,
+          fallbackUserPhotos: photosToUpload.length,
+          contextRefreshed: true,
+          includeMediaMeta: true,
+        });
+        ai.frozenContext = result?.context_markdown ?? null;
+        ai.turnCount = Number(result?.turn_number ?? 1);
+        ai.maxTurns = Number(result?.max_turns ?? AI_MAX_TURNS);
+        ai.followupText = "";
+        // Retain turn-1 resized photos in memory only for optional user opt-in on Save to journal.
+        ai.lastRunPhotos = photosToUpload;
+        // Remove submitted drafts from the composer strip; retain on error for easy retry.
+        ai.photos = ai.photos.filter((p) => !uploadedPhotoIds.has(p.id));
+      } catch (err) {
+        if (isAbortError(err) || this._disconnected || this._reqSeqByTent[key] !== seq) return;
+        ai.error = extractHaErrorMessage(err);
+      }
     } catch (err) {
       if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
       ai.error = extractHaErrorMessage(err);
     } finally {
+      if (abortCtrl && this._abortByTent[key] === abortCtrl) {
+        delete this._abortByTent[key];
+      }
       if (this._reqSeqByTent[key] === seq) {
         ai.busy = false;
         if (!this._disconnected) {
@@ -589,10 +656,12 @@ export class FieldGuideAiController implements ReactiveController {
 
     const seq = (this._reqSeqByTent[key] || 0) + 1;
     this._reqSeqByTent[key] = seq;
+    const abortCtrl = this._startAbortController(key);
     this.clearCopyState();
 
     const locUi = this._options.getLocale()?.ui;
     const generalLabel = locUi?.ai_general_check_label || "General check";
+    const timeoutMessage = locUi?.ai_timeout_error;
     const history = ai.messages.map((m) => ({
       role: m.role,
       content: m.role === "user" && m.isGeneralCheck ? generalLabel : m.content,
@@ -604,45 +673,56 @@ export class FieldGuideAiController implements ReactiveController {
     ai.saveError = null;
     this._host.requestUpdate();
     try {
-      const { runGrowboxAiAnalysis } = await import("./ai_client.ts");
+      const { isAbortError, runGrowboxAiAnalysis } = await import("./ai_client.ts");
       if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
-      const result = await runGrowboxAiAnalysis(hass, {
-        statusEntityId: ctx.entities.status,
-        focus: question,
-        selectedSections: ai.selectedSections,
-        availableSections: this.availableSections(ctx),
-        cameraScope: ai.cameraScope,
-        cameraCount: ctx.camera_count ?? 0,
-        photos: [],
-        history,
-        frozenContext: ai.frozenContext,
-        refreshContext: ai.refreshContext,
-      });
-      if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
-      ai.result = result;
-      const refreshed = Boolean(result?.context_refreshed ?? ai.refreshContext);
-      ai.messages = [
-        ...ai.messages,
-        ...buildTurnPair({
-          result,
-          question,
-          timestamp: result?.generated_at ?? new Date().toISOString(),
-          fallbackAiEntity: ctx.ai_task_entity,
-          contextRefreshed: refreshed,
-        }),
-      ];
-      if (result?.context_markdown) {
-        ai.frozenContext = result.context_markdown;
+      try {
+        const result = await runGrowboxAiAnalysis(hass, {
+          statusEntityId: ctx.entities.status,
+          focus: question,
+          selectedSections: ai.selectedSections,
+          availableSections: this.availableSections(ctx),
+          cameraScope: ai.cameraScope,
+          cameraCount: ctx.camera_count ?? 0,
+          photos: [],
+          history,
+          frozenContext: ai.frozenContext,
+          refreshContext: ai.refreshContext,
+          timeoutMessage,
+          signal: abortCtrl?.signal,
+        });
+        if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
+        ai.result = result;
+        const refreshed = Boolean(result?.context_refreshed ?? ai.refreshContext);
+        ai.messages = [
+          ...ai.messages,
+          ...buildTurnPair({
+            result,
+            question,
+            timestamp: result?.generated_at ?? new Date().toISOString(),
+            fallbackAiEntity: ctx.ai_task_entity,
+            contextRefreshed: refreshed,
+          }),
+        ];
+        if (result?.context_markdown) {
+          ai.frozenContext = result.context_markdown;
+        }
+        ai.turnCount = Number(result?.turn_number ?? ai.turnCount + 1);
+        ai.maxTurns = Number(result?.max_turns ?? ai.maxTurns);
+        ai.followupText = "";
+        ai.savedCurrentThread = false;
+        // Reset one-shot refresh toggle after applying so subsequent turns stay fast/frozen.
+        ai.refreshContext = false;
+      } catch (err) {
+        if (isAbortError(err) || this._disconnected || this._reqSeqByTent[key] !== seq) return;
+        ai.error = extractHaErrorMessage(err);
       }
-      ai.turnCount = Number(result?.turn_number ?? ai.turnCount + 1);
-      ai.maxTurns = Number(result?.max_turns ?? ai.maxTurns);
-      ai.followupText = "";
-      // Reset one-shot refresh toggle after applying so subsequent turns stay fast/frozen.
-      ai.refreshContext = false;
     } catch (err) {
       if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
       ai.error = extractHaErrorMessage(err);
     } finally {
+      if (abortCtrl && this._abortByTent[key] === abortCtrl) {
+        delete this._abortByTent[key];
+      }
       if (this._reqSeqByTent[key] === seq) {
         ai.busy = false;
         if (!this._disconnected) {
@@ -655,6 +735,9 @@ export class FieldGuideAiController implements ReactiveController {
 
   /** Clear cached tent states when the card's `growbox` scope changes via `setConfig`. */
   resetScope(): void {
+    for (const key of Object.keys(this._abortByTent)) {
+      this._abortTent(key);
+    }
     for (const key of Object.keys(this._stateByTent)) {
       delete this._stateByTent[key];
     }
@@ -676,7 +759,17 @@ export class FieldGuideAiController implements ReactiveController {
       base.error = v.error;
       base.selectedSections = v.selectedSections ? [...v.selectedSections] : null;
       base.cameraScope = v.cameraScope === "all" ? "all" : "primary";
-      if (v.result?.analysis) {
+      if (Array.isArray(v.messages) && v.messages.length > 0) {
+        base.messages = v.messages.map((m) => ({ ...m }));
+        const assistantTurns = base.messages.filter((m) => m.role === "assistant").length;
+        base.turnCount =
+          typeof v.turnCount === "number" && v.turnCount > 0
+            ? v.turnCount
+            : Math.max(1, assistantTurns);
+        base.maxTurns =
+          typeof v.maxTurns === "number" && v.maxTurns > 0 ? v.maxTurns : AI_MAX_TURNS;
+        base.frozenContext = v.result?.context_markdown ?? null;
+      } else if (v.result?.analysis) {
         base.messages = buildTurnPair({
           result: v.result,
           question: v.focus,
@@ -691,13 +784,21 @@ export class FieldGuideAiController implements ReactiveController {
     }
   }
 
-  /** Exclude ephemeral base64 photos & multi-turn threads from sessionStorage (privacy + quota). */
+  /** Persist compact multi-turn chat history without base64 photos or bulky context_markdown. */
   serialize(): Record<string, SerializedTentAiState> {
     const aiSafe: Record<string, SerializedTentAiState> = {};
     for (const [k, v] of Object.entries(this._stateByTent)) {
+      let compactResult: AiAnalysisResult | null = null;
+      if (v.result) {
+        const { context_markdown: _omitted, ...rest } = v.result;
+        compactResult = rest;
+      }
       aiSafe[k] = {
         focus: v.focus || "",
-        result: v.result ?? null,
+        result: compactResult,
+        messages: v.messages.length > 0 ? v.messages.map((m) => ({ ...m })) : undefined,
+        turnCount: v.turnCount > 0 ? v.turnCount : undefined,
+        maxTurns: v.turnCount > 0 ? v.maxTurns : undefined,
         error: v.error ?? null,
         selectedSections: v.selectedSections ? [...v.selectedSections] : null,
         cameraScope: v.cameraScope === "all" ? "all" : "primary",

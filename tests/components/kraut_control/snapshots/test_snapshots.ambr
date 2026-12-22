@@ -1083,6 +1083,7 @@
                 'growbox': 'Snapshot Growbox',
                 'language': 'en',
                 'show_header': False,
+                'suppress_redundant_alerts': True,
                 'type': 'custom:kraut-control-light-cycle-card',
               }),
               dict({
@@ -2369,6 +2370,7 @@
                           'rh': 'sensor.cure_jar_1_jar_humidity',
                         }),
                       ]),
+                      'phase': 'select.snapshot_growbox_growth_phase',
                       'rh': 'sensor.snapshot_growbox_canopy_humidity',
                       'room_rh': 'sensor.basement_room_room_humidity',
                       'room_temp': 'sensor.basement_room_room_temperature',

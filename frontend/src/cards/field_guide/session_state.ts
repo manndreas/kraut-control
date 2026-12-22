@@ -6,6 +6,7 @@
 
 import type {
   AiAnalysisResult,
+  AiChatMessage,
   CalculatorKey,
   DliCalcMode,
   FieldGuideTabKey,
@@ -227,9 +228,60 @@ export function readFieldGuideSession(
             v.result && typeof v.result === "object" && !Array.isArray(v.result)
               ? (v.result as AiAnalysisResult)
               : null;
+          const validMessages: AiChatMessage[] | undefined = Array.isArray(v.messages)
+            ? v.messages
+                .filter(
+                  (item): item is Record<string, unknown> =>
+                    Boolean(item) &&
+                    typeof item === "object" &&
+                    !Array.isArray(item) &&
+                    ((item as Record<string, unknown>).role === "user" ||
+                      (item as Record<string, unknown>).role === "assistant") &&
+                    typeof (item as Record<string, unknown>).id === "string" &&
+                    typeof (item as Record<string, unknown>).content === "string",
+                )
+                .map((m) => ({
+                  id: String(m.id),
+                  role: m.role as "user" | "assistant",
+                  content: String(m.content),
+                  timestamp: typeof m.timestamp === "string" ? m.timestamp : "",
+                  isGeneralCheck:
+                    typeof m.isGeneralCheck === "boolean" ? m.isGeneralCheck : undefined,
+                  includedSections: Array.isArray(m.includedSections)
+                    ? m.includedSections.filter((s): s is string => typeof s === "string")
+                    : undefined,
+                  cameraAttached:
+                    typeof m.cameraAttached === "boolean" ? m.cameraAttached : undefined,
+                  cameraCountAttached:
+                    typeof m.cameraCountAttached === "number" &&
+                    Number.isFinite(m.cameraCountAttached)
+                      ? m.cameraCountAttached
+                      : undefined,
+                  cameraSkippedReason:
+                    typeof m.cameraSkippedReason === "string" ? m.cameraSkippedReason : undefined,
+                  userPhotosAttached:
+                    typeof m.userPhotosAttached === "number" &&
+                    Number.isFinite(m.userPhotosAttached)
+                      ? m.userPhotosAttached
+                      : undefined,
+                  aiTaskEntity: typeof m.aiTaskEntity === "string" ? m.aiTaskEntity : undefined,
+                  language: typeof m.language === "string" ? m.language : undefined,
+                  contextRefreshed:
+                    typeof m.contextRefreshed === "boolean" ? m.contextRefreshed : undefined,
+                }))
+            : undefined;
           aiStateByTent[k] = {
             focus: typeof v.focus === "string" ? v.focus : "",
             result: validResult,
+            messages: validMessages && validMessages.length > 0 ? validMessages : undefined,
+            turnCount:
+              typeof v.turnCount === "number" && Number.isInteger(v.turnCount) && v.turnCount > 0
+                ? v.turnCount
+                : undefined,
+            maxTurns:
+              typeof v.maxTurns === "number" && Number.isInteger(v.maxTurns) && v.maxTurns > 0
+                ? v.maxTurns
+                : undefined,
             error: typeof v.error === "string" ? v.error : null,
             selectedSections: Array.isArray(v.selectedSections)
               ? v.selectedSections.filter((item): item is string => typeof item === "string")

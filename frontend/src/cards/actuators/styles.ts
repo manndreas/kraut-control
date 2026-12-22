@@ -67,7 +67,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-status-chip.is-amber ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .ac-status-chip.is-fault {
@@ -87,7 +87,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-resume-all-btn ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .ac-resume-all-btn:hover:not(:disabled) {
@@ -108,13 +108,14 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-safety-note ha-icon {
     --mdc-icon-size: 15px;
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
 
-  /* Inline dismissible action error */
-  .ac-action-alert {
+  /* Inline dismissible action error & non-destructive refresh error */
+  .ac-action-alert,
+  .ac-refresh-error {
     margin-top: 0;
     margin-bottom: 8px;
   }
@@ -297,7 +298,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-icon-wrap.is-paused {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 16%, transparent);
   }
 
@@ -490,7 +491,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-val-target.is-fault .ac-target-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .ac-target-prefix {
@@ -570,7 +571,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-ctrl-pill ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
   }
 
@@ -607,7 +608,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-limit-chip.is-warning ha-icon:not(.ac-limit-drill) {
-    color: color-mix(in srgb, var(--ac-limit-accent) 72%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
   }
 
   .ac-limit-chip.is-interactive {
@@ -651,7 +652,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-icon-btn.is-resume ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .ac-icon-btn.is-resume:hover:not(:disabled) {
@@ -778,6 +779,35 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 10px;
     min-width: 0;
     flex: 1 1 160px;
+  }
+  .ac-name-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    border: none;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: var(--primary-text-color);
+    cursor: pointer;
+    text-align: left;
+    border-radius: var(--kc-radius-s);
+  }
+  .ac-name-btn:hover,
+  .ac-name-btn:hover .ac-name {
+    color: var(--primary-color, #03a9f4);
+  }
+  .ac-name-btn:hover .ac-drill-icon {
+    opacity: 0.95;
+    color: var(--primary-color, #03a9f4);
+  }
+  .ac-name-btn:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: 2px;
   }
   .ac-sensor-meta {
     display: inline-flex;

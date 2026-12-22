@@ -613,4 +613,49 @@ describe("light_cycle/geometry formatting helpers", () => {
     // Invalid DPR falls back to 1
     expect(snapCursorLeftCss(50, 321, 0, 4)).toBe("161px");
   });
+
+  it("filters cockpit-redundant alerts when suppressRedundantAlerts is enabled and localizes DE live readout", () => {
+    const busyPayload = makePayload({
+      has_grow_light: true,
+      actual_light_is_on: true,
+      is_lights_on: false,
+      dark_period_light_leak_guard: true,
+      thermal_shutoff_active: true,
+      inspection_light_active: true,
+      in_pre_dark_purge: true,
+    });
+    const standalone = computeLightCycleAlerts(busyPayload, "en", false);
+    expect(standalone.map((a) => a.id)).toContain("thermal_shutoff");
+    expect(standalone.map((a) => a.id)).toContain("inspection");
+    expect(standalone.map((a) => a.id)).toContain("pre_dark_purge");
+
+    const cockpit = computeLightCycleAlerts(busyPayload, "en", true);
+    expect(cockpit).toEqual([]);
+
+    // Non-redundant alerts (lamp unavailable, thermal dim, non-guarded mismatch) remain visible in cockpit mode
+    const nonRedundant = computeLightCycleAlerts(
+      makePayload({
+        has_grow_light: true,
+        actual_light_unavailable: true,
+        thermal_dimming_active: true,
+      }),
+      "en",
+      true,
+    );
+    expect(nonRedundant.map((a) => a.id)).toEqual(["lamp_unavailable", "thermal_dim"]);
+
+    // German readout formats percentage with space and sub-10 W with decimal comma
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_is_on: true,
+          is_dimmable: true,
+          current_light_pct: 75,
+          current_light_power_w: 4.3,
+        }),
+        "de",
+      ),
+    ).toEqual({ isOn: true, text: "An · 75 % · 4,3 W" });
+  });
 });

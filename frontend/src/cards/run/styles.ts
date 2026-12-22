@@ -664,7 +664,7 @@ export const RUN_CARD_STYLES = css`
     gap: 8px;
   }
 
-  /* ── Block 2c: Advisory Harvest Readiness Assistant (#29) ──────────────── */
+  /* ── Block 2c: Advisory Harvest Readiness Assistant ────────────────────── */
   .run-harvest-head-right {
     display: inline-flex;
     align-items: center;
@@ -937,13 +937,16 @@ export const RUN_CARD_STYLES = css`
   }
 
   .kc-confirm-bar.run-confirm-bar {
-    border-left: 3px solid var(--warning-color, #f59e0b);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 11%, var(--kc-surface-card));
     font-size: var(--kc-font-xs);
     line-height: 1.4;
   }
 
-  .kc-confirm-bar.run-confirm-bar .kc-confirm-text ha-icon {
+  .kc-confirm-bar.run-confirm-bar:not(.is-danger) {
+    border-left: 3px solid var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 11%, var(--kc-surface-card));
+  }
+
+  .kc-confirm-bar.run-confirm-bar:not(.is-danger) .kc-confirm-text ha-icon {
     color: var(--run-icon-warn);
   }
 

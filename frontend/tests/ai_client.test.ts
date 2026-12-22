@@ -10,6 +10,7 @@ import type {
   HomeAssistant,
   TentContext,
 } from "../src/types.ts";
+import { loadFieldGuideLocale } from "./dom_helper.ts";
 
 function makePhoto(overrides: Partial<AiPhotoDraft> = {}): AiPhotoDraft {
   return {
@@ -401,7 +402,10 @@ describe("FieldGuideAiController conversation and save flows", () => {
     ctrl.setSaveTitle(ctx, "Edited AI summary");
     assert.equal(st.saveTitle, "Edited AI summary");
     ctrl.setSaveMode(ctx, "thread");
-    assert.equal(st.saveTargetMessageId, null);
+    assert.equal(st.saveTargetMessageId, secondAiId);
+    ctrl.setSaveMode(ctx, "latest");
+    assert.equal(st.saveTargetMessageId, secondAiId);
+    ctrl.setSaveMode(ctx, "thread");
     ctrl.setSaveCameraPhoto(ctx, true);
     ctrl.setSaveUploadedPhotos(ctx, true);
     assert.equal(st.saveCameraPhoto, true);
@@ -575,5 +579,247 @@ describe("FieldGuideAiController conversation and save flows", () => {
     (releaseHold as (() => void) | null)?.();
     await savePromise;
     assert.equal(st2.savedEntry, null);
+  });
+
+  it("aborts pending photo uploads before calling analyze_growbox and restores multi-turn sessions without context_markdown", async () => {
+    const wsCalls: Array<Record<string, unknown>> = [];
+    let uploadCallCount = 0;
+    let resolveUpload: ((v: unknown) => void) | null = null;
+    const hass: HomeAssistant = {
+      language: "en",
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        wsCalls.push(msg);
+        if (msg.type === "kraut_control/ai_upload_photo") {
+          uploadCallCount += 1;
+          return (await new Promise<unknown>((res) => {
+            resolveUpload = res;
+          })) as T;
+        }
+        return {
+          response: {
+            analysis: `Turn ${wsCalls.length} answer`,
+            ai_task_entity: "ai_task.llm",
+            growbox: "Tent 1",
+            context_markdown: "VERY_LARGE_CONTEXT_MARKDOWN",
+            included_sections: ["live_climate"],
+            camera_attached: false,
+            user_photos_attached: 0,
+            generated_at: "2026-06-15T12:00:00+00:00",
+            turn_count: 1,
+            max_turns: 5,
+            conversation_id: "conv-multi",
+          },
+        } as T;
+      },
+    };
+    const host = {
+      addController() {},
+      removeController() {},
+      requestUpdate() {},
+      updateComplete: Promise.resolve(true),
+    };
+    const enLocale = loadFieldGuideLocale("en");
+    const ctrl = new FieldGuideAiController(host, {
+      getHass: () => hass,
+      getLocale: () => enLocale,
+      persistSession: () => {},
+    });
+    const ctx: TentContext = {
+      entry_id: "tent_abort",
+      name: "Abort Tent",
+      entities: { status: "sensor.abort_status" },
+    };
+
+    // 1) Cancel mid-upload aborts before calling analyze_growbox
+    ctrl.stateFor(ctx).photos = [
+      makePhoto({ id: "p1", base64: "AAA" }),
+      makePhoto({ id: "p2", base64: "BBB" }),
+    ];
+    const runPromise = ctrl.runCheck(ctx);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(uploadCallCount, 1);
+    ctrl.cancelRequest(ctx);
+    (resolveUpload as ((v: unknown) => void) | null)?.({ upload_id: "up-1" });
+    await runPromise;
+    assert.equal(
+      wsCalls.some((c) => c.service === "analyze_growbox"),
+      false,
+    );
+    assert.equal(ctrl.stateFor(ctx).error, null);
+
+    // 2) Multi-turn 3-turn session serialize/restore strips context_markdown & restores turnCount=3
+    ctrl.stateFor(ctx).photos = [];
+    await ctrl.runCheck(ctx);
+    const st = ctrl.stateFor(ctx);
+    st.messages = [
+      {
+        id: "u1",
+        role: "user",
+        content: "Check 1",
+        timestamp: "2026-06-15T12:00:00Z",
+        isGeneralCheck: false,
+      },
+      { id: "a1", role: "assistant", content: "Ans 1", timestamp: "2026-06-15T12:00:01Z" },
+      {
+        id: "u2",
+        role: "user",
+        content: "Check 2",
+        timestamp: "2026-06-15T12:01:00Z",
+        isGeneralCheck: false,
+      },
+      { id: "a2", role: "assistant", content: "Ans 2", timestamp: "2026-06-15T12:01:01Z" },
+      {
+        id: "u3",
+        role: "user",
+        content: "Check 3",
+        timestamp: "2026-06-15T12:02:00Z",
+        isGeneralCheck: false,
+      },
+      { id: "a3", role: "assistant", content: "Ans 3", timestamp: "2026-06-15T12:02:01Z" },
+    ];
+    st.turnCount = 3;
+    st.maxTurns = 5;
+    st.savedEntry = {
+      entry_id: "e1",
+      timestamp_utc: "2026-06-15T12:00:00Z",
+      run_day: 14,
+      text: "Saved AI check",
+    };
+    st.savedCurrentThread = true;
+
+    const blob = ctrl.serialize();
+    assert.equal(JSON.stringify(blob).includes("VERY_LARGE_CONTEXT_MARKDOWN"), false);
+    const ctrl2 = new FieldGuideAiController(host, {
+      getHass: () => hass,
+      getLocale: () => enLocale,
+      persistSession: () => {},
+    });
+    ctrl2.restore(blob);
+    const restored = ctrl2.stateFor(ctx);
+    assert.equal(restored.turnCount, 3);
+    assert.equal(restored.messages.length, 6);
+    assert.equal(restored.messages[5].content, "Ans 3");
+
+    // 3) Starting a new chat clears savedCurrentThread so unsaved chats never show saved banner
+    ctrl2.clearResult(ctx);
+    assert.equal(ctrl2.stateFor(ctx).savedCurrentThread, false);
+  });
+
+  it("localizes timeout errors using FieldGuideUiStrings", async () => {
+    const deUi = loadFieldGuideLocale("de").ui;
+    const hass: HomeAssistant = {
+      language: "de",
+      callWS: () => new Promise(() => {}),
+    };
+    await assert.rejects(
+      () =>
+        runGrowboxAiAnalysis(hass, {
+          statusEntityId: "sensor.tent_status",
+          focus: "",
+          selectedSections: null,
+          availableSections: [],
+          photos: [],
+          timeoutMs: 10,
+          timeoutMessage: deUi.ai_timeout_error,
+        }),
+      (err: unknown) => err instanceof Error && err.message.includes("abgelaufen"),
+    );
+
+    // Pre-aborted signal rejects immediately before any WS call
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(
+      () =>
+        runGrowboxAiAnalysis(hass, {
+          statusEntityId: "sensor.tent_status",
+          focus: "",
+          selectedSections: null,
+          availableSections: [],
+          photos: [],
+          signal: preAborted.signal,
+        }),
+      (err: unknown) => err instanceof Error && err.name === "AbortError",
+    );
+
+    // Abort triggered during upload resolution rejects before analyze_growbox
+    const midUploadCtrl = new AbortController();
+    const midUploadHass: HomeAssistant = {
+      language: "en",
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/ai_upload_photo") {
+          midUploadCtrl.abort();
+          return { media_content_id: "media://1", media_content_type: "image/jpeg" } as T;
+        }
+        throw new Error("Should not call analyze_growbox after abort");
+      },
+    };
+    await assert.rejects(
+      () =>
+        runGrowboxAiAnalysis(midUploadHass, {
+          statusEntityId: "sensor.tent_status",
+          focus: "",
+          selectedSections: null,
+          availableSections: [],
+          photos: [makePhoto({ id: "u1" }), makePhoto({ id: "u2" })],
+          signal: midUploadCtrl.signal,
+        }),
+      (err: unknown) => err instanceof Error && err.name === "AbortError",
+    );
+
+    // Abort triggered inside analyze_growbox resolution also throws AbortError
+    const postAnalyzeCtrl = new AbortController();
+    const postAnalyzeHass: HomeAssistant = {
+      language: "en",
+      callWS: async <T>() => {
+        postAnalyzeCtrl.abort();
+        return { response: { analysis: "late" } } as T;
+      },
+    };
+    await assert.rejects(
+      () =>
+        runGrowboxAiAnalysis(postAnalyzeHass, {
+          statusEntityId: "sensor.tent_status",
+          focus: "",
+          selectedSections: null,
+          availableSections: [],
+          photos: [],
+          signal: postAnalyzeCtrl.signal,
+        }),
+      (err: unknown) => err instanceof Error && err.name === "AbortError",
+    );
+  });
+
+  it("aborts in-flight requests on resetScope and clears photoError via dismissPhotoError", async () => {
+    const enLocale = loadFieldGuideLocale("en");
+    const hass: HomeAssistant = {
+      language: "en",
+      callWS: () => new Promise(() => {}),
+    };
+    const host = {
+      addController() {},
+      removeController() {},
+      requestUpdate() {},
+      updateComplete: Promise.resolve(true),
+    };
+    const ctrl = new FieldGuideAiController(host, {
+      getHass: () => hass,
+      getLocale: () => enLocale,
+      persistSession: () => {},
+    });
+    const ctx: TentContext = {
+      entry_id: "tent_scope_reset",
+      name: "Scope Tent",
+      entities: { status: "sensor.scope_status" },
+    };
+    ctrl.stateFor(ctx).photoError = "Bad image";
+    ctrl.clearPhotoError(ctx);
+    assert.equal(ctrl.stateFor(ctx).photoError, null);
+    ctrl.clearPhotoError(ctx);
+
+    const runPromise = ctrl.runCheck(ctx);
+    await new Promise((r) => setTimeout(r, 0));
+    ctrl.resetScope();
+    await runPromise;
+    assert.equal(ctrl.stateFor(ctx).busy, false);
   });
 });

@@ -44,8 +44,12 @@ describe("actuators/helpers", () => {
     expect(formatRemainingUntil(null, now)).toBeNull();
     expect(formatRemainingUntil("not-an-iso", now)).toBeNull();
 
-    // Past or sub-minute clamps to 1 min
-    expect(formatRemainingUntil("2026-06-14T11:55:00.000Z", now)).toBe("1 min");
+    // Expired or zero remaining duration returns null instead of a ghost "1 min"
+    expect(formatRemainingUntil("2026-06-14T11:55:00.000Z", now)).toBeNull();
+    expect(formatRemainingUntil("2026-06-14T12:00:00.000Z", now)).toBeNull();
+    // Positive sub-minute duration renders 1 min (or localized < 1 min when provided)
+    expect(formatRemainingUntil("2026-06-14T12:00:30.000Z", now)).toBe("1 min");
+    expect(formatRemainingUntil("2026-06-14T12:00:30.000Z", now, "en", "< 1 min")).toBe("< 1 min");
     expect(formatRemainingUntil("2026-06-14T12:18:00.000Z", now)).toBe("18 min");
 
     expect(formatRemainingUntil("2026-06-14T14:00:00.000Z", now)).toBe("2 h");

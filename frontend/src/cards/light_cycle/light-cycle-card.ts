@@ -160,7 +160,7 @@ export class KrautControlLightCycleCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     if (!this._poll.running) {
-      this._poll.ensure(() => {
+      const tick = (): void => {
         this._nowMs = Date.now();
         // Force a refresh once past the scheduled switch (+2s grace for backend tick);
         // 60s same-target cooldown prevents hammering if next_transition_utc lags behind.
@@ -171,16 +171,21 @@ export class KrautControlLightCycleCard extends LitElement {
           (typeof document === "undefined" || !document.hidden)
         ) {
           const targetMs = Date.parse(nextUtc);
+          const serverNow = this._widget.serverNowMs(this._nowMs);
           const sameTargetCooldown =
             nextUtc === this._lastBoundaryRefreshKey &&
             this._nowMs - this._lastBoundaryRefreshAtMs < 60_000;
-          if (Number.isFinite(targetMs) && this._nowMs >= targetMs + 2000 && !sameTargetCooldown) {
+          if (Number.isFinite(targetMs) && serverNow >= targetMs + 2000 && !sameTargetCooldown) {
             this._lastBoundaryRefreshKey = nextUtc;
             this._lastBoundaryRefreshAtMs = this._nowMs;
             void this._widget.refresh();
           }
         }
-      }, 30000);
+      };
+      this._poll.ensure(tick, 30000, {
+        pauseWhenHidden: true,
+        onVisible: tick,
+      });
     }
   }
 
@@ -586,13 +591,14 @@ export class KrautControlLightCycleCard extends LitElement {
 
   protected override render(): TemplateResult {
     const data = this._widget.data;
-    if (this._widget.error) {
+    const error = this._widget.error;
+    if (error && !data?.found) {
       return html`
         <ha-card>
           <div class="kc-error-box lc-error" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._widget.error}</span>
+              <span>${error}</span>
             </span>
             <button
               type="button"
@@ -651,8 +657,12 @@ export class KrautControlLightCycleCard extends LitElement {
     const geom = computeLightCycleGeometry(d);
     const liveMin = computeLiveLocalMinutes(d, this._nowMs, this._fetchedAtMs);
     const ratio = formatRatio(d.hours_on ?? 0, d.hours_off ?? 24);
-    const remainMin = computeMinutesUntilTransition(d, this._nowMs);
-    const alerts = computeLightCycleAlerts(d, lang);
+    const remainMin = computeMinutesUntilTransition(d, this._widget.serverNowMs(this._nowMs));
+    const alerts = computeLightCycleAlerts(
+      d,
+      lang,
+      Boolean(this._config.suppress_redundant_alerts),
+    );
 
     const isDayPhase =
       mode === "continuous_light" || (mode === "normal" && Boolean(d.is_lights_on));
@@ -790,6 +800,27 @@ export class KrautControlLightCycleCard extends LitElement {
                       : nothing
                   }
                 </div>
+              </div>
+            `
+            : nothing
+        }
+
+        ${
+          error
+            ? html`
+              <div class="kc-error-box lc-error lc-refresh-error" role="alert">
+                <span class="kc-error-msg">
+                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                  <span>${error}</span>
+                </span>
+                <button
+                  type="button"
+                  class="kc-retry-btn lc-retry-btn"
+                  @click=${this._widget.retry}
+                >
+                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                  ${this._lbl("retry_btn")}
+                </button>
               </div>
             `
             : nothing
@@ -1028,7 +1059,7 @@ export class KrautControlLightCycleCard extends LitElement {
             ? html`
               <button
                 type="button"
-                class="kc-btn-secondary kc-btn-sm lc-shift-cancel-btn"
+                class="kc-btn-secondary lc-shift-cancel-btn"
                 data-cancel-shift="true"
                 ?disabled=${this._cancellingShift}
                 @click=${() => void this._cancelShift(d)}

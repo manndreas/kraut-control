@@ -21,13 +21,9 @@ export function formatDecimal(value: number, decimals: number, lang: string): st
 export function formatCompactDecimal(value: number, maxDecimals: number, lang: string): string {
   if (!Number.isFinite(value)) return "—";
   const fixed = value.toFixed(maxDecimals);
-  const trimmed =
-    maxDecimals > 0 && Math.abs(value - Math.round(value)) < 1e-6
-      ? String(Math.round(value))
-      : maxDecimals === 2 && fixed.endsWith("0")
-        ? fixed.slice(0, -1)
-        : fixed;
-  return isGermanLang(lang) ? trimmed.replace(".", ",") : trimmed;
+  const trimmed = fixed.replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
+  const normalized = trimmed === "-0" ? "0" : trimmed;
+  return isGermanLang(lang) ? normalized.replace(".", ",") : normalized;
 }
 
 /** Format a percentage with locale-appropriate spacing (`88.9%` EN, `88,9 %` DE). */
