@@ -10,11 +10,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import is_grow_light_dimmable
+from ...bindings import get_role_control
 from ...cameras import primary_camera_entity_id
 from ...coercion import days_since as _days_since
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
-    CONF_GROW_LIGHT,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_SHOW_FIELD_GUIDE,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
@@ -28,6 +28,7 @@ from ...coordinator.read_models import (
     resolve_stability_summary,
 )
 from ...engine import (
+    ActuatorRole,
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
@@ -589,7 +590,7 @@ def _build_light_summary(
     now_utc: datetime,
 ) -> OverviewLightPayload | None:
     """Serialize compact grow-light photoperiod summary when a grow light is configured."""
-    grow_light_eid = _opt_str(entry.data.get(CONF_GROW_LIGHT))
+    grow_light_eid = get_role_control(entry.data, ActuatorRole.GROW_LIGHT)
     if grow_light_eid is None:
         return None
 

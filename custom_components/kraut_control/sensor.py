@@ -17,13 +17,13 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_MILLION,
     MATCH_ALL,
     PERCENTAGE,
     EntityCategory,
     UnitOfConductivity,
     UnitOfEnergy,
     UnitOfPressure,
+    UnitOfRatio,
     UnitOfTemperature,
     UnitOfTime,
 )
@@ -32,6 +32,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .activity_log import priority_code
 from .advisors.capabilities import has_configured_power_telemetry as _has_power_telemetry
+from .bindings import has_role_binding
 from .coercion import days_since as _days_since
 from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
@@ -39,9 +40,7 @@ from .const import (
     CONF_CO2_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_PH_SENSOR,
     CONF_PPFD_SENSOR,
@@ -64,6 +63,7 @@ from .coordinator.read_models import (
 )
 from .engine import (
     PLAN_PHASES,
+    ActuatorRole,
     ControllerStatus,
     IrrigationZoneStatus,
     LightsOnShiftState,
@@ -126,7 +126,7 @@ def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
 
 
 def _has_grow_light(coord: KrautControlCoordinator) -> bool:
-    return bool(coord.entry.data.get(CONF_GROW_LIGHT))
+    return has_role_binding(coord.entry.data, ActuatorRole.GROW_LIGHT)
 
 
 def _format_lights_on_shift_attr(shift: LightsOnShiftState | None) -> dict[str, Any] | None:
@@ -182,7 +182,8 @@ def _has_dli_source(coord: KrautControlCoordinator) -> bool:
     if coord.entry.options.get(CONF_PPFD_SENSOR):
         return True
     return (
-        bool(coord.entry.data.get(CONF_GROW_LIGHT)) and _calibrated_nominal_ppfd(coord) is not None
+        has_role_binding(coord.entry.data, ActuatorRole.GROW_LIGHT)
+        and _calibrated_nominal_ppfd(coord) is not None
     )
 
 
@@ -196,7 +197,7 @@ def _dli_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
 
 
 def _has_akf(coord: KrautControlCoordinator) -> bool:
-    return bool(coord.entry.data.get(CONF_EXHAUST_FAN)) and bool(
+    return has_role_binding(coord.entry.data, ActuatorRole.EXHAUST_FAN) and bool(
         coord.entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
     )
 
@@ -492,7 +493,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         key="canopy_co2",
         translation_key="canopy_co2",
         device_class=SensorDeviceClass.CO2,
-        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         capability_fn=lambda c: bool(c.entry.options.get(CONF_CO2_SENSOR)),

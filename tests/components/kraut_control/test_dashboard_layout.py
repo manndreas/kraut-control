@@ -205,18 +205,20 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert lm_entity_reloaded is not None
     assert lm_entity_reloaded.current_option == "manual_percent"
 
-    hass.config_entries.async_update_entry(t1, data={**t1.data, CONF_GROW_LIGHT: "switch.plug"})
+    def _with_light(control: str) -> dict[str, object]:
+        rest = [b for b in t1.data.get("device_bindings", ()) if b.get("role") != "grow_light"]
+        return {**t1.data, "device_bindings": [{"role": "grow_light", "control": control}, *rest]}
+
+    hass.config_entries.async_update_entry(t1, data=_with_light("switch.plug"))
     await hass.async_block_till_done()
     assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
 
-    hass.config_entries.async_update_entry(t1, data={**t1.data, CONF_GROW_LIGHT: "number.pwm"})
+    hass.config_entries.async_update_entry(t1, data=_with_light("number.pwm"))
     await hass.async_block_till_done()
     assert has_dimmable_grow_light(t1.runtime_data.coordinator) is True
 
     hass.states.async_set("light.only_onoff", "on", {"supported_color_modes": ["onoff"]})
-    hass.config_entries.async_update_entry(
-        t1, data={**t1.data, CONF_GROW_LIGHT: "light.only_onoff"}
-    )
+    hass.config_entries.async_update_entry(t1, data=_with_light("light.only_onoff"))
     await hass.async_block_till_done()
     assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
 

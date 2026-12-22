@@ -24,6 +24,7 @@ Original idea numbers are preserved so references from
 | **18** | Setup Capabilities Overview & Data-Driven Hardware Recommendations | `M` | `v0.10.0` |
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
 | **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
+| **22** | Unified Device Bindings (Model, Auto-Grouping, Cross-Device Wiring & Canonical `device_bindings` Storage) | `M`–`L` | `Unreleased` |
 | **23** | Sensor Placement, Per-Channel Safety Fusion & Vertical Stratification | `M`–`L` | `Unreleased` |
 | **24** | Multiple Cameras per Growbox (Named Views, Per-Camera Snapshots, Timelapse, Journal & AI) | `M`–`L` | `Unreleased` |
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
@@ -530,3 +531,18 @@ Original idea numbers are preserved so references from
   `harvest_ready_marked`, DST-safe `2 h` pre-lights-on advisory slot hints, and
   the disabled-by-default diagnostic `harvest_slot_open` binary sensor,
   trigger, and condition with strict one-shot latching per activation.
+
+### 22. Unified Device Bindings (One Physical Device = One Actuator, Many Entities)
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3; optional `energy_sensor`
+  `kWh` field parked alongside `#2`)
+- **Effort:** `M`–`L`
+- **Summary:** Unified all tent actuators under the declarative `DeviceBinding`
+  model (`bindings.py`), generalized `SwitchedPowerAdapter` and
+  `ModeGuardedAdapter`, routed adapter creation through
+  `resolve_tent_bindings` / `build_adapter_from_binding` with same-device
+  auto-grouping and duplicate-control guards, added the internal
+  `device_binding` subentry for cross-device wiring overrides, and migrated all
+  12 legacy flat tent actuator keys in `entry.data` into canonical
+  `entry.data["device_bindings"]` (`CONFIG_ENTRY_MINOR_VERSION = 9`, `ADR-12`)
+  while preserving the concise 3-step `ConfigFlow` UI (Invariant #1).

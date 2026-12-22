@@ -16,13 +16,20 @@ from homeassistant.helpers import selector
 
 from ..activity_log import async_fire_command_event
 from ..bindings import (
+    BINDING_ROLE_CONTROL_DOMAINS,
     ENTITY_BINDING_DOMAINS,
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
+    iter_stored_device_bindings,
+    normalize_stored_device_bindings,
 )
 from ..const import (
     CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_POWER_SENSOR,
+    CONF_BINDING_POWER_SWITCH,
     CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_DEVICE_BINDINGS,
     CONF_HUMIDITY_SENSORS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
@@ -62,11 +69,23 @@ def _matching_keys_in_mapping(mapping: Mapping[str, Any], entity_id: str) -> lis
                 isinstance(item, Mapping) and item.get("entity_id") == entity_id for item in val
             ):
                 matched.append(key)
-        elif key == CONF_TENT_CAMERAS and isinstance(val, list):
-            if any(
-                isinstance(item, Mapping) and item.get("entity_id") == entity_id for item in val
-            ):
-                matched.append(key)
+    return matched
+
+
+def _matching_binding_domains(data: Mapping[str, Any], entity_id: str) -> list[tuple[str, ...]]:
+    """Return allowed domain tuples for every canonical ``device_bindings`` slot referencing id."""
+    if not isinstance(data.get(CONF_DEVICE_BINDINGS), (list, tuple)):
+        return []
+    matched: list[tuple[str, ...]] = []
+    for binding in iter_stored_device_bindings(data):
+        if binding.control == entity_id:
+            matched.append(BINDING_ROLE_CONTROL_DOMAINS[binding.role])
+        if binding.mode_select == entity_id:
+            matched.append(ENTITY_BINDING_DOMAINS[CONF_BINDING_MODE_SELECT])
+        if binding.power_switch == entity_id:
+            matched.append(ENTITY_BINDING_DOMAINS[CONF_BINDING_POWER_SWITCH])
+        if binding.power_sensor == entity_id:
+            matched.append(ENTITY_BINDING_DOMAINS[CONF_BINDING_POWER_SENSOR])
     return matched
 
 
@@ -79,14 +98,16 @@ def _resolve_allowed_domains(entry: ConfigEntry[Any], old_entity_id: str) -> lis
     for sub in entry.subentries.values():
         keys.extend(_matching_keys_in_mapping(sub.data, old_entity_id))
 
-    matched_keys = [k for k in keys if k in ENTITY_BINDING_DOMAINS]
-    domain_sets = [set(ENTITY_BINDING_DOMAINS[k]) for k in matched_keys]
+    domain_tuples: list[tuple[str, ...]] = [
+        *(ENTITY_BINDING_DOMAINS[k] for k in keys if k in ENTITY_BINDING_DOMAINS),
+        *_matching_binding_domains(entry.data, old_entity_id),
+    ]
     # Intersect domains across all fields referencing old_entity_id so one replacement fits
     # every binding; fall back to the old entity's own domain if fields have disjoint rules.
-    if domain_sets:
-        common = set.intersection(*domain_sets)
+    if domain_tuples:
+        common = set.intersection(*(set(tup) for tup in domain_tuples))
         if common:
-            ordered = [d for d in ENTITY_BINDING_DOMAINS[matched_keys[0]] if d in common]
+            ordered = [d for d in domain_tuples[0] if d in common]
             for extra in sorted(common):
                 if extra not in ordered:
                     ordered.append(extra)
@@ -159,6 +180,77 @@ def _can_unbind_entity(
     return True
 
 
+def _replace_entity_in_bindings(
+    raw_bindings: list[Any],
+    old_entity_id: str,
+    new_entity_id: str,
+) -> tuple[list[dict[str, str]], bool]:
+    updated_bindings: list[dict[str, Any]] = []
+    changed = False
+    for item in raw_bindings:
+        if not isinstance(item, Mapping):
+            continue
+        rec = dict(item)
+        for field in ("control", "mode_select", "power_switch", "power_sensor"):
+            if rec.get(field) == old_entity_id:
+                rec[field] = new_entity_id
+                changed = True
+        updated_bindings.append(rec)
+    if not changed:
+        return [], False
+    return normalize_stored_device_bindings(updated_bindings), True
+
+
+def _remove_entity_in_bindings(
+    raw_bindings: list[Any],
+    old_entity_id: str,
+) -> tuple[list[dict[str, str]], bool]:
+    remaining_bindings: list[dict[str, Any]] = []
+    changed = False
+    for item in raw_bindings:
+        if not isinstance(item, Mapping):
+            continue
+        if item.get("control") == old_entity_id:
+            changed = True
+            continue
+        rec = dict(item)
+        for field in ("mode_select", "power_switch", "power_sensor"):
+            if rec.get(field) == old_entity_id:
+                rec.pop(field, None)
+                changed = True
+        remaining_bindings.append(rec)
+    if not changed:
+        return [], False
+    return normalize_stored_device_bindings(remaining_bindings), True
+
+
+def _replace_entity_in_cameras(
+    raw_cameras: list[Any],
+    old_entity_id: str,
+    new_entity_id: str,
+) -> tuple[list[dict[str, str]], bool]:
+    updated_cams: list[dict[str, str]] = []
+    seen_cams: set[str] = set()
+    changed = False
+    for item in raw_cameras:
+        if not isinstance(item, Mapping):
+            continue
+        raw_eid = item.get("entity_id")
+        if not isinstance(raw_eid, str) or not raw_eid:
+            continue
+        target_eid = new_entity_id if raw_eid == old_entity_id else raw_eid
+        if raw_eid == old_entity_id:
+            changed = True
+        if target_eid in seen_cams:
+            continue
+        seen_cams.add(target_eid)
+        cam_entry: dict[str, str] = {"entity_id": target_eid}
+        if isinstance(item.get("label"), str) and item["label"].strip():
+            cam_entry["label"] = item["label"].strip()
+        updated_cams.append(cam_entry)
+    return updated_cams, changed
+
+
 def _replace_entity_in_mapping(
     mapping: dict[str, Any],
     old_entity_id: str,
@@ -173,26 +265,17 @@ def _replace_entity_in_mapping(
             replaced = [new_entity_id if item == old_entity_id else item for item in val]
             mapping[key] = list(dict.fromkeys(replaced))
             changed = True
+        elif key == CONF_DEVICE_BINDINGS and isinstance(val, list):
+            updated_bindings, bindings_changed = _replace_entity_in_bindings(
+                val, old_entity_id, new_entity_id
+            )
+            if bindings_changed:
+                mapping[CONF_DEVICE_BINDINGS] = updated_bindings
+                changed = True
         elif key == CONF_TENT_CAMERAS and isinstance(val, list):
-            updated_cams: list[dict[str, str]] = []
-            seen_cams: set[str] = set()
-            cam_changed = False
-            for item in val:
-                if not isinstance(item, Mapping):
-                    continue
-                raw_eid = item.get("entity_id")
-                if not isinstance(raw_eid, str) or not raw_eid:
-                    continue
-                target_eid = new_entity_id if raw_eid == old_entity_id else raw_eid
-                if raw_eid == old_entity_id:
-                    cam_changed = True
-                if target_eid in seen_cams:
-                    continue
-                seen_cams.add(target_eid)
-                cam_entry: dict[str, str] = {"entity_id": target_eid}
-                if isinstance(item.get("label"), str) and item["label"].strip():
-                    cam_entry["label"] = item["label"].strip()
-                updated_cams.append(cam_entry)
+            updated_cams, cam_changed = _replace_entity_in_cameras(
+                val, old_entity_id, new_entity_id
+            )
             if cam_changed:
                 mapping[CONF_TENT_CAMERAS] = updated_cams
                 if updated_cams:
@@ -224,6 +307,11 @@ def _remove_entity_in_mapping(
             else:
                 mapping.pop(key, None)
             changed = True
+        elif key == CONF_DEVICE_BINDINGS and isinstance(val, list):
+            remaining_bindings, bindings_changed = _remove_entity_in_bindings(val, old_entity_id)
+            if bindings_changed:
+                mapping[CONF_DEVICE_BINDINGS] = remaining_bindings
+                changed = True
         elif key == CONF_TENT_CAMERAS and isinstance(val, list):
             remaining_cams = [
                 dict(item)

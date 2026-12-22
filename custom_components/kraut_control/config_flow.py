@@ -14,8 +14,14 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
+from .bindings import (
+    TENT_LEGACY_ACTUATOR_KEYS,
+    form_draft_to_stored_bindings,
+    stored_bindings_to_form_defaults,
+)
 from .coercion import safe_int as _safe_int
 from .const import (
+    CONF_DEVICE_BINDINGS,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
@@ -63,6 +69,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         self._draft: dict[str, Any] = {}
         self._is_reconfigure = False
         self._reconfigure_baseline: tuple[str, str, int] | None = None
+        self._existing_bindings: Any = None
 
     @staticmethod
     @callback
@@ -149,8 +156,10 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 live_state.active_phase.value,
                 live_day,
             )
+            self._existing_bindings = entry.data.get(CONF_DEVICE_BINDINGS)
             self._draft = {
                 **entry.data,
+                **stored_bindings_to_form_defaults(entry.data),
                 CONF_OPERATING_MODE: live_state.operating_mode.value,
                 CONF_INITIAL_PHASE: live_state.active_phase.value,
                 CONF_PHASE_DAY: live_day,
@@ -217,12 +226,12 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._draft.pop(opt_key, None)
             self._draft.update({k: v for k, v in user_input.items() if v not in ("", None)})
             name = str(self._draft[CONF_NAME])
+            new_data = self._build_entry_data()
 
             if self._is_reconfigure:
                 entry = self._get_reconfigure_entry()
                 store_changed = await self._async_sync_reconfigured_store(entry)
                 new_uid = config_entry_unique_id(name)
-                new_data = dict(self._draft)
                 entry_unchanged = (
                     dict(entry.data) == new_data
                     and entry.title == name
@@ -249,13 +258,23 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                     reload_even_if_entry_is_unchanged=False,
                 )
 
-            return self.async_create_entry(title=name, data=dict(self._draft))
+            return self.async_create_entry(title=name, data=new_data)
 
         return self.async_show_form(
             step_id="climate",
             data_schema=build_step_climate_schema(self._draft),
             last_step=True,
         )
+
+    def _build_entry_data(self) -> dict[str, Any]:
+        """Materialize canonical ``device_bindings`` in ConfigEntry data from the 3-step draft."""
+        stored_bindings = form_draft_to_stored_bindings(
+            self._draft,
+            existing_bindings=self._existing_bindings,
+        )
+        entry_data = {k: v for k, v in self._draft.items() if k not in TENT_LEGACY_ACTUATOR_KEYS}
+        entry_data[CONF_DEVICE_BINDINGS] = stored_bindings
+        return entry_data
 
     async def _async_load_live_state(self, entry: ConfigEntry[Any]) -> StoredGrowboxState:
         """Return in-memory or disk-persisted runtime state for ``entry``."""

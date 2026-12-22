@@ -10,14 +10,13 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from ..adapters import HardwareAdapter
-from ..bindings import collect_referenced_sensor_entities
+from ..bindings import collect_referenced_sensor_entities, get_role_control
 from ..const import (
-    CONF_GROW_LIGHT,
     CONF_PPFD_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
 )
-from ..engine import ControllerStatus, FusedChannelResult, TickResult
+from ..engine import ActuatorRole, ControllerStatus, FusedChannelResult, TickResult
 from ..entity_state import is_missing_or_unavailable
 from ..identifiers import strip_actuator_role_prefix
 from ..lung_room import LungRoomDomainCoordinator
@@ -154,7 +153,7 @@ def _collect_safety_event_faults(
     for ev in result.safety_events:
         if ev.code == "grow_light_no_power":
             acc.add_reason("grow_light_no_power")
-            if (light_eid := _opt_str(entry.data.get(CONF_GROW_LIGHT))) is not None:
+            if (light_eid := get_role_control(entry.data, ActuatorRole.GROW_LIGHT)) is not None:
                 acc.add_entity(light_eid)
             continue
         if ev.code == "grow_light_stuck_on":

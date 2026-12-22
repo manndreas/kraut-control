@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
+from ..bindings import has_role_binding
 from ..cameras import resolve_configured_cameras
 from ..coercion import days_since as _days_since
 from ..coercion import opt_str as _opt_str
@@ -21,7 +22,6 @@ from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_POWER_SENSOR,
@@ -37,7 +37,7 @@ from ..const import (
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
 )
-from ..engine.models import GrowthPhase, UnmetDemandCounters, ZoneKind
+from ..engine.models import ActuatorRole, GrowthPhase, UnmetDemandCounters, ZoneKind
 from ..engine.psychrometrics import evaluate_ventilation_feasibility
 from ..i18n import t
 from ..identifiers import entry_display_name, friendly_entity_name
@@ -288,7 +288,7 @@ def _dli_status_line(coord: KrautControlCoordinator) -> str:
         and float(raw_nom) > 0
         else None
     )
-    has_light = bool(_opt_str(entry.data.get(CONF_GROW_LIGHT)))
+    has_light = has_role_binding(entry.data, ActuatorRole.GROW_LIGHT)
     data = coord.data
     accum_dli = (
         data.result.counters.accumulated_dli_mol_m2_d

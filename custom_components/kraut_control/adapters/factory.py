@@ -16,6 +16,8 @@ from ..bindings import (
     AmbiguousDeviceBinding,
     DeviceBinding,
     TentBindingsResolution,
+    get_role_power_sensor,
+    iter_stored_device_bindings,
 )
 from ..const import (
     CONF_BINDING_CONTROL_ENTITY,
@@ -23,23 +25,8 @@ from ..const import (
     CONF_BINDING_NAME,
     CONF_BINDING_POWER_SENSOR,
     CONF_BINDING_POWER_SWITCH,
-    CONF_CIRCULATION_FANS,
-    CONF_COOLER,
-    CONF_DEHUMIDIFIER,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
-    CONF_EXHAUST_POWER_SENSOR,
-    CONF_EXHAUST_POWER_SWITCH,
-    CONF_GROW_LIGHT,
-    CONF_GROW_LIGHT_MODE_SELECT,
-    CONF_GROW_LIGHT_POWER_SWITCH,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_MIN_DIM_PERCENT,
-    CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
     DEFAULT_MIN_DIM_PERCENT,
     SUBENTRY_TYPE_DEVICE_BINDING,
@@ -668,6 +655,7 @@ def _build_draft_binding(
     role: ActuatorRole,
     control: str,
     sub_wiring: Mapping[str, _SubentryWiring],
+    inline_name: str | None = None,
     inline_mode_select: str | None = None,
     inline_power_switch: str | None = None,
     inline_power_sensor: str | None = None,
@@ -693,7 +681,7 @@ def _build_draft_binding(
     return DeviceBinding(
         role=role,
         control=control,
-        name=sub.name if sub is not None else None,
+        name=(sub.name if sub is not None and sub.name is not None else inline_name),
         mode_select=mode_select,
         power_switch=power_switch,
         power_sensor=power_sensor,
@@ -792,17 +780,15 @@ def resolve_tent_bindings(
     subentry_list = tuple(subentries)
     sub_wiring = _extract_subentry_wiring(subentry_list)
     min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
+    stored_bindings = iter_stored_device_bindings(data)
 
-    # Entities explicitly claimed as mode_select or power_switch by config or wiring subentries.
+    # Entities explicitly claimed as mode_select or power_switch by stored bindings or subentries.
     prebound_aux: set[str] = set()
-    for aux_key in (
-        CONF_GROW_LIGHT_MODE_SELECT,
-        CONF_GROW_LIGHT_POWER_SWITCH,
-        CONF_EXHAUST_MODE_SELECT,
-        CONF_EXHAUST_POWER_SWITCH,
-    ):
-        if (aux_val := _optional_str(data.get(aux_key))) is not None:
-            prebound_aux.add(aux_val)
+    for stored in stored_bindings:
+        if stored.mode_select is not None:
+            prebound_aux.add(stored.mode_select)
+        if stored.power_switch is not None:
+            prebound_aux.add(stored.power_switch)
     for w in sub_wiring.values():
         if w.mode_select is not None:
             prebound_aux.add(w.mode_select)
@@ -810,84 +796,64 @@ def resolve_tent_bindings(
             prebound_aux.add(w.power_switch)
 
     drafts: list[DeviceBinding] = []
+    plain_circ_by_ctrl: dict[str, DeviceBinding] = {}
+    plain_circ_ids: list[str] = []
 
-    if (light_id := _optional_str(data.get(CONF_GROW_LIGHT))) is not None:
+    for stored in stored_bindings:
+        if stored.role is ActuatorRole.CIRCULATION_FAN:
+            if stored.mode_select is None and stored.power_switch is None:
+                plain_circ_by_ctrl[stored.control] = stored
+                plain_circ_ids.append(stored.control)
+                continue
+            drafts.append(
+                _build_draft_binding(
+                    hass,
+                    role=stored.role,
+                    control=stored.control,
+                    sub_wiring=sub_wiring,
+                    inline_name=stored.name,
+                    inline_mode_select=stored.mode_select,
+                    inline_power_switch=stored.power_switch,
+                    inline_power_sensor=stored.power_sensor,
+                )
+            )
+            continue
+
+        inline_power = stored.power_sensor or get_role_power_sensor(data, stored.role, options)
         drafts.append(
             _build_draft_binding(
                 hass,
-                role=ActuatorRole.GROW_LIGHT,
-                control=light_id,
+                role=stored.role,
+                control=stored.control,
                 sub_wiring=sub_wiring,
-                inline_mode_select=_optional_str(data.get(CONF_GROW_LIGHT_MODE_SELECT)),
-                inline_power_switch=_optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)),
-                inline_power_sensor=_optional_str(options.get(CONF_POWER_SENSOR)),
-                min_dim_percent=min_dim,
+                inline_name=stored.name,
+                inline_mode_select=stored.mode_select,
+                inline_power_switch=stored.power_switch,
+                inline_power_sensor=inline_power,
+                min_dim_percent=min_dim if stored.role is ActuatorRole.GROW_LIGHT else 0.0,
             )
         )
 
-    if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
-        drafts.append(
-            _build_draft_binding(
-                hass,
-                role=ActuatorRole.EXHAUST_FAN,
-                control=exhaust_id,
-                sub_wiring=sub_wiring,
-                inline_mode_select=_optional_str(data.get(CONF_EXHAUST_MODE_SELECT)),
-                inline_power_switch=_optional_str(data.get(CONF_EXHAUST_POWER_SWITCH)),
-                inline_power_sensor=_optional_str(data.get(CONF_EXHAUST_POWER_SENSOR)),
-            )
-        )
-
-    circ_ids = list(
-        dict.fromkeys(
-            fan_id.strip()
-            for fan_id in data.get(CONF_CIRCULATION_FANS, ())
-            if isinstance(fan_id, str) and fan_id.strip()
-        )
-    )
     circ_slots, ambiguous_groups = _group_list_role_entities(
         hass,
-        circ_ids,
+        plain_circ_ids,
         role=ActuatorRole.CIRCULATION_FAN,
         prebound_aux_entities=prebound_aux,
     )
     for slot in circ_slots:
+        plain_meta = plain_circ_by_ctrl.get(slot.control)
         drafts.append(
             _build_draft_binding(
                 hass,
                 role=ActuatorRole.CIRCULATION_FAN,
                 control=slot.control,
                 sub_wiring=sub_wiring,
+                inline_name=plain_meta.name if plain_meta is not None else None,
                 inline_mode_select=slot.mode_select,
                 inline_power_switch=slot.power_switch,
+                inline_power_sensor=plain_meta.power_sensor if plain_meta is not None else None,
             )
         )
-
-    appliance_specs: tuple[tuple[str | None, ActuatorRole, str | None], ...] = (
-        (
-            _optional_str(data.get(CONF_HUMIDIFIER)),
-            ActuatorRole.HUMIDIFIER,
-            _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR)),
-        ),
-        (
-            _optional_str(data.get(CONF_DEHUMIDIFIER)),
-            ActuatorRole.DEHUMIDIFIER,
-            _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)),
-        ),
-        (_optional_str(data.get(CONF_HEATER)), ActuatorRole.HEATER, None),
-        (_optional_str(data.get(CONF_COOLER)), ActuatorRole.COOLER, None),
-    )
-    for entity_id, role, inline_power in appliance_specs:
-        if entity_id is not None:
-            drafts.append(
-                _build_draft_binding(
-                    hass,
-                    role=role,
-                    control=entity_id,
-                    sub_wiring=sub_wiring,
-                    inline_power_sensor=inline_power,
-                )
-            )
 
     for sub in subentry_list:
         if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:

@@ -38,6 +38,17 @@ from custom_components.kraut_control.bindings import (
     DeviceBinding,
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
+    form_draft_to_stored_bindings,
+    get_role_binding,
+    get_role_bindings,
+    get_role_control,
+    get_role_controls,
+    get_role_power_sensor,
+    has_role_binding,
+    iter_stored_device_bindings,
+    normalize_stored_device_bindings,
+    serialize_device_binding,
+    stored_bindings_to_form_defaults,
 )
 from custom_components.kraut_control.const import (
     CONF_BINDING_CONTROL_ENTITY,
@@ -45,19 +56,29 @@ from custom_components.kraut_control.const import (
     CONF_BINDING_NAME,
     CONF_BINDING_POWER_SENSOR,
     CONF_BINDING_POWER_SWITCH,
+    CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_COOLER,
+    CONF_DEHUMIDIFIER,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
+    CONF_DEVICE_BINDINGS,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
     CONF_EXHAUST_POWER_SWITCH,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
     CONF_GROW_LIGHT_MODE_SELECT,
     CONF_GROW_LIGHT_POWER_SWITCH,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
+    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
     CONF_TEMP_SENSORS,
     DOMAIN,
     SECTION_ADVANCED_EXHAUST,
@@ -958,8 +979,16 @@ async def test_config_flow_harmonized_advanced_light_and_exhaust_slots(
     assert entry is not None
     await hass.async_block_till_done()
 
-    assert entry.data[CONF_GROW_LIGHT_MODE_SELECT] == "select.led_mode"
-    assert entry.data[CONF_EXHAUST_POWER_SWITCH] == "switch.exh_relay"
+    light_binding = get_role_binding(entry.data, ActuatorRole.GROW_LIGHT)
+    exh_binding = get_role_binding(entry.data, ActuatorRole.EXHAUST_FAN)
+    assert light_binding is not None
+    assert light_binding.mode_select == "select.led_mode"
+    assert light_binding.power_switch == "switch.led_relay"
+    assert exh_binding is not None
+    assert exh_binding.mode_select == "select.exh_mode"
+    assert exh_binding.power_switch == "switch.exh_relay"
+    assert CONF_GROW_LIGHT_MODE_SELECT not in entry.data
+    assert CONF_EXHAUST_POWER_SWITCH not in entry.data
 
     adapters = entry.runtime_data.coordinator.adapters
     light_ad = adapters["number.led_dim"]
@@ -983,3 +1012,427 @@ async def test_config_flow_harmonized_advanced_light_and_exhaust_slots(
     exh_detail_keys = {d.key for d in cap_map["exhaust"].details}
     assert {"zero_watt_relay", "controller_guard"} <= light_detail_keys
     assert {"zero_watt_relay", "controller_guard"} <= exh_detail_keys
+
+
+def test_canonical_stored_device_bindings_api_and_fallbacks() -> None:
+    """Verify canonical device_bindings normalization, role helpers, and form round-trips."""
+    # 1) Serialization sanitizes whitespace and drops self-referencing / switch-on-switch aux
+    assert serialize_device_binding(
+        DeviceBinding(
+            role=ActuatorRole.GROW_LIGHT,
+            control=" light.led ",
+            name="  Main Bar  ",
+            mode_select=" select.led_mode ",
+            power_switch=" switch.led_plug ",
+            power_sensor=" sensor.led_w ",
+        )
+    ) == {
+        "role": "grow_light",
+        "control": "light.led",
+        "name": "Main Bar",
+        "mode_select": "select.led_mode",
+        "power_switch": "switch.led_plug",
+        "power_sensor": "sensor.led_w",
+    }
+    assert serialize_device_binding(
+        DeviceBinding(
+            role=ActuatorRole.HEATER,
+            control="switch.heater",
+            mode_select="switch.heater",
+            power_switch="switch.other_plug",
+        )
+    ) == {"role": "heater", "control": "switch.heater"}
+
+    # 2) Normalization filters malformed entries & deduplicates single vs multi-instance roles
+    normalized = normalize_stored_device_bindings(
+        [
+            "not-a-mapping",
+            {"role": "", "control": "light.skip"},
+            {"role": "grow_light", "control": "  "},
+            {"role": "unknown_role", "control": "switch.skip"},
+            {"role": "irrigation_valve", "control": "valve.skip"},
+            {
+                "role": "grow_light",
+                "control": " light.first ",
+                "mode_select": "select.led_mode",
+                "power_switch": "switch.led_plug",
+                "name": "Primary LED",
+            },
+            {"role": "grow_light", "control": "light.duplicate_ignored"},
+            {"role": "circulation_fan", "control": "fan.clip_1"},
+            {"role": "circulation_fan", "control": "fan.clip_1"},
+            {"role": "circulation_fan", "control": "fan.clip_2"},
+            {
+                "role": "exhaust_fan",
+                "control": "fan.exh",
+                "power_sensor": "sensor.exh_w",
+            },
+            {"role": "humidifier", "control": "humidifier.tent"},
+            {"role": "dehumidifier", "control": "humidifier.dehum"},
+            {"role": "heater", "control": "climate.heater", "power_sensor": "sensor.heat_w"},
+            {"role": "cooler", "control": "climate.cooler"},
+        ]
+    )
+    assert [b["control"] for b in normalized] == [
+        "light.first",
+        "fan.clip_1",
+        "fan.clip_2",
+        "fan.exh",
+        "humidifier.tent",
+        "humidifier.dehum",
+        "climate.heater",
+        "climate.cooler",
+    ]
+    assert normalize_stored_device_bindings(None) == []
+
+    # 3) Empty canonical list never falls back to legacy flat keys; absent key falls back cleanly
+    assert (
+        iter_stored_device_bindings({CONF_DEVICE_BINDINGS: [], CONF_GROW_LIGHT: "light.stale"})
+        == ()
+    )
+    legacy_data = {
+        CONF_GROW_LIGHT: "light.legacy",
+        CONF_GROW_LIGHT_MODE_SELECT: "select.legacy_mode",
+        CONF_GROW_LIGHT_POWER_SWITCH: "switch.legacy_plug",
+        CONF_EXHAUST_FAN: "fan.legacy_exh",
+        CONF_EXHAUST_MODE_SELECT: "select.legacy_exh_mode",
+        CONF_EXHAUST_POWER_SWITCH: "switch.legacy_exh_plug",
+        CONF_EXHAUST_POWER_SENSOR: "sensor.legacy_exh_w",
+        CONF_CIRCULATION_FANS: ["fan.c1", " ", "fan.c1", "fan.c2"],
+        CONF_HUMIDIFIER: "humidifier.leg",
+        CONF_DEHUMIDIFIER: "switch.leg_dehum",
+        CONF_HEATER: "switch.leg_heat",
+        CONF_COOLER: "climate.leg_cool",
+    }
+    legacy_normalized = normalize_stored_device_bindings(None, legacy_data=legacy_data)
+    assert len(legacy_normalized) == 8
+    assert get_role_control(legacy_data, ActuatorRole.GROW_LIGHT) == "light.legacy"
+    assert get_role_controls(legacy_data, ActuatorRole.CIRCULATION_FAN) == ("fan.c1", "fan.c2")
+    assert len(get_role_bindings(legacy_data, ActuatorRole.CIRCULATION_FAN)) == 2
+    assert has_role_binding(legacy_data, ActuatorRole.COOLER) is True
+    assert has_role_binding({CONF_DEVICE_BINDINGS: []}, ActuatorRole.COOLER) is False
+    assert get_role_control({CONF_DEVICE_BINDINGS: []}, ActuatorRole.GROW_LIGHT) is None
+
+    # 4) Power sensor resolution checks binding first, then role option fallback
+    canonical_data = {CONF_DEVICE_BINDINGS: normalized}
+    options = {
+        CONF_POWER_SENSOR: "sensor.opt_light_w",
+        CONF_HUMIDIFIER_POWER_SENSOR: "sensor.opt_hum_w",
+        CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.opt_dehum_w",
+    }
+    assert (
+        get_role_power_sensor(canonical_data, ActuatorRole.EXHAUST_FAN, options) == "sensor.exh_w"
+    )
+    assert get_role_power_sensor(canonical_data, ActuatorRole.HEATER, options) == "sensor.heat_w"
+    assert (
+        get_role_power_sensor(canonical_data, ActuatorRole.GROW_LIGHT, options)
+        == "sensor.opt_light_w"
+    )
+    assert (
+        get_role_power_sensor(canonical_data, ActuatorRole.HUMIDIFIER, options)
+        == "sensor.opt_hum_w"
+    )
+    assert (
+        get_role_power_sensor(canonical_data, ActuatorRole.DEHUMIDIFIER, options)
+        == "sensor.opt_dehum_w"
+    )
+    assert get_role_power_sensor(canonical_data, ActuatorRole.COOLER, options) is None
+    assert get_role_power_sensor(canonical_data, ActuatorRole.HUMIDIFIER) is None
+
+    # 5) Form projection round-trip + metadata preservation on reconfigure
+    projected = stored_bindings_to_form_defaults(canonical_data)
+    assert projected == {
+        CONF_GROW_LIGHT: "light.first",
+        CONF_GROW_LIGHT_MODE_SELECT: "select.led_mode",
+        CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_plug",
+        CONF_EXHAUST_FAN: "fan.exh",
+        CONF_EXHAUST_POWER_SENSOR: "sensor.exh_w",
+        CONF_CIRCULATION_FANS: ["fan.clip_1", "fan.clip_2"],
+        CONF_HUMIDIFIER: "humidifier.tent",
+        CONF_DEHUMIDIFIER: "humidifier.dehum",
+        CONF_HEATER: "climate.heater",
+        CONF_COOLER: "climate.cooler",
+    }
+    assert stored_bindings_to_form_defaults({CONF_DEVICE_BINDINGS: []}) == {}
+
+    reconf_draft = {
+        CONF_GROW_LIGHT: "light.first",
+        # Explicitly cleared mode_select & power_switch on light in Step 2
+        CONF_EXHAUST_FAN: "fan.exh",
+        CONF_EXHAUST_MODE_SELECT: "select.new_exh_mode",
+        CONF_EXHAUST_POWER_SWITCH: "switch.new_exh_plug",
+        CONF_EXHAUST_POWER_SENSOR: "sensor.new_exh_w",
+        CONF_HEATER: "climate.heater",
+        CONF_COOLER: "climate.cooler_replaced",
+    }
+    existing_with_meta = [
+        *normalized,
+    ]
+    rebuilt = form_draft_to_stored_bindings(reconf_draft, existing_bindings=existing_with_meta)
+    rebuilt_by_role = {b["role"]: b for b in rebuilt}
+    # Light preserves custom name, but honors explicit Step 2 clearing of mode/switch
+    assert rebuilt_by_role["grow_light"] == {
+        "role": "grow_light",
+        "control": "light.first",
+        "name": "Primary LED",
+    }
+    # Exhaust honors Step 2 updates
+    assert rebuilt_by_role["exhaust_fan"] == {
+        "role": "exhaust_fan",
+        "control": "fan.exh",
+        "mode_select": "select.new_exh_mode",
+        "power_switch": "switch.new_exh_plug",
+        "power_sensor": "sensor.new_exh_w",
+    }
+    # Heater preserves non-form power_sensor because control entity stayed climate.heater
+    assert rebuilt_by_role["heater"] == {
+        "role": "heater",
+        "control": "climate.heater",
+        "power_sensor": "sensor.heat_w",
+    }
+    # Replaced cooler starts fresh
+    assert rebuilt_by_role["cooler"] == {
+        "role": "cooler",
+        "control": "climate.cooler_replaced",
+    }
+    # Form projection includes exhaust mode/switch when present
+    exh_projected = stored_bindings_to_form_defaults({CONF_DEVICE_BINDINGS: rebuilt})
+    assert exh_projected[CONF_EXHAUST_MODE_SELECT] == "select.new_exh_mode"
+    assert exh_projected[CONF_EXHAUST_POWER_SWITCH] == "switch.new_exh_plug"
+
+    # 6) Referenced-entity collectors work directly on canonical-only device_bindings entries
+    canonical_entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_DEVICE_BINDINGS: normalized,
+        },
+    )
+    assert collect_referenced_actuator_entities(canonical_entry) == {
+        "light.first",
+        "select.led_mode",
+        "switch.led_plug",
+        "fan.clip_1",
+        "fan.clip_2",
+        "fan.exh",
+        "humidifier.tent",
+        "humidifier.dehum",
+        "climate.heater",
+        "climate.cooler",
+    }
+    assert collect_referenced_sensor_entities(canonical_entry) == {
+        "sensor.t1",
+        "sensor.h1",
+        "sensor.exh_w",
+        "sensor.heat_w",
+    }
+    assert get_role_binding(canonical_data, ActuatorRole.HEATER) == DeviceBinding(
+        role=ActuatorRole.HEATER,
+        control="climate.heater",
+        power_sensor="sensor.heat_w",
+    )
+
+
+async def test_config_flow_writes_and_reconfigures_canonical_device_bindings(
+    hass: HomeAssistant,
+) -> None:
+    """Verify 3-step ConfigFlow & Reconfigure write canonical device_bindings and preserve meta."""
+    hass.states.async_set("sensor.t1", "24.0")
+    hass.states.async_set("sensor.h1", "55.0")
+    hass.states.async_set("light.main", "on", {"brightness": 180})
+    hass.states.async_set("fan.exh", "on", {"percentage": 40})
+    hass.states.async_set("fan.clip", "on", {"percentage": 50})
+    hass.states.async_set("climate.heater", "heat")
+
+    s1 = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    s2 = await hass.config_entries.flow.async_configure(
+        str(s1["flow_id"]),
+        {
+            CONF_NAME: "Binding Flow Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    s3 = await hass.config_entries.flow.async_configure(
+        str(s2["flow_id"]),
+        {
+            CONF_GROW_LIGHT: "light.main",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_EXHAUST_FAN: "fan.exh",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.clip"],
+            SECTION_ADVANCED_EXHAUST: {
+                CONF_EXHAUST_POWER_SENSOR: "sensor.exh_w",
+            },
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        str(s3["flow_id"]),
+        {CONF_HEATER: "climate.heater", CONF_OPERATING_MODE: "advisor"},
+    )
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    entry = done["result"]
+    assert entry is not None
+    await hass.async_block_till_done()
+
+    assert entry.data[CONF_DEVICE_BINDINGS] == [
+        {"role": "grow_light", "control": "light.main"},
+        {"role": "exhaust_fan", "control": "fan.exh", "power_sensor": "sensor.exh_w"},
+        {"role": "circulation_fan", "control": "fan.clip"},
+        {"role": "heater", "control": "climate.heater"},
+    ]
+
+    # Attach non-form metadata (custom name & heater power sensor) directly to stored binding,
+    # then run Reconfigure and verify it survives while Step 2/3 changes take effect.
+    updated_bindings = [
+        {"role": "grow_light", "control": "light.main", "name": "Top LED"},
+        {"role": "exhaust_fan", "control": "fan.exh", "power_sensor": "sensor.exh_w"},
+        {"role": "circulation_fan", "control": "fan.clip"},
+        {
+            "role": "heater",
+            "control": "climate.heater",
+            "name": "Oil Radiator",
+            "power_sensor": "sensor.heat_w",
+        },
+    ]
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**entry.data, CONF_DEVICE_BINDINGS: updated_bindings},
+    )
+    await hass.async_block_till_done()
+
+    r1 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    r2 = await hass.config_entries.flow.async_configure(
+        str(r1["flow_id"]),
+        {
+            CONF_NAME: "Binding Flow Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    r3 = await hass.config_entries.flow.async_configure(
+        str(r2["flow_id"]),
+        {
+            CONF_GROW_LIGHT: "light.main",
+            CONF_LIGHTS_ON_TIME: "07:00:00",
+            CONF_EXHAUST_FAN: "fan.exh",
+            CONF_CARBON_FILTER_INSTALLED: True,
+        },
+    )
+    rdone = await hass.config_entries.flow.async_configure(
+        str(r3["flow_id"]),
+        {CONF_HEATER: "climate.heater", CONF_OPERATING_MODE: "advisor"},
+    )
+    assert rdone.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+
+    assert entry.data[CONF_DEVICE_BINDINGS] == [
+        {"role": "grow_light", "control": "light.main", "name": "Top LED"},
+        {"role": "exhaust_fan", "control": "fan.exh"},
+        {
+            "role": "heater",
+            "control": "climate.heater",
+            "name": "Oil Radiator",
+            "power_sensor": "sensor.heat_w",
+        },
+    ]
+    assert CONF_GROW_LIGHT not in entry.data
+    assert CONF_EXHAUST_FAN not in entry.data
+    assert CONF_HEATER not in entry.data
+
+
+async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
+    hass: HomeAssistant,
+) -> None:
+    """Verify factory resolution & repair rebind/unbind on canonical v9 device_bindings."""
+    from custom_components.kraut_control.repairs.flows import (
+        _remove_entity_in_mapping,
+        _replace_entity_in_mapping,
+        _resolve_allowed_domains,
+    )
+
+    hass.states.async_set("fan.circ_explicit", "on", {"percentage": 40})
+    hass.states.async_set("select.circ_mode", "On", {"options": ["Off", "On", "Auto"]})
+    hass.states.async_set("switch.circ_plug", "on")
+    hass.states.async_set("fan.circ_plain", "on", {"percentage": 30})
+    hass.states.async_set("light.main", "on", {"brightness": 180})
+    hass.states.async_set("sensor.circ_w", "12.0", {"unit_of_measurement": "W"})
+
+    canonical_data: dict[str, object] = {
+        CONF_NAME: "V9 Tent",
+        CONF_TEMP_SENSORS: ["sensor.t1"],
+        CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        CONF_DEVICE_BINDINGS: [
+            {
+                "role": "grow_light",
+                "control": "light.main",
+                "name": "Main Bar",
+                "mode_select": "select.led_mode",
+                "power_switch": "switch.led_plug",
+                "power_sensor": "sensor.led_w",
+            },
+            {
+                "role": "circulation_fan",
+                "control": "fan.circ_explicit",
+                "name": "Left Clip",
+                "mode_select": "select.circ_mode",
+                "power_switch": "switch.circ_plug",
+                "power_sensor": "sensor.circ_w",
+            },
+            {
+                "role": "circulation_fan",
+                "control": "fan.circ_plain",
+                "name": "Right Clip",
+            },
+        ],
+    }
+
+    res = resolve_tent_bindings(hass, data=canonical_data, options={})
+    by_ctrl = {b.control: b for b in res.bindings}
+    assert by_ctrl["light.main"].name == "Main Bar"
+    assert by_ctrl["light.main"].power_sensor == "sensor.led_w"
+    assert by_ctrl["fan.circ_explicit"].name == "Left Clip"
+    assert by_ctrl["fan.circ_explicit"].mode_select == "select.circ_mode"
+    assert by_ctrl["fan.circ_explicit"].power_switch == "switch.circ_plug"
+    assert by_ctrl["fan.circ_explicit"].power_sensor == "sensor.circ_w"
+    assert by_ctrl["fan.circ_plain"].name == "Right Clip"
+
+    entry = MockConfigEntry(domain=DOMAIN, data=canonical_data)
+    assert _resolve_allowed_domains(entry, "light.main") == ["light", "switch", "number", "select"]
+    assert _resolve_allowed_domains(entry, "select.led_mode") == ["select"]
+    assert _resolve_allowed_domains(entry, "switch.led_plug") == ["switch"]
+    assert _resolve_allowed_domains(entry, "sensor.led_w") == ["sensor"]
+
+    # Replace control and aux entities inside canonical device_bindings
+    mut_data = dict(canonical_data)
+    assert _replace_entity_in_mapping(mut_data, "light.main", "light.new_bar") is True
+    assert _replace_entity_in_mapping(mut_data, "switch.led_plug", "switch.new_plug") is True
+    assert _replace_entity_in_mapping(mut_data, "sensor.nonexistent", "sensor.other") is False
+    light_after = get_role_binding(mut_data, ActuatorRole.GROW_LIGHT)
+    assert light_after is not None
+    assert light_after.control == "light.new_bar"
+    assert light_after.power_switch == "switch.new_plug"
+    assert light_after.name == "Main Bar"
+
+    # Remove auxiliary field keeps binding; removing control deletes that binding cleanly
+    assert _remove_entity_in_mapping(mut_data, "switch.new_plug") is True
+    light_no_sw = get_role_binding(mut_data, ActuatorRole.GROW_LIGHT)
+    assert light_no_sw is not None and light_no_sw.power_switch is None
+    assert _remove_entity_in_mapping(mut_data, "light.new_bar") is True
+    assert get_role_binding(mut_data, ActuatorRole.GROW_LIGHT) is None
+    assert _remove_entity_in_mapping(mut_data, "fan.circ_explicit") is True
+    assert _remove_entity_in_mapping(mut_data, "fan.circ_plain") is True
+    assert mut_data[CONF_DEVICE_BINDINGS] == []
+    assert _remove_entity_in_mapping(mut_data, "sensor.nonexistent") is False

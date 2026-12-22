@@ -11,13 +11,13 @@ from datetime import datetime
 from statistics import median
 from typing import TYPE_CHECKING, Any, Literal
 
+from ..bindings import has_role_binding
 from ..coercion import days_since, safe_float
 from ..const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
     CONF_BURP_ALERT_RH_PCT,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CONTAINER_NAME,
-    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
     CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -26,6 +26,7 @@ from ..const import (
 )
 from ..engine import (
     LIGHT_LEAK_EVENT_CODES,
+    ActuatorRole,
     GeneticsType,
     GrowthPhase,
     HarvestReadinessEvaluation,
@@ -448,7 +449,7 @@ def compute_carbon_filter_wear(
     counters: Any,
 ) -> CarbonFilterWear | None:
     """Return wear summary when exhaust + activated-carbon filter are enabled."""
-    has_akf = bool(entry.data.get(CONF_EXHAUST_FAN)) and bool(
+    has_akf = has_role_binding(entry.data, ActuatorRole.EXHAUST_FAN) and bool(
         entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
     )
     if not has_akf:

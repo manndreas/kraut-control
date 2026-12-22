@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from ..bindings import TUNING_BOUNDS, binding_domains
+from ..bindings import TUNING_BOUNDS, binding_domains, iter_stored_device_bindings
 from ..coercion import opt_float as _opt_float
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
@@ -26,22 +26,15 @@ from ..const import (
     CONF_BINDING_POWER_SENSOR,
     CONF_BINDING_POWER_SWITCH,
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
-    CONF_COOLER,
     CONF_CUSTOM_VWC_HIGH_PCT,
     CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
-    CONF_DEHUMIDIFIER,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_GROW_LIGHT,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
@@ -915,21 +908,7 @@ def collect_bindable_control_entities(
     include_entity_id: str | None = None,
 ) -> list[str]:
     """Return ordered unique actuator control entity IDs configured on ``entry``."""
-    controls: list[str] = []
-    for key in (
-        CONF_GROW_LIGHT,
-        CONF_EXHAUST_FAN,
-        CONF_HUMIDIFIER,
-        CONF_DEHUMIDIFIER,
-        CONF_HEATER,
-        CONF_COOLER,
-    ):
-        val = entry.data.get(key)
-        if isinstance(val, str) and val.strip():
-            controls.append(val.strip())
-    for item in entry.data.get(CONF_CIRCULATION_FANS, ()):
-        if isinstance(item, str) and item.strip():
-            controls.append(item.strip())
+    controls: list[str] = [binding.control for binding in iter_stored_device_bindings(entry.data)]
     for sub in entry.subentries.values():
         if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
             val = sub.data.get(CONF_IRRIGATION_ACTUATOR)

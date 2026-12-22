@@ -10,12 +10,12 @@ from homeassistant.helpers import issue_registry as ir
 from ..bindings import (
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
+    get_role_control,
 )
 from ..const import (
-    CONF_GROW_LIGHT,
     DOMAIN,
 )
-from ..engine import ControllerStatus
+from ..engine import ActuatorRole, ControllerStatus
 from ..i18n import t
 from ..identifiers import (
     entry_display_name,
@@ -70,7 +70,7 @@ def _collect_power_fault_entities(
     power_fault_eids: list[str] = []
     for ev in data.result.safety_events:
         if ev.code == "grow_light_no_power":
-            light_eid = str(entry.data.get(CONF_GROW_LIGHT, "")).strip()
+            light_eid = get_role_control(entry.data, ActuatorRole.GROW_LIGHT) or ""
             if light_eid and light_eid not in power_fault_eids:
                 power_fault_eids.append(light_eid)
             continue

@@ -10,8 +10,10 @@ from homeassistant.util import dt as dt_util
 
 from ...adapters import HardwareAdapter
 from ...advisors.capabilities import is_grow_light_dimmable
-from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT
+from ...bindings import get_role_control
+from ...const import CONF_GENETICS_TYPE
 from ...engine import (
+    ActuatorRole,
     LightsOnShiftState,
     advance_lights_on_shift,
     evaluate_effective_photoperiod,
@@ -173,12 +175,7 @@ def build_light_cycle_response(
         mode = "normal"
         next_action = "off" if photo_win.is_lights_on else "on"
 
-    grow_light_eid_raw = entry.data.get(CONF_GROW_LIGHT)
-    grow_light_eid = (
-        grow_light_eid_raw.strip()
-        if isinstance(grow_light_eid_raw, str) and grow_light_eid_raw.strip()
-        else None
-    )
+    grow_light_eid = get_role_control(entry.data, ActuatorRole.GROW_LIGHT)
     light_adapter = coord.adapters.get(grow_light_eid) if grow_light_eid is not None else None
     is_dimmable = (
         light_adapter.ui_capability_kind() == "variable"

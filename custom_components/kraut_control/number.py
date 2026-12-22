@@ -33,11 +33,10 @@ from .advisors.capabilities import (
     has_variable_circulation_fan,
     has_variable_exhaust_fan,
 )
-from .bindings import TUNING_BOUNDS
+from .bindings import TUNING_BOUNDS, get_role_control
 from .const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EC_SENSOR,
-    CONF_GROW_LIGHT,
     CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
@@ -75,6 +74,7 @@ from .const import (
     OPT_VPD_OFFSET_KPA,
 )
 from .coordinator import KrautControlCoordinator
+from .engine.models import ActuatorRole
 from .entity import KrautControlEntity
 from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
@@ -180,7 +180,10 @@ def cleanup_orphaned_dimmable_light_entities(
     """
     from .switch import SWITCH_DESCRIPTIONS
 
-    if grow_light_dimmable_status(hass, entry.data.get(CONF_GROW_LIGHT)) is not False:
+    if (
+        grow_light_dimmable_status(hass, get_role_control(entry.data, ActuatorRole.GROW_LIGHT))
+        is not False
+    ):
         return 0
     ent_reg = er.async_get(hass)
     specs: list[tuple[str, str]] = [("select", "light_intensity_mode")]

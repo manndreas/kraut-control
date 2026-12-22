@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#35`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`, `#37`–`#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -36,14 +36,11 @@ and post-`v1.0` subsystems.
 | Prio | ID | Area | Topic | Effort | Risk | Depends on / Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | **P1** | **#7** | Release | Home Assistant Marketplace Default Repository submission | `S` | `Low` | Biggest reach lever for `v1.0` (after live burn-in) |
-| **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
-| **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
-| **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
-| **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
+| **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) + optional per-binding `energy_sensor` (`kWh`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
-| **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
-| **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Post-`v1.0`; requires dedicated `P0` flood-safety plan |
-| **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + KWL throttling & `P0` gas-safety watchdogs | `L` | `High` | Post-`v1.0`; addresses `CG-26`; requires dedicated `P0` plan |
+| **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
+| **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
+| **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + KWL throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; addresses `CG-26`; requires dedicated `P0` plan |
 | **P4** | **#3** | Irrigation | Active peristaltic nutrient & pH dosing (`nutrient_reservoir` subentry) | `L` | `High` | Post-`v1.0` (`ADR-3`); requires dedicated `P0` dosing-safety plan |
 
 ---
@@ -55,7 +52,9 @@ and post-`v1.0` subsystems.
 - **Priority:** `P1` · **Effort:** `S` · **Risk:** `Medium`
 - **Summary:** Allow linking an optional `sensor.*` or `input_number.*` dynamic
   electricity tariff entity (e.g. Tibber, aWATTar, EPEX Spot) in addition to
-  the static `electricity_price_per_kwh` fallback.
+  the static `electricity_price_per_kwh` fallback, and optionally attach a
+  per-binding cumulative `energy_sensor` (`kWh`) slot on `DeviceBinding`
+  records (`ADR-12`).
 - **Guardrails:**
   - Requires incremental per-tick cost integration
     (`run_cost += delta_kwh * max(0.0, current_price)`) persisted in
@@ -175,19 +174,6 @@ and post-`v1.0` subsystems.
 - **Open questions:**
   - Community locale review workflow and minimum completeness bar before
     shipping a new language.
-
-### 22. Unified Device Bindings (One Physical Device = One Actuator, Many Entities)
-
-- **Status:** Stages 1 & 2 shipped (`DeviceBinding`, `SwitchedPowerAdapter`,
-  `ModeGuardedAdapter`, same-device auto-grouping + duplicate-control guard,
-  `device_binding` internal subentry, harmonized light/exhaust advanced
-  sections); Stage 3 (storing all actuators uniformly as bindings) and optional
-  `energy_sensor` (`kWh`, ties into `#2`) remain open for later evaluation.
-- **Priority:** `P3` (Stage 3 only) · **Effort:** `L` (Stage 3) ·
-  **Risk:** `Low` (Stages 1–2 already active)
-- **Remaining Stage 3 scope:** Store all actuators uniformly as bindings once
-  Stage 2 proves out in real-world setups, and optionally attach `energy_sensor`
-  (`kWh`) alongside `#2`.
 
 ### 36. Try-It Demo Instance for Interested Users
 
