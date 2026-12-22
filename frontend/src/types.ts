@@ -17,11 +17,19 @@ export interface HassConnection {
   ): Promise<() => void>;
 }
 
+export interface HassUser {
+  id?: string;
+  name?: string;
+  is_admin?: boolean;
+  is_owner?: boolean;
+}
+
 export interface HomeAssistant {
   language?: string;
   locale?: {
     language?: string;
   };
+  user?: HassUser;
   states?: Record<string, HassEntityState | undefined>;
   connection?: HassConnection;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
@@ -134,6 +142,15 @@ export type {
   RunPhasePlanStatus,
   RunStabilityLevel,
   SensorPlacementKind,
+  SettingsCatalogPayload,
+  SettingsControlDomain,
+  SettingsEntityControl,
+  SettingsGroupPayload,
+  SettingsGrowboxPayload,
+  SettingsHintTone,
+  SettingsRowItem,
+  SettingsSelectOption,
+  SettingsSourceKind,
   SetupAdvisorLocaleData,
   SetupAdvisorReport,
   SetupCapabilityItem,
@@ -436,6 +453,7 @@ export interface FieldGuideUiStrings {
   setup_where_search_placeholder?: string;
   setup_where_search_clear?: string;
   setup_where_empty?: string;
+  setup_where_open_hub?: string;
   setup_where_reset?: string;
   setup_where_sources?: Partial<Record<SettingsFinderSource, string>>;
 }

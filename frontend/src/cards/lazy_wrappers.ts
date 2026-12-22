@@ -212,6 +212,8 @@ const _LOADERS: Readonly<Record<string, () => Promise<CustomElementConstructor>>
   "kraut-control-run-card": async () => (await import("./run/run-card.ts")).KrautControlRunCard,
   "kraut-control-overview-card": async () =>
     (await import("./overview/overview-card.ts")).KrautControlOverviewCard,
+  "kraut-control-settings-card": async () =>
+    (await import("./settings/settings-card.ts")).KrautControlSettingsCard,
 };
 
 export function registerAllLazyCards(): void {

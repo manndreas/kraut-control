@@ -32,6 +32,7 @@ from .const import (
     WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
     WS_TYPE_RUN_OVERVIEW,
+    WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
@@ -42,6 +43,7 @@ from .const import (
     WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
 )
 from .dashboard import (
     build_dashboard_config,
@@ -69,6 +71,7 @@ from .widgets import (
     build_light_cycle_response,
     build_nav_summary_response,
     build_run_overview_response,
+    build_settings_catalog_response,
     resolve_active_timelapse_rel_path,
 )
 from .widgets.common import _resolve_entry_for_widget
@@ -160,6 +163,7 @@ class WidgetCommandSpec:
     extra_fields: tuple[tuple[str, str | None], ...] = ()
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS
     cache_timelapse: bool = False
+    require_admin: bool = False
 
 
 WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
@@ -228,6 +232,15 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
         builder=build_growbox_overview_response,
         topics=_TICK_ONLY_TOPICS,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_SETTINGS_CATALOG,
+        subscribe_type=WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+        builder=build_settings_catalog_response,
+        include_entity_id=False,
+        extra_fields=(("scope", "all"),),
+        topics=ALL_SUBSCRIPTION_TOPICS,
+        require_admin=True,
     ),
 )
 
@@ -540,16 +553,22 @@ def register_ws_commands(hass: HomeAssistant) -> None:
         ),
     )
     for spec in WIDGET_COMMAND_SPECS:
+        oneshot = _make_oneshot_handler(spec)
+        if spec.require_admin:
+            oneshot = websocket_api.require_admin(oneshot)
         websocket_api.async_register_command(
             hass,
             spec.ws_type,
-            _make_oneshot_handler(spec),
+            oneshot,
             _widget_command_schema(spec.ws_type, spec),
         )
         if spec.subscribe_type is not None:
+            sub_handler = _make_subscribe_handler(spec)
+            if spec.require_admin:
+                sub_handler = websocket_api.require_admin(sub_handler)
             websocket_api.async_register_command(
                 hass,
                 spec.subscribe_type,
-                _make_subscribe_handler(spec),
+                sub_handler,
                 _widget_command_schema(spec.subscribe_type, spec),
             )

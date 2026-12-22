@@ -250,6 +250,7 @@
     "subview_journal": "Run & Journal",
     "subview_devices": "Devices & Control",
     "more_views": "More views",
+    "settings_tab": "Settings",
     "lung_room": "Lung Room · {title}",
     "lung_rooms_tab": "Lung Rooms",
     "lung_room_overview": "Room Status",
@@ -305,8 +306,8 @@
     "tile_water_temp": "Water temp",
     "strategy_growbox_not_found": "No KrautControl growbox matching `{growbox}` was found.",
     "strategy_section_empty": "Section `{section}` is currently not configured for **{growbox}**.",
-    "strategy_unknown_section": "Unknown KrautControl section `{section}`. Available sections: `cockpit`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`.",
-    "strategy_unknown_view": "Unknown KrautControl view `{view}`. Available views: `growbox`, `journal`, `devices`, `overview`, `lung_rooms`, `field_guide`.",
+    "strategy_unknown_section": "Unknown KrautControl section `{section}`. Available sections: `cockpit`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`, `settings`.",
+    "strategy_unknown_view": "Unknown KrautControl view `{view}`. Available views: `growbox`, `journal`, `devices`, `overview`, `lung_rooms`, `field_guide`, `settings`.",
     "strategy_no_lung_rooms": "No Lung Room subentry is configured yet."
   },
   "nav_card": {
@@ -1507,5 +1508,487 @@
     "config_show_camera": "Show camera preview",
     "config_navigation_path": "Navigation path (optional)",
     "config_entity": "Growbox entity (optional)"
+  },
+  "settings_card": {
+    "heading": "Settings Hub",
+    "subtitle": "All KrautControl settings in one searchable view",
+    "loading": "Loading settings catalog…",
+    "waiting": "Waiting for KrautControl…",
+    "load_error": "Could not load settings catalog.",
+    "retry": "Retry",
+    "admin_only_title": "Administrator access required",
+    "admin_only_body": "The KrautControl Settings Hub is available to Home Assistant administrators only.",
+    "empty_growbox": "No active KrautControl growbox found.",
+    "search_placeholder": "Search settings, synonyms, or entity IDs…",
+    "search_clear": "Clear search",
+    "search_results": "{shown} / {total} settings",
+    "scope_all": "All",
+    "scope_global": "Global",
+    "filter_all": "All",
+    "filter_modified": "Changed ({count})",
+    "filter_live": "Live controls ({count})",
+    "filter_expert": "Expert ({count})",
+    "reset_filters": "Reset filters",
+    "no_matches": "No settings match your current search or filter.",
+    "badge_modified": "Changed",
+    "badge_expert": "Expert",
+    "badge_reload": "Reloads",
+    "default_prefix": "Default: {value}",
+    "open_integration": "Open in Integration",
+    "open_integration_short": "Integration",
+    "open_entity_details": "Open entity details",
+    "unconfigured_heading": "Optional modules not yet configured ({count})",
+    "add_in_integration": "Add in Integration",
+    "disabled_entity_cta": "Enable in HA",
+    "saving": "Saving…",
+    "saved_toast": "Updated {label}.",
+    "save_error": "Could not update setting:",
+    "dismiss": "Dismiss",
+    "tier_global": "All Growboxes (Global)",
+    "decrease_value": "Decrease {label}",
+    "increase_value": "Increase {label}",
+    "toggle_label": "Toggle {label}",
+    "select_label": "Select {label}",
+    "growbox_switcher_label": "Select growbox"
+  },
+  "settings_hub": {
+    "groups": {
+      "global": "All Growboxes (Global)",
+      "sensors_placement": "Sensors & Placement",
+      "light_photoperiod": "Light & Photoperiod",
+      "exhaust": "Exhaust & Carbon Filter",
+      "circulation": "Circulation",
+      "climate_vpd": "Climate & Leaf VPD",
+      "appliances": "Climate Appliances",
+      "quiet_hours": "Quiet Hours",
+      "lung_room": "Lung Room",
+      "irrigation": "Irrigation Zones",
+      "curing": "Curing Containers",
+      "device_wiring": "Cross-Device Wiring",
+      "auxiliary_safety": "Auxiliary Sensors, Energy & Safety",
+      "camera_export": "Camera, Timelapse & Export"
+    },
+    "sources": {
+      "live_control": "Live control",
+      "options": "Options",
+      "reconfigure": "Setup / Reconfigure",
+      "subentry": "Sub-entry"
+    },
+    "menus": {
+      "live_device_config": "Live Config Entity (inline editable)",
+      "live_lung_room_config": "Lung Room Config Entity (inline editable)",
+      "options_tuning": "Integration → Configure → Climate, Light & Dashboard",
+      "options_placements": "Integration → Configure → Sensor Placements",
+      "options_auxiliary": "Integration → Configure → Auxiliary Sensors, Energy & AI",
+      "options_camera": "Integration → Configure → Camera & Snapshots",
+      "reconfigure_sensors": "Integration → Reconfigure → Step 1 (Sensors & Genetics)",
+      "reconfigure_actuators": "Integration → Reconfigure → Step 2 (Actuators & Light)",
+      "subentry_lung_room": "Integration → Lung Room sub-entry",
+      "subentry_irrigation": "Integration → Irrigation Zone sub-entry",
+      "subentry_phase_recipe": "Integration → Custom Phase Recipe sub-entry",
+      "subentry_curing": "Integration → Curing Container sub-entry",
+      "subentry_device_wiring": "Integration → Device Wiring sub-entry",
+      "ha_profile": "Home Assistant User Profile → Language"
+    },
+    "values": {
+      "on": "On",
+      "off": "Off",
+      "not_set": "Not set",
+      "none_configured": "None configured",
+      "all_canopy": "All canopy (default)",
+      "mixed_ratio": "Mixed ({enabled}/{total} growboxes)",
+      "pause_appliances": "Pause room appliances",
+      "summer_bypass": "Summer bypass",
+      "odor_neg_pressure": "Negative pressure +{pct}%",
+      "snapshots_per_day": "{count} / day"
+    },
+    "hints": {
+      "global_mixed": "Different values across growboxes — align in each growbox's Options if desired.",
+      "shared_lung_rooms_active": "Multiple growboxes share a Lung Room arbiter; room settings apply to all linked tents.",
+      "lights_on_shift_active": "Gradual lights-on shift active: {current} → {target}",
+      "akf_cap_active": "Currently capping phase RH ceiling at 68% to protect the carbon filter.",
+      "ir_leaf_overrides_offset": "Overridden by your live IR leaf temperature sensor while available.",
+      "recipe_active": "Currently active custom phase recipe.",
+      "quiet_active_until": "Active now until {time} (P0–P1 safety guards keep priority).",
+      "quiet_armed_next": "Armed · next window starts at {time}.",
+      "lung_room_shared": "Shared across {count} growboxes ({tents}) — edits apply to all.",
+      "custom_vwc_active": "Custom VWC band active (overrides substrate preset).",
+      "entity_disabled_default": "Disabled by default in HA — enable the entity in Device view for inline editing.",
+      "limit_active": "Currently capping actuator at {applied}% (unconstrained target {target}%).",
+      "limit_safety_purge": "Currently capping safety purge at {applied}% instead of {target}%."
+    },
+    "add_hints": {
+      "light_photoperiod": "No grow light linked. Add one via Integration → Reconfigure.",
+      "exhaust": "No exhaust fan linked. Add one via Integration → Reconfigure.",
+      "circulation": "No circulation fans linked. Add them via Integration → Reconfigure.",
+      "appliances": "No tent humidifier, dehumidifier, heater, or cooler linked yet.",
+      "quiet_hours": "Requires an exhaust or circulation fan (add via Integration → Reconfigure).",
+      "lung_room": "No Lung Room configured. Add a Lung Room sub-entry in the Integration.",
+      "irrigation": "No irrigation zones configured. Add an Irrigation Zone sub-entry in the Integration.",
+      "curing": "No curing containers configured. Add a Curing Container sub-entry in the Integration.",
+      "device_wiring": "No cross-device actuator bindings needed yet. Add a Device Wiring sub-entry only for split smart-plug or UIS pairings.",
+      "camera_export": "No tent camera or auto-export enabled yet. Configure under Options → Camera & Snapshots or Climate, Light & Dashboard."
+    },
+    "enums": {
+      "operating_mode": {
+        "autopilot": "Autopilot",
+        "advisor": "Advisor",
+        "standby": "Standby"
+      },
+      "fusion_strategy": {
+        "average": "Average (outlier-resistant)",
+        "canopy_priority": "Canopy priority",
+        "worst_case": "Worst-case conservative"
+      },
+      "genetics_type": {
+        "photoperiod": "Photoperiod",
+        "autoflower": "Autoflower"
+      },
+      "light_intensity_mode": {
+        "manual_percent": "Manual max %",
+        "phase_preset": "Phase preset %",
+        "ppfd_target": "PPFD target loop"
+      },
+      "ventilation_recovery_type": {
+        "none": "No heat recovery",
+        "wrg": "Heat recovery (HRV)",
+        "erv": "Enthalpy recovery (ERV)"
+      },
+      "standby_release_policy": {
+        "release_only": "Release control only",
+        "apply_baseline_preset": "Apply baseline preset / speed",
+        "restore_previous": "Restore previous state"
+      },
+      "irrigation_mode": {
+        "interval": "Interval schedule",
+        "moisture_autopilot": "Moisture autopilot (VWC)"
+      },
+      "camera_view": {
+        "auto": "Auto (periodic preview)",
+        "live": "Live stream"
+      },
+      "export_format": {
+        "markdown": "Markdown",
+        "json": "JSON"
+      }
+    },
+    "items": {
+      "register_sidebar_dashboard": {
+        "label": "Sidebar dashboard",
+        "desc": "Automatically register the KrautControl Lovelace dashboard in Home Assistant's sidebar."
+      },
+      "show_field_guide": {
+        "label": "Field Guide tab",
+        "desc": "Show the interactive Kraut Field Guide tab on the auto-generated KrautControl dashboard."
+      },
+      "shared_lung_rooms": {
+        "label": "Shared Lung Rooms",
+        "desc": "Coupled Lung Rooms coordinated across one or more growboxes."
+      },
+      "ui_language": {
+        "label": "Interface language",
+        "desc": "Follows your Home Assistant user profile language (English & German built in)."
+      },
+      "temp_sensors": {
+        "label": "Temperature sensors",
+        "desc": "Primary canopy and tent air temperature probes feeding sensor fusion."
+      },
+      "humidity_sensors": {
+        "label": "Humidity sensors",
+        "desc": "Primary canopy and tent relative humidity probes feeding Leaf VPD and mold protection."
+      },
+      "sensor_placements": {
+        "label": "Sensor placements",
+        "desc": "Physical height/role per probe (Canopy, Upper, Lower, Controller probe, or Monitor only) for vertical stratification."
+      },
+      "fusion_strategy": {
+        "label": "Sensor fusion strategy",
+        "desc": "How multiple canopy probes are combined when computing fused temperature and humidity."
+      },
+      "grow_light": {
+        "label": "Grow light",
+        "desc": "Primary grow-light entity (and optional UIS mode select or upstream smart plug)."
+      },
+      "genetics_type": {
+        "label": "Genetics type",
+        "desc": "Photoperiod (18/6 veg, 12/12 flower) or Autoflower (fixed hours-on schedule)."
+      },
+      "lights_on_time": {
+        "label": "Lights-on time",
+        "desc": "Daily start of the photoperiod day window (shift gently mid-run via service or Run card)."
+      },
+      "max_light_intensity": {
+        "label": "Max light intensity",
+        "desc": "Upper brightness cap for dimmable grow lights (clamped before thermal dimming)."
+      },
+      "light_intensity_mode": {
+        "label": "Light intensity mode",
+        "desc": "Choose between fixed Max %, phase-scaled defaults, or closed-loop PPFD target control."
+      },
+      "sunrise_ramp_duration": {
+        "label": "Sunrise / sunset ramp",
+        "desc": "Minutes spent smoothly dimming up at lights-on and down before lights-off."
+      },
+      "inspection_dim_enabled": {
+        "label": "Tending light dim",
+        "desc": "Automatically dim the grow light during maintenance or door-open tending (never overrides dark guard)."
+      },
+      "autoflower_hours_on": {
+        "label": "Autoflower hours on",
+        "desc": "Daily light hours used for Autoflower genetics across vegetative and flowering phases."
+      },
+      "min_dim_percent": {
+        "label": "Minimum dim level",
+        "desc": "Lowest stable dimming percentage supported by your LED driver before switching off."
+      },
+      "heat_limited_light_max_cut_pct": {
+        "label": "Heat-limited light cut",
+        "desc": "Optional P3 light dimming budget when cooling is saturated before reaching P0/P1 thermal thresholds."
+      },
+      "exhaust_fan": {
+        "label": "Exhaust fan",
+        "desc": "Primary tent exhaust actuator (plus optional UIS mode select, smart plug, or power sensor)."
+      },
+      "carbon_filter_installed": {
+        "label": "Carbon filter installed",
+        "desc": "Enables the 68% RH ceiling and humidity-weighted carbon filter wear tracking."
+      },
+      "min_exhaust_speed": {
+        "label": "Minimum exhaust speed",
+        "desc": "Odor-control baseline floor maintaining negative pressure in the tent."
+      },
+      "max_exhaust_speed": {
+        "label": "Maximum exhaust speed",
+        "desc": "Upper speed limit for exhaust noise control (also caps safety purges unless raised)."
+      },
+      "circulation_fans": {
+        "label": "Circulation fans",
+        "desc": "Canopy airflow fans preventing microclimate pockets and mold."
+      },
+      "min_circulation_speed": {
+        "label": "Minimum circulation speed",
+        "desc": "Baseline canopy breeze floor during normal operation."
+      },
+      "max_circulation_speed": {
+        "label": "Maximum circulation speed",
+        "desc": "Upper speed cap to prevent windburn or excess noise."
+      },
+      "circulation_breeze_variation": {
+        "label": "Breeze variation",
+        "desc": "Gently varies circulation fan speed around the target to mimic natural airflow."
+      },
+      "day_temp_offset": {
+        "label": "Day temperature offset",
+        "desc": "Temporary live offset applied to the active phase's daytime temperature band."
+      },
+      "night_temp_offset": {
+        "label": "Night temperature offset",
+        "desc": "Temporary live offset applied to the active phase's nighttime temperature band."
+      },
+      "vpd_offset": {
+        "label": "Leaf VPD offset",
+        "desc": "Temporary live offset shifting the active phase's Leaf VPD target band."
+      },
+      "day_leaf_temp_offset": {
+        "label": "Day leaf-temp offset",
+        "desc": "Assumed leaf-minus-air temperature difference during lights-on when no IR leaf sensor is linked."
+      },
+      "night_leaf_temp_offset": {
+        "label": "Night leaf-temp offset",
+        "desc": "Assumed leaf-minus-air temperature difference during dark periods when no IR leaf sensor is linked."
+      },
+      "propagation_dome_used": {
+        "label": "Propagation dome used",
+        "desc": "Relaxes Seedling humidity alarms when clones/seedlings sit under a humidity dome."
+      },
+      "phase_recipe": {
+        "label": "Custom phase recipe",
+        "desc": "User-defined climate, VPD, and photoperiod profile selectable alongside built-in phases."
+      },
+      "humidifier": {
+        "label": "Tent humidifier",
+        "desc": "Humidifier actuator inside the tent (with optional wattage sensor for empty-tank detection)."
+      },
+      "dehumidifier": {
+        "label": "Tent dehumidifier",
+        "desc": "Dehumidifier actuator inside the tent (with optional wattage sensor for full-tank detection)."
+      },
+      "heater": {
+        "label": "Tent heater",
+        "desc": "Active heater actuator guarding minimum temperature and dew-point spread."
+      },
+      "cooler": {
+        "label": "Tent cooler",
+        "desc": "Active cooler or air conditioner assisting temperature and dehumidification heat-trap control."
+      },
+      "quiet_hours_enabled": {
+        "label": "Quiet-hours schedule",
+        "desc": "Arms the scheduled quiet window; fan speed caps apply only inside the configured start–end hours."
+      },
+      "quiet_hours_window": {
+        "label": "Quiet-hours window",
+        "desc": "Local start and end time during which quiet fan caps apply (P0–P1 safety retains priority)."
+      },
+      "quiet_max_fan_pct": {
+        "label": "Quiet max exhaust",
+        "desc": "Maximum exhaust fan speed allowed during active quiet hours."
+      },
+      "quiet_max_circulation_pct": {
+        "label": "Quiet max circulation",
+        "desc": "Maximum circulation fan speed allowed during active quiet hours."
+      },
+      "lung_room_identity": {
+        "label": "Coupled Lung Room",
+        "desc": "Intake room whose air temperature, humidity, and ventilation are coordinated with this growbox."
+      },
+      "lung_room_max_rh": {
+        "label": "Room mold ceiling",
+        "desc": "P1 structural mold-protection humidity ceiling for the Lung Room."
+      },
+      "lung_room_min_temp": {
+        "label": "Room min comfort temp",
+        "desc": "Minimum living-space comfort temperature respected by Lung Room ventilation and cooling."
+      },
+      "lung_room_max_temp": {
+        "label": "Room max comfort temp",
+        "desc": "Maximum living-space comfort temperature respected by Lung Room heating and ventilation."
+      },
+      "lung_room_min_ventilation": {
+        "label": "Room min ventilation",
+        "desc": "Minimum ventilation / HRV speed floor in the Lung Room."
+      },
+      "lung_room_max_ventilation": {
+        "label": "Room max ventilation",
+        "desc": "Maximum ventilation / HRV speed cap in the Lung Room."
+      },
+      "lung_room_quiet_hours_enabled": {
+        "label": "Room quiet-hours schedule",
+        "desc": "Arms quiet-hours ventilation capping and optional appliance pausing for the Lung Room."
+      },
+      "lung_room_quiet_max_ventilation": {
+        "label": "Room quiet max ventilation",
+        "desc": "Maximum Lung Room ventilation speed during active room quiet hours."
+      },
+      "lung_room_quiet_window": {
+        "label": "Room quiet window",
+        "desc": "Scheduled quiet hours and appliance pause policy for the Lung Room."
+      },
+      "lung_room_ventilation_physics": {
+        "label": "HRV / ERV & odor physics",
+        "desc": "Heat or enthalpy recovery type, automatic summer bypass, and odor negative-pressure balance."
+      },
+      "lung_room_standby_policy": {
+        "label": "Standby release policy",
+        "desc": "Behavior of Lung Room actuators when all linked growboxes enter Standby."
+      },
+      "lung_room_windows": {
+        "label": "Window sensors & delay",
+        "desc": "Room window contacts that pause active room climate appliances after the configured delay."
+      },
+      "irrigation_zone_mode": {
+        "label": "Actuator, substrate & mode",
+        "desc": "Valve/pump entity, substrate dryback preset, and interval vs. moisture-autopilot mode."
+      },
+      "irrigation_zone_vwc": {
+        "label": "Soil moisture & VWC band",
+        "desc": "Linked VWC probe and active target dryback window (substrate preset or custom override)."
+      },
+      "irrigation_zone_watchdogs": {
+        "label": "Pulse, watchdogs & interval",
+        "desc": "Single pulse duration, P0 max pulse watchdog, daily runtime budget, and interval fallback."
+      },
+      "irrigation_zone_reservoir": {
+        "label": "Reservoir & pump sensors",
+        "desc": "Optional empty-tank contact, pump wattage dry-run sensor, and EC/pH/water-temperature probes."
+      },
+      "curing_container_sensor": {
+        "label": "Container sensors",
+        "desc": "Humidity (and optional temperature) sensor inside the curing jar or Grove Bag."
+      },
+      "curing_container_burp": {
+        "label": "Burp alert threshold",
+        "desc": "Relative humidity threshold above which a burping alert is raised."
+      },
+      "device_binding_row": {
+        "label": "Cross-device binding",
+        "desc": "Links an actuator's control entity with a separate smart plug, UIS mode select, or power sensor."
+      },
+      "ir_leaf_temp_sensor": {
+        "label": "IR leaf temperature sensor",
+        "desc": "Direct canopy leaf temperature measurement replacing the static leaf-temp offset."
+      },
+      "tent_door_sensor": {
+        "label": "Tent door sensor",
+        "desc": "Binary contact detecting an open tent door for auto-tending pauses."
+      },
+      "auto_tending_enabled": {
+        "label": "Door auto-tending",
+        "desc": "Automatically pause fans/appliances and optionally dim light while the tent door is open."
+      },
+      "tent_door_open_delay_seconds": {
+        "label": "Door open delay",
+        "desc": "Debounce delay before an open tent door triggers auto-tending."
+      },
+      "leak_sensor": {
+        "label": "Floor leak sensor",
+        "desc": "P0 flood protection sensor triggering immediate irrigation and humidifier cutoffs."
+      },
+      "ppfd_sensor": {
+        "label": "PPFD / Lux sensor",
+        "desc": "Canopy light meter used for DLI tracking and optional PPFD closed-loop dimming."
+      },
+      "lux_to_ppfd_factor": {
+        "label": "Lux → PPFD factor",
+        "desc": "Conversion factor applied when the linked light sensor reports illuminance in lux."
+      },
+      "nominal_ppfd_umol": {
+        "label": "Nominal PPFD at 100%",
+        "desc": "Fallback canopy PPFD estimate at full output when no live PPFD/Lux sensor is linked."
+      },
+      "co2_sensor": {
+        "label": "CO₂ sensor",
+        "desc": "Monitors canopy CO₂ concentration and drives gentle Lung Room fresh-air boosts."
+      },
+      "outdoor_sensors": {
+        "label": "Outdoor weather & RH",
+        "desc": "Outdoor temperature/humidity feed used for HRV recovery feasibility and summer bypass."
+      },
+      "ai_task_entity": {
+        "label": "AI Grow Check task",
+        "desc": "Opt-in Home Assistant AI Task entity powering read-only diagnostics in the Field Guide."
+      },
+      "power_sensors": {
+        "label": "Power & wattage sensors",
+        "desc": "Energy tracking, electricity cost forecasts, and hardware fault / empty-tank detection."
+      },
+      "electricity_price_per_kwh": {
+        "label": "Electricity tariff",
+        "desc": "Static cost per kWh used for run cost and remaining-run forecast estimates."
+      },
+      "manual_hold_minutes": {
+        "label": "Manual override hold",
+        "desc": "Minutes KrautControl yields control after detecting an external manual actuator change."
+      },
+      "tent_camera": {
+        "label": "Tent camera",
+        "desc": "Camera or image entity displayed in Cockpit and used for daytime-only snapshots."
+      },
+      "camera_view": {
+        "label": "Camera view mode",
+        "desc": "Choose between periodic preview frames (Auto) or continuous live streaming."
+      },
+      "camera_snapshots_per_day": {
+        "label": "Daily snapshots",
+        "desc": "Scheduled daytime snapshots captured automatically (strictly blocked during dark periods)."
+      },
+      "camera_timelapse_gif": {
+        "label": "Timelapse GIF",
+        "desc": "Generate animated timelapse GIFs from captured run snapshots."
+      },
+      "auto_export_on_finish": {
+        "label": "Auto-export on run finish",
+        "desc": "Automatically write a Markdown or JSON report when finishing a grow run."
+      }
+    }
   }
 }

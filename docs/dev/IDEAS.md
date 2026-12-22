@@ -266,11 +266,15 @@ and post-`v1.0` subsystems.
     Options-menu titles and guidance wording in EN/DE, and a collapsed
     searchable *"Where is each setting?"* quick-reference panel in the Field
     Guide **My Setup** tab.
-  - **Stage 1 (`M`, read-only hub):** Declarative backend settings catalog
-    served via typed WS (`schemas.py` → `ws_types.ts`) and lazy-loaded
-    admin-only `custom:kraut-control-settings-card` (`scope: all | growbox |
-    <group>`), with inline editing for entity-backed settings and deep links
-    for flows.
+  - **Stage 1 (`M`, shipped):** Declarative backend settings catalog
+    (`settings_catalog.py` & `frontend/widgets/settings_hub.py`) served via
+    admin-only typed WS (`kraut_control/settings_catalog` &
+    `kraut_control/subscribe_settings_catalog`, `schemas.py` → `ws_types.ts`),
+    dedicated top-level **Settings** dashboard tab (`settings`), Field Guide
+    **My Setup** quick-jump link, and lazy-loaded admin-only
+    `custom:kraut-control-settings-card` (`scope: all | global | growbox |
+    <group>`) with inline editing for all 23 `EntityCategory.CONFIG` entities
+    and Integration deep links for flows.
   - **Stage 2 (`L`, single source of truth + inline edit):** Generate options
     flow schemas, config-entity descriptions, docs settings map, and hub from
     one catalog; add validated admin-only WS writes for option-backed settings

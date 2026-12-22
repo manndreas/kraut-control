@@ -188,6 +188,7 @@
     "setup_where_search_placeholder": "Einstellungen suchen (z. B. Nachtruhe, Abluft, VPD, Licht-an, Bewässerung)…",
     "setup_where_search_clear": "Einstellungssuche leeren",
     "setup_where_empty": "Keine passenden Einstellungen gefunden.",
+    "setup_where_open_hub": "Einstellungs-Hub öffnen",
     "setup_where_reset": "Suche zurücksetzen",
     "setup_where_sources": {
       "live_control": "Live-Steuerung",

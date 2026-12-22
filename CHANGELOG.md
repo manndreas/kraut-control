@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Admin-only Searchable Settings Hub (`#26` Stage 1):**
+  Added a declarative backend settings catalog (`settings_catalog.py` &
+  `frontend/widgets/settings_hub.py`) served over typed, strictly
+  `@websocket_api.require_admin`-gated WebSocket commands
+  (`kraut_control/settings_catalog` and
+  `kraut_control/subscribe_settings_catalog`) and rendered via a new
+  code-split lazy-loaded Lovelace card
+  (`custom:kraut-control-settings-card`, supporting `scope: all | global |
+  growbox | <group>`). Added a dedicated top-level **Settings** (`settings`,
+  `mdi:cog-outline`) tab to the auto-generated KrautControl dashboard (plus
+  `view: settings` / `section: settings` strategies and a direct **Open
+  Settings Hub** shortcut inside the Field Guide's **My Setup** Settings
+  Finder). Groups global multi-tent settings and all 13 growbox topic sections
+  with progressive disclosure (unconfigured optional modules collapse into an
+  *Add in Integration* drawer), bilingual multi-token/umlaut/synonym/entity-ID
+  search, **Changed / Live controls / Expert** filter chips, live effective
+  hints (active `limited_actuators` caps, gradual lights-on shifts, quiet-hours
+  window state, AKF `68%` ceiling, IR leaf override, shared Lung Rooms),
+  direct inline editing via native `hass.callService` + `more-info` for all 23
+  `EntityCategory.CONFIG` entities (`number`, `switch`, `select`), Integration
+  deep links with exact menu paths for flow-backed settings, a calm admin-only
+  notice for non-admin users, and verified `360px` / `820px` zero-overflow
+  layout in real Chromium.
+
 - **Settings Map, aligned Options-menu wording & searchable Field Guide Settings Finder (`#26` Stage 0):**
   Added a topic-grouped **Where is each setting?** lookup table in
   `docs/CONTROLS.md` (cross-linked from `docs/SETUP.md` and `docs/DASHBOARD.md`)

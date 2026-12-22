@@ -170,9 +170,9 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     await hass.async_block_till_done()
 
-    # Single-tent dashboard: Growbox + 2 subviews + Lung Room + Field Guide = 5 views
+    # Single-tent dashboard: Growbox + 2 subviews + Lung Room + Field Guide + Settings = 6 views
     single_dash = build_dashboard_config(hass)
-    assert len(single_dash["views"]) == 5
+    assert len(single_dash["views"]) == 6
     assert single_dash["views"][1]["subview"] is True
     assert single_dash["views"][1]["path"] == "repair_tent-journal"
     assert single_dash["views"][1]["back_path"] == "repair_tent"
@@ -181,6 +181,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert single_dash["views"][2]["back_path"] == "repair_tent"
     assert single_dash["views"][3]["path"] == "lung-rooms"
     assert single_dash["views"][4]["path"] == "field-guide"
+    assert single_dash["views"][5]["path"] == "settings"
     # Main tab stays compact: Cockpit, Canopy, Col3, Irrigation, Drying/Curing = 5 sections
     assert len(single_dash["views"][0]["sections"]) == 5
 
@@ -352,12 +353,12 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
         u.startswith("/kraut_control_static/kraut-control-strategy.js?v=") for u in url_mgr.urls
     )
 
-    # 2) Path collision guard for tent named "Overview" (1 overview + 2*3 tent + 1 guide = 8)
+    # 2) Path collision guard for tent named "Overview" (1 overview + 2*3 tent + 1 guide + 1 settings = 9)
     t_over1 = await create_tent(hass, "Overview", with_uis=True)
     t_over2 = await create_tent(hass, "Tent Two")
     dash = build_dashboard_config(hass)
     paths = [v["path"] for v in dash["views"]]
-    assert len(paths) == len(set(paths)) == 8
+    assert len(paths) == len(set(paths)) == 9
 
     # 3) Area-targeted service action (area_id on both device and entity)
     from homeassistant.helpers import entity_registry as er

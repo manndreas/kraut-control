@@ -21,6 +21,7 @@ import { KrautControlNavCard } from "../../src/cards/nav/nav-card.ts";
 import { KrautControlOverviewCard } from "../../src/cards/overview/overview-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase_tip/phase-tip-card.ts";
 import { KrautControlRunCard } from "../../src/cards/run/run-card.ts";
+import { KrautControlSettingsCard } from "../../src/cards/settings/settings-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
 import type {
   ActuatorOverviewPayload,
@@ -34,6 +35,7 @@ import type {
   NavSummaryPayload,
   PhaseTipPayload,
   RunOverviewPayload,
+  SettingsCatalogPayload,
 } from "../../src/types.ts";
 
 async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
@@ -2802,6 +2804,218 @@ test("kraut-control-field-guide-card Setup Settings Finder (#26 Stage 0) has zer
     expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
   } finally {
     globalThis.fetch = origFetch;
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-settings-card (#26 Stage 1) renders cleanly at 360px mobile and 820px desktop with zero horizontal overflow", async () => {
+  const payload: SettingsCatalogPayload = {
+    found: true,
+    language: "en",
+    scope: "all",
+    selected_growbox: "Browser Tent",
+    growbox_names: ["Browser Tent"],
+    integration_url: "/config/integrations/integration/kraut_control",
+    global_group: {
+      key: "global",
+      title: "All Growboxes (Global)",
+      icon: "mdi:earth",
+      configured: true,
+      modified_count: 0,
+      live_count: 0,
+      expert_count: 0,
+      deep_link: "/config/integrations/integration/kraut_control",
+      rows: [
+        {
+          id: "global:register_sidebar_dashboard",
+          key: "register_sidebar_dashboard",
+          group: "global",
+          label: "Sidebar dashboard",
+          description: "Automatically register the KrautControl Lovelace dashboard.",
+          source: "options",
+          source_label: "Options",
+          menu_path: "Integration → Configure → Climate, Light & Dashboard",
+          deep_link: "/config/integrations/integration/kraut_control",
+          value_display: "On",
+          default_display: "On",
+          is_modified: false,
+          is_expert: false,
+          requires_reload: false,
+          keywords: "sidebar dashboard",
+        },
+      ],
+    },
+    growboxes: [
+      {
+        entry_id: "e_browser_settings",
+        name: "Browser Tent",
+        phase: "early_flower",
+        phase_label: "Early / Mid Flower",
+        operating_mode: "autopilot",
+        operating_mode_label: "Autopilot",
+        modified_count: 1,
+        live_count: 3,
+        groups: [
+          {
+            key: "exhaust",
+            title: "Exhaust & Carbon Filter",
+            icon: "mdi:fan",
+            configured: true,
+            modified_count: 1,
+            live_count: 1,
+            expert_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "e_browser_settings:max_exhaust_speed",
+                key: "max_exhaust_speed",
+                group: "exhaust",
+                label: "Maximum exhaust speed",
+                description: "Upper exhaust noise cap.",
+                source: "live_control",
+                source_label: "Live control",
+                menu_path: "Live Config Entity (inline editable)",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "80%",
+                default_display: "100%",
+                unit: "%",
+                is_modified: true,
+                is_expert: false,
+                requires_reload: false,
+                effective_hint: "Currently capping actuator at 80% (unconstrained target 100%).",
+                effective_tone: "warn",
+                keywords: "exhaust max abluft",
+                entity_control: {
+                  entity_id: "number.browser_max_exhaust",
+                  domain: "number",
+                  min: 20,
+                  max: 100,
+                  step: 5,
+                  unit: "%",
+                  disabled_in_registry: false,
+                },
+              },
+            ],
+          },
+          {
+            key: "light_photoperiod",
+            title: "Light & Photoperiod",
+            icon: "mdi:white-balance-sunny",
+            configured: true,
+            modified_count: 0,
+            live_count: 1,
+            expert_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "e_browser_settings:light_intensity_mode",
+                key: "light_intensity_mode",
+                group: "light_photoperiod",
+                label: "Light intensity mode",
+                description: "Choose fixed max %, phase preset, or PPFD target loop.",
+                source: "live_control",
+                source_label: "Live control",
+                menu_path: "Live Config Entity (inline editable)",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "Manual max %",
+                default_display: "Manual max %",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "light mode ppfd",
+                entity_control: {
+                  entity_id: "select.browser_light_mode",
+                  domain: "select",
+                  options: [
+                    { value: "manual_percent", label: "Manual max %" },
+                    { value: "phase_preset", label: "Phase preset %" },
+                  ],
+                  disabled_in_registry: false,
+                },
+              },
+            ],
+          },
+          {
+            key: "quiet_hours",
+            title: "Quiet Hours",
+            icon: "mdi:weather-night",
+            configured: true,
+            modified_count: 0,
+            live_count: 1,
+            expert_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "e_browser_settings:quiet_hours_enabled",
+                key: "quiet_hours_enabled",
+                group: "quiet_hours",
+                label: "Quiet-hours schedule",
+                description: "Arms quiet hours fan cap.",
+                source: "live_control",
+                source_label: "Live control",
+                menu_path: "Live Config Entity (inline editable)",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "On",
+                default_display: "Off",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "quiet hours",
+                entity_control: {
+                  entity_id: "switch.browser_quiet",
+                  domain: "switch",
+                  disabled_in_registry: false,
+                },
+              },
+            ],
+          },
+          {
+            key: "curing",
+            title: "Curing Containers",
+            icon: "mdi:jar-outline",
+            configured: false,
+            modified_count: 0,
+            live_count: 0,
+            expert_count: 0,
+            add_hint: "No curing containers configured.",
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "en",
+      user: { is_admin: true },
+      states: {
+        "number.browser_max_exhaust": { state: "80" },
+        "select.browser_light_mode": { state: "manual_percent" },
+        "switch.browser_quiet": { state: "on" },
+      },
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await waitForShadow<HTMLElement>(card, '[data-row-key="max_exhaust_speed"]');
+    await nextFrame(card);
+
+    // 360px mobile: stacked single-column rows with zero horizontal overflow
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // 820px desktop: 2-column row grid with zero horizontal overflow
+    wrapper.style.width = "820px";
+    await nextFrame(card);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+  } finally {
     wrapper.remove();
   }
 });

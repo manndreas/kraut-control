@@ -1246,3 +1246,100 @@ class GrowboxOverviewPayload(TypedDict):
     server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
+
+
+type SettingsSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
+type SettingsControlDomain = Literal["number", "switch", "select"]
+type SettingsHintTone = Literal["info", "warn", "ok"]
+
+
+class SettingsSelectOption(TypedDict):
+    """Single option in an inline ``select`` entity control inside ``SettingsCatalogPayload``."""
+
+    value: str
+    label: str
+
+
+class SettingsEntityControl(TypedDict):
+    """Inline Home Assistant ``EntityCategory.CONFIG`` control metadata (#26 Stage 1)."""
+
+    entity_id: str
+    domain: SettingsControlDomain
+    min: NotRequired[float | None]
+    max: NotRequired[float | None]
+    step: NotRequired[float | None]
+    unit: NotRequired[str | None]
+    options: NotRequired[list[SettingsSelectOption]]
+    disabled_in_registry: NotRequired[bool]
+
+
+class SettingsRowItem(TypedDict):
+    """Single setting row inside a ``SettingsGroupPayload`` (#26 Stage 1)."""
+
+    id: str
+    key: str
+    group: str
+    label: str
+    description: str
+    source: SettingsSourceKind
+    source_label: str
+    menu_path: str
+    deep_link: str
+    value_display: str
+    default_display: NotRequired[str | None]
+    unit: NotRequired[str | None]
+    is_modified: bool
+    is_expert: bool
+    requires_reload: bool
+    effective_hint: NotRequired[str | None]
+    effective_tone: NotRequired[SettingsHintTone | None]
+    keywords: str
+    entity_control: NotRequired[SettingsEntityControl | None]
+    sub_block_id: NotRequired[str | None]
+    sub_block_label: NotRequired[str | None]
+
+
+class SettingsGroupPayload(TypedDict):
+    """Grouped topic section inside the Settings Hub."""
+
+    key: str
+    title: str
+    icon: str
+    configured: bool
+    modified_count: int
+    live_count: int
+    expert_count: int
+    add_hint: NotRequired[str | None]
+    deep_link: str
+    rows: list[SettingsRowItem]
+
+
+class SettingsGrowboxPayload(TypedDict):
+    """All topic groups for a single loaded growbox in ``SettingsCatalogPayload``."""
+
+    entry_id: str
+    name: str
+    phase: str
+    phase_label: str
+    operating_mode: str
+    operating_mode_label: str
+    status_entity_id: NotRequired[str | None]
+    modified_count: int
+    live_count: int
+    groups: list[SettingsGroupPayload]
+
+
+class SettingsCatalogPayload(TypedDict):
+    """Admin-only payload for ``kraut_control/settings_catalog`` (#26 Stage 1)."""
+
+    found: bool
+    language: str
+    scope: str
+    selected_growbox: NotRequired[str | None]
+    growbox_names: list[str]
+    integration_url: str
+    global_group: NotRequired[SettingsGroupPayload | None]
+    growboxes: list[SettingsGrowboxPayload]
+    server_now_utc: NotRequired[str]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]

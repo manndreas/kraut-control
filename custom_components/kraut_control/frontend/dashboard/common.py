@@ -25,7 +25,7 @@ from ...engine.models import ControllerStatus
 from ...i18n import normalize_language
 from ...identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
-from ..const import FIELD_GUIDE_VIEW_PATH, LUNG_ROOMS_VIEW_PATH
+from ..const import FIELD_GUIDE_VIEW_PATH, LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
 
 _NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
 _LOGBOOK_ROWS = 8
@@ -142,7 +142,7 @@ def _build_entry_paths(
 ) -> dict[str, str]:
     # Reserve built-in tab slugs and check each tent's main/-journal/-devices triple together
     # so user tent names (e.g. "Overview") never collide with generated Lovelace paths.
-    used_paths: set[str] = set()
+    used_paths: set[str] = {SETTINGS_VIEW_PATH}
     if len(loaded_entries) >= 2:
         used_paths.add("overview")
     if has_lung_rooms:

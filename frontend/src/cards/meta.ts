@@ -317,6 +317,69 @@ export const CARD_METAS: readonly CardMeta[] = [
     cardSize: 5,
     gridOptions: { columns: "full", rows: "auto" },
   },
+  {
+    tagName: "kraut-control-settings-card",
+    card: {
+      type: "kraut-control-settings-card",
+      name: "KrautControl Settings Hub",
+      description:
+        "Admin-only searchable Settings Hub grouping global, growbox, and sub-entry configuration with inline live-control editing, changed-from-default badges, active-limit hints, and Integration deep links.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-settings-card",
+      scope: "all",
+      show_header: true,
+    }),
+    configForm: () => ({
+      schema: [
+        {
+          name: "scope",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "all", label: "All (Global + Growboxes)" },
+                { value: "global", label: "Global only" },
+                { value: "growbox", label: "Single Growbox" },
+                { value: "sensors_placement", label: "Sensors & Placement" },
+                { value: "light_photoperiod", label: "Light & Photoperiod" },
+                { value: "exhaust", label: "Exhaust & Carbon Filter" },
+                { value: "circulation", label: "Circulation" },
+                { value: "climate_vpd", label: "Climate & Leaf VPD" },
+                { value: "appliances", label: "Climate Appliances" },
+                { value: "quiet_hours", label: "Quiet Hours" },
+                { value: "lung_room", label: "Lung Room" },
+                { value: "irrigation", label: "Irrigation Zones" },
+                { value: "curing", label: "Curing Containers" },
+                { value: "device_wiring", label: "Cross-Device Wiring" },
+                { value: "auxiliary_safety", label: "Auxiliary Sensors, Energy & Safety" },
+                { value: "camera_export", label: "Camera, Timelapse & Export" },
+              ],
+            },
+          },
+        },
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+      ],
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            scope: "Scope",
+            growbox: "Growbox name (optional)",
+            show_header: "Show card header",
+          },
+          {
+            scope: "Bereich",
+            growbox: "Growbox-Name (optional)",
+            show_header: "Kartenkopf anzeigen",
+          },
+        ),
+    }),
+    cardSize: 6,
+    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
+  },
 ];
 
 const _BY_TAG: ReadonlyMap<string, CardMeta> = new Map(CARD_METAS.map((m) => [m.tagName, m]));

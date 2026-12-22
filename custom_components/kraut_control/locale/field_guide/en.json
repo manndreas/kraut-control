@@ -188,6 +188,7 @@
     "setup_where_search_placeholder": "Search settings (e.g. quiet hours, exhaust, VPD, lights-on, irrigation)…",
     "setup_where_search_clear": "Clear settings search",
     "setup_where_empty": "No matching settings found.",
+    "setup_where_open_hub": "Open Settings Hub",
     "setup_where_reset": "Reset search",
     "setup_where_sources": {
       "live_control": "Live control",

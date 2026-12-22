@@ -3316,6 +3316,22 @@ test("My Setup Settings Finder (#26 Stage 0) starts collapsed, filters bilingual
     await settle(card);
     assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
 
+    // "Open Settings Hub" button inside Settings Finder navigates to the Settings tab
+    let navigatedToSettings = false;
+    const onLoc = () => {
+      navigatedToSettings = window.location.pathname.endsWith("/settings");
+    };
+    window.addEventListener("location-changed", onLoc);
+    try {
+      mustEl<HTMLButtonElement>(
+        root.querySelector("[data-where-open-hub]"),
+        "open settings hub button",
+      ).click();
+      assert.equal(navigatedToSettings, true);
+    } finally {
+      window.removeEventListener("location-changed", onLoc);
+    }
+
     // Clicking summary collapses cleanly again
     mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
     await card.updateComplete;

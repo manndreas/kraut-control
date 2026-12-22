@@ -1056,3 +1056,89 @@ export interface GrowboxOverviewPayload {
   labels?: Record<string, string>;
   empty_message?: string;
 }
+
+export type SettingsSourceKind = "live_control" | "options" | "reconfigure" | "subentry";
+
+export type SettingsControlDomain = "number" | "switch" | "select";
+
+export type SettingsHintTone = "info" | "warn" | "ok";
+
+export interface SettingsSelectOption {
+  value: string;
+  label: string;
+}
+
+export interface SettingsEntityControl {
+  entity_id: string;
+  domain: SettingsControlDomain;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  unit?: string | null;
+  options?: SettingsSelectOption[];
+  disabled_in_registry?: boolean;
+}
+
+export interface SettingsRowItem {
+  id: string;
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+  source: SettingsSourceKind;
+  source_label: string;
+  menu_path: string;
+  deep_link: string;
+  value_display: string;
+  default_display?: string | null;
+  unit?: string | null;
+  is_modified: boolean;
+  is_expert: boolean;
+  requires_reload: boolean;
+  effective_hint?: string | null;
+  effective_tone?: SettingsHintTone | null;
+  keywords: string;
+  entity_control?: SettingsEntityControl | null;
+  sub_block_id?: string | null;
+  sub_block_label?: string | null;
+}
+
+export interface SettingsGroupPayload {
+  key: string;
+  title: string;
+  icon: string;
+  configured: boolean;
+  modified_count: number;
+  live_count: number;
+  expert_count: number;
+  add_hint?: string | null;
+  deep_link: string;
+  rows: SettingsRowItem[];
+}
+
+export interface SettingsGrowboxPayload {
+  entry_id: string;
+  name: string;
+  phase: string;
+  phase_label: string;
+  operating_mode: string;
+  operating_mode_label: string;
+  status_entity_id?: string | null;
+  modified_count: number;
+  live_count: number;
+  groups: SettingsGroupPayload[];
+}
+
+export interface SettingsCatalogPayload {
+  found: boolean;
+  language: string;
+  scope: string;
+  selected_growbox?: string | null;
+  growbox_names: string[];
+  integration_url: string;
+  global_group?: SettingsGroupPayload | null;
+  growboxes: SettingsGrowboxPayload[];
+  server_now_utc?: string;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}

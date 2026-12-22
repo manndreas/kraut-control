@@ -245,6 +245,7 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     { tag: "kraut-control-curing-card", size: 3 },
     { tag: "kraut-control-run-card", size: 4 },
     { tag: "kraut-control-overview-card", size: 5 },
+    { tag: "kraut-control-settings-card", size: 6 },
   ];
 
   // Removed redundant report-download-card must no longer be registered
@@ -331,6 +332,16 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
       assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
       document.documentElement.lang = "de";
       assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
+      document.documentElement.lang = "en";
+      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
+    }
+    if (tag === "kraut-control-settings-card") {
+      const form = ctor.getConfigForm?.();
+      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
+      document.documentElement.lang = "en";
+      assert.equal(form.computeLabel({ name: "scope" }), "Scope");
+      document.documentElement.lang = "de";
+      assert.equal(form.computeLabel({ name: "scope" }), "Bereich");
       document.documentElement.lang = "en";
       assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
     }

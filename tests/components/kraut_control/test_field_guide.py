@@ -488,13 +488,14 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     # German Home Assistant language renders localized Kraut-Guide tab & effective AKF-capped RH
-    # Single tent produces main view + 2 subviews (-journal, -devices) + Field Guide (= 4 views)
+    # Single tent produces main view + 2 subviews (-journal, -devices) + Field Guide + Settings (= 5 views)
     hass.config.language = "de"
     dash_de = build_dashboard_config(hass)
     paths = [v["path"] for v in dash_de["views"]]
-    assert len(paths) == len(set(paths)) == 4
-    assert paths[-1] == FIELD_GUIDE_VIEW_PATH
-    assert dash_de["views"][-1]["title"] == "Kraut-Guide"
+    assert len(paths) == len(set(paths)) == 5
+    assert paths[-2] == FIELD_GUIDE_VIEW_PATH
+    assert paths[-1] == "settings"
+    assert dash_de["views"][-2]["title"] == "Kraut-Guide"
     journal_sub = next(v for v in dash_de["views"] if str(v["path"]).endswith("-journal"))
     assert journal_sub["subview"] is True
     assert journal_sub["back_path"] == dash_de["views"][0]["path"]
@@ -542,7 +543,8 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     dash_multi = build_dashboard_config(hass)
-    guide_card = dash_multi["views"][-1]["sections"][0]["cards"][0]
+    guide_view_multi = next(v for v in dash_multi["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
+    guide_card = guide_view_multi["sections"][0]["cards"][0]
     assert len(guide_card["active_entries"]) == 2
     assert len(guide_card["tent_contexts"]) == 2
     assert guide_card["locale_base_url"] == "/kraut_control_static/field_guide_locale"
@@ -557,7 +559,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert guide_card["live_telemetry"]["leaf_offset_c"] == -1.5
 
     # Setup Advisor is embedded directly in Field Guide card config for bilingual rendering
-    assert len(dash_multi["views"][-1]["sections"]) == 1
+    assert len(guide_view_multi["sections"]) == 1
     assert len(guide_card["setup_advisor"]) == 2
     assert set(guide_card["setup_advisor"][0]["i18n"]) == {"en", "de"}
     assert guide_card["hardware_recipes_url"].endswith("HARDWARE_RECIPES.md")
@@ -576,7 +578,8 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
         result=_dc_replace(orig_data.result, is_lights_on=False),
     )
     dash_night = build_dashboard_config(hass)
-    night_card = dash_night["views"][-1]["sections"][0]["cards"][0]
+    guide_view_night = next(v for v in dash_night["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
+    night_card = guide_view_night["sections"][0]["cards"][0]
     assert night_card["tent_contexts"][0]["is_lights_on"] is False
     assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
     entry.runtime_data.coordinator.data = orig_data
@@ -602,7 +605,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     dash_hidden = build_dashboard_config(hass)
-    assert len(dash_hidden["views"]) == 3
+    assert len(dash_hidden["views"]) == 4
     assert all(v["path"] != FIELD_GUIDE_VIEW_PATH for v in dash_hidden["views"])
     hidden_journal = next(v for v in dash_hidden["views"] if str(v["path"]).endswith("-journal"))
     assert all(
@@ -626,8 +629,9 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     entry.runtime_data.coordinator.data = None
     hass.config.language = "en"
     dash_en = build_dashboard_config(hass)
-    assert dash_en["views"][-1]["title"] == "Field Guide"
-    card_cfg = dash_en["views"][-1]["sections"][0]["cards"][0]
+    guide_view_en = next(v for v in dash_en["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
+    assert guide_view_en["title"] == "Field Guide"
+    card_cfg = guide_view_en["sections"][0]["cards"][0]
     assert "active_substrate" not in card_cfg
     assert "live_telemetry" not in card_cfg
 
@@ -858,7 +862,8 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert cam_card["type"] == "picture-entity"
     assert cam_card["camera_view"] == CAMERA_VIEW_LIVE
 
-    guide_card = dash["views"][-1]["sections"][0]["cards"][0]
+    guide_view = next(v for v in dash["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
+    guide_card = guide_view["sections"][0]["cards"][0]
     assert len(guide_card["active_entries"]) == 1
     dev_labels = {d["i18n"]["en"]["label"] for d in guide_card["active_entries"][0]["deviations"]}
     assert {

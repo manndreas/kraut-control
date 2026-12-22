@@ -22,6 +22,7 @@ export interface SetupTabCallbacks {
   onToggleSettingsFinder?: (open: boolean) => void;
   onSettingsQueryInput?: (value: string) => void;
   onClearSettingsQuery?: () => void;
+  onOpenSettingsHub?: () => void;
 }
 
 export interface SetupTabArgs {
@@ -570,6 +571,7 @@ export function renderSetupTab({
         const placeholder = t.setup_where_search_placeholder || "Search settings…";
         const clearLabel = t.setup_where_search_clear || "Clear search";
         const emptyMsg = t.setup_where_empty || "No matching settings found.";
+        const openHubLabel = t.setup_where_open_hub || "Open Settings Hub";
         const resetLabel = t.setup_where_reset || "Reset search";
 
         return html`
@@ -598,7 +600,30 @@ export function renderSetupTab({
               ></ha-icon>
             </summary>
             <div class="setup-where-body">
-              ${intro ? html`<p class="setup-where-intro">${intro}</p>` : nothing}
+              ${
+                intro || callbacks.onOpenSettingsHub
+                  ? html`
+                    <div class="setup-where-intro-row">
+                      ${intro ? html`<p class="setup-where-intro">${intro}</p>` : nothing}
+                      ${
+                        callbacks.onOpenSettingsHub
+                          ? html`
+                            <button
+                              type="button"
+                              class="kc-btn-secondary setup-where-hub-btn"
+                              data-where-open-hub
+                              @click=${() => callbacks.onOpenSettingsHub?.()}
+                            >
+                              <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
+                              <span>${openHubLabel}</span>
+                            </button>
+                          `
+                          : nothing
+                      }
+                    </div>
+                  `
+                  : nothing
+              }
               <div class="setup-where-search-row">
                 <div class="setup-where-search-wrap">
                   <ha-icon

@@ -11,8 +11,9 @@ All dashboard generation runs in Python via WebSocket
 `kraut_control/actuator_overview`, `kraut_control/journal`,
 `kraut_control/nav_summary`, `kraut_control/climate_targets`,
 `kraut_control/irrigation_overview`, `kraut_control/curing_overview`,
-`kraut_control/run_overview`, and `kraut_control/growbox_overview`, plus live
-server-push subscriptions for all nine reactive cockpit cards), paired with a
+`kraut_control/run_overview`, `kraut_control/growbox_overview`, and the
+admin-only `kraut_control/settings_catalog`, plus live server-push
+subscriptions for all ten reactive cards), paired with a
 code-split TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
 `/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
 hashed card chunks on demand):
@@ -128,6 +129,17 @@ hashed card chunks on demand):
   (11 chapters with thematic icons + 80-term bilingual searchable glossary with
   category chips and one-click filter reset), automatically following Home
   Assistant's configured language.
+- **Dedicated Admin-Only Settings Tab (`settings`):** Automatically appended as
+  a top-level `mdi:cog-outline` tab hosting `custom:kraut-control-settings-card`
+  with global settings across `1..N` growboxes, all 13 per-growbox topic
+  groups, progressive disclosure for unconfigured optional modules, bilingual
+  multi-token/synonym/entity-ID search, **Changed / Live controls / Expert**
+  filter chips, live effective-state hints (active speed caps, quiet hours,
+  lights-on shifts, shared Lung Rooms), inline editing for all live
+  `EntityCategory.CONFIG` entities (`number`, `switch`, `select`) plus
+  `more-info`, and Integration deep links with exact menu paths for flow-backed
+  settings. Non-admin users see a calm administrator-only notice without
+  fetching configuration internals.
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -206,7 +218,7 @@ keeping them live and capability-gated:
 views:
   - strategy:
       type: custom:kraut-control
-      view: growbox              # growbox | journal | devices | overview | lung_rooms | field_guide
+      view: growbox              # growbox | journal | devices | overview | lung_rooms | field_guide | settings
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
 ```
 
@@ -217,12 +229,12 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # overview | cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # overview | cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide | settings
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All twelve Lit custom cards register themselves in Home Assistant's visual **Add
+All thirteen Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 
@@ -374,6 +386,21 @@ automatically via WebSocket:
   type: custom:kraut-control-overview-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_camera: true              # optional (default: true)
+  ```
+
+- **KrautControl Settings Hub (`custom:kraut-control-settings-card`):**
+  Admin-only searchable Settings Hub consolidating global settings across
+  `1..N` growboxes and all 13 growbox topic groups with progressive disclosure
+  for unconfigured modules, **Changed / Live controls / Expert** filter chips,
+  live effective-state hints, direct inline editing for `EntityCategory.CONFIG`
+  entities (`number`, `switch`, `select`) plus `more-info`, and Integration
+  deep links for flow-backed settings:
+
+  ```yaml
+  type: custom:kraut-control-settings-card
+  scope: all                     # all | global | growbox | <topic_group>
+  growbox: Flower Tent 1         # optional when scope is growbox or a topic group
+  show_header: true              # optional (default: true)
   ```
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)

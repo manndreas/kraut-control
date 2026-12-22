@@ -21,6 +21,7 @@ from custom_components.kraut_control.frontend import (
     build_nav_summary_response,
     build_phase_tip_response,
     build_run_overview_response,
+    build_settings_catalog_response,
 )
 from custom_components.kraut_control.frontend.schemas import (
     ActiveEntrySummary,
@@ -62,6 +63,12 @@ from custom_components.kraut_control.frontend.schemas import (
     PhaseTipSubstrateNote,
     PhaseTipTarget,
     RunOverviewPayload,
+    SettingsCatalogPayload,
+    SettingsEntityControl,
+    SettingsGroupPayload,
+    SettingsGrowboxPayload,
+    SettingsRowItem,
+    SettingsSelectOption,
     SetupAdvisorLocaleData,
     SetupAdvisorReport,
     SetupCapabilityItem,
@@ -128,6 +135,7 @@ def test_generated_ws_types_are_in_sync(tmp_path: Path) -> None:
         NavSummaryPayload,
         PhaseTipPayload,
         RunOverviewPayload,
+        SettingsCatalogPayload,
     ):
         hints = typing.get_type_hints(td, include_extras=True)
         assert hints, f"Expected annotations on {td.__name__}"
@@ -224,6 +232,26 @@ def _assert_growbox_overview_matches(overview: Mapping[str, Any]) -> None:
     )
 
 
+def _assert_settings_catalog_matches(payload: Mapping[str, Any]) -> None:
+    _assert_matches_typeddict(payload, SettingsCatalogPayload, label="settings_catalog")
+    if (global_grp := payload.get("global_group")) is not None:
+        _assert_matches_typeddict(global_grp, SettingsGroupPayload, label="settings.global_group")
+        for row in global_grp["rows"]:
+            _assert_matches_typeddict(row, SettingsRowItem, label="settings.global.row")
+    for box in payload["growboxes"]:
+        _assert_matches_typeddict(box, SettingsGrowboxPayload, label="settings.growbox")
+        for grp in box["groups"]:
+            _assert_matches_typeddict(grp, SettingsGroupPayload, label="settings.group")
+            for row in grp["rows"]:
+                _assert_matches_typeddict(row, SettingsRowItem, label="settings.row")
+                if (ctrl := row.get("entity_control")) is not None:
+                    _assert_matches_typeddict(ctrl, SettingsEntityControl, label="settings.ctrl")
+                    for opt in ctrl.get("options", ()):
+                        _assert_matches_typeddict(
+                            opt, SettingsSelectOption, label="settings.ctrl.opt"
+                        )
+
+
 async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) -> None:
     """Real backend WS payload builders must strictly satisfy their TypedDict contracts."""
     entry = await create_tent(hass, "Contract Tent", with_uis=True)
@@ -292,6 +320,9 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     run_overview = build_run_overview_response(hass, growbox=name, language="en")
     _assert_matches_typeddict(run_overview, RunOverviewPayload, label="run_overview")
 
+    settings_cat = build_settings_catalog_response(hass, growbox=name, language="en")
+    _assert_settings_catalog_matches(settings_cat)
+
     # Validate AiUploadPhotoPayload against real kraut_control/ai_upload_photo WS response
     import base64
     from unittest.mock import MagicMock
@@ -338,6 +369,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         ),
         (build_curing_overview_response, CuringOverviewPayload, "curing_overview(not_found)"),
         (build_run_overview_response, RunOverviewPayload, "run_overview(not_found)"),
+        (build_settings_catalog_response, SettingsCatalogPayload, "settings_catalog(not_found)"),
     ):
         nf = fn(hass, growbox="Nonexistent Box", language="en")
         assert nf["found"] is False

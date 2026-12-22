@@ -43,7 +43,7 @@ import type {
   TriageSymptom,
 } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
-import { dispatchMoreInfo } from "../shared.ts";
+import { dispatchMoreInfo, navigateToLovelacePath } from "../shared.ts";
 import { FieldGuideAiController } from "./ai_controller.ts";
 import { FieldGuideCalcController } from "./calc_controller.ts";
 import { buildSymptomPromptText } from "./constants.ts";
@@ -1239,6 +1239,9 @@ export class KrautControlFieldGuideCard extends LitElement {
                 input.focus();
               }
             });
+          },
+          onOpenSettingsHub: () => {
+            navigateToLovelacePath("settings");
           },
         },
       });

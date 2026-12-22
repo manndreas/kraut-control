@@ -908,11 +908,24 @@ export const SETUP_TAB_STYLES = css`
     color: var(--secondary-text-color);
     --mdc-icon-size: 18px;
   }
-  .setup-where-reset-btn {
+  .setup-where-reset-btn,
+  .setup-where-hub-btn {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    flex-shrink: 0;
     --mdc-icon-size: 15px;
+  }
+  .setup-where-intro-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .setup-where-intro-row .setup-where-intro {
+    flex: 1 1 220px;
+    margin: 0;
   }
   @container (max-width: 640px) {
     .setup-where-meta {

@@ -2429,6 +2429,31 @@
         'title': 'Field Guide',
         'type': 'sections',
       }),
+      dict({
+        'icon': 'mdi:cog-outline',
+        'max_columns': 2,
+        'path': 'settings',
+        'sections': list([
+          dict({
+            'cards': list([
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'language': 'en',
+                'scope': 'all',
+                'type': 'custom:kraut-control-settings-card',
+              }),
+            ]),
+            'column_span': 2,
+            'type': 'grid',
+          }),
+        ]),
+        'show_icon_and_title': True,
+        'title': 'Settings',
+        'type': 'sections',
+      }),
     ]),
   })
 # ---
