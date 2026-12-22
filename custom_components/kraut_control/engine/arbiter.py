@@ -27,6 +27,7 @@ from .models import (
     LungRoomStatus,
     OperatingMode,
     PriorityTier,
+    deduplicate_commands,
 )
 
 # Within identical PriorityTier, mold-sensitive late stages outrank vegetative humidity wishes
@@ -86,6 +87,9 @@ class LungRoomArbitrationResult:
     pre_cooling_offset_c: float = 0.0
     pre_cooling_target_temp_c: float | None = None
     pre_cooling_base_temp_c: float | None = None
+    moisture_winner_id: str | None = None
+    thermal_winner_id: str | None = None
+    ventilation_winner_id: str | None = None
 
 
 _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C: Final = 0.5
@@ -151,6 +155,19 @@ def _resolve_thermal_demands(
         heat_demands,
         default_priority,
         priority_of=lambda d: d.thermal_priority,
+    )
+
+
+def _select_thermal_winner(demands: Sequence[LungRoomDemand]) -> LungRoomDemand:
+    """Return the driving demand on one thermal side (priority, then error magnitude, then phase)."""
+    return min(
+        demands,
+        key=lambda d: (
+            int(d.thermal_priority),
+            -d.thermal_error_c,
+            _PHASE_SENSITIVITY_RANK[d.phase],
+            d.growbox_id,
+        ),
     )
 
 
@@ -646,18 +663,22 @@ def _build_balanced_ventilation_command(
     quiet_ceiling: float,
     odor_neg_active: bool,
     odor_offset: float,
-) -> tuple[list[ActuatorCommand], bool, bool] | None:
+) -> tuple[list[ActuatorCommand], bool, bool, LungRoomDemand | None] | None:
     """Compute a smooth intermediate KWL command when cooling & humidifying compete without AC."""
     if targets.ventilation_id is None:
         return None
-    balanced_shares = [
-        d.cooling_vs_humidity_share
+    balanced_candidates = [
+        d
         for d in throttle_demands
         if d.cooling_vs_humidity_share is not None and d.cooling_vs_humidity_share >= 0.35
     ]
-    if not balanced_shares:
+    if not balanced_candidates:
         return None
-    best_share = max(balanced_shares)
+    best_demand = max(
+        balanced_candidates,
+        key=lambda d: (d.cooling_vs_humidity_share or 0.0, -int(d.moisture_priority)),
+    )
+    best_share = best_demand.cooling_vs_humidity_share or 0.0
     raw_balanced = effective_min_vent + ((best_share - 0.35) / 0.65) * (
         mid_vent_cap - effective_min_vent
     )
@@ -688,6 +709,7 @@ def _build_balanced_ventilation_command(
         ],
         False,
         is_active,
+        best_demand if is_active else None,
     )
 
 
@@ -807,10 +829,10 @@ def _build_ventilation_commands(
     moisture_prio: PriorityTier,
     quiet_active: bool = False,
     effective_quiet_max_vent: float | None = None,
-) -> tuple[list[ActuatorCommand], bool, bool]:
+) -> tuple[list[ActuatorCommand], bool, bool, LungRoomDemand | None]:
     """Arbitrate KWL/HRV boost vs humidification throttling within comfort/mold/quiet bounds."""
     if targets.ventilation_id is None:
-        return [], False, False
+        return [], False, False, None
 
     effective_min_vent = max(d.min_room_ventilation_pct for d in active)
     effective_max_vent = max(effective_min_vent, min(d.max_room_ventilation_pct for d in active))
@@ -917,6 +939,7 @@ def _build_ventilation_commands(
                 offset=odor_offset,
             )
         is_active = (extract_pct if extract_pct is not None else supply_pct) > 0.0
+        boost_winner = next((d for d in boost_demands if d.room_mold_breach), boost_demands[0])
         return (
             [
                 ActuatorCommand(
@@ -932,6 +955,7 @@ def _build_ventilation_commands(
             ],
             False,
             is_active,
+            boost_winner if is_active else None,
         )
     if run_hum and throttle_demands:
         # When no closed-room AC is running and cooling urgency is significant (>= 35%), blend
@@ -986,6 +1010,7 @@ def _build_ventilation_commands(
             ],
             True,
             False,
+            throttle_demands[0],
         )
     if odor_neg_active:
         supply_pct, extract_pct = _apply_odor_negative_pressure(
@@ -1008,8 +1033,9 @@ def _build_ventilation_commands(
                 ],
                 False,
                 False,
+                None,
             )
-    return [], False, False
+    return [], False, False, None
 
 
 def _resolve_lung_room_status(
@@ -1203,15 +1229,25 @@ def arbitrate_lung_room(
     eff_run_hum = any(c.role is ActuatorRole.HUMIDIFIER and c.turn_on for c in moisture_cmds)
     eff_run_cool = any(c.role is ActuatorRole.COOLER and c.turn_on for c in thermal_cmds)
     eff_run_heat = any(c.role is ActuatorRole.HEATER and c.turn_on for c in thermal_cmds)
+    # Keep KWL humidification throttling active across brief min-off cycle-guard pauses so
+    # room moisture is not vented right before the humidifier restarts.
+    hum_in_min_off_guard = any(
+        c.role is ActuatorRole.HUMIDIFIER
+        and not c.turn_on
+        and c.reason_key == "min_off_cycle_guard"
+        for c in moisture_cmds
+    )
 
     commands: list[ActuatorCommand] = [*moisture_cmds, *thermal_cmds]
-    vent_cmds, throttled, vent_boost_active = _build_ventilation_commands(
+    vent_cmds, throttled, vent_boost_active, vent_winner = _build_ventilation_commands(
         targets,
         active,
         ranked,
         hum_demands,
         run_dehum=eff_run_dehum if targets.dehumidifier_id is not None else run_dehum,
-        run_hum=eff_run_hum if targets.humidifier_id is not None else run_hum,
+        run_hum=(
+            (eff_run_hum or hum_in_min_off_guard) if targets.humidifier_id is not None else run_hum
+        ),
         run_cool=eff_run_cool if targets.cooler_id is not None else run_cool,
         run_heat=eff_run_heat if targets.heater_id is not None else run_heat,
         moisture_prio=moisture_prio,
@@ -1245,6 +1281,27 @@ def arbitrate_lung_room(
         throttled=throttled,
         vent_boost_active=vent_boost_active,
     )
+    moisture_winner: LungRoomDemand | None = (
+        dehum_demands[0]
+        if (eff_run_dehum and dehum_demands)
+        else (hum_demands[0] if (eff_run_hum and hum_demands) else None)
+    )
+    thermal_winner: LungRoomDemand | None = (
+        _select_thermal_winner(cool_demands)
+        if (eff_run_cool and cool_demands)
+        else (_select_thermal_winner(heat_demands) if (eff_run_heat and heat_demands) else None)
+    )
+    mold_winner = next((d for d in ranked if d.room_mold_breach), None)
+    winning_growbox_id, winning_priority = _resolve_winning_growbox(
+        room_status=room_status,
+        ranked=ranked,
+        leader=leader,
+        mold_winner=mold_winner,
+        moisture_winner=moisture_winner,
+        thermal_winner=thermal_winner,
+        vent_winner=vent_winner,
+    )
+
     cool_cmd_target = next(
         (c.level_pct for c in thermal_cmds if c.role is ActuatorRole.COOLER and c.turn_on),
         None,
@@ -1259,12 +1316,12 @@ def arbitrate_lung_room(
     ]
     return LungRoomArbitrationResult(
         all_standby=False,
-        winning_growbox_id=leader.growbox_id,
-        winning_priority=leader.priority,
+        winning_growbox_id=winning_growbox_id,
+        winning_priority=winning_priority,
         effective_max_room_rh_pct=effective_max_rh,
         window_open_paused=False,
         transient_ventilation_throttled=throttled,
-        commands=_deduplicate_commands(commands),
+        commands=deduplicate_commands(commands),
         status=room_status,
         quiet_hours_active=quiet_active,
         pre_cooling_active=pre_cool_active,
@@ -1273,36 +1330,51 @@ def arbitrate_lung_room(
         pre_cooling_base_temp_c=(
             min(pre_cool_bases) if (pre_cool_active and pre_cool_bases) else None
         ),
+        moisture_winner_id=moisture_winner.growbox_id if moisture_winner is not None else None,
+        thermal_winner_id=thermal_winner.growbox_id if thermal_winner is not None else None,
+        ventilation_winner_id=vent_winner.growbox_id if vent_winner is not None else None,
     )
 
 
-def _deduplicate_commands(commands: Sequence[ActuatorCommand]) -> tuple[ActuatorCommand, ...]:
-    """Ensure each shared entity ID receives at most one winning command per tick."""
-    by_id: dict[str, ActuatorCommand] = {}
-    for cmd in commands:
-        prev = by_id.get(cmd.actuator_id)
-        if prev is None:
-            by_id[cmd.actuator_id] = cmd
-            continue
-        # P0/P1 non-idle OFF cutoffs beat lower-tier turn_on commands on shared entity IDs;
-        # otherwise an active turn_on wins over an idle OFF from another role.
-        prev_safety_cutoff = (
-            not prev.turn_on
-            and prev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-            and prev.reason_key != "idle"
-        )
-        cmd_safety_cutoff = (
-            not cmd.turn_on
-            and cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-            and cmd.reason_key != "idle"
-        )
-        if prev_safety_cutoff and int(prev.priority) < int(cmd.priority):
-            continue
-        if cmd_safety_cutoff and int(cmd.priority) < int(prev.priority):
-            by_id[cmd.actuator_id] = cmd
-            continue
-        if (cmd.turn_on and not prev.turn_on) or (
-            cmd.turn_on == prev.turn_on and int(cmd.priority) < int(prev.priority)
-        ):
-            by_id[cmd.actuator_id] = cmd
-    return tuple(by_id.values())
+def _has_active_room_request(demand: LungRoomDemand) -> bool:
+    return (
+        demand.room_mold_breach
+        or demand.request_dehumidify
+        or demand.request_humidify
+        or demand.request_cool
+        or demand.request_heat
+        or demand.request_co2_ventilation
+    )
+
+
+def _resolve_winning_growbox(
+    *,
+    room_status: LungRoomStatus,
+    ranked: Sequence[LungRoomDemand],
+    leader: LungRoomDemand,
+    mold_winner: LungRoomDemand | None,
+    moisture_winner: LungRoomDemand | None,
+    thermal_winner: LungRoomDemand | None,
+    vent_winner: LungRoomDemand | None,
+) -> tuple[str, PriorityTier]:
+    """Resolve the headline driving growbox and priority matching ``room_status``."""
+    if room_status is LungRoomStatus.MOLD_GUARD and mold_winner is not None:
+        return mold_winner.growbox_id, PriorityTier.P1_CROP_AND_MOLD_GUARD
+    if (
+        room_status in (LungRoomStatus.DEHUMIDIFYING, LungRoomStatus.HUMIDIFYING)
+        and moisture_winner is not None
+    ):
+        return moisture_winner.growbox_id, moisture_winner.moisture_priority
+    if (
+        room_status in (LungRoomStatus.COOLING, LungRoomStatus.HEATING)
+        and thermal_winner is not None
+    ):
+        return thermal_winner.growbox_id, thermal_winner.thermal_priority
+    if room_status is LungRoomStatus.VENTILATION_THROTTLED and vent_winner is not None:
+        return vent_winner.growbox_id, vent_winner.moisture_priority
+    if room_status is LungRoomStatus.VENTILATION_BOOST and vent_winner is not None:
+        return vent_winner.growbox_id, vent_winner.ventilation_priority
+    # Never report an idle box as winning while another participating box holds an active demand.
+    first_demanding = next((d for d in ranked if _has_active_room_request(d)), None)
+    chosen = first_demanding if first_demanding is not None else leader
+    return chosen.growbox_id, chosen.priority

@@ -16,6 +16,7 @@ from ..engine import (
     TickResult,
     TickSnapshot,
     command_rank,
+    deduplicate_commands,
 )
 from .activity import build_command_before_dispatch
 from .irrigation import IrrigationZoneRuntime
@@ -48,7 +49,8 @@ def select_winning_irrigation_commands(
 ) -> list[tuple[ActuatorCommand, str, str]]:
     """Select priority-winning irrigation commands eligible for dispatch."""
     is_autopilot = coordinator.stored_state.operating_mode is OperatingMode.AUTOPILOT
-    irr_winning: dict[str, tuple[ActuatorCommand, str, str]] = {}
+    eligible_cmds: list[ActuatorCommand] = []
+    eligible_meta: dict[int, tuple[str, str]] = {}
     for z_id, rt in irrigation_runtimes.items():
         cmd = rt.result.command
         prev_z = prev_zone_states.get(z_id)
@@ -68,10 +70,9 @@ def select_winning_irrigation_commands(
             or is_safety_cutoff
         ):
             continue
-        prev_entry = irr_winning.get(cmd.actuator_id)
-        if prev_entry is None or command_rank(cmd) < command_rank(prev_entry[0]):
-            irr_winning[cmd.actuator_id] = (cmd, z_id, rt.config.name)
-    return list(irr_winning.values())
+        eligible_cmds.append(cmd)
+        eligible_meta[id(cmd)] = (z_id, rt.config.name)
+    return [(cmd, *eligible_meta[id(cmd)]) for cmd in deduplicate_commands(eligible_cmds)]
 
 
 async def async_dispatch_tent_command(

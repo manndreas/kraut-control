@@ -992,15 +992,15 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
         LungRoomAssistContext,
         LungRoomStatus,
         UnmetDemandCounters,
+        deduplicate_commands,
         reconcile_lung_room_assist,
     )
-    from custom_components.kraut_control.engine.arbiter import _deduplicate_commands
 
     now = datetime(2026, 7, 15, 23, 30, tzinfo=UTC)
     prev_tick = now - timedelta(minutes=30)
 
-    # R2-04 (1): _deduplicate_commands never lets P3 turn_on=True override a P1 safety cutoff
-    dedup = _deduplicate_commands(
+    # deduplicate_commands never lets P3 turn_on=True override a P1 safety cutoff
+    dedup = deduplicate_commands(
         (
             ActuatorCommand(
                 "climate.combo",
@@ -1022,7 +1022,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert dedup[0].turn_on is False
     assert dedup[0].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    dedup_rev = _deduplicate_commands(
+    dedup_rev = deduplicate_commands(
         (
             ActuatorCommand(
                 "climate.combo",
@@ -2670,3 +2670,297 @@ def test_axis_priority_isolation_prevents_cycle_guard_quiet_and_multi_tent_bleed
     assert multi_t_cmds["climate.room_ac"].turn_on is True
     assert multi_t_cmds["climate.room_heat"].turn_on is False
     assert multi_t_cmds["switch.room_dehum"].turn_on is True
+
+
+def test_reconcile_uses_transition_temp_band_after_lights_off() -> None:
+    """Lights-just-turned-off warm tent inside the 45-min transition ramp does not accrue cooling saturation."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LungRoomArbitrationResult,
+        LungRoomAssistContext,
+        LungRoomStatus,
+        reconcile_lung_room_assist,
+    )
+
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25, night 20-21
+    # 18:05 is 5 min into dark period: interpolated band ~23.56-24.56 °C (not raw night 20-21 °C!)
+    now = datetime(2026, 6, 15, 18, 5, tzinfo=UTC)
+    prev_tick = now - timedelta(minutes=5)
+    snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(18, 5),
+        local_dt=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.4, 48.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 46.0),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        counters=PersistentCounters(
+            last_tick_utc=prev_tick,
+            saturation_active_seconds=(("room_assist:cooler", 1500.0),),
+        ),
+    )
+    raw = evaluate_tick(snap, growbox_id="tent_a")
+    assert raw.is_lights_on is False
+    # Simulate an active room cooler assist (e.g., driven by a sibling tent)
+    ac_targets = SharedLungRoomTargets(cooler_id="climate.room_ac")
+    arb_ac = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_a",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=62.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                "climate.room_ac",
+                ActuatorRole.COOLER,
+                True,
+                level_pct=19.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_room_cool",
+            ),
+        ),
+        status=LungRoomStatus.COOLING,
+    )
+    # Attach a cooling demand to prove temp_err against the interpolated band (0.0 °C) prevents saturation
+    from dataclasses import replace as dc_replace
+
+    forced_raw = dc_replace(
+        raw,
+        lung_room_demand=dc_replace(raw.lung_room_demand, request_cool=True)
+        if raw.lung_room_demand is not None
+        else None,
+    )
+    reconciled = reconcile_lung_room_assist(
+        forced_raw,
+        snapshot=snap,
+        assist=LungRoomAssistContext(targets=ac_targets, arbitration=arb_ac),
+    )
+    assert dict(reconciled.capacity_states).get("lung_room:cooler") is None
+    assert dict(reconciled.counters.role_load)["lung_room:cooler"].saturated_hours == 0.0
+    assert (
+        dict(reconciled.counters.saturation_active_seconds).get("room_assist:cooler", 0.0) < 1500.0
+    )
+
+
+def test_arbiter_axis_accurate_winner_thermal_override_and_idle_box() -> None:
+    """Arbiter reports the actual active axis winner and never misreports an idle box or thermal loser."""
+    from custom_components.kraut_control.engine import (
+        LungRoomAssistContext,
+        LungRoomStatus,
+        reconcile_lung_room_assist,
+    )
+
+    targets = SharedLungRoomTargets(
+        dehumidifier_id="switch.room_dehum",
+        humidifier_id="switch.room_hum",
+        cooler_id="climate.room_ac",
+        heater_id="climate.room_heat",
+    )
+
+    # 1) Thermal-error tiebreak: Box A (LATE_FLOWER, minor heat err=0.4) vs Box B (SEEDLING, large cool err=3.0)
+    #    Box B wins COOLING -> winning_growbox_id == "box_b", thermal_winner_id == "box_b".
+    box_a_heat = LungRoomDemand(
+        growbox_id="box_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_heat=True,
+        thermal_error_c=0.4,
+        target_room_temp_c=23.0,
+    )
+    box_b_cool = LungRoomDemand(
+        growbox_id="box_b",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.SEEDLING,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        thermal_error_c=3.0,
+        target_room_temp_c=19.0,
+    )
+    arb_cool = arbitrate_lung_room((box_a_heat, box_b_cool), targets)
+    assert arb_cool.status is LungRoomStatus.COOLING
+    assert arb_cool.winning_growbox_id == "box_b"
+    assert arb_cool.thermal_winner_id == "box_b"
+
+    # Reconcile Box A (too cold, no tent heater): must recognize sibling preemption by Box B!
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    snap_a = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=resolve_effective_targets(GrowthPhase.LATE_FLOWER),  # day 22-24 °C
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.6, 45.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+    )
+    raw_a = evaluate_tick(snap_a, growbox_id="box_a")
+    assert raw_a.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_a.reason_key == "out_of_range_too_cold"
+    rec_a = reconcile_lung_room_assist(
+        raw_a,
+        snapshot=snap_a,
+        assist=LungRoomAssistContext(targets=targets, arbitration=arb_cool),
+    )
+    assert rec_a.reason_key == "out_of_range_lung_room_sibling_priority"
+    assert rec_a.climate_conflict == "shared_lung_room_priority"
+
+    # Even if Box A ALSO wins DEHUMIDIFYING (making headline status DEHUMIDIFYING & winner box_a),
+    # thermal_winner_id is still box_b so Box A's cold shortfall still detects sibling preemption!
+    box_a_dehum_heat = LungRoomDemand(
+        growbox_id="box_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+        request_heat=True,
+        thermal_error_c=0.4,
+        target_room_temp_c=23.0,
+    )
+    arb_split = arbitrate_lung_room((box_a_dehum_heat, box_b_cool), targets)
+    assert arb_split.status is LungRoomStatus.DEHUMIDIFYING
+    assert arb_split.winning_growbox_id == "box_a"
+    assert arb_split.moisture_winner_id == "box_a"
+    assert arb_split.thermal_winner_id == "box_b"
+    rec_a_split = reconcile_lung_room_assist(
+        raw_a,
+        snapshot=snap_a,
+        assist=LungRoomAssistContext(targets=targets, arbitration=arb_split),
+    )
+    assert rec_a_split.reason_key == "out_of_range_lung_room_sibling_priority"
+
+    # 2) Idle higher-sensitivity box (DRYING) must NEVER be reported as winner while Box B drives room
+    idle_drying = LungRoomDemand(
+        growbox_id="box_drying_idle",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.DRYING,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+    active_veg = LungRoomDemand(
+        growbox_id="box_veg_active",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        target_room_rh_pct=58.0,
+    )
+    arb_idle_vs_active = arbitrate_lung_room((idle_drying, active_veg), targets)
+    assert arb_idle_vs_active.status is LungRoomStatus.HUMIDIFYING
+    assert arb_idle_vs_active.winning_growbox_id == "box_veg_active"
+    assert arb_idle_vs_active.moisture_winner_id == "box_veg_active"
+
+
+def test_unified_deduplicate_commands_and_kwl_throttle_during_hum_min_off_guard() -> None:
+    """deduplicate_commands enforces unified ranking; KWL stays throttled across humidifier min-off pause."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LungRoomStatus,
+        deduplicate_commands,
+    )
+
+    # 1) Unified deduplicate_commands SSOT edge cases
+    p0_off = ActuatorCommand(
+        "switch.shared",
+        ActuatorRole.IRRIGATION_VALVE,
+        False,
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        reason_key="emergency_leak_lockout",
+    )
+    p1_idle_off = ActuatorCommand(
+        "switch.shared",
+        ActuatorRole.HEATER,
+        False,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        reason_key="idle",
+    )
+    p3_on = ActuatorCommand(
+        "switch.shared",
+        ActuatorRole.COOLER,
+        True,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key="arbiter_room_cool",
+    )
+    p2_off = ActuatorCommand(
+        "switch.shared",
+        ActuatorRole.HEATER,
+        False,
+        priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        reason_key="paused_tending",
+    )
+    p3_off = ActuatorCommand(
+        "switch.shared",
+        ActuatorRole.HEATER,
+        False,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key="idle",
+    )
+    # P0 safety cutoff beats P3 ON
+    assert deduplicate_commands((p3_on, p0_off))[0] == p0_off
+    # P1 idle OFF yields to active P3 ON
+    assert deduplicate_commands((p1_idle_off, p3_on))[0] == p3_on
+    # P2 OFF beats P3 OFF when both are OFF
+    assert deduplicate_commands((p3_off, p2_off))[0] == p2_off
+    # existing dict merging works
+    merged = deduplicate_commands((p0_off,), existing={"switch.shared": p3_on})
+    assert merged == (p0_off,)
+
+    # 2) KWL humidification throttling persists during brief humidifier min_off_cycle_guard pause,
+    #    while quiet-hours pause does NOT throttle KWL.
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    targets = SharedLungRoomTargets(
+        humidifier_id="humidifier.room_hum",
+        ventilation_id="fan.kwl",
+    )
+    hum_demand = LungRoomDemand(
+        growbox_id="tent_veg",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        min_room_ventilation_pct=15.0,
+        max_room_ventilation_pct=75.0,
+        target_room_rh_pct=58.0,
+    )
+    hum_states = {
+        "humidifier.room_hum": ActuatorStateSnapshot(
+            "humidifier.room_hum",
+            ActuatorRole.HUMIDIFIER,
+            is_on=False,
+            last_changed_at=now - timedelta(seconds=60),  # < 180s min_off_cycle_guard
+        )
+    }
+    arb_min_off = arbitrate_lung_room(
+        (hum_demand,),
+        targets,
+        actuator_states=hum_states,
+        now_utc=now,
+    )
+    cmds_min_off = {c.actuator_id: c for c in arb_min_off.commands}
+    assert cmds_min_off["humidifier.room_hum"].turn_on is False
+    assert cmds_min_off["humidifier.room_hum"].reason_key == "min_off_cycle_guard"
+    assert arb_min_off.transient_ventilation_throttled is True
+    assert cmds_min_off["fan.kwl"].reason_key == "arbiter_throttle_for_humidification"
+    assert arb_min_off.status is LungRoomStatus.VENTILATION_THROTTLED
+
+    # Quiet-paused humidifier (genuinely off) must NOT throttle KWL
+    quiet_hum_demand = LungRoomDemand(
+        growbox_id="tent_veg",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        quiet_hours_active=True,
+        quiet_pause_appliances=True,
+        min_room_ventilation_pct=15.0,
+        max_room_ventilation_pct=75.0,
+        target_room_rh_pct=58.0,
+    )
+    arb_quiet = arbitrate_lung_room((quiet_hum_demand,), targets)
+    assert arb_quiet.transient_ventilation_throttled is False

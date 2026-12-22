@@ -121,6 +121,7 @@ def _persistent_counters_to_dict(counters: PersistentCounters) -> dict[str, Any]
         "lung_cool_baseline_tent_temp_c": _finite_optional_round(
             counters.lung_cool_baseline_tent_temp_c, 2
         ),
+        "lung_cool_no_benefit": bool(counters.lung_cool_no_benefit),
         "drying_equilibrium_hours": _finite_round(counters.drying_equilibrium_hours, 4),
         "drying_intervention_seconds": _finite_round(counters.drying_intervention_seconds, 2),
         "lamp_warmup_rise_c": _finite_optional_round(counters.lamp_warmup_rise_c, 3),
@@ -1263,6 +1264,7 @@ def _parse_persistent_counters(raw: Any) -> PersistentCounters:
         ),
         lung_cool_baseline_room_temp_c=base_room_t,
         lung_cool_baseline_tent_temp_c=base_tent_t,
+        lung_cool_no_benefit=bool(raw.get("lung_cool_no_benefit", False)),
         drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
         drying_intervention_seconds=_non_negative_float(raw.get("drying_intervention_seconds")),
         lamp_warmup_rise_c=lamp_warmup_rise,

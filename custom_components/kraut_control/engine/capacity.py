@@ -43,6 +43,12 @@ _BINARY_APPLIANCE_ROLES: Final[tuple[ActuatorRole, ...]] = (
 _BINARY_APPLIANCE_ROLE_KEYS: Final[frozenset[str]] = frozenset(
     r.value for r in _BINARY_APPLIANCE_ROLES
 )
+LUNG_ROOM_ROLE_LOAD_PREFIX: Final = "lung_room:"
+
+
+def lung_room_role_load_key(role: ActuatorRole) -> str:
+    """Return the dedicated Lung-Room key for ``role_load`` and ``capacity_states``."""
+    return f"{LUNG_ROOM_ROLE_LOAD_PREFIX}{role.value}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,6 +529,8 @@ def reconcile_lung_assist_capacity(
         (ActuatorRole.HUMIDIFIER, inp.hum_assisted, inp.req_hum),
     )
     suppress_rollback: dict[ActuatorRole, bool] = {}
+    vent_demand_credited = False
+    vent_sat_credited = False
 
     for role, assisted, requested in axes:
         timer_key = f"room_assist:{role.value}"
@@ -555,33 +563,45 @@ def reconcile_lung_assist_capacity(
         else:
             sat_map.pop(timer_key, None)
 
-        if not sustained or inp.dt_obs_hours <= 0.0:
+        if not (assisted and requested) or inp.dt_obs_hours <= 0.0:
             continue
 
         if has_dedicated_appliance:
-            # Dedicated room appliance is running continuously at capacity: credit its role_load.
-            target_key = role.value
+            # Separate Lung-Room appliance counters from tent appliances so dual setups
+            # never double-count demand or saturation hours into the same role_load key.
+            target_key = lung_room_role_load_key(role)
             rl = load_map.get(target_key, RoleLoadCounters())
             load_map[target_key] = replace(
                 rl,
                 demand_hours=round(rl.demand_hours + inp.dt_obs_hours, 4),
-                saturated_hours=round(rl.saturated_hours + inp.dt_obs_hours, 4),
+                saturated_hours=round(
+                    rl.saturated_hours + (inp.dt_obs_hours if sustained else 0.0), 4
+                ),
             )
-            if state_map.get(target_key) != "user_limited":
+            if sustained and state_map.get(target_key) != "user_limited":
                 state_map[target_key] = "at_capacity"
         else:
-            # Passive KWL boost alone cannot hold the tent after 30 min: stop erasing unmet_demand
-            # so Setup Advisor sees the shortfall (CG-25), and mark room ventilation at capacity.
             vent_key = ActuatorRole.ROOM_VENTILATION.value
-            vent_rl = load_map.get(vent_key, RoleLoadCounters())
-            load_map[vent_key] = replace(
-                vent_rl,
-                demand_hours=round(vent_rl.demand_hours + inp.dt_obs_hours, 4),
-                saturated_hours=round(vent_rl.saturated_hours + inp.dt_obs_hours, 4),
-            )
-            if state_map.get(vent_key) != "user_limited":
-                state_map[vent_key] = "at_capacity"
-            suppress_rollback[role] = True
+            if not vent_demand_credited:
+                vent_rl = load_map.get(vent_key, RoleLoadCounters())
+                load_map[vent_key] = replace(
+                    vent_rl,
+                    demand_hours=round(vent_rl.demand_hours + inp.dt_obs_hours, 4),
+                )
+                vent_demand_credited = True
+            if sustained:
+                # Passive KWL boost alone cannot hold the tent after 30 min: stop erasing
+                # unmet_demand so Setup Advisor sees the shortfall, and mark KWL at capacity.
+                if not vent_sat_credited:
+                    vent_rl = load_map.get(vent_key, RoleLoadCounters())
+                    load_map[vent_key] = replace(
+                        vent_rl,
+                        saturated_hours=round(vent_rl.saturated_hours + inp.dt_obs_hours, 4),
+                    )
+                    vent_sat_credited = True
+                if state_map.get(vent_key) != "user_limited":
+                    state_map[vent_key] = "at_capacity"
+                suppress_rollback[role] = True
 
     return LungAssistCapacityOutcome(
         role_load=tuple(sorted((k, v) for k, v in load_map.items() if _is_nonempty_role_load(v))),

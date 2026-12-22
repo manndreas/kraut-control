@@ -889,3 +889,64 @@ async def test_export_helper_edge_branches(hass: HomeAssistant) -> None:
     )
     assert no_valid["samples"] == 0
     assert "day_night_summary" not in no_valid
+
+
+def test_climate_series_ignores_empty_samples_and_unsorted_phase_windows() -> None:
+    """Empty/non-finite samples are excluded from counts; unsorted phase_windows classify identically."""
+    from custom_components.kraut_control.engine.climate_series import (
+        HourlyMetricSample,
+        PhasePhotoperiodWindow,
+        _aggregate_samples,
+        _select_phase_window,
+        aggregate_day_night_series,
+    )
+
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    empty_samples = [
+        HourlyMetricSample(t0, "2026-07-01", "day", None, None, None),
+        HourlyMetricSample(
+            t0 + timedelta(hours=1), "2026-07-01", "day", float("nan"), float("inf"), None
+        ),
+    ]
+    assert _aggregate_samples(empty_samples) is None
+
+    mixed = [
+        *empty_samples,
+        HourlyMetricSample(t0 + timedelta(hours=2), "2026-07-01", "day", 22.0, 23.0, 24.0),
+    ]
+    agg = _aggregate_samples(mixed)
+    assert agg is not None
+    assert agg.samples == 1
+    assert agg.min_val == 22.0
+    assert agg.mean_val == 23.0
+    assert agg.max_val == 24.0
+
+    daily, summary = aggregate_day_night_series(empty_samples)
+    assert daily[0].day is None
+    assert summary.day_samples == 0
+
+    w_veg = PhasePhotoperiodWindow(
+        phase=GrowthPhase.EARLY_VEG,
+        started_at_utc=datetime(2026, 6, 1, 0, 0, tzinfo=UTC),
+        ended_at_utc=datetime(2026, 6, 20, 0, 0, tzinfo=UTC),
+        hours_on=18.0,
+        lock_light_off=False,
+    )
+    w_flower = PhasePhotoperiodWindow(
+        phase=GrowthPhase.EARLY_FLOWER,
+        started_at_utc=datetime(2026, 6, 25, 0, 0, tzinfo=UTC),
+        ended_at_utc=None,
+        hours_on=12.0,
+        lock_light_off=False,
+    )
+    sorted_wins = (w_veg, w_flower)
+    unsorted_wins = (w_flower, w_veg)
+    for probe in (
+        datetime(2026, 5, 25, 0, 0, tzinfo=UTC),  # before earliest window -> earliest fallback
+        datetime(2026, 6, 10, 0, 0, tzinfo=UTC),  # inside w_veg
+        datetime(2026, 6, 22, 0, 0, tzinfo=UTC),  # gap between w_veg and w_flower -> w_veg
+        datetime(2026, 7, 1, 0, 0, tzinfo=UTC),  # inside w_flower
+    ):
+        assert _select_phase_window(probe, unsorted_wins) == _select_phase_window(
+            probe, sorted_wins
+        )

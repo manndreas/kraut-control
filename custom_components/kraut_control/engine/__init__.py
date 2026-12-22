@@ -70,6 +70,7 @@ from .models import (
     ZoneEnvironment,
     ZoneKind,
     command_rank,
+    deduplicate_commands,
 )
 from .photoperiod import (
     LIGHT_LEAK_EVENT_CODES,
@@ -160,6 +161,7 @@ __all__ = [
     "command_rank",
     "compute_psychrometrics",
     "create_lights_on_shift",
+    "deduplicate_commands",
     "default_phase_plan_days",
     "estimate_remaining_run_days",
     "evaluate_actuator_power_faults",

@@ -371,15 +371,15 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
     """Phase-duration plans derive defaults, validate overrides, compute due, and feed forecasts."""
     photo_def = default_phase_plan_days(GeneticsType.PHOTOPERIOD)
     auto_def = default_phase_plan_days(GeneticsType.AUTOFLOWER)
-    assert sum(photo_def.values()) == 95
-    assert sum(auto_def.values()) == 72
+    assert sum(photo_def.values()) == 98
+    assert sum(auto_def.values()) == 75
 
     resolved = resolve_phase_plan_days(
         GeneticsType.PHOTOPERIOD,
         {"early_veg": 28, "invalid_phase": 10, "drying": 0, "stretch": 999},
     )
     assert resolved[GrowthPhase.EARLY_VEG] == 28
-    assert resolved[GrowthPhase.DRYING] == 7
+    assert resolved[GrowthPhase.DRYING] == 10
     assert resolved[GrowthPhase.STRETCH] == 20
 
     # 1-indexed phase_day: day == planned is still inside planned days; day > planned is due.
@@ -549,7 +549,7 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     assert ro["found"] is True
     assert ro["lights_on_shift"] is not None
     assert ro["phase_plan"] is not None
-    assert ro["phase_plan"]["total_planned_days"] == 95
+    assert ro["phase_plan"]["total_planned_days"] == 98
     assert ro["phase_plan"]["active_phase_due"] is False
 
     status_state = hass.states.get(status_eid)
@@ -597,13 +597,13 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     plan_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_PHASE_PLAN,
-        {"entity_id": status_eid, "early_veg": 7, "drying": 10},
+        {"entity_id": status_eid, "early_veg": 7, "drying": 12},
         blocking=True,
         return_response=True,
     )
     assert plan_resp is not None
     assert plan_resp["plan"]["phase_plan"]["early_veg"] == 7
-    assert plan_resp["plan"]["phase_plan"]["drying"] == 10
+    assert plan_resp["plan"]["phase_plan"]["drying"] == 12
 
     due_state = hass.states.get(due_eid)
     assert due_state is not None
@@ -625,7 +625,7 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     )
     assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {
         "early_veg": 7,
-        "drying": 10,
+        "drying": 12,
     }
     await hass.services.async_call(
         DOMAIN,

@@ -111,21 +111,27 @@ def _select_phase_window(
     probe_utc: datetime,
     phase_windows: Sequence[PhasePhotoperiodWindow],
 ) -> PhasePhotoperiodWindow | None:
-    """Pick the phase window covering ``probe_utc`` (or nearest preceding/first fallback)."""
+    """Pick the phase window covering ``probe_utc`` (or nearest preceding/earliest fallback)."""
     if not phase_windows:
         return None
-    matched: PhasePhotoperiodWindow | None = None
-    last_started: PhasePhotoperiodWindow | None = None
+    matched: tuple[datetime, PhasePhotoperiodWindow] | None = None
+    last_started: tuple[datetime, PhasePhotoperiodWindow] | None = None
+    earliest: tuple[datetime, PhasePhotoperiodWindow] | None = None
     for win in phase_windows:
         start_u = _ensure_utc(win.started_at_utc)
         end_u = _ensure_utc(win.ended_at_utc) if win.ended_at_utc is not None else None
+        if earliest is None or start_u < earliest[0]:
+            earliest = (start_u, win)
         if start_u <= probe_utc:
-            last_started = win
-            if end_u is None or probe_utc < end_u:
-                matched = win
+            if last_started is None or start_u >= last_started[0]:
+                last_started = (start_u, win)
+            if (end_u is None or probe_utc < end_u) and (matched is None or start_u >= matched[0]):
+                matched = (start_u, win)
     if matched is not None:
-        return matched
-    return last_started if last_started is not None else phase_windows[0]
+        return matched[1]
+    if last_started is not None:
+        return last_started[1]
+    return earliest[1] if earliest is not None else None
 
 
 def classify_bucket_light_period(
@@ -161,14 +167,30 @@ def _aggregate_samples(
 ) -> PeriodAggregate | None:
     if not samples:
         return None
-    mins = [s.min_val for s in samples if s.min_val is not None and math.isfinite(s.min_val)]
-    means = [s.mean_val for s in samples if s.mean_val is not None and math.isfinite(s.mean_val)]
-    maxs = [s.max_val for s in samples if s.max_val is not None and math.isfinite(s.max_val)]
+    mins: list[float] = []
+    means: list[float] = []
+    maxs: list[float] = []
+    valid_samples = 0
+    for s in samples:
+        has_valid = False
+        if s.min_val is not None and math.isfinite(s.min_val):
+            mins.append(s.min_val)
+            has_valid = True
+        if s.mean_val is not None and math.isfinite(s.mean_val):
+            means.append(s.mean_val)
+            has_valid = True
+        if s.max_val is not None and math.isfinite(s.max_val):
+            maxs.append(s.max_val)
+            has_valid = True
+        if has_valid:
+            valid_samples += 1
+    if valid_samples == 0:
+        return None
     return PeriodAggregate(
         min_val=round(min(mins), decimals) if mins else None,
         mean_val=round(sum(means) / len(means), decimals) if means else None,
         max_val=round(max(maxs), decimals) if maxs else None,
-        samples=len(samples),
+        samples=valid_samples,
     )
 
 

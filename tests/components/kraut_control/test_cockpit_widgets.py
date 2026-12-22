@@ -3129,8 +3129,8 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     assert res["energy"]["lifetime_energy_kwh"] == 240.0
     assert res["energy"]["warmup_complete"] is True
     assert res["energy"]["projected_cost"] is not None
-    # 10d elapsed in Autoflower EARLY_FLOWER trims baseline 26d -> 16d
-    assert res["energy"]["assumed_remaining_days"] == 16
+    # 10d elapsed in Autoflower EARLY_FLOWER trims baseline 29d -> 19d
+    assert res["energy"]["assumed_remaining_days"] == 19
     assert res["carbon_filter"] is not None
     assert res["carbon_filter"]["wear_hours"] == 6800.0
     assert res["carbon_filter"]["wear_pct"] == 85.0

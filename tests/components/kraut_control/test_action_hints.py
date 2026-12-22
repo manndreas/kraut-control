@@ -215,7 +215,7 @@ def test_open_window_dry_quiet_hours_and_urgent_mold_override() -> None:
         lung_room_quiet_hours_end=time(7, 0),
     )
 
-    # Non-mold VPD-wet excess (Early Veg 22 C / 67.5% RH -> below 68% mold ceiling)
+    # Non-mold RH excess in-band (Late Veg 25 C / 64.5% RH -> below 65% mold ceiling)
     # Without quiet hours: fires as info; with quiet hours: suppressed!
     no_quiet_cfg = ControllerConfig(
         lights_on_time=time(6, 0),
@@ -226,10 +226,10 @@ def test_open_window_dry_quiet_hours_and_urgent_mold_override() -> None:
         lambda *, now, counters: _snap(
             now=now,
             local_time=time(23, 0),
-            phase=GrowthPhase.EARLY_VEG,
-            tent_temp=22.0,
-            tent_rh=67.5,
-            lung_temp=22.0,
+            phase=GrowthPhase.LATE_VEG,
+            tent_temp=25.0,
+            tent_rh=64.5,
+            lung_temp=25.0,
             lung_rh=60.0,
             outdoor_temp=12.0,
             outdoor_rh=50.0,
@@ -248,10 +248,10 @@ def test_open_window_dry_quiet_hours_and_urgent_mold_override() -> None:
         lambda *, now, counters: _snap(
             now=now,
             local_time=time(23, 0),
-            phase=GrowthPhase.EARLY_VEG,
-            tent_temp=22.0,
-            tent_rh=67.5,
-            lung_temp=22.0,
+            phase=GrowthPhase.LATE_VEG,
+            tent_temp=25.0,
+            tent_rh=64.5,
+            lung_temp=25.0,
             lung_rh=60.0,
             outdoor_temp=12.0,
             outdoor_rh=50.0,
@@ -955,3 +955,176 @@ def test_setup_advisor_emits_frequent_hints_alongside_p4_oversizing(hass: HomeAs
     rec_codes = {r.code for r in report.recommendations}
     assert "oversized_exhaust_fan" in rec_codes
     assert "frequent_manual_action_hints" in rec_codes
+
+
+def test_temporary_suppression_preserves_dismissals_and_counts() -> None:
+    """Opening tent door (PAUSED_DOOR_OPEN) freezes dismissals so closing door does not re-trigger."""
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    cfg = ControllerConfig(lights_on_time=time(6, 0), auto_tending_enabled=True)
+    worn_hours = CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.9
+
+    # 1) check_filter fires after 600s persistence (count == 1)
+    res_active = evaluate_tick(
+        _snap(
+            now=t0 + timedelta(seconds=600),
+            tent_temp=23.0,
+            tent_rh=45.0,
+            config=cfg,
+            counters=PersistentCounters(
+                last_tick_utc=t0,
+                carbon_filter_wear_hours=worn_hours,
+            ),
+        )
+    )
+    assert [h.code for h in res_active.action_hints] == ["check_filter"]
+    assert dict(res_active.counters.action_hint_counts)["check_filter"] == 1
+
+    # 2) User dismisses check_filter
+    dismissed_counters = apply_action_hint_snooze(
+        res_active.counters,
+        code="check_filter",
+        now_utc=t0 + timedelta(seconds=600),
+        dismiss=True,
+    )
+    assert "check_filter" in dismissed_counters.action_hint_dismissed_codes
+
+    # 3) Tent door opens -> PAUSED_DOOR_OPEN hides hints while preserving dismissal
+    door_open_snap = _snap(
+        now=t0 + timedelta(seconds=720),
+        tent_temp=23.0,
+        tent_rh=45.0,
+        tent_door_open=True,
+        config=cfg,
+        counters=dismissed_counters,
+    )
+    res_door_open = evaluate_tick(door_open_snap)
+    assert res_door_open.action_hints == ()
+    assert "check_filter" in res_door_open.counters.action_hint_dismissed_codes
+
+    # Irrigation hint merge during temporary pause also preserves dismissals
+    dry_zone = IrrigationHintZone(
+        zone_id="z1", name="Pot A", locked=True, needs_manual_watering=True, vwc_deficit_pct=5.0
+    )
+    res_door_irr = apply_irrigation_action_hints(door_open_snap, res_door_open, (dry_zone,))
+    assert "check_filter" in res_door_irr.counters.action_hint_dismissed_codes
+
+    # 4) Door closes & linger expires -> dismissal stays intact, count stays 1 (no re-trigger!)
+    res_closed = evaluate_tick(
+        _snap(
+            now=t0 + timedelta(seconds=1200),
+            tent_temp=23.0,
+            tent_rh=45.0,
+            tent_door_open=False,
+            config=cfg,
+            counters=res_door_irr.counters,
+        )
+    )
+    assert all(h.code != "check_filter" for h in res_closed.action_hints)
+    assert "check_filter" in res_closed.counters.action_hint_dismissed_codes
+    assert dict(res_closed.counters.action_hint_counts)["check_filter"] == 1
+
+    # 5) Explicit STANDBY clears dismissals as expected
+    res_standby = evaluate_tick(
+        _snap(
+            now=t0 + timedelta(seconds=1500),
+            mode=OperatingMode.STANDBY,
+            tent_temp=23.0,
+            tent_rh=45.0,
+            config=cfg,
+            counters=res_closed.counters,
+        )
+    )
+    assert "check_filter" not in res_standby.counters.action_hint_dismissed_codes
+
+
+def test_action_hints_exhaust_coverage_cold_dry_guard_monitor_raise_light_and_pre_dark_door() -> (
+    None
+):
+    """Verify explicit exhaust coverage, cold-tent open_window_dry guard, monitor-only raise_light, and pre-dark door block."""
+    start = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+
+    # 1) Exhaust actively drying while headline status is COOLING_ACTIVE suppresses open_window_dry
+    acts_cool_exh = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 60.0),
+        ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, True),
+    )
+    res_cool_dry, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            phase=GrowthPhase.LATE_VEG,  # day 24.5-25.5, RH 55-60, max 65
+            tent_temp=26.2,
+            tent_rh=64.5,  # rh_excess = 4.5 >= 4.0, below 65% mold ceiling
+            lung_temp=22.0,
+            lung_rh=45.0,  # cool & dry intake -> exhaust handles both cooling & drying
+            outdoor_temp=15.0,
+            outdoor_rh=40.0,
+            actuators=acts_cool_exh,
+            counters=counters,
+            config=ControllerConfig(lights_on_time=time(6, 0), carbon_filter_installed=False),
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "open_window_dry" for h in res_cool_dry.action_hints)
+
+    # 2) Cold tent (temp_err <= -0.8 °C) with colder outdoor air suppresses non-mold open_window_dry
+    res_cold_dry, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            phase=GrowthPhase.LATE_VEG,  # day 24.5-25.5, RH 55-60, max 65
+            tent_temp=23.0,  # temp_err = -1.5 <= -0.8
+            tent_rh=64.5,  # non-mold RH excess (+4.5%)
+            lung_temp=23.0,
+            lung_rh=62.0,
+            outdoor_temp=12.0,  # colder than tent (12 < 23)
+            outdoor_rh=50.0,
+            config=ControllerConfig(lights_on_time=time(6, 0), carbon_filter_installed=False),
+            counters=counters,
+        ),
+        start=start,
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "open_window_dry" for h in res_cold_dry.action_hints)
+
+    # 3) Monitor-only setup with NO bound GROW_LIGHT still emits raise_light on high_temperature_dimming
+    res_monitor_light, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            phase=GrowthPhase.LATE_FLOWER,
+            mode=OperatingMode.ADVISOR,
+            tent_temp=34.0,  # > thermal_dim_start_c (31.0) -> safety event high_temperature_dimming
+            tent_rh=45.0,
+            lung_temp=34.0,
+            lung_rh=45.0,
+            actuators=(),  # No bound GROW_LIGHT entity!
+            counters=counters,
+        ),
+        start=start,
+        ticks=2,
+        step_seconds=300,
+    )
+    assert any(
+        h.code == "raise_light" and h.severity == "warning" for h in res_monitor_light.action_hints
+    )
+
+    # 4) Pre-dark purge in guarded flowering blocks open_tent_door_brief right before dark period
+    res_pre_dark, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(17, 50),  # 10 min before 18:00 flowering dark period
+            phase=GrowthPhase.LATE_FLOWER,  # dark_period_light_leak_guard=True
+            tent_temp=26.5,  # temp_err = +2.5 >= 1.5
+            tent_rh=50.0,  # triggers pre_dark_purge
+            lung_temp=20.0,
+            lung_rh=35.0,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
+            counters=counters,
+            config=ControllerConfig(lights_on_time=time(6, 0), max_exhaust_pct=40.0),
+        ),
+        start=datetime(2026, 7, 1, 17, 45, tzinfo=UTC),
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "open_tent_door_brief" for h in res_pre_dark.action_hints)

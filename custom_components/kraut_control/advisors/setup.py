@@ -47,7 +47,11 @@ from ..const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine.action_hints import count_climate_action_hints
-from ..engine.capacity import is_appliance_oversized, is_exhaust_oversized
+from ..engine.capacity import (
+    is_appliance_oversized,
+    is_exhaust_oversized,
+    lung_room_role_load_key,
+)
 from ..engine.models import (
     ActuatorRole,
     GrowthPhase,
@@ -863,6 +867,16 @@ def _append_user_cap_recommendations(
         )
 
 
+def _role_saturated_hours(
+    role_load_map: Mapping[str, RoleLoadCounters],
+    role: ActuatorRole,
+) -> float:
+    """Return worst-case saturated hours across tent and dedicated Lung-Room appliances."""
+    tent_sat = role_load_map.get(role.value, RoleLoadCounters()).saturated_hours
+    room_sat = role_load_map.get(lung_room_role_load_key(role), RoleLoadCounters()).saturated_hours
+    return max(tent_sat, room_sat)
+
+
 def _append_capacity_and_oversizing_recommendations(
     recs: list[HardwareRecommendation],
     suppressed_room_ok: set[str],
@@ -878,8 +892,9 @@ def _append_capacity_and_oversizing_recommendations(
     exhaust_limit_recommended: bool,
 ) -> None:
     """Append generalized per-role saturation (Stage 1) and 7-day oversizing (Stage 2) advice."""
-    dehum_rl = role_load_map.get(ActuatorRole.DEHUMIDIFIER.value, RoleLoadCounters())
-    sat_dehum_pct = _bounded_pct(dehum_rl.saturated_hours, observed)
+    sat_dehum_pct = _bounded_pct(
+        _role_saturated_hours(role_load_map, ActuatorRole.DEHUMIDIFIER), observed
+    )
     if cap_by_key["dehumidification"].tier != TIER_NONE and sat_dehum_pct >= 10.0:
         suppressed_room_ok.add("lung_room")
         recs.append(
@@ -891,8 +906,7 @@ def _append_capacity_and_oversizing_recommendations(
             )
         )
 
-    heat_rl = role_load_map.get(ActuatorRole.HEATER.value, RoleLoadCounters())
-    sat_heat_pct = _bounded_pct(heat_rl.saturated_hours, observed)
+    sat_heat_pct = _bounded_pct(_role_saturated_hours(role_load_map, ActuatorRole.HEATER), observed)
     if cap_by_key["heating"].tier != TIER_NONE and sat_heat_pct >= 10.0:
         suppressed_room_ok.add("lung_room")
         recs.append(
@@ -1006,11 +1020,11 @@ def _collect_climate_recommendations(
     heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
     cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
     sat_hum_pct = _bounded_pct(
-        role_load_map.get(ActuatorRole.HUMIDIFIER.value, RoleLoadCounters()).saturated_hours,
+        _role_saturated_hours(role_load_map, ActuatorRole.HUMIDIFIER),
         observed,
     )
     sat_cool_pct = _bounded_pct(
-        role_load_map.get(ActuatorRole.COOLER.value, RoleLoadCounters()).saturated_hours,
+        _role_saturated_hours(role_load_map, ActuatorRole.COOLER),
         observed,
     )
     conflict_pct = _bounded_pct(unmet_demand.heat_humidity_conflict_hours, observed)

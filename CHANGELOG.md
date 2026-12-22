@@ -126,7 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     pre-dark purges, automatic `P3` Temperature × Humidity conflict balancing
     (with calm status chips), warm-intake passive heating, in-band VPD thermal
     headroom, smarter multi-tent Lung-Room arbitration, gentler `60/60` drying
-    equilibrium checks, and a low-RH warning (`< 55%`) for over-dry curing jars.
+    equilibrium checks, a `10`-day default `Drying` phase-plan duration
+    (matching the `10–14` day `60/60` drying target), and a low-RH warning
+    (`< 55%`) for over-dry curing jars.
 - **Clearer Dashboard & Run UX:**
   - Replaced raw `run-001` IDs in UI and exports with readable run display
     names (`run_name` or cultivar + month).
@@ -156,10 +158,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dark-period scheduler guards plus DST-safe `shift_lights_on_time` steps, and
   hardened irrigation `sensor_unavailable`, daily-cap completion jitter, and
   overnight `ΔVWC` watchdog preservation.
-- **Nighttime VPD & Cold/Humid Edge Cases:** Stopped enforcing daytime Leaf-VPD
-  transpiration targets during dark periods (keeping `24/7` surface VPD for
-  Drying), prevented PI windup during heat/moisture retention, and widened the
-  in-tent humidifier exhaust interlock.
+- **Nighttime VPD, Climate Transitions & Subsystem Accuracy:** Stopped
+  enforcing daytime Leaf-VPD transpiration targets during dark periods (keeping
+  `24/7` surface VPD for Drying), prevented PI windup during heat/moisture
+  retention, widened the in-tent humidifier exhaust interlock, prevented VPD
+  thermal-headroom deadlocks during `Drying` without a heat source (with heater
+  hysteresis), activated learned lamp warm-up holds in default sunrise windows,
+  gated HRV/ERV summer bypass on room comfort temperature (`>= 22 °C`) with
+  consistent cold-outdoor conflict detection, scaled `P3` heat-limited light
+  dimming by tick interval and froze dimming/pre-cool offsets across brief
+  tending/inspection pauses, latched Lung-Room pre-cooling `no_cooling_benefit`
+  until tent temperature drops, froze all closed-loop controller state and
+  skipped command-based capacity counting in `Advisor` mode, aligned Lung-Room
+  assist reconciliation with the 45-minute transition band, reported the actual
+  winning axis growbox in multi-tent Lung-Room arbitration, preserved HRV/ERV
+  humidification throttling across brief humidifier off-cycle guards, unified
+  command deduplication, added hysteresis to exhaust saturation and pre-dark
+  purge low-temp cutoffs, smoothed canopy breeze variation, separated Lung-Room
+  vs. tent capacity load accounting, preserved dismissed Action Hints across
+  brief door/maintenance/emergency pauses (plus cold-window, monitor-only
+  `raise_light`, command-based exhaust coverage, and pre-dark door-hint guards),
+  and ignored empty/non-finite samples with order-independent phase-window
+  selection in climate series aggregation.
 - **UI, Subscriptions, Caching, Adapters & DST Accuracy:** Fixed direct-tab Field Guide
   styling and fallback CSS ordering, hardened WebSocket reconnection/backoff
   and modal `Escape` handling, blocked live `/api/camera_proxy/` fetches and

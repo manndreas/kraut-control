@@ -907,3 +907,67 @@ def test_cg19_wrg_erv_summer_bypass_and_derived_residual_cooling() -> None:
     assert res_bypass.lung_room_demand is not None
     assert res_bypass.lung_room_demand.request_cool is True
     assert res_bypass.lung_room_demand.desired_ventilation_pct == 75.0
+
+
+def test_summer_bypass_room_comfort_threshold_and_cold_outdoor_unrecovered() -> None:
+    """Summer bypass stays closed in a cool room (preserving ERV) and flags unrecovered air when open."""
+    from dataclasses import replace
+
+    # 1) Cool room (19 °C < 22 °C threshold) with 11 °C outdoor: ERV bypass stays CLOSED,
+    #    retaining thermal and moisture recovery efficiencies.
+    erv_cool_room = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=11.0,
+        source_rh_pct=45.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=19.0,
+        target_rh_pct=55.0,
+        recovery_type=VentilationRecoveryType.ENTHALPY,
+        summer_bypass=True,
+    )
+    assert erv_cool_room.bypass_active is False
+    # With ERV eta_t=0.82, eff_temp = 11 + 0.82 * 8 = 17.56 -> delta = -1.44 °C (not -8.0 °C)
+    assert erv_cool_room.temp_delta_c == pytest.approx(-1.44, abs=0.02)
+
+    # 2) Warm room (24 °C >= 22 °C threshold) with 15 °C outdoor: bypass OPENS!
+    erv_warm_room = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=15.0,
+        source_rh_pct=45.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=24.0,
+        target_rh_pct=55.0,
+        recovery_type=VentilationRecoveryType.ENTHALPY,
+        summer_bypass=True,
+    )
+    assert erv_warm_room.bypass_active is True
+    assert erv_warm_room.temp_delta_c == pytest.approx(-9.0)
+
+    # 3) Open summer bypass on WRG/ERV reports cold_outdoor_unrecovered=True on LungRoomDemand,
+    #    and blocks cooling outdoor air when room is at or below lung_room_min_temp_c.
+    snap = _make_lung_tick(
+        phase=GrowthPhase.EARLY_FLOWER,
+        tent_temp=23.5,
+        tent_rh=60.0,
+        room_temp=24.0,
+        room_rh=58.0,
+        outdoor_temp=14.0,
+        outdoor_rh=45.0,
+        recovery_type=VentilationRecoveryType.ENTHALPY,
+    )
+    open_bypass_snap = replace(
+        snap,
+        config=replace(snap.config, lung_room_ventilation_summer_bypass=True),
+    )
+    res_open = evaluate_tick(open_bypass_snap, growbox_id="box1")
+    assert res_open.lung_room_demand is not None
+    assert res_open.lung_room_demand.cold_outdoor_unrecovered is True
+
+    blocked_bypass_snap = replace(
+        open_bypass_snap,
+        config=replace(open_bypass_snap.config, lung_room_min_temp_c=24.0),
+    )
+    res_blocked = evaluate_tick(blocked_bypass_snap, growbox_id="box1")
+    assert res_blocked.lung_room_demand is not None
+    assert res_blocked.lung_room_demand.cold_outdoor_unrecovered is False
+    assert res_blocked.lung_room_demand.desired_ventilation_pct is None
