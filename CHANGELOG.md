@@ -55,6 +55,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Day/night transition feed-forward, psychrometric pre-dark purge, smart
+  heat-trap guard, drying effort check & curing over-dry alert
+  (`STORAGE_MINOR_VERSION` 13):** Smoothly interpolated day/night temperature
+  bands over a `45 min` transition window, held tent and Lung-Room heating
+  after lights-on (for `sunrise_ramp_minutes + 10 min` plus a learned 30-min
+  lamp warming EMA `lamp_warmup_rise_c`, with cold-floor bypass) and held
+  active cooling for `30 min` after lights-off (with hot/safety bypass); gated
+  the pre-dark purge on predicted constant-AH night RH exceeding
+  `target_rh_pct.high` with proportional scaling and heater lockout; relaxed
+  the dehumidifier heat-trap guard when heating is needed, cool exhaust has
+  `< 65%` spare headroom, or during the `30 min` post-lights-off cooldown and
+  engaged a tent cooler as fallback dehumidifier (`active_cooling_dehumidify`)
+  when drying is heat-trapped; aligned the Drying `60/60` equilibrium readiness
+  band to `55–62% RH`, required passive exhaust effort, and soft-paused brief
+  moisture interventions up to `15 min` (`drying_intervention_seconds`) before
+  resetting; and added a `P3` over-dry curing jar alert (`curing_jar_too_dry`
+  below `55% RH`) alongside `P1` burp alerts.
 - **Latched Lung-Room assist, room-appliance cycle protection, tent appliance
   hysteresis & dynamic Lung-Room cooling setpoint (`STORAGE_MINOR_VERSION`
   12):** Latched Lung-Room cooling and dehumidification assist demands until

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    DEFAULT_LAMP_WARMUP_MAX_RISE_C,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
@@ -18,6 +19,8 @@ from ..const import (
     MAX_JOURNAL_TEXT_LENGTH,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
+    MAX_VALID_TEMP_C,
+    MIN_VALID_TEMP_C,
 )
 from ..engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ..engine.models import (
@@ -82,6 +85,9 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "lung_dehum_assist_latched": bool(state.counters.lung_dehum_assist_latched),
         "lung_cool_setpoint_offset_c": _finite_round(state.counters.lung_cool_setpoint_offset_c, 3),
         "drying_equilibrium_hours": _finite_round(state.counters.drying_equilibrium_hours, 4),
+        "drying_intervention_seconds": _finite_round(state.counters.drying_intervention_seconds, 2),
+        "lamp_warmup_rise_c": _finite_optional_round(state.counters.lamp_warmup_rise_c, 3),
+        "lights_on_start_temp_c": _finite_optional_round(state.counters.lights_on_start_temp_c, 2),
         "last_door_open_utc": _dt_to_iso(state.counters.last_door_open_utc),
         "last_tick_utc": _dt_to_iso(state.counters.last_tick_utc),
         "stability_score_ema": _finite_round(state.counters.stability_score_ema, 2, fallback=100.0),
@@ -627,6 +633,18 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
     raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
     # Clamp floor to 1% so a persisted 0% cannot lock the PPFD closed-loop dimmer off.
     ppfd_dim = min(100.0, max(1.0, raw_ppfd_dim)) if raw_ppfd_dim is not None else None
+    raw_warmup_rise = _optional_float(raw.get("lamp_warmup_rise_c"))
+    lamp_warmup_rise = (
+        min(DEFAULT_LAMP_WARMUP_MAX_RISE_C, max(0.0, raw_warmup_rise))
+        if raw_warmup_rise is not None
+        else None
+    )
+    raw_lights_on_temp = _optional_float(raw.get("lights_on_start_temp_c"))
+    lights_on_start_temp = (
+        min(MAX_VALID_TEMP_C, max(MIN_VALID_TEMP_C, raw_lights_on_temp))
+        if raw_lights_on_temp is not None
+        else None
+    )
 
     raw_unmet = raw.get("unmet_demand")
     unmet = (
@@ -669,6 +687,9 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             DEFAULT_LUNG_COOL_MAX_OFFSET_C,
         ),
         drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
+        drying_intervention_seconds=_non_negative_float(raw.get("drying_intervention_seconds")),
+        lamp_warmup_rise_c=lamp_warmup_rise,
+        lights_on_start_temp_c=lights_on_start_temp,
         last_door_open_utc=_iso_to_dt(raw.get("last_door_open_utc")),
         last_tick_utc=_iso_to_dt(raw.get("last_tick_utc")),
         stability_score_ema=_bounded_float(raw.get("stability_score_ema"), 100.0, 0.0, 100.0),

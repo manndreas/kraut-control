@@ -144,6 +144,31 @@ appliances, Lung-Room assist, and unmet-demand counters:
   `day_temp_low - 1.5 °C` base), hard-floored by both `lung_room_min_temp_c`
   and the room dew-point condensation margin (`dew_point + 2.5 °C`), then
   releases slowly once the tent returns in band.
+- **Day/night transition feed-forward:** For split day/night schedules, the
+  effective temperature band interpolates smoothly over `45 min` after
+  lights-on and lights-off. After lights-on, tent and Lung-Room heating hold
+  for `sunrise_ramp_minutes + 10 min` (plus a learned 30-minute lamp warming
+  EMA `lamp_warmup_rise_c`) unless canopy temperature drops more than `3.0 °C`
+  below the day floor or `1.0 °C` below the night floor. After lights-off,
+  active tent and Lung-Room cooling hold for `30 min` (while passive exhaust
+  stays active) unless canopy temperature exceeds the night ceiling by more
+  than `2.5 °C` or a `P0`/`P1` thermal override fires.
+- **Psychrometric pre-dark purge:** During the pre-dark window, KrautControl
+  projects current air to `night_temp.midpoint` at constant absolute humidity;
+  humidification pauses and dry-exhaust purging scales proportionally (up to
+  `70%` at `>= 10%` predicted RH excess) only when predicted night RH exceeds
+  `target_rh_pct.high` and the tent is not calling for heat.
+- **Smart dehumidifier heat-trap guard & cooler-as-dehumidifier:** In-tent
+  compressor dehumidification is allowed when heating is needed, when cool
+  intake exhaust has `< 65%` spare headroom, or during the `30 min`
+  post-lights-off cooldown. When truly heat-trapped, a configured tent cooler
+  can assist dehumidification (`active_cooling_dehumidify`) while canopy
+  temperature stays at least `0.5 °C` above the band floor.
+- **Drying `60/60` effort check & curing over-dry alert:** Drying equilibrium
+  tracks passive holding inside the aligned `55–62% RH` band with exhaust near
+  baseline (soft-pausing brief moisture interventions up to `15 min` before
+  resetting, while `> 64% RH` resets immediately). Curing jars emit a `P3`
+  `curing_jar_too_dry` hint below `55% RH` alongside `P1` burp alerts.
 
 ### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
 

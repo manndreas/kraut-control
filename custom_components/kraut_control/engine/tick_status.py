@@ -14,8 +14,10 @@ from ..const import (
     DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
+    DEFAULT_DRYING_INTERVENTION_RESET_SECONDS,
     DEFAULT_EMPTY_TANK_MIN_WATTS,
     DEFAULT_FAN_FAULT_MIN_WATTS,
+    DEFAULT_LAMP_WARMUP_MAX_RISE_C,
     DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
 )
 from .models import (
@@ -75,6 +77,7 @@ class TickContext:
     empty_tank_detected: bool
     empty_tank_actuator_ids: frozenset[str]
     burp_ids: tuple[str, ...]
+    dry_jar_ids: tuple[str, ...]
     next_wakeup: datetime
     next_light_transition_utc: datetime | None
     safety_events: tuple[SafetyEvent, ...]
@@ -134,6 +137,7 @@ class CounterUpdateInput:
     new_lung_cool_assist_latched: bool = False
     new_lung_dehum_assist_latched: bool = False
     new_lung_cool_setpoint_offset_c: float = 0.0
+    minutes_into_period: float = 0.0
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
@@ -336,11 +340,14 @@ def check_empty_tank_wattage(
 def evaluate_curing_containers(
     containers: tuple[CuringContainerSnapshot, ...],
     safety_events: list[SafetyEvent],
-) -> tuple[str, ...]:
-    """Emit P1 burp alerts for curing containers at or above their RH threshold."""
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Emit P1 high-RH burp alerts and P3 low-RH over-dry hints for curing containers (CG-27)."""
     burp: list[str] = []
+    dry: list[str] = []
     for jar in containers:
-        if jar.humidity_pct is not None and jar.humidity_pct >= jar.burp_alert_rh_pct:
+        if jar.humidity_pct is None:
+            continue
+        if jar.humidity_pct >= jar.burp_alert_rh_pct:
             burp.append(jar.container_id)
             safety_events.append(
                 SafetyEvent(
@@ -350,7 +357,17 @@ def evaluate_curing_containers(
                     target_id=jar.container_id,
                 )
             )
-    return tuple(burp)
+        elif jar.humidity_pct < jar.dry_alert_rh_pct:
+            dry.append(jar.container_id)
+            safety_events.append(
+                SafetyEvent(
+                    code=f"curing_jar_too_dry:{jar.container_id}",
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    message_key="curing_jar_humidity_low_rehydrate",
+                    target_id=jar.container_id,
+                )
+            )
+    return tuple(burp), tuple(dry)
 
 
 def resolve_headline_status(
@@ -650,10 +667,11 @@ def drying_equilibrium_state(
         return "ready"
     if rh_pct is None:
         return "unavailable"
-    if active_moisture_intervention:
-        return "paused_intervention"
+    # High-RH breach (> 64%) always triggers an immediate hard reset even while exhaust/dehum runs.
     if rh_pct > DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT + DRYING_EQUILIBRIUM_RESET_MARGIN_PCT:
         return "reset_high_rh"
+    if active_moisture_intervention:
+        return "paused_intervention"
     if DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT <= rh_pct <= DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT:
         return "holding"
     return "waiting_rh"
@@ -661,27 +679,69 @@ def drying_equilibrium_state(
 
 def _update_drying_equilibrium(
     prev_eq_hours: float,
+    prev_intervention_seconds: float,
     *,
     phase: GrowthPhase,
     grow_metrics: PsychrometricMetrics | None,
     active_moisture_intervention: bool,
-    dt_hours: float,
-) -> float:
-    """Track passive jar-RH hold hours during Drying; reset on active intervention or >+2% RH."""
+    dt_seconds: float,
+) -> tuple[float, float]:
+    """Track passive 60/60 equilibrium hours; soft-pause brief interventions up to 15 min (CG-24)."""
     if phase is not GrowthPhase.DRYING:
-        return 0.0
+        return 0.0, 0.0
     if grow_metrics is None:
-        return prev_eq_hours
+        return prev_eq_hours, prev_intervention_seconds
     state = drying_equilibrium_state(
         grow_metrics.relative_humidity_pct,
         ready=False,
         active_moisture_intervention=active_moisture_intervention,
     )
+    if state == "reset_high_rh":
+        return 0.0, 0.0
+    if state == "paused_intervention":
+        new_int_s = prev_intervention_seconds + max(0.0, dt_seconds)
+        if new_int_s >= DEFAULT_DRYING_INTERVENTION_RESET_SECONDS:
+            return 0.0, round(new_int_s, 2)
+        return prev_eq_hours, round(new_int_s, 2)
     if state == "holding":
-        return round(prev_eq_hours + dt_hours, 4)
-    if state in ("paused_intervention", "reset_high_rh"):
-        return 0.0
-    return prev_eq_hours
+        return round(prev_eq_hours + (dt_seconds / _SECONDS_PER_HOUR), 4), 0.0
+    return prev_eq_hours, 0.0
+
+
+def _update_lamp_warmup_learning(
+    snapshot: TickSnapshot,
+    inp: CounterUpdateInput,
+) -> tuple[float | None, float | None]:
+    """Learn 30-min post-lights-on lamp warming rate via EMA for feed-forward hold (CG-07 S2)."""
+    prev = snapshot.counters
+    targets = snapshot.targets
+    has_split = not targets.lock_light_off and 0.0 < targets.hours_on < 24.0
+    if not has_split or not inp.photo_is_day:
+        return prev.lamp_warmup_rise_c, None
+    t_tent = snapshot.growbox.temperature_c
+    if t_tent is None or not math.isfinite(t_tent):
+        return prev.lamp_warmup_rise_c, prev.lights_on_start_temp_c
+    mins = inp.minutes_into_period
+    if mins < 5.0 and (inp.crossed_lights_on or prev.lights_on_start_temp_c is None):
+        if inp.is_lights_on and inp.light_level_pct > 0.0 and not inp.thermal_shutoff_latched:
+            return prev.lamp_warmup_rise_c, round(t_tent, 2)
+        return prev.lamp_warmup_rise_c, prev.lights_on_start_temp_c
+    if 25.0 <= mins <= 35.0 and prev.lights_on_start_temp_c is not None:
+        if inp.is_lights_on and not inp.thermal_shutoff_latched:
+            observed = max(
+                0.0,
+                min(DEFAULT_LAMP_WARMUP_MAX_RISE_C, t_tent - prev.lights_on_start_temp_c),
+            )
+            ema = (
+                observed
+                if prev.lamp_warmup_rise_c is None
+                else (0.7 * prev.lamp_warmup_rise_c + 0.3 * observed)
+            )
+            return round(ema, 3), None
+        return prev.lamp_warmup_rise_c, None
+    if mins > 35.0:
+        return prev.lamp_warmup_rise_c, None
+    return prev.lamp_warmup_rise_c, prev.lights_on_start_temp_c
 
 
 def update_counters(
@@ -703,13 +763,15 @@ def update_counters(
     energy_kwh = round(prev.energy_kwh_current_run + delta_kwh, 5)
     lifetime_kwh = round(prev.lifetime_energy_kwh + delta_kwh, 5)
 
-    eq_hours = _update_drying_equilibrium(
+    eq_hours, eq_int_seconds = _update_drying_equilibrium(
         prev.drying_equilibrium_hours,
+        prev.drying_intervention_seconds,
         phase=snapshot.targets.phase,
         grow_metrics=inp.grow_metrics,
         active_moisture_intervention=inp.active_moisture_intervention,
-        dt_hours=dt_hours,
+        dt_seconds=inp.dt_seconds,
     )
+    lamp_warmup_rise_c, lights_on_start_temp_c = _update_lamp_warmup_learning(snapshot, inp)
 
     breakdown = compute_stability_breakdown(
         snapshot,
@@ -775,6 +837,9 @@ def update_counters(
             lung_dehum_assist_latched=inp.new_lung_dehum_assist_latched,
             lung_cool_setpoint_offset_c=inp.new_lung_cool_setpoint_offset_c,
             drying_equilibrium_hours=eq_hours,
+            drying_intervention_seconds=eq_int_seconds,
+            lamp_warmup_rise_c=lamp_warmup_rise_c,
+            lights_on_start_temp_c=lights_on_start_temp_c,
             last_door_open_utc=inp.last_door_open,
             last_tick_utc=snapshot.now_utc,
             stability_score_ema=stability,

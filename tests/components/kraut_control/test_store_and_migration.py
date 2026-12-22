@@ -689,3 +689,44 @@ def test_store_v12_latches_and_dynamic_cooling_offset_roundtrip_and_phase_reset(
     assert reloaded.counters.lung_cool_assist_latched is False
     assert reloaded.counters.lung_dehum_assist_latched is False
     assert reloaded.counters.lung_cool_setpoint_offset_c == 0.0
+
+    # Storage v13 fields: drying_intervention_seconds, lamp_warmup_rise_c, lights_on_start_temp_c
+    v13_state = StoredGrowboxState(
+        active_phase=GrowthPhase.DRYING,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            drying_intervention_seconds=420.5,
+            lamp_warmup_rise_c=3.25,
+            lights_on_start_temp_c=20.4,
+        ),
+    )
+    v13_dumped = v13_state.to_dict()
+    v13_reloaded = StoredGrowboxState.from_dict(v13_dumped)
+    assert v13_reloaded.counters.drying_intervention_seconds == pytest.approx(420.5)
+    assert v13_reloaded.counters.lamp_warmup_rise_c == pytest.approx(3.25)
+    assert v13_reloaded.counters.lights_on_start_temp_c == pytest.approx(20.4)
+
+    legacy_v12 = {
+        k: v
+        for k, v in v13_dumped.items()
+        if k not in {"drying_intervention_seconds", "lamp_warmup_rise_c", "lights_on_start_temp_c"}
+    }
+    upgraded_v13 = StoredGrowboxState.from_dict(legacy_v12)
+    assert upgraded_v13.counters.drying_intervention_seconds == 0.0
+    assert upgraded_v13.counters.lamp_warmup_rise_c is None
+    assert upgraded_v13.counters.lights_on_start_temp_c is None
+
+    corrupt_v13 = dict(v13_dumped)
+    corrupt_v13["lamp_warmup_rise_c"] = 50.0
+    corrupt_v13["lights_on_start_temp_c"] = 120.0
+    corrupt_v13["drying_intervention_seconds"] = -10.0
+    clamped_v13 = StoredGrowboxState.from_dict(corrupt_v13)
+    assert clamped_v13.counters.lamp_warmup_rise_c == 10.0
+    assert clamped_v13.counters.lights_on_start_temp_c == 70.0
+    assert clamped_v13.counters.drying_intervention_seconds == 0.0
+
+    apply_phase_change(v13_reloaded, now=now, next_phase=GrowthPhase.CURING)
+    assert v13_reloaded.counters.drying_intervention_seconds == 0.0
+    assert v13_reloaded.counters.lamp_warmup_rise_c is None
+    assert v13_reloaded.counters.lights_on_start_temp_c is None

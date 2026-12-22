@@ -607,6 +607,9 @@ def apply_phase_change(
         lung_dehum_assist_latched=False,
         lung_cool_setpoint_offset_c=0.0,
         drying_equilibrium_hours=0.0,
+        drying_intervention_seconds=0.0,
+        lamp_warmup_rise_c=None,
+        lights_on_start_temp_c=None,
         ppfd_target_dim_pct=None,
     )
     return prev_phase

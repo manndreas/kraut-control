@@ -52,6 +52,8 @@ class SimulationSummary:
     lung_ac_transitions: int = 0
     min_lung_cool_setpoint_c: float | None = None
     exhaust_min_drop_while_warm_ticks: int = 0
+    sunrise_heater_ticks: int = 0
+    final_lamp_warmup_rise_c: float | None = None
 
 
 def _rh_from_ah(temp_c: float, ah_g_m3: float) -> float:
@@ -235,6 +237,7 @@ def run_simulation(
     lung_ac_transitions = 0
     min_lung_cool_setpoint_c: float | None = None
     exhaust_min_drop_while_warm_ticks = 0
+    sunrise_heater_ticks = 0
     status_counts: dict[str, int] = {}
 
     for step_idx in range(total_steps):
@@ -298,6 +301,12 @@ def run_simulation(
                 exhaust_min_drop_while_warm_ticks += 1
         heater_cmd = cmd_by_role.get(ActuatorRole.HEATER)
         cooler_cmd = cmd_by_role.get(ActuatorRole.COOLER)
+        sunrise_heater_ticks += int(
+            heater_cmd is not None
+            and heater_cmd.turn_on
+            and res.is_lights_on
+            and ((now.hour * 60 + now.minute - 360) % 1440) < 30
+        )
         if cooler_cmd is not None and cooler_cmd.turn_on:
             cooler_on_ticks += 1
         if (
@@ -380,6 +389,8 @@ def run_simulation(
         lung_ac_transitions=lung_ac_transitions,
         min_lung_cool_setpoint_c=min_lung_cool_setpoint_c,
         exhaust_min_drop_while_warm_ticks=exhaust_min_drop_while_warm_ticks,
+        sunrise_heater_ticks=sunrise_heater_ticks,
+        final_lamp_warmup_rise_c=counters.lamp_warmup_rise_c,
     )
 
 

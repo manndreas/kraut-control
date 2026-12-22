@@ -2944,8 +2944,21 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert paused_res["drying"]["equilibrium_state"] == "paused_intervention"
     assert paused_res["drying"]["active_moisture_intervention"] is True
 
-    # Unrounded boundary accuracy: 57.96% stays waiting_rh; 64.04% triggers reset_high_rh;
-    # jar at 63.96% with burp_needed=False stays elevated (never contradicts burp_needed)
+    # Unrounded boundary accuracy: 54.96% stays waiting_rh, 57.96% holds inside aligned 55-62% band,
+    # 64.04% triggers reset_high_rh; jar at 63.96% with burp_needed=False stays elevated.
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=54.96),
+        ),
+    )
+    assert (
+        build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
+            "drying"
+        ]["equilibrium_state"]
+        == "waiting_rh"
+    )
     coord.data = replace(
         orig_data,
         result=replace(
@@ -2957,7 +2970,7 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
             "drying"
         ]["equilibrium_state"]
-        == "waiting_rh"
+        == "holding"
     )
     coord.data = replace(
         orig_data,
@@ -3001,12 +3014,12 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     reset_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
     assert reset_res["drying"]["equilibrium_state"] == "reset_high_rh"
 
-    # Waiting for passive RH (< 58% or 62-64% holds without resetting)
+    # Waiting for passive RH (< 55% or 62-64% holds without resetting)
     coord.data = replace(
         orig_data,
         result=replace(
             orig_data.result,
-            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=56.5),
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=53.5),
         ),
     )
     wait_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")

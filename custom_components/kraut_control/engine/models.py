@@ -12,6 +12,7 @@ from ..const import (
     DEFAULT_AUTO_TENDING_LINGER_SECONDS,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
@@ -558,6 +559,7 @@ class CuringContainerSnapshot:
     humidity_pct: float | None
     temperature_c: float | None = None
     burp_alert_rh_pct: float = DEFAULT_CURING_JAR_BURP_RH_PCT
+    dry_alert_rh_pct: float = DEFAULT_CURING_JAR_MIN_RH_PCT
 
 
 @dataclass(frozen=True, slots=True)
@@ -627,6 +629,9 @@ class PersistentCounters:
     lung_dehum_assist_latched: bool = False
     lung_cool_setpoint_offset_c: float = 0.0
     drying_equilibrium_hours: float = 0.0
+    drying_intervention_seconds: float = 0.0
+    lamp_warmup_rise_c: float | None = None
+    lights_on_start_temp_c: float | None = None
     last_door_open_utc: datetime | None = None
     last_tick_utc: datetime | None = None
     stability_score_ema: float = 100.0
@@ -689,5 +694,6 @@ class TickResult:
     drying_equilibrium_reached: bool = False
     active_moisture_intervention: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
+    curing_dry_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
     climate_conflict: ClimateConflict | None = None

@@ -144,7 +144,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     )
 
     safety_events: list[SafetyEvent] = []
-    burp_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
+    burp_ids, dry_jar_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
 
     debounced_lung_window_open, lung_win_wakeup = debounced_contact_open(
         snapshot.lung_room,
@@ -341,6 +341,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         empty_tank_detected=bool(empty_tank_actuator_ids),
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         burp_ids=burp_ids,
+        dry_jar_ids=dry_jar_ids,
         next_wakeup=next_wakeup,
         next_light_transition_utc=next_light_transition_utc,
         safety_events=tuple(safety_events),
@@ -439,6 +440,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
             new_exhaust_saturated_seconds=0.0,
+            minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
             tending_active=True,
@@ -499,6 +501,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         drying_equilibrium_reached=standby_drying_eq,
         active_moisture_intervention=standby_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
+        curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
     )
 
@@ -603,6 +606,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_lung_cool_assist_latched=plan.lung_cool_assist_latched,
             new_lung_dehum_assist_latched=plan.lung_dehum_assist_latched,
             new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
+            minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
@@ -654,6 +658,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             drying_equilibrium_reached=drying_eq,
             active_moisture_intervention=observed_moisture_on,
             curing_burp_container_ids=ctx.burp_ids,
+            curing_dry_container_ids=ctx.dry_jar_ids,
             stability_breakdown=stability_breakdown,
             climate_conflict=plan.climate_conflict,
         )
@@ -675,6 +680,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         drying_equilibrium_reached=drying_eq,
         active_moisture_intervention=observed_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
+        curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
         climate_conflict=plan.climate_conflict,
     )

@@ -25,6 +25,7 @@ from .models import (
     OperatingMode,
     PriorityTier,
     PsychrometricMetrics,
+    RangeBand,
     SafetyEvent,
     TickResult,
     TickSnapshot,
@@ -59,6 +60,9 @@ class LungDemandSignals:
     cooling_vs_humidity_share: float | None = None
     temp_err: float = 0.0
     dt_seconds: float = 0.0
+    effective_temp_band: RangeBand | None = None
+    suppress_room_heat: bool = False
+    suppress_room_cool: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,7 +323,11 @@ def build_lung_room_demand(
         room_at_or_below_min_temp=room_at_or_below_min_temp,
     )
 
-    temp_band = targets.day_temp_c if signals.is_lights_on else targets.night_temp_c
+    temp_band = (
+        signals.effective_temp_band
+        if signals.effective_temp_band is not None
+        else (targets.day_temp_c if signals.is_lights_on else targets.night_temp_c)
+    )
     room_min_t = cfg.lung_room_min_temp_c
     room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
     base_cool_room_temp = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
@@ -342,6 +350,7 @@ def build_lung_room_demand(
     # and latch assist until tent recovers or room reaches desired_cool_room_temp (CG-04).
     req_cool_base = (
         signals.need_cooling
+        and not signals.suppress_room_cool
         and not room_at_or_below_min_temp
         and (
             signals.cooling_saturated
@@ -354,13 +363,19 @@ def build_lung_room_demand(
     cool_latch_hold = (
         snapshot.counters.lung_cool_assist_latched
         and signals.need_cooling
+        and not signals.suppress_room_cool
         and not room_at_or_below_min_temp
         and not signals.window_open
         and (room_temp_c is None or room_temp_c > desired_cool_room_temp)
     )
     req_cool = req_cool_base or cool_latch_hold
     new_cool_latch = req_cool and not signals.window_open
-    req_heat = signals.need_heating and not req_cool and not room_at_or_above_max_temp
+    req_heat = (
+        signals.need_heating
+        and not signals.suppress_room_heat
+        and not req_cool
+        and not room_at_or_above_max_temp
+    )
 
     # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
     # (or outdoor RH is unknown), unless an acute P1 high-temperature override requires cooling.

@@ -15,6 +15,7 @@ from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
+    DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
@@ -50,7 +51,7 @@ from .common import (
 from .overview import _resolve_navigation_path
 
 _TYPICAL_DRYING_DAYS_BAND: tuple[float, float] = (10.0, 14.0)
-_CURING_TOO_DRY_RH_PCT: float = 55.0
+_CURING_TOO_DRY_RH_PCT: float = DEFAULT_CURING_JAR_MIN_RH_PCT
 _BURP_NOTE_MARKERS: tuple[str, ...] = ("burped", "gelüftet", "burp")
 _BURP_NEGATION_PHRASES: tuple[str, ...] = (
     "no need to burp",
