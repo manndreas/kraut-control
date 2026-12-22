@@ -261,6 +261,9 @@ async def async_maybe_capture_scheduled_snapshot(
     captured_any = False
 
     for cam in cameras:
+        # Re-check the dark-period guard before each camera in case a slow fetch crossed sunset.
+        if coordinator.camera_capture_block_key() is not None:
+            break
         cam_slot_keys = (
             rec.slot_key
             for rec in coordinator.stored_state.current_run_snapshots

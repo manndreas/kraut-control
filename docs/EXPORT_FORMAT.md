@@ -154,7 +154,6 @@ via `kraut_control.export_run_data` or the Journal export drawer checkbox):
   `report.json` and clearly labeled `[AI-generated]` in Markdown reports) are
   also excluded from `AI_SECTION_JOURNAL` by default to prevent AI feedback
   loops.
-  opted in through dedicated AI sections.
 
 ## Versioning & Compatibility Policy
 

@@ -381,18 +381,27 @@ def build_timelapse_gif(
             frame.close()
 
 
+CAMERA_FETCH_TIMEOUT_SECONDS: Final[float] = 10.0
+
+
 async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes | None:
     """Fetch raw image bytes from a Home Assistant ``camera.*`` or ``image.*`` entity."""
     try:
         if entity_id.startswith("image."):
             from homeassistant.components import image as image_comp
 
-            img = await image_comp.async_get_image(hass, entity_id)
+            img = await asyncio.wait_for(
+                image_comp.async_get_image(hass, entity_id),
+                timeout=CAMERA_FETCH_TIMEOUT_SECONDS,
+            )
             return bytes(img.content) if img.content else None
         if entity_id.startswith("camera."):
             from homeassistant.components import camera as camera_comp
 
-            cam_img = await camera_comp.async_get_image(hass, entity_id)
+            cam_img = await asyncio.wait_for(
+                camera_comp.async_get_image(hass, entity_id),
+                timeout=CAMERA_FETCH_TIMEOUT_SECONDS,
+            )
             return bytes(cam_img.content) if cam_img.content else None
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Failed to fetch snapshot from %s: %s", entity_id, err)

@@ -1281,6 +1281,9 @@ test("run-card harvest readiness helpers and interactive assistant (#29)", async
     root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="end_of_dark_period"]')!.click();
     await settle(card);
     assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
+
+    // Exactly one Harvest Readiness block rendered (no duplicate render)
+    assert.equal(root.querySelectorAll('[data-harvest-readiness="true"]').length, 1);
   } finally {
     card.remove();
   }

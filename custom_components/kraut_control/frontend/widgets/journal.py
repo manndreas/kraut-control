@@ -25,7 +25,6 @@ from ...const import (
     JOURNAL_CATEGORIES,
     SNAPSHOTS_SUBDIR_NAME,
 )
-from ...engine import evaluate_photoperiod_window
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
@@ -510,7 +509,6 @@ def build_journal_response(
     state = coord.stored_state
     entity_reg = er.async_get(hass)
     now_utc = dt_util.utcnow()
-    local_dt = dt_util.as_local(now_utc)
     gb_name = entry_display_name(entry)
     gb_slug = slugify(gb_name) or "growbox"
     currency = str(getattr(hass.config, "currency", None) or "EUR")
@@ -596,14 +594,6 @@ def build_journal_response(
         existing_active_tl_paths=existing_active_tls,
     )
     targets = coord.effective_targets()
-    cfg = coord.controller_config()
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=local_dt,
-    )
 
     categories: list[JournalCategoryMeta] = [
         {
@@ -640,7 +630,7 @@ def build_journal_response(
         ),
         "has_camera": has_camera,
         "cameras": cameras_meta,
-        "is_lights_on": photo_win.is_lights_on,
+        "is_lights_on": coord.is_currently_lights_on(),
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
         "can_capture_snapshot_now": has_camera and coord.camera_capture_block_key() is None,
         "has_latest_snapshot": bool(state.current_run_snapshots),

@@ -409,11 +409,13 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       ?disabled=${
                         props.submitting ||
                         !props.editingEntry.text.trim() ||
-                        !parseOptionalTrichomeDraft(
-                          props.editingEntry.trichomeClear,
-                          props.editingEntry.trichomeCloudy,
-                          props.editingEntry.trichomeAmber,
-                        ).valid
+                        ((props.editingEntry.category === "trichome_check" ||
+                          props.editingEntry.hadTrichomeReading) &&
+                          !parseOptionalTrichomeDraft(
+                            props.editingEntry.trichomeClear,
+                            props.editingEntry.trichomeCloudy,
+                            props.editingEntry.trichomeAmber,
+                          ).valid)
                       }
                     >
                       <ha-icon

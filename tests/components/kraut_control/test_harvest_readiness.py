@@ -749,3 +749,65 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     assert coord.stored_state.harvest_ready_marked is False
     run_after = build_run_overview_response(hass, growbox="Harvest Tent", language="en")
     assert run_after.get("harvest_readiness") is None
+
+
+def test_drying_readiness_missing_single_sensor_is_unavailable() -> None:
+    """One in-range sensor with the other missing must never falsely report 60/60 ready."""
+    temp_only = evaluate_drying_readiness(has_lung_room=True, room_temp_c=19.0, room_rh_pct=None)
+    assert temp_only.status == "unavailable"
+    assert temp_only.temp_c == 19.0
+    assert temp_only.rh_pct is None
+
+    rh_only = evaluate_drying_readiness(has_lung_room=True, room_temp_c=None, room_rh_pct=58.0)
+    assert rh_only.status == "unavailable"
+    assert rh_only.temp_c is None
+    assert rh_only.rh_pct == 58.0
+
+
+async def test_update_run_metadata_rejects_out_of_range_harvest_day(
+    hass: HomeAssistant,
+) -> None:
+    """Values 1..20 must be rejected instead of silently clearing expected_harvest_day."""
+    import probatio as vol
+
+    await hass.config.async_set_time_zone("UTC")
+    hass.states.async_set("sensor.hr2_temp", "24.0")
+    hass.states.async_set("sensor.hr2_rh", "48.0")
+    hass.states.async_set("light.hr2_lamp", "on", {"brightness": 255})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Range Tent",
+        unique_id="range_tent_1",
+        data={
+            CONF_NAME: "Range Tent",
+            CONF_TEMP_SENSORS: ["sensor.hr2_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.hr2_rh"],
+            CONF_GROW_LIGHT: "light.hr2_lamp",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "late_flower",
+            CONF_PHASE_DAY: 55,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ent_reg = er.async_get(hass)
+    status_eid = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
+    )
+    assert status_eid is not None
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_RUN_METADATA,
+            {"entity_id": status_eid, "expected_harvest_day": 10},
+            blocking=True,
+            return_response=True,
+        )

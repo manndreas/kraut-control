@@ -339,7 +339,7 @@ export class FieldGuideAiController implements ReactiveController {
 
   clearResult(ctx: TentContext): void {
     const ai = this.stateFor(ctx);
-    if (ai.busy) return;
+    if (ai.busy || ai.saving) return;
     ai.result = null;
     ai.messages = [];
     ai.followupText = "";
@@ -455,9 +455,10 @@ export class FieldGuideAiController implements ReactiveController {
     const title = ai.saveTitle.trim() || fallbackTitle;
     const focusText = resolveQuestionForMessage(
       ai.messages,
-      undefined,
+      saveThread ? undefined : targetMsg,
       ai.result?.focus ?? ai.focus,
     );
+    const effectiveSaveCamera = Boolean(ai.saveCameraPhoto && ctx.can_capture_snapshot_now);
     const aiMetadata: JournalAiMetadata = {
       source: "ai",
       ai_task_entity: targetMsg?.aiTaskEntity ?? ai.result?.ai_task_entity ?? ctx.ai_task_entity,
@@ -465,7 +466,7 @@ export class FieldGuideAiController implements ReactiveController {
       focus: focusText.trim() || null,
       included_sections: targetMsg?.includedSections ?? ai.result?.included_sections,
       camera_attached: Boolean(
-        ai.saveCameraPhoto || targetMsg?.cameraAttached || ai.result?.camera_attached,
+        effectiveSaveCamera || targetMsg?.cameraAttached || ai.result?.camera_attached,
       ),
       user_photos_attached: ai.saveUploadedPhotos
         ? ai.lastRunPhotos.length
@@ -484,7 +485,7 @@ export class FieldGuideAiController implements ReactiveController {
         text: title,
         body,
         aiMetadata,
-        attachCameraSnapshot: ai.saveCameraPhoto,
+        attachCameraSnapshot: effectiveSaveCamera,
         uploadedPhotos: ai.saveUploadedPhotos ? ai.lastRunPhotos : undefined,
       });
       if (this._disconnected) return;
@@ -515,7 +516,7 @@ export class FieldGuideAiController implements ReactiveController {
     if (!ctx?.entities?.status || !hass) return;
     const key = this._tentKey(ctx);
     const ai = this.stateFor(ctx);
-    if (ai.busy) return;
+    if (ai.busy || ai.saving) return;
     const seq = (this._reqSeqByTent[key] || 0) + 1;
     this._reqSeqByTent[key] = seq;
 
@@ -579,10 +580,12 @@ export class FieldGuideAiController implements ReactiveController {
     if (!ctx?.entities?.status || !hass) return;
     const key = this._tentKey(ctx);
     const ai = this.stateFor(ctx);
-    if (ai.busy || ai.turnCount >= ai.maxTurns) return;
+    if (ai.busy || ai.saving || ai.turnCount >= ai.maxTurns) return;
 
     const question = (explicitPrompt ?? ai.followupText).trim();
     if (!question) return;
+    // Mirror chip prompts into followupText so Retry re-submits cleanly on transient errors.
+    ai.followupText = question;
 
     const seq = (this._reqSeqByTent[key] || 0) + 1;
     this._reqSeqByTent[key] = seq;

@@ -51,6 +51,7 @@ from ..const import (
     JOURNAL_CATEGORY_NOTE,
     MAX_EXPECTED_HARVEST_DAY,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MIN_EXPECTED_HARVEST_DAY,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
@@ -246,7 +247,12 @@ _UPDATE_RUN_METADATA_FIELDS: VolDictType = {
         None, vol.All(_strict_float, vol.Range(min=0.0, max=10000.0))
     ),
     vol.Optional(ATTR_EXPECTED_HARVEST_DAY): vol.Any(
-        None, vol.All(_strict_int, vol.Range(min=0, max=MAX_EXPECTED_HARVEST_DAY))
+        None,
+        0,
+        vol.All(
+            _strict_int,
+            vol.Range(min=MIN_EXPECTED_HARVEST_DAY, max=MAX_EXPECTED_HARVEST_DAY),
+        ),
     ),
     vol.Optional(ATTR_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
     vol.Optional(ATTR_HARVEST_READY_MARKED): cv.boolean,
@@ -492,7 +498,11 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
                 "dry_yield_grams": meta.dry_yield_grams,
                 "expected_harvest_day": meta.expected_harvest_day,
                 "harvest_slot_preference": meta.harvest_slot_preference,
-                "harvest_ready_marked": coord.stored_state.harvest_ready_marked,
+                "harvest_ready_marked": (
+                    coord.stored_state.harvest_ready_marked
+                    if target_run_id == coord.stored_state.current_run_id
+                    else False
+                ),
                 "yield_grams_per_kwh": g_per_kwh,
             }
         )

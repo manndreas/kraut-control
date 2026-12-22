@@ -199,9 +199,10 @@ export const CAMERA_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 14px 16px;
+    justify-content: safe center;
+    gap: 5px;
+    padding: 10px 14px;
+    overflow-y: auto;
     text-align: center;
     background: rgba(10, 14, 20, 0.56);
     color: #fff;

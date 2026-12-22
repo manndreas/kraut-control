@@ -602,16 +602,25 @@ def evaluate_coordinator_harvest_readiness(
     *,
     now_utc: datetime,
     local_dt: datetime,
+    cfg: Any = None,
+    targets: Any = None,
+    counters: Any = None,
+    lung_env: Any = None,
+    lung_metrics: Any = None,
 ) -> HarvestReadinessEvaluation:
     """Evaluate advisory Harvest Readiness once as a shared read model (#29)."""
     from ..runs.metrics import compute_run_summary_view
 
     stored = coord.stored_state
     data = coord.data
-    counters = data.result.counters if data is not None else stored.counters
+    resolved_counters = (
+        counters
+        if counters is not None
+        else (data.result.counters if data is not None else stored.counters)
+    )
     view = compute_run_summary_view(
         now=now_utc,
-        counters=counters,
+        counters=resolved_counters,
         active_phase=stored.active_phase,
         flower_started_at=stored.flower_started_at,
         completed_flower_days=stored.completed_flower_days,
@@ -619,23 +628,23 @@ def evaluate_coordinator_harvest_readiness(
     meta = stored.current_run_metadata
     genetics = entry_genetics(meta.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE))
 
-    cfg = coord.controller_config()
-    targets = coord.effective_targets()
+    resolved_cfg = cfg if cfg is not None else coord.controller_config()
+    resolved_targets = targets if targets is not None else coord.effective_targets()
     shift, completed_on = advance_lights_on_shift(
-        counters.lights_on_shift,
+        resolved_counters.lights_on_shift,
         now_utc=now_utc,
         local_dt=local_dt,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        hours_on=resolved_targets.hours_on,
+        lock_light_off=resolved_targets.lock_light_off,
+        pre_dark_purge_minutes=resolved_cfg.pre_dark_purge_minutes,
     )
     _, _, effective_on, effective_hours_on = evaluate_effective_photoperiod(
         local_time=local_dt.time(),
-        base_lights_on_time=completed_on or cfg.lights_on_time,
+        base_lights_on_time=completed_on or resolved_cfg.lights_on_time,
         shift=shift,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        hours_on=resolved_targets.hours_on,
+        lock_light_off=resolved_targets.lock_light_off,
+        pre_dark_purge_minutes=resolved_cfg.pre_dark_purge_minutes,
         local_dt=local_dt,
         now_utc=now_utc,
     )
@@ -653,17 +662,25 @@ def evaluate_coordinator_harvest_readiness(
     ]
 
     lung_sub = coord.lung_room_subentry
-    lung_metrics = data.result.lung_room_metrics if data is not None else None
-    lung_env = data.snapshot.lung_room if data is not None else None
-    room_temp = (
-        lung_metrics.air_temp_c
+    resolved_lung_metrics = (
+        lung_metrics
         if lung_metrics is not None
-        else (lung_env.temperature_c if lung_env is not None else None)
+        else (data.result.lung_room_metrics if data is not None else None)
+    )
+    resolved_lung_env = (
+        lung_env
+        if lung_env is not None
+        else (data.snapshot.lung_room if data is not None else None)
+    )
+    room_temp = (
+        resolved_lung_metrics.air_temp_c
+        if resolved_lung_metrics is not None
+        else (resolved_lung_env.temperature_c if resolved_lung_env is not None else None)
     )
     room_rh = (
-        lung_metrics.relative_humidity_pct
-        if lung_metrics is not None
-        else (lung_env.relative_humidity_pct if lung_env is not None else None)
+        resolved_lung_metrics.relative_humidity_pct
+        if resolved_lung_metrics is not None
+        else (resolved_lung_env.relative_humidity_pct if resolved_lung_env is not None else None)
     )
 
     return evaluate_harvest_readiness(
@@ -679,7 +696,7 @@ def evaluate_coordinator_harvest_readiness(
         local_dt=local_dt,
         lights_on_time=effective_on,
         hours_on=effective_hours_on,
-        lock_light_off=targets.lock_light_off,
+        lock_light_off=resolved_targets.lock_light_off,
         has_lung_room=lung_sub is not None,
         lung_room_temp_c=room_temp,
         lung_room_rh_pct=room_rh,

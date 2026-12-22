@@ -422,7 +422,10 @@ export class KrautControlCameraCard extends LitElement {
     const lb = this._lightbox;
     if (lb?.kind !== "snapshot" || !lb.filePath || !cam) return;
     const idx = cam.recent_snapshots.findIndex((s) => s.file_path === lb.filePath);
-    if (idx === -1) return;
+    if (idx === -1) {
+      this._closeLightbox();
+      return;
+    }
     const snap = cam.recent_snapshots[idx];
     this._lightbox = {
       ...lb,
@@ -493,6 +496,7 @@ export class KrautControlCameraCard extends LitElement {
         },
         this._serviceTarget(),
       );
+      if (!this.isConnected) return;
       this._startCooldown();
       this._toast = {
         kind: "ok",
@@ -501,6 +505,7 @@ export class KrautControlCameraCard extends LitElement {
       };
       void this._widget.refresh();
     } catch (err) {
+      if (!this.isConnected) return;
       const msg = err instanceof Error ? err.message : String(err);
       this._toast = {
         kind: "error",
@@ -529,9 +534,11 @@ export class KrautControlCameraCard extends LitElement {
         },
         this._serviceTarget(),
       );
+      if (!this.isConnected) return;
       this._lightbox = { ...lb, starred: nextStar };
       void this._widget.refresh();
     } catch (err) {
+      if (!this.isConnected) return;
       const msg = err instanceof Error ? err.message : String(err);
       this._toast = {
         kind: "error",
@@ -1292,8 +1299,17 @@ export class KrautControlCameraCard extends LitElement {
               class="kc-icon-btn"
               data-action="open-more-info"
               aria-label=${this._t("fullscreen_btn")}
-              title=${this._t("fullscreen_btn")}
-              @click=${() => dispatchMoreInfo(this, activeCam.entity_id)}
+              title=${
+                data.capture_block_reason === "dark_period_flowering"
+                  ? this._t("dark_period_title")
+                  : this._t("fullscreen_btn")
+              }
+              ?disabled=${data.capture_block_reason === "dark_period_flowering"}
+              @click=${() => {
+                // Invariant #4: never open native live camera dialog during guarded flowering nights.
+                if (data.capture_block_reason === "dark_period_flowering") return;
+                dispatchMoreInfo(this, activeCam.entity_id);
+              }}
             >
               <ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon>
             </button>

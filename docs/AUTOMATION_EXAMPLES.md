@@ -90,6 +90,12 @@ Key guardrails built into the blueprint:
   duration in days from the per-run phase plan (strictly advisory, never
   switches phases automatically; requires enabling the disabled-by-default
   **Phase plan end reached** diagnostic binary sensor).
+- `kraut_control.harvest_slot_open` — The opt-in `2 h` pre-lights-on advisory
+  harvest slot opens during flowering once the grower marks the run
+  *Ready to harvest* with slot preference `end_of_dark_period` (fires at most
+  once per activation; strictly advisory, never switches lights or phases;
+  requires enabling the disabled-by-default **Advisory harvest slot open**
+  diagnostic binary sensor).
 
 ### Conditions (`conditions.yaml`)
 
@@ -111,6 +117,9 @@ Key guardrails built into the blueprint:
   action hint is active (requires enabling **Action hint active**).
 - `kraut_control.phase_plan_due` — True while the active growth phase exceeds
   its planned duration in days (requires enabling **Phase plan end reached**).
+- `kraut_control.harvest_slot_open` — True while the single latched opt-in
+  `2 h` pre-lights-on advisory harvest slot is currently open (requires
+  enabling **Advisory harvest slot open**).
 
 In the visual Automation Editor, all triggers and conditions target KrautControl
 devices (`target.device_id`; YAML also accepts `entity_id` / `area_id`) and

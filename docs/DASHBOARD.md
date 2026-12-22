@@ -8,12 +8,13 @@ KrautControl includes a built-in Home Assistant `sections` dashboard strategy
 All dashboard generation runs in Python via WebSocket
 (`kraut_control/dashboard_config`, `kraut_control/field_guide_config`,
 `kraut_control/phase_tip`, `kraut_control/light_cycle`,
-`kraut_control/actuator_overview`, `kraut_control/journal`,
-`kraut_control/nav_summary`, `kraut_control/climate_targets`,
-`kraut_control/irrigation_overview`, `kraut_control/curing_overview`,
-`kraut_control/run_overview`, `kraut_control/growbox_overview`, and the
-admin-only `kraut_control/settings_catalog`, plus live server-push
-subscriptions for all ten reactive cards), paired with a
+`kraut_control/actuator_overview`, `kraut_control/camera_overview`,
+`kraut_control/journal`, `kraut_control/nav_summary`,
+`kraut_control/climate_targets`, `kraut_control/irrigation_overview`,
+`kraut_control/curing_overview`, `kraut_control/run_overview`,
+`kraut_control/growbox_overview`, `kraut_control/save_ai_check_to_journal`, and
+the admin-only `kraut_control/settings_catalog`, plus live server-push
+subscriptions for all eleven reactive cards), paired with a
 code-split TypeScript + Lit `esbuild` frontend (a tiny ESM entry shell at
 `/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
 hashed card chunks on demand):
@@ -250,7 +251,7 @@ sections:
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All thirteen Lit custom cards register themselves in Home Assistant's visual **Add
+All fourteen Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 

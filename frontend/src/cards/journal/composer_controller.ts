@@ -532,12 +532,13 @@ export class JournalComposerController implements ReactiveController {
     const L = this._options.getLabels();
     if (!hass || !entityId || !run || !draft || this.submitting) return;
     const trimmed = draft.text.trim();
+    const showTrichomes = draft.category === "trichome_check" || draft.hadTrichomeReading;
     const tri = parseOptionalTrichomeDraft(
       draft.trichomeClear,
       draft.trichomeCloudy,
       draft.trichomeAmber,
     );
-    if (!trimmed || !tri.valid) return;
+    if (!trimmed || (showTrichomes && !tri.valid)) return;
 
     this.submitting = true;
     this._options.setFeedback("", "");

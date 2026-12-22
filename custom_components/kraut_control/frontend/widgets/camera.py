@@ -91,6 +91,8 @@ def _find_compare_snapshot(
     latest = newest_first[0]
     best: tuple[float, float, RunSnapshotRecord, int] | None = None
     for candidate in newest_first[1:]:
+        if candidate.exclude_from_timelapse:
+            continue
         delta_days = (latest.captured_at - candidate.captured_at).total_seconds() / 86400.0
         if delta_days < COMPARE_MIN_DAYS:
             continue
@@ -150,10 +152,12 @@ def build_camera_overview_response(
     )
     existing_tls = set(active_timelapse_rel_paths or ())
 
+    # Exclude user-uploaded AI close-ups from Cockpit camera strips & 7-day canopy compare.
+    camera_snapshots = [rec for rec in state.current_run_snapshots if rec.slot_key != "ai_upload"]
     buckets_by_id = {
         bucket.camera_id: bucket
         for bucket in group_snapshots_by_camera(
-            state.current_run_snapshots, configured_cameras=configured_cameras
+            camera_snapshots, configured_cameras=configured_cameras
         )
         if bucket.camera_id is not None
     }

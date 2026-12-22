@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import secrets
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -11,8 +12,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..advisors.ai import ALL_AI_SECTIONS
 from ..cameras import camera_display_label, resolve_configured_cameras
 from ..const import (
+    AI_CONVERSATION_MAX_TURNS,
     DOMAIN,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_AI_CHECK,
@@ -129,6 +132,10 @@ def _parse_trichome_reading(
     return TrichomeReading(clear_pct=parsed[0], cloudy_pct=parsed[1], amber_pct=parsed[2])
 
 
+_MAX_AI_TASK_ENTITY_LENGTH = 128
+_MAX_AI_LANGUAGE_LENGTH = 16
+
+
 def _normalize_ai_metadata(
     raw: AiJournalMetadata | Mapping[str, Any] | None,
     *,
@@ -138,9 +145,14 @@ def _normalize_ai_metadata(
         return raw
     if isinstance(raw, Mapping):
         raw_sections = raw.get("included_sections")
+        allowed_sections = frozenset(ALL_AI_SECTIONS)
         sections: tuple[str, ...] = (
             tuple(
-                dict.fromkeys(s.strip() for s in raw_sections if isinstance(s, str) and s.strip())
+                dict.fromkeys(
+                    s.strip()
+                    for s in raw_sections
+                    if isinstance(s, str) and s.strip() in allowed_sections
+                )
             )
             if isinstance(raw_sections, (list, tuple))
             else ()
@@ -151,21 +163,31 @@ def _normalize_ai_metadata(
         raw_user_photos = raw.get("user_photos_attached")
         raw_turns = raw.get("turn_count")
         user_photos = (
-            max(0, int(raw_user_photos))
-            if isinstance(raw_user_photos, (int, float)) and not isinstance(raw_user_photos, bool)
+            min(MAX_JOURNAL_SNAPSHOT_PATHS, max(0, int(raw_user_photos)))
+            if isinstance(raw_user_photos, (int, float))
+            and not isinstance(raw_user_photos, bool)
+            and math.isfinite(raw_user_photos)
             else 0
         )
         turns = (
-            max(1, int(raw_turns))
-            if isinstance(raw_turns, (int, float)) and not isinstance(raw_turns, bool)
+            min(AI_CONVERSATION_MAX_TURNS, max(1, int(raw_turns)))
+            if isinstance(raw_turns, (int, float))
+            and not isinstance(raw_turns, bool)
+            and math.isfinite(raw_turns)
             else 1
         )
         return AiJournalMetadata(
             source="ai",
-            ai_task_entity=raw_task.strip()
-            if isinstance(raw_task, str) and raw_task.strip()
-            else None,
-            language=raw_lang.strip() if isinstance(raw_lang, str) and raw_lang.strip() else None,
+            ai_task_entity=(
+                raw_task.strip()[:_MAX_AI_TASK_ENTITY_LENGTH]
+                if isinstance(raw_task, str) and raw_task.strip()
+                else None
+            ),
+            language=(
+                raw_lang.strip()[:_MAX_AI_LANGUAGE_LENGTH]
+                if isinstance(raw_lang, str) and raw_lang.strip()
+                else None
+            ),
             focus=(
                 raw_focus.strip()[:MAX_JOURNAL_TEXT_LENGTH]
                 if isinstance(raw_focus, str) and raw_focus.strip()
@@ -503,6 +525,43 @@ def _resolve_active_entry_snapshot_paths(
     return tuple(resolved_paths[:MAX_JOURNAL_SNAPSHOT_PATHS]), snapshot_status
 
 
+async def _async_save_uploaded_journal_photos(
+    coordinator: KrautControlCoordinator,
+    *,
+    uploaded_photos: Sequence[bytes] | None,
+    expected_run_id: str,
+    run_day: int,
+    resolved_phase: str,
+    phase_day: int,
+    now_utc: datetime,
+    temp_c: float | None,
+    rh_pct: float | None,
+    vpd_kpa: float | None,
+) -> list[RunSnapshotRecord]:
+    if not uploaded_photos:
+        return []
+    saved_records: list[RunSnapshotRecord] = []
+    for raw_photo in uploaded_photos[:MAX_JOURNAL_SNAPSHOT_PATHS]:
+        if not raw_photo:
+            continue
+        saved_rec = await async_save_uploaded_journal_photo(
+            coordinator.hass,
+            raw_bytes=raw_photo,
+            growbox_name=coordinator.growbox_display_name(),
+            run_id=expected_run_id,
+            run_day=run_day,
+            phase=resolved_phase,
+            phase_day=phase_day,
+            now_utc=now_utc,
+            canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
+            canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
+            leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
+        )
+        if saved_rec is not None:
+            saved_records.append(saved_rec)
+    return saved_records
+
+
 async def async_add_journal_entry(
     coordinator: KrautControlCoordinator,
     *,
@@ -638,85 +697,87 @@ async def async_add_journal_entry(
             camera_entity_id=camera_entity_id,
         )
 
-    uploaded_records: list[RunSnapshotRecord] = []
-    if uploaded_photos:
-        for raw_photo in uploaded_photos[:MAX_JOURNAL_SNAPSHOT_PATHS]:
-            if not raw_photo:
-                continue
-            saved_rec = await async_save_uploaded_journal_photo(
-                coordinator.hass,
-                raw_bytes=raw_photo,
-                growbox_name=coordinator.growbox_display_name(),
-                run_id=expected_run_id,
+    uploaded_records = await _async_save_uploaded_journal_photos(
+        coordinator,
+        uploaded_photos=uploaded_photos,
+        expected_run_id=expected_run_id,
+        run_day=run_day,
+        resolved_phase=resolved_phase,
+        phase_day=phase_day,
+        now_utc=now_utc,
+        temp_c=temp_c,
+        rh_pct=rh_pct,
+        vpd_kpa=vpd_kpa,
+    )
+
+    # Backfill and camera/upload I/O ran unlocked; re-sync context and drop photos on run rollover
+    # or on any validation/save failure inside tick_lock so no orphaned JPEGs remain on disk.
+    discarded_snap_paths: list[str] = []
+    newly_written_paths = [
+        *([] if captured_record is None else [captured_record.file_path]),
+        *(rec.file_path for rec in uploaded_records),
+    ]
+    try:
+        async with coordinator.tick_lock:
+            _ensure_ai_check_capacity(
+                coordinator.stored_state.current_run_journal,
+                category=safe_category,
+            )
+            if coordinator.stored_state.current_run_id != expected_run_id:
+                cur_counters = coordinator.stored_state.counters
+                run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
+                    timestamp_utc=entry_ts,
+                    run_started_at=cur_counters.run_started_at,
+                    phase_history=coordinator.stored_state.current_run_phase_history,
+                    fallback_phase=coordinator.stored_state.active_phase.value,
+                    fallback_phase_started_at=cur_counters.phase_started_at,
+                )
+                if captured_record is not None:
+                    discarded_snap_paths.append(captured_record.file_path)
+                    snapshot_status = "discarded_run_changed"
+                for rec in uploaded_records:
+                    discarded_snap_paths.append(rec.file_path)
+                final_paths: tuple[str, ...] = ()
+            else:
+                final_paths, snapshot_status = _resolve_active_entry_snapshot_paths(
+                    coordinator,
+                    captured_record=captured_record,
+                    captured_path=captured_path,
+                    uploaded_records=uploaded_records,
+                    primary_cam_id=primary_cam_id,
+                    explicit_snaps=explicit_snaps,
+                    use_latest_snapshot=use_latest_snapshot,
+                    snapshot_status=snapshot_status,
+                )
+
+            entry = RunJournalEntry(
+                entry_id=secrets.token_hex(6),
+                timestamp_utc=entry_ts,
                 run_day=run_day,
                 phase=resolved_phase,
                 phase_day=phase_day,
-                now_utc=now_utc,
+                category=safe_category,
+                text=clean_text,
+                body=clean_body,
+                ai_metadata=resolved_ai_meta,
+                trichome_reading=trichome_reading,
                 canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
                 canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
                 leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
+                snapshot_path=final_paths[0] if final_paths else None,
+                snapshot_paths=final_paths,
+                burped_container_ids=burped_ids,
             )
-            if saved_rec is not None:
-                uploaded_records.append(saved_rec)
-
-    # Backfill and camera/upload I/O ran unlocked; re-sync context and drop photos on run rollover.
-    discarded_snap_paths: list[str] = []
-    async with coordinator.tick_lock:
-        _ensure_ai_check_capacity(
-            coordinator.stored_state.current_run_journal,
-            category=safe_category,
-        )
-        if coordinator.stored_state.current_run_id != expected_run_id:
-            cur_counters = coordinator.stored_state.counters
-            run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
-                timestamp_utc=entry_ts,
-                run_started_at=cur_counters.run_started_at,
-                phase_history=coordinator.stored_state.current_run_phase_history,
-                fallback_phase=coordinator.stored_state.active_phase.value,
-                fallback_phase_started_at=cur_counters.phase_started_at,
+            coordinator.stored_state.current_run_journal = sort_and_bound_journal(
+                [*coordinator.stored_state.current_run_journal, entry]
             )
-            if captured_record is not None:
-                discarded_snap_paths.append(captured_record.file_path)
-                snapshot_status = "discarded_run_changed"
-            for rec in uploaded_records:
-                discarded_snap_paths.append(rec.file_path)
-            final_paths: tuple[str, ...] = ()
-        else:
-            final_paths, snapshot_status = _resolve_active_entry_snapshot_paths(
-                coordinator,
-                captured_record=captured_record,
-                captured_path=captured_path,
-                uploaded_records=uploaded_records,
-                primary_cam_id=primary_cam_id,
-                explicit_snaps=explicit_snaps,
-                use_latest_snapshot=use_latest_snapshot,
-                snapshot_status=snapshot_status,
-            )
-
-        entry = RunJournalEntry(
-            entry_id=secrets.token_hex(6),
-            timestamp_utc=entry_ts,
-            run_day=run_day,
-            phase=resolved_phase,
-            phase_day=phase_day,
-            category=safe_category,
-            text=clean_text,
-            body=clean_body,
-            ai_metadata=resolved_ai_meta,
-            trichome_reading=trichome_reading,
-            canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
-            canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
-            leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
-            snapshot_path=final_paths[0] if final_paths else None,
-            snapshot_paths=final_paths,
-            burped_container_ids=burped_ids,
-        )
-        coordinator.stored_state.current_run_journal = sort_and_bound_journal(
-            [*coordinator.stored_state.current_run_journal, entry]
-        )
-        _record_curing_burp_timestamps(coordinator.stored_state, burped_ids, entry_ts)
-        resolved_run_id = coordinator.stored_state.current_run_id
-        await coordinator.store.async_save(coordinator.stored_state)
+            _record_curing_burp_timestamps(coordinator.stored_state, burped_ids, entry_ts)
+            resolved_run_id = coordinator.stored_state.current_run_id
+            await coordinator.store.async_save(coordinator.stored_state)
+    except BaseException:
+        for orphan_path in newly_written_paths:
+            await async_delete_snapshot_file(coordinator.hass, orphan_path)
+        raise
 
     for discarded_path in discarded_snap_paths:
         await async_delete_snapshot_file(coordinator.hass, discarded_path)
@@ -891,6 +952,20 @@ async def async_update_journal_entry(
             entry_id,
             run_id=run_id,
         )
+        run_entries: Sequence[RunJournalEntry] = (
+            coordinator.stored_state.current_run_journal
+            if cur_is_active
+            else (cur_arch.journal if cur_arch is not None else ())
+        )
+        next_category = (
+            validated_category if validated_category is not None else cur_existing.category
+        )
+        # Prevent bypassing the per-run AI cap by re-categorizing a non-AI entry to ai_check.
+        if (
+            cur_existing.category != JOURNAL_CATEGORY_AI_CHECK
+            and next_category == JOURNAL_CATEGORY_AI_CHECK
+        ):
+            _ensure_ai_check_capacity(run_entries, category=next_category)
         run_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...] = (
             coordinator.stored_state.current_run_snapshots
             if cur_is_active

@@ -42,14 +42,18 @@ from ..const import (
 from ..coordinator import KrautControlCoordinator
 from ..i18n import normalize_language
 from ..identifiers import entry_display_name
-from ..media_source import delete_ephemeral_ai_photo, store_ephemeral_ai_photo
+from ..media_source import (
+    delete_ephemeral_ai_photo,
+    is_ephemeral_ai_photo_owned_by,
+    store_ephemeral_ai_photo,
+)
 from ..runs.export import (
     RUN_SELECTION_CURRENT,
     async_build_growbox_export,
     build_ai_export_view,
     format_export_markdown,
 )
-from ..runs.snapshots import async_fetch_camera_bytes
+from ..runs.snapshots import MAX_CAMERA_SNAPSHOT_BYTES, async_fetch_camera_bytes
 from .targeting import _resolve_target_coordinators
 
 _LOGGER = logging.getLogger(__name__)
@@ -142,6 +146,9 @@ async def _async_build_ai_statistics_markdown(
 
 def _encode_ai_camera_frame(raw_bytes: bytes, max_width: int, quality: int) -> bytes:
     """EXIF-orient and downscale a camera frame to RGB JPEG for Vision LLM attachment."""
+    if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
+        msg = "Camera snapshot payload exceeds maximum allowed size"
+        raise ValueError(msg)
     with Image.open(io.BytesIO(raw_bytes)) as opened:
         oriented = ImageOps.exif_transpose(opened)
         rgb: Image.Image | None = None
@@ -252,6 +259,9 @@ async def _async_resolve_ai_attachments(
             # capped at AI_CAMERA_MAX_TOTAL_BYTES so vision prompts stay fast and bounded.
             total_bytes = 0
             for cam in selected_cameras:
+                # Re-verify dark-period guard before each fetch in case camera 1 straddled sunset.
+                if coord.camera_capture_block_key() is not None:
+                    break
                 raw_bytes = await async_fetch_camera_bytes(hass, cam.entity_id)
                 if not raw_bytes:
                     continue
@@ -303,6 +313,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
     raw_frozen_ctx = call.data.get(ATTR_FROZEN_CONTEXT)
     refresh_context = bool(call.data.get(ATTR_REFRESH_CONTEXT, False))
     raw_user_attachments: list[dict[str, Any]] = list(call.data.get(ATTR_ATTACHMENTS) or ())
+    caller_user_id = call.context.user_id
     user_attachments: list[dict[str, str]] = [
         {
             "media_content_id": str(item["media_content_id"]).strip(),
@@ -310,6 +321,13 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
         }
         for item in raw_user_attachments
         if str(item.get("media_content_id") or "").strip()
+        and (
+            not str(item["media_content_id"]).strip().startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX)
+            or caller_user_id is None
+            or is_ephemeral_ai_photo_owned_by(
+                hass, str(item["media_content_id"]).strip(), caller_user_id
+            )
+        )
     ]
     ephemeral_ids = [
         item["media_content_id"]
@@ -419,6 +437,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     camera_labels=attached_labels,
                     user_photo_count=len(user_attachments),
                     history=history,
+                    context_is_frozen=not context_refreshed,
                 )
                 svc_data: dict[str, Any] = {
                     "entity_id": ai_entity,

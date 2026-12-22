@@ -352,6 +352,25 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
             camera_label="Canopy Top",
         )
     )
+    # Uploaded AI close-up photos must not pollute Cockpit camera strips or compare view
+    coord_after.stored_state.current_run_snapshots.append(
+        RunSnapshotRecord(
+            captured_at=now + timedelta(minutes=20),
+            file_path="snapshots/studio_tent/run1/day041_upload.jpg",
+            run_day=41,
+            phase="mid_flower",
+            phase_day=20,
+            slot_key="ai_upload",
+            exclude_from_timelapse=True,
+        )
+    )
+    after_upload = build_camera_overview_response(hass, growbox="Studio Tent")
+    top_cam_after = after_upload["cameras"][0]
+    assert all(
+        s["file_path"] != "snapshots/studio_tent/run1/day041_upload.jpg"
+        for s in top_cam_after["recent_snapshots"]
+    )
+
     async_notify_frontend_update(hass, entry_id=entry.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
     await asyncio.sleep(0.1)
     await hass.async_block_till_done(wait_background_tasks=True)

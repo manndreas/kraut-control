@@ -530,3 +530,42 @@ test("camera card pauses stream when document becomes hidden and preserves fallb
     }
   }
 });
+
+test("camera card disables fullscreen more-info during flowering dark period and closes lightbox on snapshot deletion", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    const basePayload = makePayload({
+      is_lights_on: false,
+      dark_period_light_leak_guard: true,
+      can_capture_snapshot_now: false,
+      capture_block_reason: "dark_period_flowering",
+    });
+    const { hass, pushEvent } = makeHass(basePayload, { subscribe: true });
+    card.setConfig({ growbox: "Flower Tent" });
+    card.hass = hass;
+    await settle(card);
+
+    // Fullscreen (more-info) button must be disabled during flowering dark period (Invariant #4)
+    const moreInfoBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="open-more-info"]',
+    );
+    assert.equal(moreInfoBtn?.disabled, true);
+
+    // Open strip lightbox, then push update where that snapshot was deleted -> lightbox closes
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-strip-index="0"]')?.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'));
+
+    pushEvent(
+      makePayload({
+        ...basePayload,
+        cameras: [makeCam({ recent_snapshots: [], snapshot_count: 0 })],
+      }),
+    );
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
+  } finally {
+    card.remove();
+  }
+});

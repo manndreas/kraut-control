@@ -1236,6 +1236,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
 async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapshot(
     hass: HomeAssistant,
     tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify multi-camera capture, shared dark guard, independent cooldowns, update_snapshot & per-camera timelapse."""
     import zipfile
@@ -1275,6 +1276,9 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
 
     from ._helpers import create_tent
 
+    # Freeze in pre-lights-on dark period during setup so unmocked cameras never trigger cooldowns.
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-07-15T04:00:00+00:00")
     hass.config.config_dir = str(tmp_path)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     valid_jpeg_a = _make_image_bytes(mode="RGB", size=(48, 36), fmt="JPEG")
@@ -1296,6 +1300,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
             CONF_CAMERA_TIMELAPSE_GIF: True,
         },
     )
+    await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
     now_utc = datetime(2026, 7, 15, 11, 0, tzinfo=UTC)
     local_dt = datetime(2026, 7, 15, 11, 0, tzinfo=UTC)

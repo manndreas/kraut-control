@@ -719,7 +719,7 @@ export function renderAiCheckTab({
                   type="button"
                   class="kc-btn-secondary ai-hdr-btn"
                   data-ai-clear
-                  ?disabled=${aiState.busy}
+                  ?disabled=${aiState.busy || aiState.saving}
                   @click=${() => callbacks.onClearAiResult()}
                 >
                   <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
@@ -1096,6 +1096,7 @@ export function renderAiCheckTab({
                       type="button"
                       class="kc-btn-tonal"
                       data-ai-new-chat-limit
+                      ?disabled=${aiState.busy || aiState.saving}
                       @click=${() => callbacks.onClearAiResult()}
                     >
                       <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
@@ -1122,7 +1123,7 @@ export function renderAiCheckTab({
                                   type="button"
                                   class="ai-chip"
                                   data-ai-followup-chip=${chip.id}
-                                  ?disabled=${aiState.busy}
+                                  ?disabled=${aiState.busy || aiState.saving}
                                   @click=${() => callbacks.onSendFollowup?.(chip.text)}
                                 >
                                   <span>${chip.label}</span>
@@ -1141,7 +1142,7 @@ export function renderAiCheckTab({
                         aria-label=${t.ai_followup_placeholder || "Ask a follow-up question…"}
                         placeholder=${t.ai_followup_placeholder || "Ask a follow-up question…"}
                         .value=${aiState.followupText}
-                        ?disabled=${aiState.busy}
+                        ?disabled=${aiState.busy || aiState.saving}
                         @input=${(ev: Event) => {
                           const input = ev.target as HTMLTextAreaElement | null;
                           if (input) callbacks.onFollowupInput?.(input.value);
@@ -1157,7 +1158,7 @@ export function renderAiCheckTab({
                         type="submit"
                         class="kc-btn-tonal ai-followup-send"
                         data-ai-followup-send
-                        ?disabled=${aiState.busy || !aiState.followupText.trim()}
+                        ?disabled=${aiState.busy || aiState.saving || !aiState.followupText.trim()}
                       >
                         <ha-icon icon="mdi:send" aria-hidden="true"></ha-icon>
                         <span>${t.ai_followup_send_btn || "Ask follow-up"}</span>

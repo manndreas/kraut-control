@@ -557,6 +557,8 @@ def _append_day_night_summary_table(
             continue
         if (dn.get("day_samples") or 0) <= 0 and (dn.get("night_samples") or 0) <= 0:
             continue
+        if dn.get("day_mean") is None and dn.get("night_mean") is None:
+            continue
         rows.append((metric_key, dn, str(summary.get("unit") or "")))
     if not rows:
         return

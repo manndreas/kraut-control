@@ -129,19 +129,22 @@ export async function updateJournalEntryService(
     text: trimmedText,
     category: draft.category,
   };
-  const parsedTri = parseOptionalTrichomeDraft(
-    draft.trichomeClear,
-    draft.trichomeCloudy,
-    draft.trichomeAmber,
-  );
-  if (parsedTri.provided && parsedTri.valid) {
-    serviceData.trichome_clear_pct = parsedTri.clear;
-    serviceData.trichome_cloudy_pct = parsedTri.cloudy;
-    serviceData.trichome_amber_pct = parsedTri.amber;
-  } else if (!parsedTri.provided && draft.hadTrichomeReading) {
-    serviceData.trichome_clear_pct = null;
-    serviceData.trichome_cloudy_pct = null;
-    serviceData.trichome_amber_pct = null;
+  const includeTrichomes = draft.category === "trichome_check" || draft.hadTrichomeReading;
+  if (includeTrichomes) {
+    const parsedTri = parseOptionalTrichomeDraft(
+      draft.trichomeClear,
+      draft.trichomeCloudy,
+      draft.trichomeAmber,
+    );
+    if (parsedTri.provided && parsedTri.valid) {
+      serviceData.trichome_clear_pct = parsedTri.clear;
+      serviceData.trichome_cloudy_pct = parsedTri.cloudy;
+      serviceData.trichome_amber_pct = parsedTri.amber;
+    } else if (!parsedTri.provided && draft.hadTrichomeReading) {
+      serviceData.trichome_clear_pct = null;
+      serviceData.trichome_cloudy_pct = null;
+      serviceData.trichome_amber_pct = null;
+    }
   }
   const isoTs = datetimeLocalToIso(draft.timestampLocal);
   if (isoTs) {

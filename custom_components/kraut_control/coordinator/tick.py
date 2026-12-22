@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
@@ -218,14 +218,25 @@ def _sync_harvest_slot_latch(
     *,
     now_utc: datetime,
     local_dt: datetime,
+    cfg: ControllerConfig,
+    targets: EffectivePhaseTargets,
+    counters: Any,
+    lung_env: Any,
+    lung_metrics: Any,
 ) -> bool:
     """Latch the one-shot advisory ``harvest_slot_open`` state; return True when changed."""
     changed = False
     if coord.stored_state.harvest_ready_marked:
+        # Pass the current tick's inputs so the latch never evaluates stale previous-tick data.
         harvest_eval = evaluate_coordinator_harvest_readiness(
             coord,
             now_utc=now_utc,
             local_dt=local_dt,
+            cfg=cfg,
+            targets=targets,
+            counters=counters,
+            lung_env=lung_env,
+            lung_metrics=lung_metrics,
         )
         if (
             harvest_eval.slot_trigger_eligible
@@ -392,7 +403,16 @@ def sync_stored_state(
         needs_immediate_save = True
 
     # One-shot advisory harvest_slot_open latch (#29): fires at most once per harvest-ready mark.
-    if _sync_harvest_slot_latch(coord, now_utc=now_utc, local_dt=inp.local_dt):
+    if _sync_harvest_slot_latch(
+        coord,
+        now_utc=now_utc,
+        local_dt=inp.local_dt,
+        cfg=inp.cfg,
+        targets=targets,
+        counters=result.counters,
+        lung_env=lung_env,
+        lung_metrics=result.lung_room_metrics,
+    ):
         needs_immediate_save = True
 
     return StateSyncOutcome(

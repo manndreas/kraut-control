@@ -540,12 +540,34 @@ export const JOURNAL_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
+  .jr-ai-body-md a {
+    color: var(--primary-color, #03a9f4);
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+  }
+
   .jr-ai-body-md code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.875em;
     padding: 1px 4px;
     border-radius: 4px;
     background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+  }
+
+  .jr-ai-body-md .ai-md-code {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-s);
+    background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+    overflow-x: auto;
+    max-width: 100%;
+    font-size: var(--kc-font-xs);
+    line-height: 1.45;
+  }
+
+  .jr-ai-body-md .ai-md-code code {
+    padding: 0;
+    background: none;
   }
 
   .jr-ai-body-md .ai-md-table-wrap {
@@ -1860,15 +1882,22 @@ export const JOURNAL_CARD_STYLES = css`
       grid-column: 2;
       grid-row: 1;
     }
-    .jr-item:not(.is-phase):not(.is-editing):not(:has(.jr-inline-photo)) .jr-item-body {
+    .jr-item:not(.is-phase):not(.is-editing):not(:has(> .jr-inline-photo)) .jr-item-body {
       grid-column: 2 / -1;
     }
-    .jr-item:not(.is-phase):not(.is-editing) .jr-inline-photo {
+    .jr-item:not(.is-phase):not(.is-editing) > .jr-inline-photo {
       grid-column: 3;
       grid-row: 1;
       width: 72px;
       height: 54px;
       align-self: center;
+    }
+    .jr-item:not(.is-phase):not(.is-editing) > .jr-inline-photos {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      max-width: none;
+      justify-content: flex-start;
+      margin-top: 4px;
     }
     .jr-item:not(.is-phase):not(.is-editing) .jr-item-actions {
       grid-column: 2 / -1;
@@ -1877,6 +1906,9 @@ export const JOURNAL_CARD_STYLES = css`
       justify-content: flex-end;
       width: auto;
       gap: 4px;
+    }
+    .jr-item:not(.is-phase):not(.is-editing):has(> .jr-inline-photos) .jr-item-actions {
+      grid-row: 3;
     }
   }
 

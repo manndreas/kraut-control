@@ -335,11 +335,18 @@ export function parseTrichomeSplit(
   const clear = parseOne(clearRaw);
   const cloudy = parseOne(cloudyRaw);
   const amber = parseOne(amberRaw);
-  if (!Number.isFinite(clear) || !Number.isFinite(cloudy) || !Number.isFinite(amber)) {
-    return { clear: 0, cloudy: 0, amber: 0, sum: 0, valid: false };
-  }
-  const sum = clear + cloudy + amber;
-  return { clear, cloudy, amber, sum, valid: sum === 100 };
+  const safeClear = Number.isFinite(clear) ? clear : 0;
+  const safeCloudy = Number.isFinite(cloudy) ? cloudy : 0;
+  const safeAmber = Number.isFinite(amber) ? amber : 0;
+  const sum = safeClear + safeCloudy + safeAmber;
+  const allFinite = Number.isFinite(clear) && Number.isFinite(cloudy) && Number.isFinite(amber);
+  return {
+    clear: safeClear,
+    cloudy: safeCloudy,
+    amber: safeAmber,
+    sum,
+    valid: allFinite && sum === 100,
+  };
 }
 
 /** Map harvest maturity window status to visual tone. */

@@ -349,6 +349,9 @@ def evaluate_drying_readiness(
         status = "dry"
     elif clean_t is not None and clean_t < DRYING_READY_TEMP_MIN_C:
         status = "cold"
+    elif clean_t is None or clean_rh is None:
+        # Never report 60/60 readiness while either room sensor is missing.
+        status = "unavailable"
     else:
         status = "ready"
 
