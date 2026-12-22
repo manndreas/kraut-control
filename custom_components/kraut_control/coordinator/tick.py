@@ -26,7 +26,6 @@ from ..engine import (
     evaluate_effective_photoperiod,
     evaluate_tick,
     reconcile_lung_room_assist,
-    resolve_zone_vwc_band,
 )
 from ..repairs import sync_coordinator_repairs
 from ..runs.snapshot_service import async_maybe_capture_scheduled_snapshot
@@ -246,7 +245,7 @@ def sync_stored_state(
     irrigation_hint_zones: list[IrrigationHintZone] = []
     for z_id, rt in sorted(irrigation_runtimes.items()):
         vwc = rt.telemetry.soil_moisture_vwc_pct
-        vwc_band = resolve_zone_vwc_band(rt.config.substrate, targets.phase)
+        vwc_band = rt.result.target_vwc_band
         is_locked = rt.result.state.locked_status is not None
         dry_below_band = vwc is not None and vwc < vwc_band.low
         no_auto = (

@@ -714,6 +714,7 @@ export interface IrrigationZonePayload {
   vwc_pct: number | null;
   vwc_unavailable: boolean;
   target_vwc_band: NumberBand;
+  custom_vwc_override?: boolean;
   vwc_status: IrrigationVwcStatus;
   daily_runtime_s: number;
   daily_max_s: number;

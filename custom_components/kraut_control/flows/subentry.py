@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector, translation
 
+from ..coercion import opt_float as _opt_float
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -26,6 +27,8 @@ from ..const import (
     CONF_BINDING_POWER_SWITCH,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
+    CONF_CUSTOM_VWC_HIGH_PCT,
+    CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
@@ -67,6 +70,10 @@ from ..const import (
     DEFAULT_PULSE_SECONDS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    MAX_CUSTOM_VWC_PCT,
+    MIN_CUSTOM_VWC_PCT,
+    MIN_CUSTOM_VWC_SPAN_PCT,
+    SECTION_IRRIGATION_CUSTOM_VWC,
     SECTION_IRRIGATION_SCHEDULE,
     SECTION_IRRIGATION_SENSORS,
     SECTION_LUNG_ROOM_APPLIANCES,
@@ -130,6 +137,7 @@ _LUNG_ROOM_SECTIONS = (
 
 _IRRIGATION_ZONE_SECTIONS = (
     SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_CUSTOM_VWC,
     SECTION_IRRIGATION_SENSORS,
 )
 
@@ -419,6 +427,16 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
     @abstractmethod
     def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]: ...
 
+    def _validate_with_context(
+        self,
+        entry: ConfigEntry[Any],
+        flat_input: Mapping[str, Any],
+        *,
+        exclude_subentry_id: str | None,
+    ) -> dict[str, str]:
+        del entry, exclude_subentry_id
+        return self._validate(flat_input)
+
     @abstractmethod
     def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema: ...
 
@@ -432,7 +450,12 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
         entry = self._get_entry()
         existing = subentry.data if subentry is not None else {}
         flat_input = self._merge_input(existing, user_input) if user_input is not None else None
-        errors = self._validate(flat_input) if flat_input is not None else {}
+        exclude_id = subentry.subentry_id if subentry is not None else None
+        errors = (
+            self._validate_with_context(entry, flat_input, exclude_subentry_id=exclude_id)
+            if flat_input is not None
+            else {}
+        )
         if flat_input is not None and not errors:
             name = str(flat_input[self.name_key]).strip()
             if _has_duplicate_subentry_name(
@@ -512,6 +535,28 @@ class IrrigationZoneSubentryFlow(_SingleStepSubentryFlow):
 
     def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
         return _validate_irrigation_zone(flat_input)
+
+    def _validate_with_context(
+        self,
+        entry: ConfigEntry[Any],
+        flat_input: Mapping[str, Any],
+        *,
+        exclude_subentry_id: str | None,
+    ) -> dict[str, str]:
+        errors = self._validate(flat_input)
+        actuator_id = str(flat_input.get(CONF_IRRIGATION_ACTUATOR, "")).strip()
+        if (
+            CONF_IRRIGATION_ACTUATOR not in errors
+            and actuator_id
+            and _has_duplicate_irrigation_actuator(
+                self.hass,
+                actuator_id,
+                exclude_entry_id=entry.entry_id,
+                exclude_subentry_id=exclude_subentry_id,
+            )
+        ):
+            errors[CONF_IRRIGATION_ACTUATOR] = "actuator_already_assigned"
+        return errors
 
     def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
         return build_irrigation_zone_schema(defaults)
@@ -870,6 +915,33 @@ def _merge_phase_recipe_input(
     return merged
 
 
+def _has_duplicate_irrigation_actuator(
+    hass: HomeAssistant,
+    actuator_id: str,
+    *,
+    exclude_entry_id: str,
+    exclude_subentry_id: str | None = None,
+) -> bool:
+    """Return True if another irrigation zone on any growbox already binds ``actuator_id``."""
+    normalized = actuator_id.strip().lower()
+    if not normalized:
+        return False
+    for cfg_entry in hass.config_entries.async_entries(DOMAIN):
+        for sub in cfg_entry.subentries.values():
+            if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
+                continue
+            if (
+                exclude_subentry_id is not None
+                and cfg_entry.entry_id == exclude_entry_id
+                and sub.subentry_id == exclude_subentry_id
+            ):
+                continue
+            other_act = str(sub.data.get(CONF_IRRIGATION_ACTUATOR, "")).strip().lower()
+            if other_act == normalized:
+                return True
+    return False
+
+
 def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_ZONE_NAME, "")).strip():
@@ -890,6 +962,24 @@ def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
         errors["base"] = "watchdog_below_pulse"
     elif daily_cap < pulse:
         errors["base"] = "daily_cap_below_pulse"
+
+    raw_low = user_input.get(CONF_CUSTOM_VWC_LOW_PCT)
+    raw_high = user_input.get(CONF_CUSTOM_VWC_HIGH_PCT)
+    low_present = raw_low not in ("", None)
+    high_present = raw_high not in ("", None)
+    if low_present != high_present:
+        errors.setdefault("base", "custom_vwc_pair_required")
+    elif low_present and high_present:
+        vwc_low = _opt_float(raw_low)
+        vwc_high = _opt_float(raw_high)
+        if (
+            vwc_low is None
+            or vwc_high is None
+            or not (MIN_CUSTOM_VWC_PCT <= vwc_low <= MAX_CUSTOM_VWC_PCT)
+            or not (MIN_CUSTOM_VWC_PCT <= vwc_high <= MAX_CUSTOM_VWC_PCT)
+            or (vwc_high - vwc_low) < MIN_CUSTOM_VWC_SPAN_PCT
+        ):
+            errors.setdefault("base", "invalid_custom_vwc_range")
     return errors
 
 

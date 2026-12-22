@@ -15,6 +15,7 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from ..bindings import TUNING_BOUNDS, binding_domains
+from ..coercion import opt_float as _opt_float
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -30,6 +31,8 @@ from ..const import (
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_COOLER,
+    CONF_CUSTOM_VWC_HIGH_PCT,
+    CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
@@ -113,8 +116,11 @@ from ..const import (
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    MAX_CUSTOM_VWC_PCT,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    MIN_CUSTOM_VWC_PCT,
     MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    SECTION_IRRIGATION_CUSTOM_VWC,
     SECTION_IRRIGATION_SCHEDULE,
     SECTION_IRRIGATION_SENSORS,
     SECTION_LUNG_ROOM_APPLIANCES,
@@ -616,6 +622,46 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             }
         ),
         {"collapsed": not has_custom_schedule},
+    )
+
+    custom_vwc_defaults = section_defaults(defaults, SECTION_IRRIGATION_CUSTOM_VWC)
+    custom_vwc_low = _opt_float(custom_vwc_defaults.get(CONF_CUSTOM_VWC_LOW_PCT))
+    custom_vwc_high = _opt_float(custom_vwc_defaults.get(CONF_CUSTOM_VWC_HIGH_PCT))
+    has_custom_vwc = custom_vwc_low is not None or custom_vwc_high is not None
+    low_marker = (
+        vol.Optional(CONF_CUSTOM_VWC_LOW_PCT, description={"suggested_value": custom_vwc_low})
+        if custom_vwc_low is not None
+        else vol.Optional(CONF_CUSTOM_VWC_LOW_PCT)
+    )
+    high_marker = (
+        vol.Optional(CONF_CUSTOM_VWC_HIGH_PCT, description={"suggested_value": custom_vwc_high})
+        if custom_vwc_high is not None
+        else vol.Optional(CONF_CUSTOM_VWC_HIGH_PCT)
+    )
+    fields[vol.Optional(SECTION_IRRIGATION_CUSTOM_VWC)] = section(
+        vol.Schema(
+            {
+                low_marker: selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_CUSTOM_VWC_PCT,
+                        max=MAX_CUSTOM_VWC_PCT,
+                        step=1.0,
+                        unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                high_marker: selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_CUSTOM_VWC_PCT,
+                        max=MAX_CUSTOM_VWC_PCT,
+                        step=1.0,
+                        unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+            }
+        ),
+        {"collapsed": not has_custom_vwc},
     )
 
     sensors_defaults = section_defaults(defaults, SECTION_IRRIGATION_SENSORS)

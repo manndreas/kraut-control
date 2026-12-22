@@ -710,6 +710,18 @@
                 "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Eigenes VWC-Zielband (optional)",
+              "description": "Beide Felder leer lassen, um das phasenabhängige Vegi-/Blüte-Profil des Substrats zu nutzen, oder beide Grenzen für ein sonden- bzw. topfspezifisches Band setzen.",
+              "data": {
+                "custom_vwc_low_pct": "Eigene untere VWC-Grenze (Dryback-Auslöser)",
+                "custom_vwc_high_pct": "Eigene obere VWC-Grenze (Impuls-Stoppziel)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
+                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
+              }
+            },
             "irrigation_sensors": {
               "name": "Tank-, Pumpen- & Nährlösungs-Sensoren",
               "description": "Optionale Trockenlaufschutz-Sonden sowie EC-, pH- und Wassertemperatursensoren.",
@@ -764,6 +776,18 @@
                 "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Eigenes VWC-Zielband (optional)",
+              "description": "Beide Felder leer lassen, um das phasenabhängige Vegi-/Blüte-Profil des Substrats zu nutzen, oder beide Grenzen für ein sonden- bzw. topfspezifisches Band setzen.",
+              "data": {
+                "custom_vwc_low_pct": "Eigene untere VWC-Grenze (Dryback-Auslöser)",
+                "custom_vwc_high_pct": "Eigene obere VWC-Grenze (Impuls-Stoppziel)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
+                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
+              }
+            },
             "irrigation_sensors": {
               "name": "Tank-, Pumpen- & Nährlösungs-Sensoren",
               "description": "Optionale Trockenlaufschutz-Sonden sowie EC-, pH- und Wassertemperatursensoren.",
@@ -789,9 +813,12 @@
         "invalid_name": "Bitte einen gültigen Zonennamen eingeben.",
         "name_already_exists": "Eine Bewässerungszone mit diesem Namen existiert für diese Growbox bereits.",
         "actuator_required": "Bitte einen Pumpenschalter oder ein Magnetventil auswählen.",
+        "actuator_already_assigned": "Diese Pumpe oder dieses Magnetventil ist bereits einer anderen Bewässerungszone zugewiesen. Nutze pro Zone eine eigene Pumpe oder ein eigenes Ventil, damit sich zwei Regler nicht gegenseitig schalten.",
         "moisture_sensor_required": "Bitte einen Bodenfeuchtesensor für den Bodenfeuchte-Autopiloten auswählen.",
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
-        "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein."
+        "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein.",
+        "custom_vwc_pair_required": "Bitte entweder beide eigenen VWC-Grenzen (Unter- und Obergrenze) angeben oder beide leer lassen, um das Substrat-Profil zu nutzen.",
+        "invalid_custom_vwc_range": "Die eigenen VWC-Grenzen müssen zwischen 5 % und 95 % liegen und mindestens 3 % Abstand zueinander haben."
       },
       "abort": {
         "reconfigure_successful": "Bewässerungszone wurde aktualisiert."

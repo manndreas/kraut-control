@@ -119,27 +119,50 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     entry = done.get("result")
     assert entry is not None
 
-    for zname in ("Zone A", "Zone B"):
-        iz = await hass.config_entries.subentries.async_init(
-            (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
-            context={"source": config_entries.SOURCE_USER},
-        )
-        await hass.config_entries.subentries.async_configure(
-            str(iz["flow_id"]),
-            {
-                CONF_ZONE_NAME: zname,
-                CONF_IRRIGATION_ACTUATOR: "switch.ext_pump",
-                CONF_SUBSTRATE_TYPE: "standard_soil",
-                CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-                SECTION_IRRIGATION_SCHEDULE: {
+    iz = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(iz["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Zone A",
+            CONF_IRRIGATION_ACTUATOR: "switch.ext_pump",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 20,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
+        },
+    )
+    # Attach a legacy second zone sharing switch.ext_pump directly (pre-guard configs still
+    # benefit from runtime shared-pump deduplication in coordinator dispatch).
+    from types import MappingProxyType
+
+    hass.config_entries.async_add_subentry(
+        entry,
+        config_entries.ConfigSubentry(
+            data=MappingProxyType(
+                {
+                    CONF_ZONE_NAME: "Zone B",
+                    CONF_IRRIGATION_ACTUATOR: "switch.ext_pump",
+                    CONF_SUBSTRATE_TYPE: "standard_soil",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
                     CONF_INTERVAL_HOURS: 24,
                     CONF_PULSE_SECONDS: 20,
                     CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
                     CONF_DAILY_MAX_SECONDS: 180,
-                },
-            },
-        )
-        await hass.async_block_till_done()
+                }
+            ),
+            subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+            title="Zone B",
+            unique_id="irrigation_zone:zone_b",
+        ),
+    )
+    await hass.async_block_till_done()
 
     lr = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),

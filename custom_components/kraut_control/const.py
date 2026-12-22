@@ -408,6 +408,7 @@ DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C: Final = 10.0
 
 # Subentry: Irrigation Zone
 SECTION_IRRIGATION_SCHEDULE: Final = "irrigation_schedule"
+SECTION_IRRIGATION_CUSTOM_VWC: Final = "irrigation_custom_vwc"
 SECTION_IRRIGATION_SENSORS: Final = "irrigation_sensors"
 CONF_ZONE_NAME: Final = "zone_name"
 CONF_IRRIGATION_ACTUATOR: Final = "irrigation_actuator"
@@ -420,6 +421,11 @@ CONF_INTERVAL_HOURS: Final = "interval_hours"
 CONF_PULSE_SECONDS: Final = "pulse_seconds"
 CONF_MAX_PULSE_WATCHDOG_SECONDS: Final = "max_pulse_watchdog_seconds"
 CONF_DAILY_MAX_SECONDS: Final = "daily_max_seconds"
+CONF_CUSTOM_VWC_LOW_PCT: Final = "custom_vwc_low_pct"
+CONF_CUSTOM_VWC_HIGH_PCT: Final = "custom_vwc_high_pct"
+MIN_CUSTOM_VWC_PCT: Final = 5.0
+MAX_CUSTOM_VWC_PCT: Final = 95.0
+MIN_CUSTOM_VWC_SPAN_PCT: Final = 3.0
 CONF_RESERVOIR_EMPTY_SENSOR: Final = "reservoir_empty_sensor"
 CONF_PUMP_POWER_SENSOR: Final = "pump_power_sensor"
 CONF_EC_SENSOR: Final = "ec_sensor"

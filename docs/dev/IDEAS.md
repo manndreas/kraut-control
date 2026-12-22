@@ -39,8 +39,8 @@ and post-`v1.0` subsystems.
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P1** | **#26** | UX | Settings Hub: one searchable, tiered place for every setting backed by a declarative catalog | `M` / `L` | `Low` → `Medium` | Stage 0–1 read-only (`Low` risk); Stage 2 inline edit |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
-| **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
+| **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
+| **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
 | **P3** | **#24** | Media | Multiple cameras per growbox (named views, per-camera snapshots, journal, timelapse, AI) | `M`–`L` | `Medium` | Dark-period guard must cover every camera; pairs with `TD-37` |
 | **P3** | **#27** | Journal | Editable photos in the journal (caption, star, exclude from timelapse, "add note about photo") | `S`–`M` | `Low` | Builds on existing journal services; pairs with `#24`, `TD-37` |
 | **P3** | **#31** | Export | Export climate time series (hourly LTS, day/night split, `climate.csv`, report sparklines) | `S`–`M` | `Low` | **Depends on** `TD-37` (export JSON Schema & versioning) |
@@ -48,7 +48,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
 | **P3** | **#35** | Media / UX | Dedicated Camera card (live view, guard-aware snapshot button, recent photo strip, timelapse) | `M` | `Low–Medium` | Replaces plain `picture-entity`; verify dark-period live-view IR |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
-| **P3** | **#22 (Stage 2)** | Hardware | Unified device bindings: `device_binding` subentry for cross-device wiring (fan + smart plug) | `M` | `Medium` | `CONFIG_ENTRY_MINOR_VERSION` bump after Stage 1 |
 | **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Post-`v1.0`; requires dedicated `P0` flood-safety plan |
@@ -92,22 +91,19 @@ and post-`v1.0` subsystems.
 
 ### 5. Multi-Plant Irrigation: VWC Overrides, Duplicate-Actuator Guard & Shared Master Pump Queue
 
-- **Priority:** `P3` (Stages 1–2) / `P4` (Stage 3) · **Effort:** `S` / `M` /
-  `L` · **Risk:** `Low–Medium` → `High` (`P0` flood safety)
-- **Summary:** Enhance multi-plant setups sharing one growbox in three
-  incremental slices:
-  1. **Docs & duplicate-actuator guard (`S`):** Document multi-plant topologies
-     (individual mini-pumps vs. shared pump + valves) in
-     [docs/IRRIGATION.md](../IRRIGATION.md) and warn in `subentry_flow.py` if
-     two zones bind the same `irrigation_actuator`.
-  2. **Per-zone custom VWC band overrides (`M`):** Allow optional
-     `custom_vwc_low_pct` / `custom_vwc_high_pct` per `irrigation_zone`
-     subentry so plants in the same substrate (or probes with differing
-     calibrations) can target distinct dryback corridors.
-  3. **Shared `master_pump` & sequential zone queue (`L`):** Coordinate one
-     shared upstream pump with `N` per-pot solenoid valves so only one valve
-     opens at a time (constant dripper pressure) with defined valve-before-pump
-     sequencing and shared `P0` flood abort.
+- **Status:** Stages 1 & 2 shipped (multi-plant topology docs in
+  [docs/IRRIGATION.md](../IRRIGATION.md) & Field Guide Ch. 04, hard
+  duplicate-actuator guard across all irrigation zones, and optional per-zone
+  `custom_vwc_low_pct` / `custom_vwc_high_pct` overrides surfaced in the
+  Irrigation card); Stage 3 (shared `master_pump` & sequential zone queue)
+  remains open.
+- **Priority:** `P4` (Stage 3) · **Effort:** `L` (Stage 3) ·
+  **Risk:** `High` (`P0` flood safety)
+- **Remaining Stage 3 scope:**
+  - **Shared `master_pump` & sequential zone queue (`L`):** Coordinate one
+    shared upstream pump with `N` per-pot solenoid valves so only one valve
+    opens at a time (constant dripper pressure) with defined valve-before-pump
+    sequencing and shared `P0` flood abort.
 - **Guardrails:**
   - Stage 3 requires a dedicated `P0` flood-safety plan under `docs/dev/plans/`
     covering reboot persistence, stuck valves, dry-run wattage checks, and

@@ -98,7 +98,7 @@ Licht AN ──[Delay 30–90m]──▶ P1 Aufbau (kleine Pulse) ──▶ P2 E
 | **Kokos / Steinwolle (Crop Steering)** | `50–68%` | `35–62%` | `12 s` / `4 Min.` | `90 Min.` | `180 Min.` |
 
 > [!IMPORTANT]
-> **Bodenfeuchtesensoren & Feldkapazität vorab prüfen:** Günstige kapazitive DIY-Sensoren (ESPHome/Zigbee) liefern oft relative Prozentwerte statt kalibrierter TDR/FDR-`VWC`. Zudem hält ein Steinwollblock gesättigt `75–85% VWC`, während luftiges `70/30` Coco/Perlit im Stofftopf nach dem Abtropfen oft schon bei **`50–60% VWC`** seine maximale Feldkapazität erreicht. Lies deinen Sensor einmal `30 Minuten` nach vollem Angießen ab und kalibriere ihn so, dass die Obergrenze erreichbar bleibt — sonst pulst das Ventil vergeblich in den Drain und löst den `ΔVWC`-Schutz (`locked_no_moisture_response`) aus. *(In substratloser DWC/RDWC-Wasserkultur entfällt Pulsbewässerung komplett; nutze dort KrautControls Tank-Sensoren für `EC`, `pH` und `Wassertemperatur`.)*
+> **Bodenfeuchtesensoren & Feldkapazität vorab prüfen:** Günstige kapazitive DIY-Sensoren (ESPHome/Zigbee) liefern oft relative Prozentwerte statt kalibrierter TDR/FDR-`VWC`. Zudem hält ein Steinwollblock gesättigt `75–85% VWC`, während luftiges `70/30` Coco/Perlit im Stofftopf nach dem Abtropfen oft schon bei **`50–60% VWC`** seine maximale Feldkapazität erreicht. Lies deinen Sensor einmal `30 Minuten` nach vollem Angießen ab und kalibriere ihn — oder hinterlege im Bewässerungszonen-Untereintrag ein **eigenes VWC-Zielband** (`5–95%`, mindestens `3%` Abstand) —, damit die Obergrenze physisch erreichbar bleibt; sonst pulst das Ventil vergeblich in den Drain und löst den `ΔVWC`-Schutz (`locked_no_moisture_response`) aus. *(In substratloser DWC/RDWC-Wasserkultur entfällt Pulsbewässerung komplett; nutze dort KrautControls Tank-Sensoren für `EC`, `pH` und `Wassertemperatur`.)*
 
 ## Wurzeltemperatur
 
@@ -109,7 +109,7 @@ Halte Töpfe und Nährlösungstanks im Optimum von **`18–22 °C`**:
 
 ## So hilft KrautControl
 
-- **Pulse-&-Soak-Autopilot:** Gibt kurze Pulse mit Einwirkpausen strikt im Tagesfenster (niemals in der Dunkelphase) — verhindert Kanalbildung und Überschwemmung.
+- **Pulse-&-Soak-Autopilot & Mehrpflanzen-Zonen:** Gibt kurze Pulse mit Einwirkpausen strikt im Tagesfenster (niemals in der Dunkelphase) — verhindert Kanalbildung und Überschwemmung — mit `1..N` unabhängigen Zonen pro Growbox (jeweils mit eigener Pumpe oder eigenem Magnetventil) und optionalen zonenspezifischen **eigenen VWC-Zielbändern** für unterschiedliche Topfgrößen oder Sonden-Kalibrierungen.
 - **5-fach-Hochwasser- & Hardware-Sicherheit:** Kombiniert Boden-Lecksensor (`P0`), Leertank-/Trockenlauf-Erkennung, Puls-Watchdog, neustartfeste Tageslimits und geschlossene `ΔVWC`-Prüfung (erkennt abgerutschte Tropfer oder herausgezogene Sonden automatisch).
 - **Tank-Drift-Warnungen:** Überwacht optionale EC- (`0,4–3,2 mS/cm`), pH- (`5,4–6,8`) und Wassertemperatur-Sensoren (`16–24 °C`) mit automatischen Drift-Alarmen.
 

@@ -34,6 +34,7 @@ from .irrigation import (
     IrrigationZoneStatus,
     IrrigationZoneTelemetry,
     evaluate_irrigation_zone,
+    has_custom_vwc_band,
     resolve_zone_vwc_band,
 )
 from .models import (
@@ -265,6 +266,7 @@ __all__ = [
     "is_zone_stratified",
     "get_phase_profile",
     "get_substrate_profile",
+    "has_custom_vwc_band",
     "integrate_dli_step",
     "interpolate_dim_curve_watts",
     "LIGHT_LEAK_EVENT_CODES",

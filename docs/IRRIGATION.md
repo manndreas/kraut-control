@@ -15,6 +15,39 @@ more **Irrigation Zone** subentries to a growbox (`1..N` zones per tent).
   soil never turns hydrophobic and beneficial soil biology stays active.
 - **Coco / Rockwool** enforces post-sunrise ramp delay and pre-sunset cutoff to
   steer root-zone dryback between vegetative and generative phases.
+- **Per-Zone Custom VWC Band Overrides:** Inside each Irrigation Zone's
+  optional **Custom VWC band** section, you can set both `custom_vwc_low_pct`
+  and `custom_vwc_high_pct` (`5–95%`, at least `3%` spread) to override the
+  substrate preset across both Veg and Flower — ideal for differently
+  calibrated capacitive probes, fabric vs. plastic pots, or mixed pot sizes
+  sharing one growbox. Leave both fields blank to follow the phase-aware
+  substrate preset automatically. The Irrigation card labels overridden zones
+  with **Custom `low–high%`** directly on the VWC gauge.
+
+## Multi-Plant Topologies
+
+One growbox supports `1..N` independent Irrigation Zone subentries, each with
+its own state machine, daily runtime cap, and `ΔVWC` watchdog. To prevent two
+zone controllers from fighting over the same relay, KrautControl enforces a
+**duplicate-actuator guard** across all irrigation zones on all growboxes: each
+zone must bind a dedicated pump or solenoid valve entity.
+
+- **Option A — Individual mini-pumps per pot (recommended for 2–4 plants):**
+  Place one small submersible or peristaltic pump per pot inside a shared
+  reservoir, each wired to its own smart plug or relay channel (`switch.*`).
+  Every zone runs fully independently with its own substrate preset or custom
+  VWC band, and all zones can still reference the same shared
+  `reservoir_empty_sensor` and read-only `ec_sensor` / `ph_sensor` /
+  `water_temp_sensor`.
+- **Option B — Shared gravity / pressurized manifold + per-pot solenoid
+  valves:** Feed a manifold from a gravity tank or pressure-regulated supply
+  and assign one `valve.*` or `switch.*` solenoid valve per Irrigation Zone
+  subentry. Each plant keeps independent pulse timing, VWC bands, and flood
+  lockouts.
+- **Shared master pump + solenoid manifold (planned):** Coordinating a single
+  upstream pump switched together with `N` downstream solenoid valves via a
+  sequential zone queue is tracked separately as `#5` Stage 3 and is not yet
+  supported — do not assign the same pump switch to multiple zones.
 
 ## Operating Modes, Defaults & Phase Guards
 

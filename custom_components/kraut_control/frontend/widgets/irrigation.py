@@ -10,7 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ...coercion import opt_float as _opt_float
 from ...const import (
+    CONF_CUSTOM_VWC_HIGH_PCT,
+    CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_EC_SENSOR,
     CONF_INTERVAL_HOURS,
@@ -43,6 +46,7 @@ from ...engine import (
     IrrigationZoneStatus,
     OperatingMode,
     SubstrateType,
+    has_custom_vwc_band,
     resolve_zone_vwc_band,
 )
 from ...engine.irrigation import effective_pulse_seconds, next_eligible_interval_utc
@@ -264,6 +268,17 @@ def _serialize_zone(
     ph_sensor_eid = _opt_str(d.get(CONF_PH_SENSOR))
     water_temp_sensor_eid = _opt_str(d.get(CONF_WATER_TEMP_SENSOR))
     has_vwc_sensor = vwc_sensor_eid is not None
+    custom_vwc_low = (
+        rt.config.custom_vwc_low_pct
+        if rt is not None
+        else _opt_float(d.get(CONF_CUSTOM_VWC_LOW_PCT))
+    )
+    custom_vwc_high = (
+        rt.config.custom_vwc_high_pct
+        if rt is not None
+        else _opt_float(d.get(CONF_CUSTOM_VWC_HIGH_PCT))
+    )
+    custom_vwc_override = has_custom_vwc_band(custom_vwc_low, custom_vwc_high)
 
     if rt is not None:
         status = rt.result.status
@@ -294,7 +309,12 @@ def _serialize_zone(
             else IrrigationZoneStatus.IDLE
         )
         z_state = stored_zone_state
-        vwc_band = resolve_zone_vwc_band(substrate, active_phase)
+        vwc_band = resolve_zone_vwc_band(
+            substrate,
+            active_phase,
+            custom_low_pct=custom_vwc_low,
+            custom_high_pct=custom_vwc_high,
+        )
         vwc_pct = None
         nutrient_drift = False
         reservoir_empty = read_binary(hass, _opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR)))
@@ -488,6 +508,7 @@ def _serialize_zone(
         "vwc_pct": rounded_vwc,
         "vwc_unavailable": has_vwc_sensor and rounded_vwc is None,
         "target_vwc_band": (band_low, band_high),
+        "custom_vwc_override": custom_vwc_override,
         "vwc_status": vwc_status,
         "daily_runtime_s": daily_runtime_s,
         "daily_max_s": safe_daily_max_s,

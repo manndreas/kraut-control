@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Multi-plant irrigation duplicate-actuator guard, per-zone custom VWC bands & topology docs:**
+  Added a hard duplicate-actuator validation guard in the `irrigation_zone`
+  subentry flow (`actuator_already_assigned`) preventing two irrigation zones
+  — on the same growbox or across multiple growboxes — from binding the same
+  pump or solenoid valve entity. Added an optional collapsed **Custom VWC band**
+  section (`custom_vwc_low_pct` / `custom_vwc_high_pct`, `5–95%`, minimum `3%`
+  spread, clearable back to the substrate preset) per `irrigation_zone`
+  subentry, applied across both Veg and Flower in `engine/irrigation.py`,
+  `coordinator/irrigation.py`, `coordinator/tick.py` action hints, and
+  `kraut-control-irrigation-card` (labeled **Custom `low–high%`** on the VWC
+  gauge while preserving all five flood/dry-run/daily-cap/`ΔVWC` safety
+  layers unchanged). Documented multi-plant pump/solenoid topologies in
+  `docs/IRRIGATION.md` and per-zone custom VWC bands in bilingual Field Guide
+  Chapter 04.
+
 - **Canopy circulation wind-effect variation, proportional stratification boost & airflow docs:**
   Added the opt-in `EntityCategory.CONFIG` switch **Canopy breeze variation**
   (`circulation_breeze_variation`, default `off`, created when at least one

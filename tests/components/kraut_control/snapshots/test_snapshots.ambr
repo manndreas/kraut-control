@@ -80,6 +80,8 @@
         '01KRAUTSNAPSUBIRR000000000': dict({
           'config': dict({
             'actuator_id': 'valve.snap_pot1',
+            'custom_vwc_high_pct': None,
+            'custom_vwc_low_pct': None,
             'daily_max_seconds': 180.0,
             'interval_hours': 24.0,
             'max_ec_ms_cm': 3.2,

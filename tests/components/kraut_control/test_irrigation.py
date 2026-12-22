@@ -1384,3 +1384,210 @@ def test_cg14_vwc_sensor_unavailable_and_overnight_watchdog_preservation() -> No
     assert good_evening.status is IrrigationZoneStatus.DARK_WINDOW_BLOCKED
     assert good_evening.state.cycle_baseline_vwc_pct is None
     assert good_evening.state.pulses_in_current_cycle == 0
+
+
+def test_custom_vwc_band_override_in_veg_flower_and_safety_invariants() -> None:
+    """Verify #5 Stage 2 per-zone custom VWC band overrides & fallback guards."""
+    import math
+
+    from custom_components.kraut_control.coercion import opt_float
+    from custom_components.kraut_control.engine import has_custom_vwc_band
+
+    assert opt_float(None) is None
+    assert opt_float("") is None
+    assert opt_float("   ") is None
+    assert opt_float(True) is None
+    assert opt_float("not-a-number") is None
+    assert opt_float(float("nan")) is None
+    assert opt_float("42.5") == pytest.approx(42.5)
+    assert opt_float(35) == pytest.approx(35.0)
+
+    assert has_custom_vwc_band(28.0, 44.0) is True
+    assert has_custom_vwc_band(28.0, None) is False
+    assert has_custom_vwc_band(None, 44.0) is False
+    assert has_custom_vwc_band(4.9, 44.0) is False
+    assert has_custom_vwc_band(40.0, 95.1) is False
+    assert has_custom_vwc_band(40.0, 42.9) is False
+    assert has_custom_vwc_band(math.nan, 50.0) is False
+
+    # Valid override applies consistently across Veg and Flower
+    veg_custom = resolve_zone_vwc_band(
+        SubstrateType.COCO_ROCKWOOL,
+        GrowthPhase.EARLY_VEG,
+        custom_low_pct=28.0,
+        custom_high_pct=44.0,
+    )
+    flw_custom = resolve_zone_vwc_band(
+        SubstrateType.COCO_ROCKWOOL,
+        GrowthPhase.LATE_FLOWER,
+        custom_low_pct=28.0,
+        custom_high_pct=44.0,
+    )
+    assert (veg_custom.low, veg_custom.high) == (28.0, 44.0)
+    assert (flw_custom.low, flw_custom.high) == (28.0, 44.0)
+
+    # Invalid / partial override falls back cleanly to substrate preset
+    fallback = resolve_zone_vwc_band(
+        SubstrateType.COCO_ROCKWOOL,
+        GrowthPhase.EARLY_VEG,
+        custom_low_pct=40.0,
+        custom_high_pct=41.0,
+    )
+    assert (fallback.low, fallback.high) == (50.0, 68.0)
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_custom",
+        name="Pot Custom",
+        actuator_id="valve.custom_pot",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=45.0,
+        daily_max_seconds=120.0,
+        custom_vwc_low_pct=28.0,
+        custom_vwc_high_pct=44.0,
+    )
+
+    # In EARLY_VEG, Coco preset (50-68%) would pulse at 35%, but custom band (28-44%) stays idle
+    idle_res = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=35.0),
+    )
+    assert idle_res.status is IrrigationZoneStatus.IDLE
+    assert (idle_res.target_vwc_band.low, idle_res.target_vwc_band.high) == (28.0, 44.0)
+
+    # Below custom low (27.5% <= 28%) starts pulse in Flower too
+    pulse_res = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=27.5),
+    )
+    assert pulse_res.status is IrrigationZoneStatus.PULSING
+    assert pulse_res.command.turn_on is True
+    assert (pulse_res.target_vwc_band.low, pulse_res.target_vwc_band.high) == (28.0, 44.0)
+
+    # After soak, reaching custom high (44.0%) completes cleanly (even though Coco preset wants 62%)
+    soak_done = evaluate_irrigation_zone(
+        now_utc=now + timedelta(minutes=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=44.0),
+        state=IrrigationZonePersistentState(
+            soak_until=now + timedelta(minutes=4),
+            cycle_baseline_vwc_pct=27.5,
+            pulses_in_current_cycle=1,
+        ),
+    )
+    assert soak_done.status is IrrigationZoneStatus.IDLE
+    assert soak_done.command.reason_key == "target_vwc_reached"
+
+    # P0 leak cutoff still overrides everything with custom VWC band set
+    leak_res = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=20.0, leak_detected=True),
+    )
+    assert leak_res.status is IrrigationZoneStatus.LOCKED_LEAK
+    assert leak_res.command.turn_on is False
+
+
+async def test_custom_vwc_band_coordinator_tick_and_irrigation_widget(
+    hass: HomeAssistant,
+) -> None:
+    """Verify coordinator, action hints, and irrigation widget expose per-zone custom VWC bands."""
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_CUSTOM_VWC_HIGH_PCT,
+        CONF_CUSTOM_VWC_LOW_PCT,
+    )
+    from custom_components.kraut_control.frontend.widgets.irrigation import (
+        build_irrigation_overview_response,
+    )
+
+    hass.states.async_set("sensor.cv_temp", "24.0")
+    hass.states.async_set("sensor.cv_rh", "58.0")
+    hass.states.async_set("sensor.cv_vwc", "26.0")
+    hass.states.async_set("valve.cv_pot", "closed", {"supported_features": 0})
+
+    sub = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ZONE_NAME: "Custom Pot",
+                CONF_IRRIGATION_ACTUATOR: "valve.cv_pot",
+                CONF_SUBSTRATE_TYPE: SubstrateType.STANDARD_SOIL.value,
+                CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                CONF_SOIL_MOISTURE_SENSOR: "sensor.cv_vwc",
+                CONF_CUSTOM_VWC_LOW_PCT: 28.0,
+                CONF_CUSTOM_VWC_HIGH_PCT: 44.0,
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Custom Pot",
+        unique_id="irrigation_zone:custom_pot",
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Custom VWC Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.cv_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.cv_rh"],
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_OPERATING_MODE: OperatingMode.ADVISOR.value,
+        },
+        subentries_data=[
+            {
+                "data": dict(sub.data),
+                "subentry_type": sub.subentry_type,
+                "title": sub.title,
+                "unique_id": sub.unique_id,
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    sub_id = next(iter(entry.subentries))
+    rt = coord.data.irrigation_zones[sub_id]
+    assert rt.config.custom_vwc_low_pct == pytest.approx(28.0)
+    assert rt.config.custom_vwc_high_pct == pytest.approx(44.0)
+    assert (rt.result.target_vwc_band.low, rt.result.target_vwc_band.high) == (28.0, 44.0)
+
+    # Widget reflects custom band + custom_vwc_override=True with live runtime data
+    payload = build_irrigation_overview_response(hass, growbox="Custom VWC Tent", language="en")
+    assert payload["found"] is True
+    assert len(payload["zones"]) == 1
+    zone = payload["zones"][0]
+    assert zone["target_vwc_band"] == (28.0, 44.0)
+    assert zone["custom_vwc_override"] is True
+    assert zone["vwc_status"] == "dry"
+
+    # Fallback path when coord.data is None also resolves custom VWC band
+    saved_data = coord.data
+    coord.data = None
+    try:
+        fallback_payload = build_irrigation_overview_response(
+            hass, growbox="Custom VWC Tent", language="de"
+        )
+        assert fallback_payload["zones"][0]["target_vwc_band"] == (28.0, 44.0)
+        assert fallback_payload["zones"][0]["custom_vwc_override"] is True
+    finally:
+        coord.data = saved_data

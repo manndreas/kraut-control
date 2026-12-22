@@ -1159,3 +1159,85 @@ test("CG-14: sensor_unavailable status uses warning tone, paused badge, and supp
     "Pausiert (Feuchtesensor offline)",
   );
 });
+
+test("#5 Stage 2: custom_vwc_override displays Custom target label and tooltips in EN and DE", async () => {
+  const pushRef: { cb: ((payload: IrrigationOverviewPayload) => void) | null } = { cb: null };
+  const initialPayload = makePayload({
+    language: "en",
+    zones: [
+      makeZone({
+        zone_id: "z_custom",
+        mode: "moisture_autopilot",
+        target_vwc_band: [28, 44],
+        custom_vwc_override: true,
+      }),
+      makeZone({
+        zone_id: "z_interval_custom",
+        mode: "interval",
+        target_vwc_band: [30, 50],
+        custom_vwc_override: true,
+      }),
+    ],
+  });
+  const hass: HomeAssistant = {
+    language: "en",
+    states: {},
+    connection: {
+      subscribeMessage: async (cb) => {
+        pushRef.cb = cb as (payload: IrrigationOverviewPayload) => void;
+        return () => {};
+      },
+    },
+    callWS: async <T>() => initialPayload as unknown as T,
+    callService: async () => {},
+  };
+
+  const card = new KrautControlIrrigationCard();
+  card.setConfig({ growbox: "Flower Tent 1" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  assert.ok(pushRef.cb);
+  pushRef.cb(initialPayload);
+  await settle(card);
+
+  const z1Target = card.shadowRoot?.querySelector(
+    '[data-vwc-zone="z_custom"] .irr-vwc-target',
+  )?.textContent;
+  assert.equal(z1Target?.trim(), "Custom 28–44%");
+  const z1Tip = card.shadowRoot?.querySelector('[data-vwc-zone="z_custom"] kc-tooltip') as
+    | (HTMLElement & { text?: string })
+    | null;
+  assert.ok(z1Tip?.text?.includes("Custom zone VWC band"));
+
+  const z2Tip = card.shadowRoot?.querySelector('[data-vwc-zone="z_interval_custom"] kc-tooltip') as
+    | (HTMLElement & { text?: string })
+    | null;
+  assert.ok(z2Tip?.text?.includes("Custom zone VWC reference band"));
+
+  // German custom target label
+  card.setConfig({ growbox: "Flower Tent 1", language: "de" });
+  await settle(card);
+  assert.ok(pushRef.cb);
+  pushRef.cb(
+    makePayload({
+      language: "de",
+      zones: [
+        makeZone({
+          zone_id: "z_custom",
+          target_vwc_band: [28, 44],
+          custom_vwc_override: true,
+        }),
+      ],
+    }),
+  );
+  await settle(card);
+  assert.equal(
+    card.shadowRoot
+      ?.querySelector('[data-vwc-zone="z_custom"] .irr-vwc-target')
+      ?.textContent?.trim(),
+    "Eigen 28–44 %",
+  );
+
+  card.remove();
+});

@@ -1167,7 +1167,13 @@ def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
     assert lr_custom[SECTION_LUNG_ROOM_LIMITS].options["collapsed"] is False
     assert lr_custom[SECTION_LUNG_ROOM_QUIET_HOURS].options["collapsed"] is True
 
-    # 2) Irrigation Zone: defaults collapse both sections; custom schedule / sensors expand them
+    # 2) Irrigation Zone: defaults collapse all 3 sections; custom settings expand them
+    from custom_components.kraut_control.const import (
+        CONF_CUSTOM_VWC_HIGH_PCT,
+        CONF_CUSTOM_VWC_LOW_PCT,
+        SECTION_IRRIGATION_CUSTOM_VWC,
+    )
+
     irr_default = {k.schema: v for k, v in build_irrigation_zone_schema({}).schema.items()}
     assert list(irr_default) == [
         CONF_ZONE_NAME,
@@ -1176,18 +1182,26 @@ def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
         CONF_IRRIGATION_MODE,
         CONF_SOIL_MOISTURE_SENSOR,
         SECTION_IRRIGATION_SCHEDULE,
+        SECTION_IRRIGATION_CUSTOM_VWC,
         SECTION_IRRIGATION_SENSORS,
     ]
     assert irr_default[SECTION_IRRIGATION_SCHEDULE].options["collapsed"] is True
+    assert irr_default[SECTION_IRRIGATION_CUSTOM_VWC].options["collapsed"] is True
     assert irr_default[SECTION_IRRIGATION_SENSORS].options["collapsed"] is True
 
     irr_custom = {
         k.schema: v
         for k, v in build_irrigation_zone_schema(
-            {CONF_PULSE_SECONDS: 25, CONF_EC_SENSOR: "sensor.ec"}
+            {
+                CONF_PULSE_SECONDS: 25,
+                CONF_CUSTOM_VWC_LOW_PCT: 30.0,
+                CONF_CUSTOM_VWC_HIGH_PCT: 50.0,
+                CONF_EC_SENSOR: "sensor.ec",
+            }
         ).schema.items()
     }
     assert irr_custom[SECTION_IRRIGATION_SCHEDULE].options["collapsed"] is False
+    assert irr_custom[SECTION_IRRIGATION_CUSTOM_VWC].options["collapsed"] is False
     assert irr_custom[SECTION_IRRIGATION_SENSORS].options["collapsed"] is False
 
     # 3) Phase Recipe: 4 core fields on top + 2 always-open visual sections
@@ -1512,3 +1526,185 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
         )
         is not None
     )
+
+
+async def test_irrigation_duplicate_actuator_guard_and_custom_vwc_band(
+    hass: HomeAssistant,
+) -> None:
+    """Verify #5 Stages 1–2: duplicate-actuator guard & per-zone custom VWC band flow."""
+    from custom_components.kraut_control.const import (
+        CONF_CUSTOM_VWC_HIGH_PCT,
+        CONF_CUSTOM_VWC_LOW_PCT,
+        SECTION_IRRIGATION_CUSTOM_VWC,
+    )
+    from custom_components.kraut_control.flows.subentry import (
+        _has_duplicate_irrigation_actuator,
+        _validate_irrigation_zone,
+    )
+
+    tent_a = await create_growbox_entry(hass, "Multi-Plant Tent A")
+    tent_b = await create_growbox_entry(hass, "Multi-Plant Tent B")
+
+    assert (
+        _has_duplicate_irrigation_actuator(hass, "   ", exclude_entry_id=tent_a.entry_id) is False
+    )
+
+    # Pure validator checks for custom VWC bounds
+    base_payload = {
+        CONF_ZONE_NAME: "Pot 1",
+        CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_1",
+        CONF_SUBSTRATE_TYPE: "coco_rockwool",
+        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+        CONF_PULSE_SECONDS: 15,
+        CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+        CONF_DAILY_MAX_SECONDS: 180,
+    }
+    assert _validate_irrigation_zone({**base_payload, CONF_CUSTOM_VWC_LOW_PCT: 30.0}) == {
+        "base": "custom_vwc_pair_required"
+    }
+    assert _validate_irrigation_zone({**base_payload, CONF_CUSTOM_VWC_HIGH_PCT: 50.0}) == {
+        "base": "custom_vwc_pair_required"
+    }
+    assert _validate_irrigation_zone(
+        {**base_payload, CONF_CUSTOM_VWC_LOW_PCT: 45.0, CONF_CUSTOM_VWC_HIGH_PCT: 47.0}
+    ) == {"base": "invalid_custom_vwc_range"}
+    assert _validate_irrigation_zone(
+        {**base_payload, CONF_CUSTOM_VWC_LOW_PCT: 3.0, CONF_CUSTOM_VWC_HIGH_PCT: 50.0}
+    ) == {"base": "invalid_custom_vwc_range"}
+    assert _validate_irrigation_zone(
+        {**base_payload, CONF_CUSTOM_VWC_LOW_PCT: "bad", CONF_CUSTOM_VWC_HIGH_PCT: 50.0}
+    ) == {"base": "invalid_custom_vwc_range"}
+    assert (
+        _validate_irrigation_zone(
+            {**base_payload, CONF_CUSTOM_VWC_LOW_PCT: 28.0, CONF_CUSTOM_VWC_HIGH_PCT: 44.0}
+        )
+        == {}
+    )
+
+    # 1) Create Zone 1 with custom VWC band via flow (after rejecting incomplete/narrow bounds)
+    z1_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    z1_pair_err = await hass.config_entries.subentries.async_configure(
+        str(z1_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 1",
+            CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.mp_vwc_1",
+            SECTION_IRRIGATION_CUSTOM_VWC: {CONF_CUSTOM_VWC_LOW_PCT: 28.0},
+        },
+    )
+    assert z1_pair_err.get("errors") == {"base": "custom_vwc_pair_required"}
+
+    z1_ok = await hass.config_entries.subentries.async_configure(
+        str(z1_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 1",
+            CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.mp_vwc_1",
+            SECTION_IRRIGATION_CUSTOM_VWC: {
+                CONF_CUSTOM_VWC_LOW_PCT: 28.0,
+                CONF_CUSTOM_VWC_HIGH_PCT: 44.0,
+            },
+        },
+    )
+    assert z1_ok.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    z1 = next(
+        s for s in tent_a.subentries.values() if s.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
+    assert SECTION_IRRIGATION_CUSTOM_VWC not in z1.data
+    assert z1.data[CONF_CUSTOM_VWC_LOW_PCT] == 28.0
+    assert z1.data[CONF_CUSTOM_VWC_HIGH_PCT] == 44.0
+
+    # 2) Same-growbox duplicate actuator is rejected (case-insensitive)
+    z2_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    z2_dup = await hass.config_entries.subentries.async_configure(
+        str(z2_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 2",
+            CONF_IRRIGATION_ACTUATOR: "SWITCH.MP_PUMP_1",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+        },
+    )
+    assert z2_dup.get("errors") == {CONF_IRRIGATION_ACTUATOR: "actuator_already_assigned"}
+
+    # Distinct actuator succeeds on Tent A
+    z2_ok = await hass.config_entries.subentries.async_configure(
+        str(z2_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 2",
+            CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_2",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+        },
+    )
+    assert z2_ok.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    z2 = next(s for s in tent_a.subentries.values() if s.title == "Pot 2")
+
+    # 3) Cross-growbox duplicate actuator is also rejected
+    tb_init = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    tb_dup = await hass.config_entries.subentries.async_configure(
+        str(tb_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Tent B Pot",
+            CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_1",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+        },
+    )
+    assert tb_dup.get("errors") == {CONF_IRRIGATION_ACTUATOR: "actuator_already_assigned"}
+
+    # 4) Reconfigure Zone 2 trying to steal Zone 1's actuator -> rejected
+    z2_rec = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": z2.subentry_id},
+    )
+    z2_steal = await hass.config_entries.subentries.async_configure(
+        str(z2_rec["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 2",
+            CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_1",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+        },
+    )
+    assert z2_steal.get("errors") == {CONF_IRRIGATION_ACTUATOR: "actuator_already_assigned"}
+
+    # 5) Reconfigure Zone 1 keeping its own actuator and clearing custom VWC band -> succeeds
+    z1_rec = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": z1.subentry_id},
+    )
+    z1_rec_schema = z1_rec.get("data_schema")
+    assert z1_rec_schema is not None
+    z1_rec_sections = {k.schema: v for k, v in z1_rec_schema.schema.items()}
+    assert z1_rec_sections[SECTION_IRRIGATION_CUSTOM_VWC].options["collapsed"] is False
+
+    z1_rec_ok = await hass.config_entries.subentries.async_configure(
+        str(z1_rec["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 1",
+            CONF_IRRIGATION_ACTUATOR: "switch.mp_pump_1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.mp_vwc_1",
+            SECTION_IRRIGATION_CUSTOM_VWC: {},
+        },
+    )
+    assert z1_rec_ok.get("reason") == "reconfigure_successful"
+    assert CONF_CUSTOM_VWC_LOW_PCT not in z1.data
+    assert CONF_CUSTOM_VWC_HIGH_PCT not in z1.data

@@ -845,6 +845,7 @@ class IrrigationZonePayload(TypedDict):
     vwc_pct: float | None
     vwc_unavailable: bool
     target_vwc_band: NumberBand
+    custom_vwc_override: NotRequired[bool]
     vwc_status: IrrigationVwcStatus
     daily_runtime_s: float
     daily_max_s: float

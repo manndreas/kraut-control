@@ -710,6 +710,18 @@
                 "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Custom VWC band (optional)",
+              "description": "Leave both blank to use the substrate preset's phase-aware Veg/Flower corridor, or set both bounds for a probe- or pot-specific override.",
+              "data": {
+                "custom_vwc_low_pct": "Custom lower VWC bound (dryback trigger)",
+                "custom_vwc_high_pct": "Custom upper VWC bound (pulse stop target)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optional lower moisture trigger (5–95%, at least 3% below upper bound). Applies across Veg and Flower when set.",
+                "custom_vwc_high_pct": "Optional upper moisture stop target (5–95%, at least 3% above lower bound). Clear both fields to return to the substrate preset."
+              }
+            },
             "irrigation_sensors": {
               "name": "Reservoir, pump & nutrient sensors",
               "description": "Optional dry-run lockout probes and read-only nutrient solution sensors.",
@@ -764,6 +776,18 @@
                 "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Custom VWC band (optional)",
+              "description": "Leave both blank to use the substrate preset's phase-aware Veg/Flower corridor, or set both bounds for a probe- or pot-specific override.",
+              "data": {
+                "custom_vwc_low_pct": "Custom lower VWC bound (dryback trigger)",
+                "custom_vwc_high_pct": "Custom upper VWC bound (pulse stop target)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optional lower moisture trigger (5–95%, at least 3% below upper bound). Applies across Veg and Flower when set.",
+                "custom_vwc_high_pct": "Optional upper moisture stop target (5–95%, at least 3% above lower bound). Clear both fields to return to the substrate preset."
+              }
+            },
             "irrigation_sensors": {
               "name": "Reservoir, pump & nutrient sensors",
               "description": "Optional dry-run lockout probes and read-only nutrient solution sensors.",
@@ -789,9 +813,12 @@
         "invalid_name": "Enter a non-empty zone name.",
         "name_already_exists": "An irrigation zone with this name already exists on this growbox.",
         "actuator_required": "Select a pump switch or valve entity.",
+        "actuator_already_assigned": "This pump or solenoid valve is already assigned to another irrigation zone. Use a dedicated pump or valve per zone so two controllers do not fight over the same relay.",
         "moisture_sensor_required": "Select a soil moisture sensor for Moisture Autopilot mode.",
         "watchdog_below_pulse": "Watchdog cutoff must be greater than or equal to the pulse duration.",
-        "daily_cap_below_pulse": "Daily maximum runtime must be greater than or equal to the pulse duration."
+        "daily_cap_below_pulse": "Daily maximum runtime must be greater than or equal to the pulse duration.",
+        "custom_vwc_pair_required": "Set both lower and upper custom VWC bounds, or leave both blank to use the substrate preset.",
+        "invalid_custom_vwc_range": "Custom VWC bounds must be between 5% and 95% with at least a 3% spread between lower and upper bounds."
       },
       "abort": {
         "reconfigure_successful": "Irrigation Zone updated."

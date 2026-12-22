@@ -10,7 +10,10 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..coercion import opt_float as _opt_float
 from ..const import (
+    CONF_CUSTOM_VWC_HIGH_PCT,
+    CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_EC_SENSOR,
     CONF_INTERVAL_HOURS,
@@ -133,6 +136,8 @@ def evaluate_all_irrigation_zones(
                 d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
             ),
             daily_max_seconds=float(d.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)),
+            custom_vwc_low_pct=_opt_float(d.get(CONF_CUSTOM_VWC_LOW_PCT)),
+            custom_vwc_high_pct=_opt_float(d.get(CONF_CUSTOM_VWC_HIGH_PCT)),
         )
 
         adapter = coordinator.adapters.get(act_id)
