@@ -29,6 +29,7 @@ from .const import (
     SECTION_ADVANCED_EXHAUST,
     SECTION_ADVANCED_LIGHT,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
@@ -36,6 +37,7 @@ from .const import (
 from .engine.models import GrowthPhase, OperatingMode
 from .flows import (
     CuringContainerSubentryFlow,
+    DeviceBindingSubentryFlow,
     IrrigationZoneSubentryFlow,
     KrautControlOptionsFlow,
     LungRoomSubentryFlow,
@@ -82,6 +84,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             SUBENTRY_TYPE_IRRIGATION_ZONE: IrrigationZoneSubentryFlow,
             SUBENTRY_TYPE_PHASE_RECIPE: PhaseRecipeSubentryFlow,
             SUBENTRY_TYPE_CURING_CONTAINER: CuringContainerSubentryFlow,
+            SUBENTRY_TYPE_DEVICE_BINDING: DeviceBindingSubentryFlow,
         }
 
     @staticmethod
@@ -181,10 +184,12 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             # Cleared optional selectors are omitted by HA; drop old values first.
             for opt_key in (
                 "grow_light",
+                "grow_light_mode_select",
                 "grow_light_power_switch",
                 "exhaust_fan",
                 "circulation_fans",
                 "exhaust_mode_select",
+                "exhaust_power_switch",
                 "exhaust_power_sensor",
             ):
                 self._draft.pop(opt_key, None)

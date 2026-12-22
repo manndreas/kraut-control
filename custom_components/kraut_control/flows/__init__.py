@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .helpers import (
     build_curing_container_schema,
+    build_device_binding_schema,
     build_irrigation_zone_schema,
     build_lung_room_schema,
     build_lung_room_standby_schema,
@@ -20,6 +21,7 @@ from .helpers import (
 from .options import KrautControlOptionsFlow
 from .subentry import (
     CuringContainerSubentryFlow,
+    DeviceBindingSubentryFlow,
     IrrigationZoneSubentryFlow,
     LungRoomSubentryFlow,
     PhaseRecipeSubentryFlow,
@@ -27,11 +29,13 @@ from .subentry import (
 
 __all__ = [
     "CuringContainerSubentryFlow",
+    "DeviceBindingSubentryFlow",
     "IrrigationZoneSubentryFlow",
     "KrautControlOptionsFlow",
     "LungRoomSubentryFlow",
     "PhaseRecipeSubentryFlow",
     "build_curing_container_schema",
+    "build_device_binding_schema",
     "build_irrigation_zone_schema",
     "build_lung_room_schema",
     "build_lung_room_standby_schema",

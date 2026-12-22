@@ -24,6 +24,7 @@ SUBENTRY_TYPE_LUNG_ROOM: Final = "lung_room"
 SUBENTRY_TYPE_IRRIGATION_ZONE: Final = "irrigation_zone"
 SUBENTRY_TYPE_PHASE_RECIPE: Final = "phase_recipe"
 SUBENTRY_TYPE_CURING_CONTAINER: Final = "curing_container"
+SUBENTRY_TYPE_DEVICE_BINDING: Final = "device_binding"
 
 # Physical plausibility bounds for environmental sensors
 MIN_VALID_TEMP_C: Final = -40.0
@@ -269,11 +270,13 @@ CONF_INITIAL_PHASE: Final = "initial_phase"
 CONF_PHASE_DAY: Final = "phase_day"
 CONF_GROW_LIGHT: Final = "grow_light"
 SECTION_ADVANCED_LIGHT: Final = "advanced_light"
+CONF_GROW_LIGHT_MODE_SELECT: Final = "grow_light_mode_select"
 CONF_GROW_LIGHT_POWER_SWITCH: Final = "grow_light_power_switch"
 CONF_LIGHTS_ON_TIME: Final = "lights_on_time"
 CONF_EXHAUST_FAN: Final = "exhaust_fan"
 SECTION_ADVANCED_EXHAUST: Final = "advanced_exhaust"
 CONF_EXHAUST_MODE_SELECT: Final = "exhaust_mode_select"
+CONF_EXHAUST_POWER_SWITCH: Final = "exhaust_power_switch"
 CONF_EXHAUST_POWER_SENSOR: Final = "exhaust_power_sensor"
 CONF_CARBON_FILTER_INSTALLED: Final = "carbon_filter_installed"
 CONF_CIRCULATION_FANS: Final = "circulation_fans"
@@ -447,6 +450,13 @@ CONF_CONTAINER_HUMIDITY_SENSOR: Final = "container_humidity_sensor"
 CONF_CONTAINER_TEMP_SENSOR: Final = "container_temp_sensor"
 CONF_BURP_ALERT_RH_PCT: Final = "burp_alert_rh_pct"
 DEFAULT_CURING_CONTAINER_NAME: Final = "Jar 1"
+
+# Subentry: Device Binding (cross-device actuator wiring, internal only)
+CONF_BINDING_NAME: Final = "binding_name"
+CONF_BINDING_CONTROL_ENTITY: Final = "control_entity"
+CONF_BINDING_MODE_SELECT: Final = "mode_select"
+CONF_BINDING_POWER_SWITCH: Final = "power_switch"
+CONF_BINDING_POWER_SENSOR: Final = "power_sensor"
 
 # Runtime tuning & offset keys (exposed via number / switch / select entities)
 OPT_DAY_TEMP_OFFSET_C: Final = "day_temp_offset_c"

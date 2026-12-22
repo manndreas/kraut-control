@@ -21,6 +21,7 @@ from ..bindings import (
     collect_referenced_sensor_entities,
 )
 from ..const import (
+    CONF_BINDING_CONTROL_ENTITY,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_IRRIGATION_ACTUATOR,
@@ -32,6 +33,7 @@ from ..const import (
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
@@ -130,6 +132,9 @@ def _can_unbind_entity(
                 return False
         elif sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER:
             if sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR) == old_entity_id:
+                return False
+        elif sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
+            if sub.data.get(CONF_BINDING_CONTROL_ENTITY) == old_entity_id:
                 return False
 
     # Lung-room unbinds mirror to sibling growboxes sharing the room, so block unbinding

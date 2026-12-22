@@ -769,6 +769,10 @@
         "title": "Außenfeuchte-Sensor oder Wetter-Entität für Raumlüftung",
         "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft — Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
       },
+      "ambiguous_device_binding": {
+        "title": "Mehrdeutige Geräte-Verknüpfung eindeutig zuordnen",
+        "reason": "Bei {count} Gerät(en) wurden mehrere Steuer- und Schalt-/Modus-Entitäten ausgewählt, die nicht eindeutig zugeordnet werden konnten — lege eine Geräte-Verknüpfung (Subentry) an oder wähle nur die primäre Geschwindigkeits-Entität, damit jedes physische Gerät sauber geregelt wird."
+      },
       "frequent_manual_action_hints": {
         "title": "Häufige manuelle Lüftungshinweise (Info)",
         "reason": "Manuelle Lüftungs- oder Klimahinweise wurden in den letzten {observed} h {count}-mal ausgelöst — automatische Lung-Room-Lüftung oder gezielte Klimatisierung kann manuelle Eingriffe reduzieren."

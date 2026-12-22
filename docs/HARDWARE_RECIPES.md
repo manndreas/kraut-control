@@ -3,7 +3,9 @@
 KrautControl is **100% brand-agnostic**: instead of maintaining fragile
 vendor-specific cloud drivers, it maps standard Home Assistant entity domains
 (`light`, `fan`, `switch`, `number`, `select`, `humidifier`, `climate`, `valve`,
-`cover`) plus three reusable multi-entity composite adapters.
+`cover`) onto a unified `DeviceBinding` model with reusable multi-entity
+composite adapters (`AcInfinityUisAdapter`, `ModeGuardedAdapter`,
+`SwitchedPowerAdapter`, and `RoomVentilationAdapter`).
 
 Use the recipes below to connect popular grow hardware cleanly.
 
@@ -18,7 +20,7 @@ Use the recipes below to connect popular grow hardware cleanly.
   Hours**, set **Minimum LED dim percentage** (default `10%`) to match your
   driver's flicker/cutoff floor.
 
-### Option B — Dimmer + Mains Relay / Smart Plug (`SwitchedDimmerAdapter`)
+### Option B — Dimmer + Mains Relay / Smart Plug (`SwitchedPowerAdapter`)
 
 Many MeanWell, SANlight, Mars Hydro, and Spider Farmer drivers draw standby
 power or glow faintly when a `0–10 V` dimmer outputs `0 V`, risking light-leak
@@ -27,15 +29,16 @@ stress during flowering dark periods.
 - **Setup (Step 2):**
   1. Select your dimmer (`light.*`, `number.*`, or stepped `select.*`) as
      **Grow light or dimmer**.
-  2. Expand **Advanced: Separate grow-light power switch** and select the
-     upstream smart plug / relay (`switch.*`).
+  2. Expand **Advanced: Grow-light controller mode & power switch** and select
+     the upstream smart plug / relay (`switch.*`) — and, if applicable, an
+     external controller mode `select.*`.
 - **Behavior:** KrautControl energizes the smart plug *before* ramping the
   dimmer on, and cuts the smart plug completely to `0 W` during every dark
   period.
 - **Bonus:** Link the smart plug's wattage sensor under **Configure → Optional
   Auxiliary Sensors → Power monitoring & Lux conversion → Grow-light / tent
-  power sensor** to enable automatic lamp-failure, stuck-relay, and run-energy
-  (`kWh`) tracking.
+  power sensor** (or via a **Device Wiring** subentry) to enable automatic
+  lamp-failure, stuck-relay, and run-energy (`kWh`) tracking.
 
 ## 2. AC Infinity UIS Controllers (Controller 69 Pro / AI+)
 
@@ -43,13 +46,22 @@ stress during flowering dark periods.
   1. Select the exhaust port's `0–10` level entity (`number.*_on_power_level`) as
      **Exhaust fan or speed entity** and any `1..N` Cloudray circulation fan
      `number.*_on_power_level` entities under **Canopy circulation fan(s)**.
-  2. **Automatic UIS mode discovery:** KrautControl automatically discovers each
-     port's sibling mode `select.*` entity (`On` / `Off` / `Auto` / `VPD` /
-     `Cycle` / `Schedule`) on the same Home Assistant device and wraps exhaust,
-     circulation fans, and other `number.*` UIS ports in `AcInfinityUisAdapter`
-     automatically (no extra dropdown needed per fan). An explicitly configured
-     **Controller mode select** under **Advanced exhaust monitoring & external
-     controller** continues to take priority when set.
+  2. **Automatic UIS mode discovery & same-device auto-grouping:** KrautControl
+     automatically discovers each port's sibling mode `select.*` entity (`On` /
+     `Off` / `Auto` / `VPD` / `Cycle` / `Schedule`) on the same Home Assistant
+     device — and even if you accidentally select both a fan's speed `number.*`
+     and its mode `select.*` or same-device power `switch.*` under **Canopy
+     circulation fan(s)**, KrautControl auto-groups them by port/stem into one
+     physical actuator and suppresses duplicate standalone controls. Explicit
+     overrides under **Advanced: Exhaust controller mode, power switch &
+     wattage** or a **Device Wiring** subentry take priority when set.
+- **Cross-device wiring (`Device Wiring` subentry):** If a fan, light, heater,
+  cooler, humidifier, dehumidifier, or irrigation pump is plugged into a
+  *separate* smart plug (`switch.*`) or third-party power meter (`sensor.*`),
+  add a **Device Wiring** subentry under **Settings → Devices & services →
+  KrautControl** to attach `mode_select`, `power_switch`, `power_sensor`, and an
+  optional display name directly to that physical actuator without creating an
+  extra Home Assistant device.
 - **Conflict guard:** If any UIS port (exhaust or circulation) is running an
   autonomous `Auto` / `VPD` / `Cycle` / `Schedule` loop, KrautControl flags a
   mode conflict on that exact mode entity and provides a 1-click Repair wizard

@@ -19,7 +19,7 @@ from ...adapters import (
     ClimateActuatorAdapter,
     HardwareAdapter,
     RoomVentilationAdapter,
-    SwitchedDimmerAdapter,
+    SwitchedPowerAdapter,
 )
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
 from ...engine import ActuatorCommand, ActuatorRole, LimitInfo, OperatingMode, command_rank
@@ -74,13 +74,13 @@ class _CompositeVentilationInfo:
 
 
 def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
-    """Return the UIS speed number entity ID for direct or switched-dimmer UIS adapters."""
+    """Return the UIS speed number entity ID for direct or switched-power UIS adapters."""
     if isinstance(adapter, AcInfinityUisAdapter):
         return adapter.actuator_id
-    if isinstance(adapter, SwitchedDimmerAdapter) and isinstance(
-        adapter.dimmer_adapter, AcInfinityUisAdapter
+    if isinstance(adapter, SwitchedPowerAdapter) and isinstance(
+        adapter.control_adapter, AcInfinityUisAdapter
     ):
-        return adapter.dimmer_adapter.actuator_id
+        return adapter.control_adapter.actuator_id
     return None
 
 
@@ -475,7 +475,7 @@ def _serialize_device_row(
     )
 
     capability = _adapter_capability_kind(hass, adapter)
-    display_name = _friendly_name(hass, adapter.actuator_id)
+    display_name = adapter.display_name or _friendly_name(hass, adapter.actuator_id)
     actual_is_on = snap.is_on
     actual_level_pct: float | None = (
         None

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -11,7 +12,17 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from ..bindings import (
+    AmbiguousDeviceBinding,
+    DeviceBinding,
+    TentBindingsResolution,
+)
 from ..const import (
+    CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_NAME,
+    CONF_BINDING_POWER_SENSOR,
+    CONF_BINDING_POWER_SWITCH,
     CONF_CIRCULATION_FANS,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
@@ -19,7 +30,9 @@ from ..const import (
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_EXHAUST_POWER_SWITCH,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_MODE_SELECT,
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
@@ -29,11 +42,17 @@ from ..const import (
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
     DEFAULT_MIN_DIM_PERCENT,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from ..engine.models import ActuatorRole
 from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, WriteGuardConfig
-from .composite import UIS_CONFLICTING_MODES, AcInfinityUisAdapter, SwitchedDimmerAdapter
+from .composite import (
+    UIS_CONFLICTING_MODES,
+    AcInfinityUisAdapter,
+    ModeGuardedAdapter,
+    SwitchedPowerAdapter,
+)
 from .entities import (
     ClimateActuatorAdapter,
     CoverActuatorAdapter,
@@ -61,6 +80,7 @@ def create_entity_adapter(
     override_tracker: ManualOverrideTracker | None = None,
     power_sensor_entity_id: str | None = None,
     power_sensor_shared: bool = False,
+    display_name: str | None = None,
     min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
     write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
 ) -> HardwareAdapter:
@@ -73,6 +93,7 @@ def create_entity_adapter(
         "override_tracker": override_tracker,
         "power_sensor_entity_id": power_sensor_entity_id,
         "power_sensor_shared": power_sensor_shared,
+        "display_name": display_name,
         "write_guard": write_guard,
     }
 
@@ -129,6 +150,25 @@ _MODE_SUFFIXES = (
     "_mode",
     "_modus",
 )
+_SWITCH_SUFFIXES = (
+    "_power_switch",
+    "_power",
+    "_switch",
+    "_relay",
+    "_plug",
+    "_outlet",
+    "_steckdose",
+    "_schalter",
+)
+_POWER_SUFFIXES = (
+    "_current_power",
+    "_active_power",
+    "_power",
+    "_leistung",
+    "_wattage",
+    "_watts",
+    "_watt",
+)
 _PORT_TOKEN_RE = re.compile(r"(?:^|[_\-\s])port[_\-\s]*(\d+)(?:$|[_\-\s])", re.IGNORECASE)
 
 
@@ -149,6 +189,19 @@ def _extract_port_number(*values: str | None) -> str | None:
     return None
 
 
+def _is_uis_mode_select_entry(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
+    if entry.domain != "select":
+        return False
+    state = hass.states.get(entry.entity_id)
+    raw_opts = state.attributes.get("options") if state is not None else None
+    # Prefer live options inspection; fall back to platform/suffix heuristic during boot
+    # before the select entity has published its options attribute.
+    if isinstance(raw_opts, (list, tuple)) and raw_opts:
+        norm_opts = {str(opt).strip().lower() for opt in raw_opts}
+        return "on" in norm_opts and "off" in norm_opts and bool(norm_opts & UIS_CONFLICTING_MODES)
+    return entry.platform == "ac_infinity" and entry.entity_id.lower().endswith(_MODE_SUFFIXES)
+
+
 def _collect_uis_mode_candidates(
     hass: HomeAssistant,
     ent_reg: er.EntityRegistry,
@@ -164,21 +217,52 @@ def _collect_uis_mode_candidates(
         if sibling.domain == "number":
             number_siblings += 1
             continue
-        if sibling.domain != "select":
-            continue
-        state = hass.states.get(sibling.entity_id)
-        raw_opts = state.attributes.get("options") if state is not None else None
-        # Prefer live options inspection; fall back to platform/suffix heuristic during boot
-        # before the select entity has published its options attribute.
-        if isinstance(raw_opts, (list, tuple)) and raw_opts:
-            norm_opts = {str(opt).strip().lower() for opt in raw_opts}
-            if "on" in norm_opts and "off" in norm_opts and norm_opts & UIS_CONFLICTING_MODES:
-                candidates.append(sibling)
-        elif sibling.platform == "ac_infinity" and sibling.entity_id.lower().endswith(
-            _MODE_SUFFIXES
-        ):
+        if _is_uis_mode_select_entry(hass, sibling):
             candidates.append(sibling)
     return candidates, number_siblings
+
+
+def _match_sibling_by_stem_or_port(
+    source_entry: er.RegistryEntry,
+    candidates: list[er.RegistryEntry],
+    *,
+    source_suffixes: tuple[str, ...],
+    candidate_suffixes: tuple[str, ...],
+) -> str | None:
+    """Match a sibling entity on the same multi-port device via object_id, unique_id, or port."""
+    source_obj = source_entry.entity_id.split(".", maxsplit=1)[1]
+    prefix = _strip_suffix(source_obj, source_suffixes)
+    matched = [
+        cand.entity_id
+        for cand in candidates
+        if _strip_suffix(cand.entity_id.split(".", maxsplit=1)[1], candidate_suffixes) == prefix
+        or cand.entity_id.split(".", maxsplit=1)[1].startswith(f"{prefix}_")
+    ]
+    if len(matched) == 1:
+        return matched[0]
+
+    source_uid = source_entry.unique_id or ""
+    if source_uid:
+        uid_stem = _strip_suffix(source_uid, source_suffixes)
+        if uid_stem != source_uid:
+            uid_matched = [
+                cand.entity_id
+                for cand in candidates
+                if cand.unique_id and _strip_suffix(cand.unique_id, candidate_suffixes) == uid_stem
+            ]
+            if len(uid_matched) == 1:
+                return uid_matched[0]
+
+    source_port = _extract_port_number(source_entry.unique_id, source_entry.entity_id)
+    if source_port is not None:
+        port_matched = [
+            cand.entity_id
+            for cand in candidates
+            if _extract_port_number(cand.unique_id, cand.entity_id) == source_port
+        ]
+        if len(port_matched) == 1:
+            return port_matched[0]
+    return None
 
 
 def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str | None:
@@ -194,40 +278,14 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
     if not candidates:
         return None
 
-    speed_obj = speed_entity_id.split(".", maxsplit=1)[1]
-    prefix = _strip_suffix(speed_obj, _SPEED_SUFFIXES)
-    matched = [
-        cand.entity_id
-        for cand in candidates
-        if _strip_suffix(cand.entity_id.split(".", maxsplit=1)[1], _MODE_SUFFIXES) == prefix
-        or cand.entity_id.split(".", maxsplit=1)[1].startswith(f"{prefix}_")
-    ]
-    if len(matched) == 1:
-        return matched[0]
-
-    # Multi-port fallback 1: match stripped unique_id stem (e.g. ctrl123_port2_*)
-    speed_uid = reg_entry.unique_id or ""
-    if speed_uid:
-        uid_stem = _strip_suffix(speed_uid, _SPEED_SUFFIXES)
-        if uid_stem != speed_uid:
-            uid_matched = [
-                cand.entity_id
-                for cand in candidates
-                if cand.unique_id and _strip_suffix(cand.unique_id, _MODE_SUFFIXES) == uid_stem
-            ]
-            if len(uid_matched) == 1:
-                return uid_matched[0]
-
-    # Multi-port fallback 2: match explicit port number token across unique_id / entity_id
-    speed_port = _extract_port_number(reg_entry.unique_id, speed_entity_id)
-    if speed_port is not None:
-        port_matched = [
-            cand.entity_id
-            for cand in candidates
-            if _extract_port_number(cand.unique_id, cand.entity_id) == speed_port
-        ]
-        if len(port_matched) == 1:
-            return port_matched[0]
+    matched = _match_sibling_by_stem_or_port(
+        reg_entry,
+        candidates,
+        source_suffixes=_SPEED_SUFFIXES,
+        candidate_suffixes=_MODE_SUFFIXES,
+    )
+    if matched is not None:
+        return matched
 
     # Only fall back to the sole candidate on single-port devices to avoid cross-wiring
     # ports on multi-port UIS controllers.
@@ -237,13 +295,13 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
 
 
 def discover_device_power_sensor(hass: HomeAssistant, entity_id: str) -> str | None:
-    """Auto-discover a unique enabled ``device_class=power`` sibling sensor on the same device."""
+    """Auto-discover a matching enabled ``device_class=power`` sibling sensor on the same device."""
     ent_reg = er.async_get(hass)
     reg_entry = ent_reg.async_get(entity_id)
     if reg_entry is None or reg_entry.device_id is None:
         return None
 
-    candidates: list[str] = []
+    candidates: list[er.RegistryEntry] = []
     for sibling in er.async_entries_for_device(
         ent_reg,
         reg_entry.device_id,
@@ -256,49 +314,322 @@ def discover_device_power_sensor(hass: HomeAssistant, entity_id: str) -> str | N
             state = hass.states.get(sibling.entity_id)
             dev_cls = state.attributes.get("device_class") if state is not None else None
         if dev_cls == SensorDeviceClass.POWER:
-            candidates.append(sibling.entity_id)
+            candidates.append(sibling)
 
-    return candidates[0] if len(candidates) == 1 else None
+    if len(candidates) == 1:
+        return candidates[0].entity_id
+    if len(candidates) > 1:
+        return _match_sibling_by_stem_or_port(
+            reg_entry,
+            candidates,
+            source_suffixes=(*_SPEED_SUFFIXES, *_SWITCH_SUFFIXES),
+            candidate_suffixes=_POWER_SUFFIXES,
+        )
+    return None
 
 
-def _create_tent_actuator_adapter(
+def build_adapter_from_binding(
     hass: HomeAssistant,
+    binding: DeviceBinding,
     *,
-    entity_id: str,
-    role: ActuatorRole,
-    actuator_id: str | None = None,
     override_tracker: ManualOverrideTracker | None = None,
-    explicit_mode_select: str | None = None,
-    power_sensor_entity_id: str | None = None,
-    power_sensor_shared: bool = False,
-    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
+    write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
 ) -> HardwareAdapter:
-    """Create a UIS composite adapter when a sibling mode select exists, else a domain adapter."""
-    resolved_id = actuator_id or entity_id
-    mode_select = explicit_mode_select or discover_uis_mode_select(hass, entity_id)
-    if entity_id.startswith("number.") and mode_select is not None:
-        dim_floor = min_dim_percent if role is ActuatorRole.GROW_LIGHT else 0.0
-        return AcInfinityUisAdapter(
+    """Compose a ``HardwareAdapter`` from a declarative ``DeviceBinding``."""
+    resolved_id = binding.actuator_id or binding.control
+    mode_select = binding.mode_select if binding.mode_select != binding.control else None
+    power_switch = (
+        binding.power_switch
+        if (
+            binding.power_switch is not None
+            and binding.power_switch != binding.control
+            and not binding.control.startswith("switch.")
+        )
+        else None
+    )
+    inner_tracker = None if power_switch is not None else override_tracker
+    inner_power = None if power_switch is not None else binding.power_sensor
+    inner_power_shared = False if power_switch is not None else binding.power_sensor_shared
+    inner_name = None if power_switch is not None else binding.name
+    dim_floor = binding.min_dim_percent if binding.role is ActuatorRole.GROW_LIGHT else 0.0
+
+    if binding.control.startswith("number.") and mode_select is not None:
+        control_adapter: HardwareAdapter = AcInfinityUisAdapter(
             hass,
             actuator_id=resolved_id,
-            role=role,
-            speed_number_entity_id=entity_id,
+            role=binding.role,
+            speed_number_entity_id=binding.control,
             mode_select_entity_id=mode_select,
-            override_tracker=override_tracker,
-            power_sensor_entity_id=power_sensor_entity_id,
-            power_sensor_shared=power_sensor_shared,
+            override_tracker=inner_tracker,
+            power_sensor_entity_id=inner_power,
+            power_sensor_shared=inner_power_shared,
+            display_name=inner_name,
             min_dim_percent=dim_floor,
+            write_guard=write_guard,
         )
-    return create_entity_adapter(
-        hass,
-        entity_id=entity_id,
-        role=role,
-        actuator_id=resolved_id,
-        override_tracker=override_tracker,
-        power_sensor_entity_id=power_sensor_entity_id,
-        power_sensor_shared=power_sensor_shared,
-        min_dim_percent=min_dim_percent,
+    elif mode_select is not None:
+        base_adapter = create_entity_adapter(
+            hass,
+            entity_id=binding.control,
+            role=binding.role,
+            actuator_id=resolved_id,
+            override_tracker=None,
+            min_dim_percent=dim_floor,
+            write_guard=write_guard,
+        )
+        control_adapter = ModeGuardedAdapter(
+            hass,
+            actuator_id=resolved_id,
+            role=binding.role,
+            control_adapter=base_adapter,
+            mode_select_entity_id=mode_select,
+            override_tracker=inner_tracker,
+            power_sensor_entity_id=inner_power,
+            power_sensor_shared=inner_power_shared,
+            display_name=inner_name,
+            write_guard=write_guard,
+        )
+    else:
+        control_adapter = create_entity_adapter(
+            hass,
+            entity_id=binding.control,
+            role=binding.role,
+            actuator_id=resolved_id,
+            override_tracker=inner_tracker,
+            power_sensor_entity_id=inner_power,
+            power_sensor_shared=inner_power_shared,
+            display_name=inner_name,
+            min_dim_percent=dim_floor,
+            write_guard=write_guard,
+        )
+
+    if power_switch is not None:
+        return SwitchedPowerAdapter(
+            hass,
+            actuator_id=resolved_id,
+            role=binding.role,
+            power_switch_entity_id=power_switch,
+            control_adapter=control_adapter,
+            override_tracker=override_tracker,
+            power_sensor_entity_id=binding.power_sensor,
+            power_sensor_shared=binding.power_sensor_shared,
+            display_name=binding.name,
+            write_guard=write_guard,
+        )
+    return control_adapter
+
+
+@dataclass(frozen=True, slots=True)
+class _SubentryWiring:
+    name: str | None
+    mode_select: str | None
+    power_switch: str | None
+    power_sensor: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _GroupedEntitySlot:
+    control: str
+    mode_select: str | None = None
+    power_switch: str | None = None
+
+
+def _extract_subentry_wiring(subentries: Iterable[ConfigSubentry]) -> dict[str, _SubentryWiring]:
+    wiring: dict[str, _SubentryWiring] = {}
+    for sub in subentries:
+        if sub.subentry_type != SUBENTRY_TYPE_DEVICE_BINDING:
+            continue
+        control = _optional_str(sub.data.get(CONF_BINDING_CONTROL_ENTITY))
+        if control is None:
+            continue
+        wiring[control] = _SubentryWiring(
+            name=_optional_str(sub.data.get(CONF_BINDING_NAME)),
+            mode_select=_optional_str(sub.data.get(CONF_BINDING_MODE_SELECT)),
+            power_switch=_optional_str(sub.data.get(CONF_BINDING_POWER_SWITCH)),
+            power_sensor=_optional_str(sub.data.get(CONF_BINDING_POWER_SENSOR)),
+        )
+    return wiring
+
+
+def _discover_binding_power_sensor(
+    hass: HomeAssistant,
+    *,
+    control: str,
+    power_switch: str | None,
+) -> str | None:
+    """Prefer the upstream relay's power sensor over the control's when paired."""
+    if power_switch is not None:
+        relay_power = discover_device_power_sensor(hass, power_switch)
+        if relay_power is not None:
+            return relay_power
+    return discover_device_power_sensor(hass, control)
+
+
+def _match_auxiliary_to_controls(
+    ent_reg: er.EntityRegistry,
+    aux_id: str,
+    control_ids: list[str],
+    *,
+    aux_suffixes: tuple[str, ...],
+) -> str | None:
+    aux_entry = ent_reg.async_get(aux_id)
+    if aux_entry is None:
+        return None
+    control_entries = [
+        entry for cid in control_ids if (entry := ent_reg.async_get(cid)) is not None
+    ]
+    if not control_entries:
+        return None
+    matched_controls = [
+        ctrl.entity_id
+        for ctrl in control_entries
+        if _match_sibling_by_stem_or_port(
+            ctrl,
+            [aux_entry],
+            source_suffixes=(*_SPEED_SUFFIXES, *_SWITCH_SUFFIXES),
+            candidate_suffixes=aux_suffixes,
+        )
+        == aux_id
+    ]
+    return matched_controls[0] if len(matched_controls) == 1 else None
+
+
+def _resolve_aux_assignments(
+    aux_ids: list[str],
+    primary_controls: list[str],
+    matcher: Callable[[str], str | None],
+) -> tuple[dict[str, list[str]], list[str]]:
+    by_ctrl: dict[str, list[str]] = {cid: [] for cid in primary_controls}
+    unmatched: list[str] = []
+    for aux_id in aux_ids:
+        owner = matcher(aux_id)
+        if owner is not None:
+            by_ctrl[owner].append(aux_id)
+        elif len(primary_controls) == 1 and len(aux_ids) == 1:
+            by_ctrl[primary_controls[0]].append(aux_id)
+        else:
+            unmatched.append(aux_id)
+    return by_ctrl, unmatched
+
+
+def _pick_unique_slot(candidates: list[str], unmatched: list[str]) -> tuple[str | None, bool]:
+    if len(candidates) > 1:
+        unmatched.extend(candidates)
+        return None, True
+    return (candidates[0] if candidates else None), False
+
+
+def _group_same_device_entities(
+    hass: HomeAssistant,
+    ent_reg: er.EntityRegistry,
+    *,
+    device_id: str,
+    group_ids: list[str],
+    role: ActuatorRole,
+) -> tuple[list[_GroupedEntitySlot], AmbiguousDeviceBinding | None]:
+    """Auto-group entities selected for ``role`` on one HA device into physical slots."""
+    primary_controls: list[str] = []
+    mode_selects: list[str] = []
+    power_switches: list[str] = []
+
+    for eid in group_ids:
+        reg_entry = ent_reg.async_get(eid)
+        if reg_entry is not None and _is_uis_mode_select_entry(hass, reg_entry):
+            mode_selects.append(eid)
+        elif eid.startswith("switch."):
+            power_switches.append(eid)
+        else:
+            primary_controls.append(eid)
+
+    # Pure binary multi-outlet strips or multi-port primary controls stay independent.
+    if not primary_controls or (not mode_selects and not power_switches):
+        return [_GroupedEntitySlot(control=eid) for eid in group_ids], None
+
+    def _match_uis_mode(ms: str) -> str | None:
+        owners = [cid for cid in primary_controls if discover_uis_mode_select(hass, cid) == ms]
+        return owners[0] if len(owners) == 1 else None
+
+    def _match_power_switch(sw: str) -> str | None:
+        return _match_auxiliary_to_controls(
+            ent_reg, sw, primary_controls, aux_suffixes=_SWITCH_SUFFIXES
+        )
+
+    mode_by_ctrl, unmatched_modes = _resolve_aux_assignments(
+        mode_selects, primary_controls, _match_uis_mode
     )
+    switch_by_ctrl, unmatched_switches = _resolve_aux_assignments(
+        power_switches, primary_controls, _match_power_switch
+    )
+    unmatched_aux = [*unmatched_modes, *unmatched_switches]
+
+    slots: list[_GroupedEntitySlot] = []
+    ambiguous = bool(unmatched_aux)
+    for cid in primary_controls:
+        chosen_mode, mode_collided = _pick_unique_slot(mode_by_ctrl[cid], unmatched_aux)
+        chosen_switch, switch_collided = _pick_unique_slot(switch_by_ctrl[cid], unmatched_aux)
+        ambiguous = ambiguous or mode_collided or switch_collided
+        slots.append(
+            _GroupedEntitySlot(control=cid, mode_select=chosen_mode, power_switch=chosen_switch)
+        )
+
+    slots.extend(_GroupedEntitySlot(control=aux_id) for aux_id in unmatched_aux)
+    if not ambiguous:
+        return slots, None
+    return (
+        slots,
+        AmbiguousDeviceBinding(
+            role=role,
+            device_id=device_id,
+            entity_ids=tuple(group_ids),
+            reason="multiple_controls" if len(primary_controls) > 1 else "ambiguous_auxiliaries",
+        ),
+    )
+
+
+def _group_list_role_entities(
+    hass: HomeAssistant,
+    entity_ids: list[str],
+    *,
+    role: ActuatorRole,
+    prebound_aux_entities: set[str],
+) -> tuple[list[_GroupedEntitySlot], list[AmbiguousDeviceBinding]]:
+    """Group multi-select list entities (e.g. circulation fans) by shared HA device."""
+    ent_reg = er.async_get(hass)
+    # Exclude entities already explicitly consumed as mode_select / power_switch so an explicit
+    # device_binding subentry immediately resolves same-device ambiguity.
+    active_ids = [eid for eid in entity_ids if eid not in prebound_aux_entities]
+    by_device: dict[str, list[str]] = {}
+    device_of: dict[str, str | None] = {}
+    for eid in active_ids:
+        reg_entry = ent_reg.async_get(eid)
+        dev_id = reg_entry.device_id if reg_entry is not None else None
+        device_of[eid] = dev_id
+        if dev_id is not None:
+            by_device.setdefault(dev_id, []).append(eid)
+
+    slots: list[_GroupedEntitySlot] = []
+    ambiguous: list[AmbiguousDeviceBinding] = []
+    processed_devices: set[str] = set()
+
+    for eid in active_ids:
+        dev_id = device_of[eid]
+        if dev_id is None or len(by_device[dev_id]) < 2:
+            slots.append(_GroupedEntitySlot(control=eid))
+            continue
+        if dev_id in processed_devices:
+            continue
+        processed_devices.add(dev_id)
+        dev_slots, dev_ambig = _group_same_device_entities(
+            hass,
+            ent_reg,
+            device_id=dev_id,
+            group_ids=by_device[dev_id],
+            role=role,
+        )
+        slots.extend(dev_slots)
+        if dev_ambig is not None:
+            ambiguous.append(dev_ambig)
+    return slots, ambiguous
 
 
 def _discover_shared_power_ids(
@@ -312,49 +643,269 @@ def _discover_shared_power_ids(
     return {pid for pid, owners in power_owners.items() if len(owners) >= 2}
 
 
-def _build_grow_light_adapter(
+def _sanitize_aux_slots(
+    control: str,
+    *,
+    mode_select: str | None,
+    power_switch: str | None,
+) -> tuple[str | None, str | None]:
+    clean_mode = mode_select if (mode_select is not None and mode_select != control) else None
+    clean_switch = (
+        power_switch
+        if (
+            power_switch is not None
+            and power_switch != control
+            and not control.startswith("switch.")
+        )
+        else None
+    )
+    return clean_mode, clean_switch
+
+
+def _build_draft_binding(
     hass: HomeAssistant,
     *,
-    light_id: str,
-    light_power_switch: str | None,
-    light_power: str | None,
-    shared_power_ids: set[str],
-    override_tracker: ManualOverrideTracker,
-    min_dim: float,
-) -> HardwareAdapter:
-    if (
-        light_power_switch is not None
-        and light_power_switch != light_id
-        and not light_id.startswith("switch.")
-    ):
-        inner_dimmer = _create_tent_actuator_adapter(
-            hass,
-            entity_id=light_id,
-            role=ActuatorRole.GROW_LIGHT,
-            actuator_id=light_id,
-            # Let SwitchedDimmerAdapter own override registration so convergence checks the relay.
-            override_tracker=None,
-            min_dim_percent=min_dim,
-        )
-        return SwitchedDimmerAdapter(
-            hass,
-            actuator_id=light_id,
-            role=ActuatorRole.GROW_LIGHT,
-            power_switch_entity_id=light_power_switch,
-            dimmer_adapter=inner_dimmer,
-            override_tracker=override_tracker,
-            power_sensor_entity_id=light_power,
-            power_sensor_shared=bool(light_power in shared_power_ids),
-        )
-    return _create_tent_actuator_adapter(
-        hass,
-        entity_id=light_id,
-        role=ActuatorRole.GROW_LIGHT,
-        override_tracker=override_tracker,
-        power_sensor_entity_id=light_power,
-        power_sensor_shared=bool(light_power in shared_power_ids),
-        min_dim_percent=min_dim,
+    role: ActuatorRole,
+    control: str,
+    sub_wiring: Mapping[str, _SubentryWiring],
+    inline_mode_select: str | None = None,
+    inline_power_switch: str | None = None,
+    inline_power_sensor: str | None = None,
+    min_dim_percent: float = 0.0,
+) -> DeviceBinding:
+    sub = sub_wiring.get(control)
+    raw_mode = (
+        (sub.mode_select if sub is not None else None)
+        or inline_mode_select
+        or discover_uis_mode_select(hass, control)
     )
+    raw_switch = (sub.power_switch if sub is not None else None) or inline_power_switch
+    mode_select, power_switch = _sanitize_aux_slots(
+        control,
+        mode_select=raw_mode,
+        power_switch=raw_switch,
+    )
+    power_sensor = (
+        (sub.power_sensor if sub is not None else None)
+        or inline_power_sensor
+        or _discover_binding_power_sensor(hass, control=control, power_switch=power_switch)
+    )
+    return DeviceBinding(
+        role=role,
+        control=control,
+        name=sub.name if sub is not None else None,
+        mode_select=mode_select,
+        power_switch=power_switch,
+        power_sensor=power_sensor,
+        min_dim_percent=min_dim_percent if role is ActuatorRole.GROW_LIGHT else 0.0,
+    )
+
+
+def _finalize_tent_bindings(
+    drafts: list[DeviceBinding],
+    *,
+    ambiguous_groups: list[AmbiguousDeviceBinding],
+) -> TentBindingsResolution:
+    """Apply duplicate-control guard, shared-power detection, and stable actuator IDs."""
+    consumed_aux: set[str] = set()
+    for binding in drafts:
+        if binding.mode_select is not None and binding.mode_select != binding.control:
+            consumed_aux.add(binding.mode_select)
+        if binding.power_switch is not None and binding.power_switch != binding.control:
+            consumed_aux.add(binding.power_switch)
+
+    filtered: list[DeviceBinding] = []
+    suppressed: list[str] = []
+    for binding in drafts:
+        if binding.control in consumed_aux:
+            suppressed.append(binding.control)
+            continue
+        filtered.append(binding)
+
+    light_power = next(
+        (b.power_sensor for b in filtered if b.role is ActuatorRole.GROW_LIGHT),
+        None,
+    )
+    shared_power_ids = _discover_shared_power_ids((b.control, b.power_sensor) for b in filtered)
+
+    final_bindings: list[DeviceBinding] = []
+    used_ids: set[str] = set()
+    for binding in filtered:
+        power_sensor = binding.power_sensor
+        # Drop exhaust power when it duplicates the light's sensor to avoid misattributing
+        # lamp wattage to exhaust diagnostics.
+        if (
+            binding.role is ActuatorRole.EXHAUST_FAN
+            and light_power is not None
+            and power_sensor == light_power
+        ):
+            power_sensor = None
+
+        if binding.role is ActuatorRole.IRRIGATION_VALVE:
+            # Multiple zones can share one pump entity; keep first unless a later zone adds power.
+            existing_idx = next(
+                (i for i, prev in enumerate(final_bindings) if prev.actuator_id == binding.control),
+                None,
+            )
+            if existing_idx is not None:
+                if power_sensor is None:
+                    continue
+                final_bindings[existing_idx] = replace(
+                    binding,
+                    actuator_id=binding.control,
+                    power_sensor=power_sensor,
+                    power_sensor_shared=bool(power_sensor in shared_power_ids),
+                )
+                continue
+            act_id = binding.control
+        else:
+            act_id = (
+                binding.control
+                if binding.control not in used_ids
+                else f"{binding.role.value}:{binding.control}"
+            )
+        used_ids.add(act_id)
+        final_bindings.append(
+            replace(
+                binding,
+                actuator_id=act_id,
+                power_sensor=power_sensor,
+                power_sensor_shared=bool(power_sensor in shared_power_ids),
+            )
+        )
+
+    return TentBindingsResolution(
+        bindings=tuple(final_bindings),
+        ambiguous_groups=tuple(ambiguous_groups),
+        suppressed_duplicate_controls=tuple(dict.fromkeys(suppressed)),
+    )
+
+
+def resolve_tent_bindings(
+    hass: HomeAssistant,
+    *,
+    data: Mapping[str, Any],
+    options: Mapping[str, Any],
+    subentries: Iterable[ConfigSubentry] = (),
+) -> TentBindingsResolution:
+    """Resolve all configured growbox actuators into unified ``DeviceBinding`` objects."""
+    subentry_list = tuple(subentries)
+    sub_wiring = _extract_subentry_wiring(subentry_list)
+    min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
+
+    # Entities explicitly claimed as mode_select or power_switch by config or wiring subentries.
+    prebound_aux: set[str] = set()
+    for aux_key in (
+        CONF_GROW_LIGHT_MODE_SELECT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+        CONF_EXHAUST_MODE_SELECT,
+        CONF_EXHAUST_POWER_SWITCH,
+    ):
+        if (aux_val := _optional_str(data.get(aux_key))) is not None:
+            prebound_aux.add(aux_val)
+    for w in sub_wiring.values():
+        if w.mode_select is not None:
+            prebound_aux.add(w.mode_select)
+        if w.power_switch is not None:
+            prebound_aux.add(w.power_switch)
+
+    drafts: list[DeviceBinding] = []
+
+    if (light_id := _optional_str(data.get(CONF_GROW_LIGHT))) is not None:
+        drafts.append(
+            _build_draft_binding(
+                hass,
+                role=ActuatorRole.GROW_LIGHT,
+                control=light_id,
+                sub_wiring=sub_wiring,
+                inline_mode_select=_optional_str(data.get(CONF_GROW_LIGHT_MODE_SELECT)),
+                inline_power_switch=_optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)),
+                inline_power_sensor=_optional_str(options.get(CONF_POWER_SENSOR)),
+                min_dim_percent=min_dim,
+            )
+        )
+
+    if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
+        drafts.append(
+            _build_draft_binding(
+                hass,
+                role=ActuatorRole.EXHAUST_FAN,
+                control=exhaust_id,
+                sub_wiring=sub_wiring,
+                inline_mode_select=_optional_str(data.get(CONF_EXHAUST_MODE_SELECT)),
+                inline_power_switch=_optional_str(data.get(CONF_EXHAUST_POWER_SWITCH)),
+                inline_power_sensor=_optional_str(data.get(CONF_EXHAUST_POWER_SENSOR)),
+            )
+        )
+
+    circ_ids = list(
+        dict.fromkeys(
+            fan_id.strip()
+            for fan_id in data.get(CONF_CIRCULATION_FANS, ())
+            if isinstance(fan_id, str) and fan_id.strip()
+        )
+    )
+    circ_slots, ambiguous_groups = _group_list_role_entities(
+        hass,
+        circ_ids,
+        role=ActuatorRole.CIRCULATION_FAN,
+        prebound_aux_entities=prebound_aux,
+    )
+    for slot in circ_slots:
+        drafts.append(
+            _build_draft_binding(
+                hass,
+                role=ActuatorRole.CIRCULATION_FAN,
+                control=slot.control,
+                sub_wiring=sub_wiring,
+                inline_mode_select=slot.mode_select,
+                inline_power_switch=slot.power_switch,
+            )
+        )
+
+    appliance_specs: tuple[tuple[str | None, ActuatorRole, str | None], ...] = (
+        (
+            _optional_str(data.get(CONF_HUMIDIFIER)),
+            ActuatorRole.HUMIDIFIER,
+            _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR)),
+        ),
+        (
+            _optional_str(data.get(CONF_DEHUMIDIFIER)),
+            ActuatorRole.DEHUMIDIFIER,
+            _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)),
+        ),
+        (_optional_str(data.get(CONF_HEATER)), ActuatorRole.HEATER, None),
+        (_optional_str(data.get(CONF_COOLER)), ActuatorRole.COOLER, None),
+    )
+    for entity_id, role, inline_power in appliance_specs:
+        if entity_id is not None:
+            drafts.append(
+                _build_draft_binding(
+                    hass,
+                    role=role,
+                    control=entity_id,
+                    sub_wiring=sub_wiring,
+                    inline_power_sensor=inline_power,
+                )
+            )
+
+    for sub in subentry_list:
+        if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
+            continue
+        irr_act_id = _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))
+        if irr_act_id is None:
+            continue
+        drafts.append(
+            _build_draft_binding(
+                hass,
+                role=ActuatorRole.IRRIGATION_VALVE,
+                control=irr_act_id,
+                sub_wiring=sub_wiring,
+                inline_power_sensor=_optional_str(sub.data.get(CONF_PUMP_POWER_SENSOR)),
+            )
+        )
+
+    return _finalize_tent_bindings(drafts, ambiguous_groups=ambiguous_groups)
 
 
 def build_tent_adapters(
@@ -366,154 +917,26 @@ def build_tent_adapters(
     subentries: Iterable[ConfigSubentry] = (),
 ) -> dict[str, HardwareAdapter]:
     """Build all configured primary tent adapters for a growbox ConfigEntry."""
-    adapters: dict[str, HardwareAdapter] = {}
-    subentry_list = tuple(subentries)
-    min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
-
-    light_id = _optional_str(data.get(CONF_GROW_LIGHT))
-    light_power_switch = _optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH))
-    exhaust_id = _optional_str(data.get(CONF_EXHAUST_FAN))
-    circ_ids = list(
-        dict.fromkeys(
-            fan_id.strip()
-            for fan_id in data.get(CONF_CIRCULATION_FANS, ())
-            if isinstance(fan_id, str) and fan_id.strip()
-        )
+    resolution = resolve_tent_bindings(
+        hass,
+        data=data,
+        options=options,
+        subentries=subentries,
     )
-    hum_id = _optional_str(data.get(CONF_HUMIDIFIER))
-    dehum_id = _optional_str(data.get(CONF_DEHUMIDIFIER))
-    heater_id = _optional_str(data.get(CONF_HEATER))
-    cooler_id = _optional_str(data.get(CONF_COOLER))
-
-    # Prefer the mains relay's power sensor over the dimmer's when a power switch is paired.
-    light_power = _optional_str(options.get(CONF_POWER_SENSOR)) or (
-        (
-            discover_device_power_sensor(hass, light_power_switch)
-            if light_power_switch is not None
-            else None
-        )
-        or (discover_device_power_sensor(hass, light_id) if light_id is not None else None)
-    )
-    raw_exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR)) or (
-        discover_device_power_sensor(hass, exhaust_id) if exhaust_id is not None else None
-    )
-    circ_powers: dict[str, str | None] = {
-        fid: discover_device_power_sensor(hass, fid) for fid in circ_ids
-    }
-    hum_power = _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR)) or (
-        discover_device_power_sensor(hass, hum_id) if hum_id is not None else None
-    )
-    dehum_power = _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)) or (
-        discover_device_power_sensor(hass, dehum_id) if dehum_id is not None else None
-    )
-    heater_power = discover_device_power_sensor(hass, heater_id) if heater_id is not None else None
-    cooler_power = discover_device_power_sensor(hass, cooler_id) if cooler_id is not None else None
-    irr_entries: list[tuple[str, str | None]] = [
-        (
-            irr_act_id,
-            _optional_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
-            or discover_device_power_sensor(hass, irr_act_id),
-        )
-        for sub in subentry_list
-        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
-        and (irr_act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None
-    ]
-
-    shared_power_ids = _discover_shared_power_ids(
-        [
-            (light_id or "__light__", light_power),
-            (exhaust_id or "__exhaust__", raw_exhaust_power),
-            *circ_powers.items(),
-            (hum_id or "__humidifier__", hum_power),
-            (dehum_id or "__dehumidifier__", dehum_power),
-            (heater_id or "__heater__", heater_power),
-            (cooler_id or "__cooler__", cooler_power),
-            *irr_entries,
-        ]
-    )
-
-    if light_id is not None:
-        adapters[light_id] = _build_grow_light_adapter(
-            hass,
-            light_id=light_id,
-            light_power_switch=light_power_switch,
-            light_power=light_power,
-            shared_power_ids=shared_power_ids,
-            override_tracker=override_tracker,
-            min_dim=min_dim,
-        )
-
-    if exhaust_id is not None:
-        exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))
-        # Drop exhaust power when it duplicates the light's sensor to avoid misattributing
-        # lamp wattage to exhaust diagnostics.
-        exhaust_power = (
-            None
-            if (light_id is not None and raw_exhaust_power == light_power)
-            else raw_exhaust_power
-        )
-        adapters[exhaust_id] = _create_tent_actuator_adapter(
-            hass,
-            entity_id=exhaust_id,
-            role=ActuatorRole.EXHAUST_FAN,
-            override_tracker=override_tracker,
-            explicit_mode_select=exhaust_mode,
-            power_sensor_entity_id=exhaust_power,
-            power_sensor_shared=bool(exhaust_power in shared_power_ids),
-        )
-
-    for fan_id in circ_ids:
-        fan_power = circ_powers[fan_id]
-        # Disambiguate with a role prefix when multiple roles bind the same HA entity.
-        act_id = (
-            fan_id if fan_id not in adapters else f"{ActuatorRole.CIRCULATION_FAN.value}:{fan_id}"
-        )
-        adapters[act_id] = _create_tent_actuator_adapter(
-            hass,
-            entity_id=fan_id,
-            actuator_id=act_id,
-            role=ActuatorRole.CIRCULATION_FAN,
-            override_tracker=override_tracker,
-            power_sensor_entity_id=fan_power,
-            power_sensor_shared=bool(fan_power in shared_power_ids),
-        )
-
-    role_bindings: tuple[tuple[str | None, ActuatorRole, str | None], ...] = (
-        (hum_id, ActuatorRole.HUMIDIFIER, hum_power),
-        (dehum_id, ActuatorRole.DEHUMIDIFIER, dehum_power),
-        (heater_id, ActuatorRole.HEATER, heater_power),
-        (cooler_id, ActuatorRole.COOLER, cooler_power),
-    )
-    for entity_id, role, appliance_power in role_bindings:
-        if entity_id is not None:
-            act_id = entity_id if entity_id not in adapters else f"{role.value}:{entity_id}"
-            adapters[act_id] = _create_tent_actuator_adapter(
-                hass,
-                entity_id=entity_id,
-                actuator_id=act_id,
-                role=role,
-                override_tracker=override_tracker,
-                power_sensor_entity_id=appliance_power,
-                power_sensor_shared=bool(appliance_power in shared_power_ids),
-            )
-
     # Irrigation actuators execute crisp short pulses -> 0s rate-limit guard
     pulse_guard = WriteGuardConfig(min_command_interval_s=0.0)
-    for irr_act_id, pump_power in irr_entries:
-        # Multiple zones can share one pump entity; keep an existing adapter unless a later
-        # zone provides a power sensor.
-        if irr_act_id in adapters and pump_power is None:
-            continue
-        adapters[irr_act_id] = create_entity_adapter(
-            hass,
-            entity_id=irr_act_id,
-            role=ActuatorRole.IRRIGATION_VALVE,
-            override_tracker=override_tracker,
-            power_sensor_entity_id=pump_power,
-            power_sensor_shared=bool(pump_power in shared_power_ids),
-            write_guard=pulse_guard,
+    adapters: dict[str, HardwareAdapter] = {}
+    for binding in resolution.bindings:
+        act_id = binding.actuator_id or binding.control
+        guard = (
+            pulse_guard if binding.role is ActuatorRole.IRRIGATION_VALVE else DEFAULT_WRITE_GUARD
         )
-
+        adapters[act_id] = build_adapter_from_binding(
+            hass,
+            binding,
+            override_tracker=override_tracker,
+            write_guard=guard,
+        )
     return adapters
 
 

@@ -192,52 +192,16 @@ and post-`v1.0` subsystems.
 
 ### 22. Unified Device Bindings (One Physical Device = One Actuator, Many Entities)
 
-- **Priority:** `P2` (Stage 1) / `P3` (Stage 2) · **Effort:** `M` per stage ·
-  **Risk:** `Medium` (touches light power-switch / dark-period guard path)
-- **Problem:** Physical devices often expose multiple entities (e.g. AC
-  Infinity fan: speed `number`, mode `select`, smart-plug `switch`, power
-  `sensor`), whereas KrautControl binds one entity = one actuator:
-  - Flat lists like `CONF_CIRCULATION_FANS` create one adapter per entity in
-    `adapters/factory.py::build_tent_adapters` (2 fans × 3 entities = 6
-    "devices" in Actuators, energy stats, and fault detection).
-  - Mode `select` and plug `switch` can be driven independently and fight the
-    speed adapter (control-conflict risk).
-  - Multi-entity composition exists only ad hoc for light, exhaust, and a few
-    power sensors; circulation, heater, and cooler rely solely on same-device
-    auto-discovery (which gives up with `>= 2` power sensors and cannot link a
-    separate smart plug).
-- **Target model:** A pure `DeviceBinding` (`role`, `name`, `control`, optional
-  `mode_select`, `power_switch`, `power_sensor`; later `energy_sensor`) and one
-  composable adapter builder: `domain adapter(control)` → wrap in UIS mode
-  guard if `mode_select` → wrap in generic `SwitchedPowerAdapter` (generalized
-  from `SwitchedDimmerAdapter`) if `power_switch` → attach `power_sensor`.
-- **Stages:**
-  1. **Internal model + same-device auto-grouping (`M`, no config change):**
-     Map all existing keys onto `DeviceBinding` (snapshot-identical refactor);
-     auto-merge entities selected for the same role sharing an HA `device_id`
-     by slot (reusing multi-port heuristics; if ambiguous, keep separate and
-     raise a Setup Advisor / Repair hint); add a **duplicate-control guard** so
-     an entity consumed as `mode_select` / `power_switch` never spawns a
-     standalone actuator.
-  2. **Explicit cross-device wiring (`M`, `device_binding` subentry):** For
-     entities spanning different HA devices (fan + smart plug, third-party
-     power meter), add a *"Device wiring"* subentry enriching the matching
-     control entity rather than duplicating it, and harmonize light/exhaust
-     advanced sections to the same three-slot shape.
-     `CONFIG_ENTRY_MINOR_VERSION` bump + `migration.py` only if keys move.
-  3. **Optional long-term (`L`):** Store all actuators uniformly as bindings
-     once Stage 2 proves out.
-- **Rejected:** Dynamic add-another loops in the setup flow (breaks `<= 3`-step
-  setup); requiring HA template fans (loses mode-guard semantics and power
-  attribution; workaround only).
-- **Change checklist:** `bindings.py`, `flows/` + strings/translations,
-  `adapters/{factory,composite}.py`, Actuators card grouping,
-  `docs/CONTROLS.md`, `docs/HARDWARE_RECIPES.md`, Setup Advisor tips, grouping
-  & duplicate-guard tests.
-- **Open questions:** Should a binding create its own HA device or stay
-  internal? Power switch behavior on fans (hard off at 0% vs. manual pause
-  only)? Should `energy_sensor` (`kWh`) replace per-tick `W` integration where
-  available (ties into `#2`)?
+- **Status:** Stages 1 & 2 shipped (`DeviceBinding`, `SwitchedPowerAdapter`,
+  `ModeGuardedAdapter`, same-device auto-grouping + duplicate-control guard,
+  `device_binding` internal subentry, harmonized light/exhaust advanced
+  sections); Stage 3 (storing all actuators uniformly as bindings) and optional
+  `energy_sensor` (`kWh`, ties into `#2`) remain open for later evaluation.
+- **Priority:** `P3` (Stage 3 only) · **Effort:** `L` (Stage 3) ·
+  **Risk:** `Low` (Stages 1–2 already active)
+- **Remaining Stage 3 scope:** Store all actuators uniformly as bindings once
+  Stage 2 proves out in real-world setups, and optionally attach `energy_sensor`
+  (`kWh`) alongside `#2`.
 
 ### 23. Sensor Placement for Temperature / Humidity Probes
 

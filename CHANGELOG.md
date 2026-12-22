@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Unified Device Bindings & cross-device actuator wiring (`device_binding` subentry):**
+  Introduced the pure `DeviceBinding` model (`bindings.py`), generalized
+  `SwitchedPowerAdapter` (keeping `SwitchedDimmerAdapter` as a backwards-compatible
+  alias) and `ModeGuardedAdapter` (`adapters/composite.py`), and routed all tent
+  actuators through a single composable builder (`resolve_tent_bindings` /
+  `build_adapter_from_binding` in `adapters/factory.py`) with port/stem
+  power-sensor matching on multi-outlet devices, automatic same-device
+  slot-grouping for multi-entity lists (such as `circulation_fans` sharing one
+  HA device), a duplicate-control guard preventing entities consumed as
+  `mode_select` or `power_switch` from spawning standalone actuators, and an
+  immediate **Setup Advisor** `ambiguous_device_binding` hint when a shared
+  device cannot be grouped unambiguously. Added the internal **Device Wiring**
+  (`device_binding`) subentry (no extra Home Assistant device created) to link
+  cross-device `mode_select`, `power_switch`, `power_sensor`, and an optional
+  display name onto any configured growbox actuator, and harmonized the
+  collapsed **Advanced** light and exhaust sections in setup/reconfigure with
+  `grow_light_mode_select` and `exhaust_power_switch`.
+
 - **Phase-aware electricity forecast & gain-aware Lung-Room pre-cooling (`STORAGE_MINOR_VERSION` 19):**
   Upgraded `project_run_electricity_cost` (`engine/profiles.py`) from a flat
   run-average to phase-aware light-index scaling (`L = intensity% × hours_on /

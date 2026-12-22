@@ -769,6 +769,10 @@
         "title": "Outdoor humidity sensor or weather entity for room ventilation",
         "reason": "A single outdoor sensor is linked without an outdoor humidity sensor — cooling and frost guards work, but room-ventilation dehumidification boosts and exact moisture throttling need a weather.* entity or an outdoor humidity sensor."
       },
+      "ambiguous_device_binding": {
+        "title": "Clarify multi-entity device wiring",
+        "reason": "{count} device(s) share multiple selected control and switch/mode entities that could not be matched automatically — add a Device Wiring subentry (or keep only the primary speed entity selected) so KrautControl drives each physical fan cleanly."
+      },
       "frequent_manual_action_hints": {
         "title": "Frequent manual ventilation hints (info)",
         "reason": "Live manual ventilation or climate hints triggered {count} times over the last {observed} h — adding Lung-Room ventilation automation or dedicated climate conditioning can reduce manual interventions."

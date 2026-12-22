@@ -105,6 +105,7 @@ class HardwareAdapter(ABC):
         override_tracker: ManualOverrideTracker | None = None,
         power_sensor_entity_id: str | None = None,
         power_sensor_shared: bool = False,
+        display_name: str | None = None,
         write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -114,6 +115,7 @@ class HardwareAdapter(ABC):
         self._override_tracker = override_tracker
         self._power_sensor_entity_id = power_sensor_entity_id
         self._power_sensor_shared = power_sensor_shared
+        self._display_name = display_name.strip() if display_name and display_name.strip() else None
         self._write_guard = write_guard
         self._monotonic = monotonic_fn
         self._last_write_monotonic: float | None = None
@@ -153,6 +155,16 @@ class HardwareAdapter(ABC):
     def power_sensor_shared(self) -> bool:
         """Return True when the bound power sensor is shared with another actuator."""
         return self._power_sensor_shared
+
+    @property
+    def display_name(self) -> str | None:
+        """Return optional user-supplied display name from an explicit device binding."""
+        return self._display_name
+
+    @property
+    def power_switch_entity_id(self) -> str | None:
+        """Return optional upstream mains power switch entity ID paired with this adapter."""
+        return None
 
     @property
     def last_dispatch_failed(self) -> bool:

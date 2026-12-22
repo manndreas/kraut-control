@@ -21,8 +21,10 @@ from ..const import (
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_EXHAUST_POWER_SWITCH,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_MODE_SELECT,
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
@@ -50,6 +52,7 @@ from .options_schemas import (
 from .selectors import opt_entities, opt_entity, req_entities, section_defaults
 from .subentry_schemas import (
     build_curing_container_schema,
+    build_device_binding_schema,
     build_irrigation_zone_schema,
     build_lung_room_schema,
     build_lung_room_standby_schema,
@@ -58,6 +61,7 @@ from .subentry_schemas import (
 
 __all__ = [
     "build_curing_container_schema",
+    "build_device_binding_schema",
     "build_irrigation_zone_schema",
     "build_lung_room_schema",
     "build_lung_room_standby_schema",
@@ -150,11 +154,19 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ]
     )
     adv_light_defaults = section_defaults(defaults, SECTION_ADVANCED_LIGHT)
-    has_adv_light = bool(adv_light_defaults.get(CONF_GROW_LIGHT_POWER_SWITCH))
+    has_adv_light = bool(
+        adv_light_defaults.get(CONF_GROW_LIGHT_MODE_SELECT)
+        or adv_light_defaults.get(CONF_GROW_LIGHT_POWER_SWITCH)
+    )
     fields[vol.Optional(SECTION_ADVANCED_LIGHT)] = section(
         vol.Schema(
             dict(
                 [
+                    opt_entity(
+                        CONF_GROW_LIGHT_MODE_SELECT,
+                        adv_light_defaults,
+                        domain="select",
+                    ),
                     opt_entity(
                         CONF_GROW_LIGHT_POWER_SWITCH,
                         adv_light_defaults,
@@ -203,11 +215,14 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
     adv_defaults = section_defaults(defaults, SECTION_ADVANCED_EXHAUST)
     has_advanced = bool(
-        adv_defaults.get(CONF_EXHAUST_MODE_SELECT) or adv_defaults.get(CONF_EXHAUST_POWER_SENSOR)
+        adv_defaults.get(CONF_EXHAUST_MODE_SELECT)
+        or adv_defaults.get(CONF_EXHAUST_POWER_SWITCH)
+        or adv_defaults.get(CONF_EXHAUST_POWER_SENSOR)
     )
     advanced_fields: dict[Any, Any] = dict(
         [
             opt_entity(CONF_EXHAUST_MODE_SELECT, adv_defaults, domain="select"),
+            opt_entity(CONF_EXHAUST_POWER_SWITCH, adv_defaults, domain="switch"),
             opt_entity(
                 CONF_EXHAUST_POWER_SENSOR,
                 adv_defaults,

@@ -176,24 +176,28 @@
         },
         "sections": {
           "advanced_light": {
-            "name": "Advanced: Separate grow-light power switch",
-            "description": "Optional upstream smart plug or relay paired with a 0-10V / PWM dimmer for clean 0 W dark-period cutoffs.",
+            "name": "Advanced: Grow-light controller mode & power switch",
+            "description": "Optional external controller mode select or upstream smart plug/relay paired with a 0-10V / PWM dimmer for clean 0 W dark-period cutoffs (link a dedicated power sensor in Auxiliary Sensors or Device Wiring).",
             "data": {
+              "grow_light_mode_select": "Controller mode select (optional)",
               "grow_light_power_switch": "Upstream grow-light power switch (optional)"
             },
             "data_description": {
+              "grow_light_mode_select": "Optional external controller mode select entity (e.g. AC Infinity UIS) used to detect autonomous Auto/VPD/Schedule conflicts.",
               "grow_light_power_switch": "Smart plug or relay energized before dimming on and switched off during dark periods so LED drivers never glow or draw standby power."
             }
           },
           "advanced_exhaust": {
-            "name": "Advanced exhaust monitoring & external controller",
-            "description": "Optional fields for external UIS/smart controllers or dedicated exhaust wattage monitoring.",
+            "name": "Advanced: Exhaust controller mode, power switch & wattage",
+            "description": "Optional external UIS/smart controller mode select, upstream power relay, or dedicated exhaust wattage sensor.",
             "data": {
               "exhaust_mode_select": "Controller mode select (optional)",
+              "exhaust_power_switch": "Upstream exhaust power switch (optional)",
               "exhaust_power_sensor": "Exhaust power sensor (optional)"
             },
             "data_description": {
               "exhaust_mode_select": "Optional external controller mode select entity used to detect autonomous Auto/VPD/Schedule conflicts.",
+              "exhaust_power_switch": "Optional upstream smart plug or relay switched on before ramping speed and cut off cleanly when commanded to 0%.",
               "exhaust_power_sensor": "Optional wattage sensor verifying fan operation."
             }
           }
@@ -943,6 +947,62 @@
       },
       "abort": {
         "reconfigure_successful": "Curing container updated."
+      }
+    },
+    "device_binding": {
+      "entry_type": "Device Wiring",
+      "initiate_flow": {
+        "user": "Add Device Wiring",
+        "reconfigure": "Configure Device Wiring"
+      },
+      "step": {
+        "user": {
+          "title": "Add Cross-Device Actuator Wiring",
+          "description": "Link a separate smart plug, external controller mode select, or third-party power sensor to an existing growbox actuator so KrautControl manages them as one physical device (no extra Home Assistant device is created).",
+          "data": {
+            "control_entity": "Primary actuator control entity",
+            "binding_name": "Custom display name (optional)",
+            "mode_select": "Controller mode select (optional)",
+            "power_switch": "Upstream power switch / smart plug (optional)",
+            "power_sensor": "Dedicated power sensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
+            "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
+            "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% / turn off (cannot be added on top of a switch.* primary control).",
+            "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure Device Wiring",
+          "description": "Update cross-device helper entities linked to this physical actuator.",
+          "data": {
+            "control_entity": "Primary actuator control entity",
+            "binding_name": "Custom display name (optional)",
+            "mode_select": "Controller mode select (optional)",
+            "power_switch": "Upstream power switch / smart plug (optional)",
+            "power_sensor": "Dedicated power sensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
+            "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
+            "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% / turn off (cannot be added on top of a switch.* primary control).",
+            "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
+          }
+        }
+      },
+      "error": {
+        "control_required": "Select a configured actuator control entity.",
+        "control_already_bound": "A device wiring entry already exists for this actuator. Edit the existing entry instead.",
+        "wiring_slot_required": "Link at least one helper entity (mode select, power switch, or power sensor).",
+        "self_binding_not_allowed": "A helper entity cannot be the same as the primary control entity.",
+        "power_switch_on_switch_control": "An upstream power switch cannot be paired with a switch.* primary control entity."
+      },
+      "abort": {
+        "no_actuators_configured": "Configure at least one growbox actuator before adding cross-device wiring.",
+        "reconfigure_successful": "Device wiring updated."
       }
     }
   },

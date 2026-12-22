@@ -18,6 +18,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..coercion import opt_str
 from ..const import (
+    CONF_BINDING_POWER_SENSOR,
     CONF_CIRCULATION_FANS,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EXHAUST_FAN,
@@ -121,14 +122,16 @@ def has_configured_power_sensors(
     data: Mapping[str, Any],
     options: Mapping[str, Any],
     irr_subs: Any = (),
+    binding_subs: Any = (),
 ) -> bool:
-    """Return True when any explicit power-sensor option/data key is configured."""
+    """Return True when any explicit power-sensor option/data/subentry key is configured."""
     return bool(
         opt_str(options.get(CONF_POWER_SENSOR))
         or opt_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR))
         or opt_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
         or opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
         or any(opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR)) for sub in irr_subs)
+        or any(opt_str(sub.data.get(CONF_BINDING_POWER_SENSOR)) for sub in binding_subs)
     )
 
 
@@ -136,7 +139,10 @@ def has_configured_power_telemetry(coord: Any) -> bool:
     """Return True when any power sensor (standalone, device, pump, adapter) is configured."""
     entry = coord.entry
     return has_configured_power_sensors(
-        entry.data, entry.options, coord.irrigation_zone_subentries
+        entry.data,
+        entry.options,
+        coord.irrigation_zone_subentries,
+        getattr(coord, "device_binding_subentries", ()),
     ) or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
 
 

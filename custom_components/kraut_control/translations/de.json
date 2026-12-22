@@ -176,24 +176,28 @@
         },
         "sections": {
           "advanced_light": {
-            "name": "Erweitert: Separater Netzschalter für die Grow-Lampe",
-            "description": "Optionaler vorgeschalteter Smart-Plug oder Relais in Kombination mit einem 0-10V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase.",
+            "name": "Erweitert: Lampen-Controller-Modus & Netzschalter",
+            "description": "Optionale Modus-Entität eines externen Controllers oder vorgeschalteter Smart-Plug/Relais für einen 0-10V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase (einen eigenen Leistungssensor kannst du unter Zusatzsensoren oder Geräte-Verknüpfung hinterlegen).",
             "data": {
+              "grow_light_mode_select": "Controller-Modus-Auswahl (optional)",
               "grow_light_power_switch": "Vorgeschalteter Lampen-Netzschalter (optional)"
             },
             "data_description": {
+              "grow_light_mode_select": "Optionale Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
               "grow_light_power_switch": "Smart-Plug oder Relais, das vor dem Hochdimmen eingeschaltet und in der Dunkelphase komplett getrennt wird (kein Standby oder Nachglimmen)."
             }
           },
           "advanced_exhaust": {
-            "name": "Erweitert: Externer Abluft-Controller & Watt-Überwachung",
-            "description": "Optionale Felder für externe UIS-/Smart-Controller oder einen eigenen Leistungssensor für die Abluft.",
+            "name": "Erweitert: Abluft-Controller-Modus, Netzschalter & Watt-Sensor",
+            "description": "Optionale Felder für externe UIS-/Smart-Controller, einen vorgeschalteten Netzschalter oder einen eigenen Leistungssensor für die Abluft.",
             "data": {
               "exhaust_mode_select": "Controller-Modus-Auswahl (optional)",
+              "exhaust_power_switch": "Vorgeschalteter Abluft-Netzschalter (optional)",
               "exhaust_power_sensor": "Leistungssensor Abluft (optional)"
             },
             "data_description": {
               "exhaust_mode_select": "Optionale Modus-Entität eines externen Controllers zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
+              "exhaust_power_switch": "Optionaler vorgeschalteter Smart-Plug oder Relais, das vor dem Hochregeln eingeschaltet und bei 0 % sauber getrennt wird.",
               "exhaust_power_sensor": "Optionaler Watt-Sensor zur Funktionsüberwachung der Abluft."
             }
           }
@@ -943,6 +947,62 @@
       },
       "abort": {
         "reconfigure_successful": "Curing-Behälter wurde aktualisiert."
+      }
+    },
+    "device_binding": {
+      "entry_type": "Geräte-Verknüpfung",
+      "initiate_flow": {
+        "user": "Geräte-Verknüpfung hinzufügen",
+        "reconfigure": "Geräte-Verknüpfung bearbeiten"
+      },
+      "step": {
+        "user": {
+          "title": "Geräteübergreifende Aktor-Verknüpfung hinzufügen",
+          "description": "Verknüpfe einen separaten Smart-Plug, eine Controller-Modus-Auswahl oder einen externen Leistungssensor mit einem vorhandenen Growbox-Aktor, damit KrautControl sie als ein physisches Gerät steuert (es wird kein zusätzliches Home-Assistant-Gerät angelegt).",
+          "data": {
+            "control_entity": "Primäre Aktor-Steuerentität",
+            "binding_name": "Eigener Anzeigename (optional)",
+            "mode_select": "Controller-Modus-Auswahl (optional)",
+            "power_switch": "Vorgeschalteter Netzschalter / Smart-Plug (optional)",
+            "power_sensor": "Eigener Leistungssensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
+            "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
+            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
+            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
+            "power_sensor": "Eigener Watt-Sensor (W), der diesem physischen Aktor für Störungserkennung und Energie-Aufschlüsselung zugeordnet wird."
+          }
+        },
+        "reconfigure": {
+          "title": "Geräte-Verknüpfung bearbeiten",
+          "description": "Geräteübergreifende Hilfsentitäten für diesen physischen Aktor anpassen.",
+          "data": {
+            "control_entity": "Primäre Aktor-Steuerentität",
+            "binding_name": "Eigener Anzeigename (optional)",
+            "mode_select": "Controller-Modus-Auswahl (optional)",
+            "power_switch": "Vorgeschalteter Netzschalter / Smart-Plug (optional)",
+            "power_sensor": "Eigener Leistungssensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
+            "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
+            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
+            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
+            "power_sensor": "Eigener Watt-Sensor (W), der diesem physischen Aktor für Störungserkennung und Energie-Aufschlüsselung zugeordnet wird."
+          }
+        }
+      },
+      "error": {
+        "control_required": "Bitte eine konfigurierte Aktor-Steuerentität auswählen.",
+        "control_already_bound": "Für diesen Aktor existiert bereits eine Geräte-Verknüpfung. Bitte den vorhandenen Eintrag bearbeiten.",
+        "wiring_slot_required": "Mindestens eine Hilfsentität (Modus-Auswahl, Netzschalter oder Leistungssensor) muss verknüpft werden.",
+        "self_binding_not_allowed": "Eine Hilfsentität darf nicht mit der primären Steuerentität identisch sein.",
+        "power_switch_on_switch_control": "Ein vorgeschalteter Netzschalter kann nicht mit einer switch.*-Primärentität kombiniert werden."
+      },
+      "abort": {
+        "no_actuators_configured": "Bitte zuerst mindestens einen Growbox-Aktor konfigurieren, bevor eine Geräte-Verknüpfung angelegt wird.",
+        "reconfigure_successful": "Geräte-Verknüpfung wurde aktualisiert."
       }
     }
   },

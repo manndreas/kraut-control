@@ -93,6 +93,28 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Jar humidity** (`%`) | Primary | Live relative humidity read from the container's wireless/BLE `container_humidity_sensor`. |
 | `binary_sensor` | **Burp jar needed** | Primary | `PROBLEM` sensor; turns `on` and fires `kraut_control.curing_burp_needed` whenever **Jar humidity** meets or exceeds `burp_alert_rh_pct` (default `64.0% RH`). |
 
+## Cross-Device Wiring (`device_binding` Internal Subentry)
+
+Physical devices that expose multiple entities on the same Home Assistant device
+(for example an AC Infinity speed `number.*` + mode `select.*`, or a fan paired
+with a same-device power `switch.*`) are **auto-grouped** into one logical
+actuator automatically, with a duplicate-control guard preventing helper
+entities (`mode_select` / `power_switch`) from spawning standalone actuators.
+
+When a physical actuator spans **different** Home Assistant devices (for example
+an EC fan controlled via ESPHome plugged into a separate Shelly/Zigbee smart
+plug or third-party power meter), add a **Device Wiring** (`device_binding`)
+subentry under **Settings → Devices & services → KrautControl**:
+
+- **Internal only:** Creates no extra Home Assistant device or entities — it
+  enriches the matching configured `control_entity` with optional
+  `mode_select`, `power_switch`, `power_sensor`, and a custom `binding_name`
+  shown in **Regulated Devices**.
+- **Consistent power-switch behavior:** Any bound `power_switch` wraps the
+  control entity in `SwitchedPowerAdapter` (energizing the relay before turning
+  on and cutting it cleanly to `0 W` on `0%` / `turn_off`, while keeping
+  flowering dark-period light-leak protection intact).
+
 ## Diagnostic Entities (`EntityCategory.DIAGNOSTIC`)
 
 | Platform | Entity | Condition Created | Source & Calculation |
