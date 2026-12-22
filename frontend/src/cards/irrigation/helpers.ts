@@ -111,6 +111,7 @@ export function zoneStatusIcon(
     case "dark_window_blocked":
       return "mdi:weather-night";
     case "leak_sensor_unavailable":
+    case "sensor_unavailable":
       return "mdi:water-alert-outline";
     case "locked_leak":
       return "mdi:pipe-leak";
@@ -140,6 +141,7 @@ export function zoneStatusTone(
   if (
     severity === "warning" ||
     status === "leak_sensor_unavailable" ||
+    status === "sensor_unavailable" ||
     actuatorUnavailable ||
     actuatorExcluded
   ) {
@@ -289,6 +291,7 @@ export function nextIntervalTargetIso(
     zone.actuator_excluded ||
     zone.status === "standby" ||
     zone.status === "leak_sensor_unavailable" ||
+    zone.status === "sensor_unavailable" ||
     zone.daily_max_s <= 0 ||
     zone.daily_runtime_s >= zone.daily_max_s
   ) {

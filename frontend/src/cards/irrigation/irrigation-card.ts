@@ -763,7 +763,7 @@ export class KrautControlIrrigationCard extends LitElement {
 
     const metaStatusLabel = zone.is_locked
       ? this._t("status_locked_short")
-      : zone.status === "leak_sensor_unavailable"
+      : zone.status === "leak_sensor_unavailable" || zone.status === "sensor_unavailable"
         ? this._t("status_paused_short")
         : zone.status_label;
     const lockoutReasonText = formatLockoutReason(zone.lockout_reason || zone.status_label, lang);

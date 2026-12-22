@@ -278,6 +278,7 @@ class SensorSample:
     value: float | None
     placement: SensorPlacement = SensorPlacement.AMBIENT
     is_available: bool = True
+    is_stale: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +289,8 @@ class FusedChannelResult:
     active_sensor_ids: tuple[str, ...] = ()
     rejected_outlier_ids: tuple[str, ...] = ()
     unavailable_sensor_ids: tuple[str, ...] = ()
+    stale_sensor_ids: tuple[str, ...] = ()
+    probe_spread_detected: bool = False
     degraded: bool = False
 
 

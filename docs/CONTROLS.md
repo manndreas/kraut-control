@@ -71,7 +71,7 @@ Guide](./IRRIGATION.md) for substrate presets and 5-layer watchdogs):
 
 | Platform | Entity | Category | Source & Behavior |
 | --- | --- | --- | --- |
-| `sensor` | **Irrigation status** (`ENUM`) | Primary | State of the zone state machine (`idle`, `pulsing`, `soaking`, `manual_pulse`, `dark_window_blocked`, `locked_*`, `standby`). |
+| `sensor` | **Irrigation status** (`ENUM`) | Primary | State of the zone state machine (`idle`, `pulsing`, `soaking`, `manual_pulse`, `dark_window_blocked`, `leak_sensor_unavailable`, `sensor_unavailable`, `locked_*`, `standby`). |
 | `binary_sensor` | **Irrigation safety lockout** | Primary | `PROBLEM` sensor; turns `on` whenever any of the 5 flood, dry-run, watchdog, daily-cap, or `ΔVWC` interlocks latches. |
 | `button` | **Water now (bounded pulse)** | Primary | Triggers a single manual watering shot bounded by `max_pulse_watchdog_seconds` and remaining `daily_max_seconds`. |
 | `sensor` | **Soil moisture** (`%`) | Primary | Live volumetric water content (`VWC %`) read from `soil_moisture_sensor` *(created only when linked)*. |

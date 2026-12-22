@@ -1095,6 +1095,7 @@
           "manual_pulse": "Manual watering pulse",
           "dark_window_blocked": "Waiting for daytime steering window",
           "leak_sensor_unavailable": "Paused (Leak sensor unavailable)",
+          "sensor_unavailable": "Paused (Moisture sensor unavailable)",
           "locked_leak": "Locked (Water leak)",
           "locked_empty_reservoir": "Locked (Empty reservoir)",
           "locked_daily_cap": "Locked (Daily runtime cap)",

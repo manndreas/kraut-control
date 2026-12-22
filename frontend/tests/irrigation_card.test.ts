@@ -1134,3 +1134,28 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
   dismissFallbackToast();
   card.remove();
 });
+
+test("CG-14: sensor_unavailable status uses warning tone, paused badge, and suppresses interval forecast", () => {
+  assert.equal(zoneStatusIcon("sensor_unavailable"), "mdi:water-alert-outline");
+  assert.equal(zoneStatusTone("warning", "sensor_unavailable"), "warn");
+  assert.equal(zoneStatusTone("ok", "sensor_unavailable"), "warn");
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({
+        mode: "interval",
+        status: "sensor_unavailable",
+        next_interval_at_iso: "2026-12-19T10:00:00Z",
+      }),
+      "autopilot",
+    ),
+    null,
+  );
+  assert.equal(
+    IRRIGATION_CARD_I18N.en.status_sensor_unavailable,
+    "Paused (moisture sensor offline)",
+  );
+  assert.equal(
+    IRRIGATION_CARD_I18N.de.status_sensor_unavailable,
+    "Pausiert (Feuchtesensor offline)",
+  );
+});

@@ -122,8 +122,9 @@ def read_tick_inputs(
         options=coord.entry.options,
         is_lights_on=photo_win.is_lights_on,
         minutes_into_period=photo_win.minutes_into_period,
+        now_utc=now_utc,
     )
-    lung_env = read_lung_room_zone(coord.hass, coord.lung_room_subentry)
+    lung_env = read_lung_room_zone(coord.hass, coord.lung_room_subentry, now_utc=now_utc)
     outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options)
     jars = read_curing_containers(coord.hass, coord.curing_container_subentries)
     actuator_snaps = tuple(
@@ -385,6 +386,7 @@ def publish_tick(
         result=result,
         in_startup_grace=in_grace,
         room_power_fault_entities=room_power_faults,
+        now_utc=now_utc,
     )
     from . import GrowboxCoordinatorData
 

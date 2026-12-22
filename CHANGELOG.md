@@ -43,6 +43,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sensor.*` can pair it with a dedicated outdoor hygrometer for full `g/m³`
   Lung-Room ventilation checks; Setup Advisor now also flags single-sensor
   outdoor KWL configurations immediately.
+- **Sensor staleness, 2-probe spread & irrigation VWC-loss visibility:**
+  Isolated Growbox and Lung-Room climate probes that have not reported for more
+  than `60 minutes` (`sensor_stale` / `lung_room_sensor_stale`), flagged
+  significant disagreement between two climate probes (`> 4.0 °C` or
+  `> 12.0% RH`) as `sensor_degraded` / `sensor_probe_spread`, added the
+  explicit `sensor_unavailable` irrigation zone state (`P2` alert
+  `irrigation_vwc_sensor_unavailable`) when a Moisture-Autopilot VWC probe goes
+  offline, and preserved pending unresponsive-pulse `ΔVWC` watchdog counts
+  across overnight dark-window cutoffs.
 
 ### Changed
 

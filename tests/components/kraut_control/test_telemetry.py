@@ -120,3 +120,70 @@ def test_r4_telemetry_canopy_placement_and_non_finite_lux_factor(hass: HomeAssis
     )
     ppfd = read_ppfd_or_lux(hass, "sensor.lux_nan", {CONF_LUX_TO_PPFD_FACTOR: float("nan")})
     assert ppfd is not None and ppfd > 0.0
+
+
+def test_cg13_sensor_staleness_detection(hass: HomeAssistant) -> None:
+    """CG-13: states without updates past staleness timeout are marked stale."""
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from custom_components.kraut_control.telemetry import is_state_stale
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    assert is_state_stale(None, now_utc=now) is False
+    assert is_state_stale(SimpleNamespace(last_reported=now), now_utc=None) is False  # type: ignore[arg-type]
+    assert (
+        is_state_stale(
+            SimpleNamespace(last_reported=now - timedelta(hours=2)),  # type: ignore[arg-type]
+            now_utc=now,
+            max_staleness_seconds=0.0,
+        )
+        is False
+    )
+    assert (
+        is_state_stale(
+            SimpleNamespace(last_reported=None, last_updated=None),  # type: ignore[arg-type]
+            now_utc=now,
+        )
+        is False
+    )
+    assert (
+        is_state_stale(
+            SimpleNamespace(last_reported=datetime(2026, 12, 10, 10, 0)),  # type: ignore[arg-type]
+            now_utc=now,
+        )
+        is False
+    )
+    assert (
+        is_state_stale(
+            SimpleNamespace(last_reported=None, last_updated=now - timedelta(minutes=61)),  # type: ignore[arg-type]
+            now_utc=now,
+        )
+        is True
+    )
+
+    hass.states.async_set("sensor.fresh_t", "24.0", {"unit_of_measurement": "°C"})
+    fresh_state = hass.states.get("sensor.fresh_t")
+    assert fresh_state is not None
+    reported = getattr(fresh_state, "last_reported", fresh_state.last_updated)
+
+    # Fresh at +59 min, stale at +61 min
+    fresh_samples = read_sensor_list(
+        hass,
+        ["sensor.fresh_t"],
+        is_temperature=True,
+        now_utc=reported + timedelta(minutes=59),
+    )
+    assert fresh_samples[0].is_available is True
+    assert fresh_samples[0].is_stale is False
+    assert fresh_samples[0].value == 24.0
+
+    stale_samples = read_sensor_list(
+        hass,
+        ["sensor.fresh_t"],
+        is_temperature=True,
+        now_utc=reported + timedelta(minutes=61),
+    )
+    assert stale_samples[0].is_available is False
+    assert stale_samples[0].is_stale is True
+    assert stale_samples[0].value is None

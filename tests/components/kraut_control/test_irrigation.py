@@ -531,7 +531,10 @@ def test_exact_boundary_pulse_completion_and_mid_cycle_dripper_detachment() -> N
         telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=None),
         state=s2.state,
     )
-    assert ble_dropout.status is IrrigationZoneStatus.IDLE
+    assert ble_dropout.status is IrrigationZoneStatus.SENSOR_UNAVAILABLE
+    assert any(
+        ev.code == "irrigation_vwc_sensor_unavailable:z_coco" for ev in ble_dropout.safety_events
+    )
     assert ble_dropout.state.cycle_baseline_vwc_pct == 38.0
     assert ble_dropout.state.pulses_in_current_cycle == 1
 
@@ -1107,7 +1110,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
         ),
         dt_seconds=math.inf,
     )
-    assert nan_soak.status is IrrigationZoneStatus.IDLE
+    assert nan_soak.status is IrrigationZoneStatus.SENSOR_UNAVAILABLE
     assert nan_soak.state.locked_status is None
     assert nan_soak.state.daily_runtime_seconds == pytest.approx(10.0)
     assert nan_soak.nutrient_drift_detected is False
@@ -1233,3 +1236,151 @@ def test_effective_pulse_seconds_sanitizes_non_finite_and_sets_event_target_id()
     )
     assert leak_res.safety_events
     assert all(ev.target_id == "zone_alpha" for ev in leak_res.safety_events)
+
+
+def test_cg14_vwc_sensor_unavailable_and_overnight_watchdog_preservation() -> None:
+    """CG-14: VWC loss surfaces SENSOR_UNAVAILABLE (P2) and dark cutoff keeps ΔVWC watchdog."""
+    from custom_components.kraut_control.engine import PriorityTier
+
+    now = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="zone_cg14",
+        name="Coco Bed",
+        actuator_id="valve.cg14",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=30.0,
+        daily_max_seconds=90.0,
+    )
+
+    # 1) Missing VWC probe in Moisture Autopilot -> explicit SENSOR_UNAVAILABLE + P2 event
+    missing_vwc = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=None),
+    )
+    assert missing_vwc.status is IrrigationZoneStatus.SENSOR_UNAVAILABLE
+    assert missing_vwc.command.turn_on is False
+    assert missing_vwc.command.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert missing_vwc.command.reason_key == "irrigation_vwc_sensor_unavailable"
+    assert any(
+        ev.code == "irrigation_vwc_sensor_unavailable:zone_cg14"
+        and ev.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+        for ev in missing_vwc.safety_events
+    )
+
+    # Manual Water Now remains available even when the VWC probe is offline
+    manual_override = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=None),
+        state=IrrigationZonePersistentState(manual_pulse_requested=True),
+    )
+    assert manual_override.status is IrrigationZoneStatus.MANUAL_PULSE
+    assert manual_override.command.turn_on is True
+
+    # 2) Unresponsive pulse before dark cutoff must NOT be reset by DARK_WINDOW_BLOCKED
+    dark_win = _dark_window()
+    p1 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+    )
+    assert p1.status is IrrigationZoneStatus.PULSING
+    s1 = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=12),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+        state=p1.state,
+        dt_seconds=12.0,
+    )
+    assert s1.status is IrrigationZoneStatus.SOAKING
+    # Soak finishes after lights-off cutoff with no VWC rise -> DARK_WINDOW_BLOCKED keeps state
+    blocked = evaluate_irrigation_zone(
+        now_utc=now + timedelta(minutes=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=dark_win,
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+        state=s1.state,
+    )
+    assert blocked.status is IrrigationZoneStatus.DARK_WINDOW_BLOCKED
+    assert blocked.state.cycle_baseline_vwc_pct == pytest.approx(34.0)
+    assert blocked.state.pulses_in_current_cycle == 1
+
+    # Next morning (dripper still detached): Pulse 2 runs and trips LOCKED_NO_MOISTURE_RESPONSE
+    morning = now + timedelta(hours=12)
+    p2 = evaluate_irrigation_zone(
+        now_utc=morning,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=33.5),
+        state=blocked.state,
+    )
+    assert p2.status is IrrigationZoneStatus.PULSING
+    assert p2.state.pulses_in_current_cycle == 1
+    assert p2.state.cycle_baseline_vwc_pct == pytest.approx(33.5)
+    s2 = evaluate_irrigation_zone(
+        now_utc=morning + timedelta(seconds=12),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=33.5),
+        state=p2.state,
+        dt_seconds=12.0,
+    )
+    locked = evaluate_irrigation_zone(
+        now_utc=morning + timedelta(minutes=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=33.5),
+        state=s2.state,
+    )
+    assert locked.status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE
+
+    # 3) Overnight dryback after repaired dripper: baseline capped by current VWC prevents false lock
+    repaired_after_soak = evaluate_irrigation_zone(
+        now_utc=morning + timedelta(minutes=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=36.0),
+        state=s2.state,
+    )
+    assert repaired_after_soak.status is IrrigationZoneStatus.PULSING
+    assert repaired_after_soak.state.locked_status is None
+    assert repaired_after_soak.state.pulses_in_current_cycle == 0
+
+    # 4) Successful evening pulse (pulses reset to 0) entering dark window drops baseline cleanly
+    good_evening = evaluate_irrigation_zone(
+        now_utc=now + timedelta(minutes=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=dark_win,
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=38.0),
+        state=s1.state,
+    )
+    assert good_evening.status is IrrigationZoneStatus.DARK_WINDOW_BLOCKED
+    assert good_evening.state.cycle_baseline_vwc_pct is None
+    assert good_evening.state.pulses_in_current_cycle == 0

@@ -83,7 +83,10 @@ _LOCKED_STATUSES = frozenset(
 def _status_severity(status: IrrigationZoneStatus) -> IrrigationSeverity:
     if status in _LOCKED_STATUSES:
         return "error"
-    if status is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE:
+    if status in (
+        IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE,
+        IrrigationZoneStatus.SENSOR_UNAVAILABLE,
+    ):
         return "warning"
     if status in (IrrigationZoneStatus.PULSING, IrrigationZoneStatus.MANUAL_PULSE):
         return "active"
@@ -364,7 +367,11 @@ def _serialize_zone(
             and not actuator_excluded
             and remaining_budget_s > 0.0
             and status
-            not in (IrrigationZoneStatus.STANDBY, IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE)
+            not in (
+                IrrigationZoneStatus.STANDBY,
+                IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE,
+                IrrigationZoneStatus.SENSOR_UNAVAILABLE,
+            )
             and z_state.last_completed_watering_at is not None
         )
         else None

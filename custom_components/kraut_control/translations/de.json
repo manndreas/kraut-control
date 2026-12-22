@@ -1095,6 +1095,7 @@
           "manual_pulse": "Manueller Gießimpuls",
           "dark_window_blocked": "Wartet auf Tag-Gießfenster",
           "leak_sensor_unavailable": "Pausiert (Lecksensor nicht verfügbar)",
+          "sensor_unavailable": "Pausiert (Bodenfeuchte-Sensor nicht verfügbar)",
           "locked_leak": "Gesperrt (Wasserleck)",
           "locked_empty_reservoir": "Gesperrt (Tank leer)",
           "locked_daily_cap": "Gesperrt (Tageslimit erreicht)",
