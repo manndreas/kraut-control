@@ -1403,7 +1403,15 @@ def serialize_setup_advisor_reports(
                 loc: {
                     "setup_stage_label": t(loc, f"advisor.stages.{rep.setup_stage}"),
                     "capabilities": [cap.to_dict(lang=loc) for cap in rep.capabilities],
-                    "recommendations": [rec.to_dict(lang=loc) for rec in rep.recommendations],
+                    "recommendations": [
+                        {
+                            "code": rec.code,
+                            "priority": rec.priority,
+                            "title": rec.title(lang=loc),
+                            "reason": rec.reason(lang=loc),
+                        }
+                        for rec in rep.recommendations
+                    ],
                 }
                 for loc in norm_locales
             },

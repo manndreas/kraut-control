@@ -31,7 +31,6 @@ from ..const import (
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
-    CONF_DRY_YIELD_GRAMS,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXTRA_CAMERA_2,
     CONF_EXTRA_CAMERA_2_LABEL,
@@ -40,22 +39,17 @@ from ..const import (
     CONF_EXTRA_CAMERA_4,
     CONF_EXTRA_CAMERA_4_LABEL,
     CONF_FUSION_STRATEGY,
-    CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
     CONF_LUX_TO_PPFD_FACTOR,
     CONF_MANUAL_HOLD_MINUTES,
     CONF_MIN_DIM_PERCENT,
-    CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NOMINAL_PPFD_UMOL,
-    CONF_OPERATING_MODE,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
@@ -65,9 +59,6 @@ from ..const import (
     CONF_QUIET_MAX_CIRCULATION_PCT,
     CONF_QUIET_MAX_FAN_PCT,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
-    CONF_RUN_NAME,
-    CONF_RUN_NOTES,
-    CONF_SAVE_EXPORT,
     CONF_SENSOR_PLACEMENTS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TEMP_SENSORS,
@@ -88,7 +79,6 @@ from ..const import (
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    DEFAULT_PHASE_DAY,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
@@ -106,8 +96,6 @@ from ..const import (
 from ..engine.models import (
     FusionStrategy,
     GeneticsType,
-    GrowthPhase,
-    OperatingMode,
     SensorPlacement,
 )
 from ..identifiers import friendly_entity_name
@@ -527,99 +515,6 @@ def build_options_tuning_schema(
         }
     )
     return vol.Schema(fields)
-
-
-def build_options_start_new_run_schema(
-    *,
-    default_mode: str = OperatingMode.AUTOPILOT.value,
-    default_genetics: str = GeneticsType.PHOTOPERIOD.value,
-) -> vol.Schema:
-    """Interactive OptionsFlow form to archive the current run and start a fresh grow."""
-    safe_genetics = (
-        default_genetics
-        if default_genetics in {g.value for g in GeneticsType}
-        else GeneticsType.PHOTOPERIOD.value
-    )
-    return vol.Schema(
-        {
-            vol.Optional(CONF_RUN_NAME): selector.TextSelector(),
-            vol.Required(
-                CONF_GENETICS_TYPE,
-                default=safe_genetics,
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[g.value for g in GeneticsType],
-                    translation_key="genetics_type",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Required(
-                CONF_INITIAL_PHASE,
-                default=GrowthPhase.SEEDLING.value,
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[p.value for p in GrowthPhase],
-                    translation_key="growth_phase",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Required(
-                CONF_PHASE_DAY,
-                default=DEFAULT_PHASE_DAY,
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1,
-                    max=365,
-                    step=1,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_OPERATING_MODE,
-                default=default_mode,
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[m.value for m in OperatingMode],
-                    translation_key="operating_mode",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-        }
-    )
-
-
-def build_options_finish_run_schema(*, default_save_export: bool = False) -> vol.Schema:
-    """Interactive OptionsFlow form to finish a run and transition to Drying or Curing."""
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_NEXT_PHASE,
-                default=GrowthPhase.DRYING.value,
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[GrowthPhase.DRYING.value, GrowthPhase.CURING.value],
-                    translation_key="growth_phase",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Optional(CONF_DRY_YIELD_GRAMS): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0.0,
-                    max=10000.0,
-                    step=0.1,
-                    unit_of_measurement="g",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Optional(CONF_RUN_NOTES): selector.TextSelector(
-                selector.TextSelectorConfig(multiline=True)
-            ),
-            vol.Required(
-                CONF_SAVE_EXPORT,
-                default=default_save_export,
-            ): selector.BooleanSelector(),
-        }
-    )
 
 
 def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.Schema:

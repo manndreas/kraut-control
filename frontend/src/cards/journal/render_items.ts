@@ -54,8 +54,6 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
   const dayPrefix = L.day_prefix;
   const climate = formatClimateContext(item);
-  // Thumbnail buttons expose data-media-path so JournalMediaLoader can lazy-hydrate mediaUrls.
-  const thumbSrc = item.image_url ? props.mediaUrls[item.image_url] : null;
 
   if (item.kind === "phase") {
     const durText =
@@ -90,6 +88,8 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
     const fp = item.file_path || "";
     const isConfirmingSnap = Boolean(fp) && props.confirmDeleteSnapshotPath === fp;
     const footerParts = [ts, climate].filter(Boolean).join(" · ");
+    // Thumbnail buttons expose data-media-path so JournalMediaLoader can lazy-hydrate mediaUrls.
+    const thumbSrc = item.image_url ? props.mediaUrls[item.image_url] : null;
     return html`
       <div
         class="kc-divider-item jr-item is-snapshot"
@@ -562,12 +562,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
       </div>
       ${(() => {
         if (isEditing) return nothing;
-        const urls =
-          item.image_urls && item.image_urls.length > 0
-            ? item.image_urls
-            : item.image_url
-              ? [item.image_url]
-              : [];
+        const urls = item.image_urls ?? [];
         if (urls.length === 0) return nothing;
         if (urls.length === 1) {
           const u = urls[0];

@@ -92,7 +92,7 @@ class ExportSnapshot(TypedDict):
 
 
 class ExportAiJournalMetadata(TypedDict):
-    """Provenance metadata for an AI-generated journal entry (#32)."""
+    """Provenance metadata for an AI-generated journal entry."""
 
     source: Literal["ai"]
     ai_task_entity: NotRequired[str | None]
@@ -105,7 +105,7 @@ class ExportAiJournalMetadata(TypedDict):
 
 
 class ExportTrichomeReading(TypedDict):
-    """Structured trichome maturity percentages recorded in a journal entry (#29)."""
+    """Structured trichome maturity percentages recorded in a journal entry."""
 
     clear_pct: int
     cloudy_pct: int
@@ -128,14 +128,13 @@ class ExportJournalEntry(TypedDict):
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
-    snapshot_path: str | None
     snapshot_paths: NotRequired[list[str]]
 
 
 class ExportDailyStatRow(TypedDict):
     """One daily Home Assistant Long-Term Statistics bucket."""
 
-    date: NotRequired[str]
+    date: str
     min: NotRequired[float]
     mean: NotRequired[float]
     max: NotRequired[float]
@@ -277,7 +276,6 @@ class ExportRun(TypedDict):
     phase_history: list[ExportPhase]
     snapshots: list[ExportSnapshot]
     journal: list[ExportJournalEntry]
-    timelapse_path: str | None
     timelapse_paths: NotRequired[dict[str, str]]
     notes: str | None
     export_path: str | None

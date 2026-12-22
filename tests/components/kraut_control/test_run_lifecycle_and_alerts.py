@@ -488,9 +488,10 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
             }
         )
         assert md_resp["format"] == "markdown"
-        assert "Amnesia Haze #1" in str(md_resp["markdown"])
-        assert "canopy_temperature" in str(md_resp["markdown"])
-        assert "Dense resinous colas" in str(md_resp["markdown"])
+        assert "markdown" not in md_resp
+        assert "Amnesia Haze #1" in str(md_resp["content"])
+        assert "canopy_temperature" in str(md_resp["content"])
+        assert "Dense resinous colas" in str(md_resp["content"])
         assert len(md_resp["saved_paths"]) == 1
         assert await hass.async_add_executor_job(Path(md_resp["saved_paths"][0]).exists)
 
@@ -659,8 +660,9 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
             "include_statistics": False,
         }
     )
-    assert "### Run #1 (completed)" in str(legacy_exp["markdown"])
-    assert "run-001" not in str(legacy_exp["markdown"])
+    assert "markdown" not in legacy_exp
+    assert "### Run #1 (completed)" in str(legacy_exp["content"])
+    assert "run-001" not in str(legacy_exp["content"])
 
     # Auto-export OSError must not abort finish_run; curing->curing appends notes
     with patch(
@@ -1504,8 +1506,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
             SERVICE_ANALYZE_GROWBOX,
             {
                 ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status",
-                "include_camera": False,
-                "include_statistics": False,
+                "include_sections": ["live_climate"],
                 "attachments": [{"media_content_id": "media-source://camera/camera.tent"}],
             },
             blocking=True,
@@ -1708,7 +1709,8 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
             include_statistics=False,
             include_timelapse=True,
         )
-    assert tl_payload["runs"][0]["timelapse_path"] is None
+    assert "timelapse_path" not in tl_payload["runs"][0]
+    assert tl_payload["runs"][0].get("timelapse_paths") is None
 
     # R8-09: Reject path traversal on export write and NaN/Inf/bool in Recorder stats
     with pytest.raises(ValueError, match="outside export directory"):
@@ -1891,7 +1893,7 @@ async def test_ux07_run_display_name_precedence_and_consumers(
 
     run_ov_de = build_run_overview_response(hass, growbox=tent.title, language="de")
     assert run_ov_de["display_name"] == "Amnesia Haze · Dez 2026"
-    assert run_ov_de["run_name"] == "Amnesia Haze · Dez 2026"
+    assert run_ov_de["run_name"] is None
 
     journal_de = build_journal_response(hass, growbox=tent.title, language="de")
     assert journal_de["selected_run"]["display_name"] == "Amnesia Haze · Dez 2026"

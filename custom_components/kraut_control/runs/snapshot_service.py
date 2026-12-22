@@ -123,7 +123,6 @@ def _resolve_snapshot_timelapse_target(
     run_id: str,
     snapshot_camera_id: str | None,
     primary_cam_id: str | None,
-    existing_primary_tl: str | None = None,
     existing_tl_paths: tuple[tuple[str, str], ...] = (),
 ) -> tuple[str | None, bool, str]:
     """Return ``(effective_camera_id, is_primary, expected_tl_path)`` for a snapshot's camera."""
@@ -131,12 +130,20 @@ def _resolve_snapshot_timelapse_target(
     is_primary = (
         snapshot_camera_id is None or primary_cam_id is None or snapshot_camera_id == primary_cam_id
     )
+    tl_map = dict(existing_tl_paths)
     if is_primary:
-        expected = existing_primary_tl or timelapse_rel_path_for_run(
+        existing = (
+            (tl_map.get(effective_cam_id) if effective_cam_id is not None else None)
+            or tl_map.get("primary")
+            or next(
+                (path for path in tl_map.values() if path.endswith("/timelapse.gif")),
+                None,
+            )
+        )
+        expected = existing or timelapse_rel_path_for_run(
             gb_name, run_id, camera_id=effective_cam_id, is_primary=True
         )
         return effective_cam_id, True, expected
-    tl_map = dict(existing_tl_paths)
     expected = (
         tl_map.get(effective_cam_id) if effective_cam_id is not None else None
     ) or timelapse_rel_path_for_run(gb_name, run_id, camera_id=effective_cam_id, is_primary=False)
@@ -151,15 +158,20 @@ def _update_archived_timelapse_fields(
     final_tl_path: str | None,
 ) -> LastRunSummary:
     tl_map = dict(arch.timelapse_paths)
-    if effective_cam_id is not None:
+    tl_key = effective_cam_id or ("primary" if is_primary else None)
+    if tl_key is not None:
         if final_tl_path is not None:
-            tl_map[effective_cam_id] = final_tl_path
+            if is_primary and tl_key != "primary":
+                tl_map.pop("primary", None)
+            tl_map[tl_key] = final_tl_path
         else:
-            tl_map.pop(effective_cam_id, None)
-    next_primary = final_tl_path if is_primary else arch.timelapse_path
+            tl_map.pop(tl_key, None)
+            if is_primary:
+                tl_map.pop("primary", None)
+                for k in [k for k, v in tl_map.items() if v.endswith("/timelapse.gif")]:
+                    tl_map.pop(k, None)
     return replace(
         arch,
-        timelapse_path=next_primary,
         timelapse_paths=tuple(sorted(tl_map.items())),
     )
 
@@ -549,7 +561,6 @@ def _update_snapshot_in_state(
                     run_id=arch.run_id,
                     snapshot_camera_id=updated_rec.camera_id,
                     primary_cam_id=primary_cam_id,
-                    existing_primary_tl=arch.timelapse_path,
                     existing_tl_paths=arch.timelapse_paths,
                 )
                 remaining = filter_timelapse_snapshots(
@@ -719,7 +730,6 @@ def _delete_snapshot_from_state(
         run_id=matched_arch.run_id,
         snapshot_camera_id=removed_arch_snap.camera_id,
         primary_cam_id=primary_cam_id,
-        existing_primary_tl=matched_arch.timelapse_path,
         existing_tl_paths=matched_arch.timelapse_paths,
     )
     remaining = filter_timelapse_snapshots(

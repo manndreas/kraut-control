@@ -86,7 +86,6 @@ function makePayload(overrides: Partial<RunOverviewPayload> = {}): RunOverviewPa
     entry_id: "entry_1",
     growbox: "Flower Tent 1",
     run_id: "run-4",
-    run_number: 4,
     run_name: "Winter Run #4",
     phase: "late_flower",
     phase_label: "Late Flower",
@@ -918,7 +917,6 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
       is_custom: false,
       active_phase_due: true,
       active_planned_days: 15,
-      overdue_days: 1,
       phase_plan_due_entity_id: "binary_sensor.flower_tent_1_phase_plan_end_reached",
       items: [
         {
@@ -958,7 +956,6 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
       direction: "later",
       completed_steps: 1,
       total_steps: 4,
-      next_step_at_utc: "2026-12-19T06:30:00+00:00",
     },
   });
 

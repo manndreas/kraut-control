@@ -118,14 +118,7 @@ export class JournalExportController implements ReactiveController {
       const statisticsResolution: StatisticsResolution = this._includeHourly ? "hour" : "day";
       let filename: string;
       if (format === "zip") {
-        const zipUrl = isAll
-          ? payload?.export_zip_all_url ||
-            (payload?.entry_id ? `/api/kraut_control/export_zip/${payload.entry_id}/all` : "")
-          : run.export_zip_url ||
-            payload?.export_zip_url ||
-            (payload?.entry_id
-              ? `/api/kraut_control/export_zip/${payload.entry_id}/${run.run_id}`
-              : "");
+        const zipUrl = isAll ? payload?.export_zip_all_url || "" : run.export_zip_url || "";
         const res = await downloadGrowZip(hass, {
           url: zipUrl,
           growboxName: payload.growbox || "Growbox",

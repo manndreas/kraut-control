@@ -164,7 +164,8 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   openPhotoUrl(item: JournalTimelineItem, specificUrl?: string | null): void {
-    const targetUrl = specificUrl || item.image_url;
+    const targetUrl =
+      specificUrl || (item.kind === "snapshot" ? item.image_url : item.image_urls?.[0]);
     if (!targetUrl) return;
     const snaps = this._options.getPayload()?.snapshots || [];
     const matchIdx = snaps.findIndex((s) => s.image_url === targetUrl);
@@ -180,7 +181,7 @@ export class JournalLightboxController implements ReactiveController {
     const matchedFilePath =
       urlIdx >= 0 && item.snapshot_paths?.[urlIdx]
         ? item.snapshot_paths[urlIdx]
-        : item.file_path || item.snapshot_path || null;
+        : item.file_path || null;
     this._captionDraft = item.note || "";
     this._captionDirty = false;
     this._setMedia({
@@ -290,9 +291,7 @@ export class JournalLightboxController implements ReactiveController {
         snapshots.some((snap) => snap.file_path === lb.filePath) ||
         timeline.some(
           (item) =>
-            item.file_path === lb.filePath ||
-            item.snapshot_path === lb.filePath ||
-            Boolean(item.snapshot_paths?.includes(lb.filePath!)),
+            item.file_path === lb.filePath || Boolean(item.snapshot_paths?.includes(lb.filePath!)),
         );
       if (!stillExists) {
         this.close();

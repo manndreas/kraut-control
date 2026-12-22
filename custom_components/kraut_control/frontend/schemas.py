@@ -26,7 +26,6 @@ type ActuatorControlState = Literal[
     "unavailable",
     "mode_conflict",
 ]
-type ActuatorCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
 type ActuatorScope = Literal["tent", "irrigation", "lung_room"]
 type ActuatorLimitKind = Literal[
     "user_max",
@@ -50,7 +49,6 @@ type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
 type IrrigationSeverity = Literal["ok", "active", "info", "warning", "error"]
-type IrrigationVwcStatus = Literal["in_band", "dry", "wet", "unavailable", "none"]
 type IrrigationMetricStatus = Literal["ok", "low", "high", "unavailable"]
 type IrrigationPulseCapReason = Literal["budget", "watchdog"]
 type CuringEquilibriumState = Literal[
@@ -228,7 +226,7 @@ class LiveTelemetrySnapshot(TypedDict):
 
 
 class LastAiCheckInfo(TypedDict):
-    """Summary of the most recently saved AI Grow Check journal entry for a tent (#32)."""
+    """Summary of the most recently saved AI Grow Check journal entry for a tent."""
 
     entry_id: str
     timestamp_utc: str
@@ -307,7 +305,6 @@ class SetupRecommendationItem(TypedDict):
     priority: NotRequired[str]
     title: NotRequired[str]
     reason: NotRequired[str]
-    observed_pct: NotRequired[float]
 
 
 class SetupAdvisorLocaleData(TypedDict):
@@ -399,7 +396,6 @@ class PhaseTipPayload(TypedDict):
     phase_title: NotRequired[str]
     custom_recipe_name: NotRequired[str | None]
     targets_label: NotRequired[str]
-    targets_summary: NotRequired[str]
     targets: NotRequired[list[PhaseTipTarget]]
     deviates_label: NotRequired[str]
     rec_short: NotRequired[str]
@@ -414,7 +410,7 @@ class PhaseTipPayload(TypedDict):
 
 
 class LightsOnShiftPayload(TypedDict):
-    """Active gradual daily ``lights_on_time`` shift summary (#37)."""
+    """Active gradual daily ``lights_on_time`` shift summary."""
 
     start_time: str
     current_time: str
@@ -423,7 +419,6 @@ class LightsOnShiftPayload(TypedDict):
     direction: LightsOnShiftDirection
     completed_steps: int
     total_steps: int
-    next_step_at_utc: NotRequired[str | None]
 
 
 class LightCyclePayload(TypedDict):
@@ -453,10 +448,8 @@ class LightCyclePayload(TypedDict):
     lights_on_time: NotRequired[str]
     lights_off_time: NotRequired[str | None]
     lights_on_minutes: NotRequired[float]
-    lights_off_minutes: NotRequired[float | None]
     hours_on: NotRequired[float]
     hours_off: NotRequired[float]
-    lock_light_off: NotRequired[bool]
     next_transition_utc: NotRequired[str | None]
     next_transition_local: NotRequired[str | None]
     next_transition_action: NotRequired[TransitionAction | None]
@@ -503,16 +496,12 @@ class ActuatorOverviewDevice(TypedDict):
     role: str
     role_label: str
     icon: str
-    capability_kind: NotRequired[ActuatorCapabilityKind]
     actual_is_on: bool
-    actual_level_pct: float | None
     actual_label: str
     is_unavailable: bool
     has_command: bool
     is_converged: NotRequired[bool]
     target_turn_on: bool | None
-    target_level_pct: float | None
-    target_preset_mode: str | None
     target_label: str
     target_hint: NotRequired[str | None]
     priority: str | None
@@ -525,12 +514,7 @@ class ActuatorOverviewDevice(TypedDict):
     manual_hold_until: str | None
     power_w: float | None
     power_sensor_entity_id: NotRequired[str | None]
-    is_composite_ventilation: NotRequired[bool]
     extract_entity_id: NotRequired[str | None]
-    supply_level_pct: NotRequired[float | None]
-    extract_level_pct: NotRequired[float | None]
-    target_supply_pct: NotRequired[float | None]
-    target_extract_pct: NotRequired[float | None]
     limit: NotRequired[ActuatorLimitInfo | None]
     capacity_state: NotRequired[ActuatorCapacityState]
 
@@ -558,7 +542,6 @@ class ActuatorOverviewPayload(TypedDict):
     growbox: NotRequired[str]
     operating_mode: NotRequired[str]
     status_entity_id: NotRequired[str | None]
-    lung_room_name: NotRequired[str | None]
     lung_room_status_entity_id: NotRequired[str | None]
     excluded_count: NotRequired[int]
     manual_hold_count: NotRequired[int]
@@ -593,7 +576,6 @@ class JournalRunSummary(TypedDict):
 
     run_id: str
     selector: str
-    run_number: int
     run_name: str | None
     display_name: NotRequired[str]
     status: JournalRunStatus
@@ -612,9 +594,7 @@ class JournalRunSummary(TypedDict):
     finished_at: str | None
     total_days: int
     flower_days: int
-    drying_days: NotRequired[int | None]
     total_energy_kwh: float
-    estimated_cost: float | None
     currency: str | None
     average_stability_score: float | None
     journal_count: int
@@ -627,7 +607,7 @@ class JournalRunSummary(TypedDict):
 
 
 class JournalCameraMeta(TypedDict):
-    """Configured or historical camera metadata in ``JournalPayload`` (#24)."""
+    """Configured or historical camera metadata in ``JournalPayload``."""
 
     entity_id: str
     label: str
@@ -661,7 +641,7 @@ class JournalSnapshotItem(TypedDict):
 
 
 class JournalAiMetadata(TypedDict):
-    """Structured AI provenance metadata attached to an ``ai_check`` journal item (#32)."""
+    """Structured AI provenance metadata attached to an ``ai_check`` journal item."""
 
     source: Literal["ai"]
     ai_task_entity: NotRequired[str | None]
@@ -674,7 +654,7 @@ class JournalAiMetadata(TypedDict):
 
 
 class JournalTrichomeReading(TypedDict):
-    """Structured trichome maturity percentages attached to a journal entry (#29)."""
+    """Structured trichome maturity percentages attached to a journal entry."""
 
     clear_pct: int
     cloudy_pct: int
@@ -707,7 +687,6 @@ class JournalTimelineItem(TypedDict):
     canopy_rh_pct: NotRequired[float | None]
     leaf_vpd_kpa: NotRequired[float | None]
     file_path: NotRequired[str | None]
-    snapshot_path: NotRequired[str | None]
     snapshot_paths: NotRequired[list[str]]
     image_url: NotRequired[str | None]
     image_urls: NotRequired[list[str]]
@@ -736,7 +715,6 @@ class JournalPayload(TypedDict):
     timelapse_enabled: NotRequired[bool]
     runs: list[JournalRunSummary]
     selected_run: NotRequired[JournalRunSummary]
-    export_zip_url: NotRequired[str | None]
     export_zip_all_url: NotRequired[str | None]
     phases: NotRequired[list[JournalPhaseSegment]]
     snapshots: list[JournalSnapshotItem]
@@ -919,7 +897,7 @@ class IrrigationZonePayload(TypedDict):
     pulse_ends_at_iso: NotRequired[str | None]
     soak_until_iso: NotRequired[str | None]
     last_watered_iso: NotRequired[str | None]
-    next_interval_at_iso: NotRequired[str | None]
+    next_interval_at_iso: str | None
     pulses_in_cycle: int
     advisor_recommendation: NotRequired[str | None]
     has_vwc_sensor: bool
@@ -927,12 +905,11 @@ class IrrigationZonePayload(TypedDict):
     vwc_unavailable: bool
     target_vwc_band: NumberBand
     custom_vwc_override: NotRequired[bool]
-    vwc_status: IrrigationVwcStatus
     daily_runtime_s: float
     daily_max_s: float
     daily_budget_pct: float
     pulse_seconds: float
-    effective_pulse_seconds: NotRequired[float]
+    effective_pulse_seconds: float
     pulse_cap_reason: NotRequired[IrrigationPulseCapReason | None]
     interval_hours: float
     nutrient_drift: bool
@@ -980,7 +957,6 @@ class CuringClimateCheck(TypedDict):
 class CuringDryingPayload(TypedDict):
     """Drying 60/60 equilibrium readiness telemetry inside ``CuringOverviewPayload``."""
 
-    is_drying_phase: bool
     drying_day: int
     typical_days_band: NumberBand
     equilibrium_hours: float
@@ -989,7 +965,6 @@ class CuringDryingPayload(TypedDict):
     equilibrium_ready: bool
     equilibrium_state: CuringEquilibriumState
     equilibrium_rh_band: NumberBand
-    active_moisture_intervention: bool
     canopy_rh_pct: float | None
     temp_check: CuringClimateCheck
     rh_check: CuringClimateCheck
@@ -1042,23 +1017,12 @@ class CuringOverviewPayload(TypedDict):
 
 
 class RunEnergyRoleItem(TypedDict):
-    """Per-role accumulated energy slice inside ``RunEnergyPayload`` (#34)."""
+    """Per-role accumulated energy slice inside ``RunEnergyPayload``."""
 
     role: str
     label: str
     kwh: float
     pct: float
-
-
-class RunEnergyPhaseItem(TypedDict):
-    """Per-phase remaining energy forecast slice inside ``RunEnergyPayload`` (#34)."""
-
-    phase: str
-    label: str
-    remaining_days: int
-    projected_kwh: float
-    projected_cost: float
-    source: str
 
 
 class RunEnergyPayload(TypedDict):
@@ -1077,7 +1041,6 @@ class RunEnergyPayload(TypedDict):
     projected_total_kwh: float | None
     forecast_method: NotRequired[RunForecastMethod | None]
     role_breakdown: NotRequired[list[RunEnergyRoleItem]]
-    phase_breakdown: NotRequired[list[RunEnergyPhaseItem]]
     avg_daily_cost: float | None
     assumed_remaining_days: int
     warmup_complete: bool
@@ -1115,14 +1078,13 @@ class RunPhasePlanItem(TypedDict):
 
 
 class RunPhasePlanPayload(TypedDict):
-    """Editable per-run phase-duration plan and advisory due indicator (#37)."""
+    """Editable per-run phase-duration plan and advisory due indicator."""
 
     items: list[RunPhasePlanItem]
     total_planned_days: int
     is_custom: bool
     active_phase_due: bool
     active_planned_days: NotRequired[int | None]
-    overdue_days: NotRequired[int]
     phase_plan_due_entity_id: NotRequired[str | None]
 
 
@@ -1180,8 +1142,7 @@ class RunOverviewPayload(TypedDict):
     entry_id: NotRequired[str]
     growbox: NotRequired[str]
     run_id: NotRequired[str]
-    run_number: NotRequired[int]
-    run_name: NotRequired[str]
+    run_name: NotRequired[str | None]
     display_name: NotRequired[str]
     phase: NotRequired[str]
     phase_label: NotRequired[str]
@@ -1247,14 +1208,12 @@ type OverviewActionHintSeverity = Literal["info", "warning"]
 
 
 class OverviewActionHintItem(TypedDict):
-    """Advisory live manual action hint entry for Status and Overview chips (#30)."""
+    """Advisory live manual action hint entry for Status and Overview chips."""
 
     code: str
     severity: OverviewActionHintSeverity
-    target_zone: str
     title: str
     detail: str
-    expected_benefit: NotRequired[str]
     since: NotRequired[str]
 
 
@@ -1447,8 +1406,6 @@ class SettingsGroupPayload(TypedDict):
     icon: str
     configured: bool
     modified_count: int
-    live_count: int
-    expert_count: int
     add_hint: NotRequired[str | None]
     deep_link: str
     rows: list[SettingsRowItem]
@@ -1465,18 +1422,15 @@ class SettingsGrowboxPayload(TypedDict):
     operating_mode_label: str
     status_entity_id: NotRequired[str | None]
     modified_count: int
-    live_count: int
     groups: list[SettingsGroupPayload]
 
 
 class SettingsCatalogPayload(TypedDict):
-    """Admin-only payload for ``kraut_control/settings_catalog`` (#26 Stage 1–3)."""
+    """Admin-only payload for ``kraut_control/settings_catalog``."""
 
     found: bool
     language: str
     scope: str
-    selected_growbox: NotRequired[str | None]
-    growbox_names: list[str]
     integration_url: str
     global_group: NotRequired[SettingsGroupPayload | None]
     growboxes: list[SettingsGrowboxPayload]

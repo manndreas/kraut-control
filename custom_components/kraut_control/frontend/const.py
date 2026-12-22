@@ -31,6 +31,7 @@ WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW: Final = "kraut_control/subscribe_actuator_o
 WS_TYPE_SUBSCRIBE_NAV_SUMMARY: Final = "kraut_control/subscribe_nav_summary"
 WS_TYPE_SUBSCRIBE_JOURNAL: Final = "kraut_control/subscribe_journal"
 WS_TYPE_SUBSCRIBE_LIGHT_CYCLE: Final = "kraut_control/subscribe_light_cycle"
+WS_TYPE_SUBSCRIBE_PHASE_TIP: Final = f"{DOMAIN}/subscribe_phase_tip"
 WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS: Final = "kraut_control/subscribe_climate_targets"
 WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW: Final = "kraut_control/subscribe_irrigation_overview"
 WS_TYPE_SUBSCRIBE_CURING_OVERVIEW: Final = "kraut_control/subscribe_curing_overview"

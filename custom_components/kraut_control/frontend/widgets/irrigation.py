@@ -63,7 +63,6 @@ from ..schemas import (
     IrrigationMetricStatus,
     IrrigationOverviewPayload,
     IrrigationSeverity,
-    IrrigationVwcStatus,
     IrrigationZonePayload,
 )
 from .common import (
@@ -137,24 +136,6 @@ def _build_metric_reading(
         "status": status,
         "entity_id": entity_id or configured_sensor,
     }
-
-
-def _classify_vwc_status(
-    *,
-    has_vwc_sensor: bool,
-    vwc_pct: float | None,
-    low: float,
-    high: float,
-) -> IrrigationVwcStatus:
-    if not has_vwc_sensor:
-        return "none"
-    if vwc_pct is None:
-        return "unavailable"
-    if vwc_pct < low:
-        return "dry"
-    if vwc_pct > high:
-        return "wet"
-    return "in_band"
 
 
 def _format_advisor_recommendation(
@@ -409,12 +390,6 @@ def _serialize_zone(
     band_low = round(vwc_band.low, 1)
     band_high = round(vwc_band.high, 1)
     rounded_vwc = round(vwc_pct, 1) if vwc_pct is not None else None
-    vwc_status = _classify_vwc_status(
-        has_vwc_sensor=has_vwc_sensor,
-        vwc_pct=rounded_vwc,
-        low=band_low,
-        high=band_high,
-    )
 
     status_eid = _lookup_entity_id(
         entity_reg, entry_id, "irrigation_status", subentry_id=sid, entity_map=entity_map
@@ -518,7 +493,6 @@ def _serialize_zone(
         "vwc_unavailable": has_vwc_sensor and rounded_vwc is None,
         "target_vwc_band": (band_low, band_high),
         "custom_vwc_override": custom_vwc_override,
-        "vwc_status": vwc_status,
         "daily_runtime_s": daily_runtime_s,
         "daily_max_s": safe_daily_max_s,
         "daily_budget_pct": daily_budget_pct,

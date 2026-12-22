@@ -63,7 +63,15 @@ _NON_NEGATIVE_INT_FIELDS = frozenset(
         "night_samples",
     }
 )
-_POSITIVE_INT_FIELDS = frozenset({"run_number", "run_day", "phase_day", "duration_days"})
+_POSITIVE_INT_FIELDS = frozenset(
+    {"run_number", "run_day", "phase_day", "duration_days", "plant_count", "turn_count"}
+)
+_BOUNDED_INT_FIELDS: dict[str, tuple[int, int]] = {
+    "expected_harvest_day": (1, 365),
+    "clear_pct": (0, 100),
+    "cloudy_pct": (0, 100),
+    "amber_pct": (0, 100),
+}
 
 
 def _is_not_required(node: ast.expr) -> bool:
@@ -108,7 +116,11 @@ def _primitive_schema(name: str, field_name: str | None) -> dict[str, Any]:
         elif field_name in _URI_FIELDS:
             schema["format"] = "uri"
     elif name == "int":
-        if field_name in _NON_NEGATIVE_INT_FIELDS:
+        if field_name in _BOUNDED_INT_FIELDS:
+            low, high = _BOUNDED_INT_FIELDS[field_name]
+            schema["minimum"] = low
+            schema["maximum"] = high
+        elif field_name in _NON_NEGATIVE_INT_FIELDS:
             schema["minimum"] = 0
         elif field_name in _POSITIVE_INT_FIELDS:
             schema["minimum"] = 1

@@ -1377,7 +1377,6 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
             flower_days=40,
             total_energy_kwh=90.0,
             metadata=RunMetadata(run_name="Archived Private Run"),
-            timelapse_path="snapshots/tent/run_000/timelapse.gif",
             timelapse_paths=(("camera.top", "snapshots/tent/run_000/timelapse.gif"),),
         )
     )
@@ -1396,5 +1395,5 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     assert s_dump["note"] == REDACTED
     arch_dump = rt_state["run_history"][0]
     assert arch_dump["metadata"]["run_name"] == REDACTED
-    assert arch_dump["timelapse_path"] == REDACTED
+    assert "timelapse_path" not in arch_dump
     assert arch_dump["timelapse_paths"] == REDACTED

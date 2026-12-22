@@ -153,7 +153,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         {
             ATTR_ENTITY_ID: "sensor.ai_tent_controller_status",
             "focus": "Check night humidity trends",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
         },
         blocking=True,
         return_response=True,
@@ -180,7 +180,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
         },
         blocking=True,
         return_response=True,
@@ -200,8 +200,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.ai_tent_controller_status",
-            "include_camera": False,
-            "include_statistics": False,
+            "include_sections": ["live_climate"],
         },
         blocking=True,
         return_response=True,
@@ -218,7 +217,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
         },
         blocking=True,
         return_response=True,
@@ -238,8 +237,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
                 "sensor.ai_tent_2_controller_status",
             ],
             "ai_task_entity": "ai_task.override_model",
-            "include_camera": False,
-            "include_statistics": False,
+            "include_sections": ["live_climate"],
         },
         blocking=True,
         return_response=True,
@@ -265,8 +263,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.ai_tent_controller_status",
-            "include_camera": True,
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
         },
         blocking=True,
         return_response=True,
@@ -1281,8 +1278,7 @@ async def test_analyze_growbox_translates_max_output_tokens_error(
             SERVICE_ANALYZE_GROWBOX,
             {
                 ATTR_ENTITY_ID: "sensor.token_limit_tent_controller_status",
-                "include_camera": False,
-                "include_statistics": False,
+                "include_sections": ["live_climate"],
             },
             blocking=True,
             return_response=True,
@@ -1298,8 +1294,7 @@ async def test_analyze_growbox_translates_max_output_tokens_error(
             SERVICE_ANALYZE_GROWBOX,
             {
                 ATTR_ENTITY_ID: "sensor.token_limit_tent_controller_status",
-                "include_camera": False,
-                "include_statistics": False,
+                "include_sections": ["live_climate"],
             },
             blocking=True,
             return_response=True,
@@ -1600,7 +1595,7 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
         },
         blocking=True,
         return_response=True,
@@ -1620,7 +1615,7 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
             "camera_scope": "all",
         },
         blocking=True,
@@ -1641,7 +1636,7 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
             "camera_scope": "all",
         },
         blocking=True,
@@ -1664,7 +1659,7 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
             "camera_scope": "all",
         },
         blocking=True,
@@ -1683,7 +1678,7 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: "sensor.multicam_ai_tent_controller_status",
-            "include_statistics": False,
+            "include_sections": ["live_climate", "camera"],
             "camera_scope": "all",
         },
         blocking=True,
@@ -2577,7 +2572,7 @@ async def test_ai_analyze_dark_image_uri_guard_case_insensitive_upload_and_dark_
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: f"sensor.{entry.title.lower().replace(' ', '_')}_controller_status",
-            "include_camera": False,
+            "include_sections": ["live_climate"],
             "attachments": [
                 {"media_content_id": upper_other, "media_content_type": "image/jpeg"},
                 {"media_content_id": upper_own, "media_content_type": "image/jpeg"},
@@ -2812,7 +2807,9 @@ async def test_ai_camera_flag_and_followup_fail_closed(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Explicit include_camera=False and follow-ups without opt-in must never attach camera frames."""
+    """Canonical include_sections controls camera on Turn 1 and follow-ups fail closed by default."""
+    import voluptuous as vol
+
     from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_CAMERA,
         AI_SECTION_LIVE_CLIMATE,
@@ -2849,15 +2846,25 @@ async def test_ai_camera_flag_and_followup_fail_closed(
         {"role": "assistant", "content": "Looks fine."},
     ]
 
-    # 1) Turn 1 with explicit include_camera=False overrides "camera" in include_sections.
+    # 1) Legacy boolean flags are rejected at schema level.
+    for legacy_key in ("include_camera", "include_statistics"):
+        with pytest.raises(vol.Invalid):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_ANALYZE_GROWBOX,
+                {ATTR_ENTITY_ID: status_eid, legacy_key: False},
+                blocking=True,
+                return_response=True,
+            )
+
+    # 2) Turn 1 with include_sections omitting "camera" disables camera attachment.
     hass.data.pop(ai_service._AI_RATE_LIMIT_KEY, None)
     resp_t1_off = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: status_eid,
-            "include_sections": [AI_SECTION_LIVE_CLIMATE, AI_SECTION_CAMERA],
-            "include_camera": False,
+            "include_sections": [AI_SECTION_LIVE_CLIMATE],
         },
         blocking=True,
         return_response=True,
@@ -2870,47 +2877,28 @@ async def test_ai_camera_flag_and_followup_fail_closed(
     assert AI_SECTION_CAMERA not in t1_sections
     assert "attachments" not in ai_calls[-1]
 
-    # 2) Follow-up with customized include_sections containing "camera" but no explicit opt-in.
+    # 3) Follow-up with omitted include_sections defaults to omitting "camera".
     hass.data.pop(ai_service._AI_RATE_LIMIT_KEY, None)
-    resp_fup_implicit = await hass.services.async_call(
+    resp_fup_default = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
         {
             ATTR_ENTITY_ID: status_eid,
             "focus": "Follow-up question",
             "history": turn1_history,
-            "include_sections": [AI_SECTION_LIVE_CLIMATE, AI_SECTION_CAMERA],
         },
         blocking=True,
         return_response=True,
     )
-    assert isinstance(resp_fup_implicit, dict)
-    assert resp_fup_implicit["camera_attached"] is False
-    assert resp_fup_implicit["camera_skipped_reason"] == "disabled"
+    assert isinstance(resp_fup_default, dict)
+    assert resp_fup_default["camera_attached"] is False
+    assert resp_fup_default["camera_skipped_reason"] == "disabled"
+    fup_sections = resp_fup_default["included_sections"]
+    assert isinstance(fup_sections, list)
+    assert AI_SECTION_CAMERA not in fup_sections
     assert "attachments" not in ai_calls[-1]
 
-    # 3) Follow-up with explicit include_camera=False and "camera" in include_sections stays off.
-    hass.data.pop(ai_service._AI_RATE_LIMIT_KEY, None)
-    resp_fup_false = await hass.services.async_call(
-        DOMAIN,
-        SERVICE_ANALYZE_GROWBOX,
-        {
-            ATTR_ENTITY_ID: status_eid,
-            "focus": "Follow-up question",
-            "history": turn1_history,
-            "include_sections": [AI_SECTION_LIVE_CLIMATE, AI_SECTION_CAMERA],
-            "include_camera": False,
-        },
-        blocking=True,
-        return_response=True,
-    )
-    assert isinstance(resp_fup_false, dict)
-    assert resp_fup_false["camera_attached"] is False
-    assert resp_fup_false["camera_skipped_reason"] == "disabled"
-    assert "attachments" not in ai_calls[-1]
-
-    # 4) Follow-up with explicit include_camera=True opts in when sections allow camera,
-    #    and stays fail-closed when include_sections explicitly omits "camera".
+    # 4) Follow-up with explicit "camera" in include_sections opts into camera attachment.
     hass.data.pop(ai_service._AI_RATE_LIMIT_KEY, None)
     resp_fup_optin = await hass.services.async_call(
         DOMAIN,
@@ -2920,7 +2908,6 @@ async def test_ai_camera_flag_and_followup_fail_closed(
             "focus": "Re-check image",
             "history": turn1_history,
             "include_sections": [AI_SECTION_LIVE_CLIMATE, AI_SECTION_CAMERA],
-            "include_camera": True,
         },
         blocking=True,
         return_response=True,
@@ -2934,6 +2921,7 @@ async def test_ai_camera_flag_and_followup_fail_closed(
         }
     ]
 
+    # 5) Follow-up with explicit include_sections omitting "camera" keeps camera off.
     hass.data.pop(ai_service._AI_RATE_LIMIT_KEY, None)
     resp_fup_sec_excluded = await hass.services.async_call(
         DOMAIN,
@@ -2943,7 +2931,6 @@ async def test_ai_camera_flag_and_followup_fail_closed(
             "focus": "No camera section",
             "history": turn1_history,
             "include_sections": [AI_SECTION_LIVE_CLIMATE],
-            "include_camera": True,
         },
         blocking=True,
         return_response=True,
@@ -2952,3 +2939,21 @@ async def test_ai_camera_flag_and_followup_fail_closed(
     assert resp_fup_sec_excluded["camera_attached"] is False
     assert resp_fup_sec_excluded["camera_skipped_reason"] == "disabled"
     assert "attachments" not in ai_calls[-1]
+
+
+async def test_decode_validated_base64_image_size_and_empty_guards(
+    hass: HomeAssistant,
+) -> None:
+    """Verify WS image upload decoder rejects non-string, empty, and oversized payloads."""
+    import base64
+
+    from custom_components.kraut_control.advisors.ai import AI_UPLOAD_MAX_BYTES
+    from custom_components.kraut_control.frontend.ws_api import _decode_validated_base64_image
+
+    assert (await _decode_validated_base64_image(hass, 123))[1] == "photo_size_exceeded"
+    assert (await _decode_validated_base64_image(hass, "data:image/jpeg;base64,   "))[1] == (
+        "photo_size_exceeded"
+    )
+    over_payload = base64.b64encode(b"\xff\xd8\xff" + b"a" * (AI_UPLOAD_MAX_BYTES + 1)).decode()
+    assert (await _decode_validated_base64_image(hass, over_payload))[1] == "photo_size_exceeded"
+    assert (await _decode_validated_base64_image(hass, "===="))[1] == "invalid_base64"

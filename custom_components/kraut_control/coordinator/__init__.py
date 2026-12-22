@@ -1251,7 +1251,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         trichome_amber_pct: int | None = None,
         attach_snapshot: bool = False,
         use_latest_snapshot: bool = False,
-        snapshot_path: str | None = None,
         snapshot_paths: Sequence[str] | None = None,
         uploaded_photos: Sequence[bytes] | None = None,
         camera_entity_id: str | None = None,
@@ -1271,7 +1270,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             trichome_amber_pct=trichome_amber_pct,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
-            snapshot_path=snapshot_path,
             snapshot_paths=snapshot_paths,
             uploaded_photos=uploaded_photos,
             camera_entity_id=camera_entity_id,
@@ -1291,7 +1289,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         trichome_cloudy_pct: Any = UNSET,
         trichome_amber_pct: Any = UNSET,
         timestamp: Any = UNSET,
-        snapshot_path: Any = UNSET,
         snapshot_paths: Any = UNSET,
         run_id: str | None = None,
     ) -> tuple[RunJournalEntry, str]:
@@ -1306,7 +1303,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             trichome_cloudy_pct=trichome_cloudy_pct,
             trichome_amber_pct=trichome_amber_pct,
             timestamp=timestamp,
-            snapshot_path=snapshot_path,
             snapshot_paths=snapshot_paths,
             run_id=run_id,
         )

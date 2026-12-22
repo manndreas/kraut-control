@@ -33,8 +33,6 @@ function makeCatalogPayload(
     found: true,
     language: "en",
     scope: "all",
-    selected_growbox: "Tent Alpha",
-    growbox_names: ["Tent Alpha", "Tent Beta"],
     integration_url: "/config/integrations/integration/kraut_control",
     global_group: {
       key: "global",
@@ -42,8 +40,6 @@ function makeCatalogPayload(
       icon: "mdi:earth",
       configured: true,
       modified_count: 1,
-      live_count: 0,
-      expert_count: 0,
       deep_link: "/config/integrations/integration/kraut_control",
       rows: [
         {
@@ -77,7 +73,6 @@ function makeCatalogPayload(
         operating_mode_label: "Autopilot",
         status_entity_id: "sensor.tent_alpha_status",
         modified_count: 2,
-        live_count: 4,
         groups: [
           {
             key: "exhaust",
@@ -85,8 +80,6 @@ function makeCatalogPayload(
             icon: "mdi:fan",
             configured: true,
             modified_count: 1,
-            live_count: 1,
-            expert_count: 0,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -142,8 +135,6 @@ function makeCatalogPayload(
             icon: "mdi:white-balance-sunny",
             configured: true,
             modified_count: 0,
-            live_count: 2,
-            expert_count: 1,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -210,8 +201,6 @@ function makeCatalogPayload(
             icon: "mdi:weather-night",
             configured: true,
             modified_count: 1,
-            live_count: 1,
-            expert_count: 0,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -246,8 +235,6 @@ function makeCatalogPayload(
             icon: "mdi:watering-can-outline",
             configured: true,
             modified_count: 0,
-            live_count: 0,
-            expert_count: 0,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -276,8 +263,6 @@ function makeCatalogPayload(
             icon: "mdi:jar-outline",
             configured: false,
             modified_count: 0,
-            live_count: 0,
-            expert_count: 0,
             add_hint: "No curing containers configured.",
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [],
@@ -292,7 +277,6 @@ function makeCatalogPayload(
         operating_mode: "standby",
         operating_mode_label: "Standby",
         modified_count: 0,
-        live_count: 0,
         groups: [
           {
             key: "auxiliary_safety",
@@ -300,8 +284,6 @@ function makeCatalogPayload(
             icon: "mdi:shield-check-outline",
             configured: true,
             modified_count: 0,
-            live_count: 0,
-            expert_count: 1,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -794,7 +776,6 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
         operating_mode: "autopilot",
         operating_mode_label: "Autopilot",
         modified_count: 3,
-        live_count: 1,
         groups: [
           {
             key: "sensors_placement",
@@ -802,8 +783,6 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
             icon: "mdi:thermometer-lines",
             configured: true,
             modified_count: 1,
-            live_count: 0,
-            expert_count: 1,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -845,8 +824,6 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
             icon: "mdi:weather-night",
             configured: true,
             modified_count: 2,
-            live_count: 1,
-            expert_count: 0,
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
@@ -1254,7 +1231,6 @@ test("kraut-control-settings-card renders not-found empty state cleanly", async 
           found: false,
           language: "en",
           scope: "all",
-          growbox_names: [],
           integration_url: "/config/integrations/integration/kraut_control",
           growboxes: [],
           empty_message: "No growbox matching Missing.",
@@ -1389,7 +1365,6 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
     const updatedCatalog: SettingsCatalogPayload = {
       ...catalogA,
       growboxes: [entryA],
-      growbox_names: [entryA.name],
     };
     pushCbs[0]?.(updatedCatalog);
     await card.updateComplete;

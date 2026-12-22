@@ -27,11 +27,9 @@ TO_REDACT: set[str] = {
     "note",
     "notes",
     "run_name",
-    "snapshot_path",
     "snapshot_paths",
     "substrate_note",
     "text",
-    "timelapse_path",
     "timelapse_paths",
 }
 

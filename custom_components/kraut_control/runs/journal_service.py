@@ -386,7 +386,6 @@ async def _async_add_archived_journal_entry(
             canopy_temp_c=temp_c,
             canopy_rh_pct=rh_pct,
             leaf_vpd_kpa=vpd_kpa,
-            snapshot_path=linked_paths[0] if linked_paths else None,
             snapshot_paths=linked_paths,
             burped_container_ids=burped_container_ids,
         )
@@ -471,13 +470,10 @@ async def _async_capture_attached_journal_snapshot(
     return rec, rec.file_path, "captured", primary_id
 
 
-def _merge_explicit_snapshot_args(
-    snapshot_path: str | None,
+def _normalize_explicit_snapshot_args(
     snapshot_paths: Sequence[str] | None,
 ) -> list[str]:
     merged: list[str] = []
-    if isinstance(snapshot_path, str) and snapshot_path.strip():
-        merged.append(snapshot_path.strip())
     if snapshot_paths is not None:
         for item in snapshot_paths:
             if isinstance(item, str) and item.strip() and item.strip() not in merged:
@@ -574,7 +570,6 @@ async def async_add_journal_entry(
     trichome_amber_pct: int | None = None,
     attach_snapshot: bool = False,
     use_latest_snapshot: bool = False,
-    snapshot_path: str | None = None,
     snapshot_paths: Sequence[str] | None = None,
     uploaded_photos: Sequence[bytes] | None = None,
     camera_entity_id: str | None = None,
@@ -600,7 +595,7 @@ async def async_add_journal_entry(
         trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct
     )
     burped_ids = _normalize_container_ids(curing_container_ids)
-    explicit_snaps = _merge_explicit_snapshot_args(snapshot_path, snapshot_paths)
+    explicit_snaps = _normalize_explicit_snapshot_args(snapshot_paths)
 
     now_utc = dt_util.utcnow()
     parsed_ts = parse_journal_timestamp(timestamp)
@@ -764,7 +759,6 @@ async def async_add_journal_entry(
                 canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
                 canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
                 leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
-                snapshot_path=final_paths[0] if final_paths else None,
                 snapshot_paths=final_paths,
                 burped_container_ids=burped_ids,
             )
@@ -841,7 +835,7 @@ def _validate_updated_snapshot_path(
     run_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
     existing_snapshot_paths: Sequence[str],
 ) -> str | None:
-    """Normalize and verify one ``snapshot_path`` against the target run's persisted snapshots."""
+    """Normalize and verify one snapshot path against the target run's persisted snapshots."""
     if not isinstance(raw_snapshot_path, str) or not raw_snapshot_path.strip():
         return None
     clean = raw_snapshot_path.strip().lstrip("/")
@@ -900,7 +894,6 @@ async def async_update_journal_entry(
     trichome_cloudy_pct: Any = UNSET,
     trichome_amber_pct: Any = UNSET,
     timestamp: Any = UNSET,
-    snapshot_path: Any = UNSET,
     snapshot_paths: Any = UNSET,
     run_id: str | None = None,
 ) -> tuple[RunJournalEntry, str]:
@@ -977,13 +970,6 @@ async def async_update_journal_entry(
                 run_snapshots=run_snapshots,
                 existing_snapshot_paths=cur_existing.snapshot_paths,
             )
-        elif snapshot_path is not UNSET:
-            single = _validate_updated_snapshot_path(
-                snapshot_path,
-                run_snapshots=run_snapshots,
-                existing_snapshot_paths=cur_existing.snapshot_paths,
-            )
-            next_paths = (single,) if single is not None else ()
         else:
             next_paths = cur_existing.snapshot_paths
         updated = replace(
@@ -1003,7 +989,6 @@ async def async_update_journal_entry(
             canopy_temp_c=ts_update[4] if ts_update is not None else cur_existing.canopy_temp_c,
             canopy_rh_pct=ts_update[5] if ts_update is not None else cur_existing.canopy_rh_pct,
             leaf_vpd_kpa=ts_update[6] if ts_update is not None else cur_existing.leaf_vpd_kpa,
-            snapshot_path=next_paths[0] if next_paths else None,
             snapshot_paths=next_paths,
         )
         if cur_is_active:

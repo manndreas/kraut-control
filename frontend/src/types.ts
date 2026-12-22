@@ -61,7 +61,6 @@ declare global {
 
 export type {
   ActiveEntrySummary,
-  ActuatorCapabilityKind,
   ActuatorControlState,
   ActuatorLimitInfo,
   ActuatorLimitKind,
@@ -106,7 +105,6 @@ export type {
   IrrigationOverviewPayload,
   IrrigationPulseCapReason,
   IrrigationSeverity,
-  IrrigationVwcStatus,
   IrrigationZoneEntities,
   IrrigationZonePayload,
   JournalAiMetadata,

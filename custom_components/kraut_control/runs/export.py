@@ -253,11 +253,8 @@ async def _async_attach_export_timelapses(
                 _LOGGER.warning("Timelapse GIF generation failed for %s: %s", run_id_str, err)
                 timelapse_rel = None
             if timelapse_rel is not None:
-                if is_primary:
-                    run_dict["timelapse_path"] = timelapse_rel
-                if cam_id is not None:
-                    tl_map[cam_id] = timelapse_rel
-        if len(tl_map) > 1 or any(v != run_dict.get("timelapse_path") for v in tl_map.values()):
+                tl_map[cam_id or "primary"] = timelapse_rel
+        if tl_map:
             run_dict["timelapse_paths"] = tl_map
 
 
@@ -638,8 +635,8 @@ def _format_journal_photo_suffix(
     raw_paths = j_item.get("snapshot_paths")
     j_photos: list[str] = (
         [str(p) for p in raw_paths if isinstance(p, str) and p]
-        if isinstance(raw_paths, list) and raw_paths
-        else ([str(j_item["snapshot_path"])] if j_item.get("snapshot_path") else [])
+        if isinstance(raw_paths, list)
+        else []
     )
     if len(j_photos) == 1:
         return f" ([photo](./{map_media(j_photos[0])}))"
@@ -656,18 +653,22 @@ def _append_run_timelapse_markdown(
     run: Mapping[str, Any],
     map_media: Any,
 ) -> None:
-    primary_tl = run.get("timelapse_path")
-    extra_tls = run.get("timelapse_paths")
+    raw_tls = run.get("timelapse_paths")
+    if not isinstance(raw_tls, Mapping) or not raw_tls:
+        return
     tl_entries: list[tuple[str | None, str]] = []
     seen_tl: set[str] = set()
-    if isinstance(primary_tl, str) and primary_tl:
-        tl_entries.append((None, primary_tl))
-        seen_tl.add(primary_tl)
-    if isinstance(extra_tls, Mapping):
-        for cam_id, tl_rel in extra_tls.items():
-            if isinstance(tl_rel, str) and tl_rel and tl_rel not in seen_tl:
-                tl_entries.append((str(cam_id), tl_rel))
-                seen_tl.add(tl_rel)
+    ordered_tls = sorted(
+        raw_tls.items(),
+        key=lambda kv: (0 if str(kv[1]).endswith("/timelapse.gif") else 1, str(kv[0])),
+    )
+    for cam_id, tl_rel in ordered_tls:
+        if isinstance(tl_rel, str) and tl_rel and tl_rel not in seen_tl:
+            label = (
+                None if (cam_id == "primary" or tl_rel.endswith("/timelapse.gif")) else str(cam_id)
+            )
+            tl_entries.append((label, tl_rel))
+            seen_tl.add(tl_rel)
     if not tl_entries:
         return
     tl_title = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
@@ -1117,7 +1118,6 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         ],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in run.snapshots],
         "journal": [journal_entry_to_dict(item) for item in run.journal],
-        "timelapse_path": run.timelapse_path,
         "notes": run.notes,
         "export_path": run.export_path,
         "statistics": {},
@@ -1205,7 +1205,6 @@ def _build_current_run_dict(
         ],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
         "journal": [journal_entry_to_dict(item) for item in state.current_run_journal],
-        "timelapse_path": None,
         "notes": None,
         "export_path": None,
         "statistics": {},
@@ -1444,17 +1443,16 @@ def _build_daily_metric_statistics(
     changes: list[float] = []
     daily_rows: list[ExportDailyStatRow] = []
     for row in rows:
-        entry_row: ExportDailyStatRow = {}
         start_utc = _parse_stat_start_utc(row.get("start"))
-        if start_utc is not None:
-            entry_row["date"] = dt_util.as_local(start_utc).date().isoformat()
+        if start_utc is None:
+            continue
+        entry_row: ExportDailyStatRow = {"date": dt_util.as_local(start_utc).date().isoformat()}
         for col, bucket in (("min", mins), ("mean", means), ("max", maxs), ("change", changes)):
             fval = _extract_stat_float(row, col)
             if fval is not None:
                 bucket.append(fval)
                 entry_row[col] = round(fval, 3)  # type: ignore[literal-required]
-        if entry_row:
-            daily_rows.append(entry_row)
+        daily_rows.append(entry_row)
     return {
         "entity_id": entity_id,
         "unit": unit,

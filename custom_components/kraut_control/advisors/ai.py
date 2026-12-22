@@ -84,7 +84,7 @@ AI_CAMERA_SCOPES: Final[tuple[str, ...]] = (
     AI_CAMERA_SCOPE_PRIMARY,
     AI_CAMERA_SCOPE_ALL,
 )
-# Cap combined multi-camera JPEG payload size sent to Vision LLMs (#24).
+# Cap combined multi-camera JPEG payload size sent to Vision LLMs.
 AI_CAMERA_MAX_TOTAL_BYTES: Final = 1_500_000
 
 # Keep in sync with XML wrapper tags emitted for untrusted user/model text below (injection guard).
@@ -191,7 +191,7 @@ def _active_run_journal_entries(
     """Return active run journal entries, merged with archived notes during post-harvest.
 
     Excludes ``ai_check`` entries by default so the AI never re-ingests its own past
-    outputs as observed grower facts (#32 feedback-loop guard).
+    outputs as observed grower facts (feedback-loop guard).
     """
     state = coord.stored_state
     current_entries = list(state.current_run_journal)
@@ -250,25 +250,19 @@ def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:
 def resolve_selected_ai_sections(
     *,
     include_sections: Sequence[str] | None,
-    include_statistics: bool,
-    include_camera: bool,
     available: Sequence[str],
+    is_followup: bool = False,
 ) -> list[str]:
-    """Resolve effective AI context sections preserving legacy boolean parameters."""
+    """Resolve effective AI context sections from canonical ``include_sections``."""
     avail_set = set(available)
     if include_sections is not None:
         requested = set(include_sections)
         return [sec for sec in ALL_AI_SECTIONS if sec in requested and sec in avail_set]
-    selected: list[str] = []
-    for sec in ALL_AI_SECTIONS:
-        if sec not in avail_set:
-            continue
-        if sec == AI_SECTION_STATISTICS and not include_statistics:
-            continue
-        if sec == AI_SECTION_CAMERA and not include_camera:
-            continue
-        selected.append(sec)
-    return selected
+    return [
+        sec
+        for sec in ALL_AI_SECTIONS
+        if sec in avail_set and not (is_followup and sec == AI_SECTION_CAMERA)
+    ]
 
 
 def _dli_status_line(coord: KrautControlCoordinator) -> str:

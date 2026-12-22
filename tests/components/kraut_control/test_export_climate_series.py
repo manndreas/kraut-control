@@ -654,7 +654,8 @@ async def test_zip_endpoint_and_service_statistics_resolution(
             return_response=True,
         )
         assert hour_resp["growboxes"][0]["statistics_resolution"] == "hour"
-        assert "#### Day vs. Night Climate Summary" in hour_resp["markdown"]
+        assert "markdown" not in hour_resp
+    assert "#### Day vs. Night Climate Summary" in str(hour_resp["content"])
 
     # 2) ZIP endpoint: invalid resolution -> 400.
     view = KrautControlExportZipView()

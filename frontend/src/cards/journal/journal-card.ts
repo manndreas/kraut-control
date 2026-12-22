@@ -39,7 +39,7 @@ import type {
   JournalSnapshotItem,
   JournalTimelineItem,
 } from "../../types.ts";
-import { cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta } from "../meta.ts";
 import { resolveCardLabels, resolveCardLang } from "../shared.ts";
 import { JournalComposerController } from "./composer_controller.ts";
 import { JournalExportController } from "./export_controller.ts";
@@ -134,6 +134,10 @@ export class KrautControlJournalCard extends LitElement {
 
   static getStubConfig(): JournalCardConfig {
     return cardMeta("kraut-control-journal-card").stubConfig() as unknown as JournalCardConfig;
+  }
+
+  static getConfigForm(): Record<string, unknown> {
+    return cardConfigForm("kraut-control-journal-card");
   }
 
   private _hass: HomeAssistant | null = null;
@@ -825,7 +829,7 @@ export class KrautControlJournalCard extends LitElement {
         void c.deleteSnapshot(fp);
       },
       onAddNoteForSnapshot: (targetItem) => {
-        const fp = targetItem.file_path || targetItem.snapshot_path;
+        const fp = targetItem.file_path;
         if (fp) {
           c.openComposerForSnapshot(run, fp, targetItem.timestamp_utc);
         }
@@ -1012,12 +1016,7 @@ export class KrautControlJournalCard extends LitElement {
         if (item.kind === "snapshot") {
           if (!item.starred) return false;
         } else if (item.kind === "journal") {
-          const linked =
-            item.snapshot_paths && item.snapshot_paths.length > 0
-              ? item.snapshot_paths
-              : item.snapshot_path
-                ? [item.snapshot_path]
-                : [];
+          const linked = item.snapshot_paths || [];
           if (!item.starred && !linked.some((fp) => starredPaths.has(fp))) return false;
         } else {
           return false;
@@ -1049,7 +1048,7 @@ export class KrautControlJournalCard extends LitElement {
 
     const exportDisabled =
       this._exportCtrl.downloading || !(payload.status_entity_id || this._config.entity);
-    const zipAvailable = Boolean(run.export_zip_url || payload.export_zip_url || payload.entry_id);
+    const zipAvailable = Boolean(run.export_zip_url);
     const timelapseEnabled = payload.timelapse_enabled !== false;
     const zipContentsText = formatZipContentsSummary({
       runs,

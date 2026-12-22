@@ -265,13 +265,12 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Passe Regelung, Sensorpositionen, optionale Zusatzsensoren, Kamera & Zeitraffer oder den Grow-Durchgang an. Gerätezuordnungen und tägliche Licht-an-Zeit findest du unter Neu konfigurieren; Live-Grenzen und Offsets (Lüfter Min/Max, Wind-Variation, Tag-/Nacht-Temp.- & VPD-Offsets, Nachtruhe-Schalter) liegen direkt auf dem Growbox-Gerät und im Dashboard; Lung Room, Bewässerungszonen, Phasen-Rezepte, Curing-Gläser und Geräte-Kopplungen liegen unter Untereinträge.",
+        "description": "Passe Regelung, Sensorpositionen, optionale Zusatzsensoren oder Kamera & Zeitraffer an. Gerätezuordnungen und tägliche Licht-an-Zeit findest du unter Neu konfigurieren; Live-Grenzen und Offsets (Lüfter Min/Max, Wind-Variation, Tag-/Nacht-Temp.- & VPD-Offsets, Nachtruhe-Schalter) liegen direkt auf dem Growbox-Gerät und im Dashboard; Lung Room, Bewässerungszonen, Phasen-Rezepte, Curing-Gläser und Geräte-Kopplungen liegen unter Untereinträge.",
         "menu_options": {
           "tuning": "Regelung, Nachtruhe, Experten-Offsets & Dashboard",
           "sensor_placements": "Sensorpositionierung (Blätterdach / Oben / Unten / Monitor)",
           "auxiliary_sensors": "Zusatzsensoren, Leistungsmessung & KI-Check",
-          "camera": "Kamera & Zeitraffer",
-          "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
+          "camera": "Kamera & Zeitraffer"
         }
       },
       "sensor_placements": {
@@ -428,48 +427,6 @@
               "extra_camera_4_label": "Optionaler Kurzname für Kamera 4 (bis 40 Zeichen)."
             }
           }
-        }
-      },
-      "manage_run": {
-        "title": "Grow-Durchgang verwalten",
-        "description": "Schließe den aktuellen Grow in die Trocknung oder Curing ab oder archiviere ihn und starte einen neuen Durchgang.",
-        "menu_options": {
-          "start_new_run": "Neuen Grow-Durchgang starten",
-          "finish_run": "Aktiven Grow abschließen (Trocknen / Curing)"
-        }
-      },
-      "start_new_run": {
-        "title": "Neuen Grow-Durchgang starten",
-        "description": "Setzt Grow-Tag, Phasentag und Durchgangsenergie zurück, während Gesamtenergie, AKF-Verschleiß und die Durchgangshistorie erhalten bleiben.",
-        "data": {
-          "run_name": "Durchgangs- / Sortenname (optional)",
-          "genetics_type": "Pflanzengenetik",
-          "initial_phase": "Startphase",
-          "phase_day": "Start-Phasentag",
-          "operating_mode": "Betriebsmodus"
-        },
-        "data_description": {
-          "run_name": "Optionale Bezeichnung oder Sorte für die Durchgangshistorie und exportierte Berichte.",
-          "genetics_type": "Photoperiodisch wechselt in der Blüte auf 12/12; Autoflower behält konstante Vegi-Lichtstunden.",
-          "initial_phase": "Lebenszyklus-Phase für den neuen Durchgang (typischerweise Keimling / Steckling).",
-          "phase_day": "Anfänglicher Tag in der gewählten Phase (1 für Neustart oder höher für bewurzelte Stecklinge).",
-          "operating_mode": "Betriebsmodus für den neuen Durchgang (wechselt aus Standby standardmäßig auf Autopilot)."
-        }
-      },
-      "finish_run": {
-        "title": "Grow-Durchgang abschließen",
-        "description": "Archiviert Gesamttage, Blütetage, Phasenverlauf, Energie, Kosten und Stabilitätswert und wechselt in Trocknung oder Curing.",
-        "data": {
-          "next_phase": "Nachernte-Phase",
-          "dry_yield_grams": "Trockenertrag (optional)",
-          "notes": "Ernte- / Durchgangsnotizen (optional)",
-          "save_export": "Grow-Bericht in config/kraut_control_exports/ speichern"
-        },
-        "data_description": {
-          "next_phase": "Wähle 60/60 Trocknung zum Trocknen im Zelt oder Curing / Standby zum Abschalten der aktiven Regelung.",
-          "dry_yield_grams": "Optionales Trockengewicht der Ernte in Gramm (berechnet automatisch die Effizienz in g/kWh im Archiv und Export).",
-          "notes": "Optionale Erntenotizen (Ertrag, Phäno, Trocknungsbeobachtungen) für Archiv und Export.",
-          "save_export": "Speichert sofort einen Backup-Bericht (inkl. Home-Assistant-Langzeitstatistiken) auf der Festplatte."
         }
       }
     },
@@ -1642,17 +1599,9 @@
           "name": "Analyse-Fokus (optional)",
           "description": "Optionale kurze Frage oder Schwerpunkt (z. B. Blattspitzen oder Nacht-rF prüfen)."
         },
-        "include_camera": {
-          "name": "Lichtphasen-Kamerabild anhängen",
-          "description": "Hängt die verknüpfte Zeltkamera nur bei eingeschaltetem Licht an (wird in Dunkelphasen automatisch übersprungen)."
-        },
         "camera_scope": {
           "name": "Kamera-Auswahl",
           "description": "Hängt nur die primäre Zeltkamera an (Standard, spart Token) oder alle konfigurierten Kameras bis zu 4 Stück (alle strikt durch den Dunkelphasen-Schutz gesichert)."
-        },
-        "include_statistics": {
-          "name": "Langzeitstatistiken einbeziehen",
-          "description": "Bindet tägliche Min/Mittel/Max-Klimastatistiken aus dem Home-Assistant-Recorder ein."
         },
         "include_sections": {
           "name": "Kontext-Datenquellen",
@@ -1734,10 +1683,6 @@
           "name": "Letzten Tages-Snapshot verknüpfen",
           "description": "Verweist auf den zuletzt im aktuellen Durchgang aufgenommenen Snapshot, statt ein neues Foto auszulösen."
         },
-        "snapshot_path": {
-          "name": "Bestehenden Snapshot-Pfad verknüpfen (optional)",
-          "description": "Verknüpft ein bereits vorhandenes Foto des Ziel-Durchgangs über seinen relativen Pfad."
-        },
         "snapshot_paths": {
           "name": "Mehrere Snapshot-Pfade verknüpfen (optional)",
           "description": "Verknüpft bis zu 8 bereits vorhandene Fotos des Ziel-Durchgangs über ihre relativen Pfade."
@@ -1799,10 +1744,6 @@
         "timestamp": {
           "name": "Zeitstempel",
           "description": "Aktualisierter ISO-Zeitstempel innerhalb des Durchgangszeitraums (berechnet Grow-Tag, Phase und Recorder-Klimakontext neu)."
-        },
-        "snapshot_path": {
-          "name": "Verknüpfter Snapshot-Pfad",
-          "description": "Aktualisierter relativer Snapshot-Pfad oder leerer String zum Aufheben der Verknüpfung."
         },
         "snapshot_paths": {
           "name": "Verknüpfte Snapshot-Pfade",
@@ -2306,6 +2247,12 @@
     },
     "invalid_hvac_mode": {
       "message": "Nicht unterstützter Klima-Modus {hvac_mode} für {growbox}."
+    },
+    "invalid_operating_mode": {
+      "message": "Nicht unterstützter Betriebsmodus {option} für {growbox}."
+    },
+    "invalid_light_intensity_mode": {
+      "message": "Nicht unterstützter Lichtintensitäts-Modus {option} für {growbox}."
     },
     "invalid_temperature_range": {
       "message": "Ungültiger Temperatur-Zielwert für {growbox}: Untergrenze darf Obergrenze nicht überschreiten und Werte müssen endlich sein."

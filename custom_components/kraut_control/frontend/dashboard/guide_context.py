@@ -561,7 +561,6 @@ def build_phase_tip_response(
         "phase_title": payload["phase_title"],
         "custom_recipe_name": payload["custom_recipe_name"],
         "targets_label": payload["targets_label"],
-        "targets_summary": payload["targets_summary"],
         "targets": payload["targets"],
         "deviates_label": payload["deviates_label"],
         "rec_short": payload["rec_short"],

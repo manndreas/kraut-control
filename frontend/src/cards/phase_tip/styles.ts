@@ -257,31 +257,6 @@ export const PHASE_TIP_STYLES = css`
     }
   }
 
-  .pt-targets-fallback {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 8px;
-    margin-bottom: 11px;
-    padding: 7px 10px;
-    border-radius: var(--kc-radius-s, 6px);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-    font-size: var(--kc-font-s);
-    line-height: var(--kc-lh-normal);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pt-targets-fallback-lbl {
-    font-weight: 600;
-    color: var(--secondary-text-color);
-  }
-
-  .pt-targets-fallback-val {
-    font-weight: 600;
-    color: var(--primary-text-color);
-  }
-
   /* ── Tier 3b: Phase Guidance Tips & Advance Milestone ──────────────────── */
   .pt-tips-list {
     list-style: none;

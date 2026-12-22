@@ -696,9 +696,7 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
     await coord.async_refresh()
     payload = build_actuator_overview_response(hass, language="en", growbox=entry.entry_id)
     assert payload["found"] is True
-    kwl_row = next(d for d in payload["devices"] if d["is_composite_ventilation"])
-    assert kwl_row["target_supply_pct"] == 20.0
-    assert kwl_row["target_extract_pct"] == 30.0
+    kwl_row = next(d for d in payload["devices"] if d["extract_entity_id"] is not None)
     assert kwl_row["target_label"] == "In 20% · Out 30%"
     assert "odor negative pressure" in kwl_row["reason_label"].lower()
 

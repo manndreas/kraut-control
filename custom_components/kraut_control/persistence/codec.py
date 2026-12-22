@@ -649,7 +649,6 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "canopy_temp_c": _finite_optional_round(entry.canopy_temp_c, 2),
         "canopy_rh_pct": _finite_optional_round(entry.canopy_rh_pct, 1),
         "leaf_vpd_kpa": _finite_optional_round(entry.leaf_vpd_kpa, 2),
-        "snapshot_path": entry.snapshot_path,
     }
     if entry.body is not None and entry.body.strip():
         payload["body"] = entry.body
@@ -685,7 +684,6 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         if isinstance(raw_cids, list)
         else ()
     )
-    single_snap = _optional_str(raw.get("snapshot_path"))
     raw_snap_paths = raw.get("snapshot_paths")
     parsed_paths: list[str] = []
     if isinstance(raw_snap_paths, list):
@@ -693,8 +691,6 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
             cleaned_p = _optional_str(item)
             if cleaned_p is not None and cleaned_p not in parsed_paths:
                 parsed_paths.append(cleaned_p)
-    if single_snap is not None and single_snap not in parsed_paths:
-        parsed_paths.insert(0, single_snap)
     bounded_paths = tuple(parsed_paths[:MAX_JOURNAL_SNAPSHOT_PATHS])
     return RunJournalEntry(
         entry_id=entry_id,
@@ -710,7 +706,6 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
-        snapshot_path=bounded_paths[0] if bounded_paths else None,
         snapshot_paths=bounded_paths,
         burped_container_ids=burped_ids,
     )
@@ -812,7 +807,6 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         "snapshots": [
             _snapshot_record_to_dict(rec) for rec in bound_run_snapshots(summary.snapshots)
         ],
-        "timelapse_path": summary.timelapse_path,
         **(
             {
                 "timelapse_paths": {
@@ -955,7 +949,6 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         notes=_optional_str(raw.get("notes")),
         export_path=_optional_str(raw.get("export_path")),
         snapshots=tuple(snapshots),
-        timelapse_path=_optional_str(raw.get("timelapse_path")),
         timelapse_paths=tl_pairs,
         journal=tuple(journal_entries),
     )

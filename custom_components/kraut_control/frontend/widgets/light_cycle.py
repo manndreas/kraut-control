@@ -50,9 +50,6 @@ def _serialize_lights_on_shift(
         "direction": "later" if shift.step_direction >= 0 else "earlier",
         "completed_steps": shift.completed_steps,
         "total_steps": shift.total_steps,
-        "next_step_at_utc": (
-            shift.next_step_at_utc.isoformat() if shift.next_step_at_utc is not None else None
-        ),
     }
 
 
@@ -236,10 +233,8 @@ def build_light_cycle_response(
         "lights_on_time": _format_hhmm(lights_on_min),
         "lights_off_time": _format_hhmm(lights_off_min) if lights_off_min is not None else None,
         "lights_on_minutes": lights_on_min,
-        "lights_off_minutes": lights_off_min,
         "hours_on": round(targets.hours_on, 2),
         "hours_off": round(targets.hours_off, 2),
-        "lock_light_off": targets.lock_light_off,
         "next_transition_utc": (
             next_transition_utc.isoformat() if next_transition_utc is not None else None
         ),

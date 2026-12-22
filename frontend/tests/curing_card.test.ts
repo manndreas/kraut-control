@@ -54,7 +54,6 @@ function makeContainer(overrides: Partial<CuringContainerPayload> = {}): CuringC
 
 function makeDrying(overrides: Partial<CuringDryingPayload> = {}): CuringDryingPayload {
   return {
-    is_drying_phase: true,
     drying_day: 4,
     typical_days_band: [10, 14],
     equilibrium_hours: 14.5,
@@ -63,7 +62,6 @@ function makeDrying(overrides: Partial<CuringDryingPayload> = {}): CuringDryingP
     equilibrium_ready: false,
     equilibrium_state: "holding",
     equilibrium_rh_band: [58, 62],
-    active_moisture_intervention: false,
     canopy_rh_pct: 59.5,
     temp_check: {
       value: 19.2,
@@ -631,7 +629,6 @@ test("curing-card handles push updates, honest reset states, curing context, emp
         language: "de",
         drying: makeDrying({
           equilibrium_state: "paused_intervention",
-          active_moisture_intervention: true,
         }),
         containers: [],
       }),

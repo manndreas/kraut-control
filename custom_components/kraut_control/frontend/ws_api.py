@@ -53,6 +53,7 @@ from .const import (
     WS_TYPE_SUBSCRIBE_JOURNAL,
     WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+    WS_TYPE_SUBSCRIBE_PHASE_TIP,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
     WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
     WS_TYPE_UPDATE_SETTING,
@@ -237,7 +238,9 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_PHASE_TIP,
+        subscribe_type=WS_TYPE_SUBSCRIBE_PHASE_TIP,
         builder=build_phase_tip_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_LIGHT_CYCLE,

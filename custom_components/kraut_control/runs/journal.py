@@ -285,7 +285,6 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
         "canopy_temp_c": entry.canopy_temp_c,
         "canopy_rh_pct": entry.canopy_rh_pct,
         "leaf_vpd_kpa": entry.leaf_vpd_kpa,
-        "snapshot_path": entry.snapshot_path,
         "snapshot_paths": list(entry.snapshot_paths),
     }
     if entry.body is not None and entry.body.strip():

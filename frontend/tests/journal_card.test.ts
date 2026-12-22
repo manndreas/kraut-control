@@ -32,7 +32,6 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
       {
         run_id: "run-002",
         selector: "current",
-        run_number: 2,
         run_name: "Summer Haze",
         status: "active",
         active_phase: "early_veg",
@@ -43,19 +42,18 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
         total_days: 14,
         flower_days: 0,
         total_energy_kwh: 18.4,
-        estimated_cost: 5.89,
         currency: "EUR",
         average_stability_score: 96.2,
         journal_count: 1,
         snapshot_count: 2,
         has_timelapse: false,
         timelapse_url: null,
+        export_zip_url: "/api/kraut_control/export_zip/entry-1/run-002",
         notes: null,
       },
       {
         run_id: "run-001",
         selector: "run-001",
-        run_number: 1,
         run_name: "Winter Kush",
         status: "completed",
         active_phase: null,
@@ -66,7 +64,6 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
         total_days: 86,
         flower_days: 60,
         total_energy_kwh: 142.5,
-        estimated_cost: 45.6,
         currency: "EUR",
         average_stability_score: 94.8,
         journal_count: 2,
@@ -74,13 +71,13 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
         has_timelapse: true,
         timelapse_url:
           "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_001/timelapse.gif",
+        export_zip_url: "/api/kraut_control/export_zip/entry-1/run-001",
         notes: "Dense harvest, smooth 11-day dry.",
       },
     ],
     selected_run: {
       run_id: "run-002",
       selector: "current",
-      run_number: 2,
       run_name: "Summer Haze",
       status: "active",
       active_phase: "early_veg",
@@ -91,15 +88,16 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
       total_days: 14,
       flower_days: 0,
       total_energy_kwh: 18.4,
-      estimated_cost: 5.89,
       currency: "EUR",
       average_stability_score: 96.2,
       journal_count: 1,
       snapshot_count: 2,
       has_timelapse: false,
       timelapse_url: null,
+      export_zip_url: "/api/kraut_control/export_zip/entry-1/run-002",
       notes: null,
     },
+    export_zip_all_url: "/api/kraut_control/export_zip/entry-1/all",
     snapshots: [
       {
         captured_at: "2026-06-10T12:00:00+00:00",
@@ -145,7 +143,8 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
         canopy_temp_c: 25.0,
         canopy_rh_pct: 60,
         leaf_vpd_kpa: 1.12,
-        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+        snapshot_paths: ["snapshots/main_tent/run_002/day014.jpg"],
+        image_urls: ["/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg"],
       },
       {
         id: "snap-0",
@@ -755,7 +754,6 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
   URL.revokeObjectURL = () => {};
 
   const p6bPayload = makeJournalPayload({
-    export_zip_url: "/api/kraut_control/export_zip/entry-1/run-002",
     export_zip_all_url: "/api/kraut_control/export_zip/entry-1/all",
     phases: [
       {
@@ -800,7 +798,8 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
         canopy_temp_c: 25.0,
         canopy_rh_pct: 60,
         leaf_vpd_kpa: 1.12,
-        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+        snapshot_paths: ["snapshots/main_tent/run_002/day014.jpg"],
+        image_urls: ["/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg"],
       },
       {
         id: "snap-0",
@@ -1050,7 +1049,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
   const sparseEmptyRun = {
     run_id: "run-empty",
     selector: "run-empty",
-    run_number: 1,
     run_name: "",
     status: "completed" as const,
     active_phase: null,
@@ -1061,7 +1059,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     total_days: 0,
     flower_days: 0,
     total_energy_kwh: 0,
-    estimated_cost: 0,
     currency: "EUR",
     average_stability_score: null,
     journal_count: 0,
@@ -1209,7 +1206,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
           timestamp_utc: "",
           phase: "early_veg",
           phase_label: "Early Veg",
-          image_url: "/api/orphan-no-media.jpg",
+          image_urls: ["/api/orphan-no-media.jpg"],
         },
         {
           id: "bare-snap",
@@ -1680,7 +1677,8 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
         category: "training",
         category_label: "Training",
         text: "Matched snapshot entry",
-        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+        snapshot_paths: ["snapshots/main_tent/run_002/day014.jpg"],
+        image_urls: ["/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg"],
       },
       {
         id: "journal-orphan",
@@ -1693,8 +1691,8 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
         category: "note",
         category_label: "Note",
         text: "Standalone photo entry",
-        snapshot_path: "snapshots/main_tent/run_002/orphan.jpg",
-        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/orphan.jpg",
+        snapshot_paths: ["snapshots/main_tent/run_002/orphan.jpg"],
+        image_urls: ["/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/orphan.jpg"],
       },
       {
         id: "snap-row",
@@ -2391,11 +2389,7 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
   URL.revokeObjectURL = () => {};
 
   let failExport = false;
-  const basePayload = makeJournalPayload({
-    // Omit explicit export_zip_url/export_zip_all_url to exercise entry_id fallback URLs
-    export_zip_url: undefined,
-    export_zip_all_url: undefined,
-  });
+  const basePayload = makeJournalPayload();
 
   try {
     const hass: HomeAssistant = {
@@ -2407,8 +2401,6 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
           if (msg.run_id === "run-001") {
             return makeJournalPayload({
               selected_run: basePayload.runs[1],
-              export_zip_url: undefined,
-              export_zip_all_url: undefined,
             }) as T;
           }
           return basePayload as T;
@@ -2481,7 +2473,7 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     hourlyToggle.dispatchEvent(new Event("change"));
     await settle(card);
 
-    // Fallback ZIP URLs derived from entry_id for single-run and all-runs scope
+    // Canonical backend ZIP URLs for single-run (selected_run.export_zip_url) and all-runs scope
     (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002"));
@@ -3113,7 +3105,6 @@ test("Lit Journal uses display_name everywhere (UX-07) and shows dynamic ZIP too
     ...makeJournalPayload().selected_run!,
     run_id: "run-002",
     selector: "current",
-    run_number: 2,
     run_name: null,
     display_name: "Northern Lights · Jun 2026",
     snapshot_count: 3,
@@ -3126,7 +3117,6 @@ test("Lit Journal uses display_name everywhere (UX-07) and shows dynamic ZIP too
     ...makeJournalPayload().runs[1],
     run_id: "run-001",
     selector: "run-001",
-    run_number: 1,
     run_name: null,
     display_name: "Run #1",
     snapshot_count: 1,
@@ -3307,13 +3297,10 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
         category: "training",
         category_label: "Training",
         text: "Multi-angle LST check",
-        snapshot_path: "snapshots/main_tent/run_002/day014_top.jpg",
         snapshot_paths: [
           "snapshots/main_tent/run_002/day014_top.jpg",
           "snapshots/main_tent/run_002/day014_side.jpg",
         ],
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
         image_urls: [
           "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
           "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
@@ -3713,5 +3700,28 @@ test("Lit Journal supports trichome_check readouts, composer/edit trichome split
     assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
   } finally {
     card.remove();
+  }
+});
+
+test("KrautControlJournalCard exposes HA getConfigForm() metadata with integration filter", () => {
+  const form = KrautControlJournalCard.getConfigForm() as {
+    schema: Array<{ name: string; selector?: Record<string, unknown> }>;
+    computeLabel: (s: { name: string }) => string;
+  };
+  assert.ok(Array.isArray(form.schema));
+  const names = form.schema.map((s) => s.name);
+  assert.deepEqual(names, ["growbox", "show_header", "entity"]);
+  const entityField = form.schema.find((s) => s.name === "entity");
+  assert.deepEqual(entityField?.selector, { entity: { integration: "kraut_control" } });
+  const origLang = document.documentElement.lang;
+  try {
+    document.documentElement.lang = "en";
+    assert.equal(form.computeLabel({ name: "growbox" }), "Growbox name (optional)");
+    assert.equal(form.computeLabel({ name: "entity" }), "Growbox entity (optional)");
+    document.documentElement.lang = "de";
+    assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
+    assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
+  } finally {
+    document.documentElement.lang = origLang;
   }
 });

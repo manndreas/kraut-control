@@ -466,7 +466,6 @@ test("ConfirmActionController blocks Escape while busy and yields Escape priorit
     lightbox.hostConnected();
     lightbox.openTimelapse({
       run_id: "r1",
-      run_number: 1,
       status: "active",
       selector: "current",
       label: "Run 1",

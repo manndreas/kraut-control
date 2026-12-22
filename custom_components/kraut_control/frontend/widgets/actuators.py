@@ -41,7 +41,6 @@ from ...i18n import format_number, normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import read_sensor_list
 from ..schemas import (
-    ActuatorCapabilityKind,
     ActuatorCapacityState,
     ActuatorControlState,
     ActuatorLimitInfo,
@@ -84,10 +83,6 @@ class _CompositeVentilationInfo:
     actual_is_on: bool
     actual_label: str
     target_label: str
-    supply_level_pct: float | None
-    extract_level_pct: float | None
-    target_supply_pct: float | None
-    target_extract_pct: float | None
 
 
 def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
@@ -101,9 +96,7 @@ def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
     return None
 
 
-def _adapter_capability_kind(
-    hass: HomeAssistant, adapter: HardwareAdapter
-) -> ActuatorCapabilityKind:
+def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> str:
     """Classify an adapter's honest UI readout capability (``binary``, ``variable``, ``humidity``, ``temperature``)."""
     del hass
     return adapter.ui_capability_kind()
@@ -395,10 +388,6 @@ def _build_composite_ventilation_info(
         actual_is_on=actual_is_on,
         actual_label=actual_label,
         target_label=target_label,
-        supply_level_pct=supply_level_pct,
-        extract_level_pct=extract_level_pct,
-        target_supply_pct=target_supply_pct,
-        target_extract_pct=target_extract_pct,
     )
 
 
@@ -494,11 +483,6 @@ def _serialize_device_row(
     capability = _adapter_capability_kind(hass, adapter)
     display_name = adapter.display_name or _friendly_name(hass, adapter.actuator_id)
     actual_is_on = snap.is_on
-    actual_level_pct: float | None = (
-        None
-        if capability == "binary"
-        else (round(snap.level_pct, 1) if snap.level_pct is not None else None)
-    )
     actual_label = _format_actual_state(
         hass,
         adapter,
@@ -531,10 +515,6 @@ def _serialize_device_row(
         isinstance(adapter, RoomVentilationAdapter) and adapter.extract_entity_id is not None
     )
     extract_eid: str | None = None
-    supply_level_pct: float | None = None
-    extract_level_pct: float | None = None
-    target_supply_pct: float | None = None
-    target_extract_pct: float | None = None
     if is_composite_vent and isinstance(adapter, RoomVentilationAdapter):
         vent_info = _build_composite_ventilation_info(
             hass,
@@ -550,10 +530,6 @@ def _serialize_device_row(
         actual_is_on = vent_info.actual_is_on
         actual_label = vent_info.actual_label
         target_label = vent_info.target_label
-        supply_level_pct = vent_info.supply_level_pct
-        extract_level_pct = vent_info.extract_level_pct
-        target_supply_pct = vent_info.target_supply_pct
-        target_extract_pct = vent_info.target_extract_pct
 
     # Avoid showing a "diverged" indicator when idle or already flagged unavailable.
     is_converged = True if (cmd is None or is_unavail) else adapter.is_converged_with(cmd)
@@ -597,20 +573,12 @@ def _serialize_device_row(
         "role": display_role,
         "role_label": display_role_label,
         "icon": display_icon,
-        "capability_kind": capability,
         "actual_is_on": actual_is_on,
-        "actual_level_pct": actual_level_pct,
         "actual_label": actual_label,
         "is_unavailable": is_unavail,
         "has_command": cmd is not None,
         "is_converged": is_converged,
         "target_turn_on": cmd.turn_on if cmd is not None else None,
-        "target_level_pct": (
-            None
-            if (capability == "binary" or cmd is None or cmd.level_pct is None)
-            else round(cmd.level_pct, 1)
-        ),
-        "target_preset_mode": cmd.preset_mode if cmd is not None else None,
         "target_label": target_label,
         "target_hint": target_hint,
         "priority": priority_code(cmd.priority) if cmd is not None else None,
@@ -627,12 +595,7 @@ def _serialize_device_row(
         ),
         "power_w": round(snap.power_w, 1) if snap.power_w is not None else None,
         "power_sensor_entity_id": adapter.power_sensor_entity_id,
-        "is_composite_ventilation": is_composite_vent,
         "extract_entity_id": extract_eid,
-        "supply_level_pct": supply_level_pct,
-        "extract_level_pct": extract_level_pct,
-        "target_supply_pct": target_supply_pct,
-        "target_extract_pct": target_extract_pct,
     }
     if limit_payload is not None:
         row["limit"] = limit_payload
@@ -893,7 +856,6 @@ def build_actuator_overview_response(
         "status_entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "status", entity_map=entity_map
         ),
-        "lung_room_name": lung_room_name,
         "lung_room_status_entity_id": lung_room_status_eid,
         "excluded_count": excluded_count,
         "manual_hold_count": manual_hold_count,

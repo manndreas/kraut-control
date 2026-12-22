@@ -669,7 +669,7 @@ def test_store_snapshot_serialization_bounds_and_legacy_fallback() -> None:
             flower_days=40,
             total_energy_kwh=120.0,
             snapshots=(state.current_run_snapshots[-1],),
-            timelapse_path="snapshots/tent/run-001/timelapse.gif",
+            timelapse_paths=(("primary", "snapshots/tent/run-001/timelapse.gif"),),
         )
     )
 
@@ -687,7 +687,9 @@ def test_store_snapshot_serialization_bounds_and_legacy_fallback() -> None:
     restored = StoredGrowboxState.from_dict(payload)
     assert len(restored.current_run_snapshots) == MAX_SNAPSHOTS_PER_RUN
     assert restored.last_run_summary is not None
-    assert restored.last_run_summary.timelapse_path == "snapshots/tent/run-001/timelapse.gif"
+    assert restored.last_run_summary.timelapse_paths == (
+        ("primary", "snapshots/tent/run-001/timelapse.gif"),
+    )
     assert len(restored.run_history[0].snapshots) == MAX_SNAPSHOTS_PER_RUN
 
 
@@ -895,13 +897,15 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     archived = coord.stored_state.last_run_summary
     assert archived is not None
     assert len(archived.snapshots) == 3
-    assert archived.timelapse_path is not None
-    assert archived.timelapse_path.endswith("timelapse.gif")
-    assert (tmp_path / EXPORT_DIR_NAME / archived.timelapse_path).is_file()
+    assert archived.timelapse_paths
+    tl_rel = dict(archived.timelapse_paths).get("camera.tent_cam")
+    assert tl_rel is not None
+    assert tl_rel.endswith("timelapse.gif")
+    assert (tmp_path / EXPORT_DIR_NAME / tl_rel).is_file()
     assert archived.export_path is not None
     report_md = await hass.async_add_executor_job(Path(archived.export_path).read_text, "utf-8")
     assert "#### Timelapse" in report_md
-    assert f"./{archived.timelapse_path}" in report_md
+    assert f"./{tl_rel}" in report_md
     assert "#### Grow Photos (3)" in report_md
     assert f"./{first_snap.file_path}" in report_md
     assert coord.stored_state.current_run_snapshots == []
@@ -921,7 +925,8 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         return_response=True,
     )
     assert isinstance(md_resp, dict)
-    assert "#### Timelapse" in str(md_resp["markdown"])
+    assert "markdown" not in md_resp
+    assert "#### Timelapse" in str(md_resp["content"])
 
     json_resp = await hass.services.async_call(
         DOMAIN,
@@ -940,7 +945,10 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     run_payload = json_resp["growboxes"][0]["runs"][0]
     assert isinstance(run_payload, dict) and isinstance(run_payload["snapshots"], list)
     assert len(run_payload["snapshots"]) == 3
-    assert run_payload["timelapse_path"] == "snapshots/photo_tent/run_001/timelapse.gif"
+    assert "timelapse_path" not in run_payload
+    assert run_payload["timelapse_paths"] == {
+        "camera.tent_cam": "snapshots/photo_tent/run_001/timelapse.gif"
+    }
 
     # 9) Timelapse generation exception during auto-export logs warning without failing finish_run
     coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
@@ -1478,7 +1486,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
         now_utc=now_utc + timedelta(hours=2),
     )
     run_out = export_payload["runs"][0]
-    assert run_out["timelapse_path"] == "snapshots/multicam_tent/run_001/timelapse.gif"
+    assert "timelapse_path" not in run_out
     assert run_out.get("timelapse_paths") == {
         "camera.top": "snapshots/multicam_tent/run_001/timelapse.gif",
         "image.side": "snapshots/multicam_tent/run_001/timelapse_image_side.gif",
@@ -1656,7 +1664,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
     assert arch_upd["snapshot"]["starred"] is True
     assert arch_upd["snapshot"]["exclude_from_timelapse"] is True
     arch_after = coord.find_archived_run("run-001")
-    assert arch_after is not None and arch_after.timelapse_path is None
+    assert arch_after is not None and arch_after.timelapse_paths == ()
 
     # Re-including top_snap_2 on archived run when an old timelapse file exists rebuilds & persists it.
     tl_file = export_dir / "snapshots/multicam_tent/run_001/timelapse.gif"
@@ -1670,7 +1678,8 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
     assert rebuilt_arch["timelapse_path"] == "snapshots/multicam_tent/run_001/timelapse.gif"
     arch_rebuilt = coord.find_archived_run("run-001")
     assert (
-        arch_rebuilt is not None and arch_rebuilt.timelapse_path == rebuilt_arch["timelapse_path"]
+        arch_rebuilt is not None
+        and dict(arch_rebuilt.timelapse_paths).get("camera.top") == rebuilt_arch["timelapse_path"]
     )
     assert (
         _find_run_snapshots_for_timelapse(entry, "snapshots/multicam_tent/run_001/timelapse.gif")
@@ -1857,3 +1866,75 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
         assert not coord._scheduled_snapshot_task.done()
         await coord.async_shutdown_entry()
         assert coord._scheduled_snapshot_task is None
+
+
+def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
+    """Verify plural timelapse_paths transitions for primary/secondary cameras and removals."""
+    from custom_components.kraut_control.runs.snapshot_service import (
+        _update_archived_timelapse_fields,
+    )
+
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+    base = LastRunSummary(
+        finished_at=now,
+        total_days=30,
+        flower_days=10,
+        total_energy_kwh=40.0,
+        run_id="run-001",
+        timelapse_paths=(
+            ("primary", "snapshots/t/run_001/timelapse.gif"),
+            ("image.side", "snapshots/t/run_001/timelapse_image_side.gif"),
+        ),
+    )
+
+    # Assigning a named primary camera replaces the generic "primary" slot.
+    named_primary = _update_archived_timelapse_fields(
+        base,
+        effective_cam_id="camera.top",
+        is_primary=True,
+        final_tl_path="snapshots/t/run_001/timelapse.gif",
+    )
+    assert dict(named_primary.timelapse_paths) == {
+        "camera.top": "snapshots/t/run_001/timelapse.gif",
+        "image.side": "snapshots/t/run_001/timelapse_image_side.gif",
+    }
+
+    # Removing primary timelapse clears both named/primary keys and any legacy /timelapse.gif path.
+    with_legacy = LastRunSummary(
+        finished_at=now,
+        total_days=30,
+        flower_days=10,
+        total_energy_kwh=40.0,
+        run_id="run-001",
+        timelapse_paths=(
+            ("camera.old", "snapshots/t/run_001/timelapse.gif"),
+            ("image.side", "snapshots/t/run_001/timelapse_image_side.gif"),
+        ),
+    )
+    cleared_primary = _update_archived_timelapse_fields(
+        with_legacy,
+        effective_cam_id="camera.top",
+        is_primary=True,
+        final_tl_path=None,
+    )
+    assert dict(cleared_primary.timelapse_paths) == {
+        "image.side": "snapshots/t/run_001/timelapse_image_side.gif",
+    }
+
+    # Removing secondary camera leaves primary untouched; None non-primary key is a no-op.
+    cleared_secondary = _update_archived_timelapse_fields(
+        named_primary,
+        effective_cam_id="image.side",
+        is_primary=False,
+        final_tl_path=None,
+    )
+    assert dict(cleared_secondary.timelapse_paths) == {
+        "camera.top": "snapshots/t/run_001/timelapse.gif",
+    }
+    noop = _update_archived_timelapse_fields(
+        named_primary,
+        effective_cam_id=None,
+        is_primary=False,
+        final_tl_path=None,
+    )
+    assert noop.timelapse_paths == named_primary.timelapse_paths

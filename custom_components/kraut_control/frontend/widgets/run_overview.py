@@ -44,7 +44,6 @@ from ..schemas import (
     HarvestSlotPreference,
     RunCarbonFilterPayload,
     RunEnergyPayload,
-    RunEnergyPhaseItem,
     RunEnergyRoleItem,
     RunHarvestReadinessPayload,
     RunLatestTrichomeReading,
@@ -93,7 +92,7 @@ def _build_role_energy_breakdown(
     *,
     lang: str,
 ) -> list[RunEnergyRoleItem]:
-    """Build sorted percentage breakdown of accumulated run energy by device role (#34)."""
+    """Build sorted percentage breakdown of accumulated run energy by device role."""
     positive = [(role, float(kwh)) for role, kwh in role_energy_kwh if role and kwh > 0.0]
     total = sum(kwh for _, kwh in positive)
     if total <= 0.0:
@@ -169,21 +168,6 @@ def _build_energy_payload(
     warmup_remaining_h = forecast.warmup_remaining_hours
 
     role_breakdown = _build_role_energy_breakdown(counters.role_energy_kwh, lang=lang)
-    phase_breakdown: list[RunEnergyPhaseItem] = (
-        [
-            {
-                "phase": seg.phase,
-                "label": t_or(lang, f"phases.{seg.phase}", seg.phase),
-                "remaining_days": seg.remaining_days,
-                "projected_kwh": seg.projected_kwh,
-                "projected_cost": seg.projected_cost,
-                "source": seg.source,
-            }
-            for seg in projection.phase_breakdown
-        ]
-        if projection is not None
-        else []
-    )
 
     power_sensor_eid = _opt_str(entry.options.get(CONF_POWER_SENSOR))
     live_power_w, live_power_eid, live_power_unavail, power_sensor_eids = _resolve_live_power(
@@ -232,8 +216,6 @@ def _build_energy_payload(
     }
     if role_breakdown:
         payload["role_breakdown"] = role_breakdown
-    if phase_breakdown:
-        payload["phase_breakdown"] = phase_breakdown
     return payload
 
 
@@ -248,7 +230,7 @@ def _build_phase_plan_payload(
     genetics: GeneticsType,
     lang: str,
 ) -> RunPhasePlanPayload:
-    """Serialize editable per-run phase-duration timeline and advisory due indicator (#37)."""
+    """Serialize editable per-run phase-duration timeline and advisory due indicator."""
     defaults = default_phase_plan_days(genetics)
     custom_map = stored.current_run_phase_plan
     resolved = resolve_phase_plan_days(genetics, custom_map)
@@ -296,16 +278,12 @@ def _build_phase_plan_payload(
             }
         )
 
-    overdue = (
-        max(0, phase_day - active_planned) if (active_due and active_planned is not None) else 0
-    )
     return {
         "items": items,
         "total_planned_days": sum(resolved[p] for p in PLAN_PHASES),
         "is_custom": any(item["is_custom"] for item in items),
         "active_phase_due": active_due,
         "active_planned_days": active_planned,
-        "overdue_days": overdue,
         "phase_plan_due_entity_id": _lookup_entity_id(
             entity_reg, entry_id, "phase_plan_due", entity_map=entity_map
         ),
@@ -465,7 +443,6 @@ def build_run_overview_response(
         run_id=stored.current_run_id,
         lang=resolved_lang,
     )
-    run_name = display_name
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_day = _days_since(counters.run_started_at, now_utc)
 
@@ -538,8 +515,7 @@ def build_run_overview_response(
         "entry_id": entry.entry_id,
         "growbox": name,
         "run_id": stored.current_run_id,
-        "run_number": run_number,
-        "run_name": run_name,
+        "run_name": raw_run_name,
         "display_name": display_name,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),

@@ -18,10 +18,8 @@ from ...cameras import (
 )
 from ...const import (
     CONF_CAMERA_TIMELAPSE_GIF,
-    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
-    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     JOURNAL_CATEGORIES,
     SNAPSHOTS_SUBDIR_NAME,
 )
@@ -44,7 +42,6 @@ from ...runs.snapshots import (
     group_snapshots_by_camera,
     timelapse_rel_path_for_run,
 )
-from ...telemetry import safe_float
 from ..const import API_EXPORT_ZIP_BASE_URL, API_SNAPSHOTS_BASE_URL
 from ..schemas import (
     JournalCameraMeta,
@@ -164,9 +161,7 @@ def _serialize_timeline_items(
             "canopy_temp_c": j_dict["canopy_temp_c"],
             "canopy_rh_pct": j_dict["canopy_rh_pct"],
             "leaf_vpd_kpa": j_dict["leaf_vpd_kpa"],
-            "snapshot_path": j_dict["snapshot_path"],
             "snapshot_paths": j_paths,
-            "image_url": _snapshot_api_url(entry_id, j_entry.snapshot_path),
             "image_urls": j_urls,
         }
         if "body" in j_dict and j_dict["body"] is not None:
@@ -236,16 +231,17 @@ def resolve_active_timelapse_rel_paths(
     return tuple(paths)
 
 
-def resolve_active_timelapse_rel_path(
-    hass: HomeAssistant,
+def _primary_archived_timelapse(
+    run: LastRunSummary,
     *,
-    growbox: str | None = None,
-    entity_id: str | None = None,
+    primary_camera_id: str | None = None,
 ) -> str | None:
-    """Return the relative export path of the active run's primary ``timelapse.gif``, if resolved."""
-    # Kept separate from build_journal_response so async WS handlers can stat off-loop.
-    paths = resolve_active_timelapse_rel_paths(hass, growbox=growbox, entity_id=entity_id)
-    return paths[0] if paths else None
+    tl_map = dict(run.timelapse_paths)
+    if primary_camera_id is not None and primary_camera_id in tl_map:
+        return tl_map[primary_camera_id]
+    if "primary" in tl_map:
+        return tl_map["primary"]
+    return next((p for p in tl_map.values() if p.endswith("/timelapse.gif")), None)
 
 
 def _build_active_run_summary(
@@ -256,7 +252,7 @@ def _build_active_run_summary(
     gb_slug: str,
     currency: str,
     resolved_lang: str,
-    active_timelapse_exists: bool,
+    existing_active_tl_paths: set[str],
     timelapse_enabled: bool,
 ) -> JournalRunSummary:
     counters = state.counters
@@ -267,17 +263,10 @@ def _build_active_run_summary(
         flower_started_at=state.flower_started_at,
         completed_flower_days=state.completed_flower_days,
     )
-    price = max(
-        0.0,
-        safe_float(
-            entry.options.get(CONF_ELECTRICITY_PRICE_PER_KWH),
-            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-        ),
-    )
     active_kwh = round(view.energy_kwh, 2)
     cur_run_slug = slugify(state.current_run_id) or "run"
     cur_tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
-    cur_has_tl = bool(active_timelapse_exists)
+    cur_has_tl = cur_tl_rel in existing_active_tl_paths
     snap_count = len(state.current_run_snapshots)
     eligible_tl_count = len(filter_timelapse_snapshots(state.current_run_snapshots))
     cur_meta = state.current_run_metadata
@@ -295,7 +284,6 @@ def _build_active_run_summary(
     return {
         "run_id": state.current_run_id,
         "selector": ACTIVE_RUN_SELECTOR,
-        "run_number": run_number,
         "run_name": raw_run_name,
         "display_name": display_name,
         "status": "active",
@@ -327,7 +315,6 @@ def _build_active_run_summary(
         "total_days": view.total_days,
         "flower_days": view.flower_days,
         "total_energy_kwh": active_kwh,
-        "estimated_cost": round(view.energy_kwh * price, 2),
         "currency": currency,
         "average_stability_score": view.average_stability_score,
         "journal_count": len(state.current_run_journal),
@@ -352,8 +339,9 @@ def _build_archived_run_summary(
     default_currency: str,
     resolved_lang: str,
     timelapse_enabled: bool,
+    primary_camera_id: str | None = None,
 ) -> JournalRunSummary:
-    tl_rel = run.timelapse_path
+    tl_rel = _primary_archived_timelapse(run, primary_camera_id=primary_camera_id)
     has_tl = bool(tl_rel)
     run_slug = slugify(run.run_id) or "run"
     default_tl_rel = tl_rel or f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
@@ -371,7 +359,6 @@ def _build_archived_run_summary(
     return {
         "run_id": run.run_id,
         "selector": run.run_id,
-        "run_number": run.run_number,
         "run_name": meta.run_name,
         "display_name": display_name,
         "status": "completed",
@@ -394,9 +381,7 @@ def _build_archived_run_summary(
         "finished_at": run.finished_at.isoformat(),
         "total_days": run.total_days,
         "flower_days": run.flower_days,
-        "drying_days": run.drying_days,
         "total_energy_kwh": round(run.total_energy_kwh, 2),
-        "estimated_cost": run.estimated_cost,
         "currency": run.currency or default_currency,
         "average_stability_score": run.average_stability_score,
         "journal_count": len(run.journal),
@@ -453,11 +438,12 @@ def _build_camera_meta_list(
             has_tl = canonical_tl in existing_active_tl_paths
             tl_rel: str | None = canonical_tl if has_tl else None
         else:
-            persisted = (
-                selected_archived.timelapse_path
-                if (selected_archived is not None and bucket.is_primary)
-                else archived_tl_map.get(bucket.camera_id)
-            )
+            persisted = archived_tl_map.get(bucket.camera_id)
+            if persisted is None and bucket.is_primary and selected_archived is not None:
+                persisted = _primary_archived_timelapse(
+                    selected_archived,
+                    primary_camera_id=bucket.camera_id,
+                )
             has_tl = bool(persisted)
             tl_rel = persisted
         cameras_meta.append(
@@ -486,7 +472,6 @@ def build_journal_response(
     growbox: str | None = None,
     entity_id: str | None = None,
     run_id: str | None = None,
-    active_timelapse_exists: bool = False,
     active_timelapse_rel_paths: set[str] | None = None,
 ) -> JournalPayload:
     """Build grow-journal, photo-timeline, and run-history payload for ``kraut_control/journal``."""
@@ -517,10 +502,9 @@ def build_journal_response(
     timelapse_enabled = bool(
         entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
     )
-    primary_active_tl = timelapse_rel_path_for_run(gb_name, state.current_run_id)
     existing_active_tls: set[str] = set(active_timelapse_rel_paths or ())
-    if active_timelapse_exists:
-        existing_active_tls.add(primary_active_tl)
+    configured_cameras = resolve_configured_cameras(entry.options)
+    primary_camera_id = configured_cameras[0].entity_id if configured_cameras else None
 
     active_summary = _build_active_run_summary(
         entry,
@@ -529,7 +513,7 @@ def build_journal_response(
         gb_slug=gb_slug,
         currency=currency,
         resolved_lang=resolved_lang,
-        active_timelapse_exists=primary_active_tl in existing_active_tls,
+        existing_active_tl_paths=existing_active_tls,
         timelapse_enabled=timelapse_enabled,
     )
 
@@ -544,6 +528,7 @@ def build_journal_response(
             default_currency=currency,
             resolved_lang=resolved_lang,
             timelapse_enabled=timelapse_enabled,
+            primary_camera_id=primary_camera_id,
         )
         for run in reversed(archived_list)
     ]
@@ -569,18 +554,9 @@ def build_journal_response(
     else:
         selected_summary = active_summary
         selected_phases = state.current_run_phase_history
-        # Synthesize an initial milestone for runs predating phase_history tracking.
-        if not selected_phases and state.counters.phase_started_at is not None:
-            selected_phases = [
-                PhaseRecord(
-                    phase=state.active_phase.value,
-                    started_at=state.counters.phase_started_at,
-                )
-            ]
         selected_journal = state.current_run_journal
         selected_snapshots = state.current_run_snapshots
 
-    configured_cameras = resolve_configured_cameras(entry.options)
     has_camera = bool(configured_cameras)
     cameras_meta = _build_camera_meta_list(
         hass,
@@ -638,7 +614,6 @@ def build_journal_response(
         "timelapse_enabled": timelapse_enabled,
         "runs": runs,
         "selected_run": selected_summary,
-        "export_zip_url": selected_summary.get("export_zip_url"),
         "export_zip_all_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/all",
         "phases": phases_payload,
         "snapshots": [

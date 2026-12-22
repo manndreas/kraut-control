@@ -492,8 +492,6 @@ def _finalize_group(
         "icon": spec.icon,
         "configured": configured,
         "modified_count": sum(1 for r in rows if r["is_modified"]),
-        "live_count": sum(1 for r in rows if r["source"] == "live_control"),
-        "expert_count": sum(1 for r in rows if r["is_expert"]),
         "deep_link": INTEGRATION_SETTINGS_URL,
         "rows": rows,
     }
@@ -2246,7 +2244,6 @@ def _build_growbox_payload(
         "operating_mode_label": op_labels.get(op_mode, op_mode),
         "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
         "modified_count": sum(g["modified_count"] for g in groups),
-        "live_count": sum(g["live_count"] for g in groups),
         "groups": groups,
     }
 
@@ -2275,7 +2272,6 @@ def build_settings_catalog_response(
             "found": False,
             "language": resolved_lang,
             "scope": raw_scope,
-            "growbox_names": [],
             "integration_url": INTEGRATION_SETTINGS_URL,
             "growboxes": [],
             "labels": card_labels,
@@ -2290,7 +2286,6 @@ def build_settings_catalog_response(
                 "found": False,
                 "language": resolved_lang,
                 "scope": raw_scope,
-                "growbox_names": [entry_display_name(e) for e in loaded],
                 "integration_url": INTEGRATION_SETTINGS_URL,
                 "growboxes": [],
                 "labels": card_labels,
@@ -2345,18 +2340,10 @@ def build_settings_catalog_response(
         for entry in target_entries
     ]
 
-    selected_name = (
-        entry_display_name(selected_entry)
-        if selected_entry is not None
-        else (growboxes[0]["name"] if growboxes else None)
-    )
-
     return {
         "found": True,
         "language": resolved_lang,
         "scope": raw_scope,
-        "selected_growbox": selected_name,
-        "growbox_names": [entry_display_name(e) for e in loaded],
         "integration_url": INTEGRATION_SETTINGS_URL,
         "global_group": global_group,
         "growboxes": growboxes,

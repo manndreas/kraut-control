@@ -346,7 +346,7 @@
       ]
     },
     "ExportAiJournalMetadata": {
-      "description": "Provenance metadata for an AI-generated journal entry (#32).",
+      "description": "Provenance metadata for an AI-generated journal entry.",
       "type": "object",
       "additionalProperties": true,
       "properties": {
@@ -385,7 +385,8 @@
           "type": "integer"
         },
         "turn_count": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [
@@ -393,18 +394,24 @@
       ]
     },
     "ExportTrichomeReading": {
-      "description": "Structured trichome maturity percentages recorded in a journal entry (#29).",
+      "description": "Structured trichome maturity percentages recorded in a journal entry.",
       "type": "object",
       "additionalProperties": true,
       "properties": {
         "clear_pct": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         },
         "cloudy_pct": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         },
         "amber_pct": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       },
       "required": [
@@ -486,12 +493,6 @@
             "null"
           ]
         },
-        "snapshot_path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "snapshot_paths": {
           "type": "array",
           "items": {
@@ -509,8 +510,7 @@
         "text",
         "canopy_temp_c",
         "canopy_rh_pct",
-        "leaf_vpd_kpa",
-        "snapshot_path"
+        "leaf_vpd_kpa"
       ]
     },
     "ExportDailyStatRow": {
@@ -534,7 +534,10 @@
         "change": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "date"
+      ]
     },
     "ExportHourlyStatRow": {
       "description": "One hourly Home Assistant Long-Term Statistics bucket in UTC.",
@@ -969,7 +972,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "minimum": 1
         },
         "substrate_note": {
           "type": [
@@ -993,7 +997,9 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "minimum": 1,
+          "maximum": 365
         },
         "started_at": {
           "type": [
@@ -1088,12 +1094,6 @@
             "$ref": "#/$defs/ExportJournalEntry"
           }
         },
-        "timelapse_path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "timelapse_paths": {
           "type": "object",
           "additionalProperties": {
@@ -1144,7 +1144,6 @@
         "phase_history",
         "snapshots",
         "journal",
-        "timelapse_path",
         "notes",
         "export_path",
         "statistics"

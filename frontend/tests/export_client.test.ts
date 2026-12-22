@@ -97,10 +97,11 @@ test("filename slugify, serializeExportResponse, and parseContentDispositionFile
     "kraut-control-growbox-growbox-2026-12-14.md",
   );
 
-  // serializeExportResponse: legacy markdown key, unwrapped, nullish, default format
+  // serializeExportResponse: canonical content key only, unwrapped, nullish, default format
+  assert.equal(serializeExportResponse({ response: { markdown: "# Legacy MD" } }).content, "");
   assert.equal(
-    serializeExportResponse({ response: { markdown: "# Legacy MD" } }).content,
-    "# Legacy MD",
+    serializeExportResponse({ response: { content: "# Canonical MD" } }).content,
+    "# Canonical MD",
   );
   assert.equal(
     serializeExportResponse({ content: "# Unwrapped" }, "markdown").content,

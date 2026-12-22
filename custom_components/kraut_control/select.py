@@ -5,10 +5,11 @@ from __future__ import annotations
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .advisors.capabilities import has_dimmable_grow_light
-from .const import CONF_PPFD_SENSOR, OPT_LIGHT_INTENSITY_MODE
+from .const import CONF_PPFD_SENSOR, DOMAIN, OPT_LIGHT_INTENSITY_MODE
 from .coordinator import KrautControlCoordinator
 from .engine import LightIntensityMode, OperatingMode
 from .entity import KrautControlEntity
@@ -50,7 +51,18 @@ class KrautControlOperatingModeSelect(KrautControlEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Change the growbox operating mode."""
-        await self.coordinator.async_set_operating_mode(OperatingMode(option))
+        try:
+            mode = OperatingMode(option)
+        except ValueError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_operating_mode",
+                translation_placeholders={
+                    "growbox": self.coordinator.growbox_display_name(),
+                    "option": str(option),
+                },
+            ) from err
+        await self.coordinator.async_set_operating_mode(mode)
 
 
 class KrautControlGrowthPhaseSelect(KrautControlEntity, SelectEntity):
@@ -113,6 +125,12 @@ class KrautControlLightIntensityModeSelect(KrautControlEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         """Persist the selected light intensity strategy without reloading the entry."""
         if option not in self.options:
-            msg = f"Unsupported light_intensity_mode '{option}'"
-            raise ValueError(msg)
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_light_intensity_mode",
+                translation_placeholders={
+                    "growbox": self.coordinator.growbox_display_name(),
+                    "option": str(option),
+                },
+            )
         await self.coordinator.async_update_option_value(OPT_LIGHT_INTENSITY_MODE, option)

@@ -2,14 +2,15 @@
  * Standalone self-hydrating Live Phase Tip Lovelace Card
  * (`custom:kraut-control-phase-tip-card`).
  *
- * Fetches contextual phase targets, custom-recipe/offset deviations, and
- * substrate guidance via WebSocket (`kraut_control/phase_tip`) and refreshes
- * automatically whenever the growbox's growth phase or user language changes.
+ * Subscribes to contextual phase targets, custom-recipe/offset deviations, and
+ * substrate guidance via WebSocket (`kraut_control/subscribe_phase_tip`, with
+ * automatic fallback to `kraut_control/phase_tip`) and refreshes automatically
+ * whenever the growbox's growth phase, configuration, or user language changes.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
-import { extractHaErrorMessage } from "../../errors.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { PHASE_TIP_CARD_I18N } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -21,7 +22,13 @@ import {
 } from "../../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
-import { dispatchMoreInfo, navigateToLovelacePath, resolveCardLang, tCard } from "../shared.ts";
+import {
+  dispatchMoreInfo,
+  isGermanLang,
+  navigateToLovelacePath,
+  resolveCardLang,
+  tCard,
+} from "../shared.ts";
 import {
   getPhaseVisualMeta,
   getTargetMetricIcon,
@@ -68,60 +75,43 @@ export class KrautControlPhaseTipCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
-    _data: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
   };
 
   static getStubConfig(): PhaseTipCardConfig {
     return cardMeta("kraut-control-phase-tip-card").stubConfig() as unknown as PhaseTipCardConfig;
   }
 
-  private _hass: HomeAssistant | null = null;
-  private _lastFetchKey = "";
-  private _fetchSeq = 0;
-  private _retryAfterMs = 0;
+  private readonly _widget: WidgetDataController<PhaseTipPayload>;
 
   declare private _config: PhaseTipCardConfig;
-  declare private _data: PhaseTipPayload | null;
-  declare private _loading: boolean;
-  declare private _error: string | null;
 
   constructor() {
     super();
     this._config = {};
-    this._data = null;
-    this._loading = false;
-    this._error = null;
-  }
-
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this._fetchSeq += 1;
-    this._loading = false;
+    this._widget = new WidgetDataController<PhaseTipPayload>(this, {
+      subscribeType: "kraut_control/subscribe_phase_tip",
+      fallbackType: "kraut_control/phase_tip",
+      retryCooldownMs: 15_000,
+      getParams: () => this._wsParams(),
+      getWatchKey: () => this._computeWatchKey(),
+    });
   }
 
   setConfig(config: PhaseTipCardConfig): void {
-    this._config = config || {};
-    this._lastFetchKey = "";
-    this._retryAfterMs = 0;
-    if (this._hass) {
-      void this._maybeRefresh();
-    }
+    const prev = this._config;
+    const next = config || {};
+    const targetChanged =
+      (prev.growbox || "") !== (next.growbox || "") || (prev.entity || "") !== (next.entity || "");
+    this._config = next;
+    this._widget.resetForConfig(targetChanged);
   }
 
   set hass(hass: HomeAssistant | null) {
-    this._hass = hass;
-    if (hass) {
-      void this._maybeRefresh();
-    } else {
-      this._fetchSeq += 1;
-      this._loading = false;
-    }
+    this._widget.setHass(hass);
   }
 
   get hass(): HomeAssistant | null {
-    return this._hass;
+    return this._widget.hass;
   }
 
   getCardSize(): number {
@@ -133,118 +123,77 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return resolveCardLang(this._hass, this._config.language);
+    return resolveCardLang(this._widget.hass, this._config.language);
   }
 
-  // Watch both `phase_entity_id` and `status_entity_id.attributes.phase` so phase changes refresh
-  // even if only one entity exists or updates first, while ignoring unrelated `hass` ticks.
+  private _wsParams(): Record<string, unknown> {
+    const params: Record<string, unknown> = {
+      language: this._resolvedLang(),
+    };
+    if (this._config.growbox) {
+      params.growbox = this._config.growbox;
+    }
+    if (this._config.entity) {
+      params.entity_id = this._config.entity;
+    }
+    return params;
+  }
+
+  // Watch both `phase_entity_id` and `status_entity_id.attributes.phase` so fallback polling
+  // refreshes on phase changes while ignoring unrelated `hass` ticks.
   private _computeWatchKey(): string {
     const lang = this._resolvedLang();
     const growbox = this._config.growbox || "";
     const cfgEntity = this._config.entity || "";
-    const states = this._hass?.states;
-    const phaseEid = this._data?.phase_entity_id || cfgEntity;
-    const statusEid = this._data?.status_entity_id || "";
+    const states = this._widget.hass?.states;
+    const data = this._widget.data;
+    const phaseEid = data?.phase_entity_id || cfgEntity;
+    const statusEid = data?.status_entity_id || "";
     const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
     const statusPhase =
       statusEid && states ? String(states[statusEid]?.attributes?.phase ?? "") : "";
     return `${lang}|${growbox}|${cfgEntity}|${phaseState}|${statusPhase}`;
   }
 
-  private _handleRetry(): void {
-    this._retryAfterMs = 0;
-    this._lastFetchKey = "";
-    void this._maybeRefresh();
-  }
-
-  private async _maybeRefresh(): Promise<void> {
-    if (!this._hass || typeof this._hass.callWS !== "function") return;
-    const nextKey = this._computeWatchKey();
-    if (
-      nextKey === this._lastFetchKey &&
-      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
-    ) {
-      return;
-    }
-    this._lastFetchKey = nextKey;
-
-    const seq = ++this._fetchSeq;
-    this._loading = true;
-    this._error = null;
-    try {
-      const wsMsg: Record<string, unknown> = {
-        type: "kraut_control/phase_tip",
-        language: this._resolvedLang(),
-      };
-      if (this._config.growbox) {
-        wsMsg.growbox = this._config.growbox;
-      }
-      if (this._config.entity) {
-        wsMsg.entity_id = this._config.entity;
-      }
-      const payload = await this._hass.callWS<PhaseTipPayload>(wsMsg);
-      if (seq !== this._fetchSeq) return;
-      this._data = payload;
-      this._retryAfterMs = 0;
-      // Recompute after populating `_data` so newly discovered entity IDs do not trigger an
-      // immediate duplicate fetch on the next `hass` tick.
-      this._lastFetchKey = this._computeWatchKey();
-    } catch (err) {
-      if (seq !== this._fetchSeq) return;
-      this._error = extractHaErrorMessage(err);
-      // 15 s backoff prevents hammering WebSocket on every `hass` tick after an error.
-      this._retryAfterMs = Date.now() + 15000;
-    } finally {
-      if (seq === this._fetchSeq) {
-        this._loading = false;
-      }
-    }
-  }
-
   private _renderTargets(d: PhaseTipPayload): TemplateResult | typeof nothing {
     const targets: PhaseTipTarget[] = Array.isArray(d.targets) ? d.targets : [];
-    if (targets.length > 0) {
-      const colClass = targets.length === 2 ? "is-cols-2" : targets.length === 3 ? "is-cols-3" : "";
-      return html`
-        <div class="pt-targets-grid ${colClass}">
-          ${targets.map(
-            (item) => html`
-              <div class="kc-kpi-tile pt-target-tile is-${item.key}">
-                <div class="pt-target-head">
-                  <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
-                  <span>${item.label}</span>
-                </div>
-                <div class="kc-kpi-val pt-target-val">${item.value}</div>
-                ${item.detail ? html`<div class="pt-target-detail">${item.detail}</div>` : nothing}
+    if (targets.length === 0) {
+      return nothing;
+    }
+    const colClass = targets.length === 2 ? "is-cols-2" : targets.length === 3 ? "is-cols-3" : "";
+    return html`
+      <div class="pt-targets-grid ${colClass}">
+        ${targets.map(
+          (item) => html`
+            <div class="kc-kpi-tile pt-target-tile is-${item.key}">
+              <div class="pt-target-head">
+                <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
+                <span>${item.label}</span>
               </div>
-            `,
-          )}
-        </div>
-      `;
-    }
-    if (d.targets_summary) {
-      return html`
-        <div class="pt-targets-fallback">
-          ${d.targets_label ? html`<span class="pt-targets-fallback-lbl">${d.targets_label}:</span>` : nothing}
-          <span class="pt-targets-fallback-val">${d.targets_summary}</span>
-        </div>
-      `;
-    }
-    return nothing;
+              <div class="kc-kpi-val pt-target-val">${item.value}</div>
+              ${item.detail ? html`<div class="pt-target-detail">${item.detail}</div>` : nothing}
+            </div>
+          `,
+        )}
+      </div>
+    `;
   }
 
   protected override render(): TemplateResult {
     const lang = this._resolvedLang();
+    const data = this._widget.data;
+    const error = this._widget.error;
+    const loading = this._widget.loading;
 
-    if (this._error) {
+    if (error) {
       return html`
         <ha-card>
           <div class="kc-error-box" role="alert">
             <span class="kc-error-msg">
               <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._error}</span>
+              <span>${error}</span>
             </span>
-            <button type="button" class="kc-retry-btn" @click=${this._handleRetry}>
+            <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
               <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
               <span>${tCard(PHASE_TIP_CARD_I18N, lang, "retry")}</span>
             </button>
@@ -253,8 +202,8 @@ export class KrautControlPhaseTipCard extends LitElement {
       `;
     }
 
-    if (!this._data) {
-      if (this._loading) {
+    if (!data) {
+      if (loading) {
         const loadingLabel = tCard(PHASE_TIP_CARD_I18N, lang, "loading");
         return html`
           <ha-card>
@@ -286,20 +235,20 @@ export class KrautControlPhaseTipCard extends LitElement {
       `;
     }
 
-    if (!this._data.found) {
+    if (!data.found) {
       return html`
         <ha-card>
           <div class="kc-empty-state">
             <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
             <span>
-              ${this._data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox")}
+              ${data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox")}
             </span>
           </div>
         </ha-card>
       `;
     }
 
-    const d = this._data;
+    const d = data;
     const showHeader = this._config.show_header !== false;
     const phaseMeta = getPhaseVisualMeta(d.phase);
     const recipeName = typeof d.custom_recipe_name === "string" ? d.custom_recipe_name.trim() : "";
@@ -469,7 +418,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                       <div class="pt-sub-head">
                         <ha-icon icon="mdi:water-percent" aria-hidden="true"></ha-icon>
                         <span class="pt-sub-name">${sub.name}</span>
-                        <span class="pt-sub-vwc">VWC ${sub.vwc_band}%</span>
+                        <span class="pt-sub-vwc">VWC ${sub.vwc_band}${isGermanLang(lang) ? "\u00a0%" : "%"}</span>
                       </div>
                       <p class="pt-sub-tip">${renderInlineMd(sub.tip)}</p>
                     </div>
