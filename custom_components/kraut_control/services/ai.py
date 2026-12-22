@@ -145,7 +145,7 @@ async def _async_build_ai_statistics_markdown(
         include_lung_room=AI_SECTION_LUNG_ROOM in selected,
         include_irrigation=AI_SECTION_IRRIGATION in selected,
     )
-    return format_export_markdown([ai_view])
+    return sanitize_prompt_block(format_export_markdown([ai_view]))
 
 
 def _encode_ai_camera_frame(raw_bytes: bytes, max_width: int, quality: int) -> bytes:
@@ -415,9 +415,17 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     context_markdown = combined_ctx[:AI_FROZEN_CONTEXT_MAX_CHARS]
                     context_refreshed = True
 
-                # Photos are turn-1 by default; follow-ups only capture camera if explicitly requested.
-                if is_followup and not include_camera_explicit and raw_sections is None:
+                # Photos are turn-1 by default; follow-ups require an explicit include_camera=True
+                # opt-in, and explicit include_camera=False is always fail-closed even when
+                # "camera" appears in include_sections.
+                if include_camera_explicit and not include_camera:
                     want_camera = False
+                elif is_followup:
+                    want_camera = (
+                        include_camera_explicit
+                        and include_camera
+                        and (raw_sections is None or AI_SECTION_CAMERA in raw_sections)
+                    )
                 else:
                     want_camera = (
                         (AI_SECTION_CAMERA in raw_sections)

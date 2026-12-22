@@ -1744,3 +1744,74 @@ async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now
 
     lc_day = build_light_cycle_response(hass, growbox="Quiet Tent", language="en")
     assert lc_day["quiet_hours_active_now"] is False
+
+
+async def test_climate_entity_uses_planned_photoperiod_during_night_inspection_light(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Night inspection light must not switch climate target band or offset to daytime."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_EXHAUST_FAN,
+        CONF_GROW_LIGHT,
+        CONF_LIGHTS_ON_TIME,
+        OPT_DAY_TEMP_OFFSET_C,
+        OPT_NIGHT_TEMP_OFFSET_C,
+    )
+    from custom_components.kraut_control.engine import ControllerStatus, OperatingMode
+
+    await hass.config.async_set_time_zone("UTC")
+    # 02:00 UTC is night for early_veg (18h on starting 06:00 -> dark 00:00..06:00).
+    freezer.move_to("2026-06-15T02:00:00+00:00")
+    # Temp 23.0 C is above night_temp_c.high (22.0) but below day_temp_c.high (26.0).
+    hass.states.async_set("sensor.insp_t", "23.0")
+    hass.states.async_set("sensor.insp_h", "55.0")
+    hass.states.async_set("light.insp_lamp", "off")
+    hass.states.async_set("fan.insp_exh", "on", {"percentage": 40})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Inspect Tent",
+        data={
+            CONF_NAME: "Inspect Tent",
+            CONF_TEMP_SENSORS: ["sensor.insp_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.insp_h"],
+            CONF_GROW_LIGHT: "light.insp_lamp",
+            CONF_EXHAUST_FAN: "fan.insp_exh",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    clim_id = "climate.inspect_tent_climate"
+    clim_entity = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
+    assert clim_entity is not None
+
+    # 1) Autopilot night inspection light: hvac_action compares canopy temp against night_temp_c.
+    await coord.async_trigger_inspection_light(minutes=10.0)
+    await hass.async_block_till_done()
+    assert coord.data.result.status is ControllerStatus.INSPECTION_LIGHT
+    assert clim_entity.hvac_action == HVACAction.COOLING
+
+    # 2) Standby night inspection light: result.is_lights_on becomes True, yet the climate entity
+    #    must still display night_temp_c and write OPT_NIGHT_TEMP_OFFSET_C (never day!).
+    await coord.async_set_operating_mode(OperatingMode.STANDBY)
+    await hass.async_block_till_done()
+    assert coord.data.result.is_lights_on is True
+    targets = coord.data.snapshot.targets
+    assert targets.night_temp_c.high < targets.day_temp_c.high
+
+    assert clim_entity.native_target_temperature_low == targets.night_temp_c.low
+    assert clim_entity.native_target_temperature_high == targets.night_temp_c.high
+
+    await clim_entity.async_set_temperature(temperature=targets.night_temp_c.midpoint + 1.0)
+    assert entry.options.get(OPT_NIGHT_TEMP_OFFSET_C) == 1.0
+    assert entry.options.get(OPT_DAY_TEMP_OFFSET_C, 0.0) == 0.0

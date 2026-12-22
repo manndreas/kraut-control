@@ -34,10 +34,8 @@ from ..engine import (
     ProjectedRunCost,
     TickResult,
     TrichomeSample,
-    advance_lights_on_shift,
     compute_psychrometrics,
     estimate_remaining_run_days,
-    evaluate_effective_photoperiod,
     evaluate_harvest_readiness,
     project_run_electricity_cost,
 )
@@ -631,23 +629,15 @@ def evaluate_coordinator_harvest_readiness(
 
     resolved_cfg = cfg if cfg is not None else coord.controller_config()
     resolved_targets = targets if targets is not None else coord.effective_targets()
-    shift, completed_on = advance_lights_on_shift(
-        resolved_counters.lights_on_shift,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        hours_on=resolved_targets.hours_on,
-        lock_light_off=resolved_targets.lock_light_off,
-        pre_dark_purge_minutes=resolved_cfg.pre_dark_purge_minutes,
+    resolved_photo = coord.resolve_effective_photoperiod(
+        now_utc,
+        local_dt,
+        cfg=resolved_cfg,
+        targets=resolved_targets,
+        counters=resolved_counters,
     )
-    _, _, effective_on, effective_hours_on = evaluate_effective_photoperiod(
-        local_time=local_dt.time(),
-        base_lights_on_time=completed_on or resolved_cfg.lights_on_time,
-        shift=shift,
-        hours_on=resolved_targets.hours_on,
-        lock_light_off=resolved_targets.lock_light_off,
-        pre_dark_purge_minutes=resolved_cfg.pre_dark_purge_minutes,
-        local_dt=local_dt,
-        now_utc=now_utc,
+    projected_next_lights_on_utc = (
+        resolved_photo.next_transition_utc if not resolved_photo.window.is_lights_on else None
     )
 
     samples = [
@@ -695,9 +685,10 @@ def evaluate_coordinator_harvest_readiness(
         trichome_samples=samples,
         now_utc=now_utc,
         local_dt=local_dt,
-        lights_on_time=effective_on,
-        hours_on=effective_hours_on,
+        lights_on_time=resolved_photo.effective_lights_on_time,
+        hours_on=resolved_photo.effective_hours_on,
         lock_light_off=resolved_targets.lock_light_off,
+        next_light_transition_utc=projected_next_lights_on_utc,
         has_lung_room=lung_sub is not None,
         lung_room_temp_c=room_temp,
         lung_room_rh_pct=room_rh,

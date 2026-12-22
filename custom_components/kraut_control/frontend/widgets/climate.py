@@ -25,7 +25,6 @@ from ...const import (
 )
 from ...engine import (
     SensorPlacement,
-    evaluate_photoperiod_window,
     fuse_sensor_samples,
     time_to_minutes,
 )
@@ -205,14 +204,15 @@ def build_climate_targets_response(
     targets = coord.effective_targets()
     cfg = coord.controller_config()
 
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-        local_dt=local_dt,
+    resolved_photo = coord.resolve_effective_photoperiod(
+        now_utc,
+        local_dt,
+        cfg=cfg,
+        targets=targets,
     )
+    photo_win = resolved_photo.window
+    effective_on = resolved_photo.effective_lights_on_time
+    effective_hours_on = resolved_photo.effective_hours_on
     mode: LightCycleMode
     if targets.lock_light_off or targets.hours_on <= 0.0:
         mode = "continuous_dark"
@@ -224,8 +224,8 @@ def build_climate_targets_response(
     dark_intervals = _compute_dark_intervals_utc(
         now_utc=now_utc,
         local_dt=local_dt,
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
+        lights_on_time=effective_on,
+        hours_on=effective_hours_on,
         lock_light_off=targets.lock_light_off,
     )
     utc_offset = local_dt.utcoffset()
@@ -304,8 +304,8 @@ def build_climate_targets_response(
         "photoperiod": {
             "mode": mode,
             "is_lights_on": photo_win.is_lights_on,
-            "lights_on_minutes": round(time_to_minutes(cfg.lights_on_time), 2),
-            "hours_on": round(targets.hours_on, 2),
+            "lights_on_minutes": round(time_to_minutes(effective_on), 2),
+            "hours_on": round(effective_hours_on, 2),
             "tz_offset_minutes": tz_offset_minutes,
         },
         "dark_intervals": dark_intervals,

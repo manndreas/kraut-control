@@ -106,22 +106,24 @@ export async function runGrowboxAiAnalysis(
   if (opts.focus.trim()) {
     svcData.focus = opts.focus.trim();
   }
-  // Omit section flags when null so backend defaults apply; mirror legacy boolean flags too.
-  if (opts.selectedSections !== null) {
-    const picked = new Set(opts.selectedSections);
-    const selected = opts.availableSections.filter((sec) => picked.has(sec));
-    svcData.include_sections = selected;
-    svcData.include_statistics = selected.includes("statistics");
-    if (opts.availableSections.includes("camera")) {
-      svcData.include_camera = isFollowup ? false : selected.includes("camera");
-    }
-  } else if (isFollowup) {
-    svcData.include_camera = false;
-  }
   const cameraIncluded =
     !isFollowup &&
     opts.availableSections.includes("camera") &&
     (opts.selectedSections === null || opts.selectedSections.includes("camera"));
+  // Omit section flags when null so backend defaults apply; never include "camera" on follow-ups.
+  if (opts.selectedSections !== null) {
+    const picked = new Set(opts.selectedSections);
+    const selected = opts.availableSections.filter(
+      (sec) => picked.has(sec) && (sec !== "camera" || cameraIncluded),
+    );
+    svcData.include_sections = selected;
+    svcData.include_statistics = selected.includes("statistics");
+    if (opts.availableSections.includes("camera")) {
+      svcData.include_camera = cameraIncluded;
+    }
+  } else if (isFollowup) {
+    svcData.include_camera = false;
+  }
   if (cameraIncluded && (opts.cameraCount ?? 0) >= 2 && opts.cameraScope) {
     svcData.camera_scope = opts.cameraScope;
   }

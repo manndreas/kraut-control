@@ -216,7 +216,9 @@ describe("runGrowboxAiAnalysis", () => {
       statusEntityId: "sensor.tent_status",
       focus: "Next check?",
       selectedSections: ["live_climate", "camera"],
-      availableSections: ["live_climate", "camera"],
+      availableSections: ["live_climate", "energy", "camera"],
+      cameraScope: "all",
+      cameraCount: 2,
       photos: [],
       history: [
         { role: "user", content: "Initial check" },
@@ -226,7 +228,9 @@ describe("runGrowboxAiAnalysis", () => {
       refreshContext: false,
     });
     const call1 = callWS.mock.calls[0][0] as { service_data: Record<string, unknown> };
+    assert.deepEqual(call1.service_data.include_sections, ["live_climate"]);
     assert.equal(call1.service_data.include_camera, false);
+    assert.equal("camera_scope" in call1.service_data, false);
     assert.equal(call1.service_data.frozen_context, "### Frozen");
 
     await runGrowboxAiAnalysis(hass, {

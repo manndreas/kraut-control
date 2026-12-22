@@ -528,7 +528,9 @@ def build_run_overview_response(
         entity_map=entity_map,
         now_utc=now_utc,
     )
-    lights_on_shift_payload = _serialize_lights_on_shift(counters.lights_on_shift)
+    # Use live wall-clock time so a shift that just finished clears before the next 30s tick.
+    active_shift = coord.resolve_effective_photoperiod(counters=counters).active_shift
+    lights_on_shift_payload = _serialize_lights_on_shift(active_shift)
 
     return {
         "found": True,

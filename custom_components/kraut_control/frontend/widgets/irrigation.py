@@ -181,18 +181,26 @@ def _compute_next_interval_iso(
     interval_hours: float,
     substrate: SubstrateType,
     coord_data: Any,
+    coord: Any = None,
 ) -> str | None:
     """Return next eligible automatic interval timestamp (engine-owned window rule)."""
     if coord_data is None:
         return (last_watered_utc + timedelta(hours=interval_hours)).isoformat()
     targets = coord_data.snapshot.targets
+    if coord is not None:
+        resolved_photo = coord.resolve_effective_photoperiod(now_utc)
+        lights_on_time = resolved_photo.effective_lights_on_time
+        hours_on = resolved_photo.effective_hours_on
+    else:
+        lights_on_time = coord_data.snapshot.config.lights_on_time
+        hours_on = targets.hours_on
     result = next_eligible_interval_utc(
         now_utc=now_utc,
         last_watered_utc=last_watered_utc,
         interval_hours=interval_hours,
         substrate=substrate,
-        lights_on_time=coord_data.snapshot.config.lights_on_time,
-        hours_on=targets.hours_on,
+        lights_on_time=lights_on_time,
+        hours_on=hours_on,
         lock_light_off=targets.lock_light_off,
         to_local=dt_util.as_local,
     )
@@ -376,6 +384,7 @@ def _serialize_zone(
             interval_hours=interval_hours,
             substrate=substrate,
             coord_data=coord.data,
+            coord=coord,
         )
         if (
             mode is IrrigationMode.INTERVAL

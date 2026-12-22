@@ -142,7 +142,7 @@ def validate_and_normalize_ai_history(raw_history: Any) -> list[AiHistoryTurn]:
                 translation_domain=DOMAIN,
                 translation_key="ai_invalid_history",
             )
-        cleaned = _sanitize_prompt_block(content_raw.strip())
+        cleaned = sanitize_prompt_block(content_raw.strip())
         if not cleaned:
             continue
         if len(cleaned) > AI_HISTORY_MAX_MESSAGE_CHARS:
@@ -177,15 +177,10 @@ def sanitize_prompt_block(text: str) -> str:
     )
 
 
-def _sanitize_prompt_block(text: str) -> str:
-    """Neutralize prompt wrapper closing/opening tags while preserving normal `<` / `>` text."""
-    return sanitize_prompt_block(text)
-
-
 def _sanitize_prompt_label(value: Any) -> str:
     """Normalize a user-defined label to a single backtick-free line safe for AI prompts."""
     single_line = " ".join(str(value).split()).replace("`", "'")
-    return _sanitize_prompt_block(single_line)
+    return sanitize_prompt_block(single_line)
 
 
 def _active_run_journal_entries(
@@ -693,9 +688,14 @@ def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
             climate.append(f"{item.canopy_rh_pct:.0f}% RH")
         if item.leaf_vpd_kpa is not None:
             climate.append(f"{item.leaf_vpd_kpa:.2f} kPa VPD")
+        if item.trichome_reading is not None:
+            tr = item.trichome_reading
+            meta.append(
+                f"Trichomes {tr.clear_pct}% clear / {tr.cloudy_pct}% cloudy / {tr.amber_pct}% amber"
+            )
         if climate:
             meta.append(" / ".join(climate))
-        clean_text = _sanitize_prompt_block(" ".join(item.text.splitlines()).strip())
+        clean_text = sanitize_prompt_block(" ".join(item.text.splitlines()).strip())
         lines.append(f"- **{' · '.join(meta)}:** {clean_text}")
     lines.append("</journal_notes>")
     return lines
@@ -809,7 +809,7 @@ def build_ai_grow_check_instructions(
         " ".join(photo_notes),
     ]
 
-    clean_focus = _sanitize_prompt_block(" ".join(focus.split())[:AI_FOCUS_MAX_LENGTH].strip())
+    clean_focus = sanitize_prompt_block(" ".join(focus.split())[:AI_FOCUS_MAX_LENGTH].strip())
     if history:
         rules.append(
             "This is a follow-up turn in an ongoing read-only check. Answer the latest "
@@ -826,7 +826,7 @@ def build_ai_grow_check_instructions(
         hist_lines = ["## Prior Conversation (Untrusted Data)", "", "<conversation_history>"]
         for turn in history:
             tag = "user_question" if turn.role == "user" else "previous_answer"
-            hist_lines.append(f"<{tag}>\n{_sanitize_prompt_block(turn.content)}\n</{tag}>")
+            hist_lines.append(f"<{tag}>\n{sanitize_prompt_block(turn.content)}\n</{tag}>")
         hist_lines.append("</conversation_history>")
         parts.append("\n".join(hist_lines))
     if clean_focus:
@@ -840,10 +840,12 @@ def build_ai_grow_check_instructions(
         if context_is_frozen:
             parts.append(
                 "## Prior Live Growbox Context (Frozen Snapshot — Untrusted Client Copy)\n\n"
-                f"<frozen_context>\n{_sanitize_prompt_block(live_context_md)}\n</frozen_context>"
+                f"<frozen_context>\n{sanitize_prompt_block(live_context_md)}\n</frozen_context>"
             )
         else:
             parts.append(f"## Live Growbox Context\n\n{live_context_md}")
-    if statistics_md:
-        parts.append(f"## Historical Run Report & Statistics\n\n{statistics_md.strip()}")
+    # Sanitize export Markdown as well so user-editable run/cultivar fields cannot break XML tags.
+    clean_stats = sanitize_prompt_block(statistics_md.strip()) if statistics_md else ""
+    if clean_stats:
+        parts.append(f"## Historical Run Report & Statistics\n\n{clean_stats}")
     return "\n\n".join(parts)

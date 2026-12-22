@@ -30,6 +30,7 @@ _EXCLUDED_DEFS = frozenset(
     {
         _ROOT_TYPE_NAME,
         "AiExportGrowbox",
+        "AiExportMetricStatistics",
         "AiExportRunBase",
         "AiExportRunEnergy",
         "AiExportRun",

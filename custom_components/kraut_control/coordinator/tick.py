@@ -21,9 +21,7 @@ from ..engine import (
     PhotoperiodWindow,
     TickResult,
     TickSnapshot,
-    advance_lights_on_shift,
     apply_irrigation_action_hints,
-    evaluate_effective_photoperiod,
     evaluate_tick,
     reconcile_lung_room_assist,
 )
@@ -126,24 +124,13 @@ def read_tick_inputs(
     cfg = coord.build_controller_config()
     targets = coord.build_effective_targets()
 
-    preview_shift, completed_on = advance_lights_on_shift(
-        coord.stored_state.counters.lights_on_shift,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-    )
-    photo_win, _, _, _ = evaluate_effective_photoperiod(
-        local_time=local_dt.time(),
-        base_lights_on_time=completed_on or cfg.lights_on_time,
-        shift=preview_shift,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-        local_dt=local_dt,
-        now_utc=now_utc,
-    )
+    photo_win = coord.resolve_effective_photoperiod(
+        now_utc,
+        local_dt,
+        cfg=cfg,
+        targets=targets,
+        counters=coord.stored_state.counters,
+    ).window
 
     growbox_env, temp_res, rh_res = read_growbox_zone(
         coord.hass,
