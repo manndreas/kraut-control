@@ -107,12 +107,28 @@ deterministically:
    Lung-Room comfort temperature guardrails (`min_room_temp_c` /
    `max_room_temp_c`), and passive air exchange before active appliances.
 
-### Asymptotic Authority Check (PI Anti-Windup)
+### Exhaust Authority, Dynamic PI Headroom & Anti-Windup
 
 By comparing tent temperature and absolute humidity (`g/m³`) against the **Lung
-Room**, KrautControl detects when exhaust airflow has physically reached the
-intake-air limit — freezing PI integral windup so the exhaust fan never screams
-at `100%` for zero additional cooling or drying benefit.
+Room**, KrautControl tracks a unified exhaust-authority signal across tent
+appliances, Lung-Room assist, and unmet-demand counters:
+
+- **Dynamic PI headroom:** The exhaust PI integral scales dynamically to the
+  usable fan headroom (`effective_fan_cap - min_exhaust`) with
+  conditional-integration anti-windup so sustained moderate errors smoothly
+  climb all the way to the fan cap instead of stalling in a dead zone below
+  appliance staging thresholds.
+- **Asymptotic gradient floor:** When intake air is still physically cooler
+  (`> 0.5 °C`) or drier (`> 0.5 g/m³`) than the tent but within the asymptotic
+  floor (`<= 1.2 °C` or `<= 0.6 g/m³`), KrautControl freezes PI integral windup
+  while keeping the proportional fan response active (preventing minimum-speed
+  limit cycling) and immediately escalates to tent appliances and Lung-Room
+  assist.
+- **Sustained fan saturation & manual holds:** When exhaust remains pinned at
+  `>= 95%` of its effective cap for `3 minutes` (`180 s`), during any `P0`/`P1`
+  thermal or mold override, or while a user manual hold keeps exhaust below the
+  requested speed, KrautControl marks exhaust authority as used up and
+  escalates to tent coolers/dehumidifiers and Lung-Room assist.
 
 ### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
 

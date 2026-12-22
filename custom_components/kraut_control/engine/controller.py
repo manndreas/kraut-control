@@ -438,6 +438,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             grow_metrics=ctx.grow_metrics,
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
+            new_exhaust_saturated_seconds=0.0,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
             tending_active=True,
@@ -594,6 +595,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             grow_metrics=ctx.grow_metrics,
             exhaust_on=observed_exhaust_on,
             new_pi_integral=plan.pi_integral,
+            new_exhaust_saturated_seconds=plan.exhaust_saturated_seconds,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,

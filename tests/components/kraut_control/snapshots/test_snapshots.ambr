@@ -183,6 +183,7 @@
           ]),
           'drying_equilibrium_hours': 0.0,
           'energy_kwh_current_run': 0.0,
+          'exhaust_saturated_seconds': 0.0,
           'last_door_open_utc': None,
           'last_tick_utc': '2026-12-09T12:00:00+00:00',
           'lifetime_energy_kwh': 0.0,
@@ -416,6 +417,7 @@
           ]),
           'drying_equilibrium_hours': 0.0,
           'energy_kwh_current_run': 0.0,
+          'exhaust_saturated_seconds': 0.0,
           'last_door_open_utc': None,
           'last_tick_utc': None,
           'lifetime_energy_kwh': 0.0,
@@ -554,6 +556,7 @@
         'energy_kwh_current_run': 0.0,
         'excluded_actuators': dict({
         }),
+        'exhaust_saturated_seconds': 0.0,
         'flower_started_at': '2026-11-19T12:00:00+00:00',
         'inspection_light_until': None,
         'irrigation_zones': dict({

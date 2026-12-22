@@ -80,6 +80,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
             daily_irrigation_seconds=(("zone_a", 45.5), ("zone_b", 20.0)),
             carbon_filter_wear_hours=312.75,
             energy_kwh_current_run=184.6,
+            exhaust_saturated_seconds=120.5,
         ),
         daily_budget_date="2026-12-09",
         maintenance_pause_until=t_pause,
@@ -115,6 +116,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.counters.accumulated_dli_mol_m2_d == pytest.approx(41.25)
     assert reloaded.counters.daily_irrigation_seconds == (("zone_a", 45.5), ("zone_b", 20.0))
     assert reloaded.counters.carbon_filter_wear_hours == pytest.approx(312.75)
+    assert reloaded.counters.exhaust_saturated_seconds == pytest.approx(120.5)
     assert reloaded.daily_budget_date == "2026-12-09"
     assert reloaded.maintenance_pause_until == t_pause
     assert reloaded.manual_holds == {"fan.exhaust": t_pause}
@@ -133,6 +135,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
             "phase_started_at": "not-a-timestamp",
             "accumulated_dli_mol_m2_d": True,
             "pi_integral_error": float("nan"),
+            "exhaust_saturated_seconds": -50.0,
             "stability_score_ema": False,
             "completed_flower_days": True,
             "daily_irrigation_seconds": {"ok": 12, "bad": "str", "flag": True, "inf": float("inf")},
@@ -159,6 +162,10 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert corrupted.counters.phase_started_at is None
     assert corrupted.counters.accumulated_dli_mol_m2_d == 0.0
     assert corrupted.counters.pi_integral_error == 0.0
+    assert corrupted.counters.exhaust_saturated_seconds == 0.0
+    # Legacy v10 payloads without exhaust_saturated_seconds default cleanly to 0.0
+    legacy_v10 = StoredGrowboxState.from_dict({"active_phase": "early_flower"})
+    assert legacy_v10.counters.exhaust_saturated_seconds == 0.0
     assert corrupted.counters.stability_score_ema == 100.0
     assert corrupted.completed_flower_days == 0
     assert corrupted.counters.daily_irrigation_seconds == (("ok", 12.0),)

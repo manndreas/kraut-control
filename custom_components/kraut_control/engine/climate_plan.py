@@ -7,7 +7,10 @@ from datetime import datetime
 from typing import Final
 
 from ..const import (
+    DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS,
+    DEFAULT_EXHAUST_SATURATION_RATIO,
     DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT,
+    DEFAULT_LEVEL_DEADBAND_PCT,
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
@@ -41,12 +44,12 @@ from .psychrometrics import (
 )
 from .tick_status import HeadlineSignals, TickContext, by_role, resolve_headline_status
 
-# Exhaust PI gains: % fan per °C or kPa error; integral cap yields at most +40% steady-state boost.
+# Exhaust PI gains: % fan per °C or kPa error; integral ceiling scales dynamically to usable
+# fan headroom so sustained errors reach effective_fan_cap without a fixed dead zone (CG-01).
 _DARK_LAMP_ON_GRACE_MINUTES: Final = 2.0
 _KP_TEMP: Final = 16.0
 _KP_VPD_LOW: Final = 90.0
 _KI_EXHAUST: Final = 2.0
-_MAX_PI_INTEGRAL: Final = 20.0
 # Penalty weights match compute_stability_breakdown so P3 trade-offs agree with stability scoring.
 _TEMP_URGENCY_WEIGHT: Final = 18.0
 _VPD_URGENCY_WEIGHT: Final = 120.0
@@ -69,6 +72,7 @@ class ClimatePlanResult:
     lung_demand: LungRoomDemand | None
     active_moisture_intervention: bool
     unmet_flags: UnmetDemandFlags
+    exhaust_saturated_seconds: float = 0.0
     safety_events: tuple[SafetyEvent, ...] = ()
     climate_conflict: ClimateConflict | None = None
 
@@ -95,11 +99,26 @@ class _ClimateNeeds:
     can_vent_cool: bool
     can_vent_heat: bool
     can_vent_dry: bool
-    cooling_saturated: bool
-    drying_saturated: bool
+    cooling_gradient_exhausted: bool
+    drying_gradient_exhausted: bool
     intake_worsens_dryness: bool
     cooling_vs_humidity_share: float | None
     drying_vs_thermal_share: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ExhaustPlan:
+    """Computed exhaust fan commands, PI state, and authority/hold diagnostics."""
+
+    commands: list[ActuatorCommand]
+    desired_exhaust: float
+    effective_fan_cap: float
+    pi_integral: float
+    exhaust_reason: str
+    exhaust_priority: PriorityTier
+    dry_cooling_constrained: bool
+    hot_intake_drying_constrained: bool
+    hold_constrained: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,14 +476,22 @@ def _evaluate_climate_needs(
     )
 
     # Without lung-room sensors on an axis, assume exhaust can help rather than stall.
+    # Keep physical feasibility (can_vent_*) separate from the asymptotic authority floor
+    # (*_gradient_exhausted) so the P-term holds steady airflow instead of dropping to
+    # min_exhaust (CG-03), while freezing PI windup and triggering appliance/room assist.
     can_vent_cool = (
         False
         if not has_exhaust
         else (
             True
             if (feasibility is None or not feasibility.temp_axis_known)
-            else (feasibility.can_cool_target and not feasibility.cooling_authority_exhausted)
+            else feasibility.can_cool_target
         )
+    )
+    cooling_gradient_exhausted = not can_vent_cool or (
+        feasibility is not None
+        and feasibility.temp_axis_known
+        and feasibility.cooling_authority_exhausted
     )
     can_vent_heat = (
         has_exhaust
@@ -478,8 +505,13 @@ def _evaluate_climate_needs(
         else (
             True
             if (feasibility is None or not feasibility.humidity_axis_known)
-            else (feasibility.can_dehumidify_target and not feasibility.drying_authority_exhausted)
+            else feasibility.can_dehumidify_target
         )
+    )
+    drying_gradient_exhausted = not can_vent_dry or (
+        feasibility is not None
+        and feasibility.humidity_axis_known
+        and feasibility.drying_authority_exhausted
     )
     intake_worsens_dryness = False
     if need_cooling and need_humidifying:
@@ -544,8 +576,8 @@ def _evaluate_climate_needs(
         can_vent_cool=can_vent_cool,
         can_vent_heat=can_vent_heat,
         can_vent_dry=can_vent_dry,
-        cooling_saturated=need_cooling and not can_vent_cool,
-        drying_saturated=need_drying and not can_vent_dry,
+        cooling_gradient_exhausted=cooling_gradient_exhausted,
+        drying_gradient_exhausted=drying_gradient_exhausted,
         intake_worsens_dryness=intake_worsens_dryness,
         cooling_vs_humidity_share=cooling_vs_humidity_share,
         drying_vs_thermal_share=drying_vs_thermal_share,
@@ -570,7 +602,7 @@ def _compute_exhaust_plan(
     max_exhaust: float,
     comfort_max_exhaust: float,
     has_heating_or_dehum: bool,
-) -> tuple[list[ActuatorCommand], float, float, float, str, bool, bool]:
+) -> _ExhaustPlan:
     """Compute PI-modulated exhaust fan commands with conflict balancing and anti-windup."""
     snapshot = ctx.snapshot
     targets = snapshot.targets
@@ -658,16 +690,24 @@ def _compute_exhaust_plan(
         else effective_fan_cap
     )
 
-    # Freeze integral when configured lung-room temp is unknown so PI never winds up blindly.
+    can_integrate_cool = (
+        needs.need_cooling and needs.can_vent_cool and not needs.cooling_gradient_exhausted
+    )
+    can_integrate_dry = (
+        needs.need_drying and needs.can_vent_dry and not needs.drying_gradient_exhausted
+    )
+    # Freeze integral when lung-room temp is unknown or the gradient floor is reached so PI
+    # never winds up blindly while the P-term keeps holding steady airflow (CG-03 / CG-11).
     can_integrate = (
-        ((needs.need_cooling and needs.can_vent_cool) or (needs.need_drying and needs.can_vent_dry))
+        (can_integrate_cool or can_integrate_dry)
         and not needs.lung_temp_unknown
         and not retain_for_heating
         and not retain_for_humidifying
     )
+    exhaust_actuators = by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
     exhaust_held = any(
         a.excluded or (a.manual_hold_until is not None and a.manual_hold_until > now)
-        for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
+        for a in exhaust_actuators
     )
     dt_scale = (
         min(4.0, max(0.1, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS))
@@ -679,23 +719,27 @@ def _compute_exhaust_plan(
         proportional * balance_share if balance_share is not None else proportional
     )
     pre_step_target = min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST
-    clamped_by_balance = balance_share is not None and (
-        balance_share < 0.35 or pre_step_target >= balance_cap - 0.1
-    )
+    # Conditional-integration anti-windup: stop growing integral once output already hits cap.
+    clamped_at_cap = pre_step_target >= balance_cap - 0.1
+    clamped_by_balance = balance_share is not None and balance_share < 0.35
 
-    # Freeze integral when ventilation lacks authority, is held, retains heat, or hits conflict cap;
+    # Freeze integral when ventilation lacks authority, is held, retains heat, or hits cap;
     # gently bleed integral when conflict strongly favors preserving moisture/temp.
-    if balance_share is not None and balance_share < 0.35:
+    if clamped_by_balance:
         pi_integral = max(0.0, pi_integral * (0.8**dt_scale))
-    elif proportional > 0.0 and can_integrate and not exhaust_held and not clamped_by_balance:
+    elif proportional > 0.0 and can_integrate and not exhaust_held and not clamped_at_cap:
         raw_err = max(
-            needs.temp_err if needs.can_vent_cool else 0.0,
-            abs(min(0.0, needs.vpd_err)) * 3.0 if needs.can_vent_dry else 0.0,
-            rh_excess * 0.2 if needs.can_vent_dry else 0.0,
+            needs.temp_err if can_integrate_cool else 0.0,
+            abs(min(0.0, needs.vpd_err)) * 3.0 if can_integrate_dry else 0.0,
+            rh_excess * 0.2 if can_integrate_dry else 0.0,
         )
         if balance_share is not None:
             raw_err *= balance_share
-        pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25 * dt_scale)
+        # Dynamic headroom cap removes the ~1.2 °C dead zone while preventing windup past cap.
+        target_cap_integral = max(
+            0.0, (balance_cap - min_exhaust - scaled_proportional) / _KI_EXHAUST
+        )
+        pi_integral = min(target_cap_integral, pi_integral + raw_err * 0.25 * dt_scale)
     elif not needs.need_cooling and not needs.need_drying:
         pi_integral = max(0.0, pi_integral * (0.6**dt_scale) - 0.5 * dt_scale)
 
@@ -720,6 +764,23 @@ def _compute_exhaust_plan(
         balance_reason=balance_reason,
     )
     desired_exhaust = round(desired_exhaust, 1)
+
+    # P0/P1 exhaust commands bypass manual holds in adapters/base.py; P2/P3 holds cap airflow.
+    hold_constrained = False
+    if not exhaust_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+        for exh in exhaust_actuators:
+            if exh.excluded:
+                continue
+            if exh.manual_hold_until is not None and exh.manual_hold_until > now:
+                held_pct = (
+                    (100.0 if exh.level_pct is None else max(0.0, exh.level_pct))
+                    if exh.is_on
+                    else 0.0
+                )
+                if held_pct < desired_exhaust - DEFAULT_LEVEL_DEADBAND_PCT:
+                    hold_constrained = True
+                    break
+
     exhaust_cmds = [
         ActuatorCommand(
             actuator_id=exh.actuator_id,
@@ -729,16 +790,18 @@ def _compute_exhaust_plan(
             priority=exhaust_prio,
             reason_key=exhaust_reason,
         )
-        for exh in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
+        for exh in exhaust_actuators
     ]
-    return (
-        exhaust_cmds,
-        desired_exhaust,
-        effective_fan_cap,
-        pi_integral,
-        exhaust_reason,
-        dry_cooling_balance,
-        hot_intake_drying_balance,
+    return _ExhaustPlan(
+        commands=exhaust_cmds,
+        desired_exhaust=desired_exhaust,
+        effective_fan_cap=effective_fan_cap,
+        pi_integral=pi_integral,
+        exhaust_reason=exhaust_reason,
+        exhaust_priority=exhaust_prio,
+        dry_cooling_constrained=dry_cooling_balance,
+        hot_intake_drying_constrained=hot_intake_drying_balance,
+        hold_constrained=hold_constrained,
     )
 
 
@@ -1029,15 +1092,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
 
     plan_safety_events: list[SafetyEvent] = []
     needs = _evaluate_climate_needs(ctx, has_exhaust=has_exhaust, safety_events=plan_safety_events)
-    (
-        exhaust_cmds,
-        desired_exhaust,
-        effective_fan_cap,
-        pi_integral,
-        exhaust_reason,
-        dry_cooling_constrained,
-        hot_intake_drying_constrained,
-    ) = _compute_exhaust_plan(
+    exhaust_plan = _compute_exhaust_plan(
         ctx,
         needs,
         min_exhaust=min_exhaust,
@@ -1045,7 +1100,13 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         comfort_max_exhaust=comfort_max_exhaust,
         has_heating_or_dehum=has_heating_or_dehum,
     )
-    commands.extend(exhaust_cmds)
+    desired_exhaust = exhaust_plan.desired_exhaust
+    effective_fan_cap = exhaust_plan.effective_fan_cap
+    pi_integral = exhaust_plan.pi_integral
+    exhaust_reason = exhaust_plan.exhaust_reason
+    dry_cooling_constrained = exhaust_plan.dry_cooling_constrained
+    hot_intake_drying_constrained = exhaust_plan.hot_intake_drying_constrained
+    commands.extend(exhaust_plan.commands)
     commands.extend(
         _compute_circulation_commands(
             snapshot,
@@ -1058,11 +1119,47 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     # Do not report passive cooling/drying when exhaust is held at baseline to retain heat/RH.
     exhaust_retaining = exhaust_reason == "retain_heat_or_moisture"
 
-    # Stage passive exhaust first; engage cooler when venting is unavailable, constrained by a
-    # dry-humidity conflict, or near saturation (>=85% cap). Engage dehum when venting is
-    # unavailable, intentionally held low to retain heat (compressor waste heat helps), or >=75%.
+    # Unified exhaust-authority tracking (CG-02 / CG-05): debounce sustained fan saturation at
+    # >= 95% of effective cap for 3 min before escalating to Lung-Room assist, while gradient
+    # exhaustion, P0/P1 overrides, and manual-hold caps escalate immediately.
+    exhaust_at_cap = (
+        has_exhaust
+        and (needs.need_cooling or needs.need_drying)
+        and not exhaust_retaining
+        and not exhaust_plan.hold_constrained
+        and effective_fan_cap > 0.0
+        and desired_exhaust >= effective_fan_cap * DEFAULT_EXHAUST_SATURATION_RATIO
+    )
+    if exhaust_at_cap:
+        exhaust_saturated_seconds = min(
+            DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS,
+            snapshot.counters.exhaust_saturated_seconds + ctx.dt_seconds,
+        )
+    else:
+        exhaust_saturated_seconds = 0.0
+    exhaust_fan_saturated = (
+        exhaust_at_cap and exhaust_saturated_seconds >= DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
+    )
+
+    cooling_authority_used_up = needs.need_cooling and (
+        needs.cooling_gradient_exhausted
+        or needs.high_temp_override
+        or ctx.light_decision.thermal_shutoff_active
+        or exhaust_fan_saturated
+        or (exhaust_plan.hold_constrained and needs.can_vent_cool)
+    )
+    drying_authority_used_up = needs.need_drying and (
+        needs.drying_gradient_exhausted
+        or needs.mold_risk
+        or exhaust_fan_saturated
+        or (exhaust_plan.hold_constrained and needs.can_vent_dry)
+    )
+
+    # Stage passive exhaust first; engage cooler when exhaust authority is used up, constrained
+    # by a dry-humidity conflict, or near saturation (>=85% cap). Engage dehum when authority
+    # is used up, intentionally held low to retain heat (compressor waste heat helps), or >=75%.
     want_cooler = needs.need_cooling and (
-        not needs.can_vent_cool
+        cooling_authority_used_up
         or dry_cooling_constrained
         or desired_exhaust >= effective_fan_cap * 0.85
     )
@@ -1076,8 +1173,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     want_dehum = (
         needs.need_drying
         and (
-            needs.mold_risk
-            or not needs.can_vent_dry
+            drying_authority_used_up
             or exhaust_retaining
             or hot_intake_drying_constrained
             or desired_exhaust >= effective_fan_cap * 0.75
@@ -1216,8 +1312,8 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             need_humidifying=needs.need_humidifying,
             mold_risk=needs.mold_risk,
             dehum_heat_blocked=dehum_heat_blocked,
-            cooling_saturated=needs.cooling_saturated,
-            drying_saturated=needs.drying_saturated,
+            cooling_saturated=cooling_authority_used_up,
+            drying_saturated=drying_authority_used_up,
             high_temp_override=(
                 needs.high_temp_override or ctx.light_decision.thermal_shutoff_active
             ),
@@ -1285,14 +1381,15 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         headline_reason=reason,
         active_priority=prio,
         pi_integral=round(pi_integral, 4),
+        exhaust_saturated_seconds=round(exhaust_saturated_seconds, 2),
         lung_demand=lung_demand,
         active_moisture_intervention=actual_hum_on or actual_dehum_on,
         unmet_flags=UnmetDemandFlags(
-            dehum=(needs.drying_saturated or needs.mold_risk) and not actual_dehum_on,
+            dehum=drying_authority_used_up and not actual_dehum_on,
             hum=needs.need_humidifying and not actual_hum_on,
             heat=needs.need_heating and not actual_heater_on,
             cool=(
-                (needs.cooling_saturated and not actual_cooler_on)
+                (cooling_authority_used_up and not actual_cooler_on)
                 or needs.high_temp_override
                 or ctx.light_decision.thermal_shutoff_active
             ),

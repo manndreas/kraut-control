@@ -530,6 +530,7 @@ def apply_start_new_run(
         energy_kwh_current_run=0.0,
         lifetime_energy_kwh=prev.lifetime_energy_kwh,
         pi_integral_error=0.0,
+        exhaust_saturated_seconds=0.0,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=None,
         last_tick_utc=now,
@@ -597,6 +598,7 @@ def apply_phase_change(
         run_started_at=run_start,
         phase_started_at=new_phase_start,
         pi_integral_error=0.0,
+        exhaust_saturated_seconds=0.0,
         drying_equilibrium_hours=0.0,
         ppfd_target_dim_pct=None,
     )
@@ -787,6 +789,7 @@ def apply_finish_run(
         energy_kwh_current_run=0.0,
         lifetime_energy_kwh=prev.lifetime_energy_kwh,
         pi_integral_error=0.0,
+        exhaust_saturated_seconds=0.0,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=now,

@@ -617,6 +617,7 @@ class PersistentCounters:
     energy_kwh_current_run: float = 0.0
     lifetime_energy_kwh: float = 0.0
     pi_integral_error: float = 0.0
+    exhaust_saturated_seconds: float = 0.0
     drying_equilibrium_hours: float = 0.0
     last_door_open_utc: datetime | None = None
     last_tick_utc: datetime | None = None

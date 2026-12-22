@@ -16,6 +16,7 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    PriorityTier,
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
@@ -42,6 +43,10 @@ class SimulationSummary:
     simultaneous_heat_and_cool_ticks: int
     simultaneous_hum_and_dehum_ticks: int
     status_counts: dict[str, int]
+    max_exhaust_pct: float = 0.0
+    cooler_on_ticks: int = 0
+    lung_cool_request_ticks: int = 0
+    exhaust_min_drop_while_warm_ticks: int = 0
 
 
 def _rh_from_ah(temp_c: float, ah_g_m3: float) -> float:
@@ -62,6 +67,9 @@ def run_simulation(
     lung_rh_pct: float = 46.0,
     temp_sensor_outage_hours: tuple[float, float] | None = None,
     lung_rh_available: bool = True,
+    exhaust_hold_pct: float | None = None,
+    include_tent_cooler: bool = True,
+    led_heat_c_min: float = 0.42,
 ) -> SimulationSummary:
     """Simulate coupled tent thermodynamics driven by ``evaluate_tick`` over ``hours``."""
     if hours <= 0:
@@ -82,16 +90,24 @@ def run_simulation(
     tent_temp = 22.0
     tent_ah = absolute_humidity_g_m3(tent_temp, 52.0)
     lung_ah = absolute_humidity_g_m3(lung_temp_c, lung_rh_pct)
+    hold_until = now + timedelta(hours=hours + 1) if exhaust_hold_pct is not None else None
 
     act_state: dict[str, ActuatorStateSnapshot] = {
         "light.led": ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
-        "fan.exhaust": ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 25.0),
+        "fan.exhaust": ActuatorStateSnapshot(
+            "fan.exhaust",
+            ActuatorRole.EXHAUST_FAN,
+            (exhaust_hold_pct is None or exhaust_hold_pct > 0.0),
+            25.0 if exhaust_hold_pct is None else exhaust_hold_pct,
+            manual_hold_until=hold_until,
+        ),
         "fan.circ": ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
         "hum.tent": ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
         "dehum.tent": ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
         "heater.tent": ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
-        "cooler.tent": ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
     }
+    if include_tent_cooler:
+        act_state["cooler.tent"] = ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False)
 
     counters = PersistentCounters(run_started_at=now, phase_started_at=now)
     total_steps = max(1, int((hours * 3600) // step_seconds))
@@ -105,6 +121,10 @@ def run_simulation(
     vpd_count = 0
     heat_cool_conflicts = 0
     hum_dehum_conflicts = 0
+    max_exhaust_pct = 0.0
+    cooler_on_ticks = 0
+    lung_cool_request_ticks = 0
+    exhaust_min_drop_while_warm_ticks = 0
     status_counts: dict[str, int] = {}
 
     for step_idx in range(total_steps):
@@ -141,10 +161,26 @@ def run_simulation(
             vpd_sum += res.growbox_metrics.leaf_vpd_kpa
             vpd_count += 1
 
+        if res.lung_room_demand is not None and res.lung_room_demand.request_cool:
+            lung_cool_request_ticks += 1
+
         # Apply commands and verify mutual-exclusion invariants
         cmd_by_role = {c.role: c for c in res.commands}
+        exh_cmd = cmd_by_role.get(ActuatorRole.EXHAUST_FAN)
+        if exh_cmd is not None and exh_cmd.level_pct is not None:
+            max_exhaust_pct = max(max_exhaust_pct, exh_cmd.level_pct)
+            active_band = targets.day_temp_c if res.is_lights_on else targets.night_temp_c
+            if (
+                observed_tent_temp is not None
+                and observed_tent_temp > active_band.high + 0.2
+                and observed_tent_temp > lung_temp_c + 0.55
+                and exh_cmd.level_pct <= cfg.min_exhaust_pct + 0.1
+            ):
+                exhaust_min_drop_while_warm_ticks += 1
         heater_cmd = cmd_by_role.get(ActuatorRole.HEATER)
         cooler_cmd = cmd_by_role.get(ActuatorRole.COOLER)
+        if cooler_cmd is not None and cooler_cmd.turn_on:
+            cooler_on_ticks += 1
         if (
             heater_cmd is not None
             and cooler_cmd is not None
@@ -159,6 +195,13 @@ def run_simulation(
 
         for cmd in res.commands:
             prev = act_state[cmd.actuator_id]
+            # Mirror adapters/base.py: P2/P3 commands are skipped while a manual hold is active.
+            if (
+                prev.manual_hold_until is not None
+                and prev.manual_hold_until > now
+                and not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            ):
+                continue
             changed_at = now if prev.is_on != cmd.turn_on else (prev.last_changed_at or now)
             level_pct = 100.0 if cmd.level_pct is None else cmd.level_pct
             power_w = (
@@ -173,6 +216,7 @@ def run_simulation(
                 level_pct=cmd.level_pct,
                 power_w=power_w,
                 last_changed_at=changed_at,
+                manual_hold_until=prev.manual_hold_until,
             )
 
         # First-order lumped tent energy & moisture balance (bounded mixing for large dt)
@@ -185,14 +229,15 @@ def run_simulation(
         air_exchange_rate = 0.04 + 0.45 * (exh_pct / 100.0)
         mix_fraction = min(1.0, air_exchange_rate * dt_min)
 
-        led_heat_c_min = 0.42 * (light_pct / 100.0)
+        led_heat_c_min_eff = led_heat_c_min * (light_pct / 100.0)
         heater_c_min = 0.35 if act_state["heater.tent"].is_on else 0.0
-        cooler_c_min = -0.45 if act_state["cooler.tent"].is_on else 0.0
+        cooler_act = act_state.get("cooler.tent")
+        cooler_c_min = -0.45 if (cooler_act is not None and cooler_act.is_on) else 0.0
         dehum_heat_c_min = 0.14 if act_state["dehum.tent"].is_on else 0.0
         hum_cool_c_min = -0.04 if act_state["hum.tent"].is_on else 0.0
 
         tent_temp += (lung_temp_c - tent_temp) * mix_fraction + (
-            led_heat_c_min + heater_c_min + cooler_c_min + dehum_heat_c_min + hum_cool_c_min
+            led_heat_c_min_eff + heater_c_min + cooler_c_min + dehum_heat_c_min + hum_cool_c_min
         ) * dt_min
 
         transpiration_g_m3_min = 0.32 if light_pct > 0.0 else 0.09
@@ -220,6 +265,10 @@ def run_simulation(
         simultaneous_heat_and_cool_ticks=heat_cool_conflicts,
         simultaneous_hum_and_dehum_ticks=hum_dehum_conflicts,
         status_counts=status_counts,
+        max_exhaust_pct=round(max_exhaust_pct, 1),
+        cooler_on_ticks=cooler_on_ticks,
+        lung_cool_request_ticks=lung_cool_request_ticks,
+        exhaust_min_drop_while_warm_ticks=exhaust_min_drop_while_warm_ticks,
     )
 
 

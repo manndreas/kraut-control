@@ -2141,3 +2141,389 @@ def test_cg11_lung_room_partial_sensors_and_integral_freeze() -> None:
     )
     assert no_room_rh_sim.simultaneous_heat_and_cool_ticks == 0
     assert no_room_rh_sim.max_temp_c < 29.0
+
+
+def test_cg01_dynamic_pi_integral_reaches_cap_without_dead_zone() -> None:
+    """Sustained moderate thermal error climbs past 73% to cap, staging cooler and Lung Room."""
+    t0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day high = 25.0 °C
+    counters = PersistentCounters(last_tick_utc=t0)
+    actuators = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+        ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+    )
+
+    cooler_engaged_at_pct: float | None = None
+    last_res = None
+    # Step 300 ticks × 30 s (150 min) at constant +0.5 °C error (previously stuck forever at 73%).
+    for step in range(1, 301):
+        now = t0 + timedelta(seconds=30 * step)
+        res = evaluate_tick(
+            TickSnapshot(
+                now_utc=now,
+                local_time=time(12, 0),
+                operating_mode=OperatingMode.AUTOPILOT,
+                targets=flower,
+                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.5, 50.0),
+                lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 48.0),
+                actuators=actuators,
+                counters=counters,
+            )
+        )
+        counters = res.counters
+        last_res = res
+        exh = next(c for c in res.commands if c.role is ActuatorRole.EXHAUST_FAN)
+        cooler = next(c for c in res.commands if c.role is ActuatorRole.COOLER)
+        if cooler.turn_on and cooler_engaged_at_pct is None:
+            cooler_engaged_at_pct = exh.level_pct
+
+    assert last_res is not None
+    final_exh = next(c for c in last_res.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert final_exh.level_pct == pytest.approx(100.0)
+    assert cooler_engaged_at_pct is not None
+    assert cooler_engaged_at_pct >= 85.0
+    # Conditional-integration anti-windup stops integral at exact cap headroom (33.5, not unbounded)
+    assert last_res.counters.pi_integral_error == pytest.approx(33.5, abs=0.1)
+    assert last_res.counters.exhaust_saturated_seconds == pytest.approx(180.0)
+    assert last_res.lung_room_demand is not None
+    assert last_res.lung_room_demand.request_cool is True
+
+    # Once temperature returns inside band, PI integral bleeds cleanly and saturation resets
+    in_band = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=30 * 301),
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 48.0),
+            actuators=actuators,
+            counters=counters,
+        )
+    )
+    assert in_band.counters.pi_integral_error < counters.pi_integral_error
+    assert in_band.counters.exhaust_saturated_seconds == 0.0
+
+
+def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() -> None:
+    """Fan saturation debounces 180 s before Lung-Room escalation; P1 overrides act immediately."""
+    t0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day high = 25.0 °C
+    exh_only = (ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),)
+
+    # 1) Exhaust pinned at 100% (tent 30 °C, room 20.5 °C -> gradient still strong, no tent cooler):
+    # Must debounce for 180 s before firing Lung-Room cooling and unmet_cooling_hours.
+    counters = PersistentCounters(last_tick_utc=t0)
+    for step in range(1, 6):  # 30..150 s (< 180 s)
+        res = evaluate_tick(
+            TickSnapshot(
+                now_utc=t0 + timedelta(seconds=30 * step),
+                local_time=time(12, 0),
+                operating_mode=OperatingMode.AUTOPILOT,
+                targets=flower,
+                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.0, 50.0),
+                lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 48.0),
+                actuators=exh_only,
+                counters=counters,
+            )
+        )
+        counters = res.counters
+        assert res.counters.exhaust_saturated_seconds == pytest.approx(30.0 * step)
+        assert res.lung_room_demand is not None
+        assert res.lung_room_demand.request_cool is False
+        assert res.counters.unmet_demand.unmet_cooling_hours == 0.0
+
+    # At 180 s (step 6): fan saturation flips True -> Lung-Room cooling & unmet_cooling engage!
+    sat_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=180),
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 48.0),
+            actuators=exh_only,
+            counters=counters,
+        )
+    )
+    assert sat_res.counters.exhaust_saturated_seconds == pytest.approx(180.0)
+    assert sat_res.lung_room_demand is not None
+    assert sat_res.lung_room_demand.request_cool is True
+    assert sat_res.counters.unmet_demand.unmet_cooling_hours > 0.0
+
+    # 2) Drying fan saturation (>= 95% for 180 s with drier intake) requests Lung-Room dehumidify
+    dry_sat = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=210),
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 57.5),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 38.0),
+            actuators=exh_only,
+            counters=PersistentCounters(
+                last_tick_utc=t0 + timedelta(seconds=180),
+                pi_integral_error=30.0,
+                exhaust_saturated_seconds=180.0,
+            ),
+        )
+    )
+    assert dry_sat.lung_room_demand is not None
+    assert dry_sat.lung_room_demand.request_dehumidify is True
+    assert dry_sat.counters.unmet_demand.unmet_dehumidify_hours > 0.0
+
+    # 3) P1 thermal dimming (> 31 °C) escalates to Lung-Room cooling immediately (0 s debounce)
+    p1_hot = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 31.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 48.0),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+            ),
+            counters=PersistentCounters(),
+        )
+    )
+    assert p1_hot.lung_room_demand is not None
+    assert p1_hot.lung_room_demand.request_cool is True
+
+    # 4) Quiet-hours fan cap (45%) counts as saturated after 180 s when tent stays warm
+    quiet_sat = evaluate_tick(
+        TickSnapshot(
+            now_utc=t0 + timedelta(seconds=180),
+            local_time=time(23, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.5, 50.0),  # night high = 21.0 °C
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 48.0),
+            config=ControllerConfig(
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(22, 0),
+                quiet_hours_end=time(7, 0),
+                quiet_max_fan_pct=45.0,
+            ),
+            actuators=exh_only,
+            counters=PersistentCounters(
+                last_tick_utc=t0 + timedelta(seconds=150),
+                exhaust_saturated_seconds=150.0,
+            ),
+        )
+    )
+    assert quiet_sat.lung_room_demand is not None
+    assert quiet_sat.lung_room_demand.request_cool is True
+
+    # 5) Closed-loop simulator under high LED heat without tent cooler climbs past 73% to 100%
+    #    and escalates cooling demand to the Lung Room once fan saturation debounces.
+    hot_sim = run_simulation(
+        phase=GrowthPhase.EARLY_FLOWER,
+        hours=8,
+        step_seconds=60,
+        lung_temp_c=23.0,
+        lung_rh_pct=46.0,
+        include_tent_cooler=False,
+        led_heat_c_min=1.25,
+    )
+    assert hot_sim.max_exhaust_pct >= 99.0
+    assert hot_sim.lung_cool_request_ticks > 0
+    assert hot_sim.simultaneous_heat_and_cool_ticks == 0
+
+
+def test_cg03_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> None:
+    """Within 0.5..1.2 °C of intake, exhaust holds P-term without dropping to min or winding up."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    prev = now - timedelta(seconds=30)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day high = 25.0 °C
+
+    # 1) Cooling gradient in [0.5, 1.2] °C: tent 26.0 °C, room 25.0 °C (delta = 1.0 °C).
+    #    P-term must remain active (41% + 2*I), integral freezes at 5.0, cooler & room assist!
+    floor_cool = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.0, 48.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),
+                ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+            ),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=5.0),
+        )
+    )
+    fc_cmds = {c.role: c for c in floor_cool.commands}
+    assert fc_cmds[ActuatorRole.EXHAUST_FAN].level_pct == pytest.approx(51.0)
+    assert fc_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "passive_exhaust_cooling"
+    assert floor_cool.counters.pi_integral_error == pytest.approx(5.0)
+    assert fc_cmds[ActuatorRole.COOLER].turn_on is True
+    assert floor_cool.lung_room_demand is not None
+    assert floor_cool.lung_room_demand.request_cool is True
+
+    # 2) Below 0.5 °C physical deadband (tent 26.0 °C, room 25.8 °C): exhaust drops to min_exhaust
+    no_grad = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.8, 48.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=5.0),
+        )
+    )
+    ng_exh = next(c for c in no_grad.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert ng_exh.level_pct == pytest.approx(25.0)
+    assert no_grad.counters.pi_integral_error == pytest.approx(5.0)
+
+    # 3) Drying gradient in (0.5, 0.6] g/m³: keeps drying P-term, freezes integral, engages dehum
+    #    24.0 °C / 55.0% RH => AH ≈ 11.98 g/m³; 24.0 °C / 52.5% RH => AH ≈ 11.43 g/m³ (Δ ≈ 0.55)
+    floor_dry = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 52.5),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=3.0),
+        )
+    )
+    fd_cmds = {c.role: c for c in floor_dry.commands}
+    assert (fd_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
+    assert floor_dry.counters.pi_integral_error == pytest.approx(3.0)
+    assert fd_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+    assert floor_dry.lung_room_demand is not None
+    assert floor_dry.lung_room_demand.request_dehumidify is True
+
+    # 4) Closed-loop simulator near intake temperature: zero limit-cycle drops to min_exhaust
+    near_intake_sim = run_simulation(
+        phase=GrowthPhase.LATE_FLOWER,
+        hours=8,
+        step_seconds=60,
+        lung_temp_c=24.0,
+        lung_rh_pct=46.0,
+        include_tent_cooler=False,
+    )
+    assert near_intake_sim.exhaust_min_drop_while_warm_ticks == 0
+    assert near_intake_sim.simultaneous_heat_and_cool_ticks == 0
+
+
+def test_cg05_manual_exhaust_hold_awareness_escalates_cooler_dehum_and_lung_room() -> None:
+    """Manual hold below desired exhaust triggers tent cooler/dehum & Lung-Room assist."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    prev = now - timedelta(seconds=30)
+    hold_until = now + timedelta(minutes=25)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day high = 25.0 °C
+
+    # 1) Exhaust held low at 30% while tent is +1.0 °C (desired = 41%): cooler & Lung Room step in!
+    held_low_cool = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 48.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "fan.exh",
+                    ActuatorRole.EXHAUST_FAN,
+                    True,
+                    30.0,
+                    manual_hold_until=hold_until,
+                ),
+                ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+            ),
+            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=2.0),
+        )
+    )
+    hlc_cmds = {c.role: c for c in held_low_cool.commands}
+    assert hlc_cmds[ActuatorRole.COOLER].turn_on is True
+    assert held_low_cool.lung_room_demand is not None
+    assert held_low_cool.lung_room_demand.request_cool is True
+    assert held_low_cool.counters.pi_integral_error == pytest.approx(2.0)
+
+    # 2) Exhaust held OFF during drying need: tent dehumidifier & Lung-Room dehumidify step in!
+    held_off_dry = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 56.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "fan.exh",
+                    ActuatorRole.EXHAUST_FAN,
+                    False,
+                    0.0,
+                    manual_hold_until=hold_until,
+                ),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+            counters=PersistentCounters(last_tick_utc=prev),
+        )
+    )
+    hod_cmds = {c.role: c for c in held_off_dry.commands}
+    assert hod_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+    assert held_off_dry.lung_room_demand is not None
+    assert held_off_dry.lung_room_demand.request_dehumidify is True
+
+    # 3) Exhaust held HIGH (80% >= 41% desired) or binary ON (level_pct=None): NOT constrained
+    for level in (80.0, None):
+        held_high = evaluate_tick(
+            TickSnapshot(
+                now_utc=now,
+                local_time=time(12, 0),
+                operating_mode=OperatingMode.AUTOPILOT,
+                targets=flower,
+                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
+                lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 48.0),
+                actuators=(
+                    ActuatorStateSnapshot(
+                        "fan.exh_excl",
+                        ActuatorRole.EXHAUST_FAN,
+                        False,
+                        0.0,
+                        excluded=True,
+                    ),
+                    ActuatorStateSnapshot(
+                        "fan.exh",
+                        ActuatorRole.EXHAUST_FAN,
+                        True,
+                        level,
+                        manual_hold_until=hold_until,
+                    ),
+                    ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+                ),
+                counters=PersistentCounters(last_tick_utc=prev),
+            )
+        )
+        hh_cmds = {c.role: c for c in held_high.commands}
+        assert hh_cmds[ActuatorRole.COOLER].turn_on is False
+        assert held_high.lung_room_demand is not None
+        assert held_high.lung_room_demand.request_cool is False
+
+    # 4) Closed-loop simulator with exhaust held at 30%: tent cooler compensates & holds temp
+    held_sim = run_simulation(
+        phase=GrowthPhase.EARLY_FLOWER,
+        hours=8,
+        step_seconds=60,
+        lung_temp_c=22.5,
+        lung_rh_pct=46.0,
+        exhaust_hold_pct=30.0,
+        led_heat_c_min=0.85,
+    )
+    assert held_sim.cooler_on_ticks > 0
+    assert held_sim.max_temp_c < 29.0
+    assert held_sim.simultaneous_heat_and_cool_ticks == 0

@@ -126,6 +126,7 @@ class CounterUpdateInput:
     last_door_open: datetime | None
     ppfd_target_dim_pct: float | None
     thermal_shutoff_latched: bool
+    new_exhaust_saturated_seconds: float = 0.0
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
@@ -758,6 +759,7 @@ def update_counters(
             energy_kwh_current_run=energy_kwh,
             lifetime_energy_kwh=lifetime_kwh,
             pi_integral_error=inp.new_pi_integral,
+            exhaust_saturated_seconds=inp.new_exhaust_saturated_seconds,
             drying_equilibrium_hours=eq_hours,
             last_door_open_utc=inp.last_door_open,
             last_tick_utc=snapshot.now_utc,

@@ -55,6 +55,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Unified exhaust-authority control, dynamic PI headroom & manual-hold
+  awareness (`STORAGE_MINOR_VERSION` 11):** Replaced the fixed `+40%` exhaust
+  PI integral cap with dynamic headroom scaling up to the effective fan cap (so
+  sustained moderate heat or humidity errors smoothly ramp exhaust to `100%`
+  and reach tent cooler/dehumidifier staging thresholds without a `~1.2 °C`
+  dead zone), separated physical intake feasibility from the asymptotic
+  gradient floor so exhaust holds steady proportional airflow instead of
+  limit-cycling down to minimum speed within `1.2 °C` of the Lung Room, added a
+  `3-minute` debounced fan-saturation signal (`exhaust_saturated_seconds`) plus
+  immediate `P0`/`P1` escalation into Lung-Room assist and unmet-demand
+  counters, and made the climate planner aware of active manual exhaust holds
+  below the requested fan speed so tent appliances and Lung-Room assist can
+  compensate.
 - **Unified domain read models & run resolution:** Consolidated growbox alert
   evaluation (`evaluate_growbox_alerts`), carbon-filter wear calculation,
   stability scoring, mold assessments, run-summary metrics, and active /
