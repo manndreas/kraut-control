@@ -24,6 +24,7 @@ Original idea numbers are preserved so references from
 | **18** | Setup Capabilities Overview & Data-Driven Hardware Recommendations | `M` | `v0.10.0` |
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
 | **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
+| **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
 
 ---
 
@@ -189,3 +190,19 @@ Original idea numbers are preserved so references from
   Devices cards, displaying a compact 5-tier priority stack (`P0`–`P4`) with the
   active tier highlighted, its detailed explanation, and an offline deep-link
   to Field Guide Handbook Chapter 10.
+
+### 25. "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor)
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`
+- **Summary:** Added additive `LimitInfo` metadata (`user_max`, `user_min`,
+  `quiet_hours`, `drying_cap`, `lung_room_cap`, `light_max`, `light_min_dim`)
+  to constrained exhaust, circulation, grow-light, and Lung-Room KWL commands
+  (`>= 5 pp` delta), a `10 min` out-of-band relevance filter with decay
+  hysteresis (immediate warning escalation when `max_exhaust_speed` clips a
+  `P0`/`P1` safety purge), the `limited_actuators` diagnostic attribute on
+  `sensor.<growbox>_status`, compact **Limited** row chips (with 1-tap setting
+  `more-info`) on the Regulated Devices card, summary chips on Status and
+  Overview cards, and separate `user_capped_*_hours` counters
+  (`STORAGE_MINOR_VERSION` 15) so Setup Advisor recommends raising existing
+  user limits before buying hardware.

@@ -42,7 +42,7 @@ from ...i18n import (
     t_or,
     t_section,
 )
-from ...identifiers import entry_display_name, friendly_entity_name
+from ...identifiers import entry_display_name, friendly_entity_name, strip_actuator_role_prefix
 from ...models import KrautControlConfigEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
@@ -55,6 +55,7 @@ from ..schemas import (
     OverviewCuringPayload,
     OverviewDryingPayload,
     OverviewLightPayload,
+    OverviewLimitedActuatorItem,
     OverviewMetricsPayload,
     OverviewMetricStatus,
     OverviewStatusPayload,
@@ -540,8 +541,21 @@ def _build_status_payload(
         )
 
     excluded_ids = overrides.excluded_entity_ids
+    relevant_limits: list[OverviewLimitedActuatorItem] = [
+        {
+            "actuator_id": strip_actuator_role_prefix(item.actuator_id),
+            "role": item.role.value,
+            "role_label": t_or(resolved_lang, f"logbook.roles.{item.role.value}", item.role.value),
+            "kind": item.kind,
+            "unconstrained_pct": round(item.unconstrained_pct, 1),
+            "applied_pct": round(item.applied_pct, 1),
+            "safety_purge_capped": item.safety_purge_capped,
+        }
+        for item in data.result.limited_actuators
+        if item.relevant
+    ]
 
-    return {
+    status_payload: OverviewStatusPayload = {
         "state": status_val,
         "label": status_label,
         "reason": reason_text,
@@ -553,6 +567,9 @@ def _build_status_payload(
         "excluded_actuator_names": [friendly_entity_name(hass, eid) for eid in excluded_ids],
         "timers": timers,
     }
+    if relevant_limits:
+        status_payload["limited_actuators"] = relevant_limits
+    return status_payload
 
 
 def _build_light_summary(

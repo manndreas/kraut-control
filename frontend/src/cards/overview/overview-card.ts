@@ -68,6 +68,7 @@ import {
   resolveCameraPreviewUrl,
   resolveClimateConflictChip,
   resolveConfigFormLang,
+  resolveLimitedSettingsChip,
   resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
   resolveOverviewCardTone,
@@ -898,6 +899,7 @@ export class KrautControlOverviewCard extends LitElement {
     const excludedCount = data.status.excluded_actuators_count ?? 0;
     const excludedNames = data.status.excluded_actuator_names ?? [];
     const conflictChip = resolveClimateConflictChip(data.status.climate_conflict, statusLabels);
+    const limitedChip = resolveLimitedSettingsChip(data.status.limited_actuators, statusLabels);
     const phaseColor = phaseAccentColor(data.phase);
     const growboxName = data.growbox || "";
     const phaseLabel = data.phase_label || data.phase || "";
@@ -984,7 +986,7 @@ export class KrautControlOverviewCard extends LitElement {
           </div>
 
           ${
-            timers.length > 0 || excludedCount > 0 || conflictChip !== null
+            timers.length > 0 || excludedCount > 0 || conflictChip !== null || limitedChip !== null
               ? html`<div class="ov-override-chips">
                   ${
                     conflictChip
@@ -999,6 +1001,25 @@ export class KrautControlOverviewCard extends LitElement {
                               ? html`<kc-tooltip
                                   label=${conflictChip.label}
                                   text=${conflictChip.detail}
+                                ></kc-tooltip>`
+                              : nothing
+                          }
+                        </span>`
+                      : nothing
+                  }
+                  ${
+                    limitedChip
+                      ? html`<span
+                          class="kc-chip ov-chip ${limitedChip.isWarning ? "kind-limited_warning" : "kind-limited_info"}"
+                          data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
+                        >
+                          <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
+                          <span>${limitedChip.label}</span>
+                          ${
+                            limitedChip.detail
+                              ? html`<kc-tooltip
+                                  label=${limitedChip.label}
+                                  text=${limitedChip.detail}
                                 ></kc-tooltip>`
                               : nothing
                           }

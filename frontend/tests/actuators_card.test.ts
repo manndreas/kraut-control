@@ -1694,3 +1694,129 @@ test("Lit Actuators card shows plural German fault chip without Resume all when 
     el.remove();
   }
 });
+
+test("Lit Actuators card renders interactive and static limit chips with warning escalation and setting more-info", async () => {
+  const moreInfoIds: string[] = [];
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ language: "en", show_header: false });
+    el.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [
+            {
+              actuator_id: "fan.exh",
+              name: "Exhaust Fan",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "exhaust_fan",
+              role_label: "Exhaust fan",
+              icon: "mdi:fan",
+              capability_kind: "variable",
+              actual_is_on: true,
+              actual_level_pct: 60,
+              actual_label: "60%",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: 60,
+              target_preset_mode: null,
+              target_label: "60%",
+              priority: "P1",
+              reason_key: "mold_guard_purge",
+              reason_label: "mold & dew-point guard purge",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 18,
+              limit: {
+                kind: "user_max",
+                unconstrained_pct: 100,
+                applied_pct: 60,
+                safety_purge_capped: true,
+                relevant: true,
+                setting_entity_id: "number.tent_maximum_exhaust_speed",
+              },
+            },
+            {
+              actuator_id: "fan.circ",
+              name: "Circulation Fan",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "circulation_fan",
+              role_label: "Circulation fan",
+              icon: "mdi:weather-windy",
+              capability_kind: "variable",
+              actual_is_on: true,
+              actual_level_pct: 25,
+              actual_label: "25%",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: 25,
+              target_preset_mode: null,
+              target_label: "25%",
+              priority: "P3",
+              reason_key: "drying_gentle_anti_case_hardening",
+              reason_label: "gentle drying circulation",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 5,
+              limit: {
+                kind: "drying_cap",
+                unconstrained_pct: 75,
+                applied_pct: 25,
+                safety_purge_capped: false,
+                relevant: false,
+                setting_entity_id: null,
+              },
+            },
+          ],
+        }) as unknown as T,
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    const warnWrap = root.querySelector('[data-limit-kind="user_max"][data-limit-warning="true"]');
+    assert.ok(warnWrap);
+    const settingBtn = warnWrap.querySelector<HTMLButtonElement>("button.ac-limit-chip.is-warning");
+    assert.ok(settingBtn);
+    assert.ok(settingBtn.textContent?.includes("Limited: max 60%"));
+    assert.ok(warnWrap.querySelector("kc-tooltip"));
+    settingBtn.click();
+    assert.equal(moreInfoIds.at(-1), "number.tent_maximum_exhaust_speed");
+
+    const staticWrap = root.querySelector(
+      '[data-limit-kind="drying_cap"][data-limit-warning="false"]',
+    );
+    assert.ok(staticWrap);
+    assert.equal(staticWrap.querySelector("button"), null);
+    assert.ok(
+      staticWrap.querySelector("span.ac-limit-chip")?.textContent?.includes("Limited: drying 25%"),
+    );
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    el.remove();
+  }
+});

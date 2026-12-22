@@ -113,6 +113,10 @@ ADVISOR_STATUS_BOTTLENECK: Final = "bottleneck"
 
 _RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
     "add_leak_sensor": "safety_sensors",
+    "raise_exhaust_limit": "exhaust",
+    "raise_circulation_limit": "circulation",
+    "raise_light_limit": "light",
+    "raise_lung_ventilation_limit": "lung_room",
     "add_dehumidifier": "dehumidification",
     "add_dome_or_humidifier": "humidification",
     "add_humidifier": "humidification",
@@ -660,76 +664,35 @@ def build_capability_matrix(
     return tuple(sorted(raw_items, key=lambda item: _IMPORTANCE_ORDER.get(item.importance, 99)))
 
 
-def _collect_climate_recommendations(
-    entry: ConfigEntry[Any],
+def _append_cooling_recommendations(
+    recs: list[HardwareRecommendation],
+    suppressed_room_ok: set[str],
     cap_by_key: dict[str, CapabilityItem],
     *,
-    unmet_demand: UnmetDemandCounters,
-    active_phase: GrowthPhase,
+    cool_pct: float,
+    sat_cool_pct: float,
+    cap_exh_pct: float,
     observed: float,
-) -> tuple[list[HardwareRecommendation], set[str]]:
-    recs: list[HardwareRecommendation] = []
-    suppressed_room_ok: set[str] = set()
-    dehum_pct = _bounded_pct(unmet_demand.unmet_dehumidify_hours, observed)
-    hum_pct = _bounded_pct(unmet_demand.unmet_humidify_hours, observed)
-    heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
-    cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
-    sat_hum_pct = _bounded_pct(unmet_demand.saturated_humidify_hours, observed)
-    sat_cool_pct = _bounded_pct(unmet_demand.saturated_cooling_hours, observed)
-    conflict_pct = _bounded_pct(unmet_demand.heat_humidity_conflict_hours, observed)
-    is_post_harvest = active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING)
-
-    if dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
-        recs.append(
-            HardwareRecommendation(
-                code="add_dehumidifier",
-                priority="P1",
-                observed_pct=dehum_pct,
-                observed_hours=observed,
-            )
-        )
-    if hum_pct >= 10.0 and cap_by_key["humidification"].tier == TIER_NONE:
-        hum_code = (
-            "add_dome_or_humidifier"
-            if active_phase is GrowthPhase.SEEDLING
-            and not bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
-            else "add_humidifier"
-        )
-        recs.append(
-            HardwareRecommendation(
-                code=hum_code,
-                priority="P3",
-                observed_pct=hum_pct,
-                observed_hours=observed,
-            )
-        )
-    elif cap_by_key["humidification"].tier != TIER_NONE:
-        hum_bottleneck_pct = max(hum_pct, sat_hum_pct, conflict_pct)
-        if hum_bottleneck_pct >= 10.0:
-            suppressed_room_ok.add("lung_room")
-            recs.append(
-                HardwareRecommendation(
-                    code="humidifier_at_capacity_or_heat_conflict",
-                    priority="P3",
-                    observed_pct=hum_bottleneck_pct,
-                    observed_hours=observed,
-                )
-            )
-    if heat_pct >= 10.0 and cap_by_key["heating"].tier == TIER_NONE:
-        recs.append(
-            HardwareRecommendation(
-                code="add_heater",
-                priority="P3",
-                observed_pct=heat_pct,
-                observed_hours=observed,
-            )
-        )
-    # Heat stress uses a tighter 8% threshold and prefers cheaper fixes (dimmable light,
-    # then EC exhaust) before recommending dedicated AC/shading hardware.
+    is_post_harvest: bool,
+    exhaust_is_variable: bool,
+    exhaust_limit_recommended: bool,
+) -> bool:
+    """Append cooling or exhaust-limit recommendations; return updated exhaust_limit_recommended."""
     if cool_pct >= 8.0:
-        # Suppress "room_ok" on cooling/lung_room even when the bottleneck routes to light.
+        # Suppress "room_ok" on cooling/lung_room even when the bottleneck routes to light/exhaust.
         suppressed_room_ok.add("cooling")
         suppressed_room_ok.add("lung_room")
+        if exhaust_is_variable and cap_exh_pct >= 5.0:
+            if not exhaust_limit_recommended:
+                recs.append(
+                    HardwareRecommendation(
+                        code="raise_exhaust_limit",
+                        priority="P2",
+                        observed_pct=cap_exh_pct,
+                        observed_hours=observed,
+                    )
+                )
+            return True
         if not is_post_harvest and cap_by_key["light"].tier == TIER_ON_OFF:
             recs.append(
                 HardwareRecommendation(
@@ -766,7 +729,8 @@ def _collect_climate_recommendations(
                     observed_hours=observed,
                 )
             )
-    elif cap_by_key["cooling"].tier != TIER_NONE and sat_cool_pct >= 10.0:
+        return exhaust_limit_recommended
+    if cap_by_key["cooling"].tier != TIER_NONE and sat_cool_pct >= 10.0:
         suppressed_room_ok.add("lung_room")
         recs.append(
             HardwareRecommendation(
@@ -776,6 +740,170 @@ def _collect_climate_recommendations(
                 observed_hours=observed,
             )
         )
+    return exhaust_limit_recommended
+
+
+def _append_user_cap_recommendations(
+    recs: list[HardwareRecommendation],
+    suppressed_room_ok: set[str],
+    *,
+    cap_exh_pct: float,
+    cap_circ_pct: float,
+    cap_light_pct: float,
+    cap_lung_vent_pct: float,
+    observed: float,
+    is_post_harvest: bool,
+    exhaust_limit_recommended: bool,
+) -> None:
+    """Append standalone P3 setting-adjustment recommendations when user caps bind >= 10%."""
+    if cap_exh_pct >= 10.0 and not exhaust_limit_recommended:
+        suppressed_room_ok.add("lung_room")
+        recs.append(
+            HardwareRecommendation(
+                code="raise_exhaust_limit",
+                priority="P3",
+                observed_pct=cap_exh_pct,
+                observed_hours=observed,
+            )
+        )
+    if cap_circ_pct >= 10.0:
+        recs.append(
+            HardwareRecommendation(
+                code="raise_circulation_limit",
+                priority="P3",
+                observed_pct=cap_circ_pct,
+                observed_hours=observed,
+            )
+        )
+    if not is_post_harvest and cap_light_pct >= 10.0:
+        recs.append(
+            HardwareRecommendation(
+                code="raise_light_limit",
+                priority="P3",
+                observed_pct=cap_light_pct,
+                observed_hours=observed,
+            )
+        )
+    if cap_lung_vent_pct >= 10.0:
+        suppressed_room_ok.add("lung_room")
+        recs.append(
+            HardwareRecommendation(
+                code="raise_lung_ventilation_limit",
+                priority="P3",
+                observed_pct=cap_lung_vent_pct,
+                observed_hours=observed,
+            )
+        )
+
+
+def _collect_climate_recommendations(
+    entry: ConfigEntry[Any],
+    cap_by_key: dict[str, CapabilityItem],
+    *,
+    unmet_demand: UnmetDemandCounters,
+    active_phase: GrowthPhase,
+    observed: float,
+) -> tuple[list[HardwareRecommendation], set[str]]:
+    recs: list[HardwareRecommendation] = []
+    suppressed_room_ok: set[str] = set()
+    dehum_pct = _bounded_pct(unmet_demand.unmet_dehumidify_hours, observed)
+    hum_pct = _bounded_pct(unmet_demand.unmet_humidify_hours, observed)
+    heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
+    cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
+    sat_hum_pct = _bounded_pct(unmet_demand.saturated_humidify_hours, observed)
+    sat_cool_pct = _bounded_pct(unmet_demand.saturated_cooling_hours, observed)
+    conflict_pct = _bounded_pct(unmet_demand.heat_humidity_conflict_hours, observed)
+    cap_exh_pct = _bounded_pct(unmet_demand.user_capped_exhaust_hours, observed)
+    cap_circ_pct = _bounded_pct(unmet_demand.user_capped_circulation_hours, observed)
+    cap_light_pct = _bounded_pct(unmet_demand.user_capped_light_hours, observed)
+    cap_lung_vent_pct = _bounded_pct(unmet_demand.user_capped_lung_ventilation_hours, observed)
+    is_post_harvest = active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING)
+    exhaust_is_variable = cap_by_key["exhaust"].tier in (TIER_STEPPED, TIER_VARIABLE)
+    exhaust_limit_recommended = False
+
+    if dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
+        # Suggest raising user exhaust limits before recommending dedicated dehumidifier hardware.
+        if exhaust_is_variable and cap_exh_pct >= 5.0:
+            suppressed_room_ok.add("dehumidification")
+            recs.append(
+                HardwareRecommendation(
+                    code="raise_exhaust_limit",
+                    priority="P2",
+                    observed_pct=cap_exh_pct,
+                    observed_hours=observed,
+                )
+            )
+            exhaust_limit_recommended = True
+        else:
+            recs.append(
+                HardwareRecommendation(
+                    code="add_dehumidifier",
+                    priority="P1",
+                    observed_pct=dehum_pct,
+                    observed_hours=observed,
+                )
+            )
+    if hum_pct >= 10.0 and cap_by_key["humidification"].tier == TIER_NONE:
+        hum_code = (
+            "add_dome_or_humidifier"
+            if active_phase is GrowthPhase.SEEDLING
+            and not bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
+            else "add_humidifier"
+        )
+        recs.append(
+            HardwareRecommendation(
+                code=hum_code,
+                priority="P3",
+                observed_pct=hum_pct,
+                observed_hours=observed,
+            )
+        )
+    elif cap_by_key["humidification"].tier != TIER_NONE:
+        hum_bottleneck_pct = max(hum_pct, sat_hum_pct, conflict_pct)
+        if hum_bottleneck_pct >= 10.0:
+            suppressed_room_ok.add("lung_room")
+            recs.append(
+                HardwareRecommendation(
+                    code="humidifier_at_capacity_or_heat_conflict",
+                    priority="P3",
+                    observed_pct=hum_bottleneck_pct,
+                    observed_hours=observed,
+                )
+            )
+    if heat_pct >= 10.0 and cap_by_key["heating"].tier == TIER_NONE:
+        recs.append(
+            HardwareRecommendation(
+                code="add_heater",
+                priority="P3",
+                observed_pct=heat_pct,
+                observed_hours=observed,
+            )
+        )
+    # Heat stress uses a tighter 8% threshold and prefers cheaper fixes (raising user exhaust
+    # limits, dimmable light, then EC exhaust) before recommending dedicated AC/shading hardware.
+    exhaust_limit_recommended = _append_cooling_recommendations(
+        recs,
+        suppressed_room_ok,
+        cap_by_key,
+        cool_pct=cool_pct,
+        sat_cool_pct=sat_cool_pct,
+        cap_exh_pct=cap_exh_pct,
+        observed=observed,
+        is_post_harvest=is_post_harvest,
+        exhaust_is_variable=exhaust_is_variable,
+        exhaust_limit_recommended=exhaust_limit_recommended,
+    )
+    _append_user_cap_recommendations(
+        recs,
+        suppressed_room_ok,
+        cap_exh_pct=cap_exh_pct,
+        cap_circ_pct=cap_circ_pct,
+        cap_light_pct=cap_light_pct,
+        cap_lung_vent_pct=cap_lung_vent_pct,
+        observed=observed,
+        is_post_harvest=is_post_harvest,
+        exhaust_limit_recommended=exhaust_limit_recommended,
+    )
     if max(dehum_pct, hum_pct, heat_pct, sat_hum_pct, conflict_pct) >= 10.0:
         suppressed_room_ok.add("lung_room")
     if (

@@ -196,6 +196,26 @@ export const STATUS_CARD_STYLES = css`
     color: color-mix(in srgb, var(--st-chip-accent) 76%, var(--primary-text-color));
   }
 
+  .st-limit-chip {
+    --st-chip-accent: var(--info-color, #039be5);
+    background: color-mix(in srgb, var(--st-chip-accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--st-chip-accent) 32%, transparent);
+  }
+
+  .st-limit-chip ha-icon {
+    color: color-mix(in srgb, var(--st-chip-accent) 76%, var(--primary-text-color));
+  }
+
+  .st-limit-chip.is-warning {
+    --st-chip-accent: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--st-chip-accent) 13%, transparent);
+    border-color: color-mix(in srgb, var(--st-chip-accent) 44%, transparent);
+  }
+
+  .st-limit-chip.is-warning ha-icon {
+    color: color-mix(in srgb, var(--st-chip-accent) 72%, var(--primary-text-color));
+  }
+
   .st-timer-chip.kind-manual_hold {
     --st-chip-accent: #fb8c00;
   }

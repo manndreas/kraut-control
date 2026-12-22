@@ -47,10 +47,12 @@ import {
   formatPriorityBadge,
   isRedundantSubtitle,
   type ResolvedClimateConflict,
+  type ResolvedLimitedSettingsChip,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
+  resolveLimitedSettingsChip,
   resolveStatusPresentation,
   type StatusAlertConfig,
   type StatusLocaleStrings,
@@ -63,7 +65,9 @@ import { STATUS_CARD_STYLES } from "./styles.ts";
 export {
   formatPriorityBadge,
   type ResolvedClimateConflict,
+  type ResolvedLimitedSettingsChip,
   resolveClimateConflictChip,
+  resolveLimitedSettingsChip,
   resolveStatusPresentation,
   type StatusAlertConfig,
   type StatusPresentation,
@@ -227,6 +231,15 @@ export class KrautControlStatusCard extends LitElement {
       String(attrs.status_reason ?? ""),
       String(attrs.active_priority ?? ""),
       String(attrs.climate_conflict ?? ""),
+      Array.isArray(attrs.limited_actuators)
+        ? attrs.limited_actuators
+            .map((item) => {
+              if (!item || typeof item !== "object") return "";
+              const r = item as Record<string, unknown>;
+              return `${String(r.role ?? "")}:${String(r.kind ?? "")}:${String(r.applied_pct ?? "")}:${String(r.relevant ?? "")}:${String(r.safety_purge_capped ?? "")}`;
+            })
+            .join(",")
+        : "",
       String(attrs.advisor_recommendation ?? ""),
       String(attrs.excluded_actuators_count ?? ""),
       Array.isArray(attrs.excluded_actuator_names) ? attrs.excluded_actuator_names.join(",") : "",
@@ -547,8 +560,10 @@ export class KrautControlStatusCard extends LitElement {
       attrs.climate_conflict_label,
       attrs.climate_conflict_detail,
     );
+    const limitedChip = resolveLimitedSettingsChip(attrs.limited_actuators, t);
     const showResume = shouldShowResumeAction(stateObj, this._config.resume_entity);
-    const hasChips = activeTimers.length > 0 || hasExcluded || conflictChip !== null;
+    const hasChips =
+      activeTimers.length > 0 || hasExcluded || conflictChip !== null || limitedChip !== null;
     const showFooter = hasChips || showResume;
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
 
@@ -618,6 +633,27 @@ export class KrautControlStatusCard extends LitElement {
                                     ? html`<kc-tooltip
                                       label=${conflictChip.label}
                                       text=${conflictChip.detail}
+                                    ></kc-tooltip>`
+                                    : nothing
+                                }
+                              </span>
+                            `
+                            : nothing
+                        }
+                        ${
+                          limitedChip
+                            ? html`
+                              <span
+                                class="kc-chip st-chip st-limit-chip ${limitedChip.isWarning ? "is-warning" : ""}"
+                                data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
+                              >
+                                <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
+                                <span>${limitedChip.label}</span>
+                                ${
+                                  limitedChip.detail
+                                    ? html`<kc-tooltip
+                                      label=${limitedChip.label}
+                                      text=${limitedChip.detail}
                                     ></kc-tooltip>`
                                     : nothing
                                 }

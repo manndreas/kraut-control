@@ -3672,3 +3672,430 @@ def test_cg23_in_band_vpd_temperature_headroom_shift() -> None:
     assert (hv_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
     assert hv_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
     assert hv_cmds[ActuatorRole.HEATER].turn_on is False
+
+
+def test_idea25_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None:
+    """Verify LimitInfo across exhaust, circulation, light, KWL, 10-min hysteresis & counters (#25)."""
+    from custom_components.kraut_control.engine import (
+        LightIntensityMode,
+        LungRoomAssistContext,
+        LungRoomDemand,
+        SharedLungRoomTargets,
+        arbitrate_lung_room,
+        reconcile_lung_room_assist,
+    )
+
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 23-26, RH 45-55, max 60
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 70.0),
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),
+        ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+    )
+
+    # 1) P0 emergency thermal purge capped by max_exhaust_pct=60 -> safety_purge_capped & immediately relevant
+    p0_capped = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            actuators=acts,
+            config=ControllerConfig(max_exhaust_pct=60.0, max_circulation_pct=55.0),
+        )
+    )
+    p0_exh = next(c for c in p0_capped.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert p0_exh.limit is not None
+    assert p0_exh.limit.kind == "user_max"
+    assert p0_exh.limit.unconstrained_pct == 100.0
+    assert p0_exh.limit.applied_pct == 60.0
+    assert p0_exh.limit.safety_purge_capped is True
+    p0_lim = next(s for s in p0_capped.limited_actuators if s.role is ActuatorRole.EXHAUST_FAN)
+    assert p0_lim.relevant is True
+    assert p0_lim.safety_purge_capped is True
+    # High-temp circulation boost also reports user_max (not safety_purge_capped)
+    p0_circ = next(c for c in p0_capped.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert p0_circ.limit is not None
+    assert p0_circ.limit.kind == "user_max"
+    assert p0_circ.limit.safety_purge_capped is False
+
+    # 2) P1 mold_guard_purge capped by max_exhaust_pct=65 -> safety_purge_capped=True
+    p1_mold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 62.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=acts,
+            config=ControllerConfig(max_exhaust_pct=65.0, max_circulation_pct=60.0),
+        )
+    )
+    mold_exh = next(c for c in p1_mold.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert mold_exh.limit is not None
+    assert mold_exh.limit.safety_purge_capped is True
+    assert mold_exh.limit.applied_pct == 65.0
+    mold_circ = next(c for c in p1_mold.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert mold_circ.limit is not None and mold_circ.limit.kind == "user_max"
+
+    # 3) P1 missing_temp_failsafe capped by max_exhaust_pct=40 -> user_max (non-purge)
+    missing_t = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            actuators=acts,
+            config=ControllerConfig(max_exhaust_pct=40.0),
+        )
+    )
+    mt_exh = next(c for c in missing_t.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert mt_exh.limit is not None and mt_exh.limit.kind == "user_max"
+
+    # 4) P2 pre_dark_purge capped by quiet_hours (and without quiet by user_max)
+    p2_quiet = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,  # 12h on from 06:00 -> off at 18:00
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 52.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=acts,
+            config=ControllerConfig(
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(17, 0),
+                quiet_hours_end=time(23, 0),
+                quiet_max_fan_pct=40.0,
+            ),
+        )
+    )
+    p2q_exh = next(c for c in p2_quiet.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert p2q_exh.reason_key == "pre_dark_purge"
+    assert p2q_exh.limit is not None and p2q_exh.limit.kind == "quiet_hours"
+
+    p2_max = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 52.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=acts,
+            config=ControllerConfig(max_exhaust_pct=45.0),
+        )
+    )
+    p2m_exh = next(c for c in p2_max.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert p2m_exh.limit is not None and p2m_exh.limit.kind == "user_max"
+
+    # 5) P3 retain_heat_or_moisture -> user_min; optimal -> no limit
+    cold_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 48.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
+            actuators=acts,
+            config=ControllerConfig(min_exhaust_pct=25.0),
+        )
+    )
+    cold_exh = next(c for c in cold_res.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert cold_exh.limit is not None
+    assert cold_exh.limit.kind == "user_min"
+    assert cold_exh.limit.unconstrained_pct == 0.0
+    assert cold_exh.limit.applied_pct == 25.0
+
+    # 6) 10-min relevance filter + decay hysteresis + user_capped_*_hours accumulation
+    #    Use EARLY_VEG (target 24.5-25.5 °C, RH 60-65%, max 68%) with pre-saturated exhaust so
+    #    28.5 °C / 63% RH triggers P3 exhaust cooling + P3 circulation heat_boost under quiet hours.
+    veg_targets = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    quiet_cfg = ControllerConfig(
+        quiet_hours_enabled=True,
+        quiet_hours_start=time(0, 0),
+        quiet_hours_end=time(23, 59),
+        quiet_max_fan_pct=45.0,
+        quiet_max_circulation_pct=35.0,
+        max_circulation_pct=80.0,
+    )
+    counters = PersistentCounters(last_tick_utc=now, exhaust_saturated_seconds=180.0)
+    # 5 min out of band -> NOT relevant yet
+    t1 = now + timedelta(minutes=5)
+    r1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t1,
+            local_time=time(12, 5),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 66.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 65.0),
+            actuators=acts,
+            counters=counters,
+            config=quiet_cfg,
+        )
+    )
+    r1_exh_lim = next(s for s in r1.limited_actuators if s.role is ActuatorRole.EXHAUST_FAN)
+    assert r1_exh_lim.kind == "quiet_hours"
+    assert r1_exh_lim.relevant is False
+    assert r1.counters.unmet_demand.user_capped_exhaust_hours > 0.0
+    assert r1.counters.unmet_demand.user_capped_circulation_hours > 0.0
+
+    # Another 5 min out of band (total 10 min) -> becomes relevant!
+    t2 = t1 + timedelta(minutes=5)
+    r2 = evaluate_tick(
+        TickSnapshot(
+            now_utc=t2,
+            local_time=time(12, 10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 66.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 65.0),
+            actuators=acts,
+            counters=r1.counters,
+            config=quiet_cfg,
+        )
+    )
+    r2_exh_lim = next(s for s in r2.limited_actuators if s.role is ActuatorRole.EXHAUST_FAN)
+    assert r2_exh_lim.relevant is True
+    r2_circ_lim = next(s for s in r2.limited_actuators if s.role is ActuatorRole.CIRCULATION_FAN)
+    assert r2_circ_lim.kind == "quiet_hours"
+    assert r2_circ_lim.relevant is True
+
+    # 7) Drying circulation cap (drying_cap & quiet_hours during drying)
+    dry_cap_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 64.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
+            actuators=acts,
+            config=ControllerConfig(max_circulation_pct=75.0, drying_circulation_pct=25.0),
+        )
+    )
+    dc_circ = next(c for c in dry_cap_res.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert dc_circ.limit is not None and dc_circ.limit.kind == "drying_cap"
+
+    dry_quiet_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 58.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 50.0),
+            actuators=acts,
+            config=ControllerConfig(
+                max_circulation_pct=75.0,
+                drying_circulation_pct=30.0,
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(0, 0),
+                quiet_hours_end=time(23, 59),
+                quiet_max_circulation_pct=15.0,
+            ),
+        )
+    )
+    dq_circ = next(c for c in dry_quiet_res.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert dq_circ.limit is not None and dq_circ.limit.kind == "quiet_hours"
+
+    # 8) Grow light: PPFD_TARGET light_max / light_min_dim, PHASE_PRESET non-relevant,
+    #    MANUAL_PERCENT without PPFD -> no limit; thermal & heat_limited dimming -> limit=None
+    ppfd_low = evaluate_tick(
+        TickSnapshot(
+            now_utc=t2,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, ppfd_umol=500.0),
+            actuators=acts,
+            counters=PersistentCounters(
+                last_tick_utc=t1,
+                ppfd_target_dim_pct=70.0,
+                limit_binding_seconds=(("grow_light", 400.0),),
+            ),
+            config=ControllerConfig(
+                light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+                max_light_intensity_pct=70.0,
+            ),
+        )
+    )
+    pl_cmd = next(c for c in ppfd_low.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert pl_cmd.limit is not None and pl_cmd.limit.kind == "light_max"
+    pl_sum = next(s for s in ppfd_low.limited_actuators if s.role is ActuatorRole.GROW_LIGHT)
+    assert pl_sum.relevant is True
+    assert ppfd_low.counters.unmet_demand.user_capped_light_hours > 0.0
+
+    ppfd_high = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, ppfd_umol=1400.0),
+            actuators=acts,
+            counters=PersistentCounters(ppfd_target_dim_pct=15.0),
+            config=ControllerConfig(
+                light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+                min_dim_percent=15.0,
+            ),
+        )
+    )
+    ph_cmd = next(c for c in ppfd_high.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert ph_cmd.limit is not None and ph_cmd.limit.kind == "light_min_dim"
+
+    # Manual 80% without PPFD sensor -> NO limit (zero alarm fatigue)
+    manual_no_ppfd = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=acts,
+            config=ControllerConfig(
+                light_intensity_mode=LightIntensityMode.MANUAL_PERCENT,
+                max_light_intensity_pct=80.0,
+            ),
+        )
+    )
+    assert (
+        next(c for c in manual_no_ppfd.commands if c.role is ActuatorRole.GROW_LIGHT).limit is None
+    )
+
+    # PHASE_PRESET capped by max_light_intensity_pct without PPFD -> row limit set, relevant=False
+    preset_capped = evaluate_tick(
+        TickSnapshot(
+            now_utc=t2,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=acts,
+            counters=PersistentCounters(
+                last_tick_utc=t1,
+                limit_binding_seconds=(("grow_light", 600.0),),
+            ),
+            config=ControllerConfig(
+                light_intensity_mode=LightIntensityMode.PHASE_PRESET,
+                max_light_intensity_pct=70.0,
+            ),
+        )
+    )
+    pc_cmd = next(c for c in preset_capped.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert pc_cmd.limit is not None and pc_cmd.limit.kind == "light_max"
+    # Decay hysteresis: 600 - 2*300 = 0 -> relevant drops to False once decayed past 50%
+    pc_sum = next(s for s in preset_capped.limited_actuators if s.role is ActuatorRole.GROW_LIGHT)
+    assert pc_sum.relevant is False
+
+    # Sunrise ramp floored by min_dim_percent -> light_min_dim
+    ramp_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(6, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=acts,
+            config=ControllerConfig(min_dim_percent=20.0, sunrise_ramp_minutes=20.0),
+        )
+    )
+    ramp_cmd = next(c for c in ramp_res.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert ramp_cmd.limit is not None and ramp_cmd.limit.kind == "light_min_dim"
+
+    # P3 heat_limited_light_dimming clears any light limit so it isn't misreported as user cap
+    heat_cut_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0, ppfd_umol=500.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+            actuators=acts,
+            config=ControllerConfig(
+                light_intensity_mode=LightIntensityMode.MANUAL_PERCENT,
+                max_light_intensity_pct=80.0,
+                heat_limited_light_max_cut_pct=15.0,
+            ),
+        )
+    )
+    hc_cmd = next(c for c in heat_cut_res.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert hc_cmd.reason_key == "heat_limited_light_dimming"
+    assert hc_cmd.limit is None
+
+    # 9) Lung-Room KWL quiet_hours & lung_room_cap + reconcile_lung_room_assist merge
+    lung_snap = TickSnapshot(
+        now_utc=t2,
+        local_time=time(23, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 50.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 28.5, 45.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 16.0, 45.0),
+        actuators=acts,
+        counters=PersistentCounters(
+            last_tick_utc=t1,
+            limit_binding_seconds=(("room_ventilation", 400.0),),
+        ),
+        config=ControllerConfig(
+            max_room_ventilation_pct=75.0,
+            lung_room_quiet_hours_enabled=True,
+            lung_room_quiet_hours_start=time(22, 0),
+            lung_room_quiet_hours_end=time(7, 0),
+            lung_room_quiet_max_ventilation_pct=25.0,
+        ),
+    )
+    lung_tick = evaluate_tick(lung_snap, growbox_id="tent_1")
+    assert lung_tick.lung_room_demand is not None
+    room_targets = SharedLungRoomTargets(ventilation_id="fan.kwl")
+    arb_quiet = arbitrate_lung_room([lung_tick.lung_room_demand], room_targets)
+    kwl_cmd = next(c for c in arb_quiet.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert kwl_cmd.limit is not None and kwl_cmd.limit.kind == "quiet_hours"
+    reconciled = reconcile_lung_room_assist(
+        lung_tick,
+        snapshot=lung_snap,
+        assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_quiet),
+    )
+    room_lim = next(
+        s for s in reconciled.limited_actuators if s.role is ActuatorRole.ROOM_VENTILATION
+    )
+    assert room_lim.kind == "quiet_hours"
+    assert room_lim.relevant is True
+    assert reconciled.counters.unmet_demand.user_capped_lung_ventilation_hours > 0.0
+
+    # Without quiet hours, max_room_ventilation_pct=75 caps KWL boost -> lung_room_cap
+    lung_no_quiet_demand = replace(lung_tick.lung_room_demand, quiet_hours_active=False)
+    arb_cap = arbitrate_lung_room([lung_no_quiet_demand], room_targets)
+    kwl_cap_cmd = next(c for c in arb_cap.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert kwl_cap_cmd.limit is not None and kwl_cap_cmd.limit.kind == "lung_room_cap"
+    assert kwl_cap_cmd.limit.unconstrained_pct == 100.0
+    assert kwl_cap_cmd.limit.applied_pct == 75.0
+
+    # Humidification throttle floored by min_room_ventilation_pct=20 -> lung_room_cap
+    throttle_demand = LungRoomDemand(
+        growbox_id="tent_1",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=75.0,
+    )
+    arb_thr = arbitrate_lung_room(
+        [throttle_demand],
+        SharedLungRoomTargets(ventilation_id="fan.kwl", humidifier_id="humidifier.room"),
+    )
+    thr_cmd = next(c for c in arb_thr.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert thr_cmd.limit is not None and thr_cmd.limit.kind == "lung_room_cap"
+    assert thr_cmd.limit.unconstrained_pct == 0.0
+    assert thr_cmd.limit.applied_pct == 20.0

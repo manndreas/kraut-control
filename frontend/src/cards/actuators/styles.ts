@@ -574,6 +574,61 @@ export const ACTUATORS_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
+  /* Row user-limit transparency chip (#25) */
+  .ac-limit-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+  }
+
+  .ac-limit-chip {
+    --ac-limit-accent: var(--info-color, #039be5);
+    padding: 2px 7px;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight);
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--ac-limit-accent) 11%, transparent);
+    border-color: color-mix(in srgb, var(--ac-limit-accent) 34%, transparent);
+    color: var(--primary-text-color);
+    --mdc-icon-size: 13px;
+  }
+
+  .ac-limit-chip ha-icon:not(.ac-limit-drill) {
+    color: color-mix(in srgb, var(--ac-limit-accent) 76%, var(--primary-text-color));
+    flex-shrink: 0;
+  }
+
+  .ac-limit-chip.is-warning {
+    --ac-limit-accent: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--ac-limit-accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--ac-limit-accent) 44%, transparent);
+  }
+
+  .ac-limit-chip.is-warning ha-icon:not(.ac-limit-drill) {
+    color: color-mix(in srgb, var(--ac-limit-accent) 72%, var(--primary-text-color));
+  }
+
+  .ac-limit-chip.is-interactive {
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .ac-limit-chip.is-interactive:hover {
+    background: color-mix(in srgb, var(--ac-limit-accent) 20%, transparent);
+    border-color: color-mix(in srgb, var(--ac-limit-accent) 56%, transparent);
+  }
+
+  .ac-limit-drill {
+    --mdc-icon-size: 11px;
+    opacity: 0.55;
+  }
+
+  .ac-limit-chip.is-interactive:hover .ac-limit-drill {
+    opacity: 0.95;
+  }
+
   /* Actions cell with shared 36x36 .kc-icon-btn controls */
   .ac-actions {
     grid-area: actions;

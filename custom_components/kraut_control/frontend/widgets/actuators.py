@@ -22,13 +22,14 @@ from ...adapters import (
     SwitchedDimmerAdapter,
 )
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
-from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, command_rank
+from ...engine import ActuatorCommand, ActuatorRole, LimitInfo, OperatingMode, command_rank
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ..schemas import (
     ActuatorCapabilityKind,
     ActuatorControlState,
+    ActuatorLimitInfo,
     ActuatorOverviewDevice,
     ActuatorOverviewPayload,
     ActuatorScope,
@@ -383,6 +384,53 @@ def _build_composite_ventilation_info(
     )
 
 
+def _resolve_limit_setting_entity_id(
+    entity_reg: er.EntityRegistry,
+    entry_id: str,
+    *,
+    role: ActuatorRole,
+    limit: LimitInfo,
+    lung_subentry_id: str | None,
+    entity_map: dict[str, str],
+) -> str | None:
+    """Resolve the CONFIG number/switch entity ID governing ``limit`` for one-tap more-info."""
+    key: str | None = None
+    subentry_id: str | None = None
+    if role is ActuatorRole.EXHAUST_FAN:
+        key = {
+            "user_max": "max_exhaust_speed",
+            "user_min": "min_exhaust_speed",
+            "quiet_hours": "quiet_hours_enabled",
+        }.get(limit.kind)
+    elif role is ActuatorRole.CIRCULATION_FAN:
+        key = {
+            "user_max": "max_circulation_speed",
+            "user_min": "min_circulation_speed",
+            "quiet_hours": "quiet_hours_enabled",
+        }.get(limit.kind)
+    elif role is ActuatorRole.GROW_LIGHT:
+        key = "max_light_intensity" if limit.kind == "light_max" else None
+    elif role is ActuatorRole.ROOM_VENTILATION and lung_subentry_id is not None:
+        subentry_id = lung_subentry_id
+        if limit.kind == "quiet_hours":
+            key = "lung_room_quiet_max_ventilation"
+        elif limit.kind == "lung_room_cap":
+            key = (
+                "lung_room_min_ventilation"
+                if limit.unconstrained_pct < limit.applied_pct
+                else "lung_room_max_ventilation"
+            )
+    if key is None:
+        return None
+    return _lookup_entity_id(
+        entity_reg,
+        entry_id,
+        key,
+        subentry_id=subentry_id,
+        entity_map=entity_map,
+    )
+
+
 def _serialize_device_row(
     hass: HomeAssistant,
     adapter: HardwareAdapter,
@@ -394,6 +442,11 @@ def _serialize_device_row(
     now_utc: datetime,
     lang: str,
     labels: dict[str, str],
+    entity_reg: er.EntityRegistry | None = None,
+    entry_id: str | None = None,
+    lung_subentry_id: str | None = None,
+    entity_map: dict[str, str] | None = None,
+    relevant_limit_ids: frozenset[str] = frozenset(),
 ) -> ActuatorOverviewDevice:
     snap = adapter.read_snapshot(now_utc=now_utc)
     is_unavail = _is_adapter_unavailable(hass, adapter)
@@ -486,7 +539,38 @@ def _serialize_device_row(
     # Avoid showing a "diverged" indicator when idle or already flagged unavailable.
     is_converged = True if (cmd is None or is_unavail) else adapter.is_converged_with(cmd)
 
-    return {
+    limit_payload: ActuatorLimitInfo | None = None
+    if (
+        cmd is not None
+        and cmd.limit is not None
+        and not is_unavail
+        and not snap.excluded
+        and not hold_active
+    ):
+        setting_eid = (
+            _resolve_limit_setting_entity_id(
+                entity_reg,
+                entry_id,
+                role=adapter.role,
+                limit=cmd.limit,
+                lung_subentry_id=lung_subentry_id,
+                entity_map=entity_map,
+            )
+            if entity_reg is not None and entry_id is not None and entity_map is not None
+            else None
+        )
+        limit_payload = {
+            "kind": cmd.limit.kind,
+            "unconstrained_pct": round(cmd.limit.unconstrained_pct, 1),
+            "applied_pct": round(cmd.limit.applied_pct, 1),
+            "safety_purge_capped": cmd.limit.safety_purge_capped,
+            "relevant": (
+                cmd.limit.safety_purge_capped or adapter.actuator_id in relevant_limit_ids
+            ),
+            "setting_entity_id": setting_eid,
+        }
+
+    row: ActuatorOverviewDevice = {
         "actuator_id": adapter.actuator_id,
         "name": display_name,
         "scope": scope,
@@ -531,6 +615,9 @@ def _serialize_device_row(
         "target_supply_pct": target_supply_pct,
         "target_extract_pct": target_extract_pct,
     }
+    if limit_payload is not None:
+        row["limit"] = limit_payload
+    return row
 
 
 def _collect_ranked_commands(
@@ -595,6 +682,15 @@ def build_actuator_overview_response(
         if act_id:
             irr_zone_names[act_id] = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
 
+    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
+    lung_sub = coord.lung_room_subentry
+    lung_subentry_id = lung_sub.subentry_id if lung_sub is not None else None
+    relevant_limit_ids = (
+        frozenset(item.actuator_id for item in data.result.limited_actuators if item.relevant)
+        if data is not None
+        else frozenset()
+    )
+
     devices: list[ActuatorOverviewDevice] = []
     if clean_scope in ("all", "tent"):
         for act_id, adapter in coord.adapters.items():
@@ -618,11 +714,14 @@ def build_actuator_overview_response(
                     now_utc=now_utc,
                     lang=resolved_lang,
                     labels=card_labels,
+                    entity_reg=entity_reg,
+                    entry_id=entry.entry_id,
+                    lung_subentry_id=lung_subentry_id,
+                    entity_map=entity_map,
+                    relevant_limit_ids=relevant_limit_ids,
                 )
             )
 
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    lung_sub = coord.lung_room_subentry
     lung_room_name = (
         str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)) if lung_sub is not None else None
     )
@@ -665,6 +764,11 @@ def build_actuator_overview_response(
                     now_utc=now_utc,
                     lang=resolved_lang,
                     labels=card_labels,
+                    entity_reg=entity_reg,
+                    entry_id=entry.entry_id,
+                    lung_subentry_id=lung_subentry_id,
+                    entity_map=entity_map,
+                    relevant_limit_ids=relevant_limit_ids,
                 )
             )
 

@@ -1066,6 +1066,66 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     await settle(el);
     assert.equal(root.querySelector(".st-conflict-chip"), null);
     assert.equal(root.querySelector(".st-footer"), null);
+
+    // Limited by your settings chip: info tone -> warning tone on safety purge cap -> hidden when irrelevant
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_status": {
+          state: "cooling_passive",
+          attributes: {
+            limited_actuators: [
+              null,
+              {
+                role: "exhaust_fan",
+                role_label: "Exhaust fan",
+                kind: "quiet_hours",
+                unconstrained_pct: 80,
+                applied_pct: 45,
+                relevant: true,
+                safety_purge_capped: false,
+              },
+            ],
+          },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    el.setConfig({ entity: "sensor.tent_status", language: "en" });
+    await settle(el);
+    const limInfo = root.querySelector('.st-limit-chip[data-limited-settings="info"]');
+    assert.ok(limInfo);
+    assert.ok(limInfo.textContent?.includes("Limited by your settings"));
+    assert.ok(limInfo.querySelector("kc-tooltip"));
+
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_status": {
+          state: "dehumidifying",
+          attributes: {
+            limited_actuators: [
+              {
+                role: "exhaust_fan",
+                role_label: "Exhaust fan",
+                kind: "user_max",
+                unconstrained_pct: 100,
+                applied_pct: 60,
+                relevant: true,
+                safety_purge_capped: true,
+              },
+            ],
+          },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    const limWarn = root.querySelector(
+      '.st-limit-chip.is-warning[data-limited-settings="warning"]',
+    );
+    assert.ok(limWarn);
+    assert.ok(limWarn.textContent?.includes("Safety purge limited by max cap"));
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     window.removeEventListener("location-changed", onNav);

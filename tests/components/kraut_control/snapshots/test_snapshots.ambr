@@ -102,6 +102,7 @@
             'command': dict({
               'actuator_id': 'valve.snap_pot1',
               'level_pct': None,
+              'limit': None,
               'preset_mode': None,
               'priority': 3,
               'reason_key': 'idle',
@@ -154,6 +155,7 @@
           dict({
             'actuator_id': 'light.snap_led',
             'level_pct': 0.0,
+            'limit': None,
             'preset_mode': None,
             'priority': 3,
             'reason_key': 'dark_period',
@@ -164,6 +166,7 @@
           dict({
             'actuator_id': 'fan.snap_exhaust',
             'level_pct': 82.8,
+            'limit': None,
             'preset_mode': None,
             'priority': 3,
             'reason_key': 'passive_exhaust_cooling',
@@ -195,6 +198,8 @@
           'last_tick_utc': '2026-12-09T12:00:00+00:00',
           'lifetime_energy_kwh': 0.0,
           'lights_on_start_temp_c': None,
+          'limit_binding_seconds': list([
+          ]),
           'lung_cool_assist_latched': False,
           'lung_cool_setpoint_offset_c': 0.0,
           'lung_dehum_assist_latched': False,
@@ -215,6 +220,10 @@
             'unmet_dehumidify_hours': 0.0,
             'unmet_heating_hours': 0.0,
             'unmet_humidify_hours': 0.0,
+            'user_capped_circulation_hours': 0.0,
+            'user_capped_exhaust_hours': 0.0,
+            'user_capped_light_hours': 0.0,
+            'user_capped_lung_ventilation_hours': 0.0,
           }),
         }),
         'curing_burp_container_ids': list([
@@ -237,6 +246,8 @@
           'saturation_vapor_pressure_air_kpa': 3.0687,
         }),
         'is_lights_on': False,
+        'limited_actuators': list([
+        ]),
         'lung_room_demand': dict({
           'close_shading': False,
           'cold_outdoor_unrecovered': False,
@@ -290,6 +301,7 @@
           dict({
             'actuator_id': 'light.snap_led',
             'level_pct': 0.0,
+            'limit': None,
             'preset_mode': None,
             'priority': 3,
             'reason_key': 'dark_period',
@@ -300,6 +312,7 @@
           dict({
             'actuator_id': 'fan.snap_exhaust',
             'level_pct': 82.8,
+            'limit': None,
             'preset_mode': None,
             'priority': 3,
             'reason_key': 'passive_exhaust_cooling',
@@ -452,6 +465,8 @@
           'last_tick_utc': None,
           'lifetime_energy_kwh': 0.0,
           'lights_on_start_temp_c': None,
+          'limit_binding_seconds': list([
+          ]),
           'lung_cool_assist_latched': False,
           'lung_cool_setpoint_offset_c': 0.0,
           'lung_dehum_assist_latched': False,
@@ -472,6 +487,10 @@
             'unmet_dehumidify_hours': 0.0,
             'unmet_heating_hours': 0.0,
             'unmet_humidify_hours': 0.0,
+            'user_capped_circulation_hours': 0.0,
+            'user_capped_exhaust_hours': 0.0,
+            'user_capped_light_hours': 0.0,
+            'user_capped_lung_ventilation_hours': 0.0,
           }),
         }),
         'curing_containers': list([
@@ -620,6 +639,8 @@
         'last_tick_utc': '2026-12-09T12:00:00+00:00',
         'lifetime_energy_kwh': 0.0,
         'lights_on_start_temp_c': None,
+        'limit_binding_seconds': dict({
+        }),
         'lung_cool_assist_latched': False,
         'lung_cool_setpoint_offset_c': 0.0,
         'lung_dehum_assist_latched': False,
@@ -647,6 +668,10 @@
           'unmet_dehumidify_hours': 0.0,
           'unmet_heating_hours': 0.0,
           'unmet_humidify_hours': 0.0,
+          'user_capped_circulation_hours': 0.0,
+          'user_capped_exhaust_hours': 0.0,
+          'user_capped_light_hours': 0.0,
+          'user_capped_lung_ventilation_hours': 0.0,
         }),
       }),
     }),
@@ -4995,6 +5020,8 @@
       'inspection_light_active': False,
       'inspection_light_ends_at': None,
       'is_lights_on': False,
+      'limited_actuators': list([
+      ]),
       'maintenance_pause_active': False,
       'manual_override_active': False,
       'manual_override_actuators': list([

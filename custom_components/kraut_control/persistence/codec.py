@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 
 from ..const import (
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
+    DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
@@ -97,6 +98,11 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "ppfd_target_dim_pct": _finite_optional_round(state.counters.ppfd_target_dim_pct, 2),
         "heat_limited_light_cut_pct": _finite_round(state.counters.heat_limited_light_cut_pct, 2),
         "thermal_shutoff_latched": bool(state.counters.thermal_shutoff_latched),
+        "limit_binding_seconds": {
+            role_key: _finite_round(seconds, 2)
+            for role_key, seconds in state.counters.limit_binding_seconds
+            if role_key and seconds > 0.0
+        },
         "unmet_demand": {
             "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
             "unmet_dehumidify_hours": _finite_round(
@@ -119,6 +125,18 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             ),
             "heat_humidity_conflict_hours": _finite_round(
                 state.counters.unmet_demand.heat_humidity_conflict_hours, 4
+            ),
+            "user_capped_exhaust_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_exhaust_hours, 4
+            ),
+            "user_capped_circulation_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_circulation_hours, 4
+            ),
+            "user_capped_light_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_light_hours, 4
+            ),
+            "user_capped_lung_ventilation_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_lung_ventilation_hours, 4
             ),
         },
         "daily_budget_date": state.daily_budget_date,
@@ -648,6 +666,20 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         else None
     )
 
+    raw_limit_sec = raw.get("limit_binding_seconds")
+    limit_sec_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_limit_sec, dict):
+        limit_sec_pairs = tuple(
+            (k, round(min(DEFAULT_LIMIT_RELEVANCE_SECONDS, max(0.0, float(v))), 2))
+            for k, v in sorted(raw_limit_sec.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        )
+
     raw_unmet = raw.get("unmet_demand")
     unmet = (
         UnmetDemandCounters(
@@ -660,6 +692,16 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             saturated_cooling_hours=_non_negative_float(raw_unmet.get("saturated_cooling_hours")),
             heat_humidity_conflict_hours=_non_negative_float(
                 raw_unmet.get("heat_humidity_conflict_hours")
+            ),
+            user_capped_exhaust_hours=_non_negative_float(
+                raw_unmet.get("user_capped_exhaust_hours")
+            ),
+            user_capped_circulation_hours=_non_negative_float(
+                raw_unmet.get("user_capped_circulation_hours")
+            ),
+            user_capped_light_hours=_non_negative_float(raw_unmet.get("user_capped_light_hours")),
+            user_capped_lung_ventilation_hours=_non_negative_float(
+                raw_unmet.get("user_capped_lung_ventilation_hours")
             ),
         )
         if isinstance(raw_unmet, dict)
@@ -705,6 +747,7 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
         ),
         thermal_shutoff_latched=bool(raw.get("thermal_shutoff_latched", False)),
+        limit_binding_seconds=limit_sec_pairs,
         unmet_demand=unmet,
     )
 

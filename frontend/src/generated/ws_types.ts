@@ -16,6 +16,8 @@ export type ActuatorCapabilityKind = "binary" | "variable" | "humidity" | "tempe
 
 export type ActuatorScope = "tent" | "irrigation" | "lung_room";
 
+export type ActuatorLimitKind = "user_max" | "user_min" | "quiet_hours" | "drying_cap" | "lung_room_cap" | "light_max" | "light_min_dim";
+
 export type JournalTimelineKind = "phase" | "journal" | "snapshot";
 
 export type JournalRunStatus = "active" | "completed";
@@ -342,6 +344,15 @@ export interface LightCyclePayload {
   empty_message?: string;
 }
 
+export interface ActuatorLimitInfo {
+  kind: ActuatorLimitKind;
+  unconstrained_pct: number;
+  applied_pct: number;
+  safety_purge_capped?: boolean;
+  relevant?: boolean;
+  setting_entity_id?: string | null;
+}
+
 export interface ActuatorOverviewDevice {
   actuator_id: string;
   name: string;
@@ -378,6 +389,7 @@ export interface ActuatorOverviewDevice {
   extract_level_pct?: number | null;
   target_supply_pct?: number | null;
   target_extract_pct?: number | null;
+  limit?: ActuatorLimitInfo | null;
 }
 
 export interface ActuatorOverviewPayload {
@@ -825,12 +837,23 @@ export interface OverviewTimerItem {
 
 export type ClimateConflictKind = "cooling_vs_humidifying" | "heating_vs_dehumidifying" | "dehumidifying_heat_trap" | "drying_vs_hot_intake" | "shared_lung_room_priority";
 
+export interface OverviewLimitedActuatorItem {
+  actuator_id: string;
+  role: string;
+  role_label: string;
+  kind: ActuatorLimitKind;
+  unconstrained_pct: number;
+  applied_pct: number;
+  safety_purge_capped?: boolean;
+}
+
 export interface OverviewStatusPayload {
   state: string;
   label: string;
   reason: string;
   priority?: string | null;
   climate_conflict?: ClimateConflictKind | null;
+  limited_actuators?: OverviewLimitedActuatorItem[];
   advisor_recommendation?: string | null;
   manual_override_names?: string[];
   excluded_actuators_count: number;

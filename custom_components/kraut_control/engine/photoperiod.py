@@ -11,6 +11,7 @@ from ..const import (
     DEFAULT_GHOST_POWER_MAX_WATTS,
     DEFAULT_LAMP_FAULT_MIN_WATTS,
     DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
+    DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL,
@@ -24,6 +25,7 @@ from ..const import (
 from .models import (
     ControllerStatus,
     LightIntensityMode,
+    LimitInfo,
     OperatingMode,
     PriorityTier,
     RangeBand,
@@ -90,6 +92,8 @@ class LightScheduleDecision:
     missing_temp_derating_active: bool = False
     ppfd_target_dim_pct: float | None = None
     ppfd_occluded: bool = False
+    limit: LimitInfo | None = None
+    ppfd_out_of_band: bool = False
 
 
 def time_to_minutes(local_time: time) -> float:
@@ -378,6 +382,71 @@ def evaluate_light_schedule(
     )
 
 
+def _compute_light_limit(
+    *,
+    rounded_level: float,
+    floor: float,
+    hard_ceiling: float,
+    intensity_mode: LightIntensityMode,
+    phase_default_pct: float,
+    unconstrained_ramp_level: float | None,
+    measured_ppfd_umol: float | None,
+    target_ppfd_band: RangeBand | None,
+    ppfd_occluded: bool,
+) -> tuple[LimitInfo | None, bool]:
+    """Return ``(LimitInfo | None, ppfd_out_of_band)`` for user light max/min-dim bounds (#25)."""
+    ppfd_err = (
+        target_ppfd_band.signed_error(measured_ppfd_umol)
+        if (
+            measured_ppfd_umol is not None
+            and math.isfinite(measured_ppfd_umol)
+            and measured_ppfd_umol >= 0.0
+            and target_ppfd_band is not None
+            and not ppfd_occluded
+        )
+        else 0.0
+    )
+    if unconstrained_ramp_level is not None:
+        if rounded_level - unconstrained_ramp_level >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return (
+                LimitInfo(
+                    kind="light_min_dim",
+                    unconstrained_pct=round(unconstrained_ramp_level, 1),
+                    applied_pct=rounded_level,
+                ),
+                False,
+            )
+        return None, False
+    if intensity_mode is LightIntensityMode.PPFD_TARGET:
+        if (
+            ppfd_err < 0.0
+            and rounded_level >= hard_ceiling - 0.1
+            and 100.0 - rounded_level >= DEFAULT_LIMIT_MIN_DELTA_PCT
+        ):
+            return LimitInfo("light_max", 100.0, rounded_level), True
+        if (
+            ppfd_err > 0.0
+            and rounded_level <= floor + 0.1
+            and rounded_level >= DEFAULT_LIMIT_MIN_DELTA_PCT
+        ):
+            return LimitInfo("light_min_dim", 0.0, rounded_level), True
+        return None, False
+    if intensity_mode is LightIntensityMode.PHASE_PRESET:
+        if phase_default_pct - rounded_level >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return (
+                LimitInfo("light_max", round(phase_default_pct, 1), rounded_level),
+                ppfd_err < 0.0,
+            )
+        return None, False
+    if (
+        ppfd_err < 0.0
+        and rounded_level >= hard_ceiling - 0.1
+        and 100.0 - rounded_level >= DEFAULT_LIMIT_MIN_DELTA_PCT
+    ):
+        return LimitInfo("light_max", 100.0, rounded_level), True
+    return None, False
+
+
 def compute_light_schedule_decision(
     window: PhotoperiodWindow,
     *,
@@ -493,6 +562,7 @@ def compute_light_schedule_decision(
 
     # Ramps start at driver dead-zone floor; overlapping short-day ramps take the lower curve.
     level = ceiling
+    unconstrained_ramp_level: float | None = None
     if hours_on < 24.0:
         in_sunrise = (
             sunrise_ramp_minutes > 0.0 and window.minutes_into_period < sunrise_ramp_minutes
@@ -500,23 +570,21 @@ def compute_light_schedule_decision(
         in_sunset = (
             sunset_ramp_minutes > 0.0 and window.minutes_until_transition < sunset_ramp_minutes
         )
-        sunrise_lvl = (
-            floor
-            + (ceiling - floor) * (max(0.0, window.minutes_into_period) / sunrise_ramp_minutes)
-            if in_sunrise
-            else ceiling
+        sunrise_frac = (
+            max(0.0, window.minutes_into_period) / sunrise_ramp_minutes if in_sunrise else 1.0
         )
-        sunset_lvl = (
-            floor
-            + (ceiling - floor) * (max(0.0, window.minutes_until_transition) / sunset_ramp_minutes)
-            if in_sunset
-            else ceiling
+        sunset_frac = (
+            max(0.0, window.minutes_until_transition) / sunset_ramp_minutes if in_sunset else 1.0
         )
+        sunrise_lvl = floor + (ceiling - floor) * sunrise_frac if in_sunrise else ceiling
+        sunset_lvl = floor + (ceiling - floor) * sunset_frac if in_sunset else ceiling
         if in_sunrise and (not in_sunset or sunrise_lvl <= sunset_lvl):
             level = sunrise_lvl
+            unconstrained_ramp_level = ceiling * sunrise_frac
             reason = "sunrise_ramp"
         elif in_sunset:
             level = sunset_lvl
+            unconstrained_ramp_level = ceiling * sunset_frac
             reason = "sunset_ramp"
 
     # P1 thermal derating linearly caps toward floor and never raises light above an active ramp.
@@ -559,13 +627,28 @@ def compute_light_schedule_decision(
             ppfd_occluded=ppfd_occluded,
         )
 
+    rounded_level = round(level, 1)
+    light_limit, ppfd_out_of_band = _compute_light_limit(
+        rounded_level=rounded_level,
+        floor=floor,
+        hard_ceiling=hard_ceiling,
+        intensity_mode=intensity_mode,
+        phase_default_pct=phase_default_pct,
+        unconstrained_ramp_level=unconstrained_ramp_level,
+        measured_ppfd_umol=measured_ppfd_umol,
+        target_ppfd_band=target_ppfd_band,
+        ppfd_occluded=ppfd_occluded,
+    )
+
     return LightScheduleDecision(
         turn_on=True,
-        level_pct=round(level, 1),
+        level_pct=rounded_level,
         priority=PriorityTier.P3_AGRONOMIC_TARGET,
         reason_key=reason,
         ppfd_target_dim_pct=next_ppfd_target,
         ppfd_occluded=ppfd_occluded,
+        limit=light_limit,
+        ppfd_out_of_band=ppfd_out_of_band,
     )
 
 

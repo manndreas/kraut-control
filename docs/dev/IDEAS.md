@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P2** | **#25** | Climate / UX | "Limited by your settings" transparency (engine `LimitInfo`, Actuators/Status chips, Setup Advisor) | `M` | `Low–Medium` | Surfaces when user caps (`max_exhaust`, quiet hours) bind |
 | **P2** | **#28** | Diagnostics | Capacity diagnostics for all actuator roles (undersized & oversized / short-cycling) | `M`–`L` | `Low–Medium` | Generalizes humidifier/cooling saturation; pairs with `CG-25`, `#25` |
 | **P2** | **#30** | Climate / UX | Live action hints for manual interventions (open window, check filter, raise light, …) | `M` | `Low` | Advisory only; reuses feasibility + `#25`/`#28` flags |
 | **P2** | **#37** | Light | Light-schedule flexibility: gradual night-phase shift, per-phase photoperiod & phase-duration plan | `S` / `M` | `Low–Medium` | Must honor flowering dark-period guard & `P2` pre-dark purge |
@@ -323,52 +322,6 @@ and post-`v1.0` subsystems.
   schema (`TD-37`), snapshot tests.
 - **Open questions:** Hard cap on cameras per growbox? Global vs. per-camera
   snapshot cadence? Keep `image.*` entities supported alongside `camera.*`?
-
-### 25. "Limited by Your Settings" Transparency
-
-- **Priority:** `P2` · **Effort:** `M` · **Risk:** `Low–Medium` (additive
-  engine output + `STORAGE_MINOR_VERSION` bump for counters)
-- **Problem:** The engine silently clamps commands to user limits
-  (`max_exhaust_pct`, `min_exhaust`, quiet-hours caps, circulation/drying caps,
-  light `min_dim_percent`/max, Lung-Room ventilation bounds):
-  - User `max_exhaust_pct` currently caps `P0`/`P1` purges too
-    (`emergency_thermal_purge`, `mold_guard_purge`) without surfacing that the
-    user limit is constraining a safety purge.
-  - `quiet_hours_exhaust_cap` and `quiet_hours_circulation_cap` exist in
-    `locale/{en,de}.json` but are never emitted by the engine.
-  - Setup Advisor cannot distinguish hardware at 100% from hardware held at a
-    60% user slider, risking misleading upgrade advice.
-- **Proposal:**
-  1. **Additive engine metadata:** Attach `limit: LimitInfo | None`
-     (`{kind, unconstrained_pct, applied_pct}` with `kind` in
-     `{user_max, user_min, quiet_hours, drying_cap, lung_room_cap, light_max,
-     light_min_dim}`) to `ActuatorCommand` whenever unconstrained demand
-     exceeds applied output by `>= 5 pp`. Wire or remove dead
-     `quiet_hours_*_cap` locale keys.
-  2. **Relevance filter (no alarm fatigue):** Flag a limit as relevant only
-     when it binds **and** the related target is out of band for `~10 min` with
-     hysteresis.
-  3. **UI & Advisor surfaces:**
-     - *Actuators card:* Compact row chip (`"Limited: max 60 %"` with tooltip
-       showing unconstrained target and tap opening the relevant `number`
-       entity's `more-info`).
-     - *Status / Overview cards:* Neutral info chip (*"Limited by your
-       settings"*), escalating to **warning tone** if a `P0`/`P1` purge is
-       capped.
-     - *Setup Advisor:* Track `user_capped_*_hours` separately from hardware
-       saturation (`#28`) to suggest raising the slider before buying hardware.
-     - Diagnostic attribute `limited_actuators` on the status sensor (no new
-       default entities).
-  4. **Docs:** Document in `docs/CONTROLS.md` how min/max bounds interact with
-     safety purges.
-- **Change checklist:** `engine/{models,climate_plan,arbiter}.py`,
-  `persistence/{store,codec}.py`, `frontend/schemas.py` + `ws_types.ts`,
-  Actuators/Status/Overview cards, `advisors/setup.py`, `locale/{en,de}.json`,
-  `docs/{CONTROLS,DASHBOARD}.md`, engine/advisor tests.
-- **Open questions:** Should `P0`/`P1` purges be allowed to exceed a *comfort
-  max* while respecting an optional *hardware max* (separate safety-semantics
-  decision + simulator run)? Include grow light in the chip (thermal dimming is
-  already surfaced separately)?
 
 ### 26. Settings Hub — All Configuration in One Searchable, Tiered Place
 

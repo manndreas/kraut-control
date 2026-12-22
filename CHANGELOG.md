@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **"Limited by Your Settings" transparency (`STORAGE_MINOR_VERSION` 15):**
+  Attached additive `LimitInfo` metadata (`user_max`, `user_min`,
+  `quiet_hours`, `drying_cap`, `lung_room_cap`, `light_max`, `light_min_dim`)
+  to exhaust, circulation, grow-light (excluding thermal and `P3` heat-limited
+  dimming), and Lung-Room KWL commands whenever user limits clip demand by
+  `>= 5 pp`; added a `10 min` out-of-band relevance filter with decay
+  hysteresis (immediate warning escalation when a `P0`/`P1` thermal or mold
+  purge is capped by `max_exhaust_speed`); exposed `limited_actuators` on
+  `sensor.<growbox>_status`; added compact **Limited** row chips (with
+  unconstrained-target tooltip and 1-tap `more-info` drill-down to the
+  governing setting) to `kraut-control-actuators-card` and summary chips to
+  `kraut-control-status-card` and `kraut-control-overview-card`; tracked
+  `user_capped_*_hours` separately in `PersistentCounters` so **Setup Advisor**
+  recommends raising existing speed/quiet-hours/intensity limits before
+  suggesting hardware upgrades; and removed dead `quiet_hours_*_cap` locale
+  keys.
 - **Optional `P3` heat-limited light dimming, HRV/ERV summer bypass & CO₂
   visibility / KWL fresh-air boost (`CONFIG_ENTRY_MINOR_VERSION` 7,
   `STORAGE_MINOR_VERSION` 14):** Added an opt-in `heat_limited_light_max_cut_pct`

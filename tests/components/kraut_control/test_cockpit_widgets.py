@@ -4151,3 +4151,181 @@ async def test_growbox_overview_widget_and_ws(
     assert sent[0][0] == 92
     assert sent[0][1]["found"] is True
     assert sent[0][1]["growbox"] == "Overview Tent"
+
+
+async def test_idea25_limited_actuators_in_actuators_overview_and_status_sensor(
+    hass: HomeAssistant,
+) -> None:
+    """Verify #25 limit payloads in Actuators widget, Overview widget, and status sensor attributes."""
+    from dataclasses import replace as dc_replace
+
+    from custom_components.kraut_control.engine import (
+        LimitedActuatorSummary,
+        LimitInfo,
+        PriorityTier,
+    )
+    from custom_components.kraut_control.frontend.widgets.actuators import (
+        _resolve_limit_setting_entity_id,
+    )
+    from custom_components.kraut_control.frontend.widgets.overview import (
+        build_growbox_overview_response,
+    )
+
+    entry = await _setup_widget_tent(hass, name="Limit Tent")
+    coord = entry.runtime_data.coordinator
+    entity_reg = er.async_get(hass)
+    entity_map = {
+        ent.unique_id: ent.entity_id
+        for ent in er.async_entries_for_config_entry(entity_reg, entry.entry_id)
+    }
+    lung_sid = coord.lung_room_subentry.subentry_id if coord.lung_room_subentry else None
+
+    # Verify setting entity resolution across roles & limit kinds
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.EXHAUST_FAN,
+            limit=LimitInfo("user_max", 100.0, 60.0, safety_purge_capped=True),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.EXHAUST_FAN,
+            limit=LimitInfo("user_min", 0.0, 25.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.EXHAUST_FAN,
+            limit=LimitInfo("quiet_hours", 80.0, 45.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.GROW_LIGHT,
+            limit=LimitInfo("light_max", 100.0, 70.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.GROW_LIGHT,
+            limit=LimitInfo("light_min_dim", 5.0, 15.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.CIRCULATION_FAN,
+            limit=LimitInfo("drying_cap", 75.0, 25.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.ROOM_VENTILATION,
+            limit=LimitInfo("lung_room_cap", 100.0, 75.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.ROOM_VENTILATION,
+            limit=LimitInfo("lung_room_cap", 0.0, 20.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+    assert (
+        _resolve_limit_setting_entity_id(
+            entity_reg,
+            entry.entry_id,
+            role=ActuatorRole.ROOM_VENTILATION,
+            limit=LimitInfo("quiet_hours", 75.0, 25.0),
+            lung_subentry_id=lung_sid,
+            entity_map=entity_map,
+        )
+        is not None
+    )
+
+    # Inject a safety-capped exhaust limit into live coordinator data and verify all 3 surfaces
+    exh_limit = LimitInfo("user_max", 100.0, 60.0, safety_purge_capped=True)
+    patched_cmds = tuple(
+        dc_replace(cmd, limit=exh_limit) if cmd.role is ActuatorRole.EXHAUST_FAN else cmd
+        for cmd in coord.data.result.planned_commands
+    )
+    exh_id = next(cmd.actuator_id for cmd in patched_cmds if cmd.role is ActuatorRole.EXHAUST_FAN)
+    patched_result = dc_replace(
+        coord.data.result,
+        commands=patched_cmds,
+        planned_commands=patched_cmds,
+        limited_actuators=(
+            LimitedActuatorSummary(
+                role=ActuatorRole.EXHAUST_FAN,
+                actuator_id=exh_id,
+                kind="user_max",
+                unconstrained_pct=100.0,
+                applied_pct=60.0,
+                relevant=True,
+                safety_purge_capped=True,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            ),
+        ),
+    )
+    coord.async_set_updated_data(dc_replace(coord.data, result=patched_result))
+    await hass.async_block_till_done()
+
+    # 1) Status sensor diagnostic attribute
+    st = hass.states.get("sensor.limit_tent_controller_status")
+    assert st is not None
+    lim_attr = st.attributes["limited_actuators"]
+    assert len(lim_attr) == 1
+    assert lim_attr[0]["kind"] == "user_max"
+    assert lim_attr[0]["safety_purge_capped"] is True
+    assert lim_attr[0]["relevant"] is True
+
+    # 2) Actuators widget includes row limit with setting_entity_id
+    act_res = build_actuator_overview_response(hass, growbox="Limit Tent", language="en")
+    exh_dev = next(d for d in act_res["devices"] if d["role"] == "exhaust_fan")
+    assert "limit" in exh_dev and exh_dev["limit"] is not None
+    assert exh_dev["limit"]["kind"] == "user_max"
+    assert exh_dev["limit"]["safety_purge_capped"] is True
+    assert exh_dev["limit"]["setting_entity_id"] is not None
+
+    # 3) Overview widget includes relevant limited_actuators on status
+    ov_res = build_growbox_overview_response(hass, growbox="Limit Tent", language="de")
+    assert "limited_actuators" in ov_res["status"]
+    assert ov_res["status"]["limited_actuators"][0]["safety_purge_capped"] is True

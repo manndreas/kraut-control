@@ -425,6 +425,41 @@ class ActuatorStateSnapshot:
     preset_mode: str | None = None
 
 
+type LimitKind = Literal[
+    "user_max",
+    "user_min",
+    "quiet_hours",
+    "drying_cap",
+    "lung_room_cap",
+    "light_max",
+    "light_min_dim",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class LimitInfo:
+    """User-configured bound currently constraining an actuator command."""
+
+    kind: LimitKind
+    unconstrained_pct: float
+    applied_pct: float
+    safety_purge_capped: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class LimitedActuatorSummary:
+    """Structured diagnostic summary of an active user-limit constraint."""
+
+    role: ActuatorRole
+    actuator_id: str
+    kind: LimitKind
+    unconstrained_pct: float
+    applied_pct: float
+    relevant: bool
+    safety_purge_capped: bool = False
+    priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
+
+
 @dataclass(frozen=True, slots=True)
 class ActuatorCommand:
     """Desired command emitted by the pure controller engine."""
@@ -437,6 +472,7 @@ class ActuatorCommand:
     preset_mode: str | None = None
     priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
     reason_key: str = "optimal"
+    limit: LimitInfo | None = None
 
 
 def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
@@ -477,6 +513,9 @@ class UnmetDemandFlags:
     saturated_hum: bool = False
     saturated_cool: bool = False
     heat_humidity_conflict: bool = False
+    user_capped_exhaust: bool = False
+    user_capped_circulation: bool = False
+    user_capped_light: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -617,6 +656,10 @@ class UnmetDemandCounters:
     saturated_humidify_hours: float = 0.0
     saturated_cooling_hours: float = 0.0
     heat_humidity_conflict_hours: float = 0.0
+    user_capped_exhaust_hours: float = 0.0
+    user_capped_circulation_hours: float = 0.0
+    user_capped_light_hours: float = 0.0
+    user_capped_lung_ventilation_hours: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -651,6 +694,7 @@ class PersistentCounters:
     ppfd_target_dim_pct: float | None = None
     heat_limited_light_cut_pct: float = 0.0
     thermal_shutoff_latched: bool = False
+    limit_binding_seconds: tuple[tuple[str, float], ...] = ()
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
@@ -709,3 +753,4 @@ class TickResult:
     curing_dry_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
     climate_conflict: ClimateConflict | None = None
+    limited_actuators: tuple[LimitedActuatorSummary, ...] = ()

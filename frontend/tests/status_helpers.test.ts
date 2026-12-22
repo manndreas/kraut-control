@@ -9,6 +9,7 @@ import {
   resolveAlertMeta,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
+  resolveLimitedSettingsChip,
   resolveStatusPresentation,
   shouldShowResumeAction,
 } from "../src/cards/status/helpers.ts";
@@ -363,4 +364,81 @@ test("resolveClimateConflictChip maps known conflicts, icons, localized tooltips
     label: "future_tradeoff",
     detail: "",
   });
+});
+
+test("resolveLimitedSettingsChip filters irrelevant items, formats EN/DE tooltips, and escalates safety purges", () => {
+  assert.equal(resolveLimitedSettingsChip(null, EN), null);
+  assert.equal(resolveLimitedSettingsChip([], EN), null);
+  assert.equal(
+    resolveLimitedSettingsChip(
+      [
+        null,
+        {
+          role: "exhaust_fan",
+          kind: "user_max",
+          unconstrained_pct: 90,
+          applied_pct: 60,
+          relevant: false,
+        },
+        { role: "exhaust_fan", kind: "", unconstrained_pct: 90, applied_pct: 60, relevant: true },
+        {
+          role: "exhaust_fan",
+          kind: "user_max",
+          unconstrained_pct: "bad",
+          applied_pct: 60,
+          relevant: true,
+        },
+      ],
+      EN,
+    ),
+    null,
+  );
+
+  // Relevant P3 quiet-hours limit -> neutral info chip
+  const infoChip = resolveLimitedSettingsChip(
+    [
+      {
+        role: "exhaust_fan",
+        role_label: "Exhaust fan",
+        kind: "quiet_hours",
+        unconstrained_pct: 80,
+        applied_pct: 45,
+        relevant: true,
+        safety_purge_capped: false,
+      },
+    ],
+    EN,
+  );
+  assert.ok(infoChip);
+  assert.equal(infoChip.isWarning, false);
+  assert.equal(infoChip.icon, "mdi:tune-variant");
+  assert.equal(infoChip.label, EN.limited_by_settings);
+  assert.ok(infoChip.detail.includes("Exhaust fan: 45% (target 80%)"));
+  assert.ok(infoChip.detail.includes("quiet hours"));
+
+  // Safety purge capped -> warning chip + fallback role & unknown kind
+  const warnChip = resolveLimitedSettingsChip(
+    [
+      {
+        role: "exhaust_fan",
+        kind: "custom_cap",
+        unconstrained_pct: 100,
+        applied_pct: 60,
+        safety_purge_capped: true,
+      },
+      {
+        kind: "user_max",
+        unconstrained_pct: 100,
+        applied_pct: 70,
+      },
+    ],
+    DE,
+  );
+  assert.ok(warnChip);
+  assert.equal(warnChip.isWarning, true);
+  assert.equal(warnChip.icon, "mdi:alert-circle-outline");
+  assert.equal(warnChip.label, DE.limited_safety_purge);
+  assert.equal(warnChip.count, 2);
+  assert.ok(warnChip.detail.includes("exhaust_fan: 60 % (Ziel 100 %) · custom_cap"));
+  assert.ok(warnChip.detail.includes("Actuator: 70 % (Ziel 100 %)"));
 });

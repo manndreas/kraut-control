@@ -73,8 +73,6 @@
       "passive_exhaust_modulation": "passive VPD-/Feuchteregelung",
       "odor_baseline": "Grundabluft für Geruchsschutz",
       "retain_heat_or_moisture": "Abluft reduziert (Wärme/Feuchte halten)",
-      "quiet_hours_exhaust_cap": "Nachtruhe-Abluftbegrenzung",
-      "quiet_hours_circulation_cap": "Nachtruhe-Umluftbegrenzung",
       "canopy_circulation": "Blätterdach-Umluft",
       "canopy_baseline_breeze": "Blätterdach-Grundumluft",
       "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
@@ -443,7 +441,17 @@
     "status_fault_tip": "Aktuell {actual} — folgt Ziel {target} nicht",
     "status_target_prefix": "Ziel",
     "status_held_prefix": "Autopilot",
-    "status_value_tip_label": "Ist- und Sollzustand"
+    "status_value_tip_label": "Ist- und Sollzustand",
+    "limit_user_max": "Begrenzt: max. {pct} %",
+    "limit_user_min": "Begrenzt: min. {pct} %",
+    "limit_quiet_hours": "Begrenzt: Nachtruhe {pct} %",
+    "limit_drying_cap": "Begrenzt: Trocknung {pct} %",
+    "limit_lung_room_cap": "Begrenzt: Raum {pct} %",
+    "limit_light_max": "Begrenzt: max. {pct} %",
+    "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
+    "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
+    "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
+    "limit_open_setting": "Einstellung öffnen"
   },
   "journal_card": {
     "title": "Grow-Tagebuch & Timeline",
@@ -659,6 +667,22 @@
       "add_leak_sensor": {
         "title": "Boden-Wasserlecksensor (P0-Flutschutz)",
         "reason": "Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor — ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei."
+      },
+      "raise_exhaust_limit": {
+        "title": "Maximale Abluft oder Nachtruhe-Grenze anheben",
+        "reason": "Die Abluft wurde {pct} % der letzten {observed} h durch das Maximum oder die Nachtruhe-Grenze gebremst, während das Klima außerhalb des Zielbands lag — das Anheben dieser Regler erschließt mehr Kühl- und Entfeuchtungsleistung, bevor neue Hardware nötig ist."
+      },
+      "raise_circulation_limit": {
+        "title": "Maximale Umluft oder Nachtruhe-Grenze anheben",
+        "reason": "Die Blätterdach-Umluft wurde {pct} % der letzten {observed} h bei hoher Feuchte oder Wärme durch das Maximum, die Nachtruhe oder das Trocknungs-Limit begrenzt — prüfe, ob Lautstärke und Luftstrom eine höhere Grenze zulassen."
+      },
+      "raise_light_limit": {
+        "title": "Maximale Grow-Licht-Intensität anheben",
+        "reason": "Die Grow-Lampe wurde {pct} % der letzten {observed} h durch dein Intensitäts-Limit begrenzt, während der gemessene PPFD unter dem Zielband lag — hebe den Regler für die maximale Lichtintensität an, sofern die Temperatur es zulässt."
+      },
+      "raise_lung_ventilation_limit": {
+        "title": "Lung-Room-Raumlüftung oder Nachtruhe-Limit anheben",
+        "reason": "Die Raumlüftung im Lung Room wurde {pct} % der letzten {observed} h durch dein Lüftungs- oder Nachtruhe-Limit gebremst, während das Zelt Unterstützung brauchte — ein höheres Limit nutzt mehr kostenlosen Luftaustausch."
       },
       "add_dehumidifier": {
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
@@ -1004,7 +1028,17 @@
     "conflict_drying_vs_hot_intake": "Kompromiss: Entfeuchten ↔ warme Zuluft",
     "conflict_drying_vs_hot_intake_detail": "Die Lung-Room-Luft ist trockener, aber wärmer als das Zelt — die Entfeuchtungs-Abluft wird in P3 begrenzt, um das Zelt nicht zusätzlich aufzuheizen.",
     "conflict_shared_lung_room_priority": "Geteilter Lung Room belegt",
-    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room."
+    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room.",
+    "limited_by_settings": "Durch Einstellungen begrenzt",
+    "limited_safety_purge": "Sicherheits-Abluft durch Limit begrenzt",
+    "limited_item_detail": "{role}: {applied} % (Ziel {target} %)",
+    "limited_kind_user_max": "Max.-Limit",
+    "limited_kind_user_min": "Min.-Limit",
+    "limited_kind_quiet_hours": "Nachtruhe",
+    "limited_kind_drying_cap": "Trocknungs-Limit",
+    "limited_kind_lung_room_cap": "Raum-Limit",
+    "limited_kind_light_max": "Max.-Licht",
+    "limited_kind_light_min_dim": "Min.-Dim"
   },
   "phase_tip_card": {
     "loading": "KrautControl-Phasentipp wird geladen…",

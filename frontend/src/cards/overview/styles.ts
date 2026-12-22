@@ -405,8 +405,15 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-chip.kind-inspection_light,
-  .ov-chip.kind-climate_conflict {
+  .ov-chip.kind-climate_conflict,
+  .ov-chip.kind-limited_info {
     --ov-chip-accent: var(--info-color, #039be5);
+  }
+
+  .ov-chip.kind-limited_warning {
+    --ov-chip-accent: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--ov-chip-accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--ov-chip-accent) 44%, transparent);
   }
 
   button.ov-chip {

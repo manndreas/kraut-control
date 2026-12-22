@@ -85,6 +85,14 @@ export interface ResolvedClimateConflict {
   detail: string;
 }
 
+export interface ResolvedLimitedSettingsChip {
+  isWarning: boolean;
+  icon: string;
+  label: string;
+  detail: string;
+  count: number;
+}
+
 const _CONFLICT_ICONS: Readonly<Record<string, string>> = {
   cooling_vs_humidifying: "mdi:scale-balance",
   heating_vs_dehumidifying: "mdi:scale-balance",
@@ -115,6 +123,63 @@ export function resolveClimateConflictChip(
     icon: _CONFLICT_ICONS[kind] ?? "mdi:scale-balance",
     label,
     detail,
+  };
+}
+
+/** Resolve localized summary chip for relevant user-limited actuators (`#25`). */
+export function resolveLimitedSettingsChip(
+  rawLimited: unknown,
+  labels: StatusLocaleStrings,
+): ResolvedLimitedSettingsChip | null {
+  if (!Array.isArray(rawLimited) || rawLimited.length === 0) return null;
+  const dict = labels as Readonly<Record<string, string>>;
+  const relevantItems: Array<{
+    roleLabel: string;
+    kind: string;
+    unconstrained: number;
+    applied: number;
+    safetyPurgeCapped: boolean;
+  }> = [];
+
+  for (const entry of rawLimited) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    // Status sensor exposes all active limits with explicit `relevant`; overview WS pre-filters.
+    if (rec.relevant === false) continue;
+    const kind = typeof rec.kind === "string" ? rec.kind.trim() : "";
+    const unconstrained = Number(rec.unconstrained_pct);
+    const applied = Number(rec.applied_pct);
+    if (!kind || !Number.isFinite(unconstrained) || !Number.isFinite(applied)) continue;
+    const roleLabel =
+      (typeof rec.role_label === "string" && rec.role_label.trim()) ||
+      (typeof rec.role === "string" && rec.role.trim()) ||
+      "Actuator";
+    relevantItems.push({
+      roleLabel,
+      kind,
+      unconstrained,
+      applied,
+      safetyPurgeCapped: rec.safety_purge_capped === true,
+    });
+  }
+
+  if (relevantItems.length === 0) return null;
+  const isWarning = relevantItems.some((item) => item.safetyPurgeCapped);
+  const label = isWarning ? labels.limited_safety_purge : labels.limited_by_settings;
+  const detailParts = relevantItems.map((item) => {
+    const kindLabel = dict[`limited_kind_${item.kind}`] || item.kind;
+    const base = labels.limited_item_detail
+      .replace("{role}", item.roleLabel)
+      .replace("{applied}", String(Math.round(item.applied)))
+      .replace("{target}", String(Math.round(item.unconstrained)));
+    return `${base} · ${kindLabel}`;
+  });
+  return {
+    isWarning,
+    icon: isWarning ? "mdi:alert-circle-outline" : "mdi:tune-variant",
+    label,
+    detail: detailParts.join(" · "),
+    count: relevantItems.length,
   };
 }
 

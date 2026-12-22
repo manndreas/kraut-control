@@ -1339,3 +1339,72 @@ async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
     diag = await async_get_config_entry_diagnostics(hass, entry_paired)
     assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == "**REDACTED**"
     assert diag["entry"]["options"][CONF_OUTDOOR_HUMIDITY_SENSOR] == "**REDACTED**"
+
+
+def test_idea25_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgrades(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Setup Advisor recommends raising user limits before buying hardware (#25)."""
+    hass.states.async_set("fan.ec_exh", "on", {"percentage": 60, "supported_features": 1})
+    hass.states.async_set("fan.circ", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Limited Tent",
+        data={
+            CONF_NAME: "Limited Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_EXHAUST_FAN: "fan.ec_exh",
+            CONF_CIRCULATION_FANS: ["fan.circ"],
+            CONF_GROW_LIGHT: "light.dim_led",
+        },
+    )
+
+    # 1) Cooling & dehum bottlenecks while exhaust is user-capped -> recommend raising exhaust limit (P2)
+    #    instead of buying a dehumidifier or AC!
+    rep_capped = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            unmet_cooling_hours=15.0,
+            unmet_dehumidify_hours=18.0,
+            user_capped_exhaust_hours=14.0,
+            user_capped_circulation_hours=12.0,
+            user_capped_light_hours=16.0,
+            user_capped_lung_ventilation_hours=15.0,
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    rec_codes = [r.code for r in rep_capped.recommendations]
+    assert "raise_exhaust_limit" in rec_codes
+    assert "add_dehumidifier" not in rec_codes
+    assert "add_cooling_or_shading" not in rec_codes
+    assert "raise_circulation_limit" in rec_codes
+    assert "raise_light_limit" in rec_codes
+    assert "raise_lung_ventilation_limit" in rec_codes
+
+    # Verify EN and DE localization renders cleanly
+    md_en = format_setup_advisor_markdown([rep_capped], language="en")
+    md_de = format_setup_advisor_markdown([rep_capped], language="de")
+    assert "Raise maximum exhaust speed" in md_en
+    assert "Maximale Abluft oder Nachtruhe-Grenze anheben" in md_de
+    assert "Maximale Grow-Licht-Intensität anheben" in md_de
+
+    # 2) Standalone exhaust cap >= 10% without unmet cool/dehum still emits P3 raise_exhaust_limit
+    rep_standalone = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            user_capped_exhaust_hours=12.0,
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert [(r.code, r.priority) for r in rep_standalone.recommendations] == [
+        ("raise_exhaust_limit", "P3")
+    ]

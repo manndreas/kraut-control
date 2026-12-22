@@ -23,6 +23,7 @@ import {
   formatRemainingCountdown,
   isRedundantSubtitle,
   resolveClimateConflictChip,
+  resolveLimitedSettingsChip,
   resolveStatusPresentation,
   type StatusLocaleStrings,
   type StatusTone,
@@ -34,6 +35,7 @@ export {
   isRedundantSubtitle,
   phaseAccentColor,
   resolveClimateConflictChip,
+  resolveLimitedSettingsChip,
   resolveStatusPresentation,
   stabilityTone,
 };

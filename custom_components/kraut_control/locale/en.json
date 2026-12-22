@@ -73,8 +73,6 @@
       "passive_exhaust_modulation": "passive humidity/VPD modulation",
       "odor_baseline": "minimum odor-control exhaust",
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
-      "quiet_hours_exhaust_cap": "quiet-hours fan cap",
-      "quiet_hours_circulation_cap": "quiet-hours circulation cap",
       "canopy_circulation": "canopy airflow",
       "canopy_baseline_breeze": "canopy baseline airflow",
       "drying_gentle_circulation": "gentle drying circulation",
@@ -443,7 +441,17 @@
     "status_fault_tip": "Currently {actual} — not following target {target}",
     "status_target_prefix": "target",
     "status_held_prefix": "autopilot",
-    "status_value_tip_label": "Actual and target state"
+    "status_value_tip_label": "Actual and target state",
+    "limit_user_max": "Limited: max {pct}%",
+    "limit_user_min": "Limited: min {pct}%",
+    "limit_quiet_hours": "Limited: quiet {pct}%",
+    "limit_drying_cap": "Limited: drying {pct}%",
+    "limit_lung_room_cap": "Limited: room {pct}%",
+    "limit_light_max": "Limited: max {pct}%",
+    "limit_light_min_dim": "Limited: min dim {pct}%",
+    "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by your setting)",
+    "limit_safety_purge_tooltip": "Safety purge capped at {applied}% instead of {target}% by your maximum speed setting",
+    "limit_open_setting": "Open setting"
   },
   "journal_card": {
     "title": "Grow Journal & Timeline",
@@ -659,6 +667,22 @@
       "add_leak_sensor": {
         "title": "Floor water-leak sensor (P0 flood safety)",
         "reason": "Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs."
+      },
+      "raise_exhaust_limit": {
+        "title": "Raise maximum exhaust speed or quiet-hours cap",
+        "reason": "Exhaust airflow was held back by your maximum speed or quiet-hours limit for {pct}% of the last {observed} h while climate was outside target — raising those sliders unlocks more cooling and drying capacity before adding hardware."
+      },
+      "raise_circulation_limit": {
+        "title": "Raise maximum circulation speed or quiet-hours cap",
+        "reason": "Canopy circulation was limited by your maximum speed, quiet-hours, or drying cap for {pct}% of the last {observed} h during high humidity or heat — consider raising the cap if noise and leaf movement allow."
+      },
+      "raise_light_limit": {
+        "title": "Raise maximum grow-light intensity",
+        "reason": "Grow-light output was held back by your maximum intensity limit for {pct}% of the last {observed} h while measured PPFD remained below target — raise the Maximum grow-light intensity slider if canopy heat allows."
+      },
+      "raise_lung_ventilation_limit": {
+        "title": "Raise Lung-Room maximum ventilation or quiet-hours cap",
+        "reason": "Lung-Room ventilation was held back by your room ventilation or quiet-hours limit for {pct}% of the last {observed} h while the tent needed room assist — raising the room ventilation ceiling unlocks extra free air exchange."
       },
       "add_dehumidifier": {
         "title": "Dehumidifier (ideally placed in the Lung Room)",
@@ -1004,7 +1028,17 @@
     "conflict_drying_vs_hot_intake": "Balance: Drying ↔ Warm intake",
     "conflict_drying_vs_hot_intake_detail": "Lung-Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
     "conflict_shared_lung_room_priority": "Shared Lung-Room priority",
-    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room."
+    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room.",
+    "limited_by_settings": "Limited by your settings",
+    "limited_safety_purge": "Safety purge limited by max cap",
+    "limited_item_detail": "{role}: {applied}% (target {target}%)",
+    "limited_kind_user_max": "max limit",
+    "limited_kind_user_min": "min limit",
+    "limited_kind_quiet_hours": "quiet hours",
+    "limited_kind_drying_cap": "drying cap",
+    "limited_kind_lung_room_cap": "room cap",
+    "limited_kind_light_max": "max light",
+    "limited_kind_light_min_dim": "min dim"
   },
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",

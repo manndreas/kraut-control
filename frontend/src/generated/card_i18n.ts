@@ -227,7 +227,17 @@ export const ACTUATORS_CARD_I18N = {
     "status_fault_tip": "Currently {actual} — not following target {target}",
     "status_target_prefix": "target",
     "status_held_prefix": "autopilot",
-    "status_value_tip_label": "Actual and target state"
+    "status_value_tip_label": "Actual and target state",
+    "limit_user_max": "Limited: max {pct}%",
+    "limit_user_min": "Limited: min {pct}%",
+    "limit_quiet_hours": "Limited: quiet {pct}%",
+    "limit_drying_cap": "Limited: drying {pct}%",
+    "limit_lung_room_cap": "Limited: room {pct}%",
+    "limit_light_max": "Limited: max {pct}%",
+    "limit_light_min_dim": "Limited: min dim {pct}%",
+    "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by your setting)",
+    "limit_safety_purge_tooltip": "Safety purge capped at {applied}% instead of {target}% by your maximum speed setting",
+    "limit_open_setting": "Open setting"
   },
   "de": {
     "heading": "Geregelte Geräte",
@@ -297,7 +307,17 @@ export const ACTUATORS_CARD_I18N = {
     "status_fault_tip": "Aktuell {actual} — folgt Ziel {target} nicht",
     "status_target_prefix": "Ziel",
     "status_held_prefix": "Autopilot",
-    "status_value_tip_label": "Ist- und Sollzustand"
+    "status_value_tip_label": "Ist- und Sollzustand",
+    "limit_user_max": "Begrenzt: max. {pct} %",
+    "limit_user_min": "Begrenzt: min. {pct} %",
+    "limit_quiet_hours": "Begrenzt: Nachtruhe {pct} %",
+    "limit_drying_cap": "Begrenzt: Trocknung {pct} %",
+    "limit_lung_room_cap": "Begrenzt: Raum {pct} %",
+    "limit_light_max": "Begrenzt: max. {pct} %",
+    "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
+    "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
+    "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
+    "limit_open_setting": "Einstellung öffnen"
   }
 } as const;
 export type ActuatorsCardI18nKey = keyof typeof ACTUATORS_CARD_I18N.en;
@@ -754,7 +774,17 @@ export const STATUS_CARD_I18N = {
     "conflict_drying_vs_hot_intake": "Balance: Drying ↔ Warm intake",
     "conflict_drying_vs_hot_intake_detail": "Lung-Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
     "conflict_shared_lung_room_priority": "Shared Lung-Room priority",
-    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room."
+    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room.",
+    "limited_by_settings": "Limited by your settings",
+    "limited_safety_purge": "Safety purge limited by max cap",
+    "limited_item_detail": "{role}: {applied}% (target {target}%)",
+    "limited_kind_user_max": "max limit",
+    "limited_kind_user_min": "min limit",
+    "limited_kind_quiet_hours": "quiet hours",
+    "limited_kind_drying_cap": "drying cap",
+    "limited_kind_lung_room_cap": "room cap",
+    "limited_kind_light_max": "max light",
+    "limited_kind_light_min_dim": "min dim"
   },
   "de": {
     "heading_fallback": "Regler-Status",
@@ -835,7 +865,17 @@ export const STATUS_CARD_I18N = {
     "conflict_drying_vs_hot_intake": "Kompromiss: Entfeuchten ↔ warme Zuluft",
     "conflict_drying_vs_hot_intake_detail": "Die Lung-Room-Luft ist trockener, aber wärmer als das Zelt — die Entfeuchtungs-Abluft wird in P3 begrenzt, um das Zelt nicht zusätzlich aufzuheizen.",
     "conflict_shared_lung_room_priority": "Geteilter Lung Room belegt",
-    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room."
+    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room.",
+    "limited_by_settings": "Durch Einstellungen begrenzt",
+    "limited_safety_purge": "Sicherheits-Abluft durch Limit begrenzt",
+    "limited_item_detail": "{role}: {applied} % (Ziel {target} %)",
+    "limited_kind_user_max": "Max.-Limit",
+    "limited_kind_user_min": "Min.-Limit",
+    "limited_kind_quiet_hours": "Nachtruhe",
+    "limited_kind_drying_cap": "Trocknungs-Limit",
+    "limited_kind_lung_room_cap": "Raum-Limit",
+    "limited_kind_light_max": "Max.-Licht",
+    "limited_kind_light_min_dim": "Min.-Dim"
   }
 } as const;
 export type StatusCardI18nKey = keyof typeof STATUS_CARD_I18N.en;
