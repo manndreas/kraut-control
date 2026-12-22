@@ -346,10 +346,24 @@ class AiExportRunEnergy(TypedDict, total=False):
     yield_grams_per_kwh: float | None
 
 
+class AiExportMetricStatistics(TypedDict, total=False):
+    """Per-metric statistics fields explicitly allowlisted for external AI Grow Check prompts."""
+
+    unit: str | None
+    samples: int
+    min: float | None
+    mean: float | None
+    max: float | None
+    total_change: float | None
+    coverage_pct: float
+    daily: list[ExportDailyStatRow]
+    day_night_summary: ExportDayNightSummary
+
+
 class AiExportRun(AiExportRunBase, AiExportRunEnergy, total=False):
     """Allowlisted run projection passed to ``format_export_markdown`` for AI prompts."""
 
-    statistics: ExportStatistics
+    statistics: dict[str, AiExportMetricStatistics]
 
 
 class AiExportPayload(TypedDict):

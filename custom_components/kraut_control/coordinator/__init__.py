@@ -60,8 +60,11 @@ from ..engine import (
     ControllerStatus,
     EffectivePhaseTargets,
     GrowthPhase,
+    LightsOnShiftState,
     LungRoomArbitrationResult,
     OperatingMode,
+    PersistentCounters,
+    PhotoperiodWindow,
     TickResult,
     TickSnapshot,
     advance_lights_on_shift,
@@ -162,11 +165,24 @@ __all__ = [
     "IrrigationZoneRuntime",
     "KrautControlCoordinator",
     "LungRoomDomainCoordinator",
+    "ResolvedPhotoperiod",
     "custom_recipe_label",
 ]
 
 _LOGGER = logging.getLogger(__name__)
 _CUSTOM_PHASE_PREFIX = "recipe:"
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPhotoperiod:
+    """Effective photoperiod evaluation accounting for any active gradual lights-on shift."""
+
+    window: PhotoperiodWindow
+    next_transition_utc: datetime | None
+    effective_lights_on_time: time
+    effective_hours_on: float
+    active_shift: LightsOnShiftState | None
+    completed_lights_on_time: time | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -608,31 +624,78 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             extend=extend,
         )
 
+    def resolve_effective_photoperiod(
+        self,
+        now_utc: datetime | None = None,
+        local_dt: datetime | None = None,
+        *,
+        cfg: ControllerConfig | None = None,
+        targets: EffectivePhaseTargets | None = None,
+        counters: PersistentCounters | None = None,
+        fresh_config: bool = False,
+    ) -> ResolvedPhotoperiod:
+        """Evaluate effective photoperiod state honoring any active gradual lights-on shift."""
+        resolved_now = dt_util.utcnow() if now_utc is None else now_utc
+        resolved_local = dt_util.as_local(resolved_now) if local_dt is None else local_dt
+        if cfg is not None:
+            resolved_cfg = cfg
+        elif fresh_config:
+            resolved_cfg = self.build_controller_config()
+        else:
+            resolved_cfg = self.controller_config()
+        if targets is not None:
+            resolved_targets = targets
+        elif fresh_config:
+            resolved_targets = self.build_effective_targets()
+        else:
+            resolved_targets = self.effective_targets()
+        if counters is not None:
+            raw_shift = counters.lights_on_shift
+        elif fresh_config or self.data is None:
+            raw_shift = self.stored_state.counters.lights_on_shift
+        else:
+            raw_shift = self.data.result.counters.lights_on_shift
+
+        active_shift, completed_on = advance_lights_on_shift(
+            raw_shift,
+            now_utc=resolved_now,
+            local_dt=resolved_local,
+            hours_on=resolved_targets.hours_on,
+            lock_light_off=resolved_targets.lock_light_off,
+            pre_dark_purge_minutes=resolved_cfg.pre_dark_purge_minutes,
+        )
+        # On the exact tick a shift finishes, snapshot.config still holds the pre-completion
+        # lights_on_time while result.completed_lights_on_time carries the new target time.
+        tick_completed_on = (
+            self.data.result.completed_lights_on_time
+            if (self.data is not None and not fresh_config and active_shift is None)
+            else None
+        )
+        effective_completed_on = completed_on or tick_completed_on
+        window, next_transition_utc, effective_on, effective_hours_on = (
+            evaluate_effective_photoperiod(
+                local_time=resolved_local.time(),
+                base_lights_on_time=effective_completed_on or resolved_cfg.lights_on_time,
+                shift=active_shift,
+                hours_on=resolved_targets.hours_on,
+                lock_light_off=resolved_targets.lock_light_off,
+                pre_dark_purge_minutes=resolved_cfg.pre_dark_purge_minutes,
+                local_dt=resolved_local,
+                now_utc=resolved_now,
+            )
+        )
+        return ResolvedPhotoperiod(
+            window=window,
+            next_transition_utc=next_transition_utc,
+            effective_lights_on_time=effective_on,
+            effective_hours_on=effective_hours_on,
+            active_shift=active_shift,
+            completed_lights_on_time=effective_completed_on,
+        )
+
     def is_currently_lights_on(self) -> bool:
         """Evaluate the live photoperiod window right now (never relies on cached ticks)."""
-        now_utc = dt_util.utcnow()
-        local_now = dt_util.as_local(now_utc)
-        targets = self.build_effective_targets()
-        cfg = self.build_controller_config()
-        shift, completed = advance_lights_on_shift(
-            self.stored_state.counters.lights_on_shift,
-            now_utc=now_utc,
-            local_dt=local_now,
-            hours_on=targets.hours_on,
-            lock_light_off=targets.lock_light_off,
-            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-        )
-        photo_win, _, _, _ = evaluate_effective_photoperiod(
-            local_time=local_now.time(),
-            base_lights_on_time=completed or cfg.lights_on_time,
-            shift=shift,
-            hours_on=targets.hours_on,
-            lock_light_off=targets.lock_light_off,
-            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-            local_dt=local_now,
-            now_utc=now_utc,
-        )
-        return photo_win.is_lights_on
+        return self.resolve_effective_photoperiod(fresh_config=True).window.is_lights_on
 
     def camera_capture_block_key(self, *, allow_dark: bool = False) -> str | None:
         """Return the translation key blocking camera capture now, or ``None`` when allowed.

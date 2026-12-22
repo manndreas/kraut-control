@@ -6,6 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -823,3 +824,172 @@ def test_gradual_shift_dst_spring_forward_and_earlier_shift_outage_preserve_dark
     assert short_shift is not None
     assert short_shift.total_steps == 2
     assert short_shift.next_step_at_utc == datetime(2026, 6, 1, 6, 30, tzinfo=tz).astimezone(UTC)
+
+
+async def test_widgets_and_coordinator_honor_active_lights_on_shift(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Overview, climate, irrigation, run-overview, and settings widgets must honor active shift."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import (
+        IrrigationMode,
+        IrrigationZonePersistentState,
+        SubstrateType,
+    )
+    from custom_components.kraut_control.frontend.widgets import (
+        build_climate_targets_response,
+        build_growbox_overview_response,
+        build_irrigation_overview_response,
+        build_run_overview_response,
+        build_settings_catalog_response,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
+    # 07:00 UTC is DAY under unshifted 06:00, but DARK under shifted current_time=08:00.
+    freezer.move_to("2026-06-15T07:00:00+00:00")
+    hass.states.async_set("sensor.shift_t", "20.0")
+    hass.states.async_set("sensor.shift_h", "50.0")
+    hass.states.async_set("light.shift_lamp", "off")
+    hass.states.async_set("switch.shift_pump", "off")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Shifted Tent",
+        data={
+            "name": "Shifted Tent",
+            CONF_TEMP_SENSORS: ["sensor.shift_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.shift_h"],
+            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
+            CONF_PHASE_DAY: 20,
+            CONF_GROW_LIGHT: "light.shift_lamp",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Bed 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.shift_pump",
+                    CONF_SUBSTRATE_TYPE: SubstrateType.STANDARD_SOIL.value,
+                    CONF_IRRIGATION_MODE: IrrigationMode.INTERVAL.value,
+                    CONF_INTERVAL_HOURS: 1.0,
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bed 1",
+                "unique_id": "irr_shift_1",
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    active_shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(8, 0),
+        target_time=time(10, 0),
+        max_minutes_per_day=60,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 6, 16, 8, 0, tzinfo=UTC),
+        total_steps=4,
+        completed_steps=2,
+    )
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        lights_on_shift=active_shift,
+    )
+    z_sub = coord.irrigation_zone_subentries[0]
+    # Candidate is 07:10 + 1h = 08:10 (inside shifted 08:00..08:30 post-lights-on delay,
+    # whereas unshifted 06:00 would wrongly allow 08:10 without delaying to 08:30).
+    coord.stored_state.irrigation_zones[z_sub.subentry_id] = IrrigationZonePersistentState(
+        last_completed_watering_at=datetime(2026, 6, 15, 7, 10, tzinfo=UTC),
+    )
+    await coord.async_refresh()
+
+    # 1) Shared coordinator helper reflects active shift (DARK at 07:00, effective_on=08:00).
+    resolved = coord.resolve_effective_photoperiod()
+    assert resolved.window.is_lights_on is False
+    assert resolved.effective_lights_on_time == time(8, 0)
+    assert resolved.active_shift == active_shift
+
+    # 2) Overview widget: dark period, scheduled_is_on=False, night temp band active.
+    overview = build_growbox_overview_response(hass, growbox="Shifted Tent", language="en")
+    assert overview["found"] is True
+    assert overview["is_dark_period"] is True
+    assert overview["light"]["scheduled_is_on"] is False
+    targets = coord.effective_targets()
+    assert overview["metrics"]["temp"]["target_band"] == (
+        round(targets.night_temp_c.low, 1),
+        round(targets.night_temp_c.high, 1),
+    )
+
+    # 3) Climate targets widget: is_lights_on=False, lights_on_minutes=480 (08:00),
+    #    and dark_intervals ends at 07:00 (current dark span) instead of 06:00.
+    climate_resp = build_climate_targets_response(hass, growbox="Shifted Tent", language="en")
+    assert climate_resp["found"] is True
+    assert climate_resp["photoperiod"]["is_lights_on"] is False
+    assert climate_resp["photoperiod"]["lights_on_minutes"] == 480.0
+    assert climate_resp["dark_intervals"][-1][1] == "2026-06-15T07:00:00+00:00"
+
+    # 4) Irrigation widget: next_interval_at_iso shifts 08:10 -> 08:30 relative to 08:00.
+    irr_resp = build_irrigation_overview_response(hass, growbox="Shifted Tent", language="en")
+    assert irr_resp["found"] is True
+    assert irr_resp["zones"][0]["next_interval_at_iso"] == "2026-06-15T08:30:00+00:00"
+
+    # 5) Just-completed shift (clock passed final step before next tick): run_overview &
+    #    settings_hub both reflect completion immediately instead of stale active shift.
+    final_shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(9, 0),
+        target_time=time(10, 0),
+        max_minutes_per_day=60,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 6, 15, 9, 0, tzinfo=UTC),
+        total_steps=4,
+        completed_steps=3,
+    )
+    coord.data = replace(
+        coord.data,
+        result=replace(
+            coord.data.result,
+            counters=replace(coord.data.result.counters, lights_on_shift=final_shift),
+        ),
+    )
+    freezer.move_to("2026-06-15T09:05:00+00:00")
+    run_ov = build_run_overview_response(hass, growbox="Shifted Tent", language="en")
+    assert run_ov["found"] is True
+    assert run_ov["lights_on_shift"] is None
+    settings_cat = build_settings_catalog_response(hass, growbox="Shifted Tent", language="en")
+    assert settings_cat["found"] is True
+    light_group = next(
+        g for g in settings_cat["growboxes"][0]["groups"] if g["key"] == "light_photoperiod"
+    )
+    lights_on_row = next(r for r in light_group["rows"] if r["key"] == "lights_on_time")
+    assert lights_on_row.get("hint") is None
+
+    # 6) Completion tick where snapshot.config still has 06:00 while result.completed_lights_on_time
+    #    carries 10:00 resolves 10:00 (not stale 06:00).
+    coord.data = replace(
+        coord.data,
+        result=replace(
+            coord.data.result,
+            counters=replace(coord.data.result.counters, lights_on_shift=None),
+            completed_lights_on_time=time(10, 0),
+        ),
+    )
+    resolved_done = coord.resolve_effective_photoperiod()
+    assert resolved_done.effective_lights_on_time == time(10, 0)
+    assert resolved_done.window.is_lights_on is False

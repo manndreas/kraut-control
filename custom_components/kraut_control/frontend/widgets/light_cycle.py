@@ -15,8 +15,6 @@ from ...const import CONF_GENETICS_TYPE
 from ...engine import (
     ActuatorRole,
     LightsOnShiftState,
-    advance_lights_on_shift,
-    evaluate_effective_photoperiod,
     is_manual_inspection_light_active,
     time_to_minutes,
 )
@@ -137,31 +135,17 @@ def build_light_cycle_response(
     data = coord.data
     targets = coord.effective_targets()
     cfg = coord.controller_config()
-    raw_shift = (
-        data.result.counters.lights_on_shift
-        if data is not None
-        else coord.stored_state.counters.lights_on_shift
+    resolved_photo = coord.resolve_effective_photoperiod(
+        now_utc,
+        local_dt,
+        cfg=cfg,
+        targets=targets,
     )
-    active_shift, completed_on = advance_lights_on_shift(
-        raw_shift,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-    )
-    photo_win, next_transition_utc, effective_on, effective_hours_on = (
-        evaluate_effective_photoperiod(
-            local_time=local_dt.time(),
-            base_lights_on_time=completed_on or cfg.lights_on_time,
-            shift=active_shift,
-            hours_on=targets.hours_on,
-            lock_light_off=targets.lock_light_off,
-            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-            local_dt=local_dt,
-            now_utc=now_utc,
-        )
-    )
+    active_shift = resolved_photo.active_shift
+    photo_win = resolved_photo.window
+    next_transition_utc = resolved_photo.next_transition_utc
+    effective_on = resolved_photo.effective_lights_on_time
+    effective_hours_on = resolved_photo.effective_hours_on
 
     mode: LightCycleMode
     next_action: TransitionAction | None

@@ -822,11 +822,7 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
 
     lights_on = _fmt_hhmm_str(entry.data.get(CONF_LIGHTS_ON_TIME), DEFAULT_LIGHTS_ON_TIME)
     default_lights_on = _fmt_hhmm_str(DEFAULT_LIGHTS_ON_TIME, DEFAULT_LIGHTS_ON_TIME)
-    shift = (
-        coord.data.result.counters.lights_on_shift
-        if coord.data is not None
-        else coord.stored_state.counters.lights_on_shift
-    )
+    shift = coord.resolve_effective_photoperiod().active_shift
     shift_hint: str | None = None
     if shift is not None:
         shift_hint = str(ctx.hub["hints"]["lights_on_shift_active"]).format(

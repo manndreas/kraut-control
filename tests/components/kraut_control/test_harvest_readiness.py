@@ -811,3 +811,177 @@ async def test_update_run_metadata_rejects_out_of_range_harvest_day(
             blocking=True,
             return_response=True,
         )
+
+
+def test_harvest_readiness_single_sample_peak_input_guards_and_projected_later_shift() -> None:
+    """Verify 1-sample peak ETA, immature amber guard, invalid day/NaN guards, and later shift."""
+    t0 = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+
+    # 1) Single-sample peak_window and late_amber report 0 days remaining (not None).
+    peak_one = evaluate_trichome_trend([TrichomeSample(t0, 60, 10, 75, 15)])
+    assert peak_one.stage == "peak_window"
+    assert peak_one.estimated_days_to_target == 0
+
+    late_one = evaluate_trichome_trend([TrichomeSample(t0, 65, 5, 50, 45)])
+    assert late_one.stage == "late_amber"
+    assert late_one.estimated_days_to_target == 0
+
+    # 2) Immature reading with regressing maturity must not emit an amber-only countdown.
+    immature_regress = evaluate_trichome_trend(
+        [
+            TrichomeSample(t0, 40, 45, 55, 0),
+            TrichomeSample(t0 + timedelta(days=3), 43, 50, 47, 3),
+        ]
+    )
+    assert immature_regress.stage == "immature"
+    assert immature_regress.amber_rate_pct_per_day == 1.0
+    assert immature_regress.estimated_days_to_target is None
+
+    # 3) expected_harvest_day <= 0 falls back to reference window without 100% progress glitch.
+    now_utc = datetime(2026, 6, 15, 4, 15, tzinfo=UTC)
+    ev_zero = evaluate_harvest_readiness(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        run_day=30,
+        flower_day=1,
+        expected_harvest_day=0,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+        harvest_ready_marked=False,
+        trichome_samples=[],
+        now_utc=now_utc,
+        local_dt=now_utc,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        has_lung_room=False,
+        lung_room_temp_c=None,
+        lung_room_rh_pct=None,
+    )
+    assert ev_zero.expected_harvest_day is None
+    assert ev_zero.window_status == "early"
+    assert ev_zero.progress_pct == round((1 / 70) * 100.0, 1)
+
+    # 4) Non-finite hours_on (NaN / Inf) returns unavailable slot cleanly instead of crashing.
+    for bad_hours in (float("nan"), float("inf"), float("-inf")):
+        bad_slot = evaluate_harvest_slot_window(
+            preference=HARVEST_SLOT_END_OF_DARK,
+            now_utc=now_utc,
+            local_dt=now_utc,
+            lights_on_time=time(6, 0),
+            hours_on=bad_hours,
+        )
+        assert bad_slot.is_available is False
+        assert bad_slot.window_start_utc is None
+
+    # 5) Projected next_lights_on_utc shifts slot during dark (06:00 -> 06:30 => 04:30..06:30),
+    #    and a daytime lights-off transition passed by mistake is ignored safely.
+    shifted_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=now_utc,
+        local_dt=now_utc,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        next_lights_on_utc=datetime(2026, 6, 15, 6, 30, tzinfo=UTC),
+    )
+    assert shifted_slot.is_available is True
+    assert shifted_slot.is_open_now is False
+    assert shifted_slot.window_start_utc == datetime(2026, 6, 15, 4, 30, tzinfo=UTC)
+    assert shifted_slot.window_end_utc == datetime(2026, 6, 15, 6, 30, tzinfo=UTC)
+    assert shifted_slot.minutes_until_open == 15.0
+
+    daytime_utc = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)
+    day_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=daytime_utc,
+        local_dt=daytime_utc,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        next_lights_on_utc=datetime(2026, 6, 15, 18, 0, tzinfo=UTC),
+    )
+    assert day_slot.window_start_utc == datetime(2026, 6, 16, 4, 0, tzinfo=UTC)
+    assert day_slot.window_end_utc == datetime(2026, 6, 16, 6, 0, tzinfo=UTC)
+
+
+async def test_coordinator_harvest_readiness_uses_projected_later_shift_transition(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Active later-shift harvest slot must align to projected lights-on without jumping at 06:00."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.coordinator.read_models import (
+        evaluate_coordinator_harvest_readiness,
+    )
+    from custom_components.kraut_control.engine import LightsOnShiftState
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T04:15:00+00:00")
+    hass.states.async_set("sensor.hls_temp", "20.0")
+    hass.states.async_set("sensor.hls_rh", "48.0")
+    hass.states.async_set("light.hls_lamp", "off")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Harvest Shift Tent",
+        unique_id="harvest_shift_tent_1",
+        data={
+            CONF_NAME: "Harvest Shift Tent",
+            CONF_TEMP_SENSORS: ["sensor.hls_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.hls_rh"],
+            CONF_GROW_LIGHT: "light.hls_lamp",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "late_flower",
+            CONF_PHASE_DAY: 60,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    coord.stored_state.current_run_metadata = replace(
+        coord.stored_state.current_run_metadata,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+    )
+    coord.stored_state.harvest_ready_marked = True
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        lights_on_shift=LightsOnShiftState(
+            start_time=time(6, 0),
+            current_time=time(6, 0),
+            target_time=time(8, 0),
+            max_minutes_per_day=30,
+            step_direction=1,
+            next_step_at_utc=datetime(2026, 6, 15, 6, 0, tzinfo=UTC),
+            total_steps=4,
+            completed_steps=0,
+        ),
+    )
+    await coord.async_refresh()
+
+    # At 04:15 UTC (before old 06:00 step): projected lights-on is 06:30 -> slot 04:30..06:30.
+    now_before = datetime(2026, 6, 15, 4, 15, tzinfo=UTC)
+    ev_before = evaluate_coordinator_harvest_readiness(
+        coord, now_utc=now_before, local_dt=now_before
+    )
+    assert ev_before.slot_window.window_start_utc == datetime(2026, 6, 15, 4, 30, tzinfo=UTC)
+    assert ev_before.slot_window.window_end_utc == datetime(2026, 6, 15, 6, 30, tzinfo=UTC)
+    assert ev_before.slot_window.is_open_now is False
+    assert ev_before.slot_window.minutes_until_open == 15.0
+
+    # Advancing past 06:00 to 06:05 UTC keeps the exact same 04:30..06:30 window without jumping.
+    freezer.move_to("2026-06-15T06:05:00+00:00")
+    await coord.async_refresh()
+    now_after = datetime(2026, 6, 15, 6, 5, tzinfo=UTC)
+    ev_after = evaluate_coordinator_harvest_readiness(coord, now_utc=now_after, local_dt=now_after)
+    assert ev_after.slot_window.window_start_utc == datetime(2026, 6, 15, 4, 30, tzinfo=UTC)
+    assert ev_after.slot_window.window_end_utc == datetime(2026, 6, 15, 6, 30, tzinfo=UTC)
+    assert ev_after.slot_window.is_open_now is True
+    assert ev_after.slot_window.minutes_until_close == 25.0

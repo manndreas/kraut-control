@@ -57,6 +57,17 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "growbox_climate")
 
+    def _is_scheduled_day_period(self) -> bool:
+        """Return True when the planned photoperiod window (ignoring inspection light) is day."""
+        d = self.coordinator.data
+        return self.coordinator.resolve_effective_photoperiod(
+            d.snapshot.now_utc,
+            d.snapshot.local_dt,
+            cfg=d.snapshot.config,
+            targets=d.snapshot.targets,
+            counters=d.result.counters,
+        ).window.is_lights_on
+
     @property
     def hvac_mode(self) -> HVACMode:
         """Return ``AUTO`` only in Autopilot, and ``OFF`` in Standby or read-only Advisor."""
@@ -107,7 +118,11 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             ):
                 return HVACAction.HEATING
             snap = self.coordinator.data.snapshot
-            band = snap.targets.day_temp_c if res.is_lights_on else snap.targets.night_temp_c
+            band = (
+                snap.targets.day_temp_c
+                if self._is_scheduled_day_period()
+                else snap.targets.night_temp_c
+            )
             if (
                 snap.growbox.temperature_c is not None
                 and snap.growbox.temperature_c > band.high
@@ -132,7 +147,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         d = self.coordinator.data
         band = (
             d.snapshot.targets.day_temp_c
-            if d.result.is_lights_on
+            if self._is_scheduled_day_period()
             else d.snapshot.targets.night_temp_c
         )
         return band.low
@@ -143,7 +158,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         d = self.coordinator.data
         band = (
             d.snapshot.targets.day_temp_c
-            if d.result.is_lights_on
+            if self._is_scheduled_day_period()
             else d.snapshot.targets.night_temp_c
         )
         return band.high
@@ -191,7 +206,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Synchronize thermostat adjustments directly with the active day/night offset."""
         d = self.coordinator.data
-        is_day = d.result.is_lights_on
+        is_day = self._is_scheduled_day_period()
         opt_key = OPT_DAY_TEMP_OFFSET_C if is_day else OPT_NIGHT_TEMP_OFFSET_C
         current_offset = _safe_float(self.coordinator.entry.options.get(opt_key, 0.0), 0.0)
         band = d.snapshot.targets.day_temp_c if is_day else d.snapshot.targets.night_temp_c

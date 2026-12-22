@@ -65,6 +65,7 @@ from ..persistence import (
 )
 from .export_schema import (
     AiExportGrowbox,
+    AiExportMetricStatistics,
     AiExportPayload,
     AiExportRun,
     AiExportRunBase,
@@ -121,6 +122,7 @@ _LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
 _AI_GROWBOX_KEYS: Final[tuple[str, ...]] = tuple(AiExportGrowbox.__annotations__)
 _AI_RUN_BASE_KEYS: Final[tuple[str, ...]] = tuple(AiExportRunBase.__annotations__)
 _AI_RUN_ENERGY_KEYS: Final[tuple[str, ...]] = tuple(AiExportRunEnergy.__annotations__)
+_AI_STAT_METRIC_KEYS: Final[tuple[str, ...]] = tuple(AiExportMetricStatistics.__annotations__)
 _AI_STAT_BASE_KEYS: Final[tuple[str, ...]] = tuple(
     key for key in _TENT_STAT_KEYS if key != "run_energy"
 )
@@ -450,9 +452,10 @@ def build_ai_export_view(
         run_map: Mapping[str, Any] = run
         view: dict[str, Any] = {key: run_map[key] for key in run_keys if key in run_map}
         stats = run_map.get("statistics") or {}
-        # Strip bulky hourly/per-day split arrays so external AI prompts stay bounded.
+        # Allowlist per-metric fields so HA-internal entity_ids, bulky hourly/per-day arrays,
+        # and newly added export keys never leak into external AI prompts.
         view["statistics"] = {
-            key: {sk: sv for sk, sv in value.items() if sk not in ("hourly", "day_night_daily")}
+            key: {sk: value[sk] for sk in _AI_STAT_METRIC_KEYS if sk in value}
             for key, value in stats.items()
             if isinstance(value, Mapping)
             and (key in stat_keys or (include_irrigation and key.startswith(_AI_SOIL_STAT_PREFIX)))

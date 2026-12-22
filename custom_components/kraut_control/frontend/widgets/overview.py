@@ -32,7 +32,6 @@ from ...engine import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
-    evaluate_photoperiod_window,
     is_manual_inspection_light_active,
 )
 from ...entity_state import is_present_but_unavailable
@@ -708,14 +707,13 @@ def build_growbox_overview_response(
 
     targets = data.snapshot.targets if data is not None else coord.effective_targets()
     cfg = data.snapshot.config if data is not None else coord.controller_config()
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-        local_dt=local_dt,
-    )
+    photo_win = coord.resolve_effective_photoperiod(
+        now_utc,
+        local_dt,
+        cfg=cfg,
+        targets=targets,
+        counters=counters,
+    ).window
 
     temp_eid = _lookup_entity_id(
         entity_reg, entry.entry_id, "canopy_temperature", entity_map=entity_map
