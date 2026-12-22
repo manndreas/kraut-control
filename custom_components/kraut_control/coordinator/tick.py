@@ -35,6 +35,7 @@ from ..telemetry import (
     read_growbox_zone,
     read_lung_room_zone,
     read_outdoor_zone,
+    read_standalone_power_watts_optional,
 )
 from .activity import emit_safety_and_hold_activities
 from .dispatch import async_dispatch_tick_commands
@@ -273,7 +274,9 @@ def sync_stored_state(
         for z_id, rt in sorted(irrigation_runtimes.items())
     )
     rc = result.counters
-    standalone_watts = coord._read_standalone_power_watts()
+    standalone_watts = read_standalone_power_watts_optional(
+        coord.hass, coord.entry.options, coord.adapters
+    )
     dt_hours = dt_seconds / 3600.0
     extra_kwh = (standalone_watts * dt_hours) / 1000.0 if standalone_watts else 0.0
     next_role_energy = rc.role_energy_kwh
@@ -284,9 +287,14 @@ def sync_stored_state(
         role_map["other"] = round(role_map.get("other", 0.0) + extra_kwh, 5)
         next_role_energy = tuple(sorted((k, v) for k, v in role_map.items() if v > 0.0))
         next_phase_kwh = round(rc.phase_energy_kwh + extra_kwh, 5)
-        # Advance phase_energy_hours if no actuator power sensor already credited this tick.
-        if next_phase_hours == inp.snapshot.counters.phase_energy_hours and dt_hours > 0.0:
-            next_phase_hours = round(next_phase_hours + dt_hours, 4)
+    # Advance phase_energy_hours on any valid standalone reading (including 0 W during dark)
+    # when no actuator power sensor already credited this tick; skip unavailable readings.
+    if (
+        standalone_watts is not None
+        and next_phase_hours == inp.snapshot.counters.phase_energy_hours
+        and dt_hours > 0.0
+    ):
+        next_phase_hours = round(next_phase_hours + dt_hours, 4)
     updated_counters = replace(
         rc,
         daily_irrigation_seconds=daily_irr_pairs,

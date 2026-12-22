@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
@@ -829,3 +830,71 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
         )
         is None
     )
+
+    # 7) Standalone 0 W advances phase_energy_hours (valid dark reading), unavailable skips it.
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        phase_energy_hours=10.0,
+        last_tick_utc=coord.data.snapshot.now_utc - timedelta(seconds=600),
+    )
+    hass.states.async_set("sensor.light_power", "unavailable")
+    hass.states.async_set("sensor.exhaust_power", "unavailable")
+    hass.states.async_set("sensor.tent_power", "0", {"unit_of_measurement": "W"})
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.stored_state.counters.phase_energy_hours > 10.0
+
+    hours_after_zero = coord.stored_state.counters.phase_energy_hours
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        last_tick_utc=coord.data.snapshot.now_utc - timedelta(seconds=600),
+    )
+    hass.states.async_set("sensor.tent_power", "unavailable")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.stored_state.counters.phase_energy_hours == pytest.approx(hours_after_zero)
+
+    # 8) collect_prior_phase_rates does not double-count drying when both phase_history and
+    #    drying_energy_kwh are populated on the same archived run.
+    t0 = datetime(2026, 3, 1, tzinfo=UTC)
+    run_with_both = LastRunSummary(
+        finished_at=t0 + timedelta(days=90),
+        total_days=90,
+        flower_days=50,
+        total_energy_kwh=200.0,
+        run_id="run-1",
+        run_number=1,
+        run_name="R1",
+        started_at=t0,
+        genetics_type="photoperiod",
+        phase_history=(
+            PhaseRecord(
+                phase="drying",
+                started_at=t0 + timedelta(days=83),
+                ended_at=t0 + timedelta(days=90),
+                duration_days=7,
+                energy_kwh=7.0,  # 1.0 kWh/day
+            ),
+        ),
+        drying_days=7,
+        drying_energy_kwh=7.0,
+    )
+    run_with_drying_only = LastRunSummary(
+        finished_at=t0 + timedelta(days=90),
+        total_days=90,
+        flower_days=50,
+        total_energy_kwh=210.0,
+        run_id="run-2",
+        run_number=2,
+        run_name="R2",
+        started_at=t0,
+        genetics_type="photoperiod",
+        drying_days=7,
+        drying_energy_kwh=21.0,  # 3.0 kWh/day
+    )
+    prior_rates = collect_prior_phase_rates(
+        [run_with_both, run_with_drying_only],
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    # Median of [1.0, 3.0] is 2.0 (would be 1.0 if run_with_both were double-counted!).
+    assert prior_rates["drying"] == pytest.approx(2.0)

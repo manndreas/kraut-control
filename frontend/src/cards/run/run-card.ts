@@ -194,6 +194,7 @@ export class KrautControlRunCard extends LitElement {
   getCardSize(): number {
     const data = this._widget.data;
     let rows = 3;
+    if (data?.phase_plan) rows += 1;
     if (data?.energy) rows += 2;
     if (data?.carbon_filter) rows += 1;
     return rows;
@@ -227,10 +228,12 @@ export class KrautControlRunCard extends LitElement {
     const parts: string[] = [this._lang(), this._config.growbox || "", this._config.entity || ""];
     if (states && data) {
       const watchIds: (string | null | undefined)[] = [
+        data.entities?.status,
         data.entities?.growth_phase,
         data.entities?.phase_day,
         data.entities?.run_day,
         data.entities?.stability_score,
+        data.phase_plan?.phase_plan_due_entity_id,
         data.energy?.run_energy_entity_id,
         data.energy?.lifetime_energy_entity_id,
         data.energy?.run_cost_entity_id,
@@ -240,6 +243,16 @@ export class KrautControlRunCard extends LitElement {
       for (const eid of watchIds) {
         if (!eid) continue;
         parts.push(`${eid}:${states[eid]?.state ?? ""}`);
+      }
+      const statusAttrs = data.entities?.status ? states[data.entities.status]?.attributes : null;
+      if (statusAttrs) {
+        parts.push(`due:${String(statusAttrs.phase_plan_due ?? "")}`);
+        const shiftAttr = statusAttrs.lights_on_shift as Record<string, unknown> | null | undefined;
+        parts.push(
+          shiftAttr
+            ? `shift:${String(shiftAttr.current_time ?? "")}:${String(shiftAttr.target_time ?? "")}:${String(shiftAttr.completed_steps ?? "")}`
+            : "shift:",
+        );
       }
       const powerIds = new Set<string>();
       if (data.energy?.live_power_entity_id) {

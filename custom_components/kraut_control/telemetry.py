@@ -230,19 +230,28 @@ def read_power_watts(hass: HomeAssistant, entity_id: str) -> float | None:
     return power_watts_from_state(hass.states.get(entity_id))
 
 
+def read_standalone_power_watts_optional(
+    hass: HomeAssistant,
+    options: Mapping[str, Any],
+    adapters: Mapping[str, HardwareAdapter],
+) -> float | None:
+    """Read ``CONF_POWER_SENSOR`` in Watts when unowned, or ``None`` if unconfigured/unavailable."""
+    power_eid = opt_str(options.get(CONF_POWER_SENSOR))
+    # Skip if an adapter already owns this sensor to avoid double-counting tent power.
+    if power_eid is None or any(
+        adapter.power_sensor_entity_id == power_eid for adapter in adapters.values()
+    ):
+        return None
+    return read_power_watts(hass, power_eid)
+
+
 def read_standalone_power_watts(
     hass: HomeAssistant,
     options: Mapping[str, Any],
     adapters: Mapping[str, HardwareAdapter],
 ) -> float:
     """Read ``CONF_POWER_SENSOR`` in Watts when no configured adapter owns it."""
-    power_eid = opt_str(options.get(CONF_POWER_SENSOR))
-    # Skip if an adapter already owns this sensor to avoid double-counting tent power.
-    if power_eid is None or any(
-        adapter.power_sensor_entity_id == power_eid for adapter in adapters.values()
-    ):
-        return 0.0
-    watts = read_power_watts(hass, power_eid)
+    watts = read_standalone_power_watts_optional(hass, options, adapters)
     return watts if watts is not None else 0.0
 
 

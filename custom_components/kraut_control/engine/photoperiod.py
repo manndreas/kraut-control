@@ -466,9 +466,12 @@ def advance_lights_on_shift(
         step_direction=direction,
         lock_light_off=lock_light_off,
     )
-    # Offset by +1s when computing the following boundary so an exact boundary tick never loops.
-    probe_now = now_utc + timedelta(seconds=1)
-    probe_local = local_dt + timedelta(seconds=1) if local_dt is not None else None
+    # For later shifts, probe past the just-extended lights-on time so today's new lights-on
+    # boundary does not fire a second step minutes later on the same morning; guard < 12h for
+    # multi-day outages landing right before today's new_current.
+    probe_offset = timedelta(minutes=step_mag, seconds=1) if direction > 0 else timedelta(seconds=1)
+    probe_now = now_utc + probe_offset
+    probe_local = local_dt + probe_offset if local_dt is not None else None
     next_at = compute_next_shift_step_at_utc(
         current_time=new_current,
         step_direction=direction,
@@ -479,6 +482,18 @@ def advance_lights_on_shift(
         local_dt=probe_local,
         pre_dark_purge_minutes=pre_dark_purge_minutes,
     )
+    if direction > 0 and (next_at - now_utc) < timedelta(hours=12):
+        skip_delta = (next_at - now_utc) + timedelta(seconds=1)
+        next_at = compute_next_shift_step_at_utc(
+            current_time=new_current,
+            step_direction=direction,
+            step_minutes=next_step_mag,
+            hours_on=hours_on,
+            lock_light_off=lock_light_off,
+            now_utc=next_at + timedelta(seconds=1),
+            local_dt=local_dt + skip_delta if local_dt is not None else None,
+            pre_dark_purge_minutes=pre_dark_purge_minutes,
+        )
     rem_steps = max(1, math.ceil(abs(rem_after) / next_step_mag))
     return (
         replace(

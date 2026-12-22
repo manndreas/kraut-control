@@ -437,9 +437,15 @@ def _archive_unarchived_post_harvest_run(
     if state.active_phase is GrowthPhase.DRYING:
         anchor = state.counters.phase_started_at or now
         drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+        drying_kwh = (
+            round(state.counters.phase_energy_kwh, 4)
+            if state.counters.phase_energy_kwh > 0.0
+            else None
+        )
         summary = replace(
             summary,
             drying_days=drying_days,
+            drying_energy_kwh=drying_kwh,
             drying_finished_at=now,
         )
         state.update_latest_archived_run(summary)

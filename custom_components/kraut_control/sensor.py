@@ -1035,6 +1035,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             counters.role_energy_kwh,
             counters.light_dim_curve,
             counters.run_started_at,
+            counters.phase_started_at,
             active_phase.value,
             price,
             genetics.value,

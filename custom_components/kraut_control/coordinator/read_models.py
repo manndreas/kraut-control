@@ -270,6 +270,7 @@ def collect_prior_phase_rates(
     all_samples: dict[str, list[float]] = {}
     for summary in run_history:
         gen_match = getattr(summary, "genetics_type", None) == genetics.value
+        has_drying_phase_record = False
         for rec in getattr(summary, "phase_history", ()) or ():
             kwh = getattr(rec, "energy_kwh", None)
             days = getattr(rec, "duration_days", None)
@@ -286,10 +287,13 @@ def collect_prior_phase_rates(
                 all_samples.setdefault(phase, []).append(rate)
                 if gen_match:
                     same_gen_samples.setdefault(phase, []).append(rate)
+                if phase == GrowthPhase.DRYING.value:
+                    has_drying_phase_record = True
         dry_kwh = getattr(summary, "drying_energy_kwh", None)
         dry_days = getattr(summary, "drying_days", None)
         if (
-            isinstance(dry_kwh, (int, float))
+            not has_drying_phase_record
+            and isinstance(dry_kwh, (int, float))
             and dry_kwh > 0.0
             and isinstance(dry_days, int)
             and dry_days >= 1

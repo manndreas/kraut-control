@@ -155,9 +155,36 @@ def test_gradual_shift_later_extends_darkness_and_completes_in_flowering() -> No
     assert completed_at == time(8, 0)
     assert counters.lights_on_shift is None
     assert len(observed_dark_durations_h) >= 4
-    # Flowering invariant: no dark period ever shrinks below 12.0h!
-    assert all(dur >= 12.0 for dur in observed_dark_durations_h)
-    assert any(dur >= 12.5 for dur in observed_dark_durations_h)
+    # Flowering invariant: no dark period ever shrinks below 12.0h, AND strictly 1 step/day
+    # (four separate 12.5h nights rather than collapsing all 4 steps into one 14h morning jump).
+    assert all(12.0 <= dur <= 12.55 for dur in observed_dark_durations_h)
+    assert sum(1 for dur in observed_dark_durations_h if dur >= 12.45) == 4
+
+    # Outage guard: if a later step fires 23h50m late right before today's new_current (06:30),
+    # the next step must still wait for the following day (>= 12h away), not 40 min later.
+    outage_shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(8, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        lock_light_off=False,
+        now_utc=datetime(2026, 6, 1, 10, 0, tzinfo=tz).astimezone(UTC),
+        local_dt=datetime(2026, 6, 1, 10, 0, tzinfo=tz),
+    )
+    assert outage_shift is not None
+    late_local = datetime(2026, 6, 3, 5, 50, tzinfo=tz)
+    late_utc = late_local.astimezone(UTC)
+    after_late, comp_late = advance_lights_on_shift(
+        outage_shift,
+        now_utc=late_utc,
+        local_dt=late_local,
+        hours_on=12.0,
+    )
+    assert comp_late is None
+    assert after_late is not None
+    assert after_late.current_time == time(6, 30)
+    assert after_late.next_step_at_utc is not None
+    assert after_late.next_step_at_utc == datetime(2026, 6, 4, 6, 30, tzinfo=tz).astimezone(UTC)
 
 
 def test_gradual_shift_earlier_shortens_light_preserves_full_12h_dark_and_purge() -> None:
