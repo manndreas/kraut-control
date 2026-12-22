@@ -78,6 +78,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Lung-Room device cards; documented Canopy-priority sensor-order weighting; and
   replaced shouted ALL-CAPS emphasis in Field Guide triage and safety warnings
   with bold formatting.
+- **Unified run display names across UI & exports:** Replaced raw `run-001`
+  identifiers in the Grow Journal switcher, edit-run drawer, timelapse
+  lightbox, Run card, Markdown report headings, and export filenames with a
+  single canonical display-name resolver (`run_name` →
+  `"{cultivar} · {Mon YYYY}"` → localized `Run #N` / `Durchgang #N`), keeping
+  `run_id` available in title tooltips, `report.json`, diagnostics, and service
+  descriptions.
+- **Zero-CLS Climate History switching, crisp mobile Light Cycle cursor &
+  active-run ZIP timelapses:** Kept previous series dimmed
+  (stale-while-revalidate) with fixed toolbar/bullet/chart/legend heights and
+  inline error overlays in `kraut-control-climate-chart-card` so switching
+  metrics or ranges no longer jumps the mobile viewport; snapped the
+  `kraut-control-light-cycle-card` live cursor to whole device pixels with a
+  symmetric `4 px` halo across DPR 1–3; and added cached, on-demand timelapse
+  GIF generation for active runs (`>= 2` photos) on both Grow Journal ZIP
+  downloads and *Play Timelapse* playback, paired with a dynamic `<kc-tooltip>`
+  listing exact bundle contents.
 
 ### Fixed
 

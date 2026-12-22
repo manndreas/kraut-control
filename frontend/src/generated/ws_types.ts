@@ -417,6 +417,7 @@ export interface JournalRunSummary {
   selector: string;
   run_number: number;
   run_name: string | null;
+  display_name?: string;
   status: JournalRunStatus;
   active_phase: string | null;
   active_phase_label: string | null;
@@ -440,6 +441,7 @@ export interface JournalRunSummary {
   snapshot_count: number;
   has_timelapse: boolean;
   timelapse_url: string | null;
+  timelapse_generate_url?: string | null;
   export_zip_url?: string | null;
   notes: string | null;
 }
@@ -495,6 +497,7 @@ export interface JournalPayload {
   dark_period_light_leak_guard?: boolean;
   can_capture_snapshot_now?: boolean;
   has_latest_snapshot?: boolean;
+  timelapse_enabled?: boolean;
   runs: JournalRunSummary[];
   selected_run?: JournalRunSummary;
   export_zip_url?: string | null;
@@ -787,6 +790,7 @@ export interface RunOverviewPayload {
   run_id?: string;
   run_number?: number;
   run_name?: string;
+  display_name?: string;
   phase?: string;
   phase_label?: string;
   phase_day?: number;

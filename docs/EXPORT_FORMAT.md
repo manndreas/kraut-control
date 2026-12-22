@@ -15,7 +15,7 @@ auto-generated from
 
 | Channel | Output | Notes |
 | --- | --- | --- |
-| **Grow Journal → ZIP download** | `kraut-control-<growbox>-<selection>-<date>.zip` | Contains `report.md`, `report.json`, `photos/...`, and `timelapse.gif` (or `<run_id>/timelapse.gif` for multi-run exports). |
+| **Grow Journal → ZIP download** | `kraut-control-<growbox>-<run>-<date>.zip` | Contains `report.md`, `report.json`, `photos/...`, and `timelapse.gif` (or `<run_id>/timelapse.gif` for multi-run exports). Automatically generates or refreshes `timelapse.gif` on demand for active and archived runs with `>= 2` photos when **Generate timelapse GIF for grow reports** is enabled (cached when fresh). |
 | **Grow Journal → JSON / MD download** | `.json` / `.md` browser download | Calls `kraut_control.export_run_data` (`return_response: true`); JSON wraps `growboxes: [ExportPayload, ...]`. |
 | **`kraut_control.export_run_data` (`save_to_file: true`)** | `<config>/kraut_control_exports/<growbox>_<run>_<stamp>.{json,md}` | Writes one standalone `ExportPayload` JSON or Markdown report per targeted growbox. |
 
@@ -74,6 +74,7 @@ auto-generated from
 | `run_id` | `string` | Stable per-growbox sequential run key (e.g. `run-001`). |
 | `run_number` | `integer >= 1` | Monotonic 1-based run number. |
 | `run_name` | `string \| null` | Optional user-assigned run name. |
+| `display_name` | `string` | Resolved human-readable run title (`run_name` → `"{cultivar} · {Mon YYYY}"` → `Run #N`). |
 | `status` | `"active" \| "completed"` | Whether the run is currently active or archived. |
 | `active_phase` | `ExportGrowthPhase` *(optional)* | Present on `active` runs; omitted on `completed` runs. |
 | `genetics_type` | `"photoperiod" \| "autoflower" \| null` | Genetics recorded for this run (`null` possible on legacy archived runs). |

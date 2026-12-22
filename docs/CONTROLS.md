@@ -237,7 +237,7 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
 - **Target:** Growbox entity, device, area, floor, or label
 - **`run_selection`** *(optional, default `latest`)*: `latest` (most recently
   finished run, or active run if none archived yet), `current`, `all`, or a
-  specific `run_id` such as `run-001`.
+  specific `run_id` such as `run-001` (shown in the run title tooltip, `report.json`, and diagnostics).
 - **`format`** *(optional, default `json`)*: `json` or `markdown`.
 - **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
   Long-Term Statistics for each run's time window (gracefully omitted if
@@ -346,7 +346,7 @@ Logbook; `SupportsResponse.OPTIONAL`).
 - **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
   window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
   Recorder (with Long-Term Statistics fallback for > 10 days).
-- **`run_id`** *(optional string)*: Add a retroactive note to an archived run.
+- **`run_id`** *(optional string)*: Add a retroactive note to an archived run (or pass `current` / leave empty for the active run; `run_id` is shown in the run title tooltip, `report.json`, and diagnostics).
 - **`curing_container_ids`** *(optional list of strings)*: Curing container
   subentry IDs burped with this note so per-container last-burped timestamps
   persist across container renames and run rollovers.

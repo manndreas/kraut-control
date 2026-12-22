@@ -964,6 +964,9 @@ export class KrautControlRunCard extends LitElement {
       <span class="run-kpi-sub is-${stabPres.hintTone}">${stabHint}</span>
     `;
 
+    const runDisplayName = data.display_name || data.run_name || "";
+    const runTitleTooltip = data.run_id ? `${runDisplayName} (${data.run_id})` : runDisplayName;
+
     return html`
       <ha-card
         style="--run-phase-color: ${phaseColor}"
@@ -1000,7 +1003,7 @@ export class KrautControlRunCard extends LitElement {
             </span>
             <div class="run-titles">
               <div class="run-title-row">
-                <span class="run-name" title=${data.run_name || ""}>${data.run_name}</span>
+                <span class="run-name" title=${runTitleTooltip}>${runDisplayName}</span>
                 <span class="kc-chip run-phase-pill" title=${data.phase_label || ""}>
                   <span class="run-phase-dot" aria-hidden="true"></span>
                   <span class="run-phase-pill-text">${data.phase_label}</span>

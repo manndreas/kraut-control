@@ -1317,7 +1317,7 @@
       "fields": {
         "run_id": {
           "name": "Run ID (optional)",
-          "description": "Target run ID (e.g. run-001) or leave empty to edit the currently active run."
+          "description": "Target run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics), current, or leave empty to edit the currently active run."
         },
         "run_name": {
           "name": "Run name",
@@ -1365,7 +1365,7 @@
       "fields": {
         "run_selection": {
           "name": "Run selection",
-          "description": "Choose latest archived run, current active run, all runs, or enter a specific run ID (e.g. run-001)."
+          "description": "Choose latest archived run, current active run, all runs, or enter a specific run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics)."
         },
         "format": {
           "name": "Export format",
@@ -1405,7 +1405,7 @@
         },
         "run_id": {
           "name": "Run ID (optional)",
-          "description": "Optional target run ID (defaults to searching the active run and then archived runs)."
+          "description": "Optional target run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics) or current (defaults to searching the active run and then archived runs)."
         }
       }
     },
@@ -1487,7 +1487,7 @@
         },
         "run_id": {
           "name": "Run ID (optional)",
-          "description": "Optional archived run ID to add a retroactive note (defaults to the active run)."
+          "description": "Optional archived run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics) or current to target a specific run (defaults to the active run)."
         },
         "curing_container_ids": {
           "name": "Burped curing container IDs (optional)",

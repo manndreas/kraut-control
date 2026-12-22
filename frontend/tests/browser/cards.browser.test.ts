@@ -2386,3 +2386,167 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     wrapper.remove();
   }
 });
+
+test("UX-01: climate-chart-card keeps identical ha-card height across 3 metrics x 3 ranges at 360px in Chromium", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlClimateChartCard();
+  card.setConfig({ growbox: "Blütezelt", language: "de", show_header: true });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {
+        "sensor.u1_vpd": { state: "1.18" },
+        "sensor.u1_temp": { state: "24.8" },
+        "sensor.u1_rh": { state: "52.0" },
+        "sensor.u1_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "select.u1_phase": { state: "early_flower" },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/climate_targets") {
+          const payload: ClimateTargetsPayload = {
+            found: true,
+            language: "de",
+            entry_id: "u1",
+            growbox: "Blütezelt",
+            phase: "early_flower",
+            phase_label: "Frühe Blüte",
+            entities: {
+              vpd: "sensor.u1_vpd",
+              temp: "sensor.u1_temp",
+              rh: "sensor.u1_rh",
+              status: "sensor.u1_status",
+              phase: "select.u1_phase",
+            },
+            live: { vpd_kpa: 1.18, temp_c: 24.8, rh_pct: 52.0 },
+            targets: {
+              vpd_kpa: [1.0, 1.35],
+              day_temp_c: [24.0, 26.5],
+              night_temp_c: [19.5, 21.5],
+              rh_pct: [45.0, 55.0],
+              hard_max_rh_pct: 60.0,
+              akf_cap_active: true,
+            },
+            photoperiod: {
+              mode: "normal",
+              is_lights_on: true,
+              lights_on_minutes: 360,
+              hours_on: 12,
+              tz_offset_minutes: 60,
+            },
+            dark_intervals: [
+              [new Date(nowMs - 18 * h).toISOString(), new Date(nowMs - 6 * h).toISOString()],
+            ],
+            server_now_utc: new Date(nowMs).toISOString(),
+          };
+          return payload as unknown as T;
+        }
+        if (msg.type === "recorder/statistics_during_period") {
+          const sid = (msg.statistic_ids as string[])[0];
+          const base = sid.includes("vpd") ? 1.15 : sid.includes("temp") ? 24.5 : 52.0;
+          return {
+            [sid]: [
+              { start: nowMs - 48 * h, mean: base, min: base - 0.5, max: base + 0.5 },
+              { start: nowMs - 24 * h, mean: base + 0.1, min: base - 0.3, max: base + 0.4 },
+              { start: nowMs - 2 * h, mean: base, min: base - 0.2, max: base + 0.2 },
+            ],
+          } as unknown as T;
+        }
+        const eid = (msg.entity_ids as string[])[0];
+        const base = eid.includes("vpd") ? 1.15 : eid.includes("temp") ? 24.5 : 52.0;
+        return {
+          [eid]: [
+            { s: String(base - 0.1), lu: (nowMs - 3 * h) / 1000 },
+            { s: String(base + 0.1), lu: (nowMs - 1 * h) / 1000 },
+            { s: String(base), lu: (nowMs - 60_000) / 1000 },
+          ],
+        } as unknown as T;
+      },
+    };
+
+    await waitForShadow<SVGSVGElement>(card, "svg.cc-plot-svg");
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(getComputedStyle(haCard).overflowAnchor).toBe("none");
+
+    const heights: number[] = [];
+    for (const metric of ["vpd", "temp", "rh"] as const) {
+      card.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-metric="${metric}"]`)!.click();
+      await nextFrame(card);
+      for (const range of ["6h", "24h", "7d"] as const) {
+        card.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-range="${range}"]`)!.click();
+        await nextFrame(card);
+        await nextFrame(card);
+        heights.push(Math.round(haCard.getBoundingClientRect().height));
+        expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+      }
+    }
+    const minH = Math.min(...heights);
+    const maxH = Math.max(...heights);
+    expect(maxH - minH).toBeLessThanOrEqual(1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("UX-02: light-cycle-card snaps now cursor to device pixels with symmetric 4px halo at 360px", async () => {
+  const payload: LightCyclePayload = {
+    found: true,
+    language: "en",
+    entry_id: "e2",
+    growbox: "Mobile Tent",
+    genetics_type: "photoperiod",
+    mode: "normal",
+    is_lights_on: true,
+    is_dimmable: true,
+    lights_on_time: "06:00",
+    lights_off_time: "18:00",
+    lights_on_minutes: 360,
+    lights_off_minutes: 1080,
+    hours_on: 12,
+    hours_off: 12,
+    sunrise_ramp_minutes: 20,
+    sunset_ramp_minutes: 20,
+    pre_dark_purge_minutes: 20,
+    quiet_hours_enabled: false,
+    dark_period_light_leak_guard: true,
+    // Fractional percentage (623/1440 = 43.2638%) previously caused asymmetric box-shadow halo
+    server_local_minutes: 623,
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlLightCycleCard();
+  card.setConfig({ growbox: "Mobile Tent", show_header: true });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+    };
+    const cursor = await waitForShadow<HTMLElement>(card, ".lc-now-cursor");
+    await nextFrame(card);
+    await nextFrame(card);
+
+    // Inline left snapped to explicit px (not fractional %) once ResizeObserver measures stage
+    expect(cursor.style.left.endsWith("px")).toBe(true);
+    const leftVal = Number.parseFloat(cursor.style.left);
+    const dpr = window.devicePixelRatio || 1;
+    expect(Math.abs(Math.round(leftVal * dpr) - leftVal * dpr)).toBeLessThan(1e-4);
+
+    // Symmetric 4px halo housing centered 2px inner line
+    const style = getComputedStyle(cursor);
+    expect(Number.parseFloat(style.width)).toBe(4);
+    expect(style.boxShadow).toBe("none");
+  } finally {
+    wrapper.remove();
+  }
+});

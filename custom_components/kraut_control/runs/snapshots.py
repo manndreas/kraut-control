@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import os
@@ -251,6 +252,7 @@ def _encode_and_write_unique_jpeg(
 
 
 MAX_TIMELAPSE_FRAMES: int = 120
+TIMELAPSE_BUILD_TIMEOUT_SECONDS: Final[float] = 30.0
 
 
 def _load_timelapse_frame(
@@ -466,6 +468,95 @@ async def async_generate_run_timelapse(
         tuple(snapshot_rel_paths),
         output_rel,
     )
+
+
+def is_timelapse_fresh(
+    export_dir: Path,
+    output_rel_path: str,
+    snapshot_rel_paths: Sequence[str],
+) -> bool:
+    """Return True when ``output_rel_path`` exists and is at least as new as every snapshot."""
+    target = _resolve_verified_snapshot_target(export_dir, output_rel_path)
+    if target is None or not target.is_file():
+        return False
+    try:
+        tl_mtime_ns = target.stat().st_mtime_ns
+    except OSError:
+        return False
+
+    valid_snaps = 0
+    newest_snap_ns = -1
+    for rel in snapshot_rel_paths:
+        src = _resolve_verified_snapshot_target(export_dir, rel)
+        if src is None or not src.is_file():
+            continue
+        try:
+            snap_ns = src.stat().st_mtime_ns
+        except OSError:
+            continue
+        valid_snaps += 1
+        if snap_ns > newest_snap_ns:
+            newest_snap_ns = snap_ns
+
+    return valid_snaps >= 2 and tl_mtime_ns >= newest_snap_ns
+
+
+def ensure_run_timelapse_sync(
+    export_dir: Path,
+    snapshot_rel_paths: Sequence[str],
+    output_rel_path: str,
+    *,
+    max_width: int = TIMELAPSE_MAX_WIDTH,
+    frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+    max_frames: int = MAX_TIMELAPSE_FRAMES,
+) -> tuple[str | None, bool]:
+    """Return ``(rel_path, rebuilt)``, reusing a fresh cached GIF or rebuilding when missing/stale."""
+    if len(snapshot_rel_paths) < 2:
+        return None, False
+    if is_timelapse_fresh(export_dir, output_rel_path, snapshot_rel_paths):
+        return output_rel_path, False
+    built = build_timelapse_gif(
+        export_dir,
+        snapshot_rel_paths,
+        output_rel_path,
+        max_width=max_width,
+        frame_duration_ms=frame_duration_ms,
+        max_frames=max_frames,
+    )
+    return built, built is not None
+
+
+async def async_ensure_run_timelapse(
+    hass: HomeAssistant,
+    *,
+    growbox_name: str,
+    run_id: str,
+    snapshot_rel_paths: Sequence[str],
+    timeout_seconds: float = TIMELAPSE_BUILD_TIMEOUT_SECONDS,
+) -> tuple[str | None, bool]:
+    """Ensure a fresh timelapse GIF exists on disk, bounded by an executor timeout."""
+    if len(snapshot_rel_paths) < 2:
+        return None, False
+    output_rel = timelapse_rel_path_for_run(growbox_name, run_id)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    try:
+        return await asyncio.wait_for(
+            hass.async_add_executor_job(
+                ensure_run_timelapse_sync,
+                export_dir,
+                tuple(snapshot_rel_paths),
+                output_rel,
+            ),
+            timeout=timeout_seconds,
+        )
+    except TimeoutError:
+        _LOGGER.warning(
+            "Timed out generating timelapse GIF for %s after %.1fs", run_id, timeout_seconds
+        )
+        return None, False
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("On-demand timelapse GIF generation failed for %s: %s", run_id, err)
+        return None, False
 
 
 _DELETABLE_SNAPSHOT_SUFFIXES = frozenset({".jpg", ".jpeg", ".gif"})

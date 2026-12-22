@@ -49,6 +49,7 @@ import {
   MIN_RAMP_VISUAL_W,
   MINUTES_PER_DAY,
   minToPct,
+  snapCursorLeftCss,
   splitIntervalSegments,
   splitWindowSegments,
   type TimelineInspection,
@@ -78,6 +79,7 @@ export {
   isMinuteInSegments,
   isScheduleExpectingLight,
   minToPct,
+  snapCursorLeftCss,
   splitIntervalSegments,
   splitWindowSegments,
 };
@@ -98,6 +100,7 @@ export class KrautControlLightCycleCard extends LitElement {
     _config: { state: true },
     _nowMs: { state: true },
     _scrubMin: { state: true },
+    _stageWidthPx: { state: true },
   };
 
   static getStubConfig(): LightCycleCardConfig {
@@ -109,18 +112,22 @@ export class KrautControlLightCycleCard extends LitElement {
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
   private _fetchedAtMs: number | null = null;
+  private _stageResizeObs: ResizeObserver | null = null;
+  private _observedStageEl: HTMLElement | null = null;
   private readonly _poll = new IntervalController(this);
   private readonly _widget: WidgetDataController<LightCyclePayload>;
 
   declare private _config: LightCycleCardConfig;
   declare private _nowMs: number;
   declare private _scrubMin: number | null;
+  declare private _stageWidthPx: number | null;
 
   constructor() {
     super();
     this._config = {};
     this._nowMs = Date.now();
     this._scrubMin = null;
+    this._stageWidthPx = null;
     this._widget = new WidgetDataController<LightCyclePayload>(this, {
       subscribeType: "kraut_control/subscribe_light_cycle",
       fallbackType: "kraut_control/light_cycle",
@@ -164,6 +171,47 @@ export class KrautControlLightCycleCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._poll.stop();
+    this._disconnectStageObserver();
+  }
+
+  protected override updated(): void {
+    this._syncStageObserver();
+  }
+
+  private _disconnectStageObserver(): void {
+    this._stageResizeObs?.disconnect();
+    this._stageResizeObs = null;
+    this._observedStageEl = null;
+  }
+
+  private _syncStageObserver(): void {
+    const stageEl = this.shadowRoot?.querySelector<HTMLElement>(".lc-bar-stage") ?? null;
+    if (!stageEl) {
+      if (this._observedStageEl) {
+        this._disconnectStageObserver();
+      }
+      return;
+    }
+    if (stageEl === this._observedStageEl) return;
+    this._disconnectStageObserver();
+    this._observedStageEl = stageEl;
+    if (typeof ResizeObserver === "function") {
+      this._stageResizeObs = new ResizeObserver((entries) => {
+        const w = entries[0]?.contentRect?.width ?? stageEl.getBoundingClientRect().width;
+        if (w > 0 && w !== this._stageWidthPx) {
+          this._stageWidthPx = w;
+        }
+      });
+      this._stageResizeObs.observe(stageEl);
+    } else if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (!this.isConnected) return;
+        const w = stageEl.getBoundingClientRect().width;
+        if (w > 0 && w !== this._stageWidthPx) {
+          this._stageWidthPx = w;
+        }
+      });
+    }
   }
 
   setConfig(config: LightCycleCardConfig): void {
@@ -338,6 +386,11 @@ export class KrautControlLightCycleCard extends LitElement {
       (Math.max(0, Math.min(MINUTES_PER_DAY, min)) / MINUTES_PER_DAY) * _SVG_W;
     const hasPurgeTrack = geom.purgeSegments.length > 0;
     const hasQuietTrack = geom.quietSegments.length > 0;
+    const dpr =
+      typeof window !== "undefined" && window.devicePixelRatio ? window.devicePixelRatio : 1;
+    const nowCursorLeft = snapCursorLeftCss(nowPct, this._stageWidthPx, dpr, 4);
+    const scrubCursorLeft =
+      scrubPct !== null ? snapCursorLeftCss(scrubPct, this._stageWidthPx, dpr, 2) : null;
 
     return html`
       <div class="lc-timeline">
@@ -476,19 +529,19 @@ export class KrautControlLightCycleCard extends LitElement {
               : nothing
           }
 
-          <!-- Crisp HTML live wall-clock cursor with high-contrast halo -->
+          <!-- Device-pixel-snapped live wall-clock cursor with symmetric halo (UX-02) -->
           <div
             class="lc-now-cursor"
-            style="left:clamp(4px, ${nowPct.toFixed(2)}%, calc(100% - 4px))"
+            style="left:${nowCursorLeft}"
             aria-hidden="true"
           ></div>
 
           ${
-            scrubPct !== null
+            scrubCursorLeft !== null
               ? html`
                 <div
                   class="lc-scrub-cursor"
-                  style="left:${scrubPct.toFixed(2)}%"
+                  style="left:${scrubCursorLeft}"
                   aria-hidden="true"
                 ></div>
               `

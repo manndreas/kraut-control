@@ -12,9 +12,11 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ...const import (
+    CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
     CONF_TENT_CAMERA,
+    DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     JOURNAL_CATEGORIES,
     SNAPSHOTS_SUBDIR_NAME,
@@ -32,7 +34,7 @@ from ...persistence import (
     compute_yield_grams_per_kwh,
 )
 from ...runs.journal import journal_entry_to_dict
-from ...runs.metrics import compute_run_summary_view
+from ...runs.metrics import compute_run_summary_view, resolve_run_display_name
 from ...runs.repository import ACTIVE_RUN_SELECTOR, runs_of
 from ...telemetry import safe_float
 from ..const import API_EXPORT_ZIP_BASE_URL, API_SNAPSHOTS_BASE_URL
@@ -204,6 +206,7 @@ def _build_active_run_summary(
     currency: str,
     resolved_lang: str,
     active_timelapse_exists: bool,
+    timelapse_enabled: bool,
 ) -> JournalRunSummary:
     counters = state.counters
     view = compute_run_summary_view(
@@ -224,13 +227,25 @@ def _build_active_run_summary(
     cur_run_slug = slugify(state.current_run_id) or "run"
     cur_tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
     cur_has_tl = bool(active_timelapse_exists)
+    snap_count = len(state.current_run_snapshots)
     cur_meta = state.current_run_metadata
+    raw_run_name = state.current_run_name or cur_meta.run_name
+    run_number = max(1, state.run_counter)
+    display_name = resolve_run_display_name(
+        run_name=raw_run_name,
+        cultivar=cur_meta.cultivar,
+        started_at=counters.run_started_at,
+        run_number=run_number,
+        run_id=state.current_run_id,
+        lang=resolved_lang,
+    )
 
     return {
         "run_id": state.current_run_id,
         "selector": ACTIVE_RUN_SELECTOR,
-        "run_number": max(1, state.run_counter),
-        "run_name": state.current_run_name or cur_meta.run_name,
+        "run_number": run_number,
+        "run_name": raw_run_name,
+        "display_name": display_name,
         "status": "active",
         "active_phase": state.active_phase.value,
         "active_phase_label": t_or(
@@ -258,9 +273,14 @@ def _build_active_run_summary(
         "currency": currency,
         "average_stability_score": view.average_stability_score,
         "journal_count": len(state.current_run_journal),
-        "snapshot_count": len(state.current_run_snapshots),
+        "snapshot_count": snap_count,
         "has_timelapse": cur_has_tl,
         "timelapse_url": _snapshot_api_url(entry.entry_id, cur_tl_rel) if cur_has_tl else None,
+        "timelapse_generate_url": (
+            _snapshot_api_url(entry.entry_id, cur_tl_rel)
+            if timelapse_enabled and snap_count >= 2
+            else None
+        ),
         "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/{state.current_run_id}",
         "notes": None,
     }
@@ -270,15 +290,30 @@ def _build_archived_run_summary(
     entry_id: str,
     run: LastRunSummary,
     *,
+    gb_slug: str,
     default_currency: str,
+    resolved_lang: str,
+    timelapse_enabled: bool,
 ) -> JournalRunSummary:
     tl_rel = run.timelapse_path
     has_tl = bool(tl_rel)
+    run_slug = slugify(run.run_id) or "run"
+    default_tl_rel = tl_rel or f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    snap_count = len(run.snapshots)
+    display_name = resolve_run_display_name(
+        run_name=run.run_name,
+        cultivar=run.cultivar,
+        started_at=run.started_at,
+        run_number=run.run_number,
+        run_id=run.run_id,
+        lang=resolved_lang,
+    )
     return {
         "run_id": run.run_id,
         "selector": run.run_id,
         "run_number": run.run_number,
         "run_name": run.run_name,
+        "display_name": display_name,
         "status": "completed",
         "active_phase": None,
         "active_phase_label": None,
@@ -299,9 +334,14 @@ def _build_archived_run_summary(
         "currency": run.currency or default_currency,
         "average_stability_score": run.average_stability_score,
         "journal_count": len(run.journal),
-        "snapshot_count": len(run.snapshots),
+        "snapshot_count": snap_count,
         "has_timelapse": has_tl,
         "timelapse_url": _snapshot_api_url(entry_id, tl_rel) if has_tl else None,
+        "timelapse_generate_url": (
+            _snapshot_api_url(entry_id, default_tl_rel)
+            if timelapse_enabled and snap_count >= 2
+            else None
+        ),
         "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry_id}/{run.run_id}",
         "notes": run.notes,
     }
@@ -342,6 +382,10 @@ def build_journal_response(
     gb_slug = slugify(gb_name) or "growbox"
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 
+    timelapse_enabled = bool(
+        entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
+    )
+
     active_summary = _build_active_run_summary(
         entry,
         state,
@@ -350,13 +394,21 @@ def build_journal_response(
         currency=currency,
         resolved_lang=resolved_lang,
         active_timelapse_exists=active_timelapse_exists,
+        timelapse_enabled=timelapse_enabled,
     )
 
     repo = runs_of(state)
     archived_list: list[LastRunSummary] = repo.archived
 
     archived_summaries: list[JournalRunSummary] = [
-        _build_archived_run_summary(entry.entry_id, run, default_currency=currency)
+        _build_archived_run_summary(
+            entry.entry_id,
+            run,
+            gb_slug=gb_slug,
+            default_currency=currency,
+            resolved_lang=resolved_lang,
+            timelapse_enabled=timelapse_enabled,
+        )
         for run in reversed(archived_list)
     ]
 
@@ -440,6 +492,7 @@ def build_journal_response(
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
         "can_capture_snapshot_now": has_camera and coord.camera_capture_block_key() is None,
         "has_latest_snapshot": bool(state.current_run_snapshots),
+        "timelapse_enabled": timelapse_enabled,
         "runs": runs,
         "selected_run": selected_summary,
         "export_zip_url": selected_summary.get("export_zip_url"),

@@ -668,7 +668,8 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
             "include_statistics": False,
         }
     )
-    assert "run-001" in str(legacy_exp["markdown"])
+    assert "### Run #1 (completed)" in str(legacy_exp["markdown"])
+    assert "run-001" not in str(legacy_exp["markdown"])
 
     # Auto-export OSError must not abort finish_run; curing->curing appends notes
     with patch(
@@ -1740,5 +1741,140 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
         ]
     )
     assert "## Box Injected" in md
-    assert "### run-001 — Summer Run (completed)" in md
+    assert "### Summer Run (completed)" in md
+    assert "run-001" not in md
     assert "| **Heating \\| A** | `full` | Pipe \\| and newline |" in md
+
+
+async def test_ux07_run_display_name_precedence_and_consumers(
+    hass: HomeAssistant,
+) -> None:
+    """UX-07: Single run_display_name resolver powers Run card, Journal, and Markdown exports."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.frontend.widgets import (
+        build_journal_response,
+        build_run_overview_response,
+    )
+    from custom_components.kraut_control.persistence import LastRunSummary
+    from custom_components.kraut_control.runs.export import (
+        async_build_growbox_export,
+        format_export_markdown,
+    )
+    from custom_components.kraut_control.runs.metrics import (
+        resolve_run_display_name,
+        run_display_name,
+    )
+
+    # 1) Canonical precedence: run_name > cultivar · Mon YYYY > cultivar > localized default
+    started_mar = datetime(2026, 3, 15, 10, 0, tzinfo=UTC)
+    assert (
+        resolve_run_display_name(
+            run_name="  Spring Batch  ",
+            cultivar="Northern Lights",
+            started_at=started_mar,
+            run_number=3,
+            run_id="run-003",
+            lang="de",
+        )
+        == "Spring Batch"
+    )
+    assert (
+        resolve_run_display_name(
+            run_name=None,
+            cultivar="Northern Lights",
+            started_at=started_mar,
+            run_number=3,
+            run_id="run-003",
+            lang="en",
+        )
+        == "Northern Lights · Mar 2026"
+    )
+    assert (
+        resolve_run_display_name(
+            run_name="  ",
+            cultivar="Northern Lights",
+            started_at="2026-03-15T10:00:00+00:00",
+            run_number=3,
+            run_id="run-003",
+            lang="de",
+        )
+        == "Northern Lights · Mär 2026"
+    )
+    assert (
+        resolve_run_display_name(
+            cultivar="Northern Lights",
+            started_at="invalid-date",
+            run_number=3,
+            lang="en",
+        )
+        == "Northern Lights"
+    )
+    assert (
+        resolve_run_display_name(
+            run_name=None,
+            cultivar=None,
+            run_number=None,
+            run_id="run-004",
+            lang="de",
+        )
+        == "Durchgang #4"
+    )
+    assert resolve_run_display_name(run_number=None, run_id="no-digits", lang="en") == "Run #1"
+    assert (
+        run_display_name(
+            {
+                "run_id": "run-002",
+                "run_number": 2,
+                "cultivar": "Skunk #1",
+                "started_at": "2026-10-05T00:00:00+00:00",
+            },
+            lang="de",
+        )
+        == "Skunk #1 · Okt 2026"
+    )
+    archived_item = LastRunSummary(
+        finished_at=datetime(2026, 6, 1, tzinfo=UTC),
+        started_at=datetime(2026, 5, 1, tzinfo=UTC),
+        total_days=31,
+        flower_days=0,
+        total_energy_kwh=10.0,
+        run_id="run-005",
+        run_number=5,
+        cultivar="White Widow",
+    )
+    assert run_display_name(archived_item, lang="de") == "White Widow · Mai 2026"
+
+    # 2) Active run without run_name uses cultivar · Mon YYYY across Run Overview, Journal & Export
+    tent = await create_tent(hass, "Display Name Tent")
+    coord = tent.runtime_data.coordinator
+    coord.stored_state.current_run_metadata = replace(
+        coord.stored_state.current_run_metadata,
+        run_name=None,
+        cultivar="Amnesia Haze",
+    )
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=datetime(2026, 12, 1, 8, 0, tzinfo=UTC),
+    )
+
+    run_ov_de = build_run_overview_response(hass, growbox=tent.title, language="de")
+    assert run_ov_de["display_name"] == "Amnesia Haze · Dez 2026"
+    assert run_ov_de["run_name"] == "Amnesia Haze · Dez 2026"
+
+    journal_de = build_journal_response(hass, growbox=tent.title, language="de")
+    assert journal_de["selected_run"]["display_name"] == "Amnesia Haze · Dez 2026"
+    assert journal_de["selected_run"]["run_name"] is None
+
+    exp = await async_build_growbox_export(
+        hass,
+        tent,
+        coord.stored_state,
+        run_selection="current",
+        include_statistics=False,
+        include_timelapse=False,
+    )
+    assert exp["runs"][0]["display_name"] == "Amnesia Haze · Dec 2026"
+    md = format_export_markdown([exp])
+    assert "### Amnesia Haze · Dec 2026 (active)" in md
+    assert "### run-001" not in md

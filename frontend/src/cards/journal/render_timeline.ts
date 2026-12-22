@@ -302,6 +302,7 @@ export function renderPaginationFooter(props: PaginationProps): TemplateResult |
 
 export interface PhotoGalleryProps {
   run: JournalRunSummary;
+  timelapseEnabled?: boolean;
   snapshots: Array<{ snap: JournalSnapshotItem; globalIndex: number }>;
   totalMatchingCount: number;
   totalSnapshotCount: number;
@@ -320,7 +321,10 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
   const { run, snapshots, labels: L } = props;
   const dayPrefix = L.day_prefix;
   const isFiltered = props.totalMatchingCount !== props.totalSnapshotCount;
-  const showHeader = Boolean(run.timelapse_url) || isFiltered;
+  const timelapseEnabled = props.timelapseEnabled !== false;
+  const playUrl = run.timelapse_url || (timelapseEnabled ? run.timelapse_generate_url : null);
+  const showNeedsPhotos = !playUrl && timelapseEnabled && run.snapshot_count === 1;
+  const showHeader = Boolean(playUrl) || showNeedsPhotos || isFiltered;
 
   return html`
     <div class="jr-gallery-wrap" data-photo-gallery="true">
@@ -338,7 +342,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                   : html`<span></span>`
               }
               ${
-                run.timelapse_url
+                playUrl
                   ? html`
                     <button
                       type="button"
@@ -350,7 +354,25 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                       <span>${L.play_timelapse}</span>
                     </button>
                   `
-                  : nothing
+                  : showNeedsPhotos
+                    ? html`
+                      <span class="jr-timelapse-wrap">
+                        <button
+                          type="button"
+                          class="kc-btn-secondary"
+                          data-timelapse-unavailable="true"
+                          disabled
+                        >
+                          <ha-icon icon="mdi:play-circle-outline" aria-hidden="true"></ha-icon>
+                          <span>${L.play_timelapse}</span>
+                        </button>
+                        <kc-tooltip
+                          label=${L.play_timelapse}
+                          text=${L.timelapse_needs_photos}
+                        ></kc-tooltip>
+                      </span>
+                    `
+                    : nothing
               }
             </div>
           `

@@ -15,6 +15,11 @@
 import { css } from "lit";
 
 export const CLIMATE_CHART_STYLES = css`
+  /* Prevent mobile scroll-anchoring jumps if transient content changes inside the card (UX-01). */
+  ha-card {
+    overflow-anchor: none;
+  }
+
   /* ── Tier 0: Header Phase Badge (paired with KC_CARD_CHROME_STYLES) ─────── */
   .kc-card-header {
     margin-bottom: 12px;
@@ -167,38 +172,55 @@ export const CLIMATE_CHART_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px 10px;
     margin-bottom: 6px;
   }
   .cc-meta-col {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 3px;
     min-width: 0;
+    min-height: 37px;
+    flex: 1 1 auto;
   }
   .cc-target-summary {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 5px;
+    min-height: 17px;
     font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
     color: var(--primary-text-color);
     font-variant-numeric: tabular-nums;
     line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cc-target-summary > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cc-target-summary kc-tooltip {
     --kc-tip-size: 15px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
     --kc-tip-offset-y: -0.5px;
+    flex-shrink: 0;
   }
   .cc-window-span {
+    min-height: 16px;
     font-size: var(--kc-font-xs, 0.78rem);
     color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cc-controls {
     display: inline-flex;
@@ -311,14 +333,57 @@ export const CLIMATE_CHART_STYLES = css`
     background: var(--error-color, #e53935);
   }
 
+  .cc-bullet.is-placeholder {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   /* ── Tier 3: SVG Trend Chart, Pixel-Aligned Axes & Crosshair Tooltip ────── */
+  .cc-chart-stage {
+    display: flex;
+    flex-direction: column;
+  }
+  .cc-plot-area {
+    position: relative;
+    min-height: 195px;
+  }
+  .cc-chart-stage.is-stale .cc-chart-shell {
+    opacity: 0.48;
+    pointer-events: none;
+  }
   .cc-chart-shell {
     display: grid;
     grid-template-columns: max-content 1fr;
-    grid-template-rows: 168px auto;
+    grid-template-rows: 168px 23px;
     column-gap: 8px;
     row-gap: 4px;
     align-items: stretch;
+    transition: opacity 0.12s ease;
+  }
+  .cc-empty-box {
+    min-height: 195px;
+    box-sizing: border-box;
+    justify-content: center;
+  }
+  .cc-series-error-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    border-radius: var(--kc-radius-s, 6px);
+    background: color-mix(
+      in srgb,
+      var(--ha-card-background, var(--card-background-color, #fff)) 90%,
+      transparent
+    );
+    box-sizing: border-box;
+  }
+  .cc-series-error-overlay .cc-series-error {
+    width: 100%;
+    margin-top: 0;
   }
   .cc-y-axis {
     position: relative;
@@ -497,11 +562,15 @@ export const CLIMATE_CHART_STYLES = css`
   }
 
   /* ── Tier 4: Separated Lightweight Legend ───────────────────────────────── */
+  /* Fixed min-height across all metrics/ranges prevents height shifts when legend items wrap. */
   .cc-legend {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    align-content: flex-start;
     gap: 7px 14px;
+    min-height: 44px;
+    box-sizing: border-box;
     margin-top: 12px;
     padding-top: 10px;
     border-top: 1px solid var(--kc-divider);
@@ -509,6 +578,9 @@ export const CLIMATE_CHART_STYLES = css`
     color: var(--secondary-text-color);
     line-height: 1.35;
     font-variant-numeric: tabular-nums;
+  }
+  .cc-legend.is-placeholder {
+    border-top-color: transparent;
   }
   .cc-leg-item {
     display: inline-flex;
@@ -583,6 +655,24 @@ export const CLIMATE_CHART_STYLES = css`
     margin-top: 10px;
   }
 
+  /* Stack toolbar consistently on <=500px containers so Day+Night temp bands never jump rows. */
+  @container (max-width: 500px) {
+    .cc-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .cc-controls {
+      width: 100%;
+      justify-content: flex-end;
+      margin-left: 0;
+    }
+    /* Reserve 3 wrapped lines so 7d RH (5 items) matches 6h VPD (3 items) at 360px. */
+    .cc-legend {
+      min-height: 76px;
+    }
+  }
+
   /* 1-column HA section container (~348px content-box): keep "Blatt-VPD" + icons untruncated */
   @container (max-width: 380px) {
     .cc-tabs {
@@ -615,7 +705,8 @@ export const CLIMATE_CHART_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     button.cc-phase-btn,
     .cc-tab,
-    .cc-more-info-btn {
+    .cc-more-info-btn,
+    .cc-chart-shell {
       transition: none;
     }
   }

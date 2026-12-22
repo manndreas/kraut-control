@@ -588,6 +588,9 @@
             "null"
           ]
         },
+        "display_name": {
+          "type": "string"
+        },
         "status": {
           "$ref": "#/$defs/ExportRunStatus"
         },
@@ -753,6 +756,7 @@
         "run_id",
         "run_number",
         "run_name",
+        "display_name",
         "status",
         "genetics_type",
         "cultivar",

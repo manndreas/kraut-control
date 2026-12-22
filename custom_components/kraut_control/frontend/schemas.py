@@ -503,6 +503,7 @@ class JournalRunSummary(TypedDict):
     selector: str
     run_number: int
     run_name: str | None
+    display_name: NotRequired[str]
     status: JournalRunStatus
     active_phase: str | None
     active_phase_label: str | None
@@ -526,6 +527,7 @@ class JournalRunSummary(TypedDict):
     snapshot_count: int
     has_timelapse: bool
     timelapse_url: str | None
+    timelapse_generate_url: NotRequired[str | None]
     export_zip_url: NotRequired[str | None]
     notes: str | None
 
@@ -587,6 +589,7 @@ class JournalPayload(TypedDict):
     dark_period_light_leak_guard: NotRequired[bool]
     can_capture_snapshot_now: NotRequired[bool]
     has_latest_snapshot: NotRequired[bool]
+    timelapse_enabled: NotRequired[bool]
     runs: list[JournalRunSummary]
     selected_run: NotRequired[JournalRunSummary]
     export_zip_url: NotRequired[str | None]
@@ -921,6 +924,7 @@ class RunOverviewPayload(TypedDict):
     run_id: NotRequired[str]
     run_number: NotRequired[int]
     run_name: NotRequired[str]
+    display_name: NotRequired[str]
     phase: NotRequired[str]
     phase_label: NotRequired[str]
     phase_day: NotRequired[int]

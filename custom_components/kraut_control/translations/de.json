@@ -1317,7 +1317,7 @@
       "fields": {
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Ziel-Run-ID (z. B. run-001) oder leer lassen, um den aktuell laufenden Durchgang zu bearbeiten."
+          "description": "Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose), current oder leer lassen, um den aktuell laufenden Durchgang zu bearbeiten."
         },
         "run_name": {
           "name": "Durchgangsname",
@@ -1365,7 +1365,7 @@
       "fields": {
         "run_selection": {
           "name": "Durchgangsauswahl",
-          "description": "Wähle letzten abgeschlossenen Durchgang, aktuellen Durchgang, alle Durchgänge oder eine konkrete Run-ID (z. B. run-001)."
+          "description": "Wähle letzten abgeschlossenen Durchgang, aktuellen Durchgang, alle Durchgänge oder eine konkrete Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose)."
         },
         "format": {
           "name": "Exportformat",
@@ -1405,7 +1405,7 @@
         },
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Optionale Ziel-Run-ID (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
+          "description": "Optionale Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
         }
       }
     },
@@ -1487,7 +1487,7 @@
         },
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Optionale Run-ID eines archivierten Durchgangs für nachträgliche Notizen (Standard: aktiver Durchgang)."
+          "description": "Optionale Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current für einen bestimmten Durchgang (Standard: aktiver Durchgang)."
         },
         "curing_container_ids": {
           "name": "Gelüftete Curing-Behälter-IDs (optional)",

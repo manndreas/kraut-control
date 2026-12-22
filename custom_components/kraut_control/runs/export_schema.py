@@ -168,6 +168,7 @@ class ExportRun(TypedDict):
     run_id: str
     run_number: int
     run_name: str | None
+    display_name: str
     status: ExportRunStatus
     active_phase: NotRequired[ExportGrowthPhase]
     genetics_type: ExportGeneticsType | None
@@ -229,6 +230,7 @@ class AiExportRunBase(TypedDict, total=False):
     run_id: str
     run_number: int
     run_name: str | None
+    display_name: str
     status: ExportRunStatus
     active_phase: ExportGrowthPhase
     genetics_type: ExportGeneticsType | None

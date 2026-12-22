@@ -985,11 +985,15 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     await el.updateComplete;
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // Switching VPD -> Temp clears old series immediately so VPD values never flash as °C
+    // Switching VPD -> Temp keeps old VPD series dimmed (stale-while-revalidate, UX-01)
+    // with its VPD Y-axis intact so VPD values never flash on a °C axis and height never shifts.
     root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
     await el.updateComplete;
-    assert.ok(root.querySelector('[data-state="loading"]'));
-    assert.equal(root.querySelector("svg.cc-plot-svg"), null);
+    const stage = root.querySelector(".cc-chart-stage");
+    assert.ok(stage?.classList.contains("is-stale"));
+    assert.equal(stage?.getAttribute("aria-busy"), "true");
+    assert.ok(root.querySelector("svg.cc-plot-svg"));
+    assert.equal(root.querySelector('[data-state="loading"]'), null);
 
     resolveTempSeries({
       "sensor.temp": [

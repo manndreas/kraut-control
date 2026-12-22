@@ -3,6 +3,9 @@
  * `custom:kraut-control-journal-card`.
  */
 
+import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type { JournalRunSummary } from "../../types.ts";
+
 export interface JournalCardConfig {
   type?: string;
   growbox?: string;
@@ -120,4 +123,52 @@ export function formatRangeStat(
     return `${fmt(min)}–${fmt(max)}${unit} (Ø ${fmt(avg)}${unit})`;
   }
   return `${fmt(avg)}${unit}`;
+}
+
+/** Return the canonical human-readable run label, keeping raw `run_id` as last-resort fallback. */
+export function runDisplayLabel(run: {
+  display_name?: string | null;
+  run_name?: string | null;
+  run_id: string;
+}): string {
+  const dn = run.display_name?.trim();
+  if (dn) return dn;
+  const rn = run.run_name?.trim();
+  if (rn) return rn;
+  return run.run_id;
+}
+
+/** Build the truthful, scope-aware ZIP bundle summary for the export `<kc-tooltip>` (UX-06). */
+export function formatZipContentsSummary(opts: {
+  runs: readonly JournalRunSummary[];
+  selectedRun: JournalRunSummary;
+  scope: ExportScope;
+  timelapseEnabled: boolean;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+}): string {
+  const { runs, selectedRun, scope, timelapseEnabled, labels: L } = opts;
+  const targets = scope === "all" && runs.length > 1 ? runs : [selectedRun];
+  const photoCount = targets.reduce((acc, r) => acc + Math.max(0, r.snapshot_count || 0), 0);
+  const willIncludeTimelapse =
+    timelapseEnabled &&
+    targets.some((r) => (r.snapshot_count || 0) >= 2 || Boolean(r.has_timelapse));
+
+  const photosLabel =
+    photoCount === 1
+      ? L.export_zip_photos_one
+      : photoCount > 1
+        ? L.export_zip_photos_many.replace("{count}", String(photoCount))
+        : "";
+  const photosSep = photosLabel ? `, ${photosLabel}` : "";
+
+  if (willIncludeTimelapse) {
+    return L.export_zip_with_timelapse.replace(
+      "{photos}",
+      photosLabel || L.export_zip_photos_many.replace("{count}", String(photoCount)),
+    );
+  }
+  if (!timelapseEnabled) {
+    return L.export_zip_no_timelapse_disabled.replace("{photos_sep}", photosSep);
+  }
+  return L.export_zip_no_timelapse_photos.replace("{photos_sep}", photosSep);
 }

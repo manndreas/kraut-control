@@ -413,7 +413,12 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
             gb_name = entry_display_name(coord.entry)
             runs = gb_payload.get("runs") or []
             label = (
-                str(runs[0].get("run_name") or runs[0].get("run_id") or run_selection)
+                str(
+                    runs[0].get("display_name")
+                    or runs[0].get("run_name")
+                    or runs[0].get("run_id")
+                    or run_selection
+                )
                 if len(runs) == 1
                 else run_selection
             )

@@ -11,6 +11,7 @@ import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
 import { showToast } from "../../toast.ts";
 import type { HomeAssistant, JournalPayload, ReportFormat } from "../../types.ts";
+import { runDisplayLabel } from "./formatters.ts";
 
 export type ExportScope = "run" | "all";
 
@@ -98,6 +99,7 @@ export class JournalExportController implements ReactiveController {
       // "all" only applies with multiple runs; backend expects "current" for an active single run.
       const isAll = this._scope === "all" && (payload?.runs?.length ?? 0) > 1;
       const scope = isAll ? "all" : run.status === "active" ? "current" : run.run_id;
+      const filenameLabel = isAll ? "all" : runDisplayLabel(run);
       let filename: string;
       if (format === "zip") {
         const zipUrl = isAll
@@ -112,6 +114,7 @@ export class JournalExportController implements ReactiveController {
           url: zipUrl,
           growboxName: payload.growbox || "Growbox",
           runSelection: scope,
+          filenameLabel,
         });
         filename = res.filename;
       } else {
@@ -120,6 +123,7 @@ export class JournalExportController implements ReactiveController {
           entityId,
           growboxName: payload.growbox || "Growbox",
           runSelection: scope,
+          filenameLabel,
           format,
         });
         filename = res.filename;

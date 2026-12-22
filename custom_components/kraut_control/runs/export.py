@@ -59,7 +59,7 @@ from .export_schema import (
     ExportStatistics,
 )
 from .journal import journal_entry_to_dict
-from .metrics import compute_run_summary_view
+from .metrics import compute_run_summary_view, resolve_run_display_name, run_display_name
 from .repository import runs_of
 from .snapshots import async_generate_run_timelapse
 
@@ -452,11 +452,12 @@ def _append_run_journal_and_media(
         lines.append("")
 
     if run.get("timelapse_path"):
+        tl_title = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
         lines.extend(
             [
                 "#### Timelapse",
                 "",
-                f"![Timelapse — {run['run_id']}](./{_map_media(str(run['timelapse_path']))})",
+                f"![Timelapse — {tl_title}](./{_map_media(str(run['timelapse_path']))})",
                 "",
             ]
         )
@@ -529,8 +530,8 @@ def format_export_markdown(
         )
 
         for run in gb_export.get("runs", ()):
-            title_suffix = f" — {_md_inline(run['run_name'])}" if run.get("run_name") else ""
-            lines.extend([f"### {run['run_id']}{title_suffix} ({run['status']})", ""])
+            heading_name = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
+            lines.extend([f"### {heading_name} ({run['status']})", ""])
             _append_run_summary_table(lines, run)
             _append_run_phases_and_stats(lines, run)
             _append_run_journal_and_media(lines, run, photo_path_map=photo_path_map)
@@ -678,6 +679,14 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         "run_id": run.run_id,
         "run_number": run.run_number,
         "run_name": run.run_name,
+        "display_name": resolve_run_display_name(
+            run_name=run.run_name,
+            cultivar=run.cultivar,
+            started_at=run.started_at,
+            run_number=run.run_number,
+            run_id=run.run_id,
+            lang="en",
+        ),
         "status": "completed",
         "genetics_type": (
             cast(ExportGeneticsType, run.genetics_type) if run.genetics_type is not None else None
@@ -736,10 +745,20 @@ def _build_current_run_dict(
     if not phases and counters.phase_started_at is not None:
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=counters.phase_started_at)]
     meta = state.current_run_metadata
+    raw_run_name = state.current_run_name or meta.run_name
+    run_number = max(1, state.run_counter)
     return {
         "run_id": state.current_run_id,
-        "run_number": max(1, state.run_counter),
-        "run_name": state.current_run_name or meta.run_name,
+        "run_number": run_number,
+        "run_name": raw_run_name,
+        "display_name": resolve_run_display_name(
+            run_name=raw_run_name,
+            cultivar=meta.cultivar,
+            started_at=counters.run_started_at,
+            run_number=run_number,
+            run_id=state.current_run_id,
+            lang="en",
+        ),
         "status": "active",
         "active_phase": state.active_phase.value,
         "genetics_type": cast(

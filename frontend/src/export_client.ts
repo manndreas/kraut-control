@@ -148,11 +148,13 @@ export async function downloadGrowZip(
     url,
     growboxName = "Growbox",
     runSelection = "current",
+    filenameLabel,
     now = new Date(),
   }: {
     url: string;
     growboxName?: string;
     runSelection?: string;
+    filenameLabel?: string;
     now?: Date;
   },
 ): Promise<{ filename: string; bytes: number }> {
@@ -182,7 +184,7 @@ export async function downloadGrowZip(
   }
   const blob = await resp.blob();
   const dateStr = now.toISOString().slice(0, 10);
-  const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(runSelection)}-${dateStr}.zip`;
+  const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(filenameLabel || runSelection)}-${dateStr}.zip`;
   const cdHeader =
     typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
   const filename = parseContentDispositionFilename(cdHeader) || fallback;
@@ -197,11 +199,13 @@ export async function downloadGrowReport(
     entityId,
     growboxName = "Growbox",
     runSelection = "current",
+    filenameLabel,
     format = "markdown",
   }: {
     entityId: string;
     growboxName?: string;
     runSelection?: ReportRunSelection | string;
+    filenameLabel?: string;
     format?: ReportFormat | string;
   },
 ): Promise<{ filename: string; bytes: number }> {
@@ -231,7 +235,7 @@ export async function downloadGrowReport(
     return_response: true,
   });
   const serialized = serializeExportResponse(resp, safeFormat);
-  const filename = buildReportFilename(growboxName, safeSelection, safeFormat);
+  const filename = buildReportFilename(growboxName, filenameLabel || safeSelection, safeFormat);
   const bytes = triggerBrowserDownload({
     content: serialized.content,
     mimeType: serialized.mimeType,

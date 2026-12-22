@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path, PurePosixPath
 from typing import Final
 
@@ -12,6 +13,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
 
 from ..const import (
+    CONF_CAMERA_TIMELAPSE_GIF,
+    DEFAULT_CAMERA_TIMELAPSE_GIF,
     DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
@@ -19,7 +22,22 @@ from ..const import (
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
 from ..runs.repository import runs_of
+from ..runs.snapshots import async_ensure_run_timelapse, timelapse_rel_path_for_run
 from .const import API_SNAPSHOTS_BASE_URL
+
+# Cap concurrent ZIP/timelapse builds to bound executor threads and temp disk usage.
+_MAX_CONCURRENT_MEDIA_BUILDS: Final = 2
+_ZIP_SEMAPHORE_KEY: Final = f"{DOMAIN}_export_zip_semaphore"
+
+
+def media_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
+    """Return the shared per-HA semaphore bounding concurrent ZIP and timelapse builds."""
+    sem = hass.data.get(_ZIP_SEMAPHORE_KEY)
+    if not isinstance(sem, asyncio.Semaphore):
+        sem = asyncio.Semaphore(_MAX_CONCURRENT_MEDIA_BUILDS)
+        hass.data[_ZIP_SEMAPHORE_KEY] = sem
+    return sem
+
 
 _ALLOWED_MIME_BY_SUFFIX: Final[dict[str, str]] = {
     ".jpg": "image/jpeg",
@@ -137,6 +155,33 @@ def _read_verified_snapshot_file(
         return None
 
 
+def _find_run_snapshots_for_timelapse(
+    entry: KrautControlConfigEntry,
+    clean_rel: str,
+) -> tuple[str, list[str]] | None:
+    """Match a ``timelapse.gif`` request to its run_id and snapshot paths, if eligible."""
+    if PurePosixPath(clean_rel).name != "timelapse.gif":
+        return None
+    coord = entry.runtime_data.coordinator
+    state = coord.stored_state
+    gb_name = entry_display_name(entry)
+
+    # Check active run first so an ongoing run gets fresh on-demand timelapse generation.
+    if timelapse_rel_path_for_run(gb_name, state.current_run_id) == clean_rel:
+        paths = [snap.file_path for snap in state.current_run_snapshots if snap.file_path]
+        if len(paths) >= 2:
+            return state.current_run_id, paths
+
+    for run in runs_of(state).archived:
+        if timelapse_rel_path_for_run(gb_name, run.run_id) == clean_rel or (
+            run.timelapse_path and _normalize_relative_path(run.timelapse_path) == clean_rel
+        ):
+            paths = [snap.file_path for snap in run.snapshots if snap.file_path]
+            if len(paths) >= 2:
+                return run.run_id, paths
+    return None
+
+
 class KrautControlSnapshotView(HomeAssistantView):
     """Serve saved grow-run JPEG snapshots and timelapse GIFs behind HA authentication."""
 
@@ -165,6 +210,22 @@ class KrautControlSnapshotView(HomeAssistantView):
         allowed = collect_entry_allowed_snapshot_paths(entry)
         if clean_rel not in allowed:
             return web.Response(status=404, text="Not found")
+
+        # Lazily build or refresh stale timelapse GIFs on demand for Play Timelapse (UX-06).
+        if bool(entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)):
+            matched = _find_run_snapshots_for_timelapse(entry, clean_rel)
+            if matched is not None:
+                run_id, snap_paths = matched
+                gb_name = entry_display_name(entry)
+                async with media_build_semaphore(hass):
+                    _built_rel, rebuilt = await async_ensure_run_timelapse(
+                        hass,
+                        growbox_name=gb_name,
+                        run_id=run_id,
+                        snapshot_rel_paths=snap_paths,
+                    )
+                if rebuilt:
+                    entry.runtime_data.coordinator.async_notify_journal_updated()
 
         mime_type = _ALLOWED_MIME_BY_SUFFIX[PurePosixPath(clean_rel).suffix.lower()]
         export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
