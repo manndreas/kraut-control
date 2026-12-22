@@ -19,6 +19,7 @@ from ..bindings import (
     get_role_power_sensor,
     iter_stored_device_bindings,
 )
+from ..coercion import safe_float
 from ..const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
@@ -779,7 +780,7 @@ def resolve_tent_bindings(
     """Resolve all configured growbox actuators into unified ``DeviceBinding`` objects."""
     subentry_list = tuple(subentries)
     sub_wiring = _extract_subentry_wiring(subentry_list)
-    min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
+    min_dim = safe_float(options.get(CONF_MIN_DIM_PERCENT), DEFAULT_MIN_DIM_PERCENT)
     stored_bindings = iter_stored_device_bindings(data)
 
     # Entities explicitly claimed as mode_select or power_switch by stored bindings or subentries.
@@ -976,15 +977,23 @@ def build_room_adapters(
                 vent_adapter.adopt_transient_snapshot(prev_vent)
         adapters[vent_id] = vent_adapter
 
+    shared_climate_dehum = clim_id is not None and dehum_id == clim_id
+    # Register room_climate before room_dehumidifier so a split AC configured for both
+    # thermal and dry modes keeps its heat/cool role + dual_mode AND sets supports_dry=True.
     for entity_id, role in (
+        (clim_id, clim_role),
         (dehum_id, ActuatorRole.DEHUMIDIFIER),
         (hum_id, ActuatorRole.HUMIDIFIER),
-        (clim_id, clim_role),
     ):
         if entity_id is not None and entity_id not in adapters:
             act_power = room_power_map.get(entity_id)
             reused = existing_adapters.get(entity_id)
             act_power_shared = bool(act_power in shared_room_powers)
+            is_room_climate = entity_id == clim_id
+            expected_dual_mode = clim_dual_mode if is_room_climate else False
+            expected_supports_dry = (
+                shared_climate_dehum if is_room_climate else (role is ActuatorRole.DEHUMIDIFIER)
+            )
             if (
                 reused is not None
                 and reused.role is role
@@ -992,7 +1001,10 @@ def build_room_adapters(
                 and reused.power_sensor_shared == act_power_shared
                 and (
                     not isinstance(reused, ClimateActuatorAdapter)
-                    or reused.is_dual_mode == clim_dual_mode
+                    or (
+                        reused.is_dual_mode == expected_dual_mode
+                        and reused.supports_dry == expected_supports_dry
+                    )
                 )
             ):
                 room_tracker.register_actuator(
@@ -1001,13 +1013,14 @@ def build_room_adapters(
                     convergence_check=reused.is_converged_with_last_command,
                 )
                 adapters[entity_id] = reused
-            elif entity_id == clim_id:
+            elif is_room_climate:
                 adapters[entity_id] = ClimateActuatorAdapter(
                     hass,
                     actuator_id=entity_id,
                     role=role,
                     entity_id=entity_id,
                     dual_mode=clim_dual_mode,
+                    supports_dry=shared_climate_dehum,
                     override_tracker=room_tracker,
                     power_sensor_entity_id=act_power,
                     power_sensor_shared=act_power_shared,

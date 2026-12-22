@@ -148,14 +148,6 @@ class _SharedRoomRuntime:
     last_result: LungRoomArbitrationResult | None = None
 
 
-def _carry_over_activity(existing: _SharedRoomRuntime | None) -> ActuatorActivityTracker:
-    """Return a tracker for a rebuilt room, keeping hold bookkeeping from ``existing``."""
-    tracker = ActuatorActivityTracker()
-    if existing is not None:
-        tracker.copy_hold_state_from(existing.activity)
-    return tracker
-
-
 class LungRoomDomainCoordinator:
     """Domain-singleton coordinating shared Lung-Room hardware across ``1..N`` growboxes."""
 
@@ -447,13 +439,25 @@ class LungRoomDomainCoordinator:
         )
         room_tracker.async_start()
 
-        registered = set(existing.registered_entries) if existing is not None else set()
-        registered.add(entry_id)
-        member_subs = dict(existing.member_subentries) if existing is not None else {}
-        member_subs[entry_id] = (subentry.subentry_id, subentry.title or "Lung Room")
-        member_cfgs = dict(existing.member_configs) if existing is not None else {}
-        member_cfgs[entry_id] = new_sig
-        member_cbs = dict(existing.member_refresh_callbacks) if existing is not None else {}
+        # Mutate the existing runtime in-place to preserve object identity, room.lock,
+        # active demands, callbacks, hold history, and last_result across concurrent ops.
+        if existing is not None:
+            existing.targets = targets
+            existing.active_config = new_sig
+            existing.adapters = adapters
+            existing.room_climate_id = clim_id
+            existing.ventilation_adapter = vent_adapter
+            existing.standby_policy = new_sig.standby_policy
+            existing.standby_preset = new_sig.standby_preset
+            existing.standby_fan_pct = new_sig.standby_fan_pct
+            existing.registered_entries.add(entry_id)
+            existing.member_subentries[entry_id] = (
+                subentry.subentry_id,
+                subentry.title or "Lung Room",
+            )
+            existing.member_configs[entry_id] = new_sig
+            return room_key
+
         self._rooms[room_key] = _SharedRoomRuntime(
             room_key=room_key,
             targets=targets,
@@ -465,15 +469,10 @@ class LungRoomDomainCoordinator:
             standby_policy=new_sig.standby_policy,
             standby_preset=new_sig.standby_preset,
             standby_fan_pct=new_sig.standby_fan_pct,
-            demands=existing.demands if existing is not None else {},
-            lock=existing.lock if existing is not None else asyncio.Lock(),
-            registered_entries=registered,
-            member_subentries=member_subs,
-            member_configs=member_cfgs,
-            member_refresh_callbacks=member_cbs,
-            activity=_carry_over_activity(existing),
-            was_standby=existing.was_standby if existing is not None else True,
-            last_result=existing.last_result if existing is not None else None,
+            demands={},
+            registered_entries={entry_id},
+            member_subentries={entry_id: (subentry.subentry_id, subentry.title or "Lung Room")},
+            member_configs={entry_id: new_sig},
         )
         return room_key
 
@@ -979,14 +978,17 @@ class LungRoomDomainCoordinator:
         now_utc: datetime,
     ) -> LungRoomArbitrationResult | None:
         """Record ``entry_id``'s latest Lung-Room demand and apply arbitrated commands."""
-        room = self._rooms.get(room_key)
-        if room is None:
-            return None
-        async with room.lock:
-            # Re-verify runtime identity: register/unregister may have replaced or removed it.
-            if self._rooms.get(room_key) is not room:
+        while True:
+            room = self._rooms.get(room_key)
+            if room is None:
                 return None
-            return await self._async_update_demand_locked(room, entry_id, demand, now_utc=now_utc)
+            async with room.lock:
+                # Re-verify runtime identity in case the room was torn down and recreated.
+                if self._rooms.get(room_key) is not room:
+                    continue
+                return await self._async_update_demand_locked(
+                    room, entry_id, demand, now_utc=now_utc
+                )
 
     async def async_unregister_growbox(
         self,
@@ -996,20 +998,26 @@ class LungRoomDomainCoordinator:
         now_utc: datetime,
     ) -> None:
         """Remove ``entry_id`` from a shared Lung Room and release hardware if last user."""
-        if room_key is None or (room := self._rooms.get(room_key)) is None:
+        if room_key is None:
             return
-        async with room.lock:
-            # Re-verify runtime identity after acquiring lock in case of concurrent swap/removal.
-            if self._rooms.get(room_key) is not room:
+        while True:
+            room = self._rooms.get(room_key)
+            if room is None:
                 return
-            room.registered_entries.discard(entry_id)
-            room.member_subentries.pop(entry_id, None)
-            room.member_configs.pop(entry_id, None)
-            room.member_refresh_callbacks.pop(entry_id, None)
-            # Reconcile config before re-arbitrating, and run standby release before tearing down.
-            self._reconcile_surviving_room_config(room)
-            await self._async_update_demand_locked(room, entry_id, None, now_utc=now_utc)
-            if not room.demands and not room.registered_entries:
-                room.override_tracker.set_on_hold_changed(None)
-                room.override_tracker.async_stop()
-                self._rooms.pop(room_key, None)
+            async with room.lock:
+                # Re-verify runtime identity so a concurrent teardown+recreate never leaves
+                # a zombie entry or demand behind.
+                if self._rooms.get(room_key) is not room:
+                    continue
+                room.registered_entries.discard(entry_id)
+                room.member_subentries.pop(entry_id, None)
+                room.member_configs.pop(entry_id, None)
+                room.member_refresh_callbacks.pop(entry_id, None)
+                # Reconcile config before re-arbitrating, and run standby release before tearing down.
+                self._reconcile_surviving_room_config(room)
+                await self._async_update_demand_locked(room, entry_id, None, now_utc=now_utc)
+                if not room.demands and not room.registered_entries:
+                    room.override_tracker.set_on_hold_changed(None)
+                    room.override_tracker.async_stop()
+                    self._rooms.pop(room_key, None)
+                return

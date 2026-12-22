@@ -15,14 +15,25 @@ from homeassistant.util import slugify
 
 from ...cameras import primary_camera_entity_id
 from ...const import (
+    CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
+    CONF_CONTAINER_NAME,
+    CONF_LEAK_SENSOR,
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_ROOM_NAME,
     CONF_ZONE_NAME,
+    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
 )
+from ...engine.irrigation import IrrigationZoneStatus
 from ...i18n import normalize_language
 from ...identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
-from ..const import FIELD_GUIDE_VIEW_PATH, LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
+from ..const import (
+    DASHBOARD_URL_PATH,
+    FIELD_GUIDE_VIEW_PATH,
+    LUNG_ROOMS_VIEW_PATH,
+    SETTINGS_VIEW_PATH,
+)
 
 _NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
 _LOGBOOK_ROWS = 8
@@ -85,6 +96,37 @@ def _build_shared_room_status_eids(
         ) is not None:
             shared_room_status_eids.setdefault(room_key, []).append(lr_eid)
     return shared_room_status_eids
+
+
+def _has_sidebar_dashboard(loaded_entries: list[KrautControlConfigEntry]) -> bool:
+    """Return True when at least one loaded growbox enables the built-in sidebar dashboard."""
+    return any(
+        bool(
+            entry.options.get(
+                CONF_REGISTER_SIDEBAR_DASHBOARD,
+                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+            )
+        )
+        for entry in loaded_entries
+    )
+
+
+def _resolve_dashboard_nav_path(
+    view_path: str,
+    *,
+    standalone: bool,
+    sidebar_enabled: bool,
+) -> str | None:
+    """Resolve a dashboard view slug to a relative path (built-in) or absolute URL (standalone).
+
+    Returns ``None`` in standalone mode when the built-in sidebar dashboard is disabled so
+    custom user dashboards never emit dangling navigation links.
+    """
+    if not standalone:
+        return view_path
+    if not sidebar_enabled:
+        return None
+    return f"/{DASHBOARD_URL_PATH}/{view_path.lstrip('/')}"
 
 
 def _subview_paths_for(view_path: str) -> tuple[str, str]:
@@ -375,11 +417,83 @@ def _build_camera_card(
     return card
 
 
+def _with_alert_context(item: dict[str, Any], label: str) -> dict[str, Any]:
+    if label:
+        item["context"] = label
+    return item
+
+
+def _append_irrigation_status_alerts(
+    alerts: list[dict[str, Any]],
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+) -> None:
+    """Append irrigation lockout, offline leak-sensor, and reservoir drift alert configs."""
+    has_leak_sensor = bool(entry.options.get(CONF_LEAK_SENSOR))
+    for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
+        sid = irr_sub.subentry_id
+        zone_label = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
+        if (
+            lock_eid := _lookup_entity_id(
+                entity_reg, entry.entry_id, "irrigation_lockout", subentry_id=sid
+            )
+        ) is not None:
+            alerts.append(
+                _with_alert_context(
+                    {
+                        "entity": lock_eid,
+                        "kind": "irrigation_lockout",
+                        "severity": "error",
+                    },
+                    zone_label,
+                )
+            )
+        if (
+            has_leak_sensor
+            and (
+                irr_status_eid := _lookup_entity_id(
+                    entity_reg, entry.entry_id, "irrigation_status", subentry_id=sid
+                )
+            )
+            is not None
+        ):
+            alerts.append(
+                _with_alert_context(
+                    {
+                        "entity": irr_status_eid,
+                        "kind": "leak_sensor_unavailable",
+                        "severity": "warning",
+                        "active_state": IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE.value,
+                    },
+                    zone_label,
+                )
+            )
+        if (
+            drift_eid := _lookup_entity_id(
+                entity_reg, entry.entry_id, "reservoir_nutrient_drift", subentry_id=sid
+            )
+        ) is not None:
+            alerts.append(
+                _with_alert_context(
+                    {
+                        "entity": drift_eid,
+                        "kind": "reservoir_nutrient_drift",
+                        "severity": "warning",
+                    },
+                    zone_label,
+                )
+            )
+
+
 def _build_status_alert_configs(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
+    *,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
+    journal_path: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Build reactive P0/P1 problem alert configs embedded inside the status card."""
+    """Build reactive P0/P1 problem and maintenance alert configs embedded in the status card."""
     alerts: list[dict[str, Any]] = []
     for key, severity, detail_attr in (
         ("dark_period_light_leak", "error", None),
@@ -404,37 +518,60 @@ def _build_status_alert_configs(
             subentry_id=lung_sub.subentry_id,
         )
     ) is not None:
-        alerts.append(
-            {
-                "entity": room_mold_eid,
-                "kind": "lung_room_mold_risk",
-                "severity": "error",
-                "detail_attribute": "detail",
-                "navigation_path": LUNG_ROOMS_VIEW_PATH,
-            }
-        )
-    for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
-        sid = irr_sub.subentry_id
+        room_alert: dict[str, Any] = {
+            "entity": room_mold_eid,
+            "kind": "lung_room_mold_risk",
+            "severity": "error",
+            "detail_attribute": "detail",
+        }
         if (
-            lock_eid := _lookup_entity_id(
-                entity_reg, entry.entry_id, "irrigation_lockout", subentry_id=sid
+            room_nav := _resolve_dashboard_nav_path(
+                LUNG_ROOMS_VIEW_PATH,
+                standalone=standalone,
+                sidebar_enabled=sidebar_enabled,
             )
         ) is not None:
-            zone_label = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
-            lock_alert: dict[str, Any] = {
-                "entity": lock_eid,
-                "kind": "irrigation_lockout",
-                "severity": "error",
+            room_alert["navigation_path"] = room_nav
+        alerts.append(room_alert)
+    _append_irrigation_status_alerts(alerts, entity_reg, entry)
+    for jar_sub in entry.runtime_data.coordinator.curing_container_subentries:
+        jar_sid = jar_sub.subentry_id
+        if (
+            burp_eid := _lookup_entity_id(
+                entity_reg, entry.entry_id, "curing_burp_needed", subentry_id=jar_sid
+            )
+        ) is not None:
+            jar_label = str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)).strip()
+            burp_alert: dict[str, Any] = {
+                "entity": burp_eid,
+                "kind": "curing_burp_needed",
+                "severity": "warning",
             }
-            if zone_label:
-                lock_alert["context"] = zone_label
-            alerts.append(lock_alert)
+            if jar_label:
+                burp_alert["context"] = jar_label
+            alerts.append(burp_alert)
+    if (
+        akf_eid := _lookup_entity_id(entity_reg, entry.entry_id, "carbon_filter_wear_hours")
+    ) is not None:
+        akf_alert: dict[str, Any] = {
+            "entity": akf_eid,
+            "kind": "carbon_filter_replace",
+            "severity": "warning",
+            "above": round(CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.95, 1),
+        }
+        if journal_path is not None:
+            akf_alert["navigation_path"] = journal_path
+        alerts.append(akf_alert)
     return alerts
 
 
 def _build_status_tiles(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
+    *,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
+    journal_path: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build the reactive controller status card with integrated alerts and timers."""
     status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
@@ -457,7 +594,13 @@ def _build_status_tiles(
         hold_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "manual_hold_ends_at")
     ) is not None:
         card["manual_hold_ends_entity"] = hold_end_eid
-    if alerts := _build_status_alert_configs(entity_reg, entry):
+    if alerts := _build_status_alert_configs(
+        entity_reg,
+        entry,
+        standalone=standalone,
+        sidebar_enabled=sidebar_enabled,
+        journal_path=journal_path,
+    ):
         card["alerts"] = alerts
     return [card]
 

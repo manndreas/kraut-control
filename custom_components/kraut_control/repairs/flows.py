@@ -29,6 +29,7 @@ from ..const import (
     CONF_BINDING_MODE_SELECT,
     CONF_BINDING_POWER_SENSOR,
     CONF_BINDING_POWER_SWITCH,
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_DEVICE_BINDINGS,
     CONF_HUMIDITY_SENSORS,
@@ -167,9 +168,6 @@ def _can_unbind_entity(
                 return False
         elif sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER:
             if sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR) == old_entity_id:
-                return False
-        elif sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
-            if sub.data.get(CONF_BINDING_CONTROL_ENTITY) == old_entity_id:
                 return False
 
     # Lung-room unbinds mirror to sibling growboxes sharing the room, so block unbinding
@@ -322,6 +320,7 @@ def _remove_entity_in_mapping(
                     mapping[CONF_TENT_CAMERAS] = remaining_cams
                 else:
                     mapping.pop(CONF_TENT_CAMERAS, None)
+                    mapping[CONF_CAMERA_SNAPSHOTS_PER_DAY] = 0
                 changed = True
         elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
             updated = dict(val)
@@ -405,6 +404,19 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
                 else _replace_entity_in_mapping(sub_data, old_entity_id, new_entity_id)
             )
             if sub_changed:
+                if remove_requested and sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
+                    has_control = bool(str(sub_data.get(CONF_BINDING_CONTROL_ENTITY) or "").strip())
+                    has_aux = any(
+                        bool(str(sub_data.get(slot_key) or "").strip())
+                        for slot_key in (
+                            CONF_BINDING_MODE_SELECT,
+                            CONF_BINDING_POWER_SWITCH,
+                            CONF_BINDING_POWER_SENSOR,
+                        )
+                    )
+                    if not has_control or not has_aux:
+                        self.hass.config_entries.async_remove_subentry(entry, sub.subentry_id)
+                        continue
                 self.hass.config_entries.async_update_subentry(entry, sub, data=sub_data)
                 if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
                     room_key = lung_room_key(sub)

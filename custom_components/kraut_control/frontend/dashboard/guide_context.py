@@ -52,6 +52,7 @@ from .common import (
     _language_for_hass,
     _loaded_entries,
     _lookup_entity_id,
+    _resolve_dashboard_nav_path,
     _resolve_entry,
     _scoped_entity_registry_cache,
     _subview_paths_for,
@@ -370,6 +371,8 @@ def _build_field_guide_kwargs(
     guide_entries: list[KrautControlConfigEntry],
     *,
     language: str,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
     first_entry = guide_entries[0]
     first_subs = _entry_substrates(first_entry)
@@ -429,7 +432,11 @@ def _build_field_guide_kwargs(
             entity_reg,
             e,
             journal_view_path=(
-                _subview_paths_for(entry_paths[e.entry_id])[0]
+                _resolve_dashboard_nav_path(
+                    _subview_paths_for(entry_paths[e.entry_id])[0],
+                    standalone=standalone,
+                    sidebar_enabled=sidebar_enabled,
+                )
                 if e.entry_id in entry_paths
                 else None
             ),

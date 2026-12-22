@@ -1529,3 +1529,161 @@ async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
         now_utc=now,
     )
     assert res_sel_conv.coalesced is True
+
+
+async def test_shared_room_climate_dehumidifier_and_climate_adapter_optimizations(
+    hass: HomeAssistant,
+) -> None:
+    """Verify shared climate+dehumidifier room entity, skipped redundant mode writes, and set modes."""
+    from homeassistant.components.climate import ClimateEntityFeature
+
+    from custom_components.kraut_control.const import (
+        CONF_ROOM_CLIMATE,
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_NAME,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+
+    calls = register_recording_services(
+        hass,
+        {"climate": ("set_hvac_mode", "set_temperature")},
+    )
+    now = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Same climate.* configured as BOTH room_dehumidifier and room_climate (reversible split AC)
+    hass.states.async_set(
+        "climate.split_room_ac",
+        HVACMode.OFF,
+        {
+            # Pass a frozenset for hvac_modes to verify set/frozenset acceptance too
+            "hvac_modes": frozenset({HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.DRY}),
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+        },
+    )
+    arbiter = LungRoomDomainCoordinator.async_get(hass)
+    sub = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Split AC Room",
+                CONF_ROOM_DEHUMIDIFIER: "climate.split_room_ac",
+                CONF_ROOM_CLIMATE: "climate.split_room_ac",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Split AC Room",
+        unique_id="split_ac_dual_room",
+    )
+    tracker = ManualOverrideTracker(hass)
+    room_key = arbiter.register_growbox_room("entry_split", sub, tracker)
+    adapter = arbiter.room_adapters(room_key)["climate.split_room_ac"]
+    assert isinstance(adapter, ClimateActuatorAdapter)
+    assert adapter.is_dual_mode is True
+    assert adapter.supports_dry is True
+
+    # Dispatch DRY (dehumidifier role -> hvac_mode="dry", no set_temperature!)
+    calls.clear()
+    res_dry = await adapter.async_apply(
+        ActuatorCommand("climate.split_room_ac", ActuatorRole.DEHUMIDIFIER, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert res_dry.dispatched is True
+    assert [(c.service, c.data) for c in calls] == [
+        ("set_hvac_mode", {"entity_id": "climate.split_room_ac", "hvac_mode": "dry"})
+    ]
+
+    # When running in dry mode, snapshot reports is_on=True and preset_mode="dry"
+    hass.states.async_set(
+        "climate.split_room_ac",
+        HVACMode.DRY,
+        {
+            "hvac_modes": {HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.DRY},
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+        },
+    )
+    snap_dry = adapter.read_snapshot(now_utc=now)
+    assert snap_dry.is_on is True
+    assert snap_dry.preset_mode == "dry"
+
+    # Dispatch COOL -> switches to cool + sets temperature
+    calls.clear()
+    res_cool = await adapter.async_apply(
+        ActuatorCommand(
+            "climate.split_room_ac",
+            ActuatorRole.COOLER,
+            True,
+            level_pct=21.0,
+            preset_mode="cool",
+        ),
+        now_utc=now,
+    )
+    assert res_cool.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode", "set_temperature"]
+    assert calls[0].data["hvac_mode"] == "cool"
+    assert calls[1].data["temperature"] == 21.0
+
+    # Already in COOL at 21.0 °C -> changing target to 20.0 °C skips redundant set_hvac_mode!
+    hass.states.async_set(
+        "climate.split_room_ac",
+        HVACMode.COOL,
+        {
+            "hvac_modes": {HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.DRY},
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "temperature": 21.0,
+        },
+    )
+    adapter._write_guard = no_guard
+    calls.clear()
+    res_temp_only = await adapter.async_apply(
+        ActuatorCommand(
+            "climate.split_room_ac",
+            ActuatorRole.COOLER,
+            True,
+            level_pct=20.0,
+            preset_mode="cool",
+        ),
+        now_utc=now,
+    )
+    assert res_temp_only.dispatched is True
+    assert [(c.service, c.data) for c in calls] == [
+        ("set_temperature", {"entity_id": "climate.split_room_ac", "temperature": 20.0})
+    ]
+
+    # Dispatch HEAT -> switches to heat + sets temperature
+    calls.clear()
+    res_heat = await adapter.async_apply(
+        ActuatorCommand(
+            "climate.split_room_ac",
+            ActuatorRole.HEATER,
+            True,
+            level_pct=24.0,
+            preset_mode="heat",
+        ),
+        now_utc=now,
+    )
+    assert res_heat.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode", "set_temperature"]
+    assert calls[0].data["hvac_mode"] == "heat"
+    assert calls[1].data["temperature"] == 24.0
+
+    # Dynamic capability sync to cool-only preserves supports_dry=True
+    hass.states.async_set(
+        "climate.split_room_ac",
+        HVACMode.OFF,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.COOL, HVACMode.DRY],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    await arbiter.async_update_demand(room_key, "entry_split", None, now_utc=now)
+    assert adapter.role is ActuatorRole.COOLER
+    assert adapter.is_dual_mode is False
+    assert adapter.supports_dry is True
+    await arbiter.async_unregister_growbox(room_key, "entry_split", now_utc=now)

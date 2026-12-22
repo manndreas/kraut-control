@@ -844,9 +844,7 @@ def build_growbox_overview_response(
     camera_eid = primary_camera_entity_id(entry.options)
     last_snapshot_url: str | None = None
     if camera_eid is not None:
-        camera_snapshots = [
-            rec for rec in stored.current_run_snapshots if rec.slot_key != "ai_upload"
-        ]
+        camera_snapshots = [rec for rec in stored.current_run_snapshots if rec.source == "camera"]
         if camera_snapshots:
             buckets = group_snapshots_by_camera(
                 camera_snapshots,

@@ -11,7 +11,6 @@ from homeassistant.util import dt as dt_util
 from ...cameras import resolve_configured_cameras
 from ...coercion import safe_float
 from ...const import CONF_PPFD_SENSOR
-from ...coordinator.config import compute_clamped_option_update
 from ...engine import LightIntensityMode
 from ...i18n import format_number, normalize_language, t_section
 from ...identifiers import entry_display_name
@@ -56,6 +55,12 @@ _DECIMALS_BY_KEY: dict[str, int] = {
     "lung_room_min_temp": 1,
     "lung_room_max_temp": 1,
 }
+
+
+_COUPLED_MIN_MAX_PAIRS: tuple[tuple[str, str], ...] = (
+    ("min_exhaust_speed", "max_exhaust_speed"),
+    ("min_circulation_speed", "max_circulation_speed"),
+)
 
 
 def resolve_target_entry(
@@ -253,7 +258,11 @@ async def async_update_setting_action(
     unset_key = spec.unset_on_default and (reset or is_setting_equal(spec, validated, spec.default))
 
     if defn.requires_reload:
-        new_opts = {**entry.options, spec.option_key: validated}
+        new_opts = dict(entry.options)
+        if unset_key:
+            new_opts.pop(spec.option_key, None)
+        else:
+            new_opts[spec.option_key] = validated
         changed = hass.config_entries.async_update_entry(entry, options=new_opts)
         async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
         return {
@@ -387,6 +396,39 @@ def _plan_import_changes(
                 "requires_reload": defn.requires_reload,
             }
         )
+    # Validate coupled min <= max bounds (including single-sided imports against stored state)
+    # so dry-run previews match applied options 100% without silent partner clamping.
+    for min_key, max_key in _COUPLED_MIN_MAX_PAIRS:
+        if min_key in invalid_keys or max_key in invalid_keys:
+            continue
+        min_in_updates = min_key in validated_updates
+        max_in_updates = max_key in validated_updates
+        if not min_in_updates and not max_in_updates:
+            continue
+        min_spec = SETTING_DEFINITIONS_BY_KEY[min_key].value_spec
+        max_spec = SETTING_DEFINITIONS_BY_KEY[max_key].value_spec
+        assert min_spec is not None and max_spec is not None
+        eff_min = float(
+            validated_updates[min_key][2]
+            if min_in_updates
+            else read_current_option_scalar(entry.options, min_spec)
+        )
+        eff_max = float(
+            validated_updates[max_key][2]
+            if max_in_updates
+            else read_current_option_scalar(entry.options, max_spec)
+        )
+        if eff_min > eff_max:
+            if min_in_updates:
+                invalid_keys[min_key] = "min_exceeds_max"
+                validated_updates.pop(min_key, None)
+            if max_in_updates:
+                invalid_keys[max_key] = "min_exceeds_max"
+                validated_updates.pop(max_key, None)
+
+    if invalid_keys:
+        changes = [item for item in changes if item["key"] not in invalid_keys]
+
     return validated_updates, changes, skipped_keys, invalid_keys
 
 
@@ -437,7 +479,7 @@ async def async_import_settings_action(
         if spec.unset_on_default and is_setting_equal(spec, validated, spec.default):
             new_opts.pop(spec.option_key, None)
         else:
-            new_opts = compute_clamped_option_update(new_opts, spec.option_key, validated)
+            new_opts[spec.option_key] = validated
         if spec.sync_sidebar:
             needs_sidebar_sync = True
 

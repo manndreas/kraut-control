@@ -173,13 +173,18 @@ def build_sensor_placement_groups(
         if eid not in grouped_ids[gkey]:
             grouped_ids[gkey].append(eid)
 
-    used_labels: dict[str, int] = {}
+    used_field_keys: set[str] = set()
     groups: list[SensorPlacementGroup] = []
     for gkey, eids in grouped_ids.items():
         base_label = group_labels[gkey]
-        seen_count = used_labels.get(base_label, 0) + 1
-        used_labels[base_label] = seen_count
-        field_key = base_label if seen_count == 1 else f"{base_label} ({seen_count})"
+        if base_label not in used_field_keys:
+            field_key = base_label
+        else:
+            suffix = 2
+            while f"{base_label} ({suffix})" in used_field_keys:
+                suffix += 1
+            field_key = f"{base_label} ({suffix})"
+        used_field_keys.add(field_key)
         groups.append(
             SensorPlacementGroup(
                 field_key=field_key,

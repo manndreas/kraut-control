@@ -167,8 +167,9 @@ def _collect_lung_room_and_referenced_faults(
     if domain_arbiter.has_config_mismatch(room_key):
         acc.add_reason("lung_room_config_mismatch")
 
-    # Skip entities already recorded under specific sensor/lung-room faults or marked monitor_only.
-    for eid in sorted(collect_referenced_sensor_entities(entry)):
+    # Skip entities already recorded under specific sensor/lung-room faults, marked monitor_only,
+    # or classified as optional auxiliary entities (cameras, outdoor weather, external curing jars).
+    for eid in sorted(collect_referenced_sensor_entities(entry, include_optional_auxiliary=False)):
         if (
             eid not in acc.affected
             and eid not in monitor_only_ids

@@ -150,16 +150,16 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def _read_verified_snapshot_file(
+def _verify_snapshot_file(
     export_dir: Path,
     clean_rel: str,
     mime_type: str,
     if_none_match: str | None = None,
-) -> tuple[bytes | None, str, str] | None:
-    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and read bytes + ETag.
+) -> tuple[Path | None, str, str] | None:
+    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and compute its ETag.
 
-    When ``if_none_match`` matches the current file ``ETag``, returns ``(None, mime_type, etag)``
-    without reading the file contents from disk.
+    Returns ``(None, mime_type, etag)`` on a 304 ``If-None-Match`` hit, or ``(target_path,
+    mime_type, etag)`` so the view can stream directly from disk via ``web.FileResponse``.
     """
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
@@ -176,7 +176,7 @@ def _read_verified_snapshot_file(
         etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
         if _etag_matches(if_none_match, etag):
             return None, mime_type, etag
-        return target.read_bytes(), mime_type, etag
+        return target, mime_type, etag
     except OSError:
         return None
 
@@ -251,7 +251,7 @@ class KrautControlSnapshotView(HomeAssistantView):
         request: web.Request,
         entry_id: str,
         file_path: str,
-    ) -> web.Response:
+    ) -> web.StreamResponse:
         """Return an authenticated snapshot or timelapse belonging strictly to ``entry_id``."""
         hass: HomeAssistant = request.app[KEY_HASS]
         # Return uniform 404 across invalid path, unknown entry, and non-allowlisted file
@@ -288,27 +288,26 @@ class KrautControlSnapshotView(HomeAssistantView):
         mime_type = _ALLOWED_MIME_BY_SUFFIX[PurePosixPath(clean_rel).suffix.lower()]
         export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
         if_none_match = request.headers.get("If-None-Match")
-        loaded = await hass.async_add_executor_job(
-            _read_verified_snapshot_file,
+        verified = await hass.async_add_executor_job(
+            _verify_snapshot_file,
             export_dir,
             clean_rel,
             mime_type,
             if_none_match,
         )
-        if loaded is None:
+        if verified is None:
             return web.Response(status=404, text="Not found")
 
-        data, content_type, etag = loaded
+        target_path, content_type, etag = verified
         headers = {
             # private prevents shared/proxy caching of HA-authenticated media.
             "Cache-Control": "private, max-age=300",
             "ETag": etag,
             "X-Content-Type-Options": "nosniff",
         }
-        if data is None:
+        if target_path is None:
             return web.Response(status=304, headers=headers)
-        return web.Response(
-            body=data,
-            content_type=content_type,
-            headers=headers,
+        return web.FileResponse(
+            path=target_path,
+            headers={**headers, "Content-Type": content_type},
         )

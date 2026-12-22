@@ -1196,3 +1196,60 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     vi.useRealTimers();
   }
 });
+
+test("Status card collects active_state, numeric above, and binary parity alerts", async () => {
+  const { collectActiveAlerts } = await import("../src/cards/status/helpers.ts");
+  const { STATUS_CARD_I18N } = await import("../src/generated/card_i18n.ts");
+
+  const active = collectActiveAlerts(
+    [
+      {
+        entity: "sensor.zone_1_irrigation_status",
+        kind: "leak_sensor_unavailable",
+        active_state: "leak_sensor_unavailable",
+        context: "Zone 1",
+      },
+      {
+        entity: "binary_sensor.zone_1_reservoir_nutrient_drift",
+        kind: "reservoir_nutrient_drift",
+        context: "Zone 1",
+      },
+      {
+        entity: "binary_sensor.jar_1_curing_burp_needed",
+        kind: "curing_burp_needed",
+        context: "Jar 1",
+      },
+      {
+        entity: "sensor.tent_carbon_filter_wear_hours",
+        kind: "carbon_filter_replace",
+        above: 7296.0,
+        navigation_path: "tent-1-journal",
+      },
+      {
+        entity: "sensor.tent_carbon_filter_ok",
+        kind: "carbon_filter_replace",
+        above: 7296.0,
+      },
+    ],
+    {
+      "sensor.zone_1_irrigation_status": { state: "leak_sensor_unavailable", attributes: {} },
+      "binary_sensor.zone_1_reservoir_nutrient_drift": { state: "on", attributes: {} },
+      "binary_sensor.jar_1_curing_burp_needed": { state: "on", attributes: {} },
+      "sensor.tent_carbon_filter_wear_hours": { state: "7400.5", attributes: {} },
+      "sensor.tent_carbon_filter_ok": { state: "1200.0", attributes: {} },
+    },
+    STATUS_CARD_I18N.en,
+  );
+
+  assert.equal(active.length, 4);
+  assert.deepEqual(
+    active.map((a) => [a.kind, a.icon, a.title]),
+    [
+      ["leak_sensor_unavailable", "mdi:pipe-disconnected", "Leak sensor offline · Zone 1"],
+      ["reservoir_nutrient_drift", "mdi:flask-outline", "Reservoir EC/pH/temp drift · Zone 1"],
+      ["curing_burp_needed", "mdi:bottle-tonic-outline", "Burp needed · Jar 1"],
+      ["carbon_filter_replace", "mdi:air-filter", "Replace carbon filter"],
+    ],
+  );
+  assert.equal(active[3].navigationPath, "tent-1-journal");
+});

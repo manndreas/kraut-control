@@ -12,7 +12,7 @@ from .dashboard import (
     build_view_config,
     export_dashboard_yaml,
 )
-from .export_zip_view import KrautControlExportZipView
+from .export_zip_view import KrautControlExportZipView, async_cleanup_stale_export_temp_files
 from .panel import (
     KrautControlLovelaceDashboard,
     async_register_static_assets,
@@ -70,3 +70,4 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
 
     register_ws_commands(hass)
     await async_register_static_assets(hass)
+    await async_cleanup_stale_export_temp_files(hass)

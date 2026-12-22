@@ -46,6 +46,7 @@ from .snapshots import (
     filter_timelapse_snapshots,
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
+    unreferenced_evicted_snapshot_paths,
 )
 
 if TYPE_CHECKING:
@@ -117,6 +118,25 @@ def _clean_snapshot_note(raw_note: Any) -> str | None:
     return cleaned or None
 
 
+def _find_persisted_archived_timelapse(
+    existing_tl_paths: tuple[tuple[str, str], ...],
+    *,
+    effective_cam_id: str | None,
+    is_primary: bool,
+) -> str | None:
+    tl_map = dict(existing_tl_paths)
+    if is_primary:
+        return (
+            (tl_map.get(effective_cam_id) if effective_cam_id is not None else None)
+            or tl_map.get("primary")
+            or next(
+                (path for path in tl_map.values() if path.endswith("/timelapse.gif")),
+                None,
+            )
+        )
+    return tl_map.get(effective_cam_id) if effective_cam_id is not None else None
+
+
 def _resolve_snapshot_timelapse_target(
     *,
     gb_name: str,
@@ -130,24 +150,15 @@ def _resolve_snapshot_timelapse_target(
     is_primary = (
         snapshot_camera_id is None or primary_cam_id is None or snapshot_camera_id == primary_cam_id
     )
-    tl_map = dict(existing_tl_paths)
-    if is_primary:
-        existing = (
-            (tl_map.get(effective_cam_id) if effective_cam_id is not None else None)
-            or tl_map.get("primary")
-            or next(
-                (path for path in tl_map.values() if path.endswith("/timelapse.gif")),
-                None,
-            )
-        )
-        expected = existing or timelapse_rel_path_for_run(
-            gb_name, run_id, camera_id=effective_cam_id, is_primary=True
-        )
-        return effective_cam_id, True, expected
-    expected = (
-        tl_map.get(effective_cam_id) if effective_cam_id is not None else None
-    ) or timelapse_rel_path_for_run(gb_name, run_id, camera_id=effective_cam_id, is_primary=False)
-    return effective_cam_id, False, expected
+    existing = _find_persisted_archived_timelapse(
+        existing_tl_paths,
+        effective_cam_id=effective_cam_id,
+        is_primary=is_primary,
+    )
+    expected = existing or timelapse_rel_path_for_run(
+        gb_name, run_id, camera_id=effective_cam_id, is_primary=is_primary
+    )
+    return effective_cam_id, is_primary, expected
 
 
 def _update_archived_timelapse_fields(
@@ -216,15 +227,23 @@ async def async_capture_snapshot(
         return None
     # Camera I/O runs unlocked; discard the file if the active run rolled over mid-capture.
     orphan_path: str | None = None
+    evicted_paths: list[str] = []
     async with coordinator.tick_lock:
         if coordinator.stored_state.current_run_id != expected_run_id:
             orphan_path = record.file_path
         else:
-            coordinator.stored_state.append_run_snapshot(record, primary_camera_id=primary_id)
+            evicted = coordinator.stored_state.append_run_snapshot(
+                record, primary_camera_id=primary_id
+            )
+            evicted_paths = unreferenced_evicted_snapshot_paths(
+                evicted, coordinator.stored_state.current_run_journal
+            )
             await coordinator.store.async_save(coordinator.stored_state)
     if orphan_path is not None:
         await async_delete_snapshot_file(coordinator.hass, orphan_path)
         return None
+    for evicted_path in evicted_paths:
+        await async_delete_snapshot_file(coordinator.hass, evicted_path)
     coordinator.async_notify_journal_updated()
     return record
 
@@ -399,6 +418,7 @@ async def async_maybe_capture_scheduled_snapshot(
 
         # Camera HTTP/JPEG I/O ran unlocked; briefly acquire tick_lock only to commit or discard.
         orphan_path: str | None = None
+        evicted_paths: list[str] = []
         committed = False
         async with coordinator.tick_lock:
             if coordinator.stored_state.current_run_id != expected_run_id:
@@ -415,14 +435,19 @@ async def async_maybe_capture_scheduled_snapshot(
                     orphan_path = record.file_path
                 else:
                     coordinator.set_snapshot_failure_for_camera(cam.entity_id, None)
-                    coordinator.stored_state.append_run_snapshot(
+                    evicted = coordinator.stored_state.append_run_snapshot(
                         record, primary_camera_id=primary_id
+                    )
+                    evicted_paths = unreferenced_evicted_snapshot_paths(
+                        evicted, coordinator.stored_state.current_run_journal
                     )
                     await coordinator.store.async_save(coordinator.stored_state)
                     committed = True
         if orphan_path is not None:
             await async_delete_snapshot_file(coordinator.hass, orphan_path)
             continue
+        for evicted_path in evicted_paths:
+            await async_delete_snapshot_file(coordinator.hass, evicted_path)
         if committed:
             captured_any = True
 
@@ -492,7 +517,7 @@ def _update_snapshot_in_state(
     note: Any,
     starred: Any,
     exclude_from_timelapse: Any,
-) -> tuple[bool, str, RunSnapshotRecord, bool, str | None, bool, list[str], str | None]:
+) -> tuple[bool, str, RunSnapshotRecord, bool, str | None, bool, list[str], str | None, str | None]:
     stored = coordinator.stored_state
     primary_cam_id = primary_camera_entity_id(coordinator.entry.options)
     try:
@@ -548,6 +573,7 @@ def _update_snapshot_in_state(
                     is_primary,
                     remaining,
                     tl_path,
+                    None,
                 )
 
     for arch in archived_candidates:
@@ -562,6 +588,11 @@ def _update_snapshot_in_state(
                     snapshot_camera_id=updated_rec.camera_id,
                     primary_cam_id=primary_cam_id,
                     existing_tl_paths=arch.timelapse_paths,
+                )
+                persisted_tl_path = _find_persisted_archived_timelapse(
+                    arch.timelapse_paths,
+                    effective_cam_id=eff_cam,
+                    is_primary=is_primary,
                 )
                 remaining = filter_timelapse_snapshots(
                     snaps_list,
@@ -586,6 +617,7 @@ def _update_snapshot_in_state(
                     is_primary,
                     remaining,
                     tl_path,
+                    persisted_tl_path,
                 )
 
     raise ServiceValidationError(
@@ -618,6 +650,7 @@ async def async_update_snapshot(
             is_primary,
             remaining_paths,
             existing_tl_path,
+            persisted_tl_path,
         ) = _update_snapshot_in_state(
             coordinator,
             clean_path=clean_path,
@@ -641,6 +674,12 @@ async def async_update_snapshot(
             remaining_paths=remaining_paths,
             existing_tl_path=existing_tl_path,
         )
+    elif not target_is_active:
+        final_tl_path = persisted_tl_path
+    elif existing_tl_path is not None and await async_snapshot_file_exists(
+        coordinator.hass, existing_tl_path
+    ):
+        final_tl_path = existing_tl_path
 
     coordinator.async_notify_journal_updated()
     return {

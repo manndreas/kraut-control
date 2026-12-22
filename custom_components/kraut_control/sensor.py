@@ -39,6 +39,7 @@ from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
+    CONF_CONTAINER_TEMP_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
@@ -756,10 +757,12 @@ async def async_setup_entry(
         )
 
     for jar_sub in coordinator.curing_container_subentries:
-        async_add_entities(
-            [KrautControlCuringJarHumiditySensor(coordinator, jar_sub)],
-            config_subentry_id=jar_sub.subentry_id,
-        )
+        jar_sensors: list[SensorEntity] = [
+            KrautControlCuringJarHumiditySensor(coordinator, jar_sub)
+        ]
+        if jar_sub.data.get(CONF_CONTAINER_TEMP_SENSOR):
+            jar_sensors.append(KrautControlCuringJarTemperatureSensor(coordinator, jar_sub))
+        async_add_entities(jar_sensors, config_subentry_id=jar_sub.subentry_id)
 
     for irr_sub in coordinator.irrigation_zone_subentries:
         zone_sensors: list[SensorEntity] = [
@@ -1151,6 +1154,33 @@ class KrautControlCuringJarHumiditySensor(KrautControlEntity, SensorEntity):
         for jar in self.coordinator.data.snapshot.curing_containers:
             if jar.container_id == self._subentry_id:
                 return jar.humidity_pct
+        return None
+
+
+class KrautControlCuringJarTemperatureSensor(KrautControlEntity, SensorEntity):
+    """Live temperature telemetry for a curing jar / Grove Bag subentry."""
+
+    _attr_translation_key = "curing_jar_temperature"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "curing_jar_temperature",
+            subentry=subentry,
+            subentry_model="Curing Container Monitor",
+        )
+        self._subentry_id = subentry.subentry_id
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the observed curing container temperature in degrees Celsius."""
+        for jar in self.coordinator.data.snapshot.curing_containers:
+            if jar.container_id == self._subentry_id:
+                return jar.temperature_c
         return None
 
 

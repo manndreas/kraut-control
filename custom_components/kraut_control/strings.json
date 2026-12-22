@@ -1196,6 +1196,9 @@
       "curing_jar_humidity": {
         "name": "Jar humidity"
       },
+      "curing_jar_temperature": {
+        "name": "Jar temperature"
+      },
       "irrigation_status": {
         "name": "Irrigation status",
         "state": {

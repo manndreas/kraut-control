@@ -1006,6 +1006,7 @@ def _build_ventilation_commands(
                     priority=moisture_prio,
                     reason_key="arbiter_throttle_for_humidification",
                     limit=throttle_limit,
+                    allow_full_off=False,
                 )
             ],
             True,

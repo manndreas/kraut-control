@@ -15,6 +15,7 @@ from .adapters import (
     ManualOverrideTracker,
     build_tent_adapters,
 )
+from .coercion import safe_float
 from .const import (
     CONF_INITIAL_PHASE,
     CONF_MANUAL_HOLD_MINUTES,
@@ -94,7 +95,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
     domain_arbiter = domain_data.lung_room
     startup_grace = domain_data.startup_grace
 
-    hold_minutes = float(entry.options.get(CONF_MANUAL_HOLD_MINUTES, DEFAULT_MANUAL_HOLD_MINUTES))
+    hold_minutes = safe_float(
+        entry.options.get(CONF_MANUAL_HOLD_MINUTES), DEFAULT_MANUAL_HOLD_MINUTES
+    )
     override_tracker = ManualOverrideTracker(
         hass,
         hold_minutes=hold_minutes,
@@ -130,7 +133,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         await coordinator.async_config_entry_first_refresh()
 
         def _on_hold_refresh() -> None:
-            hass.async_create_task(coordinator.async_request_refresh())
+            if not coordinator.is_unloading:
+                hass.async_create_task(coordinator.async_request_refresh())
 
         override_tracker.set_on_hold_changed(_on_hold_refresh)
         domain_arbiter.set_member_refresh_callback(
@@ -176,24 +180,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
     if unload_ok:
         runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
         if runtime_data is not None:
-            # Detach callbacks and flush holds/exclusions before teardown drops debounced saves.
+            # Detach callbacks before shutting down so holds/exclusions flush under tick_lock.
             runtime_data.override_tracker.set_on_hold_changed(None)
             runtime_data.coordinator.domain_arbiter.set_member_refresh_callback(
                 runtime_data.coordinator.room_key,
                 entry.entry_id,
                 None,
             )
-            runtime_data.state.manual_holds = runtime_data.override_tracker.active_holds()
-            now_utc = dt_util.utcnow()
-            merged_exclusions = dict(
-                runtime_data.override_tracker.active_exclusions(now_utc=now_utc)
-            )
-            merged_exclusions.update(
-                runtime_data.coordinator.active_room_exclusions(now_utc=now_utc)
-            )
-            runtime_data.state.excluded_actuators = merged_exclusions
-            await runtime_data.store.async_save(runtime_data.state)
-            await runtime_data.coordinator.async_shutdown_entry()
+            await runtime_data.coordinator.async_shutdown_entry(persist_state=True)
             runtime_data.override_tracker.async_stop()
         # Pass unloading_entry_id because HA has not yet transitioned this entry out of LOADED.
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)

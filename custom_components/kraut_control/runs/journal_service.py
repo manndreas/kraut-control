@@ -24,6 +24,7 @@ from ..const import (
     MAX_JOURNAL_BODY_LENGTH,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
+    MAX_SNAPSHOTS_PER_RUN,
 )
 from ..engine import (
     GrowthPhase,
@@ -35,6 +36,7 @@ from ..persistence import (
     RunSnapshotRecord,
     StoredGrowboxState,
     TrichomeReading,
+    partition_bounded_snapshots,
 )
 from .journal import (
     async_backfill_climate_context,
@@ -48,6 +50,7 @@ from .snapshots import (
     async_capture_run_snapshot,
     async_delete_snapshot_file,
     async_save_uploaded_journal_photo,
+    unreferenced_evicted_snapshot_paths,
 )
 
 if TYPE_CHECKING:
@@ -111,6 +114,7 @@ def _parse_trichome_reading(
             or v is UNSET
             or isinstance(v, bool)
             or not isinstance(v, (int, float))
+            or not math.isfinite(v)
             or float(v) != int(v)
         ):
             raise ServiceValidationError(
@@ -314,6 +318,7 @@ async def _async_add_archived_journal_entry(
     attach_snapshot: bool,
     use_latest_snapshot: bool,
     snapshot_paths: Sequence[str] | None = None,
+    uploaded_photos: Sequence[bytes] | None = None,
     burped_container_ids: tuple[str, ...] = (),
 ) -> tuple[RunJournalEntry, str | None, str]:
     archived_target = coordinator.find_archived_run(req_run_id)
@@ -323,6 +328,7 @@ async def _async_add_archived_journal_entry(
             translation_key="run_not_found",
             translation_placeholders={"run_id": req_run_id},
         )
+    _ensure_ai_check_capacity(archived_target.journal, category=safe_category)
     upper_bound = archived_target.drying_finished_at or archived_target.finished_at
     entry_ts = parsed_ts if parsed_ts is not None else upper_bound
     validate_timestamp_in_run_bounds(
@@ -350,52 +356,98 @@ async def _async_add_archived_journal_entry(
     if attach_snapshot:
         snapshot_status = "skipped_backdated"
 
-    async with coordinator.tick_lock:
-        fresh_archived = coordinator.find_archived_run(archived_target.run_id)
-        if fresh_archived is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="run_not_found",
-                translation_placeholders={"run_id": archived_target.run_id},
-            )
-        _ensure_ai_check_capacity(fresh_archived.journal, category=safe_category)
-        linked_paths: tuple[str, ...] = ()
-        if snapshot_paths:
-            linked_paths = _validate_updated_snapshot_paths(
-                snapshot_paths,
-                run_snapshots=fresh_archived.snapshots,
-                existing_snapshot_paths=(),
-            )
-        elif not attach_snapshot and use_latest_snapshot:
-            if fresh_archived.snapshots:
-                linked_paths = (fresh_archived.snapshots[-1].file_path,)
-                snapshot_status = "reused_latest"
-            else:
-                snapshot_status = "no_snapshot_available"
-        entry = RunJournalEntry(
-            entry_id=secrets.token_hex(6),
-            timestamp_utc=entry_ts,
+    newly_written_paths: list[str] = []
+    evicted_paths: list[str] = []
+    try:
+        uploaded_records = await _async_save_uploaded_journal_photos(
+            coordinator,
+            uploaded_photos=uploaded_photos,
+            expected_run_id=archived_target.run_id,
             run_day=run_day,
-            phase=resolved_phase,
+            resolved_phase=resolved_phase,
             phase_day=phase_day,
-            category=safe_category,
-            text=clean_text,
-            body=clean_body,
-            ai_metadata=resolved_ai_meta,
-            trichome_reading=trichome_reading,
-            canopy_temp_c=temp_c,
-            canopy_rh_pct=rh_pct,
-            leaf_vpd_kpa=vpd_kpa,
-            snapshot_paths=linked_paths,
-            burped_container_ids=burped_container_ids,
+            now_utc=entry_ts,
+            temp_c=temp_c,
+            rh_pct=rh_pct,
+            vpd_kpa=vpd_kpa,
+            written_paths=newly_written_paths,
         )
-        updated_journal = tuple(sort_and_bound_journal([*fresh_archived.journal, entry]))
-        coordinator.stored_state.update_archived_run(
-            replace(fresh_archived, journal=updated_journal)
-        )
-        _record_curing_burp_timestamps(coordinator.stored_state, burped_container_ids, entry_ts)
-        resolved_run_id = fresh_archived.run_id
-        await coordinator.store.async_save(coordinator.stored_state)
+
+        async with coordinator.tick_lock:
+            fresh_archived = coordinator.find_archived_run(archived_target.run_id)
+            if fresh_archived is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="run_not_found",
+                    translation_placeholders={"run_id": archived_target.run_id},
+                )
+            _ensure_ai_check_capacity(fresh_archived.journal, category=safe_category)
+            updated_snapshots = fresh_archived.snapshots
+            evicted_records: list[RunSnapshotRecord] = []
+            if uploaded_records:
+                kept, evicted_records = partition_bounded_snapshots(
+                    [*fresh_archived.snapshots, *uploaded_records],
+                    max_per_camera=MAX_SNAPSHOTS_PER_RUN,
+                )
+                updated_snapshots = tuple(kept)
+
+            resolved_paths: list[str] = []
+            for rec in uploaded_records:
+                if rec.file_path not in resolved_paths:
+                    resolved_paths.append(rec.file_path)
+            if snapshot_paths:
+                validated_explicit = _validate_updated_snapshot_paths(
+                    snapshot_paths,
+                    run_snapshots=updated_snapshots,
+                    existing_snapshot_paths=(),
+                )
+                for p in validated_explicit:
+                    if p not in resolved_paths:
+                        resolved_paths.append(p)
+            elif not resolved_paths and not attach_snapshot and use_latest_snapshot:
+                if updated_snapshots:
+                    resolved_paths.append(updated_snapshots[-1].file_path)
+                    snapshot_status = "reused_latest"
+                else:
+                    snapshot_status = "no_snapshot_available"
+            linked_paths = tuple(resolved_paths[:MAX_JOURNAL_SNAPSHOT_PATHS])
+
+            entry = RunJournalEntry(
+                entry_id=secrets.token_hex(6),
+                timestamp_utc=entry_ts,
+                run_day=run_day,
+                phase=resolved_phase,
+                phase_day=phase_day,
+                category=safe_category,
+                text=clean_text,
+                body=clean_body,
+                ai_metadata=resolved_ai_meta,
+                trichome_reading=trichome_reading,
+                canopy_temp_c=temp_c,
+                canopy_rh_pct=rh_pct,
+                leaf_vpd_kpa=vpd_kpa,
+                snapshot_paths=linked_paths,
+                burped_container_ids=burped_container_ids,
+            )
+            updated_journal = tuple(sort_and_bound_journal([*fresh_archived.journal, entry]))
+            evicted_paths = unreferenced_evicted_snapshot_paths(evicted_records, updated_journal)
+            coordinator.stored_state.update_archived_run(
+                replace(
+                    fresh_archived,
+                    snapshots=updated_snapshots,
+                    journal=updated_journal,
+                )
+            )
+            _record_curing_burp_timestamps(coordinator.stored_state, burped_container_ids, entry_ts)
+            resolved_run_id = fresh_archived.run_id
+            await coordinator.store.async_save(coordinator.stored_state)
+    except BaseException:
+        for orphan_path in newly_written_paths:
+            await async_delete_snapshot_file(coordinator.hass, orphan_path)
+        raise
+
+    for evicted_path in evicted_paths:
+        await async_delete_snapshot_file(coordinator.hass, evicted_path)
 
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",
@@ -491,16 +543,21 @@ def _resolve_active_entry_snapshot_paths(
     explicit_snaps: Sequence[str],
     use_latest_snapshot: bool,
     snapshot_status: str | None,
-) -> tuple[tuple[str, ...], str | None]:
+) -> tuple[tuple[str, ...], str | None, list[RunSnapshotRecord]]:
     resolved_paths: list[str] = []
+    evicted_records: list[RunSnapshotRecord] = []
     if captured_record is not None:
-        coordinator.stored_state.append_run_snapshot(
-            captured_record, primary_camera_id=primary_cam_id
+        evicted_records.extend(
+            coordinator.stored_state.append_run_snapshot(
+                captured_record, primary_camera_id=primary_cam_id
+            )
         )
         if captured_path is not None:
             resolved_paths.append(captured_path)
     for rec in uploaded_records:
-        coordinator.stored_state.append_run_snapshot(rec, primary_camera_id=primary_cam_id)
+        evicted_records.extend(
+            coordinator.stored_state.append_run_snapshot(rec, primary_camera_id=primary_cam_id)
+        )
         if rec.file_path not in resolved_paths:
             resolved_paths.append(rec.file_path)
     if explicit_snaps:
@@ -518,7 +575,7 @@ def _resolve_active_entry_snapshot_paths(
             snapshot_status = "reused_latest"
         else:
             snapshot_status = "no_snapshot_available"
-    return tuple(resolved_paths[:MAX_JOURNAL_SNAPSHOT_PATHS]), snapshot_status
+    return tuple(resolved_paths[:MAX_JOURNAL_SNAPSHOT_PATHS]), snapshot_status, evicted_records
 
 
 async def _async_save_uploaded_journal_photos(
@@ -533,6 +590,7 @@ async def _async_save_uploaded_journal_photos(
     temp_c: float | None,
     rh_pct: float | None,
     vpd_kpa: float | None,
+    written_paths: list[str] | None = None,
 ) -> list[RunSnapshotRecord]:
     if not uploaded_photos:
         return []
@@ -555,6 +613,8 @@ async def _async_save_uploaded_journal_photos(
         )
         if saved_rec is not None:
             saved_records.append(saved_rec)
+            if written_paths is not None:
+                written_paths.append(saved_rec.file_path)
     return saved_records
 
 
@@ -631,6 +691,7 @@ async def async_add_journal_entry(
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
             snapshot_paths=explicit_snaps,
+            uploaded_photos=uploaded_photos,
             burped_container_ids=burped_ids,
         )
 
@@ -672,52 +733,56 @@ async def async_add_journal_entry(
     captured_record: RunSnapshotRecord | None = None
     primary_cam_id: str | None = None
     expected_run_id = coordinator.stored_state.current_run_id
-    if attach_snapshot:
-        (
-            captured_record,
-            captured_path,
-            snapshot_status,
-            primary_cam_id,
-        ) = await _async_capture_attached_journal_snapshot(
+    # Populate newly_written_paths incrementally so partial capture/upload/save failures
+    # clean up every JPEG written to disk without leaking orphan files.
+    discarded_snap_paths: list[str] = []
+    evicted_snap_paths: list[str] = []
+    newly_written_paths: list[str] = []
+    try:
+        if attach_snapshot:
+            (
+                captured_record,
+                captured_path,
+                snapshot_status,
+                primary_cam_id,
+            ) = await _async_capture_attached_journal_snapshot(
+                coordinator,
+                is_backdated=is_backdated,
+                now_utc=now_utc,
+                expected_run_id=expected_run_id,
+                run_day=run_day,
+                resolved_phase=resolved_phase,
+                phase_day=phase_day,
+                temp_c=temp_c,
+                rh_pct=rh_pct,
+                vpd_kpa=vpd_kpa,
+                camera_entity_id=camera_entity_id,
+            )
+            if captured_record is not None:
+                newly_written_paths.append(captured_record.file_path)
+
+        uploaded_records = await _async_save_uploaded_journal_photos(
             coordinator,
-            is_backdated=is_backdated,
-            now_utc=now_utc,
+            uploaded_photos=uploaded_photos,
             expected_run_id=expected_run_id,
             run_day=run_day,
             resolved_phase=resolved_phase,
             phase_day=phase_day,
+            now_utc=now_utc,
             temp_c=temp_c,
             rh_pct=rh_pct,
             vpd_kpa=vpd_kpa,
-            camera_entity_id=camera_entity_id,
+            written_paths=newly_written_paths,
         )
 
-    uploaded_records = await _async_save_uploaded_journal_photos(
-        coordinator,
-        uploaded_photos=uploaded_photos,
-        expected_run_id=expected_run_id,
-        run_day=run_day,
-        resolved_phase=resolved_phase,
-        phase_day=phase_day,
-        now_utc=now_utc,
-        temp_c=temp_c,
-        rh_pct=rh_pct,
-        vpd_kpa=vpd_kpa,
-    )
-
-    # Backfill and camera/upload I/O ran unlocked; re-sync context and drop photos on run rollover
-    # or on any validation/save failure inside tick_lock so no orphaned JPEGs remain on disk.
-    discarded_snap_paths: list[str] = []
-    newly_written_paths = [
-        *([] if captured_record is None else [captured_record.file_path]),
-        *(rec.file_path for rec in uploaded_records),
-    ]
-    try:
+        # Backfill and camera/upload I/O ran unlocked; re-sync context and drop photos on run
+        # rollover or on any validation/save failure inside tick_lock.
         async with coordinator.tick_lock:
             _ensure_ai_check_capacity(
                 coordinator.stored_state.current_run_journal,
                 category=safe_category,
             )
+            evicted_records: list[RunSnapshotRecord] = []
             if coordinator.stored_state.current_run_id != expected_run_id:
                 cur_counters = coordinator.stored_state.counters
                 run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
@@ -734,15 +799,17 @@ async def async_add_journal_entry(
                     discarded_snap_paths.append(rec.file_path)
                 final_paths: tuple[str, ...] = ()
             else:
-                final_paths, snapshot_status = _resolve_active_entry_snapshot_paths(
-                    coordinator,
-                    captured_record=captured_record,
-                    captured_path=captured_path,
-                    uploaded_records=uploaded_records,
-                    primary_cam_id=primary_cam_id,
-                    explicit_snaps=explicit_snaps,
-                    use_latest_snapshot=use_latest_snapshot,
-                    snapshot_status=snapshot_status,
+                final_paths, snapshot_status, evicted_records = (
+                    _resolve_active_entry_snapshot_paths(
+                        coordinator,
+                        captured_record=captured_record,
+                        captured_path=captured_path,
+                        uploaded_records=uploaded_records,
+                        primary_cam_id=primary_cam_id,
+                        explicit_snaps=explicit_snaps,
+                        use_latest_snapshot=use_latest_snapshot,
+                        snapshot_status=snapshot_status,
+                    )
                 )
 
             entry = RunJournalEntry(
@@ -765,6 +832,9 @@ async def async_add_journal_entry(
             coordinator.stored_state.current_run_journal = sort_and_bound_journal(
                 [*coordinator.stored_state.current_run_journal, entry]
             )
+            evicted_snap_paths = unreferenced_evicted_snapshot_paths(
+                evicted_records, coordinator.stored_state.current_run_journal
+            )
             _record_curing_burp_timestamps(coordinator.stored_state, burped_ids, entry_ts)
             resolved_run_id = coordinator.stored_state.current_run_id
             await coordinator.store.async_save(coordinator.stored_state)
@@ -775,6 +845,8 @@ async def async_add_journal_entry(
 
     for discarded_path in discarded_snap_paths:
         await async_delete_snapshot_file(coordinator.hass, discarded_path)
+    for evicted_path in evicted_snap_paths:
+        await async_delete_snapshot_file(coordinator.hass, evicted_path)
 
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",

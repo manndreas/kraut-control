@@ -961,3 +961,138 @@ async def test_adapter_catches_home_assistant_error_and_timeout_on_dispatch_and_
     assert rv.last_dispatch_failed is True
     assert await rv.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is False
     assert rv.last_dispatch_failed is True
+
+
+async def test_supported_features_non_int_safety_and_cold_boot_registry_fallback(
+    hass: HomeAssistant,
+) -> None:
+    """Non-int supported_features never crash adapters, and cold-boot light/fan use entity registry."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.entity_state import supported_features
+
+    calls = register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "light": ("turn_on", "turn_off"),
+            "climate": ("set_hvac_mode", "set_temperature"),
+            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    now = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Non-int supported_features (None, "abc", True, 3.5) resolve safely to 0 across adapters
+    assert supported_features(None) == 0
+    for bad_feat in (None, "abc", True, 3.5):
+        hass.states.async_set("fan.bad_feat", "off", {"supported_features": bad_feat})
+        assert supported_features(hass.states.get("fan.bad_feat")) == 0
+        fan_ad = FanActuatorAdapter(
+            hass,
+            actuator_id="fan.bad_feat",
+            role=ActuatorRole.EXHAUST_FAN,
+            entity_id="fan.bad_feat",
+            write_guard=no_guard,
+        )
+        assert (
+            await fan_ad.async_apply(
+                ActuatorCommand("fan.bad_feat", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+                now_utc=now,
+            )
+        ).dispatched is True
+
+        hass.states.async_set(
+            "climate.bad_feat",
+            HVACMode.OFF,
+            {"hvac_modes": [HVACMode.OFF, HVACMode.HEAT], "supported_features": bad_feat},
+        )
+        clim_ad = ClimateActuatorAdapter(
+            hass,
+            actuator_id="climate.bad_feat",
+            role=ActuatorRole.HEATER,
+            entity_id="climate.bad_feat",
+            write_guard=no_guard,
+        )
+        assert (
+            await clim_ad.async_apply(
+                ActuatorCommand("climate.bad_feat", ActuatorRole.HEATER, True, level_pct=22.0),
+                now_utc=now,
+            )
+        ).dispatched is True
+
+        rv_ad = RoomVentilationAdapter(
+            hass,
+            actuator_id="fan.bad_feat",
+            role=ActuatorRole.ROOM_VENTILATION,
+            primary_entity_id="fan.bad_feat",
+            write_guard=no_guard,
+        )
+        assert (
+            await rv_ad.async_apply(
+                ActuatorCommand(
+                    "fan.bad_feat", ActuatorRole.ROOM_VENTILATION, True, level_pct=60.0
+                ),
+                now_utc=now,
+            )
+        ).dispatched is True
+        assert await rv_ad.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is True
+
+    # 2) Cold-boot entity-registry fallback when live state is None
+    ent_reg = er.async_get(hass)
+    ext = MockConfigEntry(domain="esphome", title="Cold Boot")
+    ext.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "light",
+        "esphome",
+        "cold_led_uid",
+        suggested_object_id="cold_led",
+        config_entry=ext,
+        capabilities={"supported_color_modes": ["brightness"]},
+    )
+    ent_reg.async_get_or_create(
+        "fan",
+        "esphome",
+        "cold_fan_uid",
+        suggested_object_id="cold_fan",
+        config_entry=ext,
+        supported_features=int(FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE),
+    )
+
+    assert hass.states.get("light.cold_led") is None
+    assert hass.states.get("fan.cold_fan") is None
+
+    cold_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.cold_led",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.cold_led",
+        min_dim_percent=10.0,
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_l = await cold_light.async_apply(
+        ActuatorCommand("light.cold_led", ActuatorRole.GROW_LIGHT, True, level_pct=40.0),
+        now_utc=now,
+    )
+    assert res_l.dispatched is True
+    assert calls[-1].data == {"entity_id": "light.cold_led", "brightness_pct": 40}
+
+    cold_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.cold_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.cold_fan",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_f = await cold_fan.async_apply(
+        ActuatorCommand("fan.cold_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=55.0),
+        now_utc=now,
+    )
+    assert res_f.dispatched is True
+    assert calls[-1].service == "set_percentage"
+    assert calls[-1].data == {"entity_id": "fan.cold_fan", "percentage": 55}

@@ -427,6 +427,8 @@ async def commit_tick(
     coord: KrautControlCoordinator, inp: TickInputs, sync: StateSyncOutcome
 ) -> None:
     """Phase 4a: persist before dispatch, dispatch commands, log activity, queue due snapshots."""
+    if coord.is_unloading:
+        return
     now_utc = inp.now_utc
     local_dt = inp.local_dt
     cfg = inp.cfg
@@ -445,6 +447,9 @@ async def commit_tick(
     else:
         coord.store.async_delay_save(coord.stored_state)
 
+    if coord.is_unloading:
+        return
+
     await async_dispatch_tick_commands(
         coord,
         now_utc=now_utc,
@@ -453,6 +458,9 @@ async def commit_tick(
         irrigation_runtimes=irrigation_runtimes,
         prev_zone_states=prev_zone_states,
     )
+
+    if coord.is_unloading:
+        return
 
     emit_safety_and_hold_activities(coord, result, irrigation_runtimes, now_utc=now_utc)
 
@@ -511,7 +519,7 @@ def publish_tick(
         if (irr_wakeup is not None and contact_wakeup is not None)
         else (irr_wakeup or contact_wakeup)
     )
-    coord._schedule_pulse_wakeup(combined_wakeup)
+    coord._schedule_pulse_wakeup(None if coord.is_unloading else combined_wakeup)
 
     in_grace = coord.startup_grace.in_grace_period()
     room_power_faults = (
@@ -557,5 +565,6 @@ def publish_tick(
         device_fault_entities=fault_entities,
         room_power_fault_entities=room_power_faults,
     )
-    sync_coordinator_repairs(coord, coord_data)
+    if not coord.is_unloading:
+        sync_coordinator_repairs(coord, coord_data)
     return coord_data

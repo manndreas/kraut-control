@@ -264,7 +264,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
     assert tracker.is_on_hold("fan.conv_test") is True
     tracker.async_stop()
 
-    # 3) Meltem quick-mode select: arbiter_throttle_for_humidification selects "low" (active[0]),
+    # 3) Meltem quick-mode select: allow_full_off=False selects "low" (active[0]),
     # not "inactive" (which on Meltem means Individual rather than 0 m³/h)!
     hass.states.async_set(
         "select.meltem_qm",
@@ -285,6 +285,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
             False,
             level_pct=0.0,
             reason_key="arbiter_throttle_for_humidification",
+            allow_full_off=False,
         ),
         now_utc=now,
     )
@@ -1179,3 +1180,300 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
     )
     assert res_mg.dispatched is True
     assert fan_calls == [{"entity_id": "fan.p0_guarded"}]
+
+
+async def test_room_vent_standby_snapshot_safety_select_extract_and_allow_full_off(
+    hass: HomeAssistant,
+) -> None:
+    """Verify standby snapshot preservation, select+extract consistency, and semantic allow_full_off."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.kraut_control.engine import (
+        GrowthPhase,
+        LungRoomDemand,
+        OperatingMode,
+        PriorityTier,
+        SharedLungRoomTargets,
+        arbitrate_lung_room,
+    )
+
+    now = datetime(2026, 12, 21, 13, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    calls = register_recording_services(
+        hass,
+        {
+            "select": ("select_option",),
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+        },
+    )
+
+    # 1) async_apply_standby preserves _transient_snapshot on validation/service error
+    hass.states.async_set(
+        "select.safe_hrv",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    rv_snap = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.safe_hrv",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.safe_hrv",
+        write_guard=no_guard,
+    )
+    rv_snap.capture_transient_snapshot()
+    assert rv_snap.has_transient_snapshot is True
+    # Missing baseline preset -> returns False AND preserves snapshot
+    assert (
+        await rv_snap.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="nonexistent",
+        )
+        is False
+    )
+    assert rv_snap.has_transient_snapshot is True
+
+    # Failing service call -> returns False AND preserves snapshot
+    async def _fail_select(_call: ServiceCall) -> None:
+        raise HomeAssistantError("bus down")
+
+    hass.services.async_register("select", "select_option", _fail_select)
+    assert (
+        await rv_snap.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="low",
+        )
+        is False
+    )
+    assert rv_snap.has_transient_snapshot is True
+
+    # Once service recovers, standby succeeds and clears snapshot
+    calls = register_recording_services(
+        hass,
+        {
+            "select": ("select_option",),
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+        },
+    )
+    assert (
+        await rv_snap.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="low",
+        )
+        is True
+    )
+    assert rv_snap.has_transient_snapshot is False
+
+    # 2) select.* + paired extract_fan: read, convergence, dispatch, restore, and standby
+    hass.states.async_set(
+        "select.combo_hrv",
+        "inactive",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    hass.states.async_set(
+        "fan.combo_extract",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    rv_combo = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.combo_hrv",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.combo_hrv",
+        extract_fan_entity_id="fan.combo_extract",
+        write_guard=no_guard,
+    )
+    # Primary is inactive while extract fan is running -> honestly reads is_on=True, 40%
+    snap_read = rv_combo.read_snapshot(now_utc=now)
+    assert snap_read.is_on is True
+    assert snap_read.level_pct == pytest.approx(40.0)
+
+    rv_combo.capture_transient_snapshot()
+    # Dispatch drives BOTH select and extract fan (asymmetric secondary_level_pct)
+    calls.clear()
+    cmd_combo = ActuatorCommand(
+        "select.combo_hrv",
+        ActuatorRole.ROOM_VENTILATION,
+        True,
+        level_pct=50.0,
+        secondary_level_pct=70.0,
+    )
+    res_combo = await rv_combo.async_apply(cmd_combo, now_utc=now)
+    assert res_combo.dispatched is True
+    assert [(c.domain, c.service, c.data) for c in calls] == [
+        ("select", "select_option", {"entity_id": "select.combo_hrv", "option": "medium"}),
+        ("fan", "set_percentage", {"entity_id": "fan.combo_extract", "percentage": 70}),
+    ]
+
+    # Convergence checks BOTH primary select AND extract fan
+    hass.states.async_set(
+        "select.combo_hrv",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    # Extract still at 40% -> not converged yet
+    assert rv_combo.is_converged_with(cmd_combo) is False
+    hass.states.async_set(
+        "fan.combo_extract",
+        "on",
+        {"percentage": 70, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    assert rv_combo.is_converged_with(cmd_combo) is True
+
+    # Restore restores BOTH primary select and extract fan
+    calls.clear()
+    assert await rv_combo.async_restore_transient_snapshot() is True
+    assert [(c.domain, c.service, c.data) for c in calls] == [
+        ("select", "select_option", {"entity_id": "select.combo_hrv", "option": "inactive"}),
+        ("fan", "set_percentage", {"entity_id": "fan.combo_extract", "percentage": 40}),
+    ]
+
+    # Standby baseline drives BOTH primary select and extract fan
+    calls.clear()
+    assert (
+        await rv_combo.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="low",
+            baseline_fan_pct=25.0,
+        )
+        is True
+    )
+    assert [(c.domain, c.service, c.data) for c in calls] == [
+        ("select", "select_option", {"entity_id": "select.combo_hrv", "option": "low"}),
+        ("fan", "set_percentage", {"entity_id": "fan.combo_extract", "percentage": 25}),
+    ]
+
+    # 3) Semantic allow_full_off replaces reason_key sniffing (and arbiter sets allow_full_off=False)
+    arb_res = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="box_hum",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.SEEDLING,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_humidify=True,
+                throttle_ventilation=True,
+                min_room_ventilation_pct=0.0,
+            ),
+        ),
+        SharedLungRoomTargets(ventilation_id="select.safe_hrv"),
+    )
+    vent_cmd = next(c for c in arb_res.commands if c.actuator_id == "select.safe_hrv")
+    assert vent_cmd.allow_full_off is False
+
+    hass.states.async_set(
+        "select.safe_hrv",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    calls.clear()
+    # allow_full_off=True selects "inactive" even with humidification reason_key
+    await rv_snap.async_apply(
+        ActuatorCommand(
+            "select.safe_hrv",
+            ActuatorRole.ROOM_VENTILATION,
+            False,
+            level_pct=0.0,
+            reason_key="arbiter_throttle_for_humidification",
+            allow_full_off=True,
+        ),
+        now_utc=now,
+    )
+    assert calls[-1].data["option"] == "inactive"
+    # allow_full_off=False selects lowest active step ("low") regardless of reason_key
+    await rv_snap.async_apply(
+        ActuatorCommand(
+            "select.safe_hrv",
+            ActuatorRole.ROOM_VENTILATION,
+            False,
+            level_pct=0.0,
+            reason_key="custom_throttle",
+            allow_full_off=False,
+        ),
+        now_utc=now,
+    )
+    assert calls[-1].data["option"] == "low"
+
+
+async def test_switched_power_booting_state_and_auto_takeover_property(
+    hass: HomeAssistant,
+) -> None:
+    """Verify public auto_takeover_mode property and booting-inner SwitchedPowerAdapter state."""
+    from homeassistant.const import STATE_UNAVAILABLE
+
+    from custom_components.kraut_control.adapters import ModeGuardedAdapter, SwitchedPowerAdapter
+
+    now = datetime(2026, 12, 21, 14, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "fan": ("turn_on", "turn_off", "set_percentage"),
+            "select": ("select_option",),
+            "number": ("set_value",),
+        },
+    )
+
+    inner_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.boot_ctrl",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.boot_ctrl",
+        write_guard=no_guard,
+    )
+    assert inner_fan.auto_takeover_mode is False
+
+    switched = SwitchedPowerAdapter(
+        hass,
+        actuator_id="fan.boot_ctrl",
+        role=ActuatorRole.EXHAUST_FAN,
+        power_switch_entity_id="switch.boot_mains",
+        control_adapter=inner_fan,
+        write_guard=no_guard,
+    )
+    assert switched.auto_takeover_mode is False
+
+    # Mains switch ON while inner controller is still booting/unavailable -> is_on=True, level_pct=None
+    hass.states.async_set("switch.boot_mains", "on")
+    hass.states.async_set("fan.boot_ctrl", STATE_UNAVAILABLE)
+    snap_boot = switched.read_snapshot(now_utc=now)
+    assert snap_boot.is_on is True
+    assert snap_boot.level_pct is None
+
+    # Auto-takeover property delegates cleanly through SwitchedPowerAdapter without private access
+    uis_takeover = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.uis_tk",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_tk",
+        mode_select_entity_id="select.uis_tk_mode",
+        auto_takeover_mode=True,
+        write_guard=no_guard,
+    )
+    assert uis_takeover.auto_takeover_mode is True
+    guarded_tk = ModeGuardedAdapter(
+        hass,
+        actuator_id="fan.boot_ctrl",
+        role=ActuatorRole.EXHAUST_FAN,
+        control_adapter=inner_fan,
+        mode_select_entity_id="select.uis_tk_mode",
+        auto_takeover_mode=True,
+        write_guard=no_guard,
+    )
+    assert guarded_tk.auto_takeover_mode is True
+    switched_uis = SwitchedPowerAdapter(
+        hass,
+        actuator_id="number.uis_tk",
+        role=ActuatorRole.EXHAUST_FAN,
+        power_switch_entity_id="switch.boot_mains",
+        control_adapter=uis_takeover,
+        write_guard=no_guard,
+    )
+    assert switched_uis.auto_takeover_mode is True
+    hass.states.async_set("select.uis_tk_mode", "Auto")
+    hass.states.async_set("number.uis_tk", "0", {"min": 0, "max": 10})
+    res = await switched_uis.async_apply(
+        ActuatorCommand("number.uis_tk", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert res.dispatched is True

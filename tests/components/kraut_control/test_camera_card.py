@@ -307,11 +307,11 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     auto_payload = build_camera_overview_response(hass, growbox="Studio Tent")
     assert auto_payload["camera_view"] == CAMERA_VIEW_AUTO
 
-    # Standalone cockpit section builds camera card cleanly without journal_path
+    # Standalone cockpit section resolves camera journal_path to absolute dashboard URL
     cockpit_sec = build_section_config(hass, section="cockpit", growbox="Studio Tent")
     cam_in_sec = cockpit_sec["cards"][-1]
     assert cam_in_sec["type"] == "custom:kraut-control-camera-card"
-    assert "journal_path" not in cam_in_sec
+    assert cam_in_sec["journal_path"] == "/kraut-control/studio_tent-journal"
 
     # 5) Subscribe command pushes initial payload and live journal update on new snapshot
     sub_handler, sub_schema = ws_handlers[WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW]
@@ -347,7 +347,8 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
             run_day=41,
             phase="mid_flower",
             phase_day=20,
-            slot_key="ai_upload",
+            slot_key="journal_upload",
+            source="upload",
             exclude_from_timelapse=True,
         )
     )

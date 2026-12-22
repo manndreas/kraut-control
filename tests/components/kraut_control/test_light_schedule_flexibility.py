@@ -589,10 +589,7 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
         if e.unique_id.endswith("_phase_plan_due")
     )
     assert ent_reg.async_get(due_eid) is not None
-    assert ent_reg.async_get(due_eid).disabled_by is er.RegistryEntryDisabler.INTEGRATION  # type: ignore[union-attr]
-    ent_reg.async_update_entity(due_eid, disabled_by=None)
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    assert ent_reg.async_get(due_eid).disabled_by is None  # type: ignore[union-attr]
 
     plan_resp = await hass.services.async_call(
         DOMAIN,

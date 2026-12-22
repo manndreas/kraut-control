@@ -950,3 +950,154 @@ def test_climate_series_ignores_empty_samples_and_unsorted_phase_windows() -> No
         assert _select_phase_window(probe, unsorted_wins) == _select_phase_window(
             probe, sorted_wins
         )
+
+
+async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_parser(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Empty LTS rows are skipped, local_tz is respected, sum is omitted, writes are atomic."""
+    from zoneinfo import ZoneInfo
+
+    import pytest
+
+    from custom_components.kraut_control.runs.export import (
+        _async_query_period_statistics,
+        _build_daily_metric_statistics,
+        _build_hourly_metric_statistics,
+        _write_unique_text_file,
+    )
+    from custom_components.kraut_control.runs.journal import parse_stat_start_utc
+    from custom_components.kraut_control.runs.snapshots import build_timelapse_gif
+
+    berlin = ZoneInfo("Europe/Berlin")
+    # 2026-07-01T22:30:00Z is 2026-07-02T00:30:00+02:00 in Europe/Berlin.
+    late_utc = datetime(2026, 7, 1, 22, 30, tzinfo=UTC)
+    next_utc = datetime(2026, 7, 2, 22, 30, tzinfo=UTC)
+
+    daily = _build_daily_metric_statistics(
+        entity_id="sensor.temp",
+        unit="°C",
+        rows=[
+            {"start": late_utc.timestamp(), "min": None, "mean": None, "max": None, "change": None},
+            {
+                "start": late_utc.timestamp(),
+                "min": float("nan"),
+                "mean": float("inf"),
+                "max": None,
+                "change": None,
+            },
+            {"start": late_utc.timestamp(), "min": 21.0, "mean": 23.0, "max": 25.0},
+            {"start": (late_utc + timedelta(hours=2)).timestamp(), "change": 1.25},
+        ],
+        start_time=late_utc,
+        end_time=next_utc,
+        local_tz=berlin,
+    )
+    assert daily["samples"] == 2
+    assert daily["daily"] == [
+        {"date": "2026-07-02", "min": 21.0, "mean": 23.0, "max": 25.0},
+        {"date": "2026-07-02", "change": 1.25},
+    ]
+    assert daily["total_change"] == 1.25
+    assert daily["coverage_pct"] == 100.0
+
+    hourly = _build_hourly_metric_statistics(
+        entity_id="sensor.temp",
+        unit="°C",
+        rows=[
+            {"start": late_utc.timestamp(), "min": None, "mean": None, "max": None, "change": None},
+            {"start": (late_utc + timedelta(hours=1)).timestamp(), "mean": float("nan")},
+            {
+                "start": (late_utc + timedelta(hours=2)).timestamp(),
+                "min": 20.0,
+                "mean": 21.0,
+                "max": 22.0,
+            },
+        ],
+        start_time=late_utc,
+        end_time=late_utc + timedelta(hours=3),
+        lights_on_time=time(6, 0),
+        local_tz=berlin,
+        phase_windows=(),
+        fallback_hours_on=18.0,
+        fallback_lock_light_off=False,
+    )
+    assert hourly["samples"] == 1
+    assert len(hourly["hourly"]) == 1
+    assert hourly["coverage_pct"] == pytest.approx(33.3, abs=0.1)
+
+    # Recorder query omits unused "sum" statistic type.
+    captured_types: list[set[str]] = []
+
+    def _capture_stats(*args: Any, **kwargs: Any) -> dict[str, list[dict[str, Any]]]:
+        captured_types.append(set(args[6]))
+        return {}
+
+    fake_rec = MagicMock()
+    fake_rec.async_add_executor_job = AsyncMock(
+        side_effect=lambda fn, *a, **kw: _capture_stats(*a, **kw)
+    )
+    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
+        await _async_query_period_statistics(
+            hass,
+            start_time=late_utc,
+            end_time=next_utc,
+            metric_entities={"canopy_temperature": "sensor.temp"},
+            resolution="hour",
+            local_tz=berlin,
+        )
+    assert captured_types == [{"min", "mean", "max", "change"}]
+
+    # Atomic text write: clean output, collision suffix, and symlink rejection.
+    out_dir = tmp_path / "exports"
+    first = _write_unique_text_file(out_dir, "report", "json", '{"ok": 1}')
+    second = _write_unique_text_file(out_dir, "report", "json", '{"ok": 2}')
+    assert first.name == "report.json"
+    assert second.name == "report_2.json"
+    assert first.read_text(encoding="utf-8") == '{"ok": 1}'
+    assert second.read_text(encoding="utf-8") == '{"ok": 2}'
+    assert [p.name for p in out_dir.iterdir() if p.name.startswith(".tmp_")] == []
+
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    symlink_target = out_dir / "sym.json"
+    symlink_target.symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink"):
+        _write_unique_text_file(out_dir, "sym", "json", "overwrite")
+    assert outside.read_text(encoding="utf-8") == "keep"
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.export.os.replace", side_effect=OSError("boom")
+        ),
+        pytest.raises(OSError, match="boom"),
+    ):
+        _write_unique_text_file(out_dir, "fail_atomic", "json", "{}")
+    assert [p.name for p in out_dir.iterdir() if p.name.startswith(".export_")] == []
+
+    # build_timelapse_gif rejects path traversal & symlink frames via verified snapshot target helper.
+    snap_root = tmp_path / "snapshots"
+    snap_root.mkdir()
+    outside_img = tmp_path / "outside.jpg"
+    outside_img.write_bytes(b"\xff\xd8\xff\xd9")
+    escaped_link = snap_root / "link.jpg"
+    escaped_link.symlink_to(outside_img)
+    assert (
+        build_timelapse_gif(
+            snap_root,
+            ["../outside.jpg", "link.jpg"],
+            "run_001/timelapse.gif",
+        )
+        is None
+    )
+    assert build_timelapse_gif(snap_root, [], "../escape.gif") is None
+
+    # Shared LTS start parser handles finite epoch, aware/naive datetime, and rejects invalid inputs.
+    assert parse_stat_start_utc(late_utc.timestamp()) == late_utc
+    assert parse_stat_start_utc(late_utc) == late_utc
+    assert parse_stat_start_utc(late_utc.replace(tzinfo=None)) == late_utc
+    assert parse_stat_start_utc(float("nan")) is None
+    assert parse_stat_start_utc(None) is None
+    assert parse_stat_start_utc(True) is None
+    assert parse_stat_start_utc("not-a-timestamp") is None

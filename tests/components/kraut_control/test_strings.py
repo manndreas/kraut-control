@@ -155,6 +155,7 @@ def test_translations_match_strings_and_enum_options() -> None:
         *(d.key for d in IRRIGATION_SENSOR_DESCRIPTIONS),
         *(d.key for d in LUNG_ROOM_SENSOR_DESCRIPTIONS),
         "curing_jar_humidity",
+        "curing_jar_temperature",
         "lifetime_energy",
         "projected_run_electricity_cost",
         "run_electricity_cost",
@@ -224,3 +225,37 @@ def test_icons_brand_assets_and_version_metadata_parity() -> None:
         assert raw.startswith(b"\x89PNG\r\n\x1a\n")
         width, height = struct.unpack(">II", raw[16:24])
         assert (width, height) == (256, 256)
+
+
+async def test_services_yaml_strings_and_schema_field_parity(hass: Any) -> None:
+    """Verify every service's YAML fields, strings.json fields, and Voluptuous schema match."""
+    from homeassistant.helpers import config_validation as cv
+
+    from custom_components.kraut_control.const import DOMAIN
+    from custom_components.kraut_control.services import async_setup_services
+
+    async_setup_services(hass)
+    strings = _load_json(_STRINGS_PATH)
+    services_yaml = load_yaml_dict(str(_COMPONENT_DIR / "services.yaml"))
+    registered = hass.services.async_services_for_domain(DOMAIN)
+    target_keys = {str(getattr(k, "schema", k)) for k in cv.TARGET_SERVICE_FIELDS}
+
+    assert set(registered) == set(services_yaml) == set(strings["services"])
+
+    for service_name, yaml_spec in services_yaml.items():
+        yaml_fields = set((yaml_spec or {}).get("fields") or {})
+        strings_fields = set(strings["services"][service_name].get("fields") or {})
+        schema = registered[service_name].schema
+        assert schema is not None, f"Missing schema for service {service_name}"
+        raw_schema = getattr(schema, "schema", {})
+        schema_fields = {str(getattr(k, "schema", k)) for k in raw_schema} - target_keys
+        assert yaml_fields == strings_fields == schema_fields, (
+            f"Field mismatch for service {service_name}: "
+            f"yaml={sorted(yaml_fields)}, strings={sorted(strings_fields)}, "
+            f"schema={sorted(schema_fields)}"
+        )
+
+    finish_fields = set(services_yaml["finish_run"]["fields"])
+    assert "expected_harvest_day" not in finish_fields
+    assert "harvest_slot_preference" not in finish_fields
+    assert "harvest_ready_marked" not in finish_fields

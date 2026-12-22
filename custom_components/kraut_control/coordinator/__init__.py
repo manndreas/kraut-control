@@ -18,7 +18,7 @@ from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
 )
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from ..activity_log import ActuatorActivityTracker
@@ -232,7 +232,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._last_snapshot_failure_by_camera: dict[str, datetime] = {}
         self._pending_snapshot_request: ScheduledSnapshotRequest | None = None
         self._scheduled_snapshot_task: asyncio.Task[None] | None = None
-        self._shutting_down = False
+        self._unloading: bool = False
+        self._pending_immediate_refresh: bool = False
+        self._immediate_refresh_task: asyncio.Task[None] | None = None
         # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
 
@@ -282,6 +284,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     def tick_lock(self) -> asyncio.Lock:
         """Return the per-coordinator serialization lock shared by ticks and journal writes."""
         return self._tick_lock
+
+    @property
+    def is_unloading(self) -> bool:
+        """Return True once entry shutdown/unload has started."""
+        return self._unloading
 
     def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> datetime | None:
         """Return timestamp of the last failed scheduled snapshot attempt for one camera."""
@@ -398,27 +405,66 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._unsub_pulse_timer()
             self._unsub_pulse_timer = None
 
-    async def async_shutdown_entry(self) -> None:
-        """Cleanly cancel background tasks and unregister from the Lung-Room arbiter on unload."""
-        self._shutting_down = True
+    async def async_shutdown_entry(self, *, persist_state: bool = False) -> None:
+        """Cancel background tasks, drain in-flight ticks, and unregister on unload."""
+        self._unloading = True
         self._pending_snapshot_request = None
+        self._pending_immediate_refresh = False
         self.async_stop_listeners()
-        snap_task = self._scheduled_snapshot_task
-        if snap_task is not None and not snap_task.done():
-            snap_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await snap_task
+        for bg_task in (self._immediate_refresh_task, self._scheduled_snapshot_task):
+            if bg_task is not None and not bg_task.done():
+                bg_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await bg_task
+        self._immediate_refresh_task = None
         self._scheduled_snapshot_task = None
-        await self._domain_arbiter.async_unregister_growbox(
-            self._room_key,
-            self.entry.entry_id,
-            now_utc=dt_util.utcnow(),
+        # Drain any in-flight tick under _tick_lock before final save and room unregistration.
+        async with self._tick_lock:
+            self.async_stop_listeners()
+            if persist_state:
+                now_utc = dt_util.utcnow()
+                self.stored_state.manual_holds = self.override_tracker.active_holds(now_utc=now_utc)
+                merged_exclusions = dict(self.override_tracker.active_exclusions(now_utc=now_utc))
+                merged_exclusions.update(self.active_room_exclusions(now_utc=now_utc))
+                self.stored_state.excluded_actuators = merged_exclusions
+                await self.store.async_save(self.stored_state)
+            await self._domain_arbiter.async_unregister_growbox(
+                self._room_key,
+                self.entry.entry_id,
+                now_utc=dt_util.utcnow(),
+            )
+
+    @callback
+    def _request_immediate_refresh(self) -> None:
+        """Coalesce rapid critical-sensor and sub-tick wakeup triggers into one refresh task."""
+        if self._unloading:
+            return
+        if self._immediate_refresh_task is not None and not self._immediate_refresh_task.done():
+            self._pending_immediate_refresh = True
+            return
+
+        async def _runner() -> None:
+            try:
+                while not self._unloading:
+                    self._pending_immediate_refresh = False
+                    await self.async_refresh()
+                    if not self._pending_immediate_refresh:
+                        break
+            except asyncio.CancelledError:
+                raise
+            finally:
+                if self._immediate_refresh_task is asyncio.current_task():
+                    self._immediate_refresh_task = None
+
+        self._immediate_refresh_task = self.hass.async_create_task(
+            _runner(),
+            name=f"{DOMAIN}_immediate_refresh_{self.entry.entry_id}",
         )
 
     @callback
     def _async_on_critical_sensor_event(self, _event: Event[EventStateChangedData]) -> None:
         """Trigger an immediate evaluation tick when door, window, or leak state flips."""
-        self.hass.async_create_task(self.async_refresh())
+        self._request_immediate_refresh()
 
     async def async_set_operating_mode(self, mode: OperatingMode) -> None:
         """Switch between ``Autopilot``, ``Advisor``, and ``Standby`` immediately."""
@@ -426,6 +472,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state.operating_mode = mode
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
         await async_sync_sidebar_dashboard(self.hass)
 
     async def async_select_phase_option(self, option: str) -> None:
@@ -466,6 +513,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 )
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
         await async_sync_sidebar_dashboard(self.hass)
 
     def is_live_leak_detected(self) -> bool:
@@ -938,6 +986,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if armed and not changed:
             self.consume_reload_suppression()
         await self.async_refresh()
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
         # Sidebar dashboard charts embed VPD and temperature target bands derived from offsets.
         if key in (OPT_VPD_OFFSET_KPA, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C):
             await async_sync_sidebar_dashboard(self.hass)
@@ -971,8 +1020,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
         async with self._tick_lock:
-            # Capture pre-reset demand/phase before apply_start_new_run clears them for export.
-            prev_unmet_demand = self.stored_state.counters.unmet_demand
+            # Capture pre-reset counters/phase before apply_start_new_run clears them for export.
+            prev_counters = self.stored_state.counters
             prev_phase = self.stored_state.active_phase
             archived_summary = apply_start_new_run(
                 self.hass,
@@ -1002,7 +1051,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     archived_summary,
                     save_export=None,
                     now=now,
-                    unmet_demand_override=prev_unmet_demand,
+                    advisor_counters_override=prev_counters,
                     advisor_phase_override=prev_phase,
                 )
             self.emit_lifecycle_activity(
@@ -1012,6 +1061,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             )
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
         await async_sync_sidebar_dashboard(self.hass)
 
     async def async_set_phase_day(self, phase_day: int) -> None:
@@ -1077,8 +1127,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
         async with self._tick_lock:
-            # Capture pre-reset demand/phase before apply_finish_run switches to post-harvest.
-            prev_unmet_demand = self.stored_state.counters.unmet_demand
+            # Capture pre-reset counters/phase before apply_finish_run switches to post-harvest.
+            prev_counters = self.stored_state.counters
             prev_phase = self.stored_state.active_phase
             summary = apply_finish_run(
                 self.hass,
@@ -1097,7 +1147,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     summary,
                     save_export=save_export,
                     now=now,
-                    unmet_demand_override=prev_unmet_demand,
+                    advisor_counters_override=prev_counters,
                     advisor_phase_override=prev_phase,
                 )
             self.emit_lifecycle_activity(
@@ -1108,6 +1158,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             await self.store.async_save(self.stored_state)
         self.async_notify_journal_updated()
         await self.async_refresh()
+        async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
         await async_sync_sidebar_dashboard(self.hass)
         return runs_of(self.stored_state).latest_archived
 
@@ -1326,7 +1377,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def _start_scheduled_snapshot_task(self, request: ScheduledSnapshotRequest) -> None:
         """Launch at most one concurrent post-tick scheduled snapshot task per growbox."""
-        if self._shutting_down or (
+        if self._unloading or (
             self._scheduled_snapshot_task is not None and not self._scheduled_snapshot_task.done()
         ):
             return
@@ -1361,14 +1412,22 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
+        if self._unloading:
+            if self.data is not None:
+                return self.data
+            raise UpdateFailed("Coordinator is unloading")
         async with self._tick_lock:
+            if self._unloading:
+                if self.data is not None:
+                    return self.data
+                raise UpdateFailed("Coordinator is unloading")
             self._pending_snapshot_request = None
             data = await self._async_execute_tick()
             pending_snap = self._pending_snapshot_request
             self._pending_snapshot_request = None
         # Start slow camera HTTP I/O only after _tick_lock is released so emergency interrupts,
         # command dispatch, and pulse-end cutoffs are never blocked by camera timeouts.
-        if pending_snap is not None and not self._shutting_down:
+        if pending_snap is not None and not self._unloading:
             self._start_scheduled_snapshot_task(pending_snap)
         return data
 
@@ -1404,13 +1463,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if self._unsub_pulse_timer is not None:
             self._unsub_pulse_timer()
             self._unsub_pulse_timer = None
-        if next_utc is None:
+        if next_utc is None or self._unloading:
             return
 
         @callback
         def _on_timer(_fired_at: datetime) -> None:
             self._unsub_pulse_timer = None
-            self.hass.async_create_task(self.async_refresh())
+            self._request_immediate_refresh()
 
         # 500ms floor prevents tight zero-delay refresh loops if next_utc already passed.
         min_fire = dt_util.utcnow() + timedelta(milliseconds=500)

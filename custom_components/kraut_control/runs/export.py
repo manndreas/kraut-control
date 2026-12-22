@@ -7,6 +7,8 @@ import io
 import json
 import logging
 import math
+import os
+import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, time, tzinfo
 from pathlib import Path
@@ -53,7 +55,7 @@ from ..engine.climate_series import (
     render_unicode_sparkline,
     resolve_phase_photoperiod_hours,
 )
-from ..engine.models import GeneticsType, GrowthPhase, UnmetDemandCounters
+from ..engine.models import GeneticsType, GrowthPhase, PersistentCounters
 from ..identifiers import entity_unique_id, entry_display_name
 from ..models import KrautControlConfigEntry
 from ..persistence import (
@@ -87,7 +89,7 @@ from .export_schema import (
     ExportStatistics,
     ExportStatisticsResolution,
 )
-from .journal import journal_entry_to_dict
+from .journal import journal_entry_to_dict, parse_stat_start_utc
 from .metrics import compute_run_summary_view, resolve_run_display_name, run_display_name
 from .repository import runs_of
 from .snapshots import (
@@ -268,7 +270,7 @@ async def async_build_growbox_export(
     statistics_resolution: ExportStatisticsResolution = STATISTICS_RESOLUTION_DAY,
     include_timelapse: bool | None = None,
     now_utc: datetime | None = None,
-    unmet_demand_override: UnmetDemandCounters | None = None,
+    advisor_counters_override: PersistentCounters | None = None,
     advisor_phase_override: GrowthPhase | None = None,
     include_setup_advisor: bool = True,
 ) -> ExportPayload:
@@ -321,7 +323,11 @@ async def async_build_growbox_export(
         local_tz = dt_util.get_default_time_zone()
         for run_dict in selected_runs:
             start_dt = _parse_iso(run_dict.get("started_at"))
-            end_dt = _parse_iso(run_dict.get("finished_at")) or now
+            end_dt = (
+                _parse_iso(run_dict.get("drying_finished_at"))
+                or _parse_iso(run_dict.get("finished_at"))
+                or now
+            )
             if start_dt is None or end_dt <= start_dt:
                 run_dict["statistics"] = {}
                 continue
@@ -379,16 +385,15 @@ async def async_build_growbox_export(
 
     advisor_dict: ExportSetupAdvisor | None = None
     if include_setup_advisor:
+        advisor_counters = (
+            advisor_counters_override if advisor_counters_override is not None else state.counters
+        )
         advisor_dict = evaluate_setup_advisor(
             hass,
             entry,
-            unmet_demand=(
-                unmet_demand_override
-                if unmet_demand_override is not None
-                else state.counters.unmet_demand
-            ),
-            role_load=state.counters.role_load,
-            action_hint_counts=state.counters.action_hint_counts,
+            unmet_demand=advisor_counters.unmet_demand,
+            role_load=advisor_counters.role_load,
+            action_hint_counts=advisor_counters.action_hint_counts,
             active_phase=(
                 advisor_phase_override if advisor_phase_override is not None else state.active_phase
             ),
@@ -1004,17 +1009,35 @@ def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content:
     suffix = 1
     while True:
         filename = f"{base_name}.{ext}" if suffix == 1 else f"{base_name}_{suffix}.{ext}"
-        # Guard against path traversal and use exclusive create ("x") to avoid races.
-        candidate = (base_dir / filename).resolve()
-        if not candidate.is_relative_to(base_dir):
+        raw_candidate = base_dir / filename
+        if raw_candidate.is_symlink():
+            msg = f"Refusing export write to symlink: {filename}"
+            raise ValueError(msg)
+        candidate = raw_candidate.resolve()
+        if not candidate.is_relative_to(base_dir) or raw_candidate.parent != base_dir:
             msg = f"Refusing export write outside export directory: {filename}"
             raise ValueError(msg)
-        try:
-            with candidate.open("x", encoding="utf-8") as fh:
-                fh.write(content)
-            return candidate
-        except FileExistsError:
+        if raw_candidate.exists():
             suffix += 1
+            continue
+        # Stage in base_dir so os.replace is an atomic same-filesystem rename.
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=base_dir,
+            prefix=".export_",
+            suffix=f".{ext}.tmp",
+            delete=False,
+        ) as tmp:
+            tmp.write(content)
+            tmp.flush()
+            tmp_path = Path(tmp.name)
+        try:
+            os.replace(tmp_path, raw_candidate)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return candidate
 
 
 def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
@@ -1370,21 +1393,6 @@ def _build_statistics_warning(
     return None
 
 
-def _parse_stat_start_utc(raw_start: Any) -> datetime | None:
-    # LTS "start" is a float epoch on newer HA versions and datetime on older ones.
-    if (
-        isinstance(raw_start, (int, float))
-        and not isinstance(raw_start, bool)
-        and math.isfinite(raw_start)
-    ):
-        return datetime.fromtimestamp(raw_start, tz=UTC)
-    if isinstance(raw_start, datetime):
-        return (
-            raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start.astimezone(UTC)
-        )
-    return None
-
-
 def _extract_stat_float(row: Mapping[str, Any], col: str) -> float | None:
     val = row.get(col)
     if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
@@ -1436,6 +1444,7 @@ def _build_daily_metric_statistics(
     rows: Sequence[Mapping[str, Any]],
     start_time: datetime,
     end_time: datetime,
+    local_tz: tzinfo = UTC,
 ) -> ExportMetricStatistics:
     mins: list[float] = []
     maxs: list[float] = []
@@ -1443,15 +1452,29 @@ def _build_daily_metric_statistics(
     changes: list[float] = []
     daily_rows: list[ExportDailyStatRow] = []
     for row in rows:
-        start_utc = _parse_stat_start_utc(row.get("start"))
+        start_utc = parse_stat_start_utc(row.get("start"))
         if start_utc is None:
             continue
-        entry_row: ExportDailyStatRow = {"date": dt_util.as_local(start_utc).date().isoformat()}
-        for col, bucket in (("min", mins), ("mean", means), ("max", maxs), ("change", changes)):
-            fval = _extract_stat_float(row, col)
-            if fval is not None:
-                bucket.append(fval)
-                entry_row[col] = round(fval, 3)  # type: ignore[literal-required]
+        min_v = _extract_stat_float(row, "min")
+        mean_v = _extract_stat_float(row, "mean")
+        max_v = _extract_stat_float(row, "max")
+        chg_v = _extract_stat_float(row, "change")
+        # Skip empty LTS buckets so gaps without observations never inflate samples or coverage.
+        if min_v is None and mean_v is None and max_v is None and chg_v is None:
+            continue
+        entry_row: ExportDailyStatRow = {"date": start_utc.astimezone(local_tz).date().isoformat()}
+        if min_v is not None:
+            mins.append(min_v)
+            entry_row["min"] = round(min_v, 3)
+        if mean_v is not None:
+            means.append(mean_v)
+            entry_row["mean"] = round(mean_v, 3)
+        if max_v is not None:
+            maxs.append(max_v)
+            entry_row["max"] = round(max_v, 3)
+        if chg_v is not None:
+            changes.append(chg_v)
+            entry_row["change"] = round(chg_v, 3)
         daily_rows.append(entry_row)
     return {
         "entity_id": entity_id,
@@ -1492,8 +1515,15 @@ def _build_hourly_metric_statistics(
     samples: list[HourlyMetricSample] = []
 
     for row in rows:
-        start_utc = _parse_stat_start_utc(row.get("start"))
+        start_utc = parse_stat_start_utc(row.get("start"))
         if start_utc is None:
+            continue
+        min_v = _extract_stat_float(row, "min")
+        mean_v = _extract_stat_float(row, "mean")
+        max_v = _extract_stat_float(row, "max")
+        chg_v = _extract_stat_float(row, "change")
+        # Skip empty LTS buckets so gaps without observations never inflate samples or coverage.
+        if min_v is None and mean_v is None and max_v is None and chg_v is None:
             continue
         period = classify_bucket_light_period(
             start_utc,
@@ -1504,10 +1534,6 @@ def _build_hourly_metric_statistics(
             fallback_lock_light_off=fallback_lock_light_off,
         )
         local_date = start_utc.astimezone(local_tz).date().isoformat()
-        min_v = _extract_stat_float(row, "min")
-        mean_v = _extract_stat_float(row, "mean")
-        max_v = _extract_stat_float(row, "max")
-        chg_v = _extract_stat_float(row, "change")
         h_row: ExportHourlyStatRow = {"t": start_utc.isoformat(), "period": period}
         if min_v is not None:
             mins.append(min_v)
@@ -1613,7 +1639,7 @@ async def _async_query_period_statistics(
             stat_ids,
             resolution,
             None,
-            {"mean", "min", "max", "sum", "change"},
+            {"mean", "min", "max", "change"},
         )
     except Exception as err:  # noqa: BLE001
         _LOGGER.debug("Recorder statistics query unavailable: %s", err)
@@ -1650,6 +1676,7 @@ async def _async_query_period_statistics(
                 rows=rows,
                 start_time=start_time,
                 end_time=end_time,
+                local_tz=local_tz,
             )
 
     return True, result

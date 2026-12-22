@@ -90,6 +90,11 @@ class AcInfinityUisAdapter(HardwareAdapter):
         return self._mode_entity_id
 
     @property
+    def auto_takeover_mode(self) -> bool:
+        """Return True when autonomous UIS mode takeover is enabled."""
+        return self._auto_takeover_mode
+
+    @property
     def watched_entity_ids(self) -> tuple[str, ...]:
         if self._mode_entity_id is not None:
             return (self._speed_entity_id, self._mode_entity_id)
@@ -312,6 +317,11 @@ class ModeGuardedAdapter(HardwareAdapter):
         return self._mode_entity_id
 
     @property
+    def auto_takeover_mode(self) -> bool:
+        """Return True when autonomous external mode takeover is enabled."""
+        return self._auto_takeover_mode
+
+    @property
     def watched_entity_ids(self) -> tuple[str, ...]:
         return (*self._control_adapter.watched_entity_ids, self._mode_entity_id)
 
@@ -462,6 +472,11 @@ class SwitchedPowerAdapter(HardwareAdapter):
         """Return the inner controller mode select entity ID when present."""
         return self._control_adapter.mode_entity_id
 
+    @property
+    def auto_takeover_mode(self) -> bool:
+        """Delegate autonomous mode takeover status to the inner control adapter."""
+        return self._control_adapter.auto_takeover_mode
+
     def ui_capability_kind(self) -> UiCapabilityKind:
         """Delegate UI capability classification to the inner control adapter."""
         return self._control_adapter.ui_capability_kind()
@@ -484,6 +499,10 @@ class SwitchedPowerAdapter(HardwareAdapter):
         if sw_state.state != STATE_ON:
             return False, 0.0, sw_state.last_changed
         inner_on, inner_pct, inner_changed = self._control_adapter._read_hardware_state()
+        if not inner_on and inner_pct is None and inner_changed is None:
+            # Mains switch is energized while the inner controller is still booting/unavailable;
+            # honestly report ON with unknown level rather than falsely reporting OFF.
+            return True, None, sw_state.last_changed
         return inner_on, inner_pct, inner_changed or sw_state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
@@ -506,7 +525,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
         # Check inner controller mode conflict before toggling the mains relay (except P0 cutoffs).
         if (
             self._control_adapter.has_controller_mode_conflict()
-            and not getattr(self._control_adapter, "_auto_takeover_mode", False)
+            and not self._control_adapter.auto_takeover_mode
             and not is_p0_cutoff
         ):
             return AdapterWriteResult(

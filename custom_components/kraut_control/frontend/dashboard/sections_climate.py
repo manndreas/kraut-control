@@ -36,6 +36,8 @@ def _build_cockpit_section(
     show_name: bool = False,
     nav_card: dict[str, Any] | None = None,
     journal_path: str | None = None,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
     """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav, Camera)."""
     cockpit_heading: dict[str, Any] = {
@@ -53,7 +55,15 @@ def _build_cockpit_section(
         cockpit_heading["badges"] = day_badges
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
-    control_cards.extend(_build_status_tiles(entity_reg, entry))
+    control_cards.extend(
+        _build_status_tiles(
+            entity_reg,
+            entry,
+            standalone=standalone,
+            sidebar_enabled=sidebar_enabled,
+            journal_path=journal_path,
+        )
+    )
     mode_confirm = labels["confirm_change_operating_mode"].format(name=name)
     phase_confirm = labels["confirm_change_growth_phase"].format(name=name)
     control_cards.extend(

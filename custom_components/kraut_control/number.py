@@ -36,6 +36,7 @@ from .advisors.capabilities import (
 from .bindings import TUNING_BOUNDS, get_role_control
 from .coercion import safe_float as _safe_float
 from .const import (
+    CONF_CONTAINER_TEMP_SENSOR,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EC_SENSOR,
     CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
@@ -166,6 +167,16 @@ def _cleanup_subentry_orphans(
                 "reservoir_nutrient_drift",
                 subentry_id=irr_sub.subentry_id,
             )
+
+    for jar_sub in coordinator.curing_container_subentries:
+        if not jar_sub.data.get(CONF_CONTAINER_TEMP_SENSOR):
+            removed += _remove_registered_entity(
+                ent_reg,
+                entry_id,
+                "sensor",
+                "curing_jar_temperature",
+                subentry_id=jar_sub.subentry_id,
+            )
     return removed
 
 
@@ -187,8 +198,12 @@ def cleanup_orphaned_dimmable_light_entities(
         return 0
     ent_reg = er.async_get(hass)
     specs: list[tuple[str, str]] = [("select", "light_intensity_mode")]
-    specs += [("number", d.key) for d in NUMBER_DESCRIPTIONS if d.cold_boot_dimmable_light]
-    specs += [("switch", d.key) for d in SWITCH_DESCRIPTIONS if d.cold_boot_dimmable_light]
+    specs += [
+        ("number", d.key) for d in NUMBER_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
+    ]
+    specs += [
+        ("switch", d.key) for d in SWITCH_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
+    ]
     return sum(
         _remove_registered_entity(ent_reg, entry.entry_id, domain_name, key)
         for domain_name, key in specs
@@ -211,17 +226,13 @@ def _remove_unsupported_descriptions(
 ) -> int:
     """Remove registered entities whose description ``capability_fn`` is currently False.
 
-    Single source of truth: the same ``capability_fn`` that gates entity creation. Entities
-    marked ``cold_boot_dimmable_light`` are only removed when the light is demonstrably
-    non-dimmable (``False``), never while the capability is unknown (cold boot).
+    Single source of truth: the same ``capability_fn`` that gates entity creation.
     """
     removed = 0
     for domain_name, descriptions in groups:
         for desc in descriptions:
             if desc.capability_fn(coordinator):
                 continue
-            if getattr(desc, "cold_boot_dimmable_light", False):
-                continue  # handled by cleanup_orphaned_dimmable_light_entities
             removed += _remove_registered_entity(
                 ent_reg, entry_id, domain_name, desc.key, subentry_id=subentry_id
             )
@@ -286,7 +297,6 @@ class KrautControlNumberDescription(NumberEntityDescription):
     option_key: str
     default_value: float
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
-    cold_boot_dimmable_light: bool = False
 
 
 NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
@@ -420,7 +430,6 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
         capability_fn=has_dimmable_grow_light,
-        cold_boot_dimmable_light=True,
     ),
     KrautControlNumberDescription(
         key="sunrise_ramp_duration",
@@ -435,7 +444,6 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         entity_registry_enabled_default=False,
         capability_fn=has_dimmable_grow_light,
-        cold_boot_dimmable_light=True,
     ),
 )
 

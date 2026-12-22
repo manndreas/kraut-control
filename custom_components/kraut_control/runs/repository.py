@@ -62,9 +62,9 @@ class RunRepository:
         return latest
 
     def find_archived(self, run_id: str) -> LastRunSummary | None:
-        """Look up an archived run by ID (case-insensitive)."""
+        """Look up the most recent archived run by ID (case-insensitive)."""
         key = run_id.strip().lower()
-        for run in self._state.run_history:
+        for run in reversed(self._state.run_history):
             if run.run_id.strip().lower() == key:
                 return run
         return None

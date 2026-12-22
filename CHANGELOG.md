@@ -89,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Interactive `P0`–`P4` Priority Badges:** Priority pills across Status,
   Overview, and Regulated Devices now open a compact 5-tier priority stack
   tooltip with a direct offline link to Field Guide Chapter 10.
+- **Capability-Gated Curing Jar Temperature Sensor:** Configuring a container
+  temperature probe on a Curing Jar subentry now creates a dedicated
+  `curing_jar_temperature` HA sensor (with automatic orphan cleanup if removed).
 
 ### Changed
 
@@ -200,8 +203,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   widgets, `ClimateEntity`, and Harvest Readiness (honoring active
   `lights_on_shift` schedules and ignoring night inspection lights), fixed
   ±1 h DST drift in irrigation interval scheduling, hardened shared Lung-Room
-  reload handling, and migrated the canopy CO₂ unit from deprecated
-  `CONCENTRATION_PARTS_PER_MILLION` to `UnitOfRatio.PARTS_PER_MILLION`.
+  reload handling (in-place runtime updates preventing zombie registrations),
+  hardened coordinator unload against in-flight tick races and coalesced
+  critical sensor events, fixed dual-use Lung-Room `climate.*` adapters
+  (`heat`/`cool`/`dry`), guarded numeric config/feature casts, preserved
+  `RoomVentilationAdapter` standby snapshots on call failure (with consistent
+  `extract_fan` handling and semantic `allow_full_off`), prevented offline
+  optional cameras/weather/curing probes from raising growbox `device_fault`,
+  improved cold-boot adapter state/registry fallbacks and `has_dimmable_grow_light`
+  detection, removed three phantom `finish_run` fields from `services.yaml`,
+  honored HA target `exclude` and `"all"`/`"none"` sentinels in service
+  targeting, added `_unrecorded_attributes` on subentry binary sensors and
+  config switches, enabled the four automation-backing diagnostic binary sensors
+  by default, cleaned up orphaned/empty `device_binding` subentries and snapshot
+  cadence on entity rebind/unbind repairs, prevented `"Sensor (2)"` placement
+  key collisions, preserved `role_load` and `action_hint_counts` on
+  `start_new_run` auto-exports, hardened journal trichome `NaN` parsing,
+  archived photo uploads, and upload-bucket/evicted-JPEG cleanup, aligned
+  disjoint cultivation vs. drying energy accounting, `finish_run` timer cleanup,
+  and archived LTS end timestamps, skipped empty Recorder LTS buckets and made
+  text exports atomic, preserved `timelapse_paths` on snapshot note/star edits,
+  scoped `settings_catalog` subscriptions and fixed exception-rerun/startup
+  races, moved export ZIP staging to `<export_dir>/.tmp` with 256 KB streaming
+  and `FileResponse` streaming for snapshots/GIFs, emitted absolute
+  `/kraut-control/...` links and `subview: False` for standalone dashboard
+  strategies, added cross-field `min <= max` validation in Settings Hub imports,
+  aligned single-tent cockpit status alerts with the overview card (and
+  `device_bindings` power badges in the Energy section), and migrated the canopy
+  CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
+  `UnitOfRatio.PARTS_PER_MILLION`.
 
 ## [0.13.0] - 2026-12-19
 

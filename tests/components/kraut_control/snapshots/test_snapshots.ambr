@@ -109,6 +109,7 @@
             'advisor_recommendation': None,
             'command': dict({
               'actuator_id': 'valve.snap_pot1',
+              'allow_full_off': True,
               'level_pct': None,
               'limit': None,
               'preset_mode': None,
@@ -166,6 +167,7 @@
         'commands': list([
           dict({
             'actuator_id': 'light.snap_led',
+            'allow_full_off': True,
             'level_pct': 0.0,
             'limit': None,
             'preset_mode': None,
@@ -177,6 +179,7 @@
           }),
           dict({
             'actuator_id': 'fan.snap_exhaust',
+            'allow_full_off': True,
             'level_pct': 82.8,
             'limit': None,
             'preset_mode': None,
@@ -344,6 +347,7 @@
         'planned_commands': list([
           dict({
             'actuator_id': 'light.snap_led',
+            'allow_full_off': True,
             'level_pct': 0.0,
             'limit': None,
             'preset_mode': None,
@@ -355,6 +359,7 @@
           }),
           dict({
             'actuator_id': 'fan.snap_exhaust',
+            'allow_full_off': True,
             'level_pct': 82.8,
             'limit': None,
             'preset_mode': None,
@@ -871,6 +876,12 @@
                     'entity': 'binary_sensor.main_bed_irrigation_safety_lockout',
                     'kind': 'irrigation_lockout',
                     'severity': 'error',
+                  }),
+                  dict({
+                    'context': 'Cure Jar 1',
+                    'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
+                    'kind': 'curing_burp_needed',
+                    'severity': 'warning',
                   }),
                 ]),
                 'entity': 'sensor.snapshot_growbox_controller_status',

@@ -68,6 +68,7 @@ from .dashboard import (
 from .schemas import CameraOverviewPayload, JournalPayload
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
+    FRONTEND_TOPIC_CONFIG,
     FRONTEND_TOPIC_JOURNAL,
     FRONTEND_TOPIC_TICK,
     FrontendUpdateTopic,
@@ -91,12 +92,42 @@ from .widgets import (
     build_settings_catalog_response,
     resolve_active_timelapse_rel_paths,
 )
-from .widgets.common import _resolve_entry_for_widget
+from .widgets.common import _loaded_entries, _resolve_entry_for_widget
 
 _TICK_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_TICK})
 _TICK_AND_JOURNAL_TOPICS: frozenset[FrontendUpdateTopic] = frozenset(
     {FRONTEND_TOPIC_TICK, FRONTEND_TOPIC_JOURNAL}
 )
+_CONFIG_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_CONFIG})
+
+
+def _resolve_default_widget_entry_id(
+    hass: HomeAssistant,
+    kwargs: Mapping[str, Any],
+) -> str | None:
+    """Resolve the target growbox entry_id synchronously for a widget subscription."""
+    entry = _resolve_entry_for_widget(
+        hass,
+        growbox=opt_str(kwargs.get("growbox")),
+        entity_id=opt_str(kwargs.get("entity_id")),
+    )
+    return entry.entry_id if entry is not None else None
+
+
+def _resolve_settings_catalog_entry_id(
+    hass: HomeAssistant,
+    kwargs: Mapping[str, Any],
+) -> str | None:
+    """Scope settings_catalog subscriptions to one growbox when growbox/scope='growbox' is set."""
+    growbox = opt_str(kwargs.get("growbox"))
+    if growbox is not None:
+        entry = _resolve_entry_for_widget(hass, growbox=growbox)
+        return entry.entry_id if entry is not None else None
+    raw_scope = (opt_str(kwargs.get("scope")) or "all").lower().replace("-", "_")
+    if raw_scope == "growbox":
+        loaded = _loaded_entries(hass)
+        return loaded[0].entry_id if loaded else None
+    return None
 
 
 def _file_exists(path: Path) -> bool:
@@ -228,6 +259,7 @@ class WidgetCommandSpec:
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS
     cache_timelapse: bool = False
     require_admin: bool = False
+    entry_id_resolver: Callable[[HomeAssistant, Mapping[str, Any]], str | None] | None = None
 
 
 WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
@@ -312,8 +344,9 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         builder=build_settings_catalog_response,
         include_entity_id=False,
         extra_fields=(("scope", "all"),),
-        topics=ALL_SUBSCRIPTION_TOPICS,
+        topics=_CONFIG_ONLY_TOPICS,
         require_admin=True,
+        entry_id_resolver=_resolve_settings_catalog_entry_id,
     ),
 )
 
@@ -379,6 +412,8 @@ def _make_oneshot_handler(
 def _make_subscribe_handler(
     spec: WidgetCommandSpec,
 ) -> websocket_api.WebSocketCommandHandler:
+    resolver = spec.entry_id_resolver or _resolve_default_widget_entry_id
+
     if spec.async_builder is not None:
         async_builder = spec.async_builder
 
@@ -405,6 +440,7 @@ def _make_subscribe_handler(
                 build_payload=lambda: async_builder(hass, **kwargs),
                 topics=spec.topics,
                 on_non_tick_signal=on_non_tick,
+                resolve_target_entry_id=lambda: resolver(hass, kwargs),
             )
 
         return _async_sub_handler
@@ -425,6 +461,7 @@ def _make_subscribe_handler(
             msg["id"],
             build_payload=lambda: sync_builder(hass, **kwargs),
             topics=spec.topics,
+            resolve_target_entry_id=lambda: resolver(hass, kwargs),
         )
 
     return _sync_sub_handler

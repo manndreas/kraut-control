@@ -520,6 +520,7 @@ class ActuatorCommand:
     priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
     reason_key: str = "optimal"
     limit: LimitInfo | None = None
+    allow_full_off: bool = True
 
 
 def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:

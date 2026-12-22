@@ -1196,6 +1196,9 @@
       "curing_jar_humidity": {
         "name": "Glas-Luftfeuchte"
       },
+      "curing_jar_temperature": {
+        "name": "Glas-Temperatur"
+      },
       "irrigation_status": {
         "name": "Bewässerungsstatus",
         "state": {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Final
 
@@ -29,10 +30,12 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
 
 from ..advisors.capabilities import is_grow_light_dimmable
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand
+from ..entity_state import supported_features
 from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, variable_if_feature
 
 
@@ -108,6 +111,18 @@ class FanActuatorAdapter(HardwareAdapter):
         pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
         return is_on, pct, state.last_changed
 
+    def _resolve_features(self, state: State | None) -> int:
+        if state is not None:
+            return supported_features(state)
+        reg_entry = er.async_get(self._hass).async_get(self._entity_id)
+        if (
+            reg_entry is not None
+            and isinstance(reg_entry.supported_features, int)
+            and not isinstance(reg_entry.supported_features, bool)
+        ):
+            return reg_entry.supported_features
+        return 0
+
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
@@ -117,7 +132,7 @@ class FanActuatorAdapter(HardwareAdapter):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
-        features = _supported_features(state)
+        features = supported_features(state)
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
             return str(state.attributes.get("preset_mode")) == command.preset_mode
         if level is not None and (features & FanEntityFeature.SET_SPEED):
@@ -134,7 +149,7 @@ class FanActuatorAdapter(HardwareAdapter):
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
-        features = _supported_features(state)
+        features = self._resolve_features(state)
         level = _finite_num(command.level_pct)
 
         if not command.turn_on or (level is not None and level <= 0.0):
@@ -214,6 +229,19 @@ class LightActuatorAdapter(HardwareAdapter):
             pct = 100.0 if is_on else 0.0
         return is_on, pct, state.last_changed
 
+    def _supports_dimming(self, state: State | None) -> bool:
+        # HA determines dimming support from supported_color_modes (non-onoff/unknown modes);
+        # fall back to entity registry capabilities during cold boot before live state loads.
+        raw_modes: Any = (
+            state.attributes.get("supported_color_modes") if state is not None else None
+        )
+        if raw_modes is None and state is None:
+            reg_entry = er.async_get(self._hass).async_get(self._entity_id)
+            if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
+                raw_modes = reg_entry.capabilities.get("supported_color_modes")
+        color_modes = raw_modes if isinstance(raw_modes, (list, tuple, set, frozenset)) else ()
+        return any(mode not in ("onoff", "unknown") for mode in color_modes)
+
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
@@ -223,11 +251,7 @@ class LightActuatorAdapter(HardwareAdapter):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
-        # HA determines dimming support from supported_color_modes (non-onoff/unknown modes).
-        raw_modes = state.attributes.get("supported_color_modes")
-        color_modes = raw_modes if isinstance(raw_modes, (list, tuple, set, frozenset)) else ()
-        supports_dimming = any(mode not in ("onoff", "unknown") for mode in color_modes)
-        if level is not None and supports_dimming:
+        if level is not None and self._supports_dimming(state):
             raw_brightness = _finite_num(state.attributes.get("brightness"))
             if raw_brightness is None:
                 return False
@@ -250,12 +274,8 @@ class LightActuatorAdapter(HardwareAdapter):
             return AdapterWriteResult(dispatched=True)
 
         state = self._hass.states.get(self._entity_id)
-        raw_modes = state.attributes.get("supported_color_modes") if state else None
-        color_modes = raw_modes if isinstance(raw_modes, (list, tuple, set, frozenset)) else ()
-        supports_dimming = any(mode not in ("onoff", "unknown") for mode in color_modes)
-
         payload: dict[str, Any] = {ATTR_ENTITY_ID: self._entity_id}
-        if level is not None and supports_dimming:
+        if level is not None and self._supports_dimming(state):
             effective_pct = apply_min_dim_floor(
                 level,
                 min_dim_percent=self._min_dim_percent,
@@ -561,7 +581,7 @@ class HumidifierActuatorAdapter(HardwareAdapter):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
-        features = _supported_features(state)
+        features = supported_features(state)
         if command.preset_mode is not None and (features & HumidifierEntityFeature.MODES):
             if str(state.attributes.get("mode")) != command.preset_mode:
                 return False
@@ -586,7 +606,7 @@ class HumidifierActuatorAdapter(HardwareAdapter):
 
         ctx = self._new_context(expected_state=STATE_ON)
         state = self._hass.states.get(self._entity_id)
-        features = _supported_features(state)
+        features = supported_features(state)
 
         # Order matters: many humidifier integrations ignore set_humidity/set_mode while off;
         # reusing ctx keeps all follow-up state updates in one override-tracker echo window.
@@ -653,7 +673,7 @@ class ValveActuatorAdapter(HardwareAdapter):
             return not is_open
         if not is_open:
             return False
-        features = _supported_features(state)
+        features = supported_features(state)
         if (
             level is not None
             and (features & ValveEntityFeature.SET_POSITION)
@@ -665,7 +685,7 @@ class ValveActuatorAdapter(HardwareAdapter):
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
-        features = _supported_features(state)
+        features = supported_features(state)
         level = _finite_num(command.level_pct)
 
         # Accept transitional opening/closing states in expected_state so slow motorized valves
@@ -744,7 +764,7 @@ class CoverActuatorAdapter(HardwareAdapter):
             return not is_shading
         if not is_shading:
             return False
-        features = _supported_features(state)
+        features = supported_features(state)
         if (
             level is not None
             and (features & CoverEntityFeature.SET_POSITION)
@@ -756,7 +776,7 @@ class CoverActuatorAdapter(HardwareAdapter):
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
-        features = _supported_features(state)
+        features = supported_features(state)
         level = _finite_num(command.level_pct)
 
         if not command.turn_on or (level is not None and level <= 0.0):
@@ -803,10 +823,3 @@ def _attr_float(state: State | None, key: str, default: float) -> float:
         return default
     val = _finite_num(state.attributes.get(key))
     return val if val is not None else default
-
-
-def _supported_features(state: State | None) -> int:
-    if state is None:
-        return 0
-    raw = state.attributes.get("supported_features", 0)
-    return int(raw) if isinstance(raw, int) else 0

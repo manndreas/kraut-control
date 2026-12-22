@@ -34,6 +34,14 @@ def is_present_but_unavailable(hass: HomeAssistant, entity_id: str | None) -> bo
     return state is not None and is_state_unavailable(state)
 
 
+def supported_features(state: State | None) -> int:
+    """Return integer ``supported_features`` bitmask from ``state``, or ``0`` if invalid."""
+    if state is None:
+        return 0
+    raw = state.attributes.get("supported_features", 0)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+
+
 def power_watts_from_state(state: State | None) -> float | None:
     """Normalize a power sensor state to non-negative Watts (supports W, kW, mW)."""
     if state is None or is_state_unavailable(state):

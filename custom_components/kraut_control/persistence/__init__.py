@@ -15,6 +15,7 @@ from .store import (
     TrichomeReading,
     bound_run_snapshots,
     compute_yield_grams_per_kwh,
+    partition_bounded_snapshots,
     seed_initial_run_state,
 )
 
@@ -31,5 +32,6 @@ __all__ = [
     "async_migrate_entry",
     "bound_run_snapshots",
     "compute_yield_grams_per_kwh",
+    "partition_bounded_snapshots",
     "seed_initial_run_state",
 ]

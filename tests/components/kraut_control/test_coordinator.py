@@ -2277,3 +2277,456 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
     assert "sensor.sf_ppfd" in coord.data.device_fault_entities
 
     assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+
+async def test_coordinator_unload_drains_inflight_tick_and_coalesces_critical_events(
+    hass: HomeAssistant,
+    monkeypatch: Any,
+) -> None:
+    """Unload waits for in-flight ticks, coalesces critical events, and leaks no timers/saves."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.kraut_control.const import CONF_TENT_DOOR_SENSOR
+    from custom_components.kraut_control.coordinator import tick as tick_mod
+
+    from ._helpers import register_recording_services
+
+    calls = register_recording_services(
+        hass,
+        {"fan": ("turn_on", "turn_off", "set_percentage")},
+    )
+    hass.states.async_set("sensor.ul_t", "24.0")
+    hass.states.async_set("sensor.ul_h", "55.0")
+    hass.states.async_set("binary_sensor.ul_door", "off")
+    hass.states.async_set("fan.ul_exh", "on", {"percentage": 30, "supported_features": 1})
+
+    entry = make_growbox_entry(
+        name="Unload Race Tent",
+        temp_sensors=("sensor.ul_t",),
+        humidity_sensors=("sensor.ul_h",),
+        exhaust_fan="fan.ul_exh",
+        operating_mode="autopilot",
+        options={CONF_TENT_DOOR_SENSOR: "binary_sensor.ul_door"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+
+    # 1) Rapid bouncing critical sensor events coalesce into a single tracked refresh task
+    refresh_started = asyncio.Event()
+    release_refresh = asyncio.Event()
+    refresh_count = 0
+    orig_refresh = coord.async_refresh
+
+    async def _gated_refresh() -> None:
+        nonlocal refresh_count
+        refresh_count += 1
+        refresh_started.set()
+        await release_refresh.wait()
+        await orig_refresh()
+
+    monkeypatch.setattr(coord, "async_refresh", _gated_refresh)
+    for flip in ("on", "off", "on", "off", "on"):
+        hass.states.async_set("binary_sensor.ul_door", flip)
+    await refresh_started.wait()
+    assert coord._immediate_refresh_task is not None
+    assert coord._pending_immediate_refresh is True
+    release_refresh.set()
+    await hass.async_block_till_done()
+    # 5 rapid flips coalesce into at most 2 refreshes (initial + 1 trailing rerun), not 5
+    assert refresh_count == 2
+    assert coord._immediate_refresh_task is None
+    monkeypatch.setattr(coord, "async_refresh", orig_refresh)
+
+    # 2) Unload waits for an in-flight tick holding _tick_lock and suppresses post-unload side effects
+    in_tick = asyncio.Event()
+    proceed_tick = asyncio.Event()
+    orig_arbitrate = tick_mod.arbitrate_lung_room
+
+    async def _blocking_arbitrate(c: Any, inp: Any, result: Any) -> Any:
+        in_tick.set()
+        await proceed_tick.wait()
+        return await orig_arbitrate(c, inp, result)
+
+    monkeypatch.setattr(tick_mod, "arbitrate_lung_room", _blocking_arbitrate)
+    delay_save_spy = AsyncMock()
+    monkeypatch.setattr(coord.store, "async_delay_save", delay_save_spy)
+    calls.clear()
+
+    tick_task = hass.async_create_task(coord.async_refresh())
+    await in_tick.wait()
+
+    # Start shutdown while the tick is paused inside _tick_lock
+    shutdown_task = hass.async_create_task(coord.async_shutdown_entry(persist_state=True))
+    await asyncio.sleep(0)
+    assert coord.is_unloading is True
+    # Shutdown must still be waiting on _tick_lock while tick is in-flight
+    assert not shutdown_task.done()
+
+    # Triggering wakeup/critical refresh while unloading is a no-op
+    coord._request_immediate_refresh()
+    assert coord._immediate_refresh_task is None
+
+    proceed_tick.set()
+    await tick_task
+    await shutdown_task
+
+    # In-flight tick saw is_unloading=True in commit_tick/publish_tick: no delayed save,
+    # no actuator commands dispatched, and no leaked pulse wakeup timer.
+    assert delay_save_spy.call_count == 0
+    assert calls == []
+    assert coord._unsub_pulse_timer is None
+    assert coord._unsub_critical is None
+
+    # Calling _async_update_data after unload returns cached data (or UpdateFailed when None)
+    cached = await coord._async_update_data()
+    assert cached is coord.data
+    coord.data = None
+    with pytest.raises(UpdateFailed):
+        await coord._async_update_data()
+
+
+async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
+    hass: HomeAssistant,
+) -> None:
+    """Shared lung room mutates in-place and concurrent register/unregister leaves no zombies."""
+    import asyncio
+    from datetime import UTC, datetime
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.kraut_control.adapters import ManualOverrideTracker
+    from custom_components.kraut_control.const import (
+        CONF_ROOM_NAME,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_STANDBY_RELEASE_POLICY,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.engine import (
+        GrowthPhase,
+        LungRoomDemand,
+        OperatingMode,
+        PriorityTier,
+        StandbyReleasePolicy,
+    )
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+
+    standby_started = asyncio.Event()
+    release_standby = asyncio.Event()
+
+    async def _slow_fan(_call: Any) -> None:
+        standby_started.set()
+        await release_standby.wait()
+
+    hass.services.async_register("fan", "turn_on", _slow_fan)
+    hass.services.async_register("fan", "set_percentage", _slow_fan)
+    hass.states.async_set("fan.conc_vent", "on", {"percentage": 40, "supported_features": 1})
+
+    arbiter = LungRoomDomainCoordinator.async_get(hass)
+    sub_a = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Concurrent Room",
+                CONF_ROOM_VENTILATION_ENTITY: "fan.conc_vent",
+                CONF_STANDBY_RELEASE_POLICY: StandbyReleasePolicy.APPLY_BASELINE_PRESET.value,
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Concurrent Room",
+        unique_id="conc_room_a",
+    )
+    sub_b = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Concurrent Room",
+                CONF_ROOM_VENTILATION_ENTITY: "fan.conc_vent",
+                CONF_STANDBY_RELEASE_POLICY: StandbyReleasePolicy.APPLY_BASELINE_PRESET.value,
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Concurrent Room",
+        unique_id="conc_room_b",
+    )
+    tracker_a = ManualOverrideTracker(hass)
+    tracker_b = ManualOverrideTracker(hass)
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+    room_key = arbiter.register_growbox_room("box_a", sub_a, tracker_a)
+    room_obj = arbiter._rooms[room_key]
+    room_lock = room_obj.lock
+
+    await arbiter.async_update_demand(
+        room_key,
+        "box_a",
+        LungRoomDemand(
+            growbox_id="box_a",
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_FLOWER,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            request_dehumidify=True,
+        ),
+        now_utc=now,
+    )
+    assert room_obj.last_result is not None
+
+    # Registering a second box mutates _SharedRoomRuntime in-place (identity, lock, demands preserved)
+    arbiter.register_growbox_room("box_b", sub_b, tracker_b)
+    assert arbiter._rooms[room_key] is room_obj
+    assert arbiter._rooms[room_key].lock is room_lock
+    assert "box_a" in room_obj.demands
+    assert room_obj.last_result is not None
+
+    # Unregister box_b first so box_a is sole remaining member with an active demand
+    await arbiter.async_unregister_growbox(room_key, "box_b", now_utc=now)
+    assert "box_b" not in room_obj.registered_entries
+    assert "box_b" not in room_obj.demands
+
+    # Unregister box_a (triggers standby dispatch); while yielded inside room.lock, register box_b
+    unreg_task = hass.async_create_task(
+        arbiter.async_unregister_growbox(room_key, "box_a", now_utc=now)
+    )
+    await standby_started.wait()
+    arbiter.register_growbox_room("box_b", sub_b, tracker_b)
+    release_standby.set()
+    await unreg_task
+
+    # Room stays alive for box_b, and box_a left zero zombie entries or demands behind
+    assert room_key in arbiter._rooms
+    assert arbiter._rooms[room_key] is room_obj
+    assert room_obj.registered_entries == {"box_b"}
+    assert "box_a" not in room_obj.demands
+
+    # Clean up box_b
+    await arbiter.async_unregister_growbox(room_key, "box_b", now_utc=now)
+    assert room_key not in arbiter._rooms
+
+
+def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_factory(
+    hass: HomeAssistant,
+) -> None:
+    """Malformed option/subentry numeric values fall back safely without raising ValueError/TypeError."""
+    from datetime import UTC, datetime
+    from types import MappingProxyType
+
+    import pytest
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.kraut_control.adapters.factory import resolve_tent_bindings
+    from custom_components.kraut_control.const import (
+        CONF_BASE_PHASE,
+        CONF_DAILY_MAX_SECONDS,
+        CONF_DAY_TEMP_HIGH_C,
+        CONF_DAY_TEMP_LOW_C,
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_LUX_TO_PPFD_FACTOR,
+        CONF_MAX_PULSE_WATCHDOG_SECONDS,
+        CONF_MAX_ROOM_TEMP_C,
+        CONF_MIN_DIM_PERCENT,
+        CONF_MIN_ROOM_TEMP_C,
+        CONF_NOMINAL_PPFD_UMOL,
+        CONF_PHOTOPERIOD_HOURS_ON,
+        CONF_PULSE_SECONDS,
+        CONF_QUIET_MAX_CIRCULATION_PCT,
+        CONF_QUIET_MAX_FAN_PCT,
+        CONF_TARGET_LIGHT_INTENSITY_PCT,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+        DEFAULT_LUX_TO_PPFD_FACTOR,
+        DEFAULT_MIN_DIM_PERCENT,
+        DEFAULT_MIN_ODOR_EXHAUST_PCT,
+        DEFAULT_SUNRISE_RAMP_MINUTES,
+        OPT_MAX_EXHAUST_PCT,
+        OPT_MIN_EXHAUST_PCT,
+        OPT_SUNRISE_RAMP_MINUTES,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_PHASE_RECIPE,
+    )
+    from custom_components.kraut_control.coordinator.config import (
+        build_controller_config,
+        build_effective_targets,
+        compute_clamped_lung_room_update,
+        compute_clamped_option_update,
+        profile_from_recipe_subentry,
+    )
+    from custom_components.kraut_control.coordinator.irrigation import evaluate_all_irrigation_zones
+    from custom_components.kraut_control.engine import PhotoperiodWindow
+    from custom_components.kraut_control.persistence import StoredGrowboxState
+    from custom_components.kraut_control.telemetry import read_ppfd_or_lux
+
+    malformed_opts = {
+        OPT_SUNRISE_RAMP_MINUTES: None,
+        CONF_MIN_DIM_PERCENT: "",
+        OPT_MIN_EXHAUST_PCT: True,
+        OPT_MAX_EXHAUST_PCT: "not-a-number",
+        CONF_QUIET_MAX_FAN_PCT: float("nan"),
+        CONF_QUIET_MAX_CIRCULATION_PCT: None,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS: "",
+        CONF_NOMINAL_PPFD_UMOL: float("inf"),
+        CONF_LUX_TO_PPFD_FACTOR: True,
+    }
+    entry = make_growbox_entry(
+        name="Malformed Opts Tent",
+        grow_light="light.mal_led",
+        options=malformed_opts,
+    )
+    cfg = build_controller_config(entry, None, room_has_heater=False)
+    assert cfg.sunrise_ramp_minutes == DEFAULT_SUNRISE_RAMP_MINUTES
+    assert cfg.min_dim_percent == DEFAULT_MIN_DIM_PERCENT
+    assert cfg.min_exhaust_pct == DEFAULT_MIN_ODOR_EXHAUST_PCT
+    assert cfg.nominal_ppfd_umol is None
+
+    # Recipe subentry with malformed numeric fields
+    bad_recipe = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_BASE_PHASE: "early_flower",
+                CONF_PHOTOPERIOD_HOURS_ON: "",
+                CONF_DAY_TEMP_LOW_C: None,
+                CONF_DAY_TEMP_HIGH_C: True,
+                CONF_TARGET_LIGHT_INTENSITY_PCT: "bad",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_PHASE_RECIPE,
+        title="Bad Recipe",
+        unique_id="bad_recipe",
+    )
+    prof = profile_from_recipe_subentry(bad_recipe)
+    assert prof.photoperiod_hours_on == 12.0
+    state = StoredGrowboxState(custom_recipe_subentry_id=bad_recipe.subentry_id)
+    targets = build_effective_targets(entry, state, {bad_recipe.subentry_id: bad_recipe})
+    assert targets.hours_on == 12.0
+
+    # Clamping helpers tolerate malformed stored/incoming values
+    clamped_opts = compute_clamped_option_update(
+        {OPT_MAX_EXHAUST_PCT: ""}, OPT_MIN_EXHAUST_PCT, "bad"
+    )
+    assert clamped_opts[OPT_MIN_EXHAUST_PCT] == "bad"
+    clamped_room, _ = compute_clamped_lung_room_update(
+        {CONF_MAX_ROOM_TEMP_C: None}, CONF_MIN_ROOM_TEMP_C, 20.0
+    )
+    assert clamped_room[CONF_MIN_ROOM_TEMP_C] == 20.0
+
+    # Lux conversion falls back to DEFAULT_LUX_TO_PPFD_FACTOR on bool/None/empty
+    hass.states.async_set("sensor.mal_lux", "10000", {"unit_of_measurement": "lx"})
+    ppfd = read_ppfd_or_lux(hass, "sensor.mal_lux", malformed_opts)
+    assert ppfd == pytest.approx(round(10000.0 * DEFAULT_LUX_TO_PPFD_FACTOR, 2))
+
+    # Factory resolve_tent_bindings tolerates malformed CONF_MIN_DIM_PERCENT
+    res = resolve_tent_bindings(hass, data=entry.data, options=malformed_opts)
+    assert res.bindings[0].min_dim_percent == DEFAULT_MIN_DIM_PERCENT
+
+    # Irrigation zone evaluation tolerates None/""/True numeric config values
+    bad_irr = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_IRRIGATION_ACTUATOR: "switch.mal_pump",
+                CONF_INTERVAL_HOURS: None,
+                CONF_PULSE_SECONDS: "",
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: True,
+                CONF_DAILY_MAX_SECONDS: "nan",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Bad Zone",
+        unique_id="bad_zone",
+    )
+
+    class _MinimalCoord:
+        def __init__(self) -> None:
+            self.hass = hass
+            self.entry = entry
+            self.irrigation_zone_subentries = (bad_irr,)
+            self.adapters: dict[str, Any] = {}
+            self.stored_state = state
+
+    runtimes, _ = evaluate_all_irrigation_zones(
+        _MinimalCoord(),  # type: ignore[arg-type]
+        now_utc=datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
+        dt_seconds=30.0,
+        targets=targets,
+        photoperiod=PhotoperiodWindow(
+            is_lights_on=True,
+            in_pre_dark_purge=False,
+            minutes_into_period=60.0,
+            minutes_until_transition=600.0,
+        ),
+        tent_leak_detected=False,
+    )
+    assert bad_irr.subentry_id in runtimes
+
+
+async def test_cold_boot_unavailable_light_preserves_dimmable_entities(
+    hass: HomeAssistant,
+) -> None:
+    """Unavailable light.* on cold boot keeps dimmable entities, while onoff/switch do not."""
+    from custom_components.kraut_control.advisors.capabilities import has_dimmable_grow_light
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    ent_reg = er.async_get(hass)
+    hass.states.async_set("sensor.cb_t", "23.0")
+    hass.states.async_set("sensor.cb_h", "55.0")
+
+    # 1) Cold-boot unavailable light.* (no live state, no registry color modes) creates dimmable entities
+    entry_cold = make_growbox_entry(
+        entry_id="01KRAUTCOLDLIGHT00000001",
+        unique_id="cold_light_tent",
+        name="Cold Light Tent",
+        temp_sensors=("sensor.cb_t",),
+        humidity_sensors=("sensor.cb_h",),
+        grow_light="light.offline_led_panel",
+    )
+    entry_cold.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_cold.entry_id)
+    await hass.async_block_till_done()
+
+    assert has_dimmable_grow_light(entry_cold.runtime_data.coordinator) is True
+    for dom_name, key in (
+        ("number", "max_light_intensity"),
+        ("number", "sunrise_ramp_duration"),
+        ("switch", "inspection_dim_enabled"),
+        ("select", "light_intensity_mode"),
+    ):
+        assert (
+            ent_reg.async_get_entity_id(
+                dom_name, DOMAIN, entity_unique_id(entry_cold.entry_id, key)
+            )
+            is not None
+        )
+    assert await hass.config_entries.async_unload(entry_cold.entry_id)
+
+    # 2) Demonstrably non-dimmable onoff-only light.* and switch.* do not create dimmable entities
+    hass.states.async_set("light.strict_onoff_led", "off", {"supported_color_modes": ["onoff"]})
+    for idx, light_eid in enumerate(("light.strict_onoff_led", "switch.dumb_light_plug"), start=2):
+        entry_bin = make_growbox_entry(
+            entry_id=f"01KRAUTCOLDLIGHT0000000{idx}",
+            unique_id=f"binary_light_tent_{idx}",
+            name=f"Binary Light Tent {idx}",
+            temp_sensors=("sensor.cb_t",),
+            humidity_sensors=("sensor.cb_h",),
+            grow_light=light_eid,
+        )
+        entry_bin.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry_bin.entry_id)
+        await hass.async_block_till_done()
+
+        assert has_dimmable_grow_light(entry_bin.runtime_data.coordinator) is False
+        for dom_name, key in (
+            ("number", "max_light_intensity"),
+            ("number", "sunrise_ramp_duration"),
+            ("switch", "inspection_dim_enabled"),
+            ("select", "light_intensity_mode"),
+        ):
+            assert (
+                ent_reg.async_get_entity_id(
+                    dom_name, DOMAIN, entity_unique_id(entry_bin.entry_id, key)
+                )
+                is None
+            )
+        assert await hass.config_entries.async_unload(entry_bin.entry_id)

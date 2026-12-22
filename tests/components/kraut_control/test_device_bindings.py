@@ -816,8 +816,8 @@ async def test_device_binding_subentry_flow_no_extra_device_and_widget_integrati
     assert "sensor.circ_left_watts" in collect_referenced_sensor_entities(tent)
     assert "switch.circ_left_plug" in collect_referenced_actuator_entities(tent)
 
-    # Repairs unbind rules: control_entity is required (False), optional slots can unbind (True)
-    assert _can_unbind_entity(tent, "fan.circ_left", hass=hass) is False
+    # Repairs unbind rules: optional tent actuators and device_binding slots can unbind cleanly
+    assert _can_unbind_entity(tent, "fan.circ_left", hass=hass) is True
     assert _can_unbind_entity(tent, "switch.circ_left_plug", hass=hass) is True
     assert _can_unbind_entity(tent, "sensor.circ_left_watts", hass=hass) is True
 

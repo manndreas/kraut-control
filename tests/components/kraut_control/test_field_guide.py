@@ -1098,13 +1098,13 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     assert build_view_config(hass, view="overview")["path"] == "overview"
     assert build_view_config(hass, view="lung_rooms")["path"] == "lung-rooms"
     j_view = build_view_config(hass, view="journal", growbox="Full Tent", language="de")
-    assert j_view["subview"] is True
+    assert j_view["subview"] is False
     assert j_view["path"] == "full_tent-journal"
-    assert j_view["back_path"] == "full_tent"
+    assert "back_path" not in j_view
     d_view = build_view_config(hass, view="devices", growbox="Full Tent", language="de")
-    assert d_view["subview"] is True
+    assert d_view["subview"] is False
     assert d_view["path"] == "full_tent-devices"
-    assert d_view["back_path"] == "full_tent"
+    assert "back_path" not in d_view
     fg_view = build_view_config(hass, view="field_guide", growbox="Full Tent", language="de")
     assert fg_view["path"] == FIELD_GUIDE_VIEW_PATH
     assert fg_view["sections"][0]["cards"][0]["tent_contexts"][0]["name"] == "Full Tent"
