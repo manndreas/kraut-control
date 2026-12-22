@@ -175,6 +175,8 @@ from ...settings_catalog import (
     SETTING_DEFINITIONS_BY_KEY,
     VALID_GROUP_KEYS,
     SettingGroupSpec,
+    SettingScalarValue,
+    normalize_time_str,
 )
 from ...telemetry import safe_enum, safe_float
 from ..schemas import (
@@ -183,6 +185,7 @@ from ..schemas import (
     SettingsGroupPayload,
     SettingsGrowboxPayload,
     SettingsHintTone,
+    SettingsOptionControl,
     SettingsRowItem,
     SettingsSelectOption,
 )
@@ -335,6 +338,60 @@ def _active_limit_hints(
     return out
 
 
+def _build_option_control(
+    key: str,
+    raw_value: SettingScalarValue,
+    *,
+    hub: Mapping[str, Any],
+    unit_override: str | None = None,
+) -> SettingsOptionControl | None:
+    """Build inline ``SettingsOptionControl`` metadata from the catalog ``value_spec``."""
+    defn = SETTING_DEFINITIONS_BY_KEY[key]
+    spec = defn.value_spec
+    if spec is None or spec.scope == "lung_room":
+        return None
+    ctrl_raw: SettingScalarValue = raw_value
+    ctrl_default: SettingScalarValue = spec.default
+    if spec.value_type == "time":
+        ctrl_raw = normalize_time_str(str(raw_value))[:5]
+        ctrl_default = normalize_time_str(str(spec.default))[:5]
+    elif spec.value_type == "select" and spec.store_as_int:
+        ctrl_raw = str(int(raw_value))
+        ctrl_default = str(int(spec.default))
+
+    ctrl: SettingsOptionControl = {
+        "value_type": spec.value_type,
+        "raw_value": ctrl_raw,
+        "default_value": ctrl_default,
+        "mid_run_risky": spec.mid_run_risky,
+        "scope": "global" if spec.scope == "global" else "growbox",
+    }
+    if spec.min_value is not None:
+        ctrl["min"] = spec.min_value
+    if spec.max_value is not None:
+        ctrl["max"] = spec.max_value
+    if spec.step is not None:
+        ctrl["step"] = spec.step
+    resolved_unit = unit_override if unit_override is not None else defn.unit
+    if resolved_unit is not None:
+        ctrl["unit"] = resolved_unit
+    if spec.value_type == "select":
+        opts: list[SettingsSelectOption] = []
+        if key == "camera_snapshots_per_day":
+            vals: Mapping[str, str] = hub["values"]
+            for opt in spec.options:
+                cnt = int(opt)
+                lbl = vals["snapshots_per_day"].format(count=cnt) if cnt > 0 else vals["off"]
+                opts.append({"value": opt, "label": lbl})
+        else:
+            enum_key = "export_format" if key == "auto_export_format" else key
+            enum_labels: Mapping[str, str] = hub["enums"].get(enum_key, {})
+            for opt in spec.options:
+                opts.append({"value": opt, "label": enum_labels.get(opt, opt)})
+        ctrl["options"] = opts
+    return ctrl
+
+
 def _make_row(
     ctx: _EntryHubCtx | None,
     *,
@@ -348,6 +405,7 @@ def _make_row(
     effective_hint: str | None = None,
     effective_tone: SettingsHintTone | None = None,
     entity_control: SettingsEntityControl | None = None,
+    option_control: SettingsOptionControl | None = None,
     extra_keywords: str = "",
     row_id: str | None = None,
     label_override: str | None = None,
@@ -382,6 +440,15 @@ def _make_row(
     if sub_block_label:
         kw_parts.append(sub_block_label)
 
+    can_reset = bool(
+        is_modified
+        and (
+            option_control is not None
+            or (
+                entity_control is not None and not entity_control.get("disabled_in_registry", False)
+            )
+        )
+    )
     row: SettingsRowItem = {
         "id": row_id or (f"{ctx.entry.entry_id}:{key}" if ctx is not None else f"global:{key}"),
         "key": key,
@@ -397,6 +464,8 @@ def _make_row(
         "is_expert": defn.is_expert,
         "requires_reload": defn.requires_reload,
         "keywords": " ".join(p for p in kw_parts if p),
+        "entry_id": ctx.entry.entry_id if ctx is not None else "global",
+        "can_reset": can_reset,
     }
     if default_display is not None:
         row["default_display"] = default_display
@@ -407,6 +476,8 @@ def _make_row(
         row["effective_tone"] = tone or "info"
     if entity_control is not None:
         row["entity_control"] = entity_control
+    if option_control is not None:
+        row["option_control"] = option_control
     if sub_block_id is not None:
         row["sub_block_id"] = sub_block_id
     if sub_block_label is not None:
@@ -459,6 +530,7 @@ def _resolve_number_control(
         "step": float(desc.native_step) if desc.native_step is not None else None,
         "unit": SETTING_DEFINITIONS_BY_KEY[key].unit,
         "disabled_in_registry": disabled,
+        "default_value": float(desc.default_value),
     }
     disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"]) if disabled else None
     return ctrl, disabled_hint
@@ -480,6 +552,7 @@ def _resolve_switch_control(
         "entity_id": reg_item.entity_id,
         "domain": "switch",
         "disabled_in_registry": disabled,
+        "default_value": bool(desc.default_value),
     }
     disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"]) if disabled else None
     return ctrl, disabled_hint
@@ -586,14 +659,17 @@ def _build_global_group(
             is_mod = is_on != default_val
             hint = None
         elif enabled_count == total:
+            is_on = True
             val_display = _fmt_bool(True, hub)
             is_mod = not default_val
             hint = None
         elif enabled_count == 0:
+            is_on = False
             val_display = _fmt_bool(False, hub)
             is_mod = default_val
             hint = None
         else:
+            is_on = enabled_count > 0
             val_display = vals["mixed_ratio"].format(enabled=enabled_count, total=total)
             is_mod = True
             hint = str(hub["hints"]["global_mixed"])
@@ -609,6 +685,7 @@ def _build_global_group(
                 is_modified=is_mod,
                 effective_hint=hint,
                 effective_tone="info" if hint else None,
+                option_control=_build_option_control(row_key, is_on, hub=hub),
             )
         )
 
@@ -720,6 +797,7 @@ def _build_sensors_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             value_display=fusion_labels.get(fusion_raw, fusion_raw),
             default_display=fusion_labels.get(FusionStrategy.AVERAGE.value, "Average"),
             is_modified=fusion_raw != FusionStrategy.AVERAGE.value,
+            option_control=_build_option_control("fusion_strategy", fusion_raw, hub=ctx.hub),
         ),
     ]
     return _finalize_group(
@@ -828,6 +906,7 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 "domain": "select",
                 "options": opts,
                 "disabled_in_registry": mode_reg.disabled_by is not None,
+                "default_value": LightIntensityMode.MANUAL_PERCENT.value,
             }
         rows.append(
             _make_row(
@@ -870,6 +949,7 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     DEFAULT_AUTOFLOWER_HOURS_ON, "h", ctx.lang, decimals=0
                 ),
                 is_modified=abs(auto_h - DEFAULT_AUTOFLOWER_HOURS_ON) > 1e-6,
+                option_control=_build_option_control("autoflower_hours_on", auto_h, hub=ctx.hub),
             )
         )
 
@@ -885,6 +965,7 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 value_display=_fmt_num_unit(min_dim, "%", ctx.lang, decimals=0),
                 default_display=_fmt_num_unit(DEFAULT_MIN_DIM_PERCENT, "%", ctx.lang, decimals=0),
                 is_modified=abs(min_dim - DEFAULT_MIN_DIM_PERCENT) > 1e-6,
+                option_control=_build_option_control("min_dim_percent", min_dim, hub=ctx.hub),
             )
         )
         heat_cut = safe_float(
@@ -903,6 +984,9 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT, "%", ctx.lang, decimals=0
                 ),
                 is_modified=abs(heat_cut - DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT) > 1e-6,
+                option_control=_build_option_control(
+                    "heat_limited_light_max_cut_pct", heat_cut, hub=ctx.hub
+                ),
             )
         )
 
@@ -1054,6 +1138,7 @@ def _build_climate_vpd_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             value_display=_fmt_bool(dome, ctx.hub),
             default_display=_fmt_bool(False, ctx.hub),
             is_modified=dome,
+            option_control=_build_option_control("propagation_dome_used", dome, hub=ctx.hub),
         )
     )
 
@@ -1201,10 +1286,22 @@ def _build_quiet_hours_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             lang=ctx.lang,
             hub=ctx.hub,
             en_hub=ctx.en_hub,
-            key="quiet_hours_window",
-            value_display=f"{start_str}–{end_str}",
-            default_display=f"{def_start}–{def_end}",
-            is_modified=(start_str != def_start or end_str != def_end),
+            key="quiet_hours_start",
+            value_display=start_str,
+            default_display=def_start,
+            is_modified=start_str != def_start,
+            option_control=_build_option_control("quiet_hours_start", start_str, hub=ctx.hub),
+        ),
+        _make_row(
+            ctx,
+            lang=ctx.lang,
+            hub=ctx.hub,
+            en_hub=ctx.en_hub,
+            key="quiet_hours_end",
+            value_display=end_str,
+            default_display=def_end,
+            is_modified=end_str != def_end,
+            option_control=_build_option_control("quiet_hours_end", end_str, hub=ctx.hub),
         ),
     ]
     if entry.data.get(CONF_EXHAUST_FAN):
@@ -1218,6 +1315,7 @@ def _build_quiet_hours_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 value_display=_fmt_num_unit(max_fan, "%", ctx.lang, decimals=0),
                 default_display=_fmt_num_unit(DEFAULT_QUIET_MAX_FAN_PCT, "%", ctx.lang, decimals=0),
                 is_modified=abs(max_fan - DEFAULT_QUIET_MAX_FAN_PCT) > 1e-6,
+                option_control=_build_option_control("quiet_max_fan_pct", max_fan, hub=ctx.hub),
             )
         )
     if entry.data.get(CONF_CIRCULATION_FANS):
@@ -1233,6 +1331,9 @@ def _build_quiet_hours_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     DEFAULT_QUIET_MAX_CIRCULATION_PCT, "%", ctx.lang, decimals=0
                 ),
                 is_modified=abs(max_circ - DEFAULT_QUIET_MAX_CIRCULATION_PCT) > 1e-6,
+                option_control=_build_option_control(
+                    "quiet_max_circulation_pct", max_circ, hub=ctx.hub
+                ),
             )
         )
     return _finalize_group(
@@ -1785,6 +1886,9 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS, "s", ctx.lang, decimals=0
                 ),
                 is_modified=abs(door_delay - DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS) > 1e-6,
+                option_control=_build_option_control(
+                    "tent_door_open_delay_seconds", int(round(door_delay)), hub=ctx.hub
+                ),
             )
         )
 
@@ -1826,6 +1930,7 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 value_display=format_number(lux_fac, ctx.lang, decimals=4),
                 default_display=format_number(DEFAULT_LUX_TO_PPFD_FACTOR, ctx.lang, decimals=4),
                 is_modified=abs(lux_fac - DEFAULT_LUX_TO_PPFD_FACTOR) > 1e-6,
+                option_control=_build_option_control("lux_to_ppfd_factor", lux_fac, hub=ctx.hub),
             )
         )
         nom_ppfd = safe_float(opts.get(CONF_NOMINAL_PPFD_UMOL), DEFAULT_NOMINAL_PPFD_UMOL)
@@ -1841,6 +1946,7 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     DEFAULT_NOMINAL_PPFD_UMOL, "µmol/m²/s", ctx.lang, decimals=0
                 ),
                 is_modified=abs(nom_ppfd - DEFAULT_NOMINAL_PPFD_UMOL) > 1e-6,
+                option_control=_build_option_control("nominal_ppfd_umol", nom_ppfd, hub=ctx.hub),
             )
         )
 
@@ -1925,6 +2031,12 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 f"{currency}/kWh"
             ),
             is_modified=abs(price - DEFAULT_ELECTRICITY_PRICE_PER_KWH) > 1e-6,
+            option_control=_build_option_control(
+                "electricity_price_per_kwh",
+                price,
+                hub=ctx.hub,
+                unit_override=f"{currency}/kWh",
+            ),
         )
     )
 
@@ -1941,6 +2053,9 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 float(DEFAULT_MANUAL_HOLD_MINUTES), "min", ctx.lang, decimals=0
             ),
             is_modified=abs(hold_min - DEFAULT_MANUAL_HOLD_MINUTES) > 1e-6,
+            option_control=_build_option_control(
+                "manual_hold_minutes", int(round(hold_min)), hub=ctx.hub
+            ),
         )
     )
     return _finalize_group(
@@ -1993,6 +2108,7 @@ def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     value_display=view_labels.get(cam_view, cam_view),
                     default_display=view_labels.get(DEFAULT_CAMERA_VIEW, DEFAULT_CAMERA_VIEW),
                     is_modified=cam_view != DEFAULT_CAMERA_VIEW,
+                    option_control=_build_option_control("camera_view", cam_view, hub=ctx.hub),
                 ),
                 _make_row(
                     ctx,
@@ -2007,6 +2123,9 @@ def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     ),
                     default_display=str(ctx.hub["values"]["off"]),
                     is_modified=snaps_raw != DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
+                    option_control=_build_option_control(
+                        "camera_snapshots_per_day", snaps_raw, hub=ctx.hub
+                    ),
                 ),
                 _make_row(
                     ctx,
@@ -2017,26 +2136,42 @@ def _build_camera_export_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                     value_display=_fmt_bool(tl_gif, ctx.hub),
                     default_display=_fmt_bool(DEFAULT_CAMERA_TIMELAPSE_GIF, ctx.hub),
                     is_modified=tl_gif != DEFAULT_CAMERA_TIMELAPSE_GIF,
+                    option_control=_build_option_control(
+                        "camera_timelapse_gif", tl_gif, hub=ctx.hub
+                    ),
                 ),
             )
         )
 
     fmt_labels: Mapping[str, str] = ctx.hub["enums"]["export_format"]
-    exp_val = (
-        f"{_fmt_bool(True, ctx.hub)} ({fmt_labels.get(exp_fmt, exp_fmt)})"
-        if auto_exp
-        else _fmt_bool(False, ctx.hub)
-    )
-    rows.append(
-        _make_row(
-            ctx,
-            lang=ctx.lang,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="auto_export_on_finish",
-            value_display=exp_val,
-            default_display=_fmt_bool(DEFAULT_AUTO_EXPORT_ON_FINISH, ctx.hub),
-            is_modified=auto_exp != DEFAULT_AUTO_EXPORT_ON_FINISH,
+    rows.extend(
+        (
+            _make_row(
+                ctx,
+                lang=ctx.lang,
+                hub=ctx.hub,
+                en_hub=ctx.en_hub,
+                key="auto_export_on_finish",
+                value_display=_fmt_bool(auto_exp, ctx.hub),
+                default_display=_fmt_bool(DEFAULT_AUTO_EXPORT_ON_FINISH, ctx.hub),
+                is_modified=auto_exp != DEFAULT_AUTO_EXPORT_ON_FINISH,
+                option_control=_build_option_control(
+                    "auto_export_on_finish", auto_exp, hub=ctx.hub
+                ),
+            ),
+            _make_row(
+                ctx,
+                lang=ctx.lang,
+                hub=ctx.hub,
+                en_hub=ctx.en_hub,
+                key="auto_export_format",
+                value_display=fmt_labels.get(exp_fmt, exp_fmt),
+                default_display=fmt_labels.get(
+                    DEFAULT_AUTO_EXPORT_FORMAT, DEFAULT_AUTO_EXPORT_FORMAT
+                ),
+                is_modified=exp_fmt != DEFAULT_AUTO_EXPORT_FORMAT,
+                option_control=_build_option_control("auto_export_format", exp_fmt, hub=ctx.hub),
+            ),
         )
     )
     return _finalize_group(

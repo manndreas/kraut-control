@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Settings Hub inline option editing, shared value-spec catalog, per-row resets & JSON export/import (`#26` Stages 2–3):**
+  Upgraded `settings_catalog.py` into the shared single source of truth for
+  scalar setting types, defaults, numeric bounds, and allowed options
+  (`SettingValueSpec`, consumed directly by `flows/options_schemas.py` and
+  enforced by parity tests against `number.py` and `switch.py`). Added three
+  strictly `@websocket_api.require_admin`-gated WebSocket commands
+  (`kraut_control/update_setting`, `kraut_control/export_settings`, and
+  `kraut_control/import_settings` in `frontend/widgets/settings_actions.py`,
+  fully typed in `schemas.py` → `ws_types.ts`). Upgraded
+  `custom:kraut-control-settings-card` with inline controls (`switch`,
+  `select`, `time`, and stepped `number`/`int`) for all 21 scalar
+  `entry.options` settings (including global sidebar/Field Guide sync across
+  all loaded growboxes, separate editable quiet-hours start/end times, and
+  auto-export format), inline confirmation bars for mid-run-risky
+  (`fusion_strategy`, `autoflower_hours_on`, `min_dim_percent`,
+  `heat_limited_light_max_cut_pct`) and reload-triggering (`min_dim_percent`,
+  `manual_hold_minutes`) edits, one-tap per-row reset-to-default buttons on
+  modified live and option rows, and a collapsible per-growbox **Export /
+  Import** drawer offering pure scalar JSON download/copy (strictly excluding
+  hardware entity IDs and PII) and dry-run validated JSON import with diff
+  preview, ignored-key notice, and atomic apply.
+
 - **Admin-only Searchable Settings Hub (`#26` Stage 1):**
   Added a declarative backend settings catalog (`settings_catalog.py` &
   `frontend/widgets/settings_hub.py`) served over typed, strictly

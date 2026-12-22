@@ -2965,6 +2965,63 @@ test("kraut-control-settings-card (#26 Stage 1) renders cleanly at 360px mobile 
                   entity_id: "switch.browser_quiet",
                   domain: "switch",
                   disabled_in_registry: false,
+                  default_value: false,
+                },
+              },
+              {
+                id: "e_browser_settings:quiet_hours_start",
+                key: "quiet_hours_start",
+                group: "quiet_hours",
+                label: "Quiet-hours start",
+                description: "Start of quiet hours.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "21:30",
+                default_display: "22:00",
+                is_modified: true,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "quiet start",
+                entry_id: "e_browser_settings",
+                can_reset: true,
+                option_control: {
+                  value_type: "time",
+                  raw_value: "21:30",
+                  default_value: "22:00",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+              {
+                id: "e_browser_settings:fusion_strategy",
+                key: "fusion_strategy",
+                group: "quiet_hours",
+                label: "Sensor fusion strategy",
+                description: "Mid-run risky option.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "Average",
+                default_display: "Average",
+                is_modified: false,
+                is_expert: true,
+                requires_reload: false,
+                keywords: "fusion",
+                entry_id: "e_browser_settings",
+                can_reset: false,
+                option_control: {
+                  value_type: "select",
+                  raw_value: "average",
+                  default_value: "average",
+                  options: [
+                    { value: "average", label: "Average" },
+                    { value: "worst_case", label: "Worst-case conservative" },
+                  ],
+                  mid_run_risky: true,
+                  scope: "growbox",
                 },
               },
             ],
@@ -3002,7 +3059,20 @@ test("kraut-control-settings-card (#26 Stage 1) renders cleanly at 360px mobile 
         "select.browser_light_mode": { state: "manual_percent" },
         "switch.browser_quiet": { state: "on" },
       },
-      callWS: async <T>() => payload as unknown as T,
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/export_settings") {
+          return {
+            schema_version: 1,
+            exported_at_utc: "2026-06-15T12:00:00+00:00",
+            growbox: "Browser Tent",
+            entry_id: "e_browser_settings",
+            diff_count: 1,
+            diff: { quiet_hours_start: "21:30" },
+            all_settings: { quiet_hours_start: "21:30" },
+          } as unknown as T;
+        }
+        return payload as unknown as T;
+      },
     };
     await waitForShadow<HTMLElement>(card, '[data-row-key="max_exhaust_speed"]');
     await nextFrame(card);
@@ -3011,7 +3081,23 @@ test("kraut-control-settings-card (#26 Stage 1) renders cleanly at 360px mobile 
     const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
 
-    // 820px desktop: 2-column row grid with zero horizontal overflow
+    // Open mid-run confirm bar & Export/Import drawer at 360px — still zero horizontal overflow
+    const fusionSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
+      '[data-option-select="fusion_strategy"]',
+    )!;
+    fusionSel.value = "worst_case";
+    fusionSel.dispatchEvent(new Event("change"));
+    card
+      .shadowRoot!.querySelector<HTMLButtonElement>(
+        '[data-portability-toggle="e_browser_settings"]',
+      )!
+      .click();
+    await waitForShadow<HTMLElement>(card, '[data-portability-drawer="e_browser_settings"]');
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelector('[data-confirm-bar="fusion_strategy"]')).not.toBeNull();
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // 820px desktop: 2-column row grid + open drawer with zero horizontal overflow
     wrapper.style.width = "820px";
     await nextFrame(card);
     expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);

@@ -6,10 +6,13 @@ only created for hardware and modules you actually configure.
 ## Where is each setting?
 
 > [!TIP]
-> Home Assistant administrators can search and inspect all configured settings
-> in one place on the built-in **Settings** (`settings`) dashboard tab
-> (`custom:kraut-control-settings-card`), with direct inline editing for live
-> `EntityCategory.CONFIG` controls and one-tap links into the integration menus.
+> Home Assistant administrators can search, inspect, edit, reset, and export or
+> import scalar settings in one place on the built-in **Settings** (`settings`)
+> dashboard tab (`custom:kraut-control-settings-card`), with direct inline
+> editing for live `EntityCategory.CONFIG` entities and validated scalar
+> options, inline confirmation for mid-run or reload-triggering changes, and
+> one-tap links into the integration menus for hardware re-binding and
+> sub-entries.
 
 KrautControl organizes settings into four layers so day-to-day tuning stays
 immediate while structural wiring stays safe:

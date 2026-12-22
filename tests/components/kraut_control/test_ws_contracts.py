@@ -65,10 +65,15 @@ from custom_components.kraut_control.frontend.schemas import (
     RunOverviewPayload,
     SettingsCatalogPayload,
     SettingsEntityControl,
+    SettingsExportPayload,
     SettingsGroupPayload,
     SettingsGrowboxPayload,
+    SettingsImportDiffItem,
+    SettingsImportResultPayload,
+    SettingsOptionControl,
     SettingsRowItem,
     SettingsSelectOption,
+    SettingsUpdateResultPayload,
     SetupAdvisorLocaleData,
     SetupAdvisorReport,
     SetupCapabilityItem,
@@ -136,6 +141,9 @@ def test_generated_ws_types_are_in_sync(tmp_path: Path) -> None:
         PhaseTipPayload,
         RunOverviewPayload,
         SettingsCatalogPayload,
+        SettingsUpdateResultPayload,
+        SettingsExportPayload,
+        SettingsImportResultPayload,
     ):
         hints = typing.get_type_hints(td, include_extras=True)
         assert hints, f"Expected annotations on {td.__name__}"
@@ -232,24 +240,30 @@ def _assert_growbox_overview_matches(overview: Mapping[str, Any]) -> None:
     )
 
 
+def _assert_settings_row_matches(row: Mapping[str, Any], *, label: str) -> None:
+    _assert_matches_typeddict(row, SettingsRowItem, label=label)
+    if (ctrl := row.get("entity_control")) is not None:
+        _assert_matches_typeddict(ctrl, SettingsEntityControl, label=f"{label}.entity_control")
+        for opt in ctrl.get("options", ()):
+            _assert_matches_typeddict(opt, SettingsSelectOption, label=f"{label}.ctrl.opt")
+    if (opt_ctrl := row.get("option_control")) is not None:
+        _assert_matches_typeddict(opt_ctrl, SettingsOptionControl, label=f"{label}.option_control")
+        for opt in opt_ctrl.get("options", ()):
+            _assert_matches_typeddict(opt, SettingsSelectOption, label=f"{label}.opt_ctrl.opt")
+
+
 def _assert_settings_catalog_matches(payload: Mapping[str, Any]) -> None:
     _assert_matches_typeddict(payload, SettingsCatalogPayload, label="settings_catalog")
     if (global_grp := payload.get("global_group")) is not None:
         _assert_matches_typeddict(global_grp, SettingsGroupPayload, label="settings.global_group")
         for row in global_grp["rows"]:
-            _assert_matches_typeddict(row, SettingsRowItem, label="settings.global.row")
+            _assert_settings_row_matches(row, label="settings.global.row")
     for box in payload["growboxes"]:
         _assert_matches_typeddict(box, SettingsGrowboxPayload, label="settings.growbox")
         for grp in box["groups"]:
             _assert_matches_typeddict(grp, SettingsGroupPayload, label="settings.group")
             for row in grp["rows"]:
-                _assert_matches_typeddict(row, SettingsRowItem, label="settings.row")
-                if (ctrl := row.get("entity_control")) is not None:
-                    _assert_matches_typeddict(ctrl, SettingsEntityControl, label="settings.ctrl")
-                    for opt in ctrl.get("options", ()):
-                        _assert_matches_typeddict(
-                            opt, SettingsSelectOption, label="settings.ctrl.opt"
-                        )
+                _assert_settings_row_matches(row, label="settings.row")
 
 
 async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) -> None:
@@ -322,6 +336,29 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
 
     settings_cat = build_settings_catalog_response(hass, growbox=name, language="en")
     _assert_settings_catalog_matches(settings_cat)
+
+    from custom_components.kraut_control.frontend.widgets import (
+        async_import_settings_action,
+        async_update_setting_action,
+        build_export_settings_response,
+    )
+
+    upd_res = await async_update_setting_action(
+        hass, growbox=name, key="electricity_price_per_kwh", value=0.38
+    )
+    _assert_matches_typeddict(upd_res, SettingsUpdateResultPayload, label="update_setting")
+    exp_res = build_export_settings_response(hass, growbox=name)
+    _assert_matches_typeddict(exp_res, SettingsExportPayload, label="export_settings")
+    imp_res = await async_import_settings_action(
+        hass,
+        growbox=name,
+        settings={"electricity_price_per_kwh": 0.41},
+        dry_run=True,
+        language="en",
+    )
+    _assert_matches_typeddict(imp_res, SettingsImportResultPayload, label="import_settings")
+    for ch in imp_res["changes"]:
+        _assert_matches_typeddict(ch, SettingsImportDiffItem, label="import_settings.change")
 
     # Validate AiUploadPhotoPayload against real kraut_control/ai_upload_photo WS response
     import base64

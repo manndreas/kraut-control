@@ -352,3 +352,26 @@ Original idea numbers are preserved so references from
   `LimitInfo` reporting, and documented the full circulation hierarchy in
   `docs/CONTROLS.md`, `docs/PHASES_AND_VPD.md`, `docs/dev/ENGINE_OVERVIEW.md`,
   and bilingual Field Guide Chapter 03.
+
+### 26. Settings Hub — All Configuration in One Searchable, Tiered Place
+
+- **Status:** `Implemented` (`Unreleased`, Stages 0–3)
+- **Effort:** `M`–`L`
+- **Summary:** Shipped the complete Settings Hub across four layers: (Stage 0)
+  15-topic Settings Map in `docs/CONTROLS.md`, aligned EN/DE Options-menu
+  wording, and a collapsed searchable Settings Finder in the Field Guide **My
+  Setup** tab; (Stage 1) declarative backend catalog (`settings_catalog.py` &
+  `frontend/widgets/settings_hub.py`), dedicated top-level **Settings**
+  (`settings`) dashboard tab, and lazy-loaded admin-only
+  `custom:kraut-control-settings-card` with multi-token/umlaut/synonym search,
+  **Changed / Live controls / Expert** filters, live effective-state hints,
+  progressive disclosure, and inline controls for all 23
+  `EntityCategory.CONFIG` entities; (Stage 2) shared single-source-of-truth
+  `SettingValueSpec` & validators reused by `flows/options_schemas.py` and
+  enforced via parity tests against `number.py` / `switch.py`, plus strictly
+  admin-gated `kraut_control/update_setting` inline editing for all 21 scalar
+  `entry.options` with inline confirmation bars for mid-run-risky and
+  reloading edits; (Stage 3) one-tap per-row reset-to-default buttons and a
+  collapsible per-growbox **Export / Import** drawer (`export_settings` /
+  `import_settings`) exporting pure scalar JSON without hardware entity IDs and
+  applying validated dry-run diff-previewed imports atomically.

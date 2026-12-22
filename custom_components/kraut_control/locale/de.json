@@ -1549,7 +1549,44 @@
     "increase_value": "{label} erhöhen",
     "toggle_label": "{label} umschalten",
     "select_label": "{label} auswählen",
-    "growbox_switcher_label": "Growbox auswählen"
+    "time_label": "Uhrzeit für {label} setzen",
+    "growbox_switcher_label": "Growbox auswählen",
+    "reset_to_default": "{label} auf Standard zurücksetzen",
+    "reset_done_toast": "{label} auf Standard zurückgesetzt.",
+    "saved_reload_toast": "{label} aktualisiert — Integration lädt kurz neu.",
+    "badge_mid_run": "Im Betrieb",
+    "confirm_change_title": "{label} ändern: {current} → {next}?",
+    "confirm_reset_title": "{label} auf Standard ({next}) zurücksetzen?",
+    "confirm_mid_run_note": "Änderung im laufenden Grow: passt aktives Klima- oder Lichtverhalten sofort an.",
+    "confirm_reload_note": "Lädt die Growbox-Integration kurz neu, um diese Änderung anzuwenden.",
+    "confirm_apply": "Anwenden",
+    "confirm_cancel": "Abbrechen",
+    "export_import_btn": "Export / Import",
+    "export_import_close": "Schließen",
+    "export_heading": "Einstellungen als JSON exportieren",
+    "export_hint": "Exportiert ausschließlich skalare Optionen und Tuning-Werte. Hardware-Entitäts-IDs und Kamerapfade werden niemals exportiert.",
+    "export_download": "JSON herunterladen",
+    "export_copy": "JSON kopieren",
+    "export_copied_toast": "Einstellungs-JSON in die Zwischenablage kopiert.",
+    "export_downloaded_toast": "Einstellungs-JSON für {growbox} heruntergeladen.",
+    "export_diff_summary": "{count} vom Standard abweichend",
+    "export_no_diffs": "Alle skalaren Einstellungen stehen auf Standard",
+    "import_heading": "Einstellungen aus JSON importieren",
+    "import_hint": "KrautControl-Einstellungs-JSON einfügen oder laden. Unbekannte Schlüssel und Hardware-Entitäts-IDs werden sicher ignoriert.",
+    "import_placeholder": "Exportiertes Einstellungs-JSON hier einfügen…",
+    "import_load_file": "JSON-Datei wählen",
+    "import_preview_btn": "Änderungen prüfen",
+    "import_apply_btn": "{count} Änderungen anwenden",
+    "import_apply_one_btn": "1 Änderung anwenden",
+    "import_invalid_json": "Ungültige JSON-Syntax:",
+    "import_no_changes": "Alle gültigen Einstellungen entsprechen bereits den aktuellen Werten.",
+    "import_skipped_note": "Ignorierte Schlüssel (Entitäts-IDs / unbekannt): {keys}",
+    "import_invalid_note": "Validierungsfehler — vor dem Anwenden korrigieren:",
+    "import_col_setting": "Einstellung",
+    "import_col_current": "Aktuell",
+    "import_col_next": "Neu",
+    "import_done_toast": "{count} importierte Einstellungen angewendet.",
+    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu."
   },
   "settings_hub": {
     "groups": {
@@ -1825,9 +1862,13 @@
         "label": "Nachtruhe-Zeitplan",
         "desc": "Aktiviert den Nachtruhe-Zeitplan; Lüfterlimits greifen nur innerhalb des konfigurierten Zeitfensters."
       },
-      "quiet_hours_window": {
-        "label": "Nachtruhe-Zeitfenster",
-        "desc": "Lokale Start- und Endzeit für die Nachtruhe-Lüfterbegrenzung (P0–P1-Schutz bleibt vorrangig)."
+      "quiet_hours_start": {
+        "label": "Nachtruhe-Beginn",
+        "desc": "Lokale Startzeit, ab der die Nachtruhe-Lüfterlimits greifen (P0–P1-Schutz bleibt vorrangig)."
+      },
+      "quiet_hours_end": {
+        "label": "Nachtruhe-Ende",
+        "desc": "Lokale Endzeit, ab der wieder die regulären Lüfterlimits gelten."
       },
       "quiet_max_fan_pct": {
         "label": "Max. Abluft (Nachtruhe)",
@@ -1988,6 +2029,10 @@
       "auto_export_on_finish": {
         "label": "Auto-Export bei Abschluss",
         "desc": "Schreibt beim Abschließen eines Grows automatisch einen Markdown- oder JSON-Bericht."
+      },
+      "auto_export_format": {
+        "label": "Auto-Export-Format",
+        "desc": "Dateiformat beim automatischen Export eines abgeschlossenen Grows (Markdown oder JSON)."
       }
     }
   }

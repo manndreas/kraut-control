@@ -135,10 +135,14 @@ hashed card chunks on demand):
   groups, progressive disclosure for unconfigured optional modules, bilingual
   multi-token/synonym/entity-ID search, **Changed / Live controls / Expert**
   filter chips, live effective-state hints (active speed caps, quiet hours,
-  lights-on shifts, shared Lung Rooms), inline editing for all live
-  `EntityCategory.CONFIG` entities (`number`, `switch`, `select`) plus
-  `more-info`, and Integration deep links with exact menu paths for flow-backed
-  settings. Non-admin users see a calm administrator-only notice without
+  lights-on shifts, shared Lung Rooms), inline editing for both live
+  `EntityCategory.CONFIG` entities (`number`, `switch`, `select`) and all
+  scalar `entry.options` (with inline confirmation for mid-run-risky or
+  reloading edits and one-tap per-row resets to defaults), a collapsible
+  per-growbox **Export / Import** drawer for pure scalar JSON backups and
+  dry-run diff-previewed imports (excluding hardware entity IDs), and
+  Integration deep links with exact menu paths for hardware re-binding and
+  sub-entries. Non-admin users see a calm administrator-only notice without
   fetching configuration internals.
 
 ## Zero-Setup Sidebar Dashboard (Default)

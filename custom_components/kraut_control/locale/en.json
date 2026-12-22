@@ -1549,7 +1549,44 @@
     "increase_value": "Increase {label}",
     "toggle_label": "Toggle {label}",
     "select_label": "Select {label}",
-    "growbox_switcher_label": "Select growbox"
+    "time_label": "Set time for {label}",
+    "growbox_switcher_label": "Select growbox",
+    "reset_to_default": "Reset {label} to default",
+    "reset_done_toast": "Reset {label} to default.",
+    "saved_reload_toast": "Updated {label} — integration is reloading.",
+    "badge_mid_run": "Mid-run",
+    "confirm_change_title": "Apply {label}: {current} → {next}?",
+    "confirm_reset_title": "Reset {label} back to default ({next})?",
+    "confirm_mid_run_note": "Mid-run change: adjusts active climate/light behavior immediately.",
+    "confirm_reload_note": "Reloads the growbox integration briefly to apply this change.",
+    "confirm_apply": "Apply",
+    "confirm_cancel": "Cancel",
+    "export_import_btn": "Export / Import",
+    "export_import_close": "Close",
+    "export_heading": "Export settings JSON",
+    "export_hint": "Exports pure scalar options and tuning values only. Hardware entity IDs and camera paths are never included.",
+    "export_download": "Download JSON",
+    "export_copy": "Copy JSON",
+    "export_copied_toast": "Settings JSON copied to clipboard.",
+    "export_downloaded_toast": "Downloaded settings JSON for {growbox}.",
+    "export_diff_summary": "{count} modified vs. defaults",
+    "export_no_diffs": "All scalar settings match defaults",
+    "import_heading": "Import settings JSON",
+    "import_hint": "Paste or upload a KrautControl settings JSON. Unknown keys and hardware entity IDs are safely ignored.",
+    "import_placeholder": "Paste exported settings JSON here…",
+    "import_load_file": "Choose JSON file",
+    "import_preview_btn": "Preview changes",
+    "import_apply_btn": "Apply {count} changes",
+    "import_apply_one_btn": "Apply 1 change",
+    "import_invalid_json": "Invalid JSON syntax:",
+    "import_no_changes": "All valid settings already match current values.",
+    "import_skipped_note": "Ignored keys (entity IDs / unknown): {keys}",
+    "import_invalid_note": "Validation errors — fix before applying:",
+    "import_col_setting": "Setting",
+    "import_col_current": "Current",
+    "import_col_next": "New",
+    "import_done_toast": "Applied {count} imported settings.",
+    "import_done_reload_toast": "Applied {count} imported settings — integration is reloading."
   },
   "settings_hub": {
     "groups": {
@@ -1825,9 +1862,13 @@
         "label": "Quiet-hours schedule",
         "desc": "Arms the scheduled quiet window; fan speed caps apply only inside the configured start–end hours."
       },
-      "quiet_hours_window": {
-        "label": "Quiet-hours window",
-        "desc": "Local start and end time during which quiet fan caps apply (P0–P1 safety retains priority)."
+      "quiet_hours_start": {
+        "label": "Quiet-hours start",
+        "desc": "Local start time when quiet-hours fan speed caps activate (P0–P1 safety retains priority)."
+      },
+      "quiet_hours_end": {
+        "label": "Quiet-hours end",
+        "desc": "Local end time when quiet-hours fan speed caps release back to normal limits."
       },
       "quiet_max_fan_pct": {
         "label": "Quiet max exhaust",
@@ -1988,6 +2029,10 @@
       "auto_export_on_finish": {
         "label": "Auto-export on run finish",
         "desc": "Automatically write a Markdown or JSON report when finishing a grow run."
+      },
+      "auto_export_format": {
+        "label": "Auto-export format",
+        "desc": "File format written when auto-exporting a finished grow run (Markdown or JSON)."
       }
     }
   }

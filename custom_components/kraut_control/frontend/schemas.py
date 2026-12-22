@@ -1251,10 +1251,12 @@ class GrowboxOverviewPayload(TypedDict):
 type SettingsSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
 type SettingsControlDomain = Literal["number", "switch", "select"]
 type SettingsHintTone = Literal["info", "warn", "ok"]
+type SettingsOptionValueType = Literal["number", "int", "bool", "select", "time"]
+type SettingsOptionScope = Literal["growbox", "global"]
 
 
 class SettingsSelectOption(TypedDict):
-    """Single option in an inline ``select`` entity control inside ``SettingsCatalogPayload``."""
+    """Single option in an inline ``select`` entity or option control."""
 
     value: str
     label: str
@@ -1271,10 +1273,26 @@ class SettingsEntityControl(TypedDict):
     unit: NotRequired[str | None]
     options: NotRequired[list[SettingsSelectOption]]
     disabled_in_registry: NotRequired[bool]
+    default_value: NotRequired[float | bool | str | None]
+
+
+class SettingsOptionControl(TypedDict):
+    """Inline validated ``entry.options`` control metadata (#26 Stage 2)."""
+
+    value_type: SettingsOptionValueType
+    raw_value: float | int | bool | str
+    default_value: float | int | bool | str
+    min: NotRequired[float | None]
+    max: NotRequired[float | None]
+    step: NotRequired[float | None]
+    unit: NotRequired[str | None]
+    options: NotRequired[list[SettingsSelectOption]]
+    mid_run_risky: bool
+    scope: SettingsOptionScope
 
 
 class SettingsRowItem(TypedDict):
-    """Single setting row inside a ``SettingsGroupPayload`` (#26 Stage 1)."""
+    """Single setting row inside a ``SettingsGroupPayload`` (#26 Stage 1–3)."""
 
     id: str
     key: str
@@ -1294,7 +1312,10 @@ class SettingsRowItem(TypedDict):
     effective_hint: NotRequired[str | None]
     effective_tone: NotRequired[SettingsHintTone | None]
     keywords: str
+    entry_id: NotRequired[str | None]
+    can_reset: NotRequired[bool]
     entity_control: NotRequired[SettingsEntityControl | None]
+    option_control: NotRequired[SettingsOptionControl | None]
     sub_block_id: NotRequired[str | None]
     sub_block_label: NotRequired[str | None]
 
@@ -1330,7 +1351,7 @@ class SettingsGrowboxPayload(TypedDict):
 
 
 class SettingsCatalogPayload(TypedDict):
-    """Admin-only payload for ``kraut_control/settings_catalog`` (#26 Stage 1)."""
+    """Admin-only payload for ``kraut_control/settings_catalog`` (#26 Stage 1–3)."""
 
     found: bool
     language: str
@@ -1343,3 +1364,50 @@ class SettingsCatalogPayload(TypedDict):
     server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
+
+
+class SettingsUpdateResultPayload(TypedDict):
+    """Admin-only response for ``kraut_control/update_setting`` (#26 Stage 2)."""
+
+    ok: bool
+    entry_id: str
+    key: str
+    value: float | int | bool | str
+    reloaded: bool
+
+
+class SettingsExportPayload(TypedDict):
+    """Admin-only scalar settings export payload for ``kraut_control/export_settings`` (#26 Stage 3)."""
+
+    schema_version: int
+    exported_at_utc: str
+    growbox: str
+    entry_id: str
+    diff_count: int
+    diff: dict[str, float | int | bool | str]
+    all_settings: dict[str, float | int | bool | str]
+
+
+class SettingsImportDiffItem(TypedDict):
+    """Single previewed or applied change inside ``SettingsImportResultPayload``."""
+
+    key: str
+    label: str
+    current_display: str
+    next_display: str
+    mid_run_risky: bool
+    requires_reload: bool
+
+
+class SettingsImportResultPayload(TypedDict):
+    """Admin-only response for ``kraut_control/import_settings`` (#26 Stage 3)."""
+
+    ok: bool
+    dry_run: bool
+    entry_id: str
+    applied_count: int
+    skipped_keys: list[str]
+    invalid_keys: dict[str, str]
+    changes: list[SettingsImportDiffItem]
+    requires_reload: bool
+    has_mid_run_risky: bool

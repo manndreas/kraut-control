@@ -7,6 +7,7 @@ import type {
   HomeAssistant,
   SettingsEntityControl,
   SettingsGroupPayload,
+  SettingsOptionControl,
   SettingsRowItem,
 } from "../../types.ts";
 import { matchesSearchTokens } from "../field_guide/search.ts";
@@ -191,4 +192,61 @@ export function clampAndRoundNumber(
   const stepNum = typeof step === "number" && step > 0 ? step : 1;
   const decimals = Math.max(0, (String(stepNum).split(".")[1] || "").length);
   return Number(next.toFixed(decimals));
+}
+
+/** Return true when editing or resetting this row must show an inline confirmation bar. */
+export function rowNeedsConfirmation(row: SettingsRowItem): boolean {
+  return Boolean(row.requires_reload || row.option_control?.mid_run_risky);
+}
+
+/** Format a candidate option value for confirmation previews (`current → next`). */
+export function formatOptionCandidateDisplay(
+  ctrl: SettingsOptionControl,
+  value: number | boolean | string,
+  onLabel: string,
+  offLabel: string,
+): string {
+  if (ctrl.value_type === "bool") {
+    return value ? onLabel : offLabel;
+  }
+  if (ctrl.value_type === "select") {
+    const matched = ctrl.options?.find((opt) => opt.value === String(value));
+    return matched ? matched.label : String(value);
+  }
+  if (ctrl.value_type === "time") {
+    return String(value).slice(0, 5);
+  }
+  if (ctrl.unit) {
+    return ctrl.unit === "%" ? `${value}%` : `${value} ${ctrl.unit}`;
+  }
+  return String(value);
+}
+
+/** Build a clean filename for downloading per-growbox settings JSON. */
+export function buildExportFilename(growboxName: string): string {
+  const slug = growboxName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `kraut-control-settings-${slug || "growbox"}.json`;
+}
+
+export type ParsedImportJson =
+  { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
+
+/** Parse pasted/uploaded settings JSON and ensure it is a plain key/value object. */
+export function parseImportJson(rawText: string): ParsedImportJson {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Empty JSON input." };
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "Expected a JSON object ({ ... })." };
+    }
+    return { ok: true, data: parsed as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }

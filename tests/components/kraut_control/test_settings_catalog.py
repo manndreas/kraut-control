@@ -120,6 +120,7 @@ from custom_components.kraut_control.const import (
     CONF_ZONE_NAME,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
+    DEFAULT_NOMINAL_PPFD_UMOL,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     OPT_LIGHT_INTENSITY_MODE,
@@ -145,14 +146,26 @@ from custom_components.kraut_control.frontend import (
 )
 from custom_components.kraut_control.frontend.const import (
     SETTINGS_VIEW_PATH,
+    WS_TYPE_EXPORT_SETTINGS,
+    WS_TYPE_IMPORT_SETTINGS,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+    WS_TYPE_UPDATE_SETTING,
 )
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.settings_catalog import (
+    EDITABLE_SETTING_KEYS,
+    EXPORTABLE_SETTING_KEYS,
     GLOBAL_GROUP_SPEC,
     GROWBOX_GROUP_SPECS,
     SETTING_DEFINITIONS,
+    SETTING_DEFINITIONS_BY_KEY,
+    SettingValidationError,
+    get_numeric_bounds,
+    get_setting_spec,
+    is_setting_equal,
+    normalize_time_str,
+    validate_setting_value,
 )
 
 from ._helpers import create_tent
@@ -164,11 +177,15 @@ class _FakeWsConn:
     def __init__(self, *, is_admin: bool | None) -> None:
         self.user = None if is_admin is None else SimpleNamespace(id="u1", is_admin=is_admin)
         self.results: list[tuple[int, Any]] = []
+        self.errors: list[tuple[int, str, str]] = []
         self.messages: list[dict[str, Any]] = []
         self.subscriptions: dict[int, Any] = {}
 
     def send_result(self, msg_id: int, result: Any = None) -> None:
         self.results.append((msg_id, result))
+
+    def send_error(self, msg_id: int, code: str, message: str) -> None:
+        self.errors.append((msg_id, code, message))
 
     def send_message(self, msg: dict[str, Any]) -> None:
         self.messages.append(msg)
@@ -874,7 +891,10 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     assert all(r["key"] != "max_circulation_speed" for r in b1_groups["circulation"]["rows"])
     # Auto-export without camera still expands camera_export group
     assert b1_groups["camera_export"]["configured"] is True
-    assert [r["key"] for r in b1_groups["camera_export"]["rows"]] == ["auto_export_on_finish"]
+    assert [r["key"] for r in b1_groups["camera_export"]["rows"]] == [
+        "auto_export_on_finish",
+        "auto_export_format",
+    ]
     # Interval-only irrigation omits VWC and reservoir rows
     irr_keys = [r["key"] for r in b1_groups["irrigation"]["rows"]]
     assert irr_keys == ["irrigation_zone_mode", "irrigation_zone_watchdogs"]
@@ -906,3 +926,603 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     bare_rows = {r["key"]: r for g in bare_cat["growboxes"][0]["groups"] for r in g["rows"]}
     assert bare_rows["day_temp_offset"].get("entity_control") is None
     assert bare_rows["inspection_dim_enabled"].get("entity_control") is None
+
+
+def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None:
+    """Entity descriptions, options schemas, and catalog specs must never drift (#26 Stage 2)."""
+    from custom_components.kraut_control.bindings import ENTITY_BINDING_DOMAINS
+    from custom_components.kraut_control.number import (
+        LUNG_ROOM_NUMBER_DESCRIPTIONS,
+        NUMBER_DESCRIPTIONS,
+    )
+    from custom_components.kraut_control.switch import (
+        LUNG_ROOM_SWITCH_DESCRIPTIONS,
+        SWITCH_DESCRIPTIONS,
+    )
+
+    for num_desc in (*NUMBER_DESCRIPTIONS, *LUNG_ROOM_NUMBER_DESCRIPTIONS):
+        spec = get_setting_spec(num_desc.key)
+        assert spec.option_key == num_desc.option_key
+        assert spec.default == pytest.approx(num_desc.default_value)
+        assert spec.min_value == pytest.approx(num_desc.native_min_value)
+        assert spec.max_value == pytest.approx(num_desc.native_max_value)
+        assert spec.step == pytest.approx(num_desc.native_step)
+
+    for sw_desc in (*SWITCH_DESCRIPTIONS, *LUNG_ROOM_SWITCH_DESCRIPTIONS):
+        spec = get_setting_spec(sw_desc.key)
+        assert spec.option_key == sw_desc.option_key
+        assert spec.default is sw_desc.default_value
+
+    # Entity-binding keys must NEVER appear in editable/exportable scalar catalogs
+    binding_keys = set(ENTITY_BINDING_DOMAINS)
+    for key in (*EDITABLE_SETTING_KEYS, *EXPORTABLE_SETTING_KEYS):
+        val_spec = SETTING_DEFINITIONS_BY_KEY[key].value_spec
+        assert val_spec is not None
+        assert val_spec.option_key not in binding_keys
+
+    # Value helpers & validator error paths
+    with pytest.raises(KeyError):
+        get_setting_spec("temp_sensors")
+    with pytest.raises(KeyError):
+        get_numeric_bounds("propagation_dome_used")
+
+    assert normalize_time_str("22:30") == "22:30:00"
+    assert normalize_time_str("07:15:45") == "07:15:45"
+    with pytest.raises(SettingValidationError) as e_time_type:
+        normalize_time_str(123)
+    assert e_time_type.value.code == "invalid_time"
+    with pytest.raises(SettingValidationError) as e_time_fmt:
+        normalize_time_str("25:99")
+    assert e_time_fmt.value.code == "invalid_time"
+
+    assert validate_setting_value("propagation_dome_used", True) is True
+    assert validate_setting_value("quiet_hours_start", "21:30") == "21:30:00"
+    assert validate_setting_value("fusion_strategy", "worst_case") == "worst_case"
+    assert validate_setting_value("camera_snapshots_per_day", "4") == 4
+    assert validate_setting_value("camera_snapshots_per_day", 2.0) == 2
+    assert validate_setting_value("camera_snapshots_per_day", 1) == 1
+    assert validate_setting_value("tent_door_open_delay_seconds", 25.0) == 25
+    assert validate_setting_value("lux_to_ppfd_factor", 0.0185) == pytest.approx(0.0185)
+
+    for bad_key, bad_val, expected_code in (
+        ("nonexistent_key", 1, "unknown_setting"),
+        ("temp_sensors", ["sensor.a"], "not_editable"),
+        ("propagation_dome_used", "yes", "invalid_type"),
+        ("camera_snapshots_per_day", True, "invalid_type"),
+        ("camera_snapshots_per_day", "bad", "invalid_option"),
+        ("camera_snapshots_per_day", 99, "invalid_option"),
+        ("fusion_strategy", "invalid_mode", "invalid_option"),
+        ("quiet_max_fan_pct", True, "invalid_type"),
+        ("quiet_max_fan_pct", float("nan"), "invalid_type"),
+        ("quiet_max_fan_pct", 5.0, "out_of_range"),
+        ("quiet_max_fan_pct", 150.0, "out_of_range"),
+    ):
+        with pytest.raises(SettingValidationError) as err:
+            validate_setting_value(bad_key, bad_val)
+        assert err.value.code == expected_code
+
+    assert is_setting_equal(get_setting_spec("quiet_hours_start"), "22:00", "22:00:00") is True
+    assert is_setting_equal(get_setting_spec("propagation_dome_used"), True, True) is True
+    assert is_setting_equal(get_setting_spec("fusion_strategy"), "average", "average") is True
+    assert is_setting_equal(get_setting_spec("quiet_max_fan_pct"), 50.0, 50) is True
+    assert is_setting_equal(get_setting_spec("quiet_max_fan_pct"), "x", 50.0) is False
+
+
+async def test_settings_hub_admin_ws_update_setting_and_permissions(
+    hass: HomeAssistant,
+) -> None:
+    """update_setting enforces admin auth, validates types/preconditions, and handles global/reload."""
+    entry1 = await create_tent(hass, "Edit Box A")
+    entry2 = await create_tent(hass, "Edit Box B")
+
+    upd_handler, upd_schema = hass.data["websocket_api"][WS_TYPE_UPDATE_SETTING]
+    exp_handler, exp_schema = hass.data["websocket_api"][WS_TYPE_EXPORT_SETTINGS]
+    imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
+
+    # Non-admin & anonymous users rejected on all 3 new commands
+    for is_admin in (False, None):
+        conn = _FakeWsConn(is_admin=is_admin)
+        with pytest.raises(Unauthorized):
+            upd_handler(
+                hass,
+                conn,
+                upd_schema({"id": 1, "type": WS_TYPE_UPDATE_SETTING, "key": "fusion_strategy"}),
+            )
+        with pytest.raises(Unauthorized):
+            exp_handler(hass, conn, exp_schema({"id": 2, "type": WS_TYPE_EXPORT_SETTINGS}))
+        with pytest.raises(Unauthorized):
+            imp_handler(
+                hass,
+                conn,
+                imp_schema({"id": 3, "type": WS_TYPE_IMPORT_SETTINGS, "settings": {}}),
+            )
+
+    admin = _FakeWsConn(is_admin=True)
+
+    # 1. Global setting updates all loaded growboxes in-place without reload
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 10,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "key": "show_field_guide",
+                "value": False,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.results[-1][1] == {
+        "ok": True,
+        "entry_id": "global",
+        "key": "show_field_guide",
+        "value": False,
+        "reloaded": False,
+    }
+    assert entry1.options[CONF_SHOW_FIELD_GUIDE] is False
+    assert entry2.options[CONF_SHOW_FIELD_GUIDE] is False
+
+    # 2. Growbox scalar option updates (time, select, number, int, unset_on_default reset)
+    for idx, (k, val) in enumerate(
+        (
+            ("quiet_hours_start", "21:30"),
+            ("fusion_strategy", "worst_case"),
+            ("electricity_price_per_kwh", 0.42),
+            ("tent_door_open_delay_seconds", 25),
+            ("nominal_ppfd_umol", 950.0),
+            ("auto_export_on_finish", True),
+            ("auto_export_format", "json"),
+            ("day_temp_offset", 1.5),
+        ),
+        start=20,
+    ):
+        upd_handler(
+            hass,
+            admin,
+            upd_schema(
+                {
+                    "id": idx,
+                    "type": WS_TYPE_UPDATE_SETTING,
+                    "entry_id": entry1.entry_id,
+                    "key": k,
+                    "value": val,
+                }
+            ),
+        )
+        await hass.async_block_till_done()
+        assert admin.results[-1][1]["ok"] is True
+        assert admin.results[-1][1]["reloaded"] is False
+
+    assert entry1.options[CONF_QUIET_HOURS_START] == "21:30:00"
+    assert entry1.options[CONF_FUSION_STRATEGY] == "worst_case"
+    assert entry1.options[CONF_ELECTRICITY_PRICE_PER_KWH] == pytest.approx(0.42)
+    assert entry1.options[CONF_TENT_DOOR_OPEN_DELAY_SECONDS] == 25
+    assert entry1.options[CONF_NOMINAL_PPFD_UMOL] == pytest.approx(950.0)
+    assert entry1.options[CONF_AUTO_EXPORT_FORMAT] == "json"
+
+    # Reset nominal_ppfd_umol pops it from entry.options (unset_on_default)
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 30,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": entry1.entry_id,
+                "key": "nominal_ppfd_umol",
+                "reset": True,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert CONF_NOMINAL_PPFD_UMOL not in entry1.options
+
+    # 3. Preconditions: snapshots without camera & ppfd_target without PPFD sensor rejected
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 31,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": entry1.entry_id,
+                "key": "camera_snapshots_per_day",
+                "value": "4",
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "camera_required_for_snapshots"
+
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 32,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": entry1.entry_id,
+                "key": "light_intensity_mode",
+                "value": "ppfd_target",
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "ppfd_sensor_required"
+
+    # Lung-room setting without lung room configured rejected
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 33,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": entry1.entry_id,
+                "key": "lung_room_max_rh",
+                "value": 58.0,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "lung_room_not_configured"
+
+    # Missing key / unknown setting / missing growbox
+    upd_handler(
+        hass,
+        admin,
+        upd_schema({"id": 34, "type": WS_TYPE_UPDATE_SETTING, "key": "   "}),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "unknown_setting"
+
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 35,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": "nonexistent_id",
+                "key": "fusion_strategy",
+                "value": "average",
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "growbox_not_found"
+
+    # 4. Reload-required setting (manual_hold_minutes) reports reloaded=True
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 36,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": entry1.entry_id,
+                "key": "manual_hold_minutes",
+                "value": 60,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.results[-1][1]["ok"] is True
+    assert admin.results[-1][1]["reloaded"] is True
+    assert entry1.options[CONF_MANUAL_HOLD_MINUTES] == 60
+
+
+async def test_settings_hub_export_and_import_ws_preview_and_apply(
+    hass: HomeAssistant,
+) -> None:
+    """export_settings excludes entity IDs; import_settings previews diffs and applies atomically."""
+    entry = await create_tent(hass, "Portable Tent")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_TENT_CAMERA: "camera.secret_tent",
+            CONF_ELECTRICITY_PRICE_PER_KWH: 0.45,
+            CONF_QUIET_HOURS_START: "21:00:00",
+        },
+    )
+    await hass.async_block_till_done()
+
+    exp_handler, exp_schema = hass.data["websocket_api"][WS_TYPE_EXPORT_SETTINGS]
+    imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
+    admin = _FakeWsConn(is_admin=True)
+
+    # 1. Export pure scalar settings (strictly zero entity IDs)
+    exp_handler(
+        hass,
+        admin,
+        exp_schema({"id": 1, "type": WS_TYPE_EXPORT_SETTINGS, "growbox": "Portable Tent"}),
+    )
+    export_payload = admin.results[-1][1]
+    assert export_payload["schema_version"] == 1
+    assert export_payload["growbox"] == "Portable Tent"
+    assert export_payload["diff"]["electricity_price_per_kwh"] == pytest.approx(0.45)
+    assert export_payload["diff"]["quiet_hours_start"] == "21:00"
+    assert "tent_camera" not in export_payload["all_settings"]
+    assert "temp_sensors" not in export_payload["all_settings"]
+    assert "camera.secret_tent" not in str(export_payload)
+
+    # Not-found export returns error
+    exp_handler(
+        hass,
+        admin,
+        exp_schema({"id": 2, "type": WS_TYPE_EXPORT_SETTINGS, "entry_id": "missing"}),
+    )
+    assert admin.errors[-1][1] == "growbox_not_found"
+
+    # 2. Import dry_run=True previews diff, skips entity/global/unknown keys, reports invalid keys
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 3,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": True,
+                "language": "de",
+                "settings": {
+                    "diff": {
+                        "electricity_price_per_kwh": 0.32,
+                        "fusion_strategy": "canopy_priority",
+                        "tent_camera": "camera.attacker",
+                        "register_sidebar_dashboard": False,
+                        "unknown_field": 123,
+                        "quiet_max_fan_pct": 999,
+                    }
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    preview = admin.results[-1][1]
+    assert preview["ok"] is False
+    assert preview["dry_run"] is True
+    assert preview["applied_count"] == 0
+    assert set(preview["skipped_keys"]) == {
+        "tent_camera",
+        "register_sidebar_dashboard",
+        "unknown_field",
+    }
+    assert preview["invalid_keys"] == {"quiet_max_fan_pct": "out_of_range"}
+    assert preview["has_mid_run_risky"] is True
+    assert preview["requires_reload"] is False
+    assert {c["key"] for c in preview["changes"]} == {
+        "electricity_price_per_kwh",
+        "fusion_strategy",
+    }
+    # Dry-run never mutates options
+    assert entry.options[CONF_ELECTRICITY_PRICE_PER_KWH] == pytest.approx(0.45)
+
+    # 3. Apply valid import in-place (envelope with all_settings)
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 4,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": False,
+                "settings": {
+                    "all_settings": {
+                        "electricity_price_per_kwh": 0.32,
+                        "fusion_strategy": "canopy_priority",
+                        "camera_snapshots_per_day": 4,
+                        "propagation_dome_used": True,
+                    }
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    applied = admin.results[-1][1]
+    assert applied["ok"] is True
+    assert applied["applied_count"] == 4
+    assert applied["requires_reload"] is False
+    assert entry.options[CONF_ELECTRICITY_PRICE_PER_KWH] == pytest.approx(0.32)
+    assert entry.options[CONF_FUSION_STRATEGY] == "canopy_priority"
+    assert entry.options[CONF_CAMERA_SNAPSHOTS_PER_DAY] == 4
+    assert entry.options[CONF_PROPAGATION_DOME_USED] is True
+
+    # 4. Apply valid import that triggers reload (manual_hold_minutes)
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 5,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": entry.entry_id,
+                "dry_run": False,
+                "settings": {"manual_hold_minutes": 90},
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    reloaded_res = admin.results[-1][1]
+    assert reloaded_res["ok"] is True
+    assert reloaded_res["applied_count"] == 1
+    assert reloaded_res["requires_reload"] is True
+    assert entry.options[CONF_MANUAL_HOLD_MINUTES] == 90
+
+    # 5. Import error on missing growbox & additional edge branches (lung room update, time/unit formatting, no-op, unset_on_default)
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 6,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "entry_id": "missing",
+                "settings": {"fusion_strategy": "average"},
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "growbox_not_found"
+
+    # Exercise formatting for time, percentage, unitless lux factor, snapshots, and unset_on_default in import
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_QUIET_HOURS_START: "bad-time-fallback",
+            CONF_NOMINAL_PPFD_UMOL: 950.0,
+        },
+    )
+    await hass.async_block_till_done()
+    imp_handler(
+        hass,
+        admin,
+        imp_schema(
+            {
+                "id": 7,
+                "type": WS_TYPE_IMPORT_SETTINGS,
+                "dry_run": False,
+                "settings": {
+                    "quiet_hours_start": "21:15",
+                    "quiet_max_fan_pct": 35.0,
+                    "lux_to_ppfd_factor": 0.021,
+                    "camera_snapshots_per_day": 0,
+                    "nominal_ppfd_umol": DEFAULT_NOMINAL_PPFD_UMOL,
+                    "tent_door_open_delay_seconds": 25,
+                },
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    edge_applied = admin.results[-1][1]
+    assert edge_applied["ok"] is True
+    assert edge_applied["applied_count"] == 6
+    assert CONF_NOMINAL_PPFD_UMOL not in entry.options
+
+    # Calling update_setting with same value (no-op) + unknown/not_editable + lung-room update
+    upd_handler, upd_schema = hass.data["websocket_api"][WS_TYPE_UPDATE_SETTING]
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 8,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "key": "show_field_guide",
+                "value": True,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.results[-1][1]["ok"] is True
+
+    for err_id, bad_k in ((9, "does_not_exist"), (10, "temp_sensors")):
+        upd_handler(
+            hass,
+            admin,
+            upd_schema(
+                {
+                    "id": err_id,
+                    "type": WS_TYPE_UPDATE_SETTING,
+                    "entry_id": entry.entry_id,
+                    "key": bad_k,
+                    "value": "x",
+                }
+            ),
+        )
+        await hass.async_block_till_done()
+    assert admin.errors[-2][1] == "unknown_setting"
+    assert admin.errors[-1][1] == "not_editable"
+
+    # Lung-room scalar update_setting via WS (both number and bool)
+    lr_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="LR Update Tent",
+        data={
+            CONF_NAME: "LR Update Tent",
+            CONF_TEMP_SENSORS: ["sensor.lr_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.lr_h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr_upd",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "LR Room",
+                "unique_id": "lr_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "LR Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.lr_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_rh"],
+                    }
+                ),
+            }
+        ],
+    )
+    for sid, st in (
+        ("sensor.lr_t", "24.0"),
+        ("sensor.lr_h", "55.0"),
+        ("sensor.lr_rt", "21.0"),
+        ("sensor.lr_rh", "50.0"),
+    ):
+        hass.states.async_set(sid, st)
+    lr_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(lr_entry.entry_id)
+    await hass.async_block_till_done()
+
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 11,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": lr_entry.entry_id,
+                "key": "lung_room_max_rh",
+                "value": 58.0,
+            }
+        ),
+    )
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 12,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "entry_id": lr_entry.entry_id,
+                "key": "lung_room_quiet_hours_enabled",
+                "value": True,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.results[-1][1]["ok"] is True
+    assert lr_entry.subentries["sub_lr_upd"].data[CONF_MAX_ROOM_RH_PCT] == pytest.approx(58.0)
+    assert lr_entry.subentries["sub_lr_upd"].data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is True
+
+    # Global setting when no growbox is loaded returns growbox_not_found
+    for loaded_e in list(hass.config_entries.async_entries(DOMAIN)):
+        await hass.config_entries.async_unload(loaded_e.entry_id)
+    upd_handler(
+        hass,
+        admin,
+        upd_schema(
+            {
+                "id": 13,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "key": "show_field_guide",
+                "value": False,
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    assert admin.errors[-1][1] == "growbox_not_found"

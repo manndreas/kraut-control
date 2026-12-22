@@ -2,16 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  buildExportFilename,
   clampAndRoundNumber,
   countSettingsRows,
+  formatOptionCandidateDisplay,
   groupRowsBySubBlock,
   isAdminAccessBlocked,
+  parseImportJson,
   readLiveNumberValue,
   readLiveSelectValue,
   readLiveSwitchState,
+  rowNeedsConfirmation,
 } from "../src/cards/settings/helpers.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
-import type { HomeAssistant, SettingsCatalogPayload } from "../src/types.ts";
+import type {
+  HomeAssistant,
+  SettingsCatalogPayload,
+  SettingsExportPayload,
+  SettingsImportResultPayload,
+  SettingsUpdateResultPayload,
+} from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
@@ -650,6 +660,583 @@ test("kraut-control-settings-card supports tier tabs, synonym search, filter chi
       window.removeEventListener("location-changed", onLoc);
     }
   } finally {
+    card.remove();
+  }
+});
+
+test("settings stage 2 & 3 helpers cover confirmation rules, display formatting, filenames, and JSON parsing", () => {
+  assert.equal(buildExportFilename("Flower Tent #1!"), "kraut-control-settings-flower-tent-1.json");
+  assert.equal(buildExportFilename("!!!"), "kraut-control-settings-growbox.json");
+
+  assert.deepEqual(parseImportJson('{"a": 1}'), { ok: true, data: { a: 1 } });
+  assert.equal(parseImportJson("   ").ok, false);
+  assert.equal(parseImportJson("[1, 2]").ok, false);
+  assert.equal(parseImportJson("{bad json").ok, false);
+
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        value_type: "bool",
+        raw_value: false,
+        default_value: false,
+        mid_run_risky: false,
+        scope: "growbox",
+      },
+      true,
+      "On",
+      "Off",
+    ),
+    "On",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        value_type: "select",
+        raw_value: "average",
+        default_value: "average",
+        options: [{ value: "worst_case", label: "Worst-case conservative" }],
+        mid_run_risky: true,
+        scope: "growbox",
+      },
+      "worst_case",
+      "On",
+      "Off",
+    ),
+    "Worst-case conservative",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        value_type: "time",
+        raw_value: "22:00",
+        default_value: "22:00",
+        mid_run_risky: false,
+        scope: "growbox",
+      },
+      "21:30:00",
+      "On",
+      "Off",
+    ),
+    "21:30",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        value_type: "number",
+        raw_value: 10,
+        default_value: 10,
+        unit: "%",
+        mid_run_risky: true,
+        scope: "growbox",
+      },
+      15,
+      "On",
+      "Off",
+    ),
+    "15%",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        value_type: "int",
+        raw_value: 30,
+        default_value: 30,
+        unit: "min",
+        mid_run_risky: false,
+        scope: "growbox",
+      },
+      45,
+      "On",
+      "Off",
+    ),
+    "45 min",
+  );
+  assert.equal(
+    rowNeedsConfirmation({
+      id: "r1",
+      key: "fusion_strategy",
+      group: "sensors_placement",
+      label: "Fusion",
+      description: "",
+      source: "options",
+      source_label: "Options",
+      menu_path: "",
+      deep_link: "",
+      value_display: "Average",
+      is_modified: false,
+      is_expert: true,
+      requires_reload: false,
+      keywords: "",
+      option_control: {
+        value_type: "select",
+        raw_value: "average",
+        default_value: "average",
+        mid_run_risky: true,
+        scope: "growbox",
+      },
+    }),
+    true,
+  );
+});
+
+test("kraut-control-settings-card handles inline option edits, mid-run/reload confirm bar, per-row resets, and export/import drawer", async () => {
+  const wsCalls: Array<Record<string, unknown>> = [];
+  const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> =
+    [];
+
+  const payload = makeCatalogPayload({
+    growboxes: [
+      {
+        entry_id: "entry_stage2",
+        name: "Stage 2 Tent",
+        phase: "early_flower",
+        phase_label: "Early / Mid Flower",
+        operating_mode: "autopilot",
+        operating_mode_label: "Autopilot",
+        modified_count: 3,
+        live_count: 1,
+        groups: [
+          {
+            key: "sensors_placement",
+            title: "Sensors & Placement",
+            icon: "mdi:thermometer-lines",
+            configured: true,
+            modified_count: 1,
+            live_count: 0,
+            expert_count: 1,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "entry_stage2:fusion_strategy",
+                key: "fusion_strategy",
+                group: "sensors_placement",
+                label: "Sensor fusion strategy",
+                description: "How probes combine.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "Worst-case conservative",
+                default_display: "Average",
+                is_modified: true,
+                is_expert: true,
+                requires_reload: false,
+                keywords: "fusion",
+                entry_id: "entry_stage2",
+                can_reset: true,
+                option_control: {
+                  value_type: "select",
+                  raw_value: "worst_case",
+                  default_value: "average",
+                  options: [
+                    { value: "average", label: "Average" },
+                    { value: "canopy_priority", label: "Canopy priority" },
+                    { value: "worst_case", label: "Worst-case conservative" },
+                  ],
+                  mid_run_risky: true,
+                  scope: "growbox",
+                },
+              },
+            ],
+          },
+          {
+            key: "quiet_hours",
+            title: "Quiet Hours",
+            icon: "mdi:weather-night",
+            configured: true,
+            modified_count: 2,
+            live_count: 1,
+            expert_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "entry_stage2:quiet_hours_enabled",
+                key: "quiet_hours_enabled",
+                group: "quiet_hours",
+                label: "Quiet-hours schedule",
+                description: "Arms quiet window.",
+                source: "live_control",
+                source_label: "Live control",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "On",
+                default_display: "Off",
+                is_modified: true,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "quiet",
+                entry_id: "entry_stage2",
+                can_reset: true,
+                entity_control: {
+                  entity_id: "switch.s2_quiet",
+                  domain: "switch",
+                  disabled_in_registry: false,
+                  default_value: false,
+                },
+              },
+              {
+                id: "entry_stage2:quiet_hours_start",
+                key: "quiet_hours_start",
+                group: "quiet_hours",
+                label: "Quiet-hours start",
+                description: "Start time.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "21:30",
+                default_display: "22:00",
+                is_modified: true,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "quiet start",
+                entry_id: "entry_stage2",
+                can_reset: true,
+                option_control: {
+                  value_type: "time",
+                  raw_value: "21:30",
+                  default_value: "22:00",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+              {
+                id: "entry_stage2:quiet_max_fan_pct",
+                key: "quiet_max_fan_pct",
+                group: "quiet_hours",
+                label: "Quiet max exhaust",
+                description: "Max fan during quiet hours.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "50%",
+                default_display: "50%",
+                unit: "%",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "quiet fan",
+                entry_id: "entry_stage2",
+                can_reset: false,
+                option_control: {
+                  value_type: "number",
+                  raw_value: 50,
+                  default_value: 50,
+                  min: 10,
+                  max: 100,
+                  step: 5,
+                  unit: "%",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+              {
+                id: "entry_stage2:propagation_dome_used",
+                key: "propagation_dome_used",
+                group: "quiet_hours",
+                label: "Propagation dome used",
+                description: "Dome toggle.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "Off",
+                default_display: "Off",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "dome",
+                entry_id: "entry_stage2",
+                can_reset: false,
+                option_control: {
+                  value_type: "bool",
+                  raw_value: false,
+                  default_value: false,
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+              {
+                id: "entry_stage2:manual_hold_minutes",
+                key: "manual_hold_minutes",
+                group: "quiet_hours",
+                label: "Manual override hold",
+                description: "Hold duration.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Integration → Configure",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "30 min",
+                default_display: "30 min",
+                unit: "min",
+                is_modified: false,
+                is_expert: true,
+                requires_reload: true,
+                keywords: "hold",
+                entry_id: "entry_stage2",
+                can_reset: false,
+                option_control: {
+                  value_type: "int",
+                  raw_value: 30,
+                  default_value: 30,
+                  min: 0,
+                  max: 240,
+                  step: 5,
+                  unit: "min",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const exportResp: SettingsExportPayload = {
+    schema_version: 1,
+    exported_at_utc: "2026-06-15T12:00:00+00:00",
+    growbox: "Stage 2 Tent",
+    entry_id: "entry_stage2",
+    diff_count: 2,
+    diff: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },
+    all_settings: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },
+  };
+
+  let nextImportResp: SettingsImportResultPayload = {
+    ok: true,
+    dry_run: true,
+    entry_id: "entry_stage2",
+    applied_count: 0,
+    skipped_keys: ["temp_sensors"],
+    invalid_keys: {},
+    changes: [
+      {
+        key: "fusion_strategy",
+        label: "Sensor fusion strategy",
+        current_display: "Worst-case conservative",
+        next_display: "Average",
+        mid_run_risky: true,
+        requires_reload: false,
+      },
+    ],
+    requires_reload: false,
+    has_mid_run_risky: true,
+  };
+
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+  document.body.appendChild(card);
+
+  const copiedTexts: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copiedTexts.push(text);
+      },
+    },
+  });
+
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:mock";
+  URL.revokeObjectURL = () => {};
+
+  try {
+    card.hass = {
+      language: "en",
+      user: { id: "admin", is_admin: true },
+      states: { "switch.s2_quiet": { state: "on" } },
+      callService: async (domain, service, data) => {
+        serviceCalls.push({ domain, service, data: data || {} });
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        wsCalls.push(msg);
+        if (msg.type === "kraut_control/settings_catalog") {
+          return payload as unknown as T;
+        }
+        if (msg.type === "kraut_control/update_setting") {
+          const res: SettingsUpdateResultPayload = {
+            ok: true,
+            entry_id: String(msg.entry_id || "global"),
+            key: String(msg.key),
+            value: (msg.value as string | number | boolean) ?? "default",
+            reloaded: msg.key === "manual_hold_minutes",
+          };
+          return res as unknown as T;
+        }
+        if (msg.type === "kraut_control/export_settings") {
+          return exportResp as unknown as T;
+        }
+        if (msg.type === "kraut_control/import_settings") {
+          return {
+            ...nextImportResp,
+            dry_run: Boolean(msg.dry_run),
+            applied_count: msg.dry_run ? 0 : nextImportResp.changes.length,
+          } as unknown as T;
+        }
+        return {} as T;
+      },
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+    const updateCalls = () => wsCalls.filter((c) => c.type === "kraut_control/update_setting");
+
+    // 1. Safe non-risky option edits fire update_setting immediately (bool, time, number stepper)
+    (
+      root.querySelector('[data-option-switch="propagation_dome_used"]') as HTMLButtonElement
+    ).click();
+    await settle(card);
+    assert.deepEqual(updateCalls().at(-1), {
+      type: "kraut_control/update_setting",
+      key: "propagation_dome_used",
+      reset: false,
+      entry_id: "entry_stage2",
+      value: true,
+    });
+
+    const timeInput = root.querySelector<HTMLInputElement>(
+      '[data-option-time="quiet_hours_start"]',
+    )!;
+    timeInput.value = "22:15";
+    timeInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.equal(updateCalls().at(-1)?.key, "quiet_hours_start");
+    assert.equal(updateCalls().at(-1)?.value, "22:15");
+
+    (root.querySelector('[data-option-inc="quiet_max_fan_pct"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(updateCalls().at(-1)?.key, "quiet_max_fan_pct");
+    assert.equal(updateCalls().at(-1)?.value, 55);
+
+    // 2. Per-row reset on live entity calls HA service with default_value, and on safe option calls update_setting(reset=true)
+    (root.querySelector('[data-reset-row="quiet_hours_enabled"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      domain: "switch",
+      service: "turn_off",
+      data: { entity_id: "switch.s2_quiet" },
+    });
+
+    (root.querySelector('[data-reset-row="quiet_hours_start"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.deepEqual(updateCalls().at(-1), {
+      type: "kraut_control/update_setting",
+      key: "quiet_hours_start",
+      reset: true,
+      entry_id: "entry_stage2",
+    });
+
+    // 3. Mid-run risky option edit opens inline confirmation bar; Cancel aborts, Apply commits
+    const beforeRiskyCount = updateCalls().length;
+    const fusionSel = root.querySelector<HTMLSelectElement>(
+      '[data-option-select="fusion_strategy"]',
+    )!;
+    fusionSel.value = "canopy_priority";
+    fusionSel.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    assert.equal(updateCalls().length, beforeRiskyCount);
+    assert.ok(root.querySelector('[data-confirm-bar="fusion_strategy"]'));
+
+    (root.querySelector("[data-confirm-cancel]") as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-confirm-bar="fusion_strategy"]'), null);
+    assert.equal(updateCalls().length, beforeRiskyCount);
+
+    // Trigger reset on mid-run risky row -> confirm bar -> Apply
+    (root.querySelector('[data-reset-row="fusion_strategy"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-confirm-bar="fusion_strategy"]'));
+    (root.querySelector("[data-confirm-apply]") as HTMLButtonElement).click();
+    await settle(card);
+    assert.deepEqual(updateCalls().at(-1), {
+      type: "kraut_control/update_setting",
+      key: "fusion_strategy",
+      reset: true,
+      entry_id: "entry_stage2",
+    });
+
+    // Reload-required option edit also opens confirm bar with reload note
+    (root.querySelector('[data-option-inc="manual_hold_minutes"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    const holdBar = root.querySelector('[data-confirm-bar="manual_hold_minutes"]');
+    assert.ok(holdBar);
+    assert.ok(holdBar.textContent?.includes("Reloads"));
+    (holdBar.querySelector("[data-confirm-apply]") as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(updateCalls().at(-1)?.key, "manual_hold_minutes");
+    assert.equal(updateCalls().at(-1)?.value, 35);
+
+    // 4. Export / Import Drawer: opens on demand, copies & downloads JSON, previews & applies import
+    assert.equal(root.querySelector('[data-portability-drawer="entry_stage2"]'), null);
+    (root.querySelector('[data-portability-toggle="entry_stage2"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-portability-drawer="entry_stage2"]'));
+    assert.ok(root.querySelector("[data-export-summary]")?.textContent?.includes("2 modified"));
+
+    (root.querySelector("[data-export-copy]") as HTMLButtonElement).click();
+    await settle(card);
+    assert.equal(copiedTexts.length, 1);
+    assert.ok(copiedTexts[0].includes('"fusion_strategy"'));
+
+    (root.querySelector("[data-export-download]") as HTMLButtonElement).click();
+
+    // Invalid JSON shows inline parse error
+    const ta = root.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
+    ta.value = "{broken";
+    ta.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    (root.querySelector("[data-import-preview-btn]") as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector("[data-import-error]"));
+
+    // Valid JSON runs dry_run preview -> renders diff table + skipped note -> Apply runs dry_run=false
+    ta.value = JSON.stringify({ fusion_strategy: "average", temp_sensors: ["sensor.x"] });
+    ta.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    (root.querySelector("[data-import-preview-btn]") as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector("[data-import-diff-table]"));
+    assert.ok(root.querySelector("[data-import-skipped]")?.textContent?.includes("temp_sensors"));
+    assert.ok(root.querySelector('[data-diff-key="fusion_strategy"]'));
+
+    (root.querySelector("[data-import-apply-btn]") as HTMLButtonElement).click();
+    await settle(card);
+    const applyCall = wsCalls.find(
+      (c) => c.type === "kraut_control/import_settings" && c.dry_run === false,
+    );
+    assert.ok(applyCall);
+
+    // Invalid validation response blocks Apply button and lists invalid keys
+    nextImportResp = {
+      ok: false,
+      dry_run: true,
+      entry_id: "entry_stage2",
+      applied_count: 0,
+      skipped_keys: [],
+      invalid_keys: { quiet_max_fan_pct: "out_of_range" },
+      changes: [],
+      requires_reload: false,
+      has_mid_run_risky: false,
+    };
+    ta.value = JSON.stringify({ quiet_max_fan_pct: 999 });
+    ta.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    (root.querySelector("[data-import-preview-btn]") as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector("[data-import-invalid]")?.textContent?.includes("out_of_range"));
+    assert.equal(root.querySelector("[data-import-apply-btn]"), null);
+
+    // Toggle closes drawer cleanly
+    (root.querySelector('[data-portability-toggle="entry_stage2"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-portability-drawer="entry_stage2"]'), null);
+  } finally {
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
     card.remove();
   }
 });

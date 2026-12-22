@@ -18,14 +18,17 @@ from ..coercion import opt_str
 from ..const import DEFAULT_ACTION_HINT_SNOOZE_MINUTES, EXPORT_DIR_NAME
 from ..engine import ACTION_HINT_CODE_SET
 from ..media_source import store_ephemeral_ai_photo
+from ..settings_catalog import SettingValidationError
 from .const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_CLIMATE_TARGETS,
     WS_TYPE_CURING_OVERVIEW,
     WS_TYPE_DASHBOARD_CONFIG,
+    WS_TYPE_EXPORT_SETTINGS,
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_GROWBOX_OVERVIEW,
+    WS_TYPE_IMPORT_SETTINGS,
     WS_TYPE_IRRIGATION_OVERVIEW,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
@@ -44,6 +47,7 @@ from .const import (
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
     WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+    WS_TYPE_UPDATE_SETTING,
 )
 from .dashboard import (
     build_dashboard_config,
@@ -62,9 +66,12 @@ from .subscriptions import (
     _subscribe_widget_payload,
 )
 from .widgets import (
+    async_import_settings_action,
+    async_update_setting_action,
     build_actuator_overview_response,
     build_climate_targets_response,
     build_curing_overview_response,
+    build_export_settings_response,
     build_growbox_overview_response,
     build_irrigation_overview_response,
     build_journal_response,
@@ -509,6 +516,77 @@ async def _ws_handle_snooze_action_hint(
     )
 
 
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_handle_update_setting(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Validate and apply a single scalar setting edit or reset (admin-only)."""
+    key = opt_str(msg.get("key"))
+    if key is None:
+        connection.send_error(msg["id"], "unknown_setting", "Missing setting key.")
+        return
+    try:
+        payload = await async_update_setting_action(
+            hass,
+            key=key,
+            value=msg.get("value"),
+            reset=bool(msg.get("reset", False)),
+            entry_id=opt_str(msg.get("entry_id")),
+            growbox=opt_str(msg.get("growbox")),
+        )
+    except SettingValidationError as err:
+        connection.send_error(msg["id"], err.code, err.message)
+        return
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@callback
+def _ws_handle_export_settings(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Export pure scalar growbox settings without hardware entity IDs (admin-only)."""
+    try:
+        payload = build_export_settings_response(
+            hass,
+            entry_id=opt_str(msg.get("entry_id")),
+            growbox=opt_str(msg.get("growbox")),
+        )
+    except SettingValidationError as err:
+        connection.send_error(msg["id"], err.code, err.message)
+        return
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_handle_import_settings(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Validate, preview, or apply imported scalar growbox settings (admin-only)."""
+    raw_settings: Mapping[str, Any] = msg["settings"]
+    try:
+        payload = await async_import_settings_action(
+            hass,
+            settings=raw_settings,
+            dry_run=bool(msg.get("dry_run", True)),
+            entry_id=opt_str(msg.get("entry_id")),
+            growbox=opt_str(msg.get("growbox")),
+            language=opt_str(msg.get("language")),
+        )
+    except SettingValidationError as err:
+        connection.send_error(msg["id"], err.code, err.message)
+        return
+    connection.send_result(msg["id"], payload)
+
+
 def register_ws_commands(hass: HomeAssistant) -> None:
     """Register all one-shot and push-subscription KrautControl WebSocket commands."""
     websocket_api.async_register_command(
@@ -549,6 +627,48 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("entity_id"): str,
                 vol.Optional("snooze_minutes"): int,
                 vol.Optional("dismiss"): bool,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_UPDATE_SETTING,
+        _ws_handle_update_setting,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_UPDATE_SETTING,
+                vol.Required("key"): str,
+                vol.Optional("value"): object,
+                vol.Optional("reset"): bool,
+                vol.Optional("entry_id"): str,
+                vol.Optional("growbox"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_EXPORT_SETTINGS,
+        _ws_handle_export_settings,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_EXPORT_SETTINGS,
+                vol.Optional("entry_id"): str,
+                vol.Optional("growbox"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_IMPORT_SETTINGS,
+        _ws_handle_import_settings,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_IMPORT_SETTINGS,
+                vol.Required("settings"): dict,
+                vol.Optional("dry_run"): bool,
+                vol.Optional("entry_id"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("language"): str,
             }
         ),
     )

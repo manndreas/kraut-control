@@ -1063,6 +1063,10 @@ export type SettingsControlDomain = "number" | "switch" | "select";
 
 export type SettingsHintTone = "info" | "warn" | "ok";
 
+export type SettingsOptionValueType = "number" | "int" | "bool" | "select" | "time";
+
+export type SettingsOptionScope = "growbox" | "global";
+
 export interface SettingsSelectOption {
   value: string;
   label: string;
@@ -1077,6 +1081,20 @@ export interface SettingsEntityControl {
   unit?: string | null;
   options?: SettingsSelectOption[];
   disabled_in_registry?: boolean;
+  default_value?: number | boolean | string | null;
+}
+
+export interface SettingsOptionControl {
+  value_type: SettingsOptionValueType;
+  raw_value: number | number | boolean | string;
+  default_value: number | number | boolean | string;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  unit?: string | null;
+  options?: SettingsSelectOption[];
+  mid_run_risky: boolean;
+  scope: SettingsOptionScope;
 }
 
 export interface SettingsRowItem {
@@ -1098,7 +1116,10 @@ export interface SettingsRowItem {
   effective_hint?: string | null;
   effective_tone?: SettingsHintTone | null;
   keywords: string;
+  entry_id?: string | null;
+  can_reset?: boolean;
   entity_control?: SettingsEntityControl | null;
+  option_control?: SettingsOptionControl | null;
   sub_block_id?: string | null;
   sub_block_label?: string | null;
 }
@@ -1141,4 +1162,43 @@ export interface SettingsCatalogPayload {
   server_now_utc?: string;
   labels?: Record<string, string>;
   empty_message?: string;
+}
+
+export interface SettingsUpdateResultPayload {
+  ok: boolean;
+  entry_id: string;
+  key: string;
+  value: number | number | boolean | string;
+  reloaded: boolean;
+}
+
+export interface SettingsExportPayload {
+  schema_version: number;
+  exported_at_utc: string;
+  growbox: string;
+  entry_id: string;
+  diff_count: number;
+  diff: Record<string, number | number | boolean | string>;
+  all_settings: Record<string, number | number | boolean | string>;
+}
+
+export interface SettingsImportDiffItem {
+  key: string;
+  label: string;
+  current_display: string;
+  next_display: string;
+  mid_run_risky: boolean;
+  requires_reload: boolean;
+}
+
+export interface SettingsImportResultPayload {
+  ok: boolean;
+  dry_run: boolean;
+  entry_id: string;
+  applied_count: number;
+  skipped_keys: string[];
+  invalid_keys: Record<string, string>;
+  changes: SettingsImportDiffItem[];
+  requires_reload: boolean;
+  has_mid_run_risky: boolean;
 }
