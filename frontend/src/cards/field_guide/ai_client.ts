@@ -14,7 +14,7 @@ import type {
 } from "../../types.ts";
 
 // Shared deadline covering all sequential photo uploads plus vision-LLM inference latency.
-export const AI_ANALYSIS_TIMEOUT_MS = 120_000;
+const AI_ANALYSIS_TIMEOUT_MS = 120_000;
 
 export interface AiHistoryTurnPayload {
   role: "user" | "assistant";

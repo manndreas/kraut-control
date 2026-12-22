@@ -27,7 +27,8 @@ from ..adapters import (
     ManualOverrideTracker,
     StartupGraceTracker,
 )
-from ..cameras import primary_camera_entity_id
+from ..coercion import opt_str as _opt_str
+from ..coercion import safe_enum as _safe_enum
 from ..const import (
     CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
@@ -117,16 +118,7 @@ from ..runs.snapshot_service import (
 from ..runs.snapshot_service import (
     async_update_snapshot as _async_update_snapshot_impl,
 )
-from ..telemetry import (
-    opt_str as _opt_str,
-)
-from ..telemetry import (
-    read_binary,
-    read_standalone_power_watts,
-)
-from ..telemetry import (
-    safe_enum as _safe_enum,
-)
+from ..telemetry import read_binary
 from .activity import (
     emit_lifecycle_activity as _emit_lifecycle_activity_impl,
 )
@@ -305,17 +297,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._last_snapshot_failure_by_camera[camera_entity_id] = value
 
     @property
-    def last_snapshot_failure_utc(self) -> datetime | None:
-        """Return timestamp of the primary camera's last failed scheduled snapshot attempt."""
-        cam_id = primary_camera_entity_id(self.entry.options) or ""
-        return self._last_snapshot_failure_by_camera.get(cam_id)
-
-    @last_snapshot_failure_utc.setter
-    def last_snapshot_failure_utc(self, value: datetime | None) -> None:
-        cam_id = primary_camera_entity_id(self.entry.options) or ""
-        self.set_snapshot_failure_for_camera(cam_id, value)
-
-    @property
     def room_adapters(self) -> Mapping[str, HardwareAdapter]:
         """Return registered shared Lung-Room hardware adapters, if any."""
         return self._domain_arbiter.room_adapters(self._room_key)
@@ -488,15 +469,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await async_sync_sidebar_dashboard(self.hass)
 
     def is_live_leak_detected(self) -> bool:
-        """Return True if a configured growbox or lung-room leak sensor is currently active."""
+        """Return True if a configured growbox leak sensor is currently active."""
         leak_eid = _opt_str(self.entry.options.get(CONF_LEAK_SENSOR))
-        if leak_eid is not None and read_binary(self.hass, leak_eid):
-            return True
-        return bool(
-            self.data is not None
-            and self.data.snapshot.lung_room is not None
-            and self.data.snapshot.lung_room.leak_detected
-        )
+        return leak_eid is not None and read_binary(self.hass, leak_eid)
 
     def _active_p0_emergency_reason(self) -> str | None:
         """Return the active P0 safety lockout code if flood or thermal shutoff is engaged."""
@@ -1474,10 +1449,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state,
             self.custom_recipe_subentries,
         )
-
-    def _read_standalone_power_watts(self) -> float:
-        """Read ``CONF_POWER_SENSOR`` when no configured actuator adapter owns it."""
-        return read_standalone_power_watts(self.hass, self.entry.options, self.adapters)
 
 
 def custom_recipe_label(subentry: ConfigSubentry) -> str:

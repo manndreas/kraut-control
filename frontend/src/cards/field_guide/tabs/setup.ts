@@ -38,7 +38,7 @@ export interface SetupTabArgs {
   callbacks: SetupTabCallbacks;
 }
 
-export function setupTierBadgeClass(tier: string | undefined): string {
+function setupTierBadgeClass(tier: string | undefined): string {
   if (tier === "variable") return "badge-tier-4";
   if (tier === "stepped") return "badge-tier-3";
   if (tier === "on_off") return "badge-tier-2";
@@ -53,7 +53,7 @@ function setupPriorityBadgeClass(priority: string | undefined): string {
   return "badge-soft";
 }
 
-export function setupImportanceClass(importance: string | undefined): string {
+function setupImportanceClass(importance: string | undefined): string {
   if (importance === "core") return "imp-core";
   if (importance === "high") return "imp-high";
   if (importance === "situational") return "imp-situational";
@@ -69,32 +69,10 @@ function setupStageBadgeClass(stage: string | undefined): string {
 }
 
 /**
- * Strip legacy leading Unicode symbols (`★`, `●`, `◐`, `○`, `—`) so labels
- * render cleanly beside uniform MDI icons.
- */
-export function cleanImportanceLabel(raw: string | undefined): string {
-  return (
-    String(raw || "—")
-      .replace(/^[★●◐○—–-]\s*/u, "")
-      .trim() || "—"
-  );
-}
-
-/**
- * Strip legacy trailing checkmarks or directional arrows (`✓`, `✔`, `↓`, `↑`)
- * when paired with native MDI `<ha-icon>` indicators in the card UI.
- */
-export function cleanStatusLabel(raw: string | undefined): string {
-  return String(raw || "")
-    .replace(/\s*[✓✔↓↑]+\s*$/u, "")
-    .trim();
-}
-
-/**
  * Scope multi-tent setup reports to the selected header tent when matched,
  * falling back cleanly to all reports for single-tent or standalone configs.
  */
-export function resolveVisibleSetupReports(
+function resolveVisibleSetupReports(
   reports: readonly SetupAdvisorReport[],
   activeTentName: string | null | undefined,
 ): readonly SetupAdvisorReport[] {
@@ -171,7 +149,7 @@ function settingsSourceMeta(source: SettingsFinderSource): {
   return { cls: "src-dashboard", icon: "mdi:view-dashboard-outline", fallbackLabel: "Dashboard" };
 }
 
-export function filterSettingsFinderItems(
+function filterSettingsFinderItems(
   items: readonly SettingsFinderItem[],
   query: string,
   sourceLabels: Partial<Record<SettingsFinderSource, string>> | undefined,
@@ -220,7 +198,7 @@ export function renderSetupTab({
     { code: "T3", tier: "stepped", label: tierLabels.stepped || "Stepped" },
     { code: "T4", tier: "variable", label: tierLabels.variable || "Variable / Loop" },
   ];
-  const seeRecLabel = cleanStatusLabel(t.setup_row_see_rec) || "See recommendation";
+  const seeRecLabel = t.setup_row_see_rec || "See recommendation";
 
   return html`
     <div class="section-block setup-workspace">
@@ -295,7 +273,7 @@ export function renderSetupTab({
                 statusBadge = html`
                   <span class="setup-pill badge-ok">
                     <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
-                    <span>${cleanStatusLabel(t.setup_status_ok) || "Optimal"}</span>
+                    <span>${t.setup_status_ok || "Optimal"}</span>
                   </span>
                 `;
               }
@@ -403,7 +381,7 @@ export function renderSetupTab({
                           <div class="setup-callout setup-ok-box">
                             <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
                             <span class="setup-ok-text">
-                              ${cleanStatusLabel(t.setup_all_good.replace("{observed}", obsIntStr))}
+                              ${t.setup_all_good.replace("{observed}", obsIntStr)}
                             </span>
                           </div>
                         `
@@ -430,7 +408,7 @@ export function renderSetupTab({
                             isBottleneck &&
                             recPriorityByCode.get(c.recommendation_code || "") === "P0";
                           const tierPrefix = c.tier_code ? `${c.tier_code} · ` : "";
-                          const impLabel = cleanImportanceLabel(c.importance_label);
+                          const impLabel = c.importance_label || "—";
 
                           let rowStatus: TemplateResult | typeof nothing = nothing;
                           if (isBottleneck && c.recommendation_code) {
@@ -453,7 +431,7 @@ export function renderSetupTab({
                                   icon="mdi:check-circle-outline"
                                   aria-hidden="true"
                                 ></ha-icon>
-                                <span>${cleanStatusLabel(c.advisor_status_label)}</span>
+                                <span>${c.advisor_status_label}</span>
                               </span>
                             `;
                           } else if (c.advisor_status === "not_needed" && c.advisor_status_label) {

@@ -446,7 +446,6 @@ test("Actuator helpers: roleAccentColor, capability-honest status display, and s
   assert.equal(roleAccentColor("heater"), "#f97316");
   assert.equal(roleAccentColor("cooler"), "#38bdf8");
   assert.equal(roleAccentColor("shading_cover"), "#6366f1");
-  assert.equal(roleAccentColor("co2_valve"), "#10b981");
   assert.ok(roleAccentColor("room_climate").includes("primary-color"));
 
   const baseDev = {

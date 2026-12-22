@@ -34,6 +34,7 @@ from .advisors.capabilities import (
     has_variable_exhaust_fan,
 )
 from .bindings import TUNING_BOUNDS, get_role_control
+from .coercion import safe_float as _safe_float
 from .const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EC_SENSOR,
@@ -78,7 +79,6 @@ from .engine.models import ActuatorRole
 from .entity import KrautControlEntity
 from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
-from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
 

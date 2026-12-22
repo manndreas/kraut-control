@@ -27,7 +27,6 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
-  KC_PRIO_BADGE_STYLES,
   KC_STATUS_TONE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
@@ -101,7 +100,6 @@ export class KrautControlStatusCard extends LitElement {
     KC_STATUS_TONE_STYLES,
     KC_ALERT_STYLES,
     KC_BUTTON_STYLES,
-    KC_PRIO_BADGE_STYLES,
     KC_CHIP_STYLES,
     STATUS_CARD_STYLES,
   ];
@@ -587,9 +585,6 @@ export class KrautControlStatusCard extends LitElement {
     const titleText = this._formatStateTitle(stateObj, t);
     const subtitle = this._buildSubtitle(stateObj, titleText, t);
     const prio = formatPriorityBadge(attrs.active_priority);
-    const prioTip = prio
-      ? (t as Readonly<Record<string, string>>)[`prio_${prio.toLowerCase()}`] || ""
-      : "";
     const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
     const hasExcluded = Number.isFinite(excludedCount) && excludedCount > 0;
     const excludedNames = Array.isArray(attrs.excluded_actuator_names)
@@ -651,7 +646,6 @@ export class KrautControlStatusCard extends LitElement {
                     class="st-prio-wrap"
                     .priority=${prio}
                     .lang=${this._resolvedLang()}
-                    .detail=${prioTip || ""}
                   ></kc-priority-badge>
                 </span>
               `

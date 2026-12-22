@@ -255,8 +255,6 @@
           'unmet_demand': dict({
             'heat_humidity_conflict_hours': 0.0,
             'observed_hours': 0.0,
-            'saturated_cooling_hours': 0.0,
-            'saturated_humidify_hours': 0.0,
             'stratification_hours': 0.0,
             'unmet_cooling_hours': 0.0,
             'unmet_dehumidify_hours': 0.0,
@@ -269,8 +267,6 @@
           }),
         }),
         'curing_burp_container_ids': list([
-        ]),
-        'curing_dry_container_ids': list([
         ]),
         'drying_equilibrium_reached': False,
         'growbox_metrics': dict({
@@ -564,8 +560,6 @@
           'unmet_demand': dict({
             'heat_humidity_conflict_hours': 0.0,
             'observed_hours': 0.0,
-            'saturated_cooling_hours': 0.0,
-            'saturated_humidify_hours': 0.0,
             'stratification_hours': 0.0,
             'unmet_cooling_hours': 0.0,
             'unmet_dehumidify_hours': 0.0,
@@ -598,19 +592,13 @@
           'mold_temperature_c': 24.5,
           'ppfd_umol': None,
           'relative_humidity_pct': 50.0,
-          'rh_max_pct': 50.0,
-          'rh_min_pct': 50.0,
           'stratification_rh_delta_pct': None,
           'stratification_temp_delta_c': None,
-          'temp_max_c': 24.5,
-          'temp_min_c': 24.5,
           'temperature_c': 24.5,
           'thermal_temperature_c': 24.5,
           'zone': 'growbox',
         }),
         'inspection_light_until': None,
-        'irrigation_hint_zones': list([
-        ]),
         'local_dt': '2026-12-09T04:00:00-08:00',
         'local_time': '04:00:00',
         'lung_room': dict({
@@ -624,12 +612,8 @@
           'mold_temperature_c': 21.0,
           'ppfd_umol': None,
           'relative_humidity_pct': 48.0,
-          'rh_max_pct': 48.0,
-          'rh_min_pct': 48.0,
           'stratification_rh_delta_pct': None,
           'stratification_temp_delta_c': None,
-          'temp_max_c': 21.0,
-          'temp_min_c': 21.0,
           'temperature_c': 21.0,
           'thermal_temperature_c': 21.0,
           'zone': 'lung_room',
@@ -744,8 +728,6 @@
           'unmet_demand': dict({
             'heat_humidity_conflict_hours': 0.0,
             'observed_hours': 0.0,
-            'saturated_cooling_hours': 0.0,
-            'saturated_humidify_hours': 0.0,
             'stratification_hours': 0.0,
             'unmet_cooling_hours': 0.0,
             'unmet_dehumidify_hours': 0.0,

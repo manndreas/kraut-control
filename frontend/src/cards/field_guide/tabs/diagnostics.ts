@@ -5,7 +5,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-
+import { renderSafeInlineMarkdownHtml } from "../../../markdown.ts";
 import type {
   FieldGuideLocale,
   LiveTentReading,
@@ -13,7 +13,6 @@ import type {
   TriageSymptom,
 } from "../../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
-import { renderSafeInlineMarkdownHtml } from "../markdown.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
 
 export { DIAGNOSTICS_TAB_STYLES as TAB_STYLES } from "./styles_diagnostics.ts";

@@ -578,8 +578,6 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
             unmet_demand=UnmetDemandCounters(
                 observed_hours=96.0,
                 unmet_humidify_hours=4.5,
-                saturated_humidify_hours=14.25,
-                saturated_cooling_hours=9.5,
                 heat_humidity_conflict_hours=18.75,
                 user_capped_exhaust_hours=12.5,
                 user_capped_circulation_hours=6.25,
@@ -613,8 +611,6 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
     assert reloaded_roles["dehumidifier"].cycles == 42
     assert reloaded_roles["exhaust_fan"].lights_on_min_hours == pytest.approx(85.0)
     assert reloaded_roles["grow_light"].thermal_dimming_hours == pytest.approx(14.5)
-    assert reloaded.counters.unmet_demand.saturated_humidify_hours == pytest.approx(14.25)
-    assert reloaded.counters.unmet_demand.saturated_cooling_hours == pytest.approx(9.5)
     assert reloaded.counters.unmet_demand.heat_humidity_conflict_hours == pytest.approx(18.75)
     assert reloaded.counters.unmet_demand.user_capped_exhaust_hours == pytest.approx(12.5)
     assert reloaded.counters.unmet_demand.user_capped_lung_ventilation_hours == pytest.approx(8.75)

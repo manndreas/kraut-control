@@ -32,7 +32,6 @@ from custom_components.kraut_control.engine import (
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
-    add_minutes_to_time,
     advance_lights_on_shift,
     create_lights_on_shift,
     default_phase_plan_days,
@@ -43,6 +42,9 @@ from custom_components.kraut_control.engine import (
     project_run_electricity_cost,
     resolve_effective_targets,
     resolve_phase_plan_days,
+)
+from custom_components.kraut_control.engine.photoperiod import (
+    add_minutes_to_time,
     signed_shortest_minutes_delta,
 )
 from custom_components.kraut_control.frontend.widgets.light_cycle import build_light_cycle_response

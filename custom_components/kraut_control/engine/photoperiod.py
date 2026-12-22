@@ -344,7 +344,7 @@ def _cycle_anchors_for_shift(
     return cur_utc, anchor_utc, next_on_utc
 
 
-def compute_next_shift_step_at_utc(
+def _compute_next_shift_step_at_utc(
     *,
     current_time: time,
     step_direction: int,
@@ -414,7 +414,7 @@ def create_lights_on_shift(
         lock_light_off=lock_light_off,
     )
     total_steps = max(1, math.ceil(abs(delta) / first_step))
-    next_step_at = compute_next_shift_step_at_utc(
+    next_step_at = _compute_next_shift_step_at_utc(
         current_time=cur,
         step_direction=direction,
         step_minutes=first_step,
@@ -460,7 +460,7 @@ def advance_lights_on_shift(
         lock_light_off=lock_light_off,
     )
     if shift.next_step_at_utc is None:
-        next_at = compute_next_shift_step_at_utc(
+        next_at = _compute_next_shift_step_at_utc(
             current_time=shift.current_time,
             step_direction=direction,
             step_minutes=step_mag,
@@ -484,7 +484,7 @@ def advance_lights_on_shift(
         # Never apply a missed earlier-shift step during darkness or past the shortened-off
         # grace window; defer to the next shortened lights-off so darkness never shrinks.
         if cur_utc >= cur_off_utc or cur_utc > shift.next_step_at_utc + _EARLIER_SHIFT_FIRE_GRACE:
-            deferred_at = compute_next_shift_step_at_utc(
+            deferred_at = _compute_next_shift_step_at_utc(
                 current_time=shift.current_time,
                 step_direction=direction,
                 step_minutes=step_mag,
@@ -517,7 +517,7 @@ def advance_lights_on_shift(
     probe_offset = timedelta(minutes=step_mag, seconds=1) if direction > 0 else timedelta(seconds=1)
     probe_now = now_utc + probe_offset
     probe_local = _to_local_tz(probe_now, local_dt)
-    next_at = compute_next_shift_step_at_utc(
+    next_at = _compute_next_shift_step_at_utc(
         current_time=new_current,
         step_direction=direction,
         step_minutes=next_step_mag,
@@ -529,7 +529,7 @@ def advance_lights_on_shift(
     )
     if direction > 0 and (next_at - now_utc) < timedelta(hours=12):
         skip_now = next_at + timedelta(seconds=1)
-        next_at = compute_next_shift_step_at_utc(
+        next_at = _compute_next_shift_step_at_utc(
             current_time=new_current,
             step_direction=direction,
             step_minutes=next_step_mag,
@@ -725,37 +725,6 @@ class LightScheduleParams:
     dark_period_light_leak_guard: bool = False
 
 
-def evaluate_light_schedule(
-    window: PhotoperiodWindow,
-    params: LightScheduleParams,
-) -> LightScheduleDecision:
-    """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
-    return compute_light_schedule_decision(
-        window,
-        hours_on=params.hours_on,
-        lock_light_off=params.lock_light_off,
-        canopy_temp_c=params.canopy_temp_c,
-        min_dim_percent=params.min_dim_percent,
-        max_dim_percent=params.max_dim_percent,
-        intensity_mode=params.intensity_mode,
-        phase_default_pct=params.phase_default_pct,
-        measured_ppfd_umol=params.measured_ppfd_umol,
-        target_ppfd_band=params.target_ppfd_band,
-        current_light_pct=params.current_light_pct,
-        ppfd_target_dim_pct=params.ppfd_target_dim_pct,
-        freeze_ppfd_loop=params.freeze_ppfd_loop,
-        sunrise_ramp_minutes=params.sunrise_ramp_minutes,
-        sunset_ramp_minutes=params.sunset_ramp_minutes,
-        thermal_dim_start_c=params.thermal_dim_start_c,
-        thermal_critical_shutoff_c=params.thermal_critical_shutoff_c,
-        thermal_shutoff_latched=params.thermal_shutoff_latched,
-        thermal_shutoff_recovery_hysteresis_c=params.thermal_shutoff_recovery_hysteresis_c,
-        missing_temp_light_cap_pct=params.missing_temp_light_cap_pct,
-        inspection_dim_pct=params.inspection_dim_pct,
-        dark_period_light_leak_guard=params.dark_period_light_leak_guard,
-    )
-
-
 def _compute_light_limit(
     *,
     rounded_level: float,
@@ -829,44 +798,39 @@ def _finite_or_none(value: float | None) -> float | None:
     return value if (value is not None and math.isfinite(value)) else None
 
 
-def compute_light_schedule_decision(
+def evaluate_light_schedule(
     window: PhotoperiodWindow,
-    *,
-    hours_on: float,
-    lock_light_off: bool = False,
-    canopy_temp_c: float | None = None,
-    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
-    max_dim_percent: float = DEFAULT_MAX_LIGHT_INTENSITY_PCT,
-    intensity_mode: LightIntensityMode = LightIntensityMode.MANUAL_PERCENT,
-    phase_default_pct: float = 100.0,
-    measured_ppfd_umol: float | None = None,
-    target_ppfd_band: RangeBand | None = None,
-    current_light_pct: float | None = None,
-    ppfd_target_dim_pct: float | None = None,
-    freeze_ppfd_loop: bool = False,
-    sunrise_ramp_minutes: float = DEFAULT_SUNRISE_RAMP_MINUTES,
-    sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES,
-    thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C,
-    thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
-    thermal_shutoff_latched: bool = False,
-    thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
-    missing_temp_light_cap_pct: float | None = None,
-    inspection_dim_pct: float | None = None,
-    dark_period_light_leak_guard: bool = False,
+    params: LightScheduleParams,
 ) -> LightScheduleDecision:
     """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
     # Sanitize non-finite inputs so NaN/Inf can never unlatch P0 thermal shutoff or bypass P1 derating.
-    canopy_temp_c = _finite_or_none(canopy_temp_c)
-    hours_on = _finite_or_default(hours_on, 0.0)
-    thermal_dim_start_c = _finite_or_default(thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    canopy_temp_c = _finite_or_none(params.canopy_temp_c)
+    hours_on = _finite_or_default(params.hours_on, 0.0)
+    thermal_dim_start_c = _finite_or_default(
+        params.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C
+    )
     thermal_critical_shutoff_c = _finite_or_default(
-        thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
+        params.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     )
     thermal_shutoff_recovery_hysteresis_c = _finite_or_default(
-        thermal_shutoff_recovery_hysteresis_c, DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+        params.thermal_shutoff_recovery_hysteresis_c, DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
     )
-    missing_temp_light_cap_pct = _finite_or_none(missing_temp_light_cap_pct)
-    inspection_dim_pct = _finite_or_none(inspection_dim_pct)
+    missing_temp_light_cap_pct = _finite_or_none(params.missing_temp_light_cap_pct)
+    inspection_dim_pct = _finite_or_none(params.inspection_dim_pct)
+    intensity_mode = params.intensity_mode
+    lock_light_off = params.lock_light_off
+    min_dim_percent = params.min_dim_percent
+    max_dim_percent = params.max_dim_percent
+    phase_default_pct = params.phase_default_pct
+    measured_ppfd_umol = params.measured_ppfd_umol
+    target_ppfd_band = params.target_ppfd_band
+    current_light_pct = params.current_light_pct
+    ppfd_target_dim_pct = params.ppfd_target_dim_pct
+    freeze_ppfd_loop = params.freeze_ppfd_loop
+    sunrise_ramp_minutes = params.sunrise_ramp_minutes
+    sunset_ramp_minutes = params.sunset_ramp_minutes
+    thermal_shutoff_latched = params.thermal_shutoff_latched
+    dark_period_light_leak_guard = params.dark_period_light_leak_guard
 
     preserved_ppfd_target = (
         ppfd_target_dim_pct if intensity_mode is LightIntensityMode.PPFD_TARGET else None

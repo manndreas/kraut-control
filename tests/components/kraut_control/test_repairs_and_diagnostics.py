@@ -868,7 +868,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
 
     from custom_components.kraut_control.adapters import (
         AcInfinityUisAdapter,
-        SwitchedDimmerAdapter,
+        SwitchedPowerAdapter,
     )
     from custom_components.kraut_control.const import (
         CONF_LEAK_SENSOR,
@@ -1067,7 +1067,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     tent.runtime_data.startup_grace._started_monotonic = -1000.0
     await coord.async_refresh()
 
-    # R7-03 (XB-03): SwitchedDimmerAdapter wrapping AcInfinityUisAdapter creates UIS conflict repair
+    # SwitchedPowerAdapter wrapping AcInfinityUisAdapter creates UIS conflict repair
     hass.states.async_set("switch.r7_led_relay", "on")
     hass.states.async_set("number.r7_led_uis", "6", {"min": 0, "max": 10})
     hass.states.async_set("select.r7_led_mode", "Auto", {"options": ["Off", "On", "Auto"]})
@@ -1078,12 +1078,12 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
         speed_number_entity_id="number.r7_led_uis",
         mode_select_entity_id="select.r7_led_mode",
     )
-    coord.adapters["number.r7_led_uis"] = SwitchedDimmerAdapter(
+    coord.adapters["number.r7_led_uis"] = SwitchedPowerAdapter(
         hass,
         actuator_id="number.r7_led_uis",
         role=ActuatorRole.GROW_LIGHT,
         power_switch_entity_id="switch.r7_led_relay",
-        dimmer_adapter=inner_uis,
+        control_adapter=inner_uis,
         override_tracker=coord.override_tracker,
     )
     sync_coordinator_repairs(coord, coord.data)

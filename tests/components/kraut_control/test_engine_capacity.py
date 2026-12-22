@@ -31,14 +31,14 @@ from custom_components.kraut_control.engine import (
     ZoneKind,
     arbitrate_lung_room,
     evaluate_tick,
-    is_appliance_oversized,
-    is_exhaust_oversized,
     reconcile_lung_room_assist,
     resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.capacity import (
     CapacityTickSignals,
     evaluate_capacity_diagnostics,
+    is_appliance_oversized,
+    is_exhaust_oversized,
 )
 from tools.simulate_climate import run_simulation
 
@@ -496,7 +496,7 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
     assert dict(rec_dehum.counters.role_load)["dehumidifier"].saturated_hours > 0.0
 
     # 3) Dedicated room AC running continuously for 30 min while tent stays 0.8 C warm:
-    #    credits both role_load['cooler'].saturated_hours and legacy saturated_cooling_hours!
+    #    credits role_load['cooler'].saturated_hours and marks cooler at_capacity.
     ac_targets = SharedLungRoomTargets(cooler_id="climate.room_ac")
     arb_ac = LungRoomArbitrationResult(
         all_standby=False,
@@ -523,7 +523,6 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
         assist=LungRoomAssistContext(targets=ac_targets, arbitration=arb_ac),
     )
     assert rec_ac.counters.unmet_demand.unmet_cooling_hours == pytest.approx(1.0)
-    assert rec_ac.counters.unmet_demand.saturated_cooling_hours > 0.0
     assert dict(rec_ac.capacity_states).get("cooler") == "at_capacity"
     assert dict(rec_ac.counters.role_load)["cooler"].saturated_hours > 0.0
 

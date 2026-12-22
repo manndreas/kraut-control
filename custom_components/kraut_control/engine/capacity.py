@@ -89,7 +89,7 @@ class CapacityTickOutcome:
 
 @dataclass(frozen=True, slots=True)
 class LungAssistCapacityInput:
-    """Inputs for reconciling Lung-Room assist saturation and residual shortfalls (CG-25)."""
+    """Inputs for reconciling Lung-Room assist saturation and residual shortfalls."""
 
     heat_assisted: bool
     cool_assisted: bool
@@ -109,7 +109,6 @@ class LungAssistCapacityInput:
     climate_conflict: ClimateConflict | None
     dt_seconds: float
     dt_obs_hours: float
-    observed_hours: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,8 +122,6 @@ class LungAssistCapacityOutcome:
     suppress_unmet_heat_rollback: bool = False
     suppress_unmet_dehum_rollback: bool = False
     suppress_unmet_hum_rollback: bool = False
-    room_cool_saturated: bool = False
-    room_hum_saturated: bool = False
 
 
 def is_appliance_oversized(rl: RoleLoadCounters, *, observed_hours: float) -> bool:
@@ -526,7 +523,6 @@ def reconcile_lung_assist_capacity(
         (ActuatorRole.HUMIDIFIER, inp.hum_assisted, inp.req_hum),
     )
     suppress_rollback: dict[ActuatorRole, bool] = {}
-    room_sat_flags: dict[ActuatorRole, bool] = {}
 
     for role, assisted, requested in axes:
         timer_key = f"room_assist:{role.value}"
@@ -573,7 +569,6 @@ def reconcile_lung_assist_capacity(
             )
             if state_map.get(target_key) != "user_limited":
                 state_map[target_key] = "at_capacity"
-            room_sat_flags[role] = True
         else:
             # Passive KWL boost alone cannot hold the tent after 30 min: stop erasing unmet_demand
             # so Setup Advisor sees the shortfall (CG-25), and mark room ventilation at capacity.
@@ -596,6 +591,4 @@ def reconcile_lung_assist_capacity(
         suppress_unmet_heat_rollback=suppress_rollback.get(ActuatorRole.HEATER, False),
         suppress_unmet_dehum_rollback=suppress_rollback.get(ActuatorRole.DEHUMIDIFIER, False),
         suppress_unmet_hum_rollback=suppress_rollback.get(ActuatorRole.HUMIDIFIER, False),
-        room_cool_saturated=room_sat_flags.get(ActuatorRole.COOLER, False),
-        room_hum_saturated=room_sat_flags.get(ActuatorRole.HUMIDIFIER, False),
     )

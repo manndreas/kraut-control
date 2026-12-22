@@ -41,11 +41,11 @@ from custom_components.kraut_control.engine import (
     apply_action_hint_snooze,
     apply_irrigation_action_hints,
     arbitrate_lung_room,
-    count_climate_action_hints,
     evaluate_tick,
     reconcile_lung_room_assist,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.action_hints import count_climate_action_hints
 from custom_components.kraut_control.frontend.const import WS_TYPE_SNOOZE_ACTION_HINT
 from custom_components.kraut_control.frontend.widgets import build_growbox_overview_response
 from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_action_hint
@@ -81,7 +81,6 @@ def _snap(
     actuators: tuple[ActuatorStateSnapshot, ...] = (),
     counters: PersistentCounters | None = None,
     config: ControllerConfig | None = None,
-    irrigation_hint_zones: tuple[IrrigationHintZone, ...] = (),
     maintenance_pause_until: datetime | None = None,
 ) -> TickSnapshot:
     eff_cfg = config or ControllerConfig(lights_on_time=time(6, 0))
@@ -127,7 +126,6 @@ def _snap(
         actuators=actuators,
         counters=counters or PersistentCounters(last_tick_utc=now - timedelta(seconds=300)),
         config=eff_cfg,
-        irrigation_hint_zones=irrigation_hint_zones,
         maintenance_pause_until=maintenance_pause_until,
     )
 

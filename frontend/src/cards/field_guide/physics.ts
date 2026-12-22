@@ -14,14 +14,14 @@ import type {
   TentContext,
 } from "../../types.ts";
 
-export const MAGNUS_A = 0.61094;
-export const MAGNUS_B = 17.625;
-export const MAGNUS_C = 243.04;
+const MAGNUS_A = 0.61094;
+const MAGNUS_B = 17.625;
+const MAGNUS_C = 243.04;
 // 1000 / R_v (g·K/(m³·kPa)) from the ideal gas law for water vapor (R_v = 0.46152 kJ/(kg·K)).
-export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;
-export const KELVIN_OFFSET = 273.15;
+const WATER_VAPOR_DENSITY_FACTOR = 2166.74;
+const KELVIN_OFFSET = 273.15;
 // Typical µmol/m²/s per lux conversion for full-spectrum 3500K–4000K white grow LEDs.
-export const DEFAULT_LUX_FACTOR = 0.0185;
+const DEFAULT_LUX_FACTOR = 0.0185;
 
 export interface RoMixResult {
   tapL: number;

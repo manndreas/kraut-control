@@ -16,6 +16,13 @@ from homeassistant.components.logbook import (
 )
 from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 
+from custom_components.kraut_control.activity_log import (
+    ActivityDebouncer,
+    async_fire_command_event,
+    command_state_transition,
+    format_attribution_name,
+    is_manual_command_reason,
+)
 from custom_components.kraut_control.const import (
     CONF_LEAK_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
@@ -37,13 +44,9 @@ from custom_components.kraut_control.engine.models import (
 )
 from custom_components.kraut_control.frontend import build_dashboard_config
 from custom_components.kraut_control.logbook import (
-    ActivityDebouncer,
     async_describe_events,
-    command_state_transition,
     format_activity_message,
-    format_attribution_name,
     format_command_message,
-    is_manual_command_reason,
 )
 
 from ._helpers import make_growbox_entry
@@ -55,7 +58,7 @@ def _cmd(
     turn_on: bool = True,
     level_pct: float | None = 40.0,
     priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET,
-    reason_key: str = "passive_exhaust_modulation",
+    reason_key: str = "passive_exhaust_cooling",
 ) -> ActuatorCommand:
     return ActuatorCommand(
         actuator_id=actuator_id,
@@ -67,68 +70,80 @@ def _cmd(
     )
 
 
+def _try_log(deb: ActivityDebouncer, cmd: ActuatorCommand) -> bool:
+    if not deb.will_log_command(cmd):
+        return False
+    deb.record_logged_command(cmd)
+    return True
+
+
 def test_activity_debouncer_continuous_ramps_and_binary() -> None:
     """Verify anti-spam debouncing on continuous actuators, ramps, P0/P1, and binary relays."""
     deb = ActivityDebouncer(min_delta_pct=10.0)
 
     # First continuous command logs; 4% nudge is suppressed; 10% jump logs
-    assert deb.should_log_command(_cmd(level_pct=40.0)) is True
-    assert deb.should_log_command(_cmd(level_pct=44.0)) is False
-    assert deb.should_log_command(_cmd(level_pct=50.0)) is True
+    assert _try_log(deb, _cmd(level_pct=40.0)) is True
+    assert _try_log(deb, _cmd(level_pct=44.0)) is False
+    assert _try_log(deb, _cmd(level_pct=50.0)) is True
 
     # Reason-key change logs immediately even with identical level
-    assert deb.should_log_command(_cmd(level_pct=50.0, reason_key="pre_dark_purge")) is True
+    assert _try_log(deb, _cmd(level_pct=50.0, reason_key="pre_dark_purge")) is True
 
     # P1 safety command logs immediately on entry, then debounces tiny same-reason steps (<10%)
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 level_pct=52.0,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="mold_guard_purge",
-            )
+            ),
         )
         is True
     )
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.dim",
                 role=ActuatorRole.GROW_LIGHT,
                 level_pct=98.0,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="thermal_light_dimming",
-            )
+            ),
         )
         is True
     )
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.dim",
                 role=ActuatorRole.GROW_LIGHT,
                 level_pct=96.0,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="thermal_light_dimming",
-            )
+            ),
         )
         is False
     )
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.dim",
                 role=ActuatorRole.GROW_LIGHT,
                 level_pct=88.0,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="thermal_light_dimming",
-            )
+            ),
         )
         is True
     )
     # P0 emergency cutoff always logs immediately
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.dim",
                 role=ActuatorRole.GROW_LIGHT,
@@ -136,84 +151,89 @@ def test_activity_debouncer_continuous_ramps_and_binary() -> None:
                 level_pct=0.0,
                 priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
                 reason_key="emergency_thermal_cutoff",
-            )
+            ),
         )
         is True
     )
 
     # On -> Off edge logs immediately
-    assert deb.should_log_command(_cmd(turn_on=False, level_pct=0.0)) is True
+    assert _try_log(deb, _cmd(turn_on=False, level_pct=0.0)) is True
 
     # Sunrise ramp logs start once, suppresses intermediate steps even >=10%, logs completion
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.led",
                 role=ActuatorRole.GROW_LIGHT,
                 level_pct=12.0,
                 reason_key="sunrise_ramp",
-            )
+            ),
         )
         is True
     )
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.led",
                 role=ActuatorRole.GROW_LIGHT,
                 level_pct=35.0,
                 reason_key="sunrise_ramp",
-            )
+            ),
         )
         is False
     )
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="light.led",
                 role=ActuatorRole.GROW_LIGHT,
                 level_pct=100.0,
                 reason_key="photoperiod_day",
-            )
+            ),
         )
         is True
     )
 
     # Binary actuators always log immediately on dispatch
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="cover.shutter",
                 role=ActuatorRole.SHADING_COVER,
                 turn_on=True,
                 level_pct=None,
                 reason_key="solar_heat_gain_shading",
-            )
+            ),
         )
         is True
     )
     assert (
-        deb.should_log_command(
+        _try_log(
+            deb,
             _cmd(
                 actuator_id="cover.shutter",
                 role=ActuatorRole.SHADING_COVER,
                 turn_on=True,
                 level_pct=None,
                 reason_key="solar_heat_gain_shading",
-            )
+            ),
         )
         is True
     )
 
     # Continuous command with None level transitions cleanly & forget()/clear() reset history
-    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=None)) is True
-    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=None)) is False
-    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
-    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is False
+    assert _try_log(deb, _cmd(actuator_id="fan.c", level_pct=None)) is True
+    assert _try_log(deb, _cmd(actuator_id="fan.c", level_pct=None)) is False
+    assert _try_log(deb, _cmd(actuator_id="fan.c", level_pct=30.0)) is True
+    assert _try_log(deb, _cmd(actuator_id="fan.c", level_pct=30.0)) is False
     deb.forget("fan.c")
-    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
+    assert _try_log(deb, _cmd(actuator_id="fan.c", level_pct=30.0)) is True
     deb.clear()
-    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
+    assert _try_log(deb, _cmd(actuator_id="fan.c", level_pct=30.0)) is True
 
 
 def test_command_state_transition_and_locale_formatting() -> None:
@@ -256,12 +276,12 @@ def test_command_state_transition_and_locale_formatting() -> None:
                 "role": "exhaust_fan",
                 "from_state": 40,
                 "to_state": 50,
-                "reason_key": "passive_exhaust_modulation",
+                "reason_key": "passive_exhaust_cooling",
                 "priority": "P3",
             },
             language="de-DE",
         )
-        == "Abluft 40% → 50% (passive VPD-/Feuchteregelung · P3)"
+        == "Abluft 40% → 50% (Abluft nutzt kühlere Zuluft · P3)"
     )
     assert (
         format_activity_message(
@@ -269,11 +289,11 @@ def test_command_state_transition_and_locale_formatting() -> None:
                 "kind": "actuator",
                 "role": "exhaust_fan",
                 "to_state": 60,
-                "reason_key": "passive_exhaust_modulation",
+                "reason_key": "passive_exhaust_cooling",
             },
             language="en",
         )
-        == "Exhaust fan → 60% (passive humidity/VPD modulation)"
+        == "Exhaust fan → 60% (exhausting heat with cooler intake air)"
     )
     assert (
         format_activity_message(
@@ -902,14 +922,14 @@ def test_attribution_name_manual_detection_and_command_formatting() -> None:
     assert is_manual_command_reason("ac_infinity_mode_takeover") is True
     assert is_manual_command_reason("paused_tending", maintenance_pause_active=False) is False
     assert is_manual_command_reason("paused_tending", maintenance_pause_active=True) is True
-    assert is_manual_command_reason("passive_exhaust_modulation") is False
+    assert is_manual_command_reason("passive_exhaust_cooling") is False
 
     assert (
         format_command_message(
-            {"role": "exhaust_fan", "reason_key": "passive_exhaust_modulation"},
+            {"role": "exhaust_fan", "reason_key": "passive_exhaust_cooling"},
             language="de",
         )
-        == "Abluft angepasst (passive VPD-/Feuchteregelung)"
+        == "Abluft angepasst (Abluft nutzt kühlere Zuluft)"
     )
     assert (
         format_command_message(
@@ -1156,12 +1176,11 @@ async def test_composite_ventilation_and_repair_context_attribution(
     """Verify SwitchedDimmer, RoomVentilation restore/standby, and UIS repair attribution."""
     from custom_components.kraut_control.adapters.composite import (
         RoomVentilationAdapter,
-        SwitchedDimmerAdapter,
+        SwitchedPowerAdapter,
     )
     from custom_components.kraut_control.adapters.entities import LightActuatorAdapter
     from custom_components.kraut_control.adapters.override import ManualOverrideTracker
     from custom_components.kraut_control.engine import StandbyReleasePolicy
-    from custom_components.kraut_control.logbook import async_fire_command_event
     from custom_components.kraut_control.repairs import AcInfinityConflictRepairFlow
 
     recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
@@ -1177,7 +1196,7 @@ async def test_composite_ventilation_and_repair_context_attribution(
         for srv in srvs:
             hass.services.async_register(dom, srv, _record)
 
-    # 1) SwitchedDimmerAdapter shares ONE context & ONE hook across relay + dimmer
+    # 1) SwitchedPowerAdapter shares ONE context & ONE hook across relay + dimmer
     hass.states.async_set("switch.ctx_relay", "off")
     hass.states.async_set("light.ctx_dim", "off", {"supported_color_modes": ["brightness"]})
     tracker = ManualOverrideTracker(hass)
@@ -1187,12 +1206,12 @@ async def test_composite_ventilation_and_repair_context_attribution(
         role=ActuatorRole.GROW_LIGHT,
         entity_id="light.ctx_dim",
     )
-    sw_dim = SwitchedDimmerAdapter(
+    sw_dim = SwitchedPowerAdapter(
         hass,
         actuator_id="light.ctx_dim",
         role=ActuatorRole.GROW_LIGHT,
         power_switch_entity_id="switch.ctx_relay",
-        dimmer_adapter=dim_adapter,
+        control_adapter=dim_adapter,
         override_tracker=tracker,
     )
     hook_contexts: list[str] = []

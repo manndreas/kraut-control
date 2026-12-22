@@ -1154,8 +1154,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         OPT_MIN_EXHAUST_PCT,
         OPT_VPD_OFFSET_KPA,
     )
-    from custom_components.kraut_control.engine.models import ControllerStatus
-    from custom_components.kraut_control.frontend import status_tile_color
+    from custom_components.kraut_control.frontend import build_dashboard_config
     from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
 
     hass.config.config_dir = str(tmp_path)
@@ -1291,7 +1290,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     await hass.async_block_till_done()
     assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_dsync") is True
 
-    # 5) German dashboard localization, advisor resume_entity, and status_tile_color
+    # 5) German dashboard localization and advisor resume_entity
     orig_lang = hass.config.language
     try:
         hass.config.language = "de"
@@ -1315,16 +1314,6 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         assert status_cards[0]["resume_entity"] == "button.drying_sync_tent_resume_autopilot"
     finally:
         hass.config.language = orig_lang
-
-    assert status_tile_color(ControllerStatus.EMERGENCY_LEAK_LOCKOUT) == "red"
-    assert status_tile_color(ControllerStatus.FAULT_EMPTY_TANK) == "red"
-    assert status_tile_color(ControllerStatus.MANUAL_OVERRIDE) == "orange"
-    assert status_tile_color(ControllerStatus.OUT_OF_RANGE) == "amber"
-    assert status_tile_color(ControllerStatus.PAUSED_MAINTENANCE) == "amber"
-    assert status_tile_color(ControllerStatus.COOLING_PASSIVE) == "blue"
-    assert status_tile_color(ControllerStatus.ADVISOR_OBSERVING) == "cyan"
-    assert status_tile_color(ControllerStatus.STANDBY) == "grey"
-    assert status_tile_color(ControllerStatus.OPTIMAL) == "green"
 
     # Removing the sole growbox removes the sidebar dashboard cleanly
     assert await hass.config_entries.async_remove(tent.entry_id)

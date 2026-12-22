@@ -664,9 +664,8 @@ class LungRoomDomainCoordinator:
         )
         faulted: list[str] = []
         for ev in events:
-            act_id = ev.resolved_target_id
-            if act_id and act_id not in faulted:
-                faulted.append(act_id)
+            if ev.target_id and ev.target_id not in faulted:
+                faulted.append(ev.target_id)
         return tuple(faulted)
 
     def has_config_mismatch(self, room_key: str | None) -> bool:

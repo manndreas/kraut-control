@@ -325,7 +325,6 @@ export interface FieldGuideUiStrings {
   ai_cancel_btn?: string;
   ai_followup_placeholder?: string;
   ai_followup_send_btn?: string;
-  ai_followup_label?: string;
   ai_followups?: Record<string, string>;
   ai_refresh_context_label?: string;
   ai_refresh_context_hint?: string;
@@ -357,7 +356,6 @@ export interface FieldGuideUiStrings {
   calc_tabs?: Record<string, string>;
   calc_ec_ppm_heading?: string;
   calc_ec_mix_heading?: string;
-  calc_dli_title: string;
   calc_mode_ppfd: string;
   calc_mode_dli: string;
   calc_preset_12: string;
@@ -370,7 +368,6 @@ export interface FieldGuideUiStrings {
   calc_dli_out: string;
   calc_lux_est: string;
   calc_lux_tip?: string;
-  calc_vpd_title: string;
   calc_air_temp: string;
   calc_rh: string;
   calc_leaf_offset: string;
@@ -379,7 +376,6 @@ export interface FieldGuideUiStrings {
   calc_leaf_temp: string;
   calc_dew_point: string;
   calc_dp_spread: string;
-  calc_night_title: string;
   calc_night_basis_label?: string;
   calc_night_basis_edit?: string;
   calc_night_temp: string;
@@ -395,7 +391,6 @@ export interface FieldGuideUiStrings {
   calc_intake_dry: string;
   calc_intake_marginal: string;
   calc_intake_wet: string;
-  calc_ec_title: string;
   calc_ec_in: string;
   calc_ppm_500_sub?: string;
   calc_ppm_640_sub?: string;

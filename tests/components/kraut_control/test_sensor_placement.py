@@ -39,9 +39,9 @@ from custom_components.kraut_control.engine import (
     evaluate_tick,
     fuse_sensor_samples,
     fuse_zone_environment,
-    is_zone_stratified,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.fusion import is_zone_stratified
 from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )
@@ -170,7 +170,6 @@ def test_per_channel_thermal_mold_and_canopy_failure_fallback() -> None:
         max_valid=70.0,
     )
     assert fb_upper.thermal_value == pytest.approx(32.5)
-    assert fb_upper.canopy_fallback_active is True
     assert fb_upper.degraded is True
 
     fb_ctrl = fuse_sensor_samples(
@@ -183,7 +182,7 @@ def test_per_channel_thermal_mold_and_canopy_failure_fallback() -> None:
         max_valid=70.0,
     )
     assert fb_ctrl.thermal_value == pytest.approx(27.5)
-    assert fb_ctrl.canopy_fallback_active is True
+    assert fb_ctrl.degraded is True
 
     # Fallback mold channel when neither canopy nor lower exists (only controller_probe)
     only_ctrl_rh = fuse_sensor_samples(

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BAR_H,
-  BAR_W,
-  BAR_X,
-  BAR_Y,
   buildTimelineAriaLabel,
   computeLightCycleAlerts,
   computeLightCycleGeometry,
@@ -21,7 +17,6 @@ import {
   MIN_RAMP_VISUAL_W,
   MINUTES_PER_DAY,
   minToPct,
-  minToX,
   snapCursorLeftCss,
   splitIntervalSegments,
   splitWindowSegments,
@@ -48,10 +43,6 @@ function makePayload(overrides: Partial<LightCyclePayload> = {}): LightCyclePayl
 describe("light_cycle/geometry interval and window splitting", () => {
   it("exports bar and time constants", () => {
     expect(MINUTES_PER_DAY).toBe(1440);
-    expect(BAR_X).toBe(4);
-    expect(BAR_W).toBe(592);
-    expect(BAR_Y).toBe(7);
-    expect(BAR_H).toBe(26);
     expect(MIN_RAMP_VISUAL_W).toBe(18);
   });
 
@@ -242,12 +233,6 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(formatCountdownMinutes(18)).toBe("18 min");
     expect(formatCountdownMinutes(120)).toBe("2 h");
     expect(formatCountdownMinutes(635)).toBe("10 h 35 min");
-
-    expect(minToX(-10)).toBe(BAR_X);
-    expect(minToX(0)).toBe(BAR_X);
-    expect(minToX(720)).toBe(BAR_X + BAR_W / 2);
-    expect(minToX(1440)).toBe(BAR_X + BAR_W);
-    expect(minToX(2000)).toBe(BAR_X + BAR_W);
 
     expect(minToPct(-10)).toBe(0);
     expect(minToPct(720)).toBe(50);

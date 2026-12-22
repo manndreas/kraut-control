@@ -115,9 +115,10 @@ from custom_components.kraut_control.engine import (
     ActuatorCommand,
     ActuatorRole,
     LightsOnShiftState,
-    LimitedActuatorSummary,
     LimitInfo,
+    VentilationRecoveryType,
 )
+from custom_components.kraut_control.engine.models import LimitedActuatorSummary
 from custom_components.kraut_control.frontend import (
     build_dashboard_config,
     build_section_config,
@@ -134,7 +135,6 @@ from custom_components.kraut_control.frontend.const import (
 )
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.settings_catalog import (
-    EDITABLE_SETTING_KEYS,
     EXPORTABLE_SETTING_KEYS,
     GLOBAL_GROUP_SPEC,
     GROWBOX_GROUP_SPECS,
@@ -400,7 +400,7 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
                         CONF_ROOM_HUMIDITY_SENSORS: ["sensor.full_rh"],
                         CONF_ROOM_VENTILATION_ENTITY: "fan.full_hrv",
                         CONF_ROOM_EXTRACT_FAN: "fan.full_hrv_out",
-                        CONF_VENTILATION_RECOVERY_TYPE: "wrg",
+                        CONF_VENTILATION_RECOVERY_TYPE: VentilationRecoveryType.HEAT_RECOVERY.value,
                         CONF_VENTILATION_SUMMER_BYPASS: True,
                         CONF_ODOR_NEGATIVE_PRESSURE_ENABLED: True,
                         CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: 15.0,
@@ -914,7 +914,8 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
 
     # Entity-binding keys must NEVER appear in editable/exportable scalar catalogs
     binding_keys = set(ENTITY_BINDING_DOMAINS)
-    for key in (*EDITABLE_SETTING_KEYS, *EXPORTABLE_SETTING_KEYS):
+    scalar_keys = tuple(defn.key for defn in SETTING_DEFINITIONS if defn.value_spec is not None)
+    for key in (*scalar_keys, *EXPORTABLE_SETTING_KEYS):
         val_spec = SETTING_DEFINITIONS_BY_KEY[key].value_spec
         assert val_spec is not None
         assert val_spec.option_key not in binding_keys

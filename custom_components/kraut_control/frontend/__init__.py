@@ -11,7 +11,6 @@ from .dashboard import (
     build_section_config,
     build_view_config,
     export_dashboard_yaml,
-    status_tile_color,
 )
 from .export_zip_view import KrautControlExportZipView
 from .panel import (
@@ -58,7 +57,6 @@ __all__ = [
     "build_settings_catalog_response",
     "build_view_config",
     "export_dashboard_yaml",
-    "status_tile_color",
 ]
 
 _REGISTERED_KEY = "kraut_control_frontend_registered"

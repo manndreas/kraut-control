@@ -87,9 +87,6 @@ _TEMP_URGENCY_WEIGHT: Final = 18.0
 _VPD_URGENCY_WEIGHT: Final = 120.0
 _RH_URGENCY_WEIGHT: Final = 4.0
 _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT: Final = 5.0
-_SATURATED_HUM_VPD_ERR_KPA: Final = 0.20
-_SATURATED_HUM_RH_DEFICIT_PCT: Final = 6.0
-_SATURATED_COOL_TEMP_ERR_C: Final = 1.2
 _SUNRISE_HEATER_BYPASS_DEFICIT_C: Final = -3.0
 _SUNRISE_HEATER_HARD_FLOOR_MARGIN_C: Final = 1.0
 _SUNSET_COOLER_BYPASS_EXCESS_C: Final = 2.5
@@ -414,16 +411,6 @@ def _build_tending_plan(
                     reason_key="paused_tending",
                 )
             )
-    for co2 in by_role(snapshot.actuators, ActuatorRole.CO2_VALVE):
-        commands.append(
-            ActuatorCommand(
-                actuator_id=co2.actuator_id,
-                role=ActuatorRole.CO2_VALVE,
-                turn_on=False,
-                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-                reason_key="paused_tending",
-            )
-        )
     pause_status = (
         ControllerStatus.PAUSED_MAINTENANCE
         if ctx.manual_maint_active
@@ -2073,13 +2060,6 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         and not ctx.light_decision.thermal_shutoff_active
         and not hum_exhaust_blocked
     )
-    want_co2 = (
-        ctx.light_decision.turn_on
-        and not snapshot.growbox.contact_open
-        and snapshot.growbox.co2_ppm is not None
-        and snapshot.growbox.co2_ppm < 800.0
-        and desired_exhaust <= (min_exhaust + 15.0)
-    )
 
     hum_blocked_reason: str | None = (
         "pre_dark_purge"
@@ -2170,16 +2150,6 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     )
     commands.extend(heater_cmds)
     commands.extend(cooler_cmds)
-    commands.extend(
-        ActuatorCommand(
-            actuator_id=co2.actuator_id,
-            role=ActuatorRole.CO2_VALVE,
-            turn_on=want_co2,
-            priority=PriorityTier.P3_AGRONOMIC_TARGET,
-            reason_key="co2_enrichment" if want_co2 else "co2_suspended_for_exhaust",
-        )
-        for co2 in by_role(snapshot.actuators, ActuatorRole.CO2_VALVE)
-    )
 
     lung_outcome = build_lung_room_demand(
         snapshot,
@@ -2246,11 +2216,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     else:
         climate_conflict = None
 
-    severe_hum_deficit = (
-        needs.vpd_control_active and needs.vpd_err >= _SATURATED_HUM_VPD_ERR_KPA
-    ) or (not needs.vpd_control_active and needs.rh_deficit >= _SATURATED_HUM_RH_DEFICIT_PCT)
-
-    # Drying equilibrium requires passive exhaust effort as well as idle appliances (CG-24).
+    # Drying equilibrium requires passive exhaust effort as well as idle appliances.
     exhaust_active_drying = (
         targets.phase is GrowthPhase.DRYING
         and needs.need_drying
@@ -2438,12 +2404,6 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
                 or needs.high_temp_override
                 or ctx.light_decision.thermal_shutoff_active
             ),
-            saturated_hum=needs.need_humidifying
-            and severe_hum_deficit
-            and (actual_hum_on or hum_exhaust_blocked),
-            saturated_cool=needs.need_cooling
-            and needs.temp_err >= _SATURATED_COOL_TEMP_ERR_C
-            and actual_cooler_on,
             heat_humidity_conflict=climate_conflict == "cooling_vs_humidifying",
             user_capped_exhaust=exhaust_has_upper_limit and exhaust_upper_oob,
             user_capped_circulation=circ_limit_oob,

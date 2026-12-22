@@ -40,7 +40,6 @@ __all__ = [
     "ModeGuardedAdapter",
     "RoomVentilationAdapter",
     "RoomVentilationSnapshot",
-    "SwitchedDimmerAdapter",
     "SwitchedPowerAdapter",
 ]
 
@@ -434,16 +433,11 @@ class SwitchedPowerAdapter(HardwareAdapter):
         hass: HomeAssistant,
         *,
         power_switch_entity_id: str,
-        control_adapter: HardwareAdapter | None = None,
-        dimmer_adapter: HardwareAdapter | None = None,
+        control_adapter: HardwareAdapter,
         **kwargs: Any,
     ) -> None:
-        inner = control_adapter if control_adapter is not None else dimmer_adapter
-        if inner is None:
-            msg = "SwitchedPowerAdapter requires control_adapter"
-            raise ValueError(msg)
         self._power_switch_entity_id = power_switch_entity_id
-        self._control_adapter = inner
+        self._control_adapter = control_adapter
         super().__init__(hass, **kwargs)
         # Share tracker after super().__init__() so inner_control emits echo windows without
         # double-registering its own convergence check (factory passes override_tracker=None).
@@ -452,11 +446,6 @@ class SwitchedPowerAdapter(HardwareAdapter):
     @property
     def control_adapter(self) -> HardwareAdapter:
         """Return the inner control adapter paired with the mains power switch."""
-        return self._control_adapter
-
-    @property
-    def dimmer_adapter(self) -> HardwareAdapter:
-        """Return the inner control adapter (legacy alias for grow-light dimmers)."""
         return self._control_adapter
 
     @property
@@ -577,6 +566,3 @@ class SwitchedPowerAdapter(HardwareAdapter):
             return await self._control_adapter._async_dispatch_command(command)
         finally:
             self._control_adapter._active_dispatch_context = None
-
-
-SwitchedDimmerAdapter = SwitchedPowerAdapter

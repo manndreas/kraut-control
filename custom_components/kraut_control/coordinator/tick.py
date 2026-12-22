@@ -396,7 +396,6 @@ def sync_stored_state(
         coord.stored_state.inspection_light_until <= now_utc
         or (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
         or growbox_env.leak_detected
-        or (lung_env is not None and lung_env.leak_detected)
         or result.counters.thermal_shutoff_latched
     ):
         coord.stored_state.inspection_light_until = None

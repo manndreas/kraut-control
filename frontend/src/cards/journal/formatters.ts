@@ -100,7 +100,7 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
   ai_check: "#7e57c2",
 };
 
-export const CAT_ICONS: Readonly<Record<string, string>> = {
+const CAT_ICONS: Readonly<Record<string, string>> = {
   note: "mdi:note-text-outline",
   watering_feeding: "mdi:watering-can-outline",
   training: "mdi:content-cut",

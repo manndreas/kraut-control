@@ -187,12 +187,6 @@ def _persistent_counters_to_dict(counters: PersistentCounters) -> dict[str, Any]
             "unmet_humidify_hours": _finite_round(counters.unmet_demand.unmet_humidify_hours, 4),
             "unmet_heating_hours": _finite_round(counters.unmet_demand.unmet_heating_hours, 4),
             "unmet_cooling_hours": _finite_round(counters.unmet_demand.unmet_cooling_hours, 4),
-            "saturated_humidify_hours": _finite_round(
-                counters.unmet_demand.saturated_humidify_hours, 4
-            ),
-            "saturated_cooling_hours": _finite_round(
-                counters.unmet_demand.saturated_cooling_hours, 4
-            ),
             "heat_humidity_conflict_hours": _finite_round(
                 counters.unmet_demand.heat_humidity_conflict_hours, 4
             ),
@@ -1187,8 +1181,6 @@ def _parse_persistent_counters(raw: Any) -> PersistentCounters:
             unmet_humidify_hours=_non_negative_float(raw_unmet.get("unmet_humidify_hours")),
             unmet_heating_hours=_non_negative_float(raw_unmet.get("unmet_heating_hours")),
             unmet_cooling_hours=_non_negative_float(raw_unmet.get("unmet_cooling_hours")),
-            saturated_humidify_hours=_non_negative_float(raw_unmet.get("saturated_humidify_hours")),
-            saturated_cooling_hours=_non_negative_float(raw_unmet.get("saturated_cooling_hours")),
             heat_humidity_conflict_hours=_non_negative_float(
                 raw_unmet.get("heat_humidity_conflict_hours")
             ),

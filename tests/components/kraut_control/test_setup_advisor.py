@@ -22,7 +22,6 @@ from custom_components.kraut_control.advisors.capabilities import (
 from custom_components.kraut_control.advisors.setup import (
     build_capability_matrix,
     evaluate_setup_advisor,
-    format_setup_advisor_markdown,
 )
 from custom_components.kraut_control.const import (
     CONF_CO2_SENSOR,
@@ -56,6 +55,7 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RoleLoadCounters,
     TickSnapshot,
     UnmetDemandCounters,
     ZoneEnvironment,
@@ -181,9 +181,7 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     )
     assert rep_warm.warmup_complete is False
     assert [r.code for r in rep_warm.recommendations] == ["add_leak_sensor"]
-    md_warm_de = format_setup_advisor_markdown([rep_warm], language="de")
-    assert "Lernphase" in md_warm_de
-    assert "Boden-Wasserlecksensor" in md_warm_de
+    assert "Boden-Wasserlecksensor" in rep_warm.recommendations[0].title(lang="de")
 
     # After warmup (>= 72h) in Seedling with dry, humid, cold & hot hours -> all relevant recs fire!
     rep_seedling = evaluate_setup_advisor(
@@ -321,11 +319,8 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     assert eq_caps["light"].tier == TIER_VARIABLE
     assert eq_caps["irrigation"].tier == TIER_VARIABLE
     assert eq_caps["lung_room"].tier == TIER_VARIABLE
-
-    md_multi = format_setup_advisor_markdown([rep_seedling, rep_ok], language="en")
-    assert "### Minimal Tent" in md_multi
-    assert "### Pro Tent" in md_multi
-    assert "no hardware upgrade needed ✓" in md_multi
+    assert rep_ok.warmup_complete is True
+    assert rep_ok.recommendations == ()
 
 
 async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> None:
@@ -394,8 +389,8 @@ async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> Non
         unmet_demand=UnmetDemandCounters(observed_hours=12.5),
         active_phase=GrowthPhase.EARLY_FLOWER,
     )
-    md_de_warm = format_setup_advisor_markdown([rep_de_warm], language="de")
-    assert "`12,5 / 72 h`" in md_de_warm
+    assert rep_de_warm.observed_hours == pytest.approx(12.5)
+    assert rep_de_warm.warmup_complete is False
 
     rep_de_rec = evaluate_setup_advisor(
         hass,
@@ -403,8 +398,7 @@ async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> Non
         unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_dehumidify_hours=10.0),
         active_phase=GrowthPhase.EARLY_FLOWER,
     )
-    md_de_rec = format_setup_advisor_markdown([rep_de_rec], language="de")
-    assert "12,5 %" in md_de_rec
+    assert "12,5 %" in rep_de_rec.recommendations[0].reason(lang="de")
 
 
 async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
@@ -777,10 +771,13 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert serialized[0]["status_entity_id"] == "sensor.precision_tent_controller_status"
     assert serialized[0]["i18n"]["de"]["setup_stage_label"] == "Präzisions-Autopilot"
     assert serialized[0]["i18n"]["en"]["setup_stage_label"] == "Precision Autopilot"
-    md = format_setup_advisor_markdown([rep_prec], language="de")
-    assert "Präzisions-Autopilot" in md
-    assert "T3 · Mehrstufig" in md
-    assert "Für deinen Raum nicht nötig ✓" in md
+    de_caps = {c["subsystem"]: c for c in serialized[0]["i18n"]["de"]["capabilities"]}
+    assert de_caps["exhaust"]["tier_code"] == "T3"
+    assert de_caps["exhaust"]["tier_label"] == "Mehrstufig"
+    assert any(
+        c["advisor_status_label"] == "Für deinen Raum nicht nötig"
+        for c in serialized[0]["i18n"]["de"]["capabilities"]
+    )
 
     # 4) Drying tent without light/irrigation -> not_needed at bottom, still STAGE_FULL
     dry_entry = make_growbox_entry(
@@ -1045,21 +1042,6 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     dehum_rec = next(r for r in rep_clamp.recommendations if r.code == "add_dehumidifier")
     assert dehum_rec.observed_pct == 100.0
 
-    # R9-08: Multiline growbox name normalized in Markdown headings
-    md_two = format_setup_advisor_markdown(
-        [
-            evaluate_setup_advisor(
-                hass,
-                entry_hw,
-                unmet_demand=UnmetDemandCounters(),
-                active_phase=GrowthPhase.EARLY_VEG,
-            ),
-            rep_zero,
-        ],
-        language="en",
-    )
-    assert "### HW Tent —" in md_two
-
 
 def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlenecks(
     hass: HomeAssistant,
@@ -1085,9 +1067,9 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
         entry,
         unmet_demand=UnmetDemandCounters(
             observed_hours=100.0,
-            saturated_humidify_hours=18.0,
             heat_humidity_conflict_hours=24.0,
         ),
+        role_load=(("humidifier", RoleLoadCounters(saturated_hours=18.0)),),
         active_phase=GrowthPhase.EARLY_VEG,
     )
     hum_codes = {r.code for r in rep_hum_sat.recommendations}
@@ -1100,10 +1082,8 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
     rep_cool_sat_only = evaluate_setup_advisor(
         hass,
         entry,
-        unmet_demand=UnmetDemandCounters(
-            observed_hours=100.0,
-            saturated_cooling_hours=15.0,
-        ),
+        unmet_demand=UnmetDemandCounters(observed_hours=100.0),
+        role_load=(("cooler", RoleLoadCounters(saturated_hours=15.0)),),
         active_phase=GrowthPhase.EARLY_FLOWER,
     )
     assert "cooling_at_capacity" in {r.code for r in rep_cool_sat_only.recommendations}
@@ -1114,15 +1094,19 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
         unmet_demand=UnmetDemandCounters(
             observed_hours=100.0,
             unmet_cooling_hours=12.0,
-            saturated_cooling_hours=14.0,
         ),
+        role_load=(("cooler", RoleLoadCounters(saturated_hours=14.0)),),
         active_phase=GrowthPhase.EARLY_FLOWER,
     )
     assert "cooling_at_capacity" in {r.code for r in rep_cool_both.recommendations}
     cool_cap = next(c for c in rep_cool_both.capabilities if c.key == "cooling")
     assert cool_cap.advisor_status == ADVISOR_STATUS_BOTTLENECK
-    md_de = format_setup_advisor_markdown([rep_hum_sat], language="de")
-    assert "Befeuchter am Limit" in md_de
+    hum_rec = next(
+        r
+        for r in rep_hum_sat.recommendations
+        if r.code == "humidifier_at_capacity_or_heat_conflict"
+    )
+    assert "Befeuchter am Limit" in hum_rec.title(lang="de")
 
 
 async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
@@ -1207,7 +1191,7 @@ async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
     assert [r.code for r in rep_single.recommendations] == ["add_outdoor_humidity_sensor"]
     sec_single = next(c for c in rep_single.capabilities if c.key == "safety_sensors")
     assert "single sensor" in sec_single.format_detail(lang="en").lower()
-    assert "Außenfeuchte-Sensor" in format_setup_advisor_markdown([rep_single], language="de")
+    assert "Außenfeuchte-Sensor" in rep_single.recommendations[0].title(lang="de")
 
     # Pairing outdoor_humidity_sensor clears the warning and redacts both entities in diagnostics
     entry_paired = make_growbox_entry(
@@ -1272,11 +1256,11 @@ def test_idea25_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgr
     assert "raise_lung_ventilation_limit" in rec_codes
 
     # Verify EN and DE localization renders cleanly
-    md_en = format_setup_advisor_markdown([rep_capped], language="en")
-    md_de = format_setup_advisor_markdown([rep_capped], language="de")
-    assert "Raise maximum exhaust speed" in md_en
-    assert "Maximale Abluft oder Nachtruhe-Grenze anheben" in md_de
-    assert "Maximale Grow-Licht-Intensität anheben" in md_de
+    titles_en = {r.title(lang="en") for r in rep_capped.recommendations}
+    titles_de = {r.title(lang="de") for r in rep_capped.recommendations}
+    assert "Raise maximum exhaust speed or quiet-hours cap" in titles_en
+    assert "Maximale Abluft oder Nachtruhe-Grenze anheben" in titles_de
+    assert "Maximale Grow-Licht-Intensität anheben" in titles_de
 
     # 2) Standalone exhaust cap >= 10% without unmet cool/dehum still emits P3 raise_exhaust_limit
     rep_standalone = evaluate_setup_advisor(
@@ -1337,16 +1321,16 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
         "light_thermally_limited",
     } <= sat_codes
 
-    # EN and DE markdown render cleanly
-    md_en = format_setup_advisor_markdown([rep_sat], language="en")
-    md_de = format_setup_advisor_markdown([rep_sat], language="de")
-    assert "Dehumidifier running at capacity" in md_en
-    assert "Heater running at capacity" in md_en
-    assert "Exhaust fan running at capacity" in md_en
-    assert "Grow light at 100% below PPFD target" in md_en
-    assert "Grow light frequently dimmed by heat protection" in md_en
-    assert "Luftentfeuchter am Kapazitätslimit" in md_de
-    assert "Abluft am Kapazitätslimit" in md_de
+    # EN and DE localization render cleanly
+    sat_titles_en = {r.title(lang="en") for r in rep_sat.recommendations}
+    sat_titles_de = {r.title(lang="de") for r in rep_sat.recommendations}
+    assert "Dehumidifier running at capacity" in sat_titles_en
+    assert "Heater running at capacity" in sat_titles_en
+    assert "Exhaust fan running at capacity" in sat_titles_en
+    assert "Grow light at 100% below PPFD target" in sat_titles_en
+    assert "Grow light frequently dimmed by heat protection" in sat_titles_en
+    assert "Luftentfeuchter am Kapazitätslimit" in sat_titles_de
+    assert "Abluft am Kapazitätslimit" in sat_titles_de
 
     # 2) User cap suppresses exhaust_at_capacity and light_too_weak
     rep_user_capped = evaluate_setup_advisor(
@@ -1395,7 +1379,7 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
     assert by_code["oversized_appliance_short_cycling"].priority == "P4"
     assert by_code["oversized_exhaust_fan"].priority == "P4"
     assert all(c.advisor_status != ADVISOR_STATUS_BOTTLENECK for c in rep_7d.capabilities)
-    assert "überwiegend auf Minimalstufe" in format_setup_advisor_markdown([rep_7d], language="de")
+    assert "überwiegend auf Minimalstufe" in by_code["oversized_exhaust_fan"].title(lang="de")
 
 
 def test_setup_advisor_camera_unavailable_diagnostic_detail(hass: HomeAssistant) -> None:

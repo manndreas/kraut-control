@@ -115,7 +115,7 @@ export function normalizeScopeKey(raw: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-export function fieldGuideSessionStorageKey(growboxScope: string | undefined): string {
+function fieldGuideSessionStorageKey(growboxScope: string | undefined): string {
   const scope = String(growboxScope || "").trim();
   return scope ? `${_SESSION_STATE_KEY}:${normalizeScopeKey(scope)}` : _SESSION_STATE_KEY;
 }

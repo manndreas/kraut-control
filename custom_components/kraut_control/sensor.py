@@ -34,6 +34,7 @@ from .activity_log import priority_code
 from .advisors.capabilities import has_configured_power_telemetry as _has_power_telemetry
 from .bindings import has_role_binding
 from .coercion import days_since as _days_since
+from .coercion import safe_float as _safe_float
 from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
@@ -80,7 +81,6 @@ from .i18n import format_action_hint, format_number, normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 from .runs.repository import runs_of
-from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
 

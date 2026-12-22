@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import cast
 
-import pytest
 from homeassistant import config_entries
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
@@ -24,7 +23,6 @@ from custom_components.kraut_control.adapters import (
     FanActuatorAdapter,
     ManualOverrideTracker,
     ModeGuardedAdapter,
-    SwitchedDimmerAdapter,
     SwitchedPowerAdapter,
     WriteGuardConfig,
     build_adapter_from_binding,
@@ -103,17 +101,8 @@ from custom_components.kraut_control.repairs.flows import _can_unbind_entity
 from ._helpers import make_growbox_entry, register_recording_services
 
 
-async def test_switched_power_adapter_for_fans_and_legacy_alias(hass: HomeAssistant) -> None:
-    """Verify SwitchedPowerAdapter generalizes SwitchedDimmerAdapter to fans and appliances."""
-    assert SwitchedDimmerAdapter is SwitchedPowerAdapter
-    with pytest.raises(ValueError, match="requires control_adapter"):
-        SwitchedPowerAdapter(
-            hass,
-            actuator_id="fan.clip_1",
-            role=ActuatorRole.CIRCULATION_FAN,
-            power_switch_entity_id="switch.clip_plug",
-        )
-
+async def test_switched_power_adapter_for_fans(hass: HomeAssistant) -> None:
+    """Verify SwitchedPowerAdapter coordinates upstream power switches for fans and appliances."""
     calls = register_recording_services(
         hass,
         {
@@ -151,7 +140,6 @@ async def test_switched_power_adapter_for_fans_and_legacy_alias(hass: HomeAssist
     )
     assert adapter.power_switch_entity_id == "switch.clip_plug"
     assert adapter.control_adapter is inner
-    assert adapter.dimmer_adapter is inner
     assert adapter.display_name == "Canopy Clip Left"
     assert adapter.ui_capability_kind() == "variable"
     assert adapter.watched_entity_ids == ("switch.clip_plug", "fan.clip_1")

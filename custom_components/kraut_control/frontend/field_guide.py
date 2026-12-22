@@ -11,10 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, TypedDict
-
-if TYPE_CHECKING:
-    DOCS_GUIDE_BASE_URL: str
+from typing import Any, Final, TypedDict
 
 from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -647,41 +644,6 @@ def build_phase_tip_payload(
     }
 
 
-def build_phase_tip_markdown(
-    phase: GrowthPhase,
-    *,
-    genetics: GeneticsType,
-    substrates: Sequence[SubstrateType],
-    language: str,
-    effective_targets: EffectivePhaseTargets | None = None,
-    custom_recipe_name: str | None = None,
-    autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
-    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
-    propagation_dome_used: bool = False,
-    day_leaf_offset_c: float = DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-    night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
-    curing_burp_thresholds: Sequence[tuple[str, float]] = (),
-) -> str:
-    """Build concise phase- & substrate-contextual Markdown tips for a growbox cockpit."""
-    payload = build_phase_tip_payload(
-        phase,
-        genetics=genetics,
-        substrates=substrates,
-        language=language,
-        effective_targets=effective_targets,
-        custom_recipe_name=custom_recipe_name,
-        autoflower_hours_on=autoflower_hours_on,
-        carbon_filter_installed=carbon_filter_installed,
-        propagation_dome_used=propagation_dome_used,
-        day_leaf_offset_c=day_leaf_offset_c,
-        night_leaf_offset_c=night_leaf_offset_c,
-        irrigation_pulses=irrigation_pulses,
-        curing_burp_thresholds=curing_burp_thresholds,
-    )
-    return str(payload["markdown"])
-
-
 def build_field_guide_card_config(
     *,
     language: str,
@@ -778,15 +740,6 @@ def build_field_guide_view(
         "max_columns": 2,
         "sections": sections,
     }
-
-
-if not TYPE_CHECKING:
-
-    def __getattr__(name: str) -> str:
-        """Lazily expose release-pinned docs URL constant without import-time disk I/O."""
-        if name == "DOCS_GUIDE_BASE_URL":
-            return docs_guide_base_url()
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def cockpit_guide_heading(language: str) -> str:

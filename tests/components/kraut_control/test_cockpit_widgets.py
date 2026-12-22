@@ -65,11 +65,11 @@ from custom_components.kraut_control.engine import (
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
-    compute_next_light_transition_utc,
     evaluate_actuator_power_faults,
     evaluate_tick,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.photoperiod import compute_next_light_transition_utc
 from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
     build_light_cycle_response,
@@ -802,11 +802,11 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
 
 async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAssistant) -> None:
     """Cover dimmability, manual-hold, preset target, friendly-name, and room edge cases."""
-    from custom_components.kraut_control.frontend.widgets import (
-        _format_target_state,
-        _friendly_name,
-        _is_grow_light_dimmable,
+    from custom_components.kraut_control.advisors.capabilities import (
+        is_grow_light_dimmable as _is_grow_light_dimmable,
     )
+    from custom_components.kraut_control.frontend.widgets.actuators import _format_target_state
+    from custom_components.kraut_control.frontend.widgets.common import _friendly_name
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
     assert _friendly_name(hass, "sensor.missing_entity") == "sensor.missing_entity"
@@ -854,7 +854,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert ov["manual_hold_count"] == 1
     assert by_id["cover.wt_shade"]["actual_label"].startswith("Closed")
 
-    from custom_components.kraut_control.frontend.widgets import _format_actual_state
+    from custom_components.kraut_control.frontend.widgets.actuators import _format_actual_state
 
     cover_adapter = coord.room_adapters["cover.wt_shade"]
     assert (
@@ -892,7 +892,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
 
     # Dual-mode ClimateActuatorAdapter displays dynamic icon/role (idle / heat / cool)
     from custom_components.kraut_control.adapters import ClimateActuatorAdapter
-    from custom_components.kraut_control.frontend.widgets import _serialize_device_row
+    from custom_components.kraut_control.frontend.widgets.actuators import _serialize_device_row
 
     dual_clim = ClimateActuatorAdapter(
         hass,
@@ -1024,7 +1024,7 @@ async def test_capability_honest_actuator_formatting(
         SwitchActuatorAdapter,
         ValveActuatorAdapter,
     )
-    from custom_components.kraut_control.frontend.widgets import (
+    from custom_components.kraut_control.frontend.widgets.actuators import (
         _adapter_capability_kind,
         _format_actual_state,
         _format_composite_vent_target,
@@ -1270,7 +1270,7 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     from homeassistant.components.fan import FanEntityFeature
 
     from custom_components.kraut_control.adapters import RoomVentilationAdapter
-    from custom_components.kraut_control.frontend.widgets import (
+    from custom_components.kraut_control.frontend.widgets.actuators import (
         _adapter_capability_kind,
         _read_vent_channel_pct,
         _serialize_device_row,
@@ -1450,7 +1450,9 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
 
     from custom_components.kraut_control.frontend import build_climate_targets_response
     from custom_components.kraut_control.frontend.const import WS_TYPE_CLIMATE_TARGETS
-    from custom_components.kraut_control.frontend.widgets import _compute_dark_intervals_utc
+    from custom_components.kraut_control.frontend.widgets.climate import (
+        _compute_dark_intervals_utc,
+    )
 
     berlin = ZoneInfo("Europe/Berlin")
     # Spring-forward DST transition week (2026-03-29 in Europe/Berlin)
@@ -1914,9 +1916,9 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     from dataclasses import replace
 
     from custom_components.kraut_control.binary_sensor import (
-        KrautControlLungRoomMoldRiskBinarySensor,
+        LUNG_ROOM_MOLD_RISK_DESCRIPTION,
+        KrautControlSubentryBinarySensor,
         _condensation_risk_attributes,
-        _format_mold_alert_detail,
     )
     from custom_components.kraut_control.const import (
         CONF_ROOM_TEMP_SENSORS,
@@ -1928,10 +1930,10 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     from custom_components.kraut_control.frontend.dashboard.sections_climate import (
         _build_fine_offsets_section,
     )
-    from custom_components.kraut_control.i18n import t_section
+    from custom_components.kraut_control.i18n import format_mold_alert_detail, t_section
 
     # Combined RH + dew-point spread detail formatting (EN & DE)
-    both_en = _format_mold_alert_detail(
+    both_en = format_mold_alert_detail(
         lang="en",
         rh_pct=56.2,
         max_rh_pct=52.0,
@@ -1942,7 +1944,7 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     assert "56.2% RH > max 52%" in both_en
     assert "Dew-point spread 1.8 °C < 2.5 °C" in both_en
     assert (
-        _format_mold_alert_detail(
+        format_mold_alert_detail(
             lang="de",
             rh_pct=45.0,
             max_rh_pct=52.0,
@@ -1988,7 +1990,9 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     cond_attrs = _condensation_risk_attributes(coord)
     assert "detail" in cond_attrs and cond_attrs["relative_humidity_pct"] == 58.0
 
-    lung_mold_sensor = KrautControlLungRoomMoldRiskBinarySensor(coord, lung_sub)
+    lung_mold_sensor = KrautControlSubentryBinarySensor(
+        coord, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub
+    )
     mold_attrs = lung_mold_sensor.extra_state_attributes
     assert mold_attrs is not None and "detail" in mold_attrs
 
@@ -3046,8 +3050,8 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         ActuatorStateSnapshot,
         GeneticsType,
         GrowthPhase,
-        StabilityBreakdown,
     )
+    from custom_components.kraut_control.engine.models import StabilityBreakdown
     from custom_components.kraut_control.frontend import build_run_overview_response
     from custom_components.kraut_control.frontend.const import WS_TYPE_RUN_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.run_overview import (
@@ -3417,8 +3421,8 @@ async def test_growbox_overview_widget_and_ws(
         ControllerStatus,
         GrowthPhase,
         IrrigationZoneStatus,
-        SafetyEvent,
     )
+    from custom_components.kraut_control.engine.models import SafetyEvent
     from custom_components.kraut_control.frontend import build_growbox_overview_response
     from custom_components.kraut_control.frontend.const import WS_TYPE_GROWBOX_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.overview import (
@@ -3938,10 +3942,10 @@ async def test_idea25_limited_actuators_in_actuators_overview_and_status_sensor(
     from dataclasses import replace as dc_replace
 
     from custom_components.kraut_control.engine import (
-        LimitedActuatorSummary,
         LimitInfo,
         PriorityTier,
     )
+    from custom_components.kraut_control.engine.models import LimitedActuatorSummary
     from custom_components.kraut_control.frontend.widgets.actuators import (
         _resolve_limit_setting_entity_id,
     )

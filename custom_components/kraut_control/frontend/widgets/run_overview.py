@@ -11,6 +11,8 @@ from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
 from ...coercion import days_since as _days_since
+from ...coercion import opt_str as _opt_str
+from ...coercion import safe_float
 from ...const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -38,8 +40,6 @@ from ...engine import (
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...runs.metrics import resolve_run_display_name
-from ...telemetry import opt_str as _opt_str
-from ...telemetry import safe_float
 from ..schemas import (
     HarvestSlotPreference,
     RunCarbonFilterPayload,

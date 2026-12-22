@@ -270,10 +270,6 @@ export const OVERVIEW_CARD_STYLES = css`
     align-items: center;
   }
 
-  .ov-status-row.is-single-line .ov-prio {
-    margin-top: 0;
-  }
-
   .ov-status-btn {
     appearance: none;
     flex: 1 1 auto;
@@ -370,13 +366,6 @@ export const OVERVIEW_CARD_STYLES = css`
     line-height: 1.32;
     color: var(--ov-text-secondary);
     overflow-wrap: anywhere;
-  }
-
-  /* Priority badge builds on KC_PRIO_BADGE_STYLES (.kc-prio, .kc-prio-dot) */
-  .ov-prio {
-    flex: 0 0 auto;
-    margin-top: 3px;
-    letter-spacing: normal;
   }
 
   .ov-override-chips {

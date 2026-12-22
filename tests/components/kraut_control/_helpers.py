@@ -188,7 +188,6 @@ def full_actuators(now: datetime) -> tuple[ActuatorStateSnapshot, ...]:
         ),
         ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False, last_changed_at=changed),
         ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False, last_changed_at=changed),
-        ActuatorStateSnapshot("switch.co2", ActuatorRole.CO2_VALVE, False, last_changed_at=changed),
         ActuatorStateSnapshot(
             "valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0, last_changed_at=changed
         ),

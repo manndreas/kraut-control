@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from ..adapters import HardwareAdapter
 from ..bindings import collect_referenced_sensor_entities, get_role_control
+from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -29,7 +30,6 @@ from ..entity_state import is_missing_or_unavailable
 from ..identifiers import strip_actuator_role_prefix
 from ..lung_room import LungRoomDomainCoordinator
 from ..telemetry import is_state_stale
-from ..telemetry import opt_str as _opt_str
 
 _TARGETED_SAFETY_FAULT_CODES: frozenset[str] = frozenset(
     {
@@ -213,12 +213,10 @@ def _collect_safety_event_faults(
             if (ppfd_eid := _opt_str(entry.options.get(CONF_PPFD_SENSOR))) is not None:
                 acc.add_entity(ppfd_eid)
             continue
-        base_code = ev.base_code
-        target_id = ev.resolved_target_id
-        if base_code in _TARGETED_SAFETY_FAULT_CODES:
-            acc.add_reason(base_code)
-            if target_id:
-                acc.add_entity(strip_actuator_role_prefix(target_id))
+        if ev.code in _TARGETED_SAFETY_FAULT_CODES:
+            acc.add_reason(ev.code)
+            if ev.target_id:
+                acc.add_entity(strip_actuator_role_prefix(ev.target_id))
 
 
 def collect_device_faults(

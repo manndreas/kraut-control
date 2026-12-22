@@ -13,6 +13,8 @@ from homeassistant.util import dt as dt_util
 
 from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
 from ..bindings import TUNING_BOUNDS
+from ..coercion import safe_enum as _safe_enum
+from ..coercion import safe_float as _safe_float
 from ..const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
@@ -107,8 +109,6 @@ from ..engine import (
 )
 from ..identifiers import strip_actuator_role_prefix
 from ..persistence import StoredGrowboxState
-from ..telemetry import safe_enum as _safe_enum
-from ..telemetry import safe_float as _safe_float
 
 if TYPE_CHECKING:
     from . import KrautControlCoordinator

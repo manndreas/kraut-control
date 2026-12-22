@@ -69,7 +69,6 @@ _ROLE_ICONS: Final[dict[ActuatorRole, str]] = {
     ActuatorRole.COOLER: "mdi:snowflake",
     ActuatorRole.ROOM_VENTILATION: "mdi:air-filter",
     ActuatorRole.SHADING_COVER: "mdi:blinds-horizontal-closed",
-    ActuatorRole.CO2_VALVE: "mdi:molecule-co2",
     ActuatorRole.IRRIGATION_VALVE: "mdi:watering-can-outline",
 }
 

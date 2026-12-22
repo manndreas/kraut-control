@@ -7,7 +7,6 @@ import {
   quantizePowerState,
   resolveCardLabels,
   resolveCardLang,
-  resolveCardLangKey,
   tCard,
   unrefTimer,
 } from "../src/cards/shared.ts";
@@ -106,24 +105,6 @@ describe("cards/shared utilities", () => {
     expect(resolveCardLang(hassEmpty)).toBe("en");
     expect(resolveCardLang(null)).toBe("en");
     expect(resolveCardLang(undefined)).toBe("en");
-  });
-
-  it("normalizes card language keys to 'de' or 'en'", () => {
-    const hassDe: HomeAssistant = {
-      locale: { language: "DE-CH" },
-      callWS: async () => ({}) as never,
-    };
-    const hassFr: HomeAssistant = {
-      language: "fr-FR",
-      callWS: async () => ({}) as never,
-    };
-
-    expect(resolveCardLangKey(hassDe)).toBe("de");
-    expect(resolveCardLangKey(hassFr, "de")).toBe("de");
-    expect(resolveCardLangKey(hassFr, "  de  ")).toBe("de");
-    expect(resolveCardLangKey(hassFr, "deu")).toBe("en");
-    expect(resolveCardLangKey(hassFr)).toBe("en");
-    expect(resolveCardLangKey(null)).toBe("en");
   });
 
   it("detects German language tags with region hyphens and underscores", () => {

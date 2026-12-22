@@ -36,7 +36,7 @@ export interface ChaptersTabArgs {
   callbacks: ChaptersTabCallbacks;
 }
 
-export function getGlossaryCategories(loc: FieldGuideLocale): string[] {
+function getGlossaryCategories(loc: FieldGuideLocale): string[] {
   const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
   const seen = new Set<string>();
   const cats: string[] = [];
@@ -49,7 +49,7 @@ export function getGlossaryCategories(loc: FieldGuideLocale): string[] {
   return cats;
 }
 
-export function sortGlossaryAlphabetically(
+function sortGlossaryAlphabetically(
   items: readonly GlossaryItem[],
   numberLocale: string | undefined,
 ): GlossaryItem[] {
@@ -57,7 +57,7 @@ export function sortGlossaryAlphabetically(
   return [...items].sort((a, b) => a.term.localeCompare(b.term, locale, { sensitivity: "base" }));
 }
 
-export function countHandbookMatches({
+function countHandbookMatches({
   loc,
   handbookMode,
   search,

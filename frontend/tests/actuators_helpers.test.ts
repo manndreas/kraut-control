@@ -3,7 +3,6 @@ import {
   formatDeviceStatusDisplay,
   formatRemainingUntil,
   groupActuatorDevices,
-  priorityClass,
   roleAccentColor,
   shouldShowPriorityBadge,
 } from "../src/cards/actuators/helpers.ts";
@@ -67,7 +66,6 @@ describe("actuators/helpers", () => {
     expect(roleAccentColor("heater")).toBe("#f97316");
     expect(roleAccentColor("cooler")).toBe("#38bdf8");
     expect(roleAccentColor("shading_cover")).toBe("#6366f1");
-    expect(roleAccentColor("co2_valve")).toBe("#10b981");
     expect(roleAccentColor("custom_other")).toBe("var(--primary-color, #03a9f4)");
   });
 
@@ -259,16 +257,6 @@ describe("actuators/helpers", () => {
       sharedReason: null,
       sharedPriority: null,
     });
-  });
-
-  it("maps every priority level to its CSS class", () => {
-    expect(priorityClass("P0")).toBe("prio-p0");
-    expect(priorityClass("P1")).toBe("prio-p1");
-    expect(priorityClass("P2")).toBe("prio-p2");
-    expect(priorityClass("P3")).toBe("prio-p3");
-    expect(priorityClass("P4")).toBe("prio-p4");
-    expect(priorityClass("P5")).toBe("prio-none");
-    expect(priorityClass(null)).toBe("prio-none");
   });
 
   it("suppresses alarming priority badges for idle off devices while keeping active guards", () => {

@@ -43,7 +43,6 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
-  KC_PRIO_BADGE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -90,7 +89,6 @@ export class KrautControlActuatorsCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
-    KC_PRIO_BADGE_STYLES,
     KC_CHIP_STYLES,
     ACTUATORS_CARD_STYLES,
   ];
@@ -354,14 +352,6 @@ export class KrautControlActuatorsCard extends LitElement {
       const ps = states[pid];
       if (ps) {
         parts.push(`${pid}=${quantizePowerState(ps.state)}`);
-      }
-    }
-    if (data?.sensors && states) {
-      for (const s of data.sensors) {
-        const ss = states[s.entity_id];
-        if (ss) {
-          parts.push(`${s.entity_id}=${ss.state}`);
-        }
       }
     }
     return parts.join("|");

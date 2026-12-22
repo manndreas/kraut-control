@@ -34,7 +34,6 @@ from ..advisors.capabilities import is_grow_light_dimmable
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand
 from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, variable_if_feature
-from .climate import ClimateActuatorAdapter as ClimateActuatorAdapter
 
 
 def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> float:

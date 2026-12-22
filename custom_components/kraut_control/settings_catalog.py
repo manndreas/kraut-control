@@ -1212,10 +1212,6 @@ SETTING_DEFINITIONS_BY_KEY: Final[dict[str, SettingDefinition]] = {
     defn.key: defn for defn in SETTING_DEFINITIONS
 }
 
-EDITABLE_SETTING_KEYS: Final[tuple[str, ...]] = tuple(
-    defn.key for defn in SETTING_DEFINITIONS if defn.value_spec is not None
-)
-
 EXPORTABLE_SETTING_KEYS: Final[tuple[str, ...]] = tuple(
     defn.key
     for defn in SETTING_DEFINITIONS

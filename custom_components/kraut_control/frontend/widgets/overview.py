@@ -13,6 +13,7 @@ from ...advisors.capabilities import is_grow_light_dimmable
 from ...bindings import get_role_control
 from ...cameras import primary_camera_entity_id, resolve_configured_cameras
 from ...coercion import days_since as _days_since
+from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
@@ -46,7 +47,6 @@ from ...i18n import (
 from ...identifiers import entry_display_name, friendly_entity_name, strip_actuator_role_prefix
 from ...models import KrautControlConfigEntry
 from ...runs.snapshots import group_snapshots_by_camera
-from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
 from ..dashboard.common import _build_entry_paths

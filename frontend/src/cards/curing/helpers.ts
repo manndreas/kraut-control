@@ -25,7 +25,7 @@ export interface CuringCardConfig {
 
 export type CuringTone = "ok" | "active" | "info" | "warn" | "error" | "muted";
 
-export const CURING_TOO_DRY_RH_PCT = 55;
+const CURING_TOO_DRY_RH_PCT = 55;
 export const EQUILIBRIUM_RESET_RH_MARGIN_PCT = 2;
 
 export interface JarGaugeScale {

@@ -533,7 +533,8 @@ def test_exact_boundary_pulse_completion_and_mid_cycle_dripper_detachment() -> N
     )
     assert ble_dropout.status is IrrigationZoneStatus.SENSOR_UNAVAILABLE
     assert any(
-        ev.code == "irrigation_vwc_sensor_unavailable:z_coco" for ev in ble_dropout.safety_events
+        ev.code == "irrigation_vwc_sensor_unavailable" and ev.target_id == "z_coco"
+        for ev in ble_dropout.safety_events
     )
     assert ble_dropout.state.cycle_baseline_vwc_pct == 38.0
     assert ble_dropout.state.pulses_in_current_cycle == 1
@@ -1268,7 +1269,8 @@ def test_cg14_vwc_sensor_unavailable_and_overnight_watchdog_preservation() -> No
     assert missing_vwc.command.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
     assert missing_vwc.command.reason_key == "irrigation_vwc_sensor_unavailable"
     assert any(
-        ev.code == "irrigation_vwc_sensor_unavailable:zone_cg14"
+        ev.code == "irrigation_vwc_sensor_unavailable"
+        and ev.target_id == "zone_cg14"
         and ev.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
         for ev in missing_vwc.safety_events
     )

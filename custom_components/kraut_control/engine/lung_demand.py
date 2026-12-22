@@ -898,8 +898,8 @@ def reconcile_lung_room_assist(
     hum_assisted = ActuatorRole.HUMIDIFIER in active_roles or hum_via_vent
     dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles or dehum_via_vent
 
-    # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room,
-    # and credit room-side saturation when a running room humidifier/cooler still cannot hold target.
+    # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room;
+    # sustained room-side shortfalls are credited directly into RoleLoadCounters below.
     prev_unmet = snapshot.counters.unmet_demand
     cur_unmet = result.counters.unmet_demand
     dt_obs = max(0.0, cur_unmet.observed_hours - prev_unmet.observed_hours)
@@ -911,24 +911,8 @@ def reconcile_lung_room_assist(
         phase=targets.phase,
         target_vpd=targets.target_leaf_vpd_kpa,
     )
-    room_hum_saturated = False
-    room_cool_saturated = False
-    if gm is not None and dt_obs > 0.0:
-        if hum_assisted and bool(demand and demand.request_humidify):
-            severe_hum = (
-                vpd_active
-                and targets.target_leaf_vpd_kpa is not None
-                and targets.target_leaf_vpd_kpa.signed_error(gm.leaf_vpd_kpa) >= 0.20
-            ) or (not vpd_active and targets.target_rh_pct.low - gm.relative_humidity_pct >= 6.0)
-            room_hum_saturated = severe_hum and (
-                cur_unmet.saturated_humidify_hours <= prev_unmet.saturated_humidify_hours
-            )
-        if cool_assisted and bool(demand and demand.request_cool):
-            room_cool_saturated = temp_band.signed_error(gm.air_temp_c) >= 1.2 and (
-                cur_unmet.saturated_cooling_hours <= prev_unmet.saturated_cooling_hours
-            )
 
-    # Reconcile Lung-Room KWL ventilation user limits into limited_actuators & counters (#25).
+    # Reconcile Lung-Room KWL ventilation user limits into limited_actuators & counters.
     room_vent_cmds = (
         tuple(
             cmd
@@ -1002,16 +986,7 @@ def reconcile_lung_room_assist(
             climate_conflict=result.climate_conflict,
             dt_seconds=dt_tick_seconds,
             dt_obs_hours=dt_obs,
-            observed_hours=cur_unmet.observed_hours,
         ),
-    )
-    effective_room_cool_sat = room_cool_saturated or (
-        lung_cap.room_cool_saturated
-        and cur_unmet.saturated_cooling_hours <= prev_unmet.saturated_cooling_hours
-    )
-    effective_room_hum_sat = room_hum_saturated or (
-        lung_cap.room_hum_saturated
-        and cur_unmet.saturated_humidify_hours <= prev_unmet.saturated_humidify_hours
     )
 
     new_unmet = UnmetDemandCounters(
@@ -1035,16 +1010,6 @@ def reconcile_lung_room_assist(
             prev_unmet.unmet_cooling_hours
             if (cool_assisted and not lung_cap.suppress_unmet_cool_rollback)
             else cur_unmet.unmet_cooling_hours
-        ),
-        saturated_humidify_hours=(
-            round(cur_unmet.saturated_humidify_hours + dt_obs, 4)
-            if effective_room_hum_sat
-            else cur_unmet.saturated_humidify_hours
-        ),
-        saturated_cooling_hours=(
-            round(cur_unmet.saturated_cooling_hours + dt_obs, 4)
-            if effective_room_cool_sat
-            else cur_unmet.saturated_cooling_hours
         ),
         heat_humidity_conflict_hours=cur_unmet.heat_humidity_conflict_hours,
         user_capped_exhaust_hours=cur_unmet.user_capped_exhaust_hours,

@@ -6,10 +6,12 @@ import { test } from "vitest";
 import {
   renderDliChartSvg,
   renderNightSpikeChartSvg,
+  renderVpdHeatmapSvg,
+} from "../src/cards/field_guide/charts_calculators.ts";
+import {
   renderPhaseProfileChartSvg,
   renderSubstrateVwcChartSvg,
-  renderVpdHeatmapSvg,
-} from "../src/cards/field_guide/charts.ts";
+} from "../src/cards/field_guide/charts_targets.ts";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../src/cards/field_guide/svgs.ts";
 import type {

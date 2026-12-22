@@ -6,7 +6,7 @@ import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const { renderSafeInlineMarkdownHtml } = await import("../src/cards/field_guide/markdown.ts");
+const { renderSafeInlineMarkdownHtml } = await import("../src/markdown.ts");
 const { consumeFieldGuideDeepLink, requestFieldGuideDeepLink } = await import(
   "../src/cards/field_guide/session_state.ts"
 );

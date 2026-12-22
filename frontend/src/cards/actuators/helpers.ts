@@ -139,8 +139,6 @@ export function roleAccentColor(role: string): string {
       return "#38bdf8";
     case "shading_cover":
       return "#6366f1";
-    case "co2_valve":
-      return "#10b981";
     default:
       return "var(--primary-color, #03a9f4)";
   }
@@ -250,21 +248,4 @@ export function groupActuatorDevices(devices: ActuatorOverviewDevice[]): ScopeSe
       items,
     };
   });
-}
-
-export function priorityClass(priority: string | null): string {
-  switch (priority) {
-    case "P0":
-      return "prio-p0";
-    case "P1":
-      return "prio-p1";
-    case "P2":
-      return "prio-p2";
-    case "P3":
-      return "prio-p3";
-    case "P4":
-      return "prio-p4";
-    default:
-      return "prio-none";
-  }
 }

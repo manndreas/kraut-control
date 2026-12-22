@@ -71,7 +71,6 @@ _ROLE_ICONS: Final[dict[str, str]] = {
     ActuatorRole.HEATER.value: "mdi:radiator",
     ActuatorRole.COOLER.value: "mdi:snowflake",
     ActuatorRole.IRRIGATION_VALVE.value: "mdi:water",
-    ActuatorRole.CO2_VALVE.value: "mdi:molecule-co2",
     ActuatorRole.ROOM_VENTILATION.value: "mdi:air-filter",
     ActuatorRole.SHADING_COVER.value: "mdi:blinds-horizontal-closed",
 }
@@ -146,13 +145,6 @@ class ActivityDebouncer:
             level_pct=cmd.level_pct,
             reason_key=cmd.reason_key,
         )
-
-    def should_log_command(self, cmd: ActuatorCommand) -> bool:
-        """Return True if a dispatched command deserves a Logbook entry and record it."""
-        if not self.will_log_command(cmd):
-            return False
-        self.record_logged_command(cmd)
-        return True
 
     def forget(self, actuator_id: str) -> None:
         """Forget tracked state for one actuator after external/manual/standby changes."""

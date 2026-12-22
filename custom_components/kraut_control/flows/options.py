@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 
 from ..cameras import normalize_tent_cameras
+from ..coercion import safe_enum as _safe_enum
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -41,7 +42,6 @@ from ..const import (
     SECTION_QUIET_HOURS,
 )
 from ..engine.models import SensorPlacement
-from ..telemetry import safe_enum as _safe_enum
 from .helpers import (
     build_options_auxiliary_sensors_schema,
     build_options_camera_schema,

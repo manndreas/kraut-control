@@ -183,7 +183,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
   return LazyClass;
 }
 
-export function registerLazyCard(spec: LazyCardSpec): void {
+function registerLazyCard(spec: LazyCardSpec): void {
   defineElementOnce(spec.tagName, createLazyCardClass(spec));
   registerCustomCard(spec.card);
 }
