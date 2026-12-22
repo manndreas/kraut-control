@@ -451,7 +451,11 @@
     "limit_light_min_dim": "Limited: min dim {pct}%",
     "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by your setting)",
     "limit_safety_purge_tooltip": "Safety purge capped at {applied}% instead of {target}% by your maximum speed setting",
-    "limit_open_setting": "Open setting"
+    "limit_open_setting": "Open setting",
+    "capacity_at_capacity": "At capacity",
+    "capacity_at_capacity_tooltip": "Running continuously at maximum useful output while climate remains out of target.",
+    "capacity_idle_overshoot": "Short-cycling / oversized",
+    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected."
   },
   "journal_card": {
     "title": "Grow Journal & Timeline",
@@ -688,6 +692,10 @@
         "title": "Dehumidifier (ideally placed in the Lung Room)",
         "reason": "Canopy humidity exceeded target or exhaust drying saturated for {pct}% of the last {observed} h without an active dehumidifier."
       },
+      "dehumidifier_at_capacity": {
+        "title": "Dehumidifier running at capacity",
+        "reason": "Humidity stayed above target for {pct}% of the last {observed} h even with continuous dehumidification — check room air-exchange, reduce standing water or over-transpiration, or step up to a higher-capacity dehumidifier."
+      },
       "add_dome_or_humidifier": {
         "title": "Propagation dome or ultrasonic/evaporative humidifier",
         "reason": "Seedling air was too dry for {pct}% of the last {observed} h — a simple dome or humidifier stabilizes early VPD."
@@ -703,6 +711,30 @@
       "add_heater": {
         "title": "Tent heater or root-zone heat mat",
         "reason": "Canopy temperature fell below the target band for {pct}% of the last {observed} h without an active heater."
+      },
+      "heater_at_capacity": {
+        "title": "Heater running at capacity",
+        "reason": "Canopy temperature remained below target for {pct}% of the last {observed} h despite continuous heating — insulate cold intake ducts, warm the Lung Room slightly, or add higher heating capacity."
+      },
+      "exhaust_at_capacity": {
+        "title": "Exhaust fan running at capacity",
+        "reason": "Exhaust airflow stayed near 100% for {pct}% of the last {observed} h while intake air could still help cool or dry the tent — check carbon-filter flow restriction and duct bends, or step up to a higher-airflow EC inline fan."
+      },
+      "light_too_weak": {
+        "title": "Grow light at 100% below PPFD target",
+        "reason": "The grow light ran at full 100% output for {pct}% of the last {observed} h while measured PPFD stayed below the phase target — lower the hanging height if canopy temperature allows, or consider a higher-output LED fixture."
+      },
+      "light_thermally_limited": {
+        "title": "Grow light frequently dimmed by heat protection",
+        "reason": "P1 thermal dimming reduced grow-light output for {pct}% of the last {observed} h — improve cooling or exhaust airflow, relocate LED drivers outside the tent, or shift lights-on into cooler night hours."
+      },
+      "oversized_appliance_short_cycling": {
+        "title": "Climate appliance short-cycling or overshooting target (info)",
+        "reason": "An on/off climate appliance showed frequent short-cycling or repeated band overshoot ({pct}% index over {observed} h) — pre-conditioning the Lung Room or switching to a lower-wattage or variable-output unit smooths control."
+      },
+      "oversized_exhaust_fan": {
+        "title": "Exhaust fan mostly pinned at minimum speed (info)",
+        "reason": "Exhaust sat at its minimum speed for {pct}% of lights-on hours over {observed} h while staying comfortably in band — your fan has ample headroom; verify that minimum speed still maintains gentle negative odor pressure."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmable grow LED (0–10 V / PWM)",

@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Generalized capacity & oversizing diagnostics across all actuator roles
+  (`STORAGE_MINOR_VERSION` 16):** Added per-role `RoleLoadCounters` and
+  `saturation_active_seconds` timers (`30 min` continuous ON with 2x decay
+  hysteresis for binary appliances, `>= 95%` / `180 s` debounce for feasible
+  exhaust, `100%` unmet `PPFD_TARGET` output and `P1` thermal dimming for grow
+  lights — strictly suppressed during user caps, mutual climate conflicts,
+  tending, or degraded sensors); fixed Lung-Room assist rollback (`CG-25`) so
+  sustained `>= 30 min` KWL boost or room-appliance shortfalls no longer hide
+  unmet demand or capacity saturation; expanded **Setup Advisor** with
+  brand-neutral Stage 1 saturation advice (`dehumidifier_at_capacity`,
+  `heater_at_capacity`, `exhaust_at_capacity`, `light_too_weak`,
+  `light_thermally_limited`) and calm `P4` Stage 2 oversizing hints after
+  `>= 7 days` (`oversized_appliance_short_cycling`, `oversized_exhaust_fan`);
+  exposed `capacity_diagnostics` on `sensor.<growbox>_status`, an opt-in
+  disabled-by-default `actuator_at_capacity` diagnostic binary sensor with
+  native `kraut_control.device_at_capacity` trigger & condition, and compact
+  **At capacity** / **Short-cycling / oversized** chips on
+  `kraut-control-actuators-card`.
 - **"Limited by Your Settings" transparency (`STORAGE_MINOR_VERSION` 15):**
   Attached additive `LimitInfo` metadata (`user_max`, `user_min`,
   `quiet_hours`, `drying_cap`, `lung_room_cap`, `light_max`, `light_min_dim`)

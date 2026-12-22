@@ -37,6 +37,7 @@ type ActuatorLimitKind = Literal[
     "light_max",
     "light_min_dim",
 ]
+type ActuatorCapacityState = Literal["ok", "at_capacity", "user_limited", "idle_overshoot"]
 type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
@@ -477,6 +478,7 @@ class ActuatorOverviewDevice(TypedDict):
     target_supply_pct: NotRequired[float | None]
     target_extract_pct: NotRequired[float | None]
     limit: NotRequired[ActuatorLimitInfo | None]
+    capacity_state: NotRequired[ActuatorCapacityState]
 
 
 class ActuatorOverviewPayload(TypedDict):

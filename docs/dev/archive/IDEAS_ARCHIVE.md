@@ -206,3 +206,20 @@ Original idea numbers are preserved so references from
   Overview cards, and separate `user_capped_*_hours` counters
   (`STORAGE_MINOR_VERSION` 15) so Setup Advisor recommends raising existing
   user limits before buying hardware.
+
+### 28. Capacity Diagnostics for All Actuators (Undersized & Oversized)
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3 + `CG-25`)
+- **Effort:** `M`–`L`
+- **Summary:** Added pure per-role `RoleLoadCounters`, continuous saturation
+  timers (`30 min` for binary appliances, `180 s` at `>= 95%` for feasible
+  exhaust, `100%` unmet `PPFD_TARGET` + `P1` thermal dimming for grow lights),
+  and 7-day (`>= 168 h`) evidence-based oversizing detection (short-cycling,
+  `min_on_cycle_guard` band overshoot, and `>= 90%` min-pinned exhaust) in
+  `engine/capacity.py` (`STORAGE_MINOR_VERSION` 16), fixed Lung-Room assist
+  shortfall rollback (`CG-25`), expanded Setup Advisor with 5 saturation codes
+  and 2 calm `P4` oversizing info hints, added `capacity_diagnostics` on
+  `sensor.<growbox>_status`, added a disabled-by-default `actuator_at_capacity`
+  binary sensor with `kraut_control.device_at_capacity` trigger/condition, and
+  surfaced **At capacity** / **Short-cycling / oversized** chips in
+  `custom:kraut-control-actuators-card`.

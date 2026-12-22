@@ -4329,3 +4329,96 @@ async def test_idea25_limited_actuators_in_actuators_overview_and_status_sensor(
     ov_res = build_growbox_overview_response(hass, growbox="Limit Tent", language="de")
     assert "limited_actuators" in ov_res["status"]
     assert ov_res["status"]["limited_actuators"][0]["safety_purge_capped"] is True
+
+
+async def test_idea28_capacity_states_in_actuators_widget_status_and_binary_sensor(
+    hass: HomeAssistant,
+) -> None:
+    """Verify #28 capacity_state in Actuators widget, status sensor, disabled binary_sensor, & trigger."""
+    from dataclasses import replace as dc_replace
+
+    from homeassistant.helpers.condition import ConditionConfig
+    from homeassistant.helpers.trigger import TriggerConfig
+
+    from custom_components.kraut_control.condition import DeviceAtCapacityCondition
+    from custom_components.kraut_control.const import DOMAIN
+    from custom_components.kraut_control.trigger import DeviceAtCapacityTrigger
+
+    entry = await _setup_widget_tent(hass, name="Cap Tent")
+    coord = entry.runtime_data.coordinator
+    entity_reg = er.async_get(hass)
+
+    # actuator_at_capacity binary sensor is registered disabled by default (no new default entity!)
+    cap_bin_entry = next(
+        ent
+        for ent in er.async_entries_for_config_entry(entity_reg, entry.entry_id)
+        if ent.unique_id.endswith("_actuator_at_capacity")
+    )
+    assert cap_bin_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    # Enable it explicitly and reload so its state & trigger/condition filter can be verified
+    entity_reg.async_update_entity(cap_bin_entry.entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    st_bin_off = hass.states.get(cap_bin_entry.entity_id)
+    assert st_bin_off is not None
+    assert st_bin_off.state == "off"
+
+    # Inject live capacity_states: exhaust at_capacity (ON) and grow_light idle_overshoot
+    patched_cmds = tuple(
+        dc_replace(cmd, turn_on=True, level_pct=100.0, limit=None)
+        if cmd.role is ActuatorRole.EXHAUST_FAN
+        else cmd
+        for cmd in coord.data.result.planned_commands
+    )
+    patched_result = dc_replace(
+        coord.data.result,
+        commands=patched_cmds,
+        planned_commands=patched_cmds,
+        capacity_states=(
+            (ActuatorRole.EXHAUST_FAN.value, "at_capacity"),
+            (ActuatorRole.GROW_LIGHT.value, "idle_overshoot"),
+        ),
+    )
+    coord.async_set_updated_data(dc_replace(coord.data, result=patched_result))
+    await hass.async_block_till_done()
+
+    # 1) Status sensor exposes capacity_diagnostics
+    st = hass.states.get("sensor.cap_tent_controller_status")
+    assert st is not None
+    assert st.attributes["capacity_diagnostics"] == {
+        "exhaust_fan": "at_capacity",
+        "grow_light": "idle_overshoot",
+    }
+
+    # 2) Enabled diagnostic binary sensor turns ON with attributes & matches device_at_capacity trigger/condition
+    st_bin_on = hass.states.get(cap_bin_entry.entity_id)
+    assert st_bin_on is not None
+    assert st_bin_on.state == "on"
+    assert st_bin_on.attributes["at_capacity_roles"] == ["exhaust_fan"]
+
+    all_ids = {s.entity_id for s in hass.states.async_all()}
+    trig = DeviceAtCapacityTrigger(
+        hass,
+        TriggerConfig(
+            key=f"{DOMAIN}.device_at_capacity",
+            target={"entity_id": sorted(all_ids)},
+            options={},
+        ),
+    )
+    assert cap_bin_entry.entity_id in trig.entity_filter(all_ids)
+    cond = DeviceAtCapacityCondition(
+        hass,
+        ConditionConfig(target={"entity_id": sorted(all_ids)}, options={"behavior": "any"}),
+    )
+    assert cap_bin_entry.entity_id in cond.entity_filter(all_ids)
+    cond.async_unload()
+
+    # 3) Actuators widget exposes per-row capacity_state
+    act_res = build_actuator_overview_response(hass, growbox="Cap Tent", language="en")
+    exh_dev = next(d for d in act_res["devices"] if d["role"] == "exhaust_fan")
+    light_dev = next(d for d in act_res["devices"] if d["role"] == "grow_light")
+    assert exh_dev["capacity_state"] == "at_capacity"
+    assert light_dev["capacity_state"] == "idle_overshoot"

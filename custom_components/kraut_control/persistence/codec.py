@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
@@ -29,6 +30,7 @@ from ..engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RoleLoadCounters,
     UnmetDemandCounters,
 )
 from .store import (
@@ -102,6 +104,26 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             role_key: _finite_round(seconds, 2)
             for role_key, seconds in state.counters.limit_binding_seconds
             if role_key and seconds > 0.0
+        },
+        "saturation_active_seconds": {
+            role_key: _finite_round(seconds, 2)
+            for role_key, seconds in state.counters.saturation_active_seconds
+            if role_key and seconds > 0.0
+        },
+        "role_load": {
+            role_key: {
+                "demand_hours": _finite_round(rl.demand_hours, 4),
+                "saturated_hours": _finite_round(rl.saturated_hours, 4),
+                "user_capped_hours": _finite_round(rl.user_capped_hours, 4),
+                "idle_overshoot_hours": _finite_round(rl.idle_overshoot_hours, 4),
+                "thermal_dimming_hours": _finite_round(rl.thermal_dimming_hours, 4),
+                "cycles": max(0, int(rl.cycles)),
+                "cycle_guard_hits": max(0, int(rl.cycle_guard_hits)),
+                "lights_on_min_hours": _finite_round(rl.lights_on_min_hours, 4),
+                "lights_on_hours": _finite_round(rl.lights_on_hours, 4),
+            }
+            for role_key, rl in state.counters.role_load
+            if role_key
         },
         "unmet_demand": {
             "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
@@ -680,6 +702,45 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             and float(v) > 0.0
         )
 
+    raw_sat_sec = raw.get("saturation_active_seconds")
+    sat_sec_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_sat_sec, dict):
+        sat_sec_pairs = tuple(
+            (k, round(min(DEFAULT_APPLIANCE_SATURATION_SECONDS, max(0.0, float(v))), 2))
+            for k, v in sorted(raw_sat_sec.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        )
+
+    raw_role_load = raw.get("role_load")
+    role_load_pairs: tuple[tuple[str, RoleLoadCounters], ...] = ()
+    if isinstance(raw_role_load, dict):
+        parsed_roles: list[tuple[str, RoleLoadCounters]] = []
+        for k, v in sorted(raw_role_load.items()):
+            if not isinstance(k, str) or not k or not isinstance(v, dict):
+                continue
+            parsed_roles.append(
+                (
+                    k,
+                    RoleLoadCounters(
+                        demand_hours=_non_negative_float(v.get("demand_hours")),
+                        saturated_hours=_non_negative_float(v.get("saturated_hours")),
+                        user_capped_hours=_non_negative_float(v.get("user_capped_hours")),
+                        idle_overshoot_hours=_non_negative_float(v.get("idle_overshoot_hours")),
+                        thermal_dimming_hours=_non_negative_float(v.get("thermal_dimming_hours")),
+                        cycles=_non_negative_int(v.get("cycles")),
+                        cycle_guard_hits=_non_negative_int(v.get("cycle_guard_hits")),
+                        lights_on_min_hours=_non_negative_float(v.get("lights_on_min_hours")),
+                        lights_on_hours=_non_negative_float(v.get("lights_on_hours")),
+                    ),
+                )
+            )
+        role_load_pairs = tuple(parsed_roles)
+
     raw_unmet = raw.get("unmet_demand")
     unmet = (
         UnmetDemandCounters(
@@ -748,6 +809,8 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         ),
         thermal_shutoff_latched=bool(raw.get("thermal_shutoff_latched", False)),
         limit_binding_seconds=limit_sec_pairs,
+        saturation_active_seconds=sat_sec_pairs,
+        role_load=role_load_pairs,
         unmet_demand=unmet,
     )
 

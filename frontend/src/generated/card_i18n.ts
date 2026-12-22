@@ -237,7 +237,11 @@ export const ACTUATORS_CARD_I18N = {
     "limit_light_min_dim": "Limited: min dim {pct}%",
     "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by your setting)",
     "limit_safety_purge_tooltip": "Safety purge capped at {applied}% instead of {target}% by your maximum speed setting",
-    "limit_open_setting": "Open setting"
+    "limit_open_setting": "Open setting",
+    "capacity_at_capacity": "At capacity",
+    "capacity_at_capacity_tooltip": "Running continuously at maximum useful output while climate remains out of target.",
+    "capacity_idle_overshoot": "Short-cycling / oversized",
+    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected."
   },
   "de": {
     "heading": "Geregelte Geräte",
@@ -317,7 +321,11 @@ export const ACTUATORS_CARD_I18N = {
     "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
     "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
     "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
-    "limit_open_setting": "Einstellung öffnen"
+    "limit_open_setting": "Einstellung öffnen",
+    "capacity_at_capacity": "Am Limit",
+    "capacity_at_capacity_tooltip": "Läuft dauerhaft mit maximaler Nutzleistung, während das Klima außerhalb des Zielbands bleibt.",
+    "capacity_idle_overshoot": "Taktet / überdimensioniert",
+    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt."
   }
 } as const;
 export type ActuatorsCardI18nKey = keyof typeof ACTUATORS_CARD_I18N.en;

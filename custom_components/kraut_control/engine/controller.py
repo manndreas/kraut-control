@@ -620,6 +620,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             new_limit_binding_seconds=plan.limit_binding_seconds,
+            new_saturation_active_seconds=plan.saturation_active_seconds,
+            new_role_load=plan.role_load,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
@@ -675,6 +677,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             stability_breakdown=stability_breakdown,
             climate_conflict=plan.climate_conflict,
             limited_actuators=plan.limited_actuators,
+            capacity_states=plan.capacity_states,
         )
 
     return TickResult(
@@ -698,4 +701,5 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         stability_breakdown=stability_breakdown,
         climate_conflict=plan.climate_conflict,
         limited_actuators=plan.limited_actuators,
+        capacity_states=plan.capacity_states,
     )

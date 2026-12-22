@@ -1,6 +1,9 @@
 {
   "entity": {
     "binary_sensor": {
+      "actuator_at_capacity": {
+        "default": "mdi:gauge-full"
+      },
       "condensation_risk": {
         "default": "mdi:water-alert"
       },

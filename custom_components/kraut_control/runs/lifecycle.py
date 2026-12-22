@@ -613,6 +613,7 @@ def apply_phase_change(
         ppfd_target_dim_pct=None,
         heat_limited_light_cut_pct=0.0,
         limit_binding_seconds=(),
+        saturation_active_seconds=(),
     )
     return prev_phase
 
@@ -806,6 +807,7 @@ def apply_finish_run(
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=now,
         stability_score_ema=100.0,
+        role_load=prev.role_load,
         unmet_demand=prev.unmet_demand,
     )
     return summary

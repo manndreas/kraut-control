@@ -7,6 +7,10 @@ from .arbiter import (
     SharedLungRoomTargets,
     arbitrate_lung_room,
 )
+from .capacity import (
+    is_appliance_oversized,
+    is_exhaust_oversized,
+)
 from .controller import (
     LungRoomAssistContext,
     evaluate_actuator_power_faults,
@@ -29,6 +33,7 @@ from .models import (
     ActuatorRole,
     ActuatorSideEffectProfile,
     ActuatorStateSnapshot,
+    CapacityState,
     ClimateConflict,
     ControllerConfig,
     ControllerStatus,
@@ -51,6 +56,7 @@ from .models import (
     PriorityTier,
     PsychrometricMetrics,
     RangeBand,
+    RoleLoadCounters,
     SafetyEvent,
     SensorPlacement,
     SensorSample,
@@ -123,6 +129,7 @@ __all__ = [
     "ActuatorRole",
     "ActuatorSideEffectProfile",
     "ActuatorStateSnapshot",
+    "CapacityState",
     "ClimateConflict",
     "ControllerConfig",
     "ControllerStatus",
@@ -157,6 +164,7 @@ __all__ = [
     "ProjectedRunCost",
     "PsychrometricMetrics",
     "RangeBand",
+    "RoleLoadCounters",
     "SafetyEvent",
     "SensorPlacement",
     "SensorSample",
@@ -204,6 +212,8 @@ __all__ = [
     "get_substrate_profile",
     "integrate_dli_step",
     "LIGHT_LEAK_EVENT_CODES",
+    "is_appliance_oversized",
+    "is_exhaust_oversized",
     "is_manual_inspection_light_active",
     "is_time_in_window",
     "is_vpd_control_active",

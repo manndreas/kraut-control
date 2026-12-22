@@ -370,6 +370,11 @@ def _build_field_guide_kwargs(
                 if e.runtime_data.coordinator.data is not None
                 else e.runtime_data.coordinator.stored_state.counters.unmet_demand
             ),
+            role_load=(
+                e.runtime_data.coordinator.data.result.counters.role_load
+                if e.runtime_data.coordinator.data is not None
+                else e.runtime_data.coordinator.stored_state.counters.role_load
+            ),
             active_phase=e.runtime_data.coordinator.stored_state.active_phase,
             status_entity_id=_lookup_entity_id(entity_reg, e.entry_id, "status"),
         )

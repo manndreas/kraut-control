@@ -33,6 +33,7 @@ from .models import (
     PersistentCounters,
     PriorityTier,
     PsychrometricMetrics,
+    RoleLoadCounters,
     SafetyEvent,
     StabilityBreakdown,
     TickSnapshot,
@@ -143,6 +144,8 @@ class CounterUpdateInput:
     new_heat_limited_light_cut_pct: float = 0.0
     minutes_into_period: float = 0.0
     new_limit_binding_seconds: tuple[tuple[str, float], ...] = ()
+    new_saturation_active_seconds: tuple[tuple[str, float], ...] = ()
+    new_role_load: tuple[tuple[str, RoleLoadCounters], ...] | None = None
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
@@ -939,6 +942,8 @@ def update_counters(
             heat_limited_light_cut_pct=inp.new_heat_limited_light_cut_pct,
             thermal_shutoff_latched=inp.thermal_shutoff_latched,
             limit_binding_seconds=inp.new_limit_binding_seconds,
+            saturation_active_seconds=inp.new_saturation_active_seconds,
+            role_load=prev.role_load if inp.new_role_load is None else inp.new_role_load,
             unmet_demand=unmet,
         ),
         breakdown,

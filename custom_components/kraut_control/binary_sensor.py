@@ -72,6 +72,14 @@ def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     }
 
 
+def _actuator_at_capacity_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    states = dict(coord.data.result.capacity_states)
+    return {
+        "at_capacity_roles": [role for role, state in states.items() if state == "at_capacity"],
+        "capacity_states": states,
+    }
+
+
 def _lung_room_mold_risk_attributes(
     coord: KrautControlCoordinator, _subentry_id: str
 ) -> Mapping[str, Any]:
@@ -180,6 +188,15 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="drying_equilibrium_ready",
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: d.result.drying_equilibrium_reached,
+    ),
+    KrautControlBinarySensorDescription(
+        key="actuator_at_capacity",
+        translation_key="actuator_at_capacity",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        is_on_fn=lambda d: any(state == "at_capacity" for _, state in d.result.capacity_states),
+        extra_attrs_fn=_actuator_at_capacity_attributes,
     ),
 )
 

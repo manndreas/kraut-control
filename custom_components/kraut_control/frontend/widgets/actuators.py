@@ -28,6 +28,7 @@ from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ..schemas import (
     ActuatorCapabilityKind,
+    ActuatorCapacityState,
     ActuatorControlState,
     ActuatorLimitInfo,
     ActuatorOverviewDevice,
@@ -447,6 +448,7 @@ def _serialize_device_row(
     lung_subentry_id: str | None = None,
     entity_map: dict[str, str] | None = None,
     relevant_limit_ids: frozenset[str] = frozenset(),
+    capacity_by_role: dict[str, ActuatorCapacityState] | None = None,
 ) -> ActuatorOverviewDevice:
     snap = adapter.read_snapshot(now_utc=now_utc)
     is_unavail = _is_adapter_unavailable(hass, adapter)
@@ -617,6 +619,20 @@ def _serialize_device_row(
     }
     if limit_payload is not None:
         row["limit"] = limit_payload
+    capacity_state: ActuatorCapacityState = "ok"
+    if not is_unavail and not snap.excluded and not hold_active:
+        if limit_payload is not None and limit_payload.get("relevant"):
+            capacity_state = "user_limited"
+        elif capacity_by_role is not None:
+            raw_cap = capacity_by_role.get(adapter.role.value, "ok")
+            if raw_cap == "at_capacity":
+                if cmd is not None and cmd.turn_on:
+                    capacity_state = "at_capacity"
+            elif raw_cap == "idle_overshoot":
+                capacity_state = "idle_overshoot"
+            elif raw_cap == "user_limited" and limit_payload is not None:
+                capacity_state = "user_limited"
+    row["capacity_state"] = capacity_state
     return row
 
 
@@ -690,6 +706,9 @@ def build_actuator_overview_response(
         if data is not None
         else frozenset()
     )
+    capacity_by_role: dict[str, ActuatorCapacityState] = (
+        dict(data.result.capacity_states) if data is not None else {}
+    )
 
     devices: list[ActuatorOverviewDevice] = []
     if clean_scope in ("all", "tent"):
@@ -719,6 +738,7 @@ def build_actuator_overview_response(
                     lung_subentry_id=lung_subentry_id,
                     entity_map=entity_map,
                     relevant_limit_ids=relevant_limit_ids,
+                    capacity_by_role=capacity_by_role,
                 )
             )
 
@@ -769,6 +789,7 @@ def build_actuator_overview_response(
                     lung_subentry_id=lung_subentry_id,
                     entity_map=entity_map,
                     relevant_limit_ids=relevant_limit_ids,
+                    capacity_by_role=capacity_by_role,
                 )
             )
 

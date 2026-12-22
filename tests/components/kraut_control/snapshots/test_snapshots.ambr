@@ -150,6 +150,8 @@
         'active_moisture_intervention': False,
         'active_priority': 3,
         'advisor_recommendation': None,
+        'capacity_states': list([
+        ]),
         'climate_conflict': None,
         'commands': list([
           dict({
@@ -206,9 +208,13 @@
           'phase_started_at': '2026-11-19T12:00:00+00:00',
           'pi_integral_error': 0.875,
           'ppfd_target_dim_pct': None,
+          'role_load': list([
+          ]),
           'run_stability_hours': 0.0,
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
+          'saturation_active_seconds': list([
+          ]),
           'stability_score_ema': 93.7,
           'thermal_shutoff_latched': False,
           'unmet_demand': dict({
@@ -473,9 +479,13 @@
           'phase_started_at': '2026-11-19T12:00:00+00:00',
           'pi_integral_error': 0.0,
           'ppfd_target_dim_pct': None,
+          'role_load': list([
+          ]),
           'run_stability_hours': 0.0,
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
+          'saturation_active_seconds': list([
+          ]),
           'stability_score_ema': 100.0,
           'thermal_shutoff_latched': False,
           'unmet_demand': dict({
@@ -651,12 +661,16 @@
         'phase_started_at': '2026-11-19T12:00:00+00:00',
         'pi_integral_error': 0.875,
         'ppfd_target_dim_pct': None,
+        'role_load': dict({
+        }),
         'run_counter': 1,
         'run_history': list([
         ]),
         'run_stability_hours': 0.0,
         'run_stability_sum_hours': 0.0,
         'run_started_at': '2026-11-19T12:00:00+00:00',
+        'saturation_active_seconds': dict({
+        }),
         'stability_score_ema': 93.7,
         'thermal_shutoff_latched': False,
         'unmet_demand': dict({
@@ -2454,6 +2468,61 @@
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.main_bed_irrigation_safety_lockout',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_actuator_at_capacity-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'binary_sensor.snapshot_growbox_actuator_at_capacity',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Actuator at capacity',
+    'options': dict({
+    }),
+    'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
+    'original_icon': None,
+    'original_name': 'Actuator at capacity',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'actuator_at_capacity',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_actuator_at_capacity',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_actuator_at_capacity-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'at_capacity_roles': list([
+      ]),
+      'capacity_states': dict({
+      }),
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Actuator at capacity',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.snapshot_growbox_actuator_at_capacity',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
@@ -5007,6 +5076,8 @@
     'attributes': ReadOnlyDict({
       'active_priority': 'P3_AGRONOMIC_TARGET',
       'advisor_recommendation': None,
+      'capacity_diagnostics': dict({
+      }),
       'climate_conflict': None,
       'climate_conflict_detail': None,
       'climate_conflict_label': None,

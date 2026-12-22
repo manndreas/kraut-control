@@ -21,19 +21,23 @@ from ..const import (
     DEFAULT_TRANSITION_WINDOW_MINUTES,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
 )
+from .capacity import CapacityTickSignals, evaluate_capacity_diagnostics
 from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung_demand
 from .models import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    CapacityState,
     ClimateConflict,
     ControllerStatus,
     GrowthPhase,
+    LightIntensityMode,
     LimitedActuatorSummary,
     LimitInfo,
     LungRoomDemand,
     PriorityTier,
     RangeBand,
+    RoleLoadCounters,
     SafetyEvent,
     TickSnapshot,
     UnmetDemandFlags,
@@ -118,6 +122,9 @@ class ClimatePlanResult:
     climate_conflict: ClimateConflict | None = None
     limited_actuators: tuple[LimitedActuatorSummary, ...] = ()
     limit_binding_seconds: tuple[tuple[str, float], ...] = ()
+    saturation_active_seconds: tuple[tuple[str, float], ...] = ()
+    role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
+    capacity_states: tuple[tuple[str, CapacityState], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,6 +433,7 @@ def _build_tending_plan(
         ),
         active_moisture_intervention=False,
         unmet_flags=UnmetDemandFlags(),
+        role_load=snapshot.counters.role_load,
     )
 
 
@@ -2183,6 +2191,67 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         ),
     )
 
+    rh_excess = (
+        max(0.0, needs.rh_tent - targets.target_rh_pct.high) if needs.rh_tent is not None else 0.0
+    )
+    light_ppfd_saturated = (
+        cfg.light_intensity_mode is LightIntensityMode.PPFD_TARGET
+        and ctx.photo_win.is_lights_on
+        and ctx.light_decision.turn_on
+        and ctx.light_decision.limit is None
+        and not ctx.light_decision.thermal_dimming_active
+        and not ctx.light_decision.thermal_shutoff_active
+        and not ctx.light_decision.missing_temp_derating_active
+        and not ctx.light_decision.ppfd_occluded
+        and effective_light_level_pct >= 99.5
+        and snapshot.growbox.ppfd_umol is not None
+        and targets.target_ppfd_umol is not None
+        and snapshot.growbox.ppfd_umol < targets.target_ppfd_umol.low
+    )
+    exhaust_in_band = (
+        not needs.need_cooling
+        and not needs.need_heating
+        and not needs.need_drying
+        and not needs.need_humidifying
+    )
+    capacity_outcome = evaluate_capacity_diagnostics(
+        snapshot.counters,
+        CapacityTickSignals(
+            commands=tuple(commands),
+            actuators=snapshot.actuators,
+            limited_actuators=limited_actuators,
+            climate_conflict=climate_conflict,
+            has_grow_metrics=ctx.grow_metrics is not None,
+            is_lights_on=ctx.photo_win.is_lights_on,
+            need_cooling=needs.need_cooling,
+            need_heating=needs.need_heating,
+            need_drying=needs.need_drying,
+            need_humidifying=needs.need_humidifying,
+            temp_err=needs.temp_err,
+            vpd_err=needs.vpd_err,
+            vpd_control_active=needs.vpd_control_active,
+            rh_excess=rh_excess,
+            rh_deficit=needs.rh_deficit,
+            can_vent_cool=needs.can_vent_cool,
+            can_vent_dry=needs.can_vent_dry,
+            exhaust_fan_saturated=exhaust_fan_saturated,
+            exhaust_at_min_in_band=(
+                min_exhaust > 0.0 and desired_exhaust <= min_exhaust + 0.1 and exhaust_in_band
+            ),
+            exhaust_above_baseline=desired_exhaust > min_exhaust + 0.5,
+            exhaust_user_capped=exhaust_has_upper_limit and exhaust_upper_oob,
+            circ_user_capped=circ_limit_oob,
+            light_user_capped=light_limit_oob,
+            light_ppfd_saturated=light_ppfd_saturated,
+            light_thermal_dimming=(
+                ctx.light_decision.thermal_dimming_active
+                or ctx.light_decision.thermal_shutoff_active
+            ),
+            tending_active=ctx.tending_active,
+            dt_seconds=ctx.dt_seconds,
+        ),
+    )
+
     return ClimatePlanResult(
         commands=tuple(commands),
         status=status,
@@ -2231,4 +2300,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         climate_conflict=climate_conflict,
         limited_actuators=limited_actuators,
         limit_binding_seconds=limit_binding_seconds,
+        saturation_active_seconds=capacity_outcome.saturation_active_seconds,
+        role_load=capacity_outcome.role_load,
+        capacity_states=capacity_outcome.capacity_states,
     )

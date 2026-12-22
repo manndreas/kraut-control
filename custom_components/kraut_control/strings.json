@@ -1145,6 +1145,9 @@
       "drying_equilibrium_ready": {
         "name": "Drying equilibrium reached"
       },
+      "actuator_at_capacity": {
+        "name": "Actuator at capacity"
+      },
       "lung_room_mold_risk": {
         "name": "Room mold / condensation risk"
       },
@@ -1628,6 +1631,18 @@
           "name": "For at least"
         }
       }
+    },
+    "device_at_capacity": {
+      "name": "Actuator running at capacity",
+      "description": "Triggers when an actuator stays saturated at maximum useful output while climate remains out of target (requires enabling the Actuator at capacity diagnostic binary sensor).",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "conditions": {
@@ -1694,6 +1709,18 @@
     "drying_equilibrium_ready": {
       "name": "Drying equilibrium reached",
       "description": "Checks whether a drying tent currently holds steady jar-ready humidity over 24 hours.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "device_at_capacity": {
+      "name": "Actuator running at capacity",
+      "description": "Checks whether a growbox currently reports an actuator running saturated at capacity.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"

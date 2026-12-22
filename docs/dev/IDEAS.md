@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P2** | **#28** | Diagnostics | Capacity diagnostics for all actuator roles (undersized & oversized / short-cycling) | `M`–`L` | `Low–Medium` | Generalizes humidifier/cooling saturation; pairs with `CG-25`, `#25` |
 | **P2** | **#30** | Climate / UX | Live action hints for manual interventions (open window, check filter, raise light, …) | `M` | `Low` | Advisory only; reuses feasibility + `#25`/`#28` flags |
 | **P2** | **#37** | Light | Light-schedule flexibility: gradual night-phase shift, per-phase photoperiod & phase-duration plan | `S` / `M` | `Low–Medium` | Must honor flowering dark-period guard & `P2` pre-dark purge |
 | **P2** | **#39** | Climate | Demand-derived Lung-Room cooling setpoint (pre-cool room further when exhaust is saturated) | `S` / `M` | `Low–Medium` | **Depends on** `CG-01`–`CG-03` (exhaust authority signal) |
@@ -407,55 +406,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Single `note` caption vs. full categories/tags? Pin
   starred frames in day groups? Do excluded frames still count toward
   `MAX_SNAPSHOTS_PER_RUN`?
-
-### 28. Capacity Diagnostics for All Actuators (Undersized / Oversized)
-
-- **Priority:** `P2` · **Effort:** Stage 1 `M` · Stage 2 `M`–`L` · Stage 3
-  `S` · **Risk:** `Low–Medium` (additive counters + `STORAGE_MINOR_VERSION`
-  bump; no control changes)
-- **Current state:** Saturation diagnostics exist only for humidifiers
-  (`humidifier_at_capacity_or_heat_conflict`) and cooling
-  (`cooling_at_capacity`). Dehumidifier, heater, exhaust, circulation, and grow
-  light only detect *missing* hardware (`add_*`) or have no capacity tracking;
-  oversizing / short-cycling is not detected anywhere. See also `CG-25` in
-  [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) for the Lung-Room rollback bug.
-- **Core principle:** Report saturation only when demand persists at maximum
-  useful output **and** is not explained by a user cap (`#25`), intake-air
-  physics (`can_vent_*` false), mutual `climate_conflict`, or degraded sensors
-  (`#23`/`CG-13`), gated by persistence, hysteresis, and the 72 h warmup
-  (`SETUP_ADVISOR_WARMUP_HOURS`).
-- **Stages:**
-  1. **Generalized per-role saturation counters (`M`):** Replace ad hoc
-     `saturated_*` fields with `RoleLoadCounters{demand_hours, saturated_hours,
-     user_capped_hours, idle_overshoot_hours, cycles}` keyed by `ActuatorRole`:
-     - *Dehumidifier / humidifier / heater / cooler / AC:* continuous demand at
-       max output (`>= 95%` or on `>= N min`) with non-shrinking error.
-     - *Exhaust:* output `>= 95%` of effective cap while error persists and
-       intake can help (`can_vent_*`).
-     - *Grow light:* unmet closed-loop PPFD at 100% (`light_too_weak`) or heavy
-       `P1` thermal dimming (`light_thermally_limited`).
-     - *Circulation:* evidence-only via stratification (`#23` Stage 3) or
-       persistent RH pocket.
-     - New brand-neutral Setup Advisor codes: `dehumidifier_at_capacity`,
-       `heater_at_capacity`, `exhaust_at_capacity`, `light_too_weak`,
-       `light_thermally_limited`.
-  2. **Oversizing detection (`M`–`L`):** Evidence-based (never volume
-     formulas), info-level only after `>= 7 days` of data: compressor-guard
-     short-cycling (`P2` hits / high cycles per hour), repeated target-band
-     overshoot, or exhaust pinned at `min_exhaust` `>= 90%` of lights-on time
-     while comfortably in band.
-  3. **Live surfacing (`S`):** Per-device `capacity_state` (`ok | at_capacity |
-     user_limited | idle_overshoot`) in Actuators WS payload + chip sharing the
-     `#25` pattern; optional `device_at_capacity` trigger/condition (no new
-     default entities).
-- **Change checklist:** `engine/{models,climate_plan,lung_demand,
-  tick_status}.py`, `persistence/{store,codec,migration}.py`,
-  `advisors/setup.py`, `locale/{en,de}.json`, `frontend/schemas.py` +
-  `ws_types.ts`, Actuators card, `docs/DASHBOARD.md`, Field Guide, simulator
-  fixtures proving zero false positives on the 24 h reference run.
-- **Open questions:** Continuous-runtime threshold for on/off devices without
-  level feedback? Should oversizing tips be opt-in? Per-run vs. rolling-window
-  counters (rolling reacts faster to hardware swaps)?
 
 ### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
 

@@ -435,6 +435,23 @@ type LimitKind = Literal[
     "light_min_dim",
 ]
 
+type CapacityState = Literal["ok", "at_capacity", "user_limited", "idle_overshoot"]
+
+
+@dataclass(frozen=True, slots=True)
+class RoleLoadCounters:
+    """Per-role capacity, saturation, and short-cycling counters accumulated per run."""
+
+    demand_hours: float = 0.0
+    saturated_hours: float = 0.0
+    user_capped_hours: float = 0.0
+    idle_overshoot_hours: float = 0.0
+    thermal_dimming_hours: float = 0.0
+    cycles: int = 0
+    cycle_guard_hits: int = 0
+    lights_on_min_hours: float = 0.0
+    lights_on_hours: float = 0.0
+
 
 @dataclass(frozen=True, slots=True)
 class LimitInfo:
@@ -695,6 +712,8 @@ class PersistentCounters:
     heat_limited_light_cut_pct: float = 0.0
     thermal_shutoff_latched: bool = False
     limit_binding_seconds: tuple[tuple[str, float], ...] = ()
+    saturation_active_seconds: tuple[tuple[str, float], ...] = ()
+    role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
@@ -754,3 +773,4 @@ class TickResult:
     stability_breakdown: StabilityBreakdown | None = None
     climate_conflict: ClimateConflict | None = None
     limited_actuators: tuple[LimitedActuatorSummary, ...] = ()
+    capacity_states: tuple[tuple[str, CapacityState], ...] = ()

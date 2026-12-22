@@ -51,7 +51,8 @@ from ..const import (
     docs_guide_base_url,
     docs_hardware_recipes_url,
 )
-from ..engine.models import GrowthPhase, UnmetDemandCounters
+from ..engine.capacity import is_appliance_oversized, is_exhaust_oversized
+from ..engine.models import ActuatorRole, GrowthPhase, RoleLoadCounters, UnmetDemandCounters
 from ..i18n import format_number, normalize_language, t
 from ..identifiers import entry_display_name
 from ..runs.export_schema import (
@@ -118,10 +119,15 @@ _RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
     "raise_light_limit": "light",
     "raise_lung_ventilation_limit": "lung_room",
     "add_dehumidifier": "dehumidification",
+    "dehumidifier_at_capacity": "dehumidification",
     "add_dome_or_humidifier": "humidification",
     "add_humidifier": "humidification",
     "humidifier_at_capacity_or_heat_conflict": "humidification",
     "add_heater": "heating",
+    "heater_at_capacity": "heating",
+    "exhaust_at_capacity": "exhaust",
+    "light_too_weak": "light",
+    "light_thermally_limited": "light",
     "upgrade_dimmable_light": "light",
     "upgrade_ec_exhaust": "exhaust",
     "add_cooling_or_shading": "cooling",
@@ -796,22 +802,162 @@ def _append_user_cap_recommendations(
         )
 
 
+def _append_capacity_and_oversizing_recommendations(
+    recs: list[HardwareRecommendation],
+    suppressed_room_ok: set[str],
+    cap_by_key: dict[str, CapabilityItem],
+    *,
+    role_load_map: Mapping[str, RoleLoadCounters],
+    observed: float,
+    is_post_harvest: bool,
+    cap_exh_pct: float,
+    cap_light_pct: float,
+    cool_pct: float,
+    dehum_pct: float,
+    exhaust_limit_recommended: bool,
+) -> None:
+    """Append generalized per-role saturation (Stage 1) and 7-day oversizing (Stage 2) advice."""
+    dehum_rl = role_load_map.get(ActuatorRole.DEHUMIDIFIER.value, RoleLoadCounters())
+    sat_dehum_pct = _bounded_pct(dehum_rl.saturated_hours, observed)
+    if cap_by_key["dehumidification"].tier != TIER_NONE and sat_dehum_pct >= 10.0:
+        suppressed_room_ok.add("lung_room")
+        recs.append(
+            HardwareRecommendation(
+                code="dehumidifier_at_capacity",
+                priority="P2",
+                observed_pct=sat_dehum_pct,
+                observed_hours=observed,
+            )
+        )
+
+    heat_rl = role_load_map.get(ActuatorRole.HEATER.value, RoleLoadCounters())
+    sat_heat_pct = _bounded_pct(heat_rl.saturated_hours, observed)
+    if cap_by_key["heating"].tier != TIER_NONE and sat_heat_pct >= 10.0:
+        suppressed_room_ok.add("lung_room")
+        recs.append(
+            HardwareRecommendation(
+                code="heater_at_capacity",
+                priority="P3",
+                observed_pct=sat_heat_pct,
+                observed_hours=observed,
+            )
+        )
+
+    exh_rl = role_load_map.get(ActuatorRole.EXHAUST_FAN.value, RoleLoadCounters())
+    sat_exh_pct = _bounded_pct(exh_rl.saturated_hours, observed)
+    if (
+        cap_by_key["exhaust"].tier != TIER_NONE
+        and sat_exh_pct >= 10.0
+        and not exhaust_limit_recommended
+        and cap_exh_pct < 5.0
+    ):
+        suppressed_room_ok.add("lung_room")
+        recs.append(
+            HardwareRecommendation(
+                code="exhaust_at_capacity",
+                priority="P2",
+                observed_pct=sat_exh_pct,
+                observed_hours=observed,
+            )
+        )
+
+    light_rl = role_load_map.get(ActuatorRole.GROW_LIGHT.value, RoleLoadCounters())
+    if not is_post_harvest and cap_by_key["light"].tier != TIER_NONE:
+        sat_light_pct = _bounded_pct(light_rl.saturated_hours, observed)
+        if sat_light_pct >= 10.0 and cap_light_pct < 5.0:
+            recs.append(
+                HardwareRecommendation(
+                    code="light_too_weak",
+                    priority="P3",
+                    observed_pct=sat_light_pct,
+                    observed_hours=observed,
+                )
+            )
+        thermal_dim_pct = _bounded_pct(light_rl.thermal_dimming_hours, observed)
+        if thermal_dim_pct >= 10.0:
+            recs.append(
+                HardwareRecommendation(
+                    code="light_thermally_limited",
+                    priority="P2",
+                    observed_pct=thermal_dim_pct,
+                    observed_hours=observed,
+                )
+            )
+
+    # Stage 2: calm P4 info-only oversizing hints after >= 168 h (7 days) of telemetry.
+    oversized_pct: float | None = None
+    for role in (
+        ActuatorRole.DEHUMIDIFIER,
+        ActuatorRole.HUMIDIFIER,
+        ActuatorRole.HEATER,
+        ActuatorRole.COOLER,
+    ):
+        rl = role_load_map.get(role.value)
+        if rl is not None and is_appliance_oversized(rl, observed_hours=observed):
+            candidate_pct = max(
+                _bounded_pct(rl.idle_overshoot_hours, observed),
+                round(min(100.0, (rl.cycles / max(1.0, rl.demand_hours)) * 10.0), 1),
+            )
+            oversized_pct = (
+                candidate_pct if oversized_pct is None else max(oversized_pct, candidate_pct)
+            )
+    if oversized_pct is not None:
+        recs.append(
+            HardwareRecommendation(
+                code="oversized_appliance_short_cycling",
+                priority="P4",
+                observed_pct=oversized_pct,
+                observed_hours=observed,
+            )
+        )
+
+    if cap_by_key["exhaust"].tier in (TIER_STEPPED, TIER_VARIABLE) and is_exhaust_oversized(
+        exh_rl,
+        observed_hours=observed,
+        unmet_cool_pct=cool_pct,
+        unmet_dehum_pct=dehum_pct,
+    ):
+        pinned_pct = _bounded_pct(exh_rl.lights_on_min_hours, exh_rl.lights_on_hours)
+        recs.append(
+            HardwareRecommendation(
+                code="oversized_exhaust_fan",
+                priority="P4",
+                observed_pct=pinned_pct,
+                observed_hours=observed,
+            )
+        )
+
+
 def _collect_climate_recommendations(
     entry: ConfigEntry[Any],
     cap_by_key: dict[str, CapabilityItem],
     *,
     unmet_demand: UnmetDemandCounters,
+    role_load: Sequence[tuple[str, RoleLoadCounters]],
     active_phase: GrowthPhase,
     observed: float,
 ) -> tuple[list[HardwareRecommendation], set[str]]:
     recs: list[HardwareRecommendation] = []
     suppressed_room_ok: set[str] = set()
+    role_load_map = dict(role_load)
     dehum_pct = _bounded_pct(unmet_demand.unmet_dehumidify_hours, observed)
     hum_pct = _bounded_pct(unmet_demand.unmet_humidify_hours, observed)
     heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
     cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
-    sat_hum_pct = _bounded_pct(unmet_demand.saturated_humidify_hours, observed)
-    sat_cool_pct = _bounded_pct(unmet_demand.saturated_cooling_hours, observed)
+    sat_hum_pct = max(
+        _bounded_pct(unmet_demand.saturated_humidify_hours, observed),
+        _bounded_pct(
+            role_load_map.get(ActuatorRole.HUMIDIFIER.value, RoleLoadCounters()).saturated_hours,
+            observed,
+        ),
+    )
+    sat_cool_pct = max(
+        _bounded_pct(unmet_demand.saturated_cooling_hours, observed),
+        _bounded_pct(
+            role_load_map.get(ActuatorRole.COOLER.value, RoleLoadCounters()).saturated_hours,
+            observed,
+        ),
+    )
     conflict_pct = _bounded_pct(unmet_demand.heat_humidity_conflict_hours, observed)
     cap_exh_pct = _bounded_pct(unmet_demand.user_capped_exhaust_hours, observed)
     cap_circ_pct = _bounded_pct(unmet_demand.user_capped_circulation_hours, observed)
@@ -893,6 +1039,19 @@ def _collect_climate_recommendations(
         exhaust_is_variable=exhaust_is_variable,
         exhaust_limit_recommended=exhaust_limit_recommended,
     )
+    _append_capacity_and_oversizing_recommendations(
+        recs,
+        suppressed_room_ok,
+        cap_by_key,
+        role_load_map=role_load_map,
+        observed=observed,
+        is_post_harvest=is_post_harvest,
+        cap_exh_pct=cap_exh_pct,
+        cap_light_pct=cap_light_pct,
+        cool_pct=cool_pct,
+        dehum_pct=dehum_pct,
+        exhaust_limit_recommended=exhaust_limit_recommended,
+    )
     _append_user_cap_recommendations(
         recs,
         suppressed_room_ok,
@@ -920,6 +1079,7 @@ def evaluate_setup_advisor(
     *,
     unmet_demand: UnmetDemandCounters,
     active_phase: GrowthPhase,
+    role_load: Sequence[tuple[str, RoleLoadCounters]] = (),
     warmup_hours: float = SETUP_ADVISOR_WARMUP_HOURS,
     status_entity_id: str | None = None,
 ) -> SetupAdvisorReport:
@@ -958,6 +1118,7 @@ def evaluate_setup_advisor(
             entry,
             cap_by_key,
             unmet_demand=unmet_demand,
+            role_load=role_load,
             active_phase=active_phase,
             observed=observed,
         )

@@ -71,7 +71,8 @@ hashed card chunks on demand):
     localized reason, interactive `P0`–`P4` full-stack priority tooltip linking
     to Field Guide Ch. 10, compact **"Limited"** row chips with unconstrained
     target tooltip and 1-tap `more-info` drill-down to the governing setting,
-    pause/extend/resume controls, fault/pause badges, and
+    **"At capacity"** / **"Short-cycling / oversized"** row chips when capacity
+    diagnostics trigger, pause/extend/resume controls, fault/pause badges, and
     `Resume all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
     offsets).
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever

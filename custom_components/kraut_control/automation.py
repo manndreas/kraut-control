@@ -67,6 +67,10 @@ AUTOMATION_SPECS: Final[tuple[BinaryAutomationSpec, ...]] = (
         unique_id_suffix="_drying_equilibrium_ready",
         problem_only=False,
     ),
+    BinaryAutomationSpec(
+        key="device_at_capacity",
+        unique_id_suffix="_actuator_at_capacity",
+    ),
 )
 
 

@@ -393,17 +393,15 @@ def _render_hardware_section(
     hass: HomeAssistant,
     coord: KrautControlCoordinator,
 ) -> list[str]:
-    unmet = (
-        coord.data.result.counters.unmet_demand
-        if coord.data is not None
-        else coord.stored_state.counters.unmet_demand
-    )
+    counters = coord.data.result.counters if coord.data is not None else coord.stored_state.counters
+    unmet = counters.unmet_demand
     if not isinstance(unmet, UnmetDemandCounters):
         unmet = UnmetDemandCounters()
     report = evaluate_setup_advisor(
         hass,
         coord.entry,
         unmet_demand=unmet,
+        role_load=counters.role_load,
         active_phase=coord.stored_state.active_phase,
     )
     lines = [

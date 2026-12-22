@@ -545,6 +545,31 @@ export class KrautControlActuatorsCard extends LitElement {
     `;
   }
 
+  private _renderCapacityChip(dev: ActuatorOverviewDevice): TemplateResult | typeof nothing {
+    const cap = dev.capacity_state;
+    // Skip "ok" and avoid duplicating "user_limited" when dev.limit already renders its #25 chip.
+    if (cap !== "at_capacity" && cap !== "idle_overshoot") return nothing;
+    const isWarn = cap === "at_capacity";
+    const chipLabel = this._lbl(isWarn ? "capacity_at_capacity" : "capacity_idle_overshoot");
+    const tipText = this._lbl(
+      isWarn ? "capacity_at_capacity_tooltip" : "capacity_idle_overshoot_tooltip",
+    );
+    const icon = isWarn ? "mdi:gauge-full" : "mdi:chart-bell-curve";
+
+    return html`
+      <span
+        class="ac-limit-wrap ac-capacity-wrap ${isWarn ? "is-warning" : ""}"
+        data-capacity-state=${cap}
+      >
+        <span class="kc-chip ac-limit-chip ${isWarn ? "is-warning" : ""}">
+          <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+          <span>${chipLabel}</span>
+        </span>
+        <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
+      </span>
+    `;
+  }
+
   private _renderDurationMenu(dev: ActuatorOverviewDevice, busy: boolean): TemplateResult {
     const isExtend = this._openMenuMode === "extend";
     return html`
@@ -789,7 +814,7 @@ export class KrautControlActuatorsCard extends LitElement {
           </div>
 
           <div class="ac-reason-cell">
-            ${ctrlPill}${this._renderLimitChip(dev)}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
+            ${ctrlPill}${this._renderLimitChip(dev)}${this._renderCapacityChip(dev)}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
           </div>
         </div>
 

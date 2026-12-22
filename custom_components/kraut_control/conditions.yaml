@@ -99,3 +99,20 @@ drying_equilibrium_ready:
       default: 00:00:00
       selector:
         duration:
+
+device_at_capacity:
+  target:
+    device:
+      - integration: kraut_control
+  fields:
+    behavior:
+      required: true
+      default: any
+      selector:
+        automation_behavior:
+          mode: condition
+    for:
+      required: true
+      default: 00:00:00
+      selector:
+        duration:

@@ -451,7 +451,11 @@
     "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
     "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
     "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
-    "limit_open_setting": "Einstellung öffnen"
+    "limit_open_setting": "Einstellung öffnen",
+    "capacity_at_capacity": "Am Limit",
+    "capacity_at_capacity_tooltip": "Läuft dauerhaft mit maximaler Nutzleistung, während das Klima außerhalb des Zielbands bleibt.",
+    "capacity_idle_overshoot": "Taktet / überdimensioniert",
+    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt."
   },
   "journal_card": {
     "title": "Grow-Tagebuch & Timeline",
@@ -688,6 +692,10 @@
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
         "reason": "Die Zeltfeuchte lag {pct} % der letzten {observed} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
       },
+      "dehumidifier_at_capacity": {
+        "title": "Luftentfeuchter am Kapazitätslimit",
+        "reason": "Die Luftfeuchte blieb {pct} % der letzten {observed} h trotz dauerhaft laufendem Entfeuchter über dem Zielband — Luftaustausch im Lung Room prüfen, offene Wasserflächen reduzieren oder leistungsstärkeren Entfeuchter einplanen."
+      },
       "add_dome_or_humidifier": {
         "title": "Anzuchthaube (Dome) oder Luftbefeuchter",
         "reason": "Die Sämlingsluft war {pct} % der letzten {observed} h zu trocken — eine günstige Anzuchthaube oder ein Befeuchter hilft sofort."
@@ -703,6 +711,30 @@
       "add_heater": {
         "title": "Zeltheizung oder Heizmatte",
         "reason": "Die Zelt-Temperatur lag {pct} % der letzten {observed} h unter dem Zielband ohne aktive Heizung."
+      },
+      "heater_at_capacity": {
+        "title": "Heizung am Kapazitätslimit",
+        "reason": "Die Zelt-Temperatur blieb {pct} % der letzten {observed} h trotz dauerhafter Heizung unter dem Zielband — kalte Zuluftwege dämmen, Lung Room leicht vorwärmen oder höhere Heizleistung einplanen."
+      },
+      "exhaust_at_capacity": {
+        "title": "Abluft am Kapazitätslimit",
+        "reason": "Die Abluft lief {pct} % der letzten {observed} h nahe 100 %, obwohl die Zuluft noch kühlen oder trocknen konnte — AKF-Widerstand und Schlauchbögen prüfen oder leistungsstärkeren EC-Rohrventilator wählen."
+      },
+      "light_too_weak": {
+        "title": "Grow-Lampe bei 100 % unter PPFD-Ziel",
+        "reason": "Die Grow-Lampe lief {pct} % der letzten {observed} h auf vollen 100 %, während der gemessene PPFD unter dem Phasen-Zielband lag — Lampenabstand verringern, sofern die Temperatur es zulässt, oder stärkere LED einplanen."
+      },
+      "light_thermally_limited": {
+        "title": "Grow-Lampe häufig durch Hitzeschutz gedimmt",
+        "reason": "Das thermische P1-Dimmen reduzierte die Lichtleistung {pct} % der letzten {observed} h — Kühlung oder Abluft verbessern, LED-Treiber auslagern oder die Lichtphase in kühlere Nachtstunden verlegen."
+      },
+      "oversized_appliance_short_cycling": {
+        "title": "Klimagerät taktet häufig oder überschwingt Zielband (Info)",
+        "reason": "Ein An-/Aus-Klimagerät zeigte häufiges Takten oder wiederholtes Überschwingen ({pct} %-Index über {observed} h) — Vorkonditionierung im Lung Room oder ein kleineres bzw. stufenlos regelbares Gerät glättet den Verlauf."
+      },
+      "oversized_exhaust_fan": {
+        "title": "Abluft überwiegend auf Minimalstufe (Info)",
+        "reason": "Die Abluft lief {pct} % der Lichtstunden über {observed} h auf Minimalstufe bei stabilem Zielklima — dein Lüfter hat reichlich Reserve; prüfe, ob die Minimalstufe noch sicheren Unterdruck am AKF hält."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmbare Grow-LED (0–10 V / PWM)",

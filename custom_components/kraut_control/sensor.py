@@ -230,6 +230,7 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
             t_or(lang, f"status_card.conflict_{conflict}_detail", "") if conflict else None
         ),
         "limited_actuators": limited_actuators,
+        "capacity_diagnostics": dict(data.result.capacity_states),
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,

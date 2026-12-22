@@ -18,6 +18,8 @@ export type ActuatorScope = "tent" | "irrigation" | "lung_room";
 
 export type ActuatorLimitKind = "user_max" | "user_min" | "quiet_hours" | "drying_cap" | "lung_room_cap" | "light_max" | "light_min_dim";
 
+export type ActuatorCapacityState = "ok" | "at_capacity" | "user_limited" | "idle_overshoot";
+
 export type JournalTimelineKind = "phase" | "journal" | "snapshot";
 
 export type JournalRunStatus = "active" | "completed";
@@ -390,6 +392,7 @@ export interface ActuatorOverviewDevice {
   target_supply_pct?: number | null;
   target_extract_pct?: number | null;
   limit?: ActuatorLimitInfo | null;
+  capacity_state?: ActuatorCapacityState;
 }
 
 export interface ActuatorOverviewPayload {
