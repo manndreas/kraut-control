@@ -144,7 +144,9 @@ def evaluate_all_irrigation_zones(
         act_snap = adapter.read_snapshot(now_utc=now_utc) if adapter is not None else None
         telemetry = IrrigationZoneTelemetry(
             soil_moisture_vwc_pct=read_numeric(
-                coordinator.hass, _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR))
+                coordinator.hass,
+                _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR)),
+                now_utc=now_utc,
             ),
             leak_detected=tent_leak_detected,
             leak_sensor_unavailable=is_binary_unavailable(
@@ -193,12 +195,6 @@ def evaluate_all_irrigation_zones(
 async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str) -> None:
     """Trigger a single watchdog-bounded manual watering pulse on ``subentry_id``."""
     growbox_name = coord.growbox_display_name()
-    if coord.stored_state.operating_mode is OperatingMode.ADVISOR:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="advisor_mode_irrigation_blocked",
-            translation_placeholders={"growbox": growbox_name},
-        )
     sub = coord.entry.subentries.get(subentry_id)
     if sub is None or sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
         raise ServiceValidationError(
@@ -208,6 +204,12 @@ async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str)
         )
     zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
     async with coord.tick_lock:
+        if coord.stored_state.operating_mode is OperatingMode.ADVISOR:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="advisor_mode_irrigation_blocked",
+                translation_placeholders={"growbox": growbox_name},
+            )
         prev = coord.stored_state.irrigation_zones.get(
             subentry_id,
             IrrigationZonePersistentState(),
@@ -217,6 +219,8 @@ async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str)
             block_reason = prev.locked_status.value
         elif coord.is_live_leak_detected():
             block_reason = IrrigationZoneStatus.LOCKED_LEAK.value
+        elif is_binary_unavailable(coord.hass, _opt_str(coord.entry.options.get(CONF_LEAK_SENSOR))):
+            block_reason = IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE.value
         else:
             res_eid = _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR))
             if res_eid is not None and read_binary(coord.hass, res_eid):
@@ -231,20 +235,23 @@ async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str)
                     "reason": block_reason,
                 },
             )
-        # Refuse manual watering if the linked pump/valve is offline or paused so the UI never
-        # fakes a countdown or burns daily runtime while dispatch is blocked; clear holds only.
+        # Refuse manual watering if the linked pump/valve or any composite helper entity
+        # (power switch / mode select) is offline or paused so the UI never fakes a countdown.
         if (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
-            act_state = coord.hass.states.get(act_id)
-            if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="irrigation_actuator_unavailable",
-                    translation_placeholders={
-                        "growbox": growbox_name,
-                        "zone": zone_name,
-                        "entity_id": act_id,
-                    },
-                )
+            adapter = coord.adapters.get(act_id)
+            watched_ids = adapter.watched_entity_ids if adapter is not None else (act_id,)
+            for watched_eid in watched_ids:
+                act_state = coord.hass.states.get(watched_eid)
+                if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="irrigation_actuator_unavailable",
+                        translation_placeholders={
+                            "growbox": growbox_name,
+                            "zone": zone_name,
+                            "entity_id": watched_eid,
+                        },
+                    )
             if coord.override_tracker.is_excluded(act_id, now_utc=dt_util.utcnow()):
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,

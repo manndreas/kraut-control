@@ -1058,7 +1058,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     """Verify dark-period attachment guard, section privacy, upload caps/TTL, and prompt hardening."""
     from datetime import UTC, datetime, timedelta
 
-    from homeassistant.core import Context
+    from homeassistant.core import Context, SupportsResponse
 
     from custom_components.kraut_control.advisors.ai import (
         AI_FOCUS_MAX_LENGTH,
@@ -2516,3 +2516,134 @@ async def test_phase7_ai_security_hardening(hass: HomeAssistant) -> None:
         )
     after_files = set(snaps_root.rglob("*.jpg")) if snaps_root.exists() else set()
     assert after_files == before_files
+
+
+async def test_ai_analyze_dark_image_uri_guard_case_insensitive_upload_and_dark_skip_reason(
+    hass: HomeAssistant,
+    freezer: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify media-source://image/ dark guard, case-insensitive upload URIs, and dark_period_guard skip."""
+    from homeassistant.core import Context, SupportsResponse
+
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
+    from custom_components.kraut_control.media_source import (
+        _extract_upload_token,
+        store_ephemeral_ai_photo,
+    )
+    from custom_components.kraut_control.services import ai as ai_service
+
+    # 02:00 UTC -> inside flowering dark period (lights_on=06:00, 12/12).
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T02:00:00+00:00")
+    hass.states.async_set("image.tent_snapshot", "2026-06-15T01:00:00+00:00")
+    entry = await _setup_tent(
+        hass,
+        "Dark AI Tent",
+        entry_id="dark_ai_tent_01",
+        options={
+            CONF_AI_TASK_ENTITY: "ai_task.grow_vision",
+            CONF_TENT_CAMERAS: [{"entity_id": "image.tent_snapshot", "label": "Snap"}],
+        },
+    )
+    coord = entry.runtime_data.coordinator
+
+    ai_calls: list[dict[str, Any]] = []
+
+    async def _fake_ai_task(call: Any) -> dict[str, Any]:
+        ai_calls.append(dict(call.data))
+        return {
+            "data": {
+                "overall_status": "healthy",
+                "summary": "Looks good.",
+                "findings": [],
+                "suggested_checks": [],
+            }
+        }
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _fake_ai_task,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    # 1) Caller-supplied media-source://image/ URI is blocked during dark periods just like camera/.
+    with pytest.raises(ServiceValidationError) as img_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {
+                ATTR_ENTITY_ID: f"sensor.{entry.title.lower().replace(' ', '_')}_controller_status",
+                "attachments": [
+                    {
+                        "media_content_id": "MEDIA-SOURCE://image/image.tent_snapshot",
+                        "media_content_type": "image/jpeg",
+                    }
+                ],
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert img_err.value.translation_key == "dark_period_flowering_snapshot_blocked"
+
+    # 2) Uppercase MEDIA-SOURCE://kraut_control/ai_upload/<token> is recognized for both ownership
+    #    isolation AND post-request cleanup!
+    jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+    other_uri, _ = store_ephemeral_ai_photo(hass, jpeg_bytes, owner_id="user_other")
+    own_uri, _ = store_ephemeral_ai_photo(hass, jpeg_bytes, owner_id="user_alice")
+    upper_other = "MEDIA-SOURCE://" + other_uri.removeprefix("media-source://")
+    upper_own = "MEDIA-SOURCE://" + own_uri.removeprefix("media-source://")
+    assert _extract_upload_token(upper_own) == _extract_upload_token(own_uri)
+
+    # Clear rate limit and invoke as user_alice with both uppercase URIs.
+    hass.data.pop(ai_service._AI_RATE_LIMIT_KEY, None)
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: f"sensor.{entry.title.lower().replace(' ', '_')}_controller_status",
+            "include_camera": False,
+            "attachments": [
+                {"media_content_id": upper_other, "media_content_type": "image/jpeg"},
+                {"media_content_id": upper_own, "media_content_type": "image/jpeg"},
+            ],
+        },
+        blocking=True,
+        return_response=True,
+        context=Context(user_id="user_alice"),
+    )
+    # Only Alice's own upload passed ownership check, and it was cleaned up afterwards.
+    sent_ids = [a["media_content_id"] for a in ai_calls[-1].get("attachments", ())]
+    assert sent_ids == [upper_own]
+    assert _extract_upload_token(upper_own) not in hass.data.get(
+        f"{DOMAIN}_ephemeral_ai_photos", {}
+    )
+    # Other user's upload was untouched & never forwarded.
+    assert _extract_upload_token(other_uri) in hass.data.get(f"{DOMAIN}_ephemeral_ai_photos", {})
+
+    # 3) Multi-view / image.* loop transitioning into dark period before camera 1 reports
+    #    camera_skipped_reason == "dark_period_guard" (never "camera_unavailable").
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    await coord.async_refresh()
+    calls_to_guard = 0
+
+    def _flip_to_dark(*, allow_dark: bool = False) -> str | None:
+        nonlocal calls_to_guard
+        calls_to_guard += 1
+        return None if calls_to_guard == 1 else "dark_period_flowering_snapshot_blocked"
+
+    monkeypatch.setattr(coord, "camera_capture_block_key", _flip_to_dark)
+    attachments, attached, skip_reason, labels = await ai_service._async_resolve_ai_attachments(
+        hass,
+        coord,
+        gb_name=entry.title,
+        want_camera=True,
+        camera_scope="primary",
+        user_attachments=[],
+        ephemeral_ids=[],
+    )
+    assert attachments == []
+    assert attached is False
+    assert labels == []
+    assert skip_reason == "dark_period_guard"

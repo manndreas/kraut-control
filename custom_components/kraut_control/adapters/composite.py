@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from datetime import datetime
@@ -20,7 +21,12 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..engine.models import ActuatorCommand, PriorityTier
-from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind
+from .base import (
+    AdapterWriteResult,
+    HardwareAdapter,
+    UiCapabilityKind,
+    best_effort_step_timeout_seconds,
+)
 from .room_ventilation import (
     RoomVentilationAdapter,
     RoomVentilationSnapshot,
@@ -206,19 +212,20 @@ class AcInfinityUisAdapter(HardwareAdapter):
         if want_off:
             ctx = self._new_context()
             mode_err: Exception | None = None
-            # Best-effort mode=Off before zeroing speed: if the select call fails, still drive
-            # speed to min_level so shutdown (including P0 cutoffs) is never aborted.
+            # Best-effort mode=Off before zeroing speed: use a shorter inner timeout so a hung
+            # select call raises TimeoutError (not outer CancelledError) and speed still zeroes.
             if self._mode_entity_id is not None:
                 mode_state = self._hass.states.get(self._mode_entity_id)
                 off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
                 try:
-                    await self._hass.services.async_call(
-                        "select",
-                        "select_option",
-                        {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
-                        blocking=True,
-                        context=ctx,
-                    )
+                    async with asyncio.timeout(best_effort_step_timeout_seconds()):
+                        await self._hass.services.async_call(
+                            "select",
+                            "select_option",
+                            {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
+                            blocking=True,
+                            context=ctx,
+                        )
                 except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
                     mode_err = err
             await self._hass.services.async_call(
@@ -378,13 +385,14 @@ class ModeGuardedAdapter(HardwareAdapter):
                 mode_err: Exception | None = None
                 off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
                 try:
-                    await self._hass.services.async_call(
-                        "select",
-                        "select_option",
-                        {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
-                        blocking=True,
-                        context=ctx,
-                    )
+                    async with asyncio.timeout(best_effort_step_timeout_seconds()):
+                        await self._hass.services.async_call(
+                            "select",
+                            "select_option",
+                            {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
+                            blocking=True,
+                            context=ctx,
+                        )
                 except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
                     mode_err = err
                 res = await self._control_adapter._async_dispatch_command(command)
@@ -531,12 +539,14 @@ class SwitchedPowerAdapter(HardwareAdapter):
         self._control_adapter._active_dispatch_context = ctx
         try:
             if want_off:
-                # Best-effort inner control off first, then always open the mains relay.
+                # Best-effort inner control off with a shorter inner timeout so a hung dimmer/UIS
+                # call never triggers outer CancelledError and skips opening the mains relay.
                 inner_err: Exception | None = None
                 inner_on, inner_pct, _ = self._control_adapter._read_hardware_state()
                 if inner_on or (inner_pct is not None and inner_pct > 0.0):
                     try:
-                        await self._control_adapter._async_dispatch_command(command)
+                        async with asyncio.timeout(best_effort_step_timeout_seconds()):
+                            await self._control_adapter._async_dispatch_command(command)
                     except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
                         inner_err = err
                 await self._hass.services.async_call(

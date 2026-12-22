@@ -47,6 +47,7 @@ from ..const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from ..engine import ActuatorRole
 from ..identifiers import entry_display_name
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
 from ..runs.entry_runs import async_clear_irrigation_lockout
@@ -498,36 +499,51 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
             if not mode_entity_id or not self.hass.services.has_service("select", "select_option"):
                 errors["base"] = "mode_switch_failed"
             else:
-                on_option = _resolve_select_on_option(self.hass, mode_entity_id)
-                # Share one override-tracker Context across logbook and select_option so the
-                # coordinator does not mistake this takeover for a manual user override.
-                ctx = (
-                    runtime_data.override_tracker.create_command_context(
-                        (mode_entity_id,),
-                        expected_state=on_option,
+                target_option: str | None = _resolve_select_on_option(self.hass, mode_entity_id)
+                # Invariant #4: never switch a GROW_LIGHT UIS port to "On" during a guarded
+                # flowering dark period (or while unloaded when dark state cannot be verified);
+                # switch to manual "Off" when offered or refuse takeover.
+                if _is_grow_light_mode_entity(entry, self._data, mode_entity_id) and (
+                    runtime_data is None
+                    or (
+                        runtime_data.coordinator.build_effective_targets().dark_period_light_leak_guard
+                        and not runtime_data.coordinator.is_currently_lights_on()
                     )
-                    if runtime_data is not None
-                    else Context()
-                )
-                entry_name = entry_display_name(entry)
-                async_fire_command_event(
-                    self.hass,
-                    name=entry_name or None,
-                    reason_key="ac_infinity_mode_takeover",
-                    target_entity_id=mode_entity_id,
-                    manual=True,
-                    context=ctx,
-                )
-                try:
-                    await self.hass.services.async_call(
-                        "select",
-                        "select_option",
-                        {ATTR_ENTITY_ID: mode_entity_id, "option": on_option},
-                        blocking=True,
+                ):
+                    target_option = _resolve_select_off_option(self.hass, mode_entity_id)
+                    if target_option is None:
+                        errors["base"] = "dark_period_light_blocked"
+
+                if not errors and target_option is not None:
+                    # Share one override-tracker Context across logbook and select_option so the
+                    # coordinator does not mistake this takeover for a manual user override.
+                    ctx = (
+                        runtime_data.override_tracker.create_command_context(
+                            (mode_entity_id,),
+                            expected_state=target_option,
+                        )
+                        if runtime_data is not None
+                        else Context()
+                    )
+                    entry_name = entry_display_name(entry)
+                    async_fire_command_event(
+                        self.hass,
+                        name=entry_name or None,
+                        reason_key="ac_infinity_mode_takeover",
+                        target_entity_id=mode_entity_id,
+                        manual=True,
                         context=ctx,
                     )
-                except HomeAssistantError, TimeoutError, ServiceNotFound:
-                    errors["base"] = "mode_switch_failed"
+                    try:
+                        await self.hass.services.async_call(
+                            "select",
+                            "select_option",
+                            {ATTR_ENTITY_ID: mode_entity_id, "option": target_option},
+                            blocking=True,
+                            context=ctx,
+                        )
+                    except HomeAssistantError, TimeoutError, ServiceNotFound:
+                        errors["base"] = "mode_switch_failed"
             if not errors:
                 if runtime_data is not None:
                     await runtime_data.coordinator.async_refresh()
@@ -574,6 +590,25 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
         )
 
 
+def _is_grow_light_mode_entity(
+    entry: ConfigEntry[Any],
+    data: Mapping[str, Any],
+    mode_entity_id: str,
+) -> bool:
+    """Return True when ``mode_entity_id`` controls a ``GROW_LIGHT`` actuator."""
+    if data.get("role") == ActuatorRole.GROW_LIGHT.value:
+        return True
+    runtime_data = getattr(entry, "runtime_data", None)
+    if runtime_data is not None:
+        for adapter in runtime_data.coordinator.adapters.values():
+            if adapter.role is ActuatorRole.GROW_LIGHT and adapter.mode_entity_id == mode_entity_id:
+                return True
+    return any(
+        binding.role is ActuatorRole.GROW_LIGHT and binding.mode_select == mode_entity_id
+        for binding in iter_stored_device_bindings(entry.data)
+    )
+
+
 def _resolve_select_on_option(hass: HomeAssistant, entity_id: str) -> str:
     """Match the select entity's 'On' option case-insensitively across integrations."""
     state = hass.states.get(entity_id)
@@ -584,6 +619,18 @@ def _resolve_select_on_option(hass: HomeAssistant, entity_id: str) -> str:
                 if str(opt).strip().lower() == "on":
                     return str(opt)
     return "On"
+
+
+def _resolve_select_off_option(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Match an explicit 'Off' option on ``entity_id`` or return ``None`` if unavailable."""
+    state = hass.states.get(entity_id)
+    if state is not None:
+        raw_opts = state.attributes.get("options")
+        if isinstance(raw_opts, (list, tuple)):
+            for opt in raw_opts:
+                if str(opt).strip().lower() == "off":
+                    return str(opt)
+    return None
 
 
 async def async_create_fix_flow(

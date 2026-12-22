@@ -137,11 +137,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transpiration targets during dark periods (keeping `24/7` surface VPD for
   Drying), prevented PI windup during heat/moisture retention, and widened the
   in-tent humidifier exhaust interlock.
-- **UI, Subscriptions, Caching & DST Accuracy:** Fixed direct-tab Field Guide
+- **UI, Subscriptions, Caching, Adapters & DST Accuracy:** Fixed direct-tab Field Guide
   styling and fallback CSS ordering, hardened WebSocket reconnection/backoff
-  and modal `Escape` handling, fixed ±1 h DST drift in irrigation interval
-  scheduling, hardened shared Lung-Room reload handling, and migrated the
-  canopy CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
+  and modal `Escape` handling, blocked live `/api/camera_proxy/` fetches and
+  live camera `more-info` on the **All Growboxes** overview card during guarded
+  flowering dark periods (showing the latest stored snapshot or protected
+  placeholder instead), protected AC Infinity UIS repair takeovers and AI
+  `media-source://image/` attachments against flowering dark-period light
+  leaks, fixed composite-adapter inner timeouts so safety cutoffs never skip
+  relays/speed-0 on hung sub-calls, decoupled scheduled camera snapshot I/O
+  from the coordinator tick lock so command dispatch and irrigation cutoffs are
+  never delayed, sorted `P0` commands strictly ahead of `P1`, added staleness
+  checks for VWC/curing/PPFD/CO₂/outdoor probes, eliminated TOCTOU races and
+  live-leak gaps on manual actions, expanded Diagnostics redaction to cover
+  journal bodies and snapshot paths, fixed ±1 h DST drift in irrigation
+  interval scheduling, hardened shared Lung-Room reload handling, and migrated
+  the canopy CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
   `UnitOfRatio.PARTS_PER_MILLION`.
 
 ## [0.13.0] - 2026-12-19

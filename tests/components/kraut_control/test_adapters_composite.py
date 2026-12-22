@@ -1042,3 +1042,137 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     assert tracker_inf.settle_seconds == 0.0
     tracker_inf.set_hold_minutes(float("nan"))
     assert tracker_inf.hold_minutes == 0.0
+
+
+async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step_hangs(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hung best-effort pre-steps time out locally so P0 relay/speed-0 shutoffs still execute."""
+    import asyncio
+    from typing import Any
+
+    import custom_components.kraut_control.adapters.base as adapters_base
+    from custom_components.kraut_control.adapters import (
+        ModeGuardedAdapter,
+        SwitchedPowerAdapter,
+    )
+    from custom_components.kraut_control.engine.models import PriorityTier
+
+    # Short outer deadline so the inner best-effort timeout (~0.05s) triggers cleanly in <0.1s.
+    monkeypatch.setattr(adapters_base, "DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS", 0.15)
+    now = datetime(2026, 6, 15, 22, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    relay_calls: list[dict[str, Any]] = []
+    number_calls: list[dict[str, Any]] = []
+    fan_calls: list[dict[str, Any]] = []
+
+    async def _hang_forever(_call: Any) -> None:
+        await asyncio.sleep(5.0)
+
+    async def _record_relay(call: Any) -> None:
+        relay_calls.append(dict(call.data))
+
+    async def _record_number(call: Any) -> None:
+        number_calls.append(dict(call.data))
+
+    async def _record_fan(call: Any) -> None:
+        fan_calls.append(dict(call.data))
+
+    hass.services.async_register("light", "turn_off", _hang_forever)
+    hass.services.async_register("select", "select_option", _hang_forever)
+    hass.services.async_register("switch", "turn_off", _record_relay)
+    hass.services.async_register("number", "set_value", _record_number)
+    hass.services.async_register("fan", "turn_off", _record_fan)
+
+    # 1) SwitchedPowerAdapter: hanging inner dimmer must NOT prevent opening the mains relay.
+    hass.states.async_set("switch.p0_mains", "on")
+    hass.states.async_set(
+        "light.p0_dimmer", "on", {"brightness": 200, "supported_color_modes": ["brightness"]}
+    )
+    inner_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.p0_dimmer",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.p0_dimmer",
+        write_guard=no_guard,
+    )
+    switched = SwitchedPowerAdapter(
+        hass,
+        actuator_id="light.p0_dimmer",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.p0_mains",
+        control_adapter=inner_light,
+        write_guard=no_guard,
+    )
+    res_sw = await switched.async_apply(
+        ActuatorCommand(
+            "light.p0_dimmer",
+            ActuatorRole.GROW_LIGHT,
+            False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_thermal_cutoff",
+        ),
+        now_utc=now,
+    )
+    assert res_sw.dispatched is True
+    assert relay_calls == [{"entity_id": "switch.p0_mains"}]
+
+    # 2) AcInfinityUisAdapter: hanging mode select must NOT prevent zeroing UIS speed to 0.
+    hass.states.async_set("number.p0_uis_speed", "8", {"min": 0, "max": 10, "step": 1})
+    hass.states.async_set("select.p0_uis_mode", "On", {"options": ["Off", "On", "Auto"]})
+    uis = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.p0_uis_speed",
+        role=ActuatorRole.GROW_LIGHT,
+        speed_number_entity_id="number.p0_uis_speed",
+        mode_select_entity_id="select.p0_uis_mode",
+        write_guard=no_guard,
+    )
+    res_uis = await uis.async_apply(
+        ActuatorCommand(
+            "number.p0_uis_speed",
+            ActuatorRole.GROW_LIGHT,
+            False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_thermal_cutoff",
+        ),
+        now_utc=now,
+    )
+    assert res_uis.dispatched is True
+    assert number_calls == [{"entity_id": "number.p0_uis_speed", "value": 0}]
+
+    # 3) ModeGuardedAdapter: hanging mode select must NOT prevent shutting down inner fan.
+    hass.states.async_set("fan.p0_guarded", "on", {"percentage": 80})
+    hass.states.async_set("select.p0_guarded_mode", "On", {"options": ["Off", "On", "Auto"]})
+    inner_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.p0_guarded",
+        role=ActuatorRole.CIRCULATION_FAN,
+        entity_id="fan.p0_guarded",
+        write_guard=no_guard,
+    )
+    guarded = ModeGuardedAdapter(
+        hass,
+        actuator_id="fan.p0_guarded",
+        role=ActuatorRole.CIRCULATION_FAN,
+        control_adapter=inner_fan,
+        mode_select_entity_id="select.p0_guarded_mode",
+        write_guard=no_guard,
+    )
+    res_mg = await guarded.async_apply(
+        ActuatorCommand(
+            "fan.p0_guarded",
+            ActuatorRole.CIRCULATION_FAN,
+            False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_leak_lockout",
+        ),
+        now_utc=now,
+    )
+    assert res_mg.dispatched is True
+    assert fan_calls == [{"entity_id": "fan.p0_guarded"}]

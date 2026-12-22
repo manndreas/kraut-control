@@ -41,6 +41,7 @@ import type {
   OverviewAlertItem,
   OverviewMetricPayload,
 } from "../../types.ts";
+import { JournalMediaLoader } from "../journal/media_loader.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   dispatchMoreInfo,
@@ -123,6 +124,7 @@ export class KrautControlOverviewCard extends LitElement {
     _camLoadedUrl: { state: true },
     _camLoadedEntityId: { state: true },
     _camStale: { state: true },
+    _mediaUrls: { state: true },
     _alertsExpanded: { state: true },
   };
 
@@ -137,6 +139,7 @@ export class KrautControlOverviewCard extends LitElement {
   private _lastCamWatchKey = "";
   private readonly _tickInterval = new IntervalController(this);
   private _visibilityAttached = false;
+  private readonly _media: JournalMediaLoader;
   private readonly _widget: WidgetDataController<GrowboxOverviewPayload>;
 
   private readonly _onVisibilityChange = (): void => {
@@ -154,6 +157,7 @@ export class KrautControlOverviewCard extends LitElement {
   declare private _camLoadedUrl: string | null;
   declare private _camLoadedEntityId: string | null;
   declare private _camStale: boolean;
+  declare private _mediaUrls: Record<string, string>;
   declare private _alertsExpanded: boolean;
 
   constructor() {
@@ -165,7 +169,18 @@ export class KrautControlOverviewCard extends LitElement {
     this._camLoadedUrl = null;
     this._camLoadedEntityId = null;
     this._camStale = false;
+    this._mediaUrls = {};
     this._alertsExpanded = false;
+    this._media = new JournalMediaLoader({
+      getHass: () => this._widget.hass,
+      isConnected: () => this.isConnected,
+      getShadowRoot: () => this.shadowRoot,
+      getProtectedPath: () => this._widget.data?.last_snapshot_url || null,
+      getMediaUrls: () => this._mediaUrls,
+      setMediaUrls: (urls) => {
+        this._mediaUrls = urls;
+      },
+    });
     this._widget = new WidgetDataController<GrowboxOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_growbox_overview",
       fallbackType: "kraut_control/growbox_overview",
@@ -176,17 +191,21 @@ export class KrautControlOverviewCard extends LitElement {
         if ((payload.alerts?.length ?? 0) <= 1) {
           this._alertsExpanded = false;
         }
-        if (payload.camera_entity_id !== this._camLoadedEntityId) {
+        const isDarkGuarded = Boolean(
+          payload.is_dark_period && payload.dark_period_light_leak_guard,
+        );
+        if (payload.camera_entity_id !== this._camLoadedEntityId || isDarkGuarded) {
           this._camLoadedUrl = null;
           this._camLoadedEntityId = null;
           this._camErrorUrl = null;
           this._camStale = false;
         }
+        this._hydrateDarkSnapshot(payload);
         this._lastCamWatchKey = this._computeCameraWatchKey();
         this._syncTickTimer();
       },
       onSubscribedHass: () => {
-        // Subscribed mode receives live data pushes; only camera state/picture needs local re-render.
+        // Subscribed mode receives live data pushes; only live camera state/picture needs re-render.
         const camWatchKey = this._computeCameraWatchKey();
         if (camWatchKey !== this._lastCamWatchKey) {
           this._lastCamWatchKey = camWatchKey;
@@ -207,6 +226,7 @@ export class KrautControlOverviewCard extends LitElement {
       this._camLoadedUrl = null;
       this._camLoadedEntityId = null;
       this._camStale = false;
+      this._media.teardown();
     }
     this._lastCamWatchKey = "";
     this._camErrorUrl = null;
@@ -233,12 +253,14 @@ export class KrautControlOverviewCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this._nowMs = Date.now();
+    this._hydrateDarkSnapshot(this._widget.data);
     this._syncTickTimer();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._stopTickTimer();
+    this._media.teardown();
   }
 
   private _lang(): string {
@@ -303,9 +325,23 @@ export class KrautControlOverviewCard extends LitElement {
     }
   }
 
+  private _hydrateDarkSnapshot(payload: GrowboxOverviewPayload | null): void {
+    if (this._config.show_camera === false || !payload?.found) return;
+    if (!payload.is_dark_period || !payload.dark_period_light_leak_guard) return;
+    if (payload.last_snapshot_url) {
+      this._media.enqueue(payload.last_snapshot_url, { priority: true });
+    }
+  }
+
   private _computeCameraWatchKey(): string {
     if (!this._showsCamera()) return "";
-    const camEid = this._widget.data?.camera_entity_id;
+    const data = this._widget.data;
+    // Never watch live camera entity_picture tokens during guarded flowering nights so HA's
+    // periodic token rotation cannot trigger re-renders or live /api/camera_proxy fetches.
+    if (data?.is_dark_period && data?.dark_period_light_leak_guard) {
+      return "dark-guarded";
+    }
+    const camEid = data?.camera_entity_id;
     const camSt = camEid ? this._widget.hass?.states?.[camEid] : undefined;
     return `${camEid ?? ""}:${camSt?.state ?? ""}:${String(camSt?.attributes?.entity_picture ?? "")}`;
   }
@@ -739,13 +775,80 @@ export class KrautControlOverviewCard extends LitElement {
     if (this._config.show_camera === false) return nothing;
     const camEid = data.camera_entity_id;
     if (!camEid) return nothing;
-    const camState = this._widget.hass?.states?.[camEid];
     const isDarkGuarded = Boolean(data.is_dark_period && data.dark_period_light_leak_guard);
-    const refreshTick = shouldPollCameraPreview(camEid, isDarkGuarded) ? this._camTick : 0;
+    const growboxName = data.growbox || "";
+
+    // Invariant #4: during guarded flowering dark periods, never load /api/camera_proxy/
+    // or open live camera more-info; show only the latest stored snapshot or a calm placeholder.
+    if (isDarkGuarded) {
+      const snapshotPath = data.last_snapshot_url || null;
+      const snapshotUrl = snapshotPath ? this._mediaUrls[snapshotPath] : undefined;
+      const navPath = this._navigationPath();
+      const canNavigate = Boolean(navPath);
+      const darkLabel = this._t("camera_dark_protected");
+      const openGrowboxLabel = growboxName
+        ? this._t("open_growbox", { growbox: growboxName })
+        : this._t("open_details");
+      const darkAriaLabel = canNavigate ? `${darkLabel} · ${openGrowboxLabel}` : darkLabel;
+
+      if (snapshotUrl) {
+        return html`
+          <button
+            type="button"
+            class="ov-camera-btn is-dark-protected"
+            data-camera-preview="dark-protected"
+            ?disabled=${!canNavigate}
+            title=${canNavigate ? openGrowboxLabel : darkLabel}
+            aria-label=${darkAriaLabel}
+            @click=${() => {
+              if (canNavigate) this._handleOpenGrowbox();
+            }}
+          >
+            <img
+              class="ov-camera-img is-dark-snapshot"
+              src=${snapshotUrl}
+              alt=""
+              loading="lazy"
+              @error=${() => this._media.onImageError(snapshotPath)}
+            />
+            <span class="ov-camera-pill" data-camera-dark="true" aria-hidden="true">
+              <ha-icon icon="mdi:weather-night"></ha-icon>
+              <span>${this._t("camera_dark_period")} · ${this._t("camera_last_snapshot")}</span>
+            </span>
+            ${
+              canNavigate
+                ? html`<span class="ov-camera-badge" aria-hidden="true">
+                    <ha-icon icon="mdi:chevron-right"></ha-icon>
+                  </span>`
+                : nothing
+            }
+          </button>
+        `;
+      }
+
+      return html`
+        <button
+          type="button"
+          class="ov-camera-unavail ov-camera-dark-placeholder"
+          data-camera-preview="dark-protected"
+          ?disabled=${!canNavigate}
+          title=${canNavigate ? openGrowboxLabel : darkLabel}
+          aria-label=${darkAriaLabel}
+          @click=${() => {
+            if (canNavigate) this._handleOpenGrowbox();
+          }}
+        >
+          <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
+          <span data-camera-dark="true">${darkLabel}</span>
+        </button>
+      `;
+    }
+
+    const camState = this._widget.hass?.states?.[camEid];
+    const refreshTick = shouldPollCameraPreview(camEid, false) ? this._camTick : 0;
     const url = resolveCameraPreviewUrl(camState, refreshTick);
     const hasFallbackFrame = Boolean(this._camLoadedUrl) && this._camLoadedEntityId === camEid;
     const failedCurrent = Boolean(url) && url === this._camErrorUrl;
-    const growboxName = data.growbox || "";
 
     if (!url || (failedCurrent && !hasFallbackFrame)) {
       const unavailAria = growboxName
@@ -771,11 +874,9 @@ export class KrautControlOverviewCard extends LitElement {
     const baseCameraLabel = growboxName
       ? this._t("open_camera_growbox", { growbox: growboxName })
       : this._t("open_camera");
-    const pillStates: string[] = [];
-    if (this._camStale) pillStates.push(this._t("camera_stale"));
-    if (isDarkGuarded) pillStates.push(this._t("camera_dark_period"));
-    const cameraAriaLabel =
-      pillStates.length > 0 ? `${baseCameraLabel} (${pillStates.join(" · ")})` : baseCameraLabel;
+    const cameraAriaLabel = this._camStale
+      ? `${baseCameraLabel} (${this._t("camera_stale")})`
+      : baseCameraLabel;
 
     return html`
       <button
@@ -819,12 +920,7 @@ export class KrautControlOverviewCard extends LitElement {
                 <ha-icon icon="mdi:camera-timer"></ha-icon>
                 <span>${this._t("camera_stale")}</span>
               </span>`
-            : isDarkGuarded
-              ? html`<span class="ov-camera-pill" data-camera-dark="true" aria-hidden="true">
-                  <ha-icon icon="mdi:weather-night"></ha-icon>
-                  <span>${this._t("camera_dark_period")}</span>
-                </span>`
-              : nothing
+            : nothing
         }
         <span class="ov-camera-badge" aria-hidden="true">
           <ha-icon icon="mdi:video-outline"></ha-icon>

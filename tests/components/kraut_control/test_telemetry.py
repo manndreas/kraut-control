@@ -187,3 +187,135 @@ def test_cg13_sensor_staleness_detection(hass: HomeAssistant) -> None:
     assert stale_samples[0].is_available is False
     assert stale_samples[0].is_stale is True
     assert stale_samples[0].value is None
+
+
+async def test_optional_probe_staleness_guards_co2_ppfd_outdoor_and_curing_jars(
+    hass: HomeAssistant,
+) -> None:
+    """Stale CO2, PPFD, outdoor weather/sensors, and BLE curing jars return None."""
+    from datetime import timedelta
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.kraut_control.const import (
+        CONF_CO2_SENSOR,
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_CONTAINER_TEMP_SENSOR,
+        CONF_HUMIDITY_SENSORS,
+        CONF_OUTDOOR_HUMIDITY_SENSOR,
+        CONF_OUTDOOR_WEATHER_ENTITY,
+        CONF_PPFD_SENSOR,
+        CONF_TEMP_SENSORS,
+        DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+        DEFAULT_OUTDOOR_STALENESS_SECONDS,
+        DEFAULT_SENSOR_STALENESS_SECONDS,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+    )
+    from custom_components.kraut_control.telemetry import (
+        read_curing_containers,
+        read_growbox_zone,
+    )
+
+    hass.states.async_set("sensor.st_temp", "24.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.st_rh", "55.0", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.st_co2", "900")
+    hass.states.async_set("sensor.st_ppfd", "650")
+    hass.states.async_set("weather.st_out", "sunny", {"temperature": 18.0, "humidity": 50.0})
+    hass.states.async_set("sensor.st_out_t", "19.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set(
+        "sensor.st_out_rh", "48.0", {"device_class": "humidity", "unit_of_measurement": "%"}
+    )
+    hass.states.async_set("sensor.st_jar_rh", "62.0", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.st_jar_t", "20.0", {"unit_of_measurement": "°C"})
+
+    ref_state = hass.states.get("sensor.st_co2")
+    assert ref_state is not None
+    reported = getattr(ref_state, "last_reported", ref_state.last_updated)
+
+    # Fresh readings within threshold succeed.
+    fresh_now = reported + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS - 60)
+    gb_fresh, _, _ = read_growbox_zone(
+        hass,
+        data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
+        options={CONF_CO2_SENSOR: "sensor.st_co2", CONF_PPFD_SENSOR: "sensor.st_ppfd"},
+        is_lights_on=True,
+        minutes_into_period=30.0,
+        now_utc=fresh_now,
+    )
+    assert gb_fresh.co2_ppm == 900.0
+    assert gb_fresh.ppfd_umol == 650.0
+
+    # Stale CO2 & PPFD past 1h return None.
+    stale_tent_now = reported + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 60)
+    gb_stale, _, _ = read_growbox_zone(
+        hass,
+        data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
+        options={CONF_CO2_SENSOR: "sensor.st_co2", CONF_PPFD_SENSOR: "sensor.st_ppfd"},
+        is_lights_on=True,
+        minutes_into_period=30.0,
+        now_utc=stale_tent_now,
+    )
+    assert gb_stale.co2_ppm is None
+    assert gb_stale.ppfd_umol is None
+
+    # Curing jar BLE hygrometers: fresh within 2h, None past 2h.
+    jar_sub = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        unique_id="jar_stale_test",
+        title="Jar A",
+        data=MappingProxyType(
+            {
+                CONF_CONTAINER_NAME: "Jar A",
+                CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.st_jar_rh",
+                CONF_CONTAINER_TEMP_SENSOR: "sensor.st_jar_t",
+            }
+        ),
+    )
+    jar_fresh = read_curing_containers(
+        hass,
+        (jar_sub,),
+        now_utc=reported + timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS - 60),
+    )
+    assert jar_fresh[0].humidity_pct == 62.0
+    assert jar_fresh[0].temperature_c == 20.0
+
+    jar_stale = read_curing_containers(
+        hass,
+        (jar_sub,),
+        now_utc=reported + timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS + 60),
+    )
+    assert jar_stale[0].humidity_pct is None
+    assert jar_stale[0].temperature_c is None
+
+    # Outdoor weather.* & sensor.*: fresh within 3h, None past 3h.
+    out_fresh_now = reported + timedelta(seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS - 60)
+    out_stale_now = reported + timedelta(seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS + 60)
+    assert (
+        read_outdoor_zone(
+            hass,
+            {CONF_OUTDOOR_WEATHER_ENTITY: "weather.st_out"},
+            now_utc=out_fresh_now,
+        )
+        is not None
+    )
+    assert (
+        read_outdoor_zone(
+            hass,
+            {CONF_OUTDOOR_WEATHER_ENTITY: "weather.st_out"},
+            now_utc=out_stale_now,
+        )
+        is None
+    )
+    assert (
+        read_outdoor_zone(
+            hass,
+            {
+                CONF_OUTDOOR_WEATHER_ENTITY: "sensor.st_out_t",
+                CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.st_out_rh",
+            },
+            now_utc=out_stale_now,
+        )
+        is None
+    )

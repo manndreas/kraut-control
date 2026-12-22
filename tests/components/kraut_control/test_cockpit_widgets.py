@@ -4424,3 +4424,74 @@ async def test_idea28_capacity_states_in_actuators_widget_status_and_binary_sens
     light_dev = next(d for d in act_res["devices"] if d["role"] == "grow_light")
     assert exh_dev["capacity_state"] == "at_capacity"
     assert light_dev["capacity_state"] == "idle_overshoot"
+
+
+async def test_overview_widget_exposes_primary_last_snapshot_url_excluding_ai_uploads(
+    hass: HomeAssistant,
+) -> None:
+    """Overview payload includes latest stored primary-camera snapshot URL for dark-period display."""
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
+    from custom_components.kraut_control.frontend.widgets.overview import (
+        build_growbox_overview_response,
+    )
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
+
+    entry = await _setup_widget_tent(hass, name="Dark Snap Tent")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.primary_cam", "label": "Primary"},
+                {"entity_id": "camera.side_cam", "label": "Side"},
+            ],
+        },
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # No stored snapshots yet -> last_snapshot_url is None.
+    res_empty = build_growbox_overview_response(hass, growbox="Dark Snap Tent", language="en")
+    assert res_empty["camera_entity_id"] == "camera.primary_cam"
+    assert res_empty["last_snapshot_url"] is None
+
+    # Add older primary snapshot, newer primary snapshot, secondary snapshot, and newer ai_upload.
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=datetime(2026, 6, 14, 12, 0, tzinfo=UTC),
+            file_path="snapshots/dark_snap_tent/run_001/old.jpg",
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            camera_id="camera.primary_cam",
+        ),
+        RunSnapshotRecord(
+            captured_at=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            file_path="snapshots/dark_snap_tent/run_001/latest_primary.jpg",
+            run_day=2,
+            phase="early_flower",
+            phase_day=2,
+            camera_id="camera.primary_cam",
+        ),
+        RunSnapshotRecord(
+            captured_at=datetime(2026, 6, 15, 13, 0, tzinfo=UTC),
+            file_path="snapshots/dark_snap_tent/run_001/side.jpg",
+            run_day=2,
+            phase="early_flower",
+            phase_day=2,
+            camera_id="camera.side_cam",
+        ),
+        RunSnapshotRecord(
+            captured_at=datetime(2026, 6, 15, 14, 0, tzinfo=UTC),
+            file_path="snapshots/dark_snap_tent/run_001/ai_closeup.jpg",
+            run_day=2,
+            phase="early_flower",
+            phase_day=2,
+            slot_key="ai_upload",
+            camera_id="camera.primary_cam",
+        ),
+    ]
+    res_snap = build_growbox_overview_response(hass, growbox="Dark Snap Tent", language="en")
+    assert res_snap["last_snapshot_url"] == (
+        f"/api/kraut_control/snapshots/{entry.entry_id}/snapshots/dark_snap_tent/run_001/latest_primary.jpg"
+    )

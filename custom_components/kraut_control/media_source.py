@@ -147,11 +147,12 @@ def store_ephemeral_ai_photo(
 
 
 def _extract_upload_token(identifier: str) -> str | None:
-    # Accept full media-source:// URIs (callers) and relative identifiers (HA MediaSourceItem).
-    raw = identifier
-    if raw.startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX):
+    # Accept full media-source:// URIs (case-insensitive scheme/prefix) and relative identifiers.
+    raw = identifier.strip()
+    lowered = raw.lower()
+    if lowered.startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX):
         raw = raw[len(AI_UPLOAD_MEDIA_SOURCE_PREFIX) :]
-    elif raw.startswith(_UPLOAD_PREFIX):
+    elif lowered.startswith(_UPLOAD_PREFIX):
         raw = raw[len(_UPLOAD_PREFIX) :]
     else:
         return None

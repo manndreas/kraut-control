@@ -1739,3 +1739,144 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
         await coord.async_update_snapshot(file_path="snapshots/missing.jpg", run_id="run-999")
     with pytest.raises(ServiceValidationError):
         await coord.async_update_snapshot(file_path="snapshots/missing.jpg")
+
+
+async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cleanly(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Slow camera HTTP fetches must not block tick persistence, command dispatch, or leak ticks."""
+    import asyncio
+    from typing import Any
+
+    from custom_components.kraut_control.const import (
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_LEAK_SENSOR,
+        CONF_TENT_CAMERAS,
+        CONF_ZONE_NAME,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import ControllerStatus
+
+    hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone("UTC")
+    # Start in dark period so async_setup() completes before we arm the slow-fetch hook.
+    freezer.move_to("2026-12-10T02:00:00+00:00")
+
+    hass.states.async_set("sensor.dec_t", "24.0")
+    hass.states.async_set("sensor.dec_h", "55.0")
+    hass.states.async_set("switch.dec_light", "off")
+    hass.states.async_set("switch.dec_valve", "on")
+    hass.states.async_set("binary_sensor.dec_leak", "off")
+    hass.states.async_set("camera.dec_cam", "idle")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Decoupled Cam Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.dec_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.dec_h"],
+            CONF_GROW_LIGHT: "switch.dec_light",
+        },
+        options={
+            CONF_LEAK_SENSOR: "binary_sensor.dec_leak",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.dec_cam", "label": "Main"}],
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: 1,
+        },
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Bed 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.dec_valve",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bed 1",
+                "unique_id": "dec_irr_1",
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    light_calls: list[str] = []
+
+    async def _rec_on(call: Any) -> None:
+        light_calls.append(f"on:{call.data['entity_id']}")
+
+    async def _rec_off(call: Any) -> None:
+        light_calls.append(f"off:{call.data['entity_id']}")
+
+    hass.services.async_register("switch", "turn_on", _rec_on)
+    hass.services.async_register("switch", "turn_off", _rec_off)
+
+    # Advance past 18/6 solar noon (06:00 + 9h = 15:00) and refresh temp/RH so sensors stay fresh.
+    freezer.move_to("2026-12-10T15:30:00+00:00")
+    hass.states.async_set("sensor.dec_t", "24.0")
+    hass.states.async_set("sensor.dec_h", "55.0")
+
+    png_bytes = _make_image_bytes(mode="RGB", size=(80, 60), color=(30, 180, 60), fmt="PNG")
+    fetch_started = asyncio.Event()
+    release_fetch = asyncio.Event()
+    fetch_calls = 0
+
+    async def _slow_fetch(_hass: HomeAssistant, _entity_id: str) -> bytes | None:
+        nonlocal fetch_calls
+        fetch_calls += 1
+        fetch_started.set()
+        await release_fetch.wait()
+        return png_bytes
+
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
+        new=_slow_fetch,
+    ):
+        await coord.async_refresh()
+        await asyncio.wait_for(fetch_started.wait(), timeout=2.0)
+
+        # Tick already persisted state, dispatched grow light ON, and released tick_lock while
+        # the slow camera HTTP fetch is still waiting in its background task.
+        assert not coord.tick_lock.locked()
+        assert "on:switch.dec_light" in light_calls
+        assert coord.stored_state.current_run_snapshots == []
+
+        # A second overlapping tick does NOT spawn a duplicate camera fetch task.
+        await coord.async_refresh()
+        assert fetch_calls == 1
+
+        # An emergency leak tick immediately cuts off the irrigation valve while camera fetch is stuck.
+        hass.states.async_set("binary_sensor.dec_leak", "on")
+        hass.states.async_set("switch.dec_valve", "on")
+        await coord.async_refresh()
+        assert coord.data.result.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+        assert "off:switch.dec_valve" in light_calls
+
+        # Roll over the active run mid-fetch; when fetch resolves, the orphan JPEG is deleted.
+        hass.states.async_set("binary_sensor.dec_leak", "off")
+        await coord.async_start_new_run(run_name="Rollover Run")
+        release_fetch.set()
+        await hass.async_block_till_done()
+        assert coord.stored_state.current_run_snapshots == []
+        export_root = tmp_path / EXPORT_DIR_NAME
+        assert list(export_root.rglob("*.jpg")) == []
+
+    # Clean cancellation on entry unload while a scheduled snapshot task is still blocked.
+    fetch_started2 = asyncio.Event()
+    never_release = asyncio.Event()
+
+    async def _hanging_fetch(_hass: HomeAssistant, _entity_id: str) -> bytes | None:
+        fetch_started2.set()
+        await never_release.wait()
+        return png_bytes
+
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
+        new=_hanging_fetch,
+    ):
+        await coord.async_refresh()
+        await asyncio.wait_for(fetch_started2.wait(), timeout=2.0)
+        assert coord._scheduled_snapshot_task is not None
+        assert not coord._scheduled_snapshot_task.done()
+        await coord.async_shutdown_entry()
+        assert coord._scheduled_snapshot_task is None

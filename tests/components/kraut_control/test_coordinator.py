@@ -1991,3 +1991,361 @@ async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
     assert domain_arbiter._rooms[room_key].registered_entries == {entry_b.entry_id}
     assert await hass.config_entries.async_unload(entry_b.entry_id) is True
     assert room_key not in domain_arbiter._rooms
+
+
+async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify live leak guard, TOCTOU lock validation, P0-before-P1 sorting, and stale VWC/jar faults."""
+    import asyncio
+    from datetime import datetime
+    from types import MappingProxyType
+
+    import pytest
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.exceptions import ServiceValidationError
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import (
+        AdapterWriteResult,
+        HardwareAdapter,
+        SwitchActuatorAdapter,
+        SwitchedPowerAdapter,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_CO2_SENSOR,
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_CONTAINER_TEMP_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_LEAK_SENSOR,
+        CONF_PPFD_SENSOR,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_ZONE_NAME,
+        DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+        IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.coordinator.dispatch import async_dispatch_tick_commands
+    from custom_components.kraut_control.coordinator.irrigation import IrrigationZoneRuntime
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        ActuatorRole,
+        ControllerStatus,
+        IrrigationMode,
+        IrrigationZoneConfig,
+        IrrigationZonePersistentState,
+        IrrigationZoneResult,
+        IrrigationZoneStatus,
+        IrrigationZoneTelemetry,
+        OperatingMode,
+        PersistentCounters,
+        PriorityTier,
+        RangeBand,
+        TickResult,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    track_service_calls(hass)
+    hass.states.async_set("sensor.sf_t", "24.0")
+    hass.states.async_set("sensor.sf_h", "55.0")
+    hass.states.async_set("sensor.sf_vwc", "20.0")
+    hass.states.async_set("sensor.sf_co2", "800")
+    hass.states.async_set("sensor.sf_ppfd", "600")
+    hass.states.async_set("sensor.sf_jar_rh", "62.0")
+    hass.states.async_set("sensor.sf_jar_t", "20.0")
+    hass.states.async_set("binary_sensor.sf_leak", "off")
+    hass.states.async_set("switch.sf_light", "on")
+    hass.states.async_set("switch.sf_pump", "off")
+    hass.states.async_set("switch.sf_pump_mains", "on")
+
+    irr_sub = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ZONE_NAME: "Bed 1",
+                CONF_IRRIGATION_ACTUATOR: "switch.sf_pump",
+                CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                CONF_SOIL_MOISTURE_SENSOR: "sensor.sf_vwc",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Bed 1",
+        unique_id="sf_irr_1",
+    )
+    jar_sub = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_CONTAINER_NAME: "Jar 1",
+                CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.sf_jar_rh",
+                CONF_CONTAINER_TEMP_SENSOR: "sensor.sf_jar_t",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        title="Jar 1",
+        unique_id="sf_jar_1",
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Safety Guard Tent",
+        data={
+            CONF_NAME: "Safety Guard Tent",
+            CONF_TEMP_SENSORS: ["sensor.sf_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.sf_h"],
+            CONF_GROW_LIGHT: "switch.sf_light",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_LEAK_SENSOR: "binary_sensor.sf_leak",
+            CONF_CO2_SENSOR: "sensor.sf_co2",
+            CONF_PPFD_SENSOR: "sensor.sf_ppfd",
+        },
+        subentries_data=[
+            {
+                "data": dict(irr_sub.data),
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bed 1",
+                "unique_id": "sf_irr_1",
+            },
+            {
+                "data": dict(jar_sub.data),
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 1",
+                "unique_id": "sf_jar_1",
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coord = entry.runtime_data.coordinator
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    irr_sid = coord.irrigation_zone_subentries[0].subentry_id
+
+    # 1) Live leak immediately blocks camera_capture_block_key before the next tick refreshes status.
+    assert coord.camera_capture_block_key() is None
+    hass.states.async_set("binary_sensor.sf_leak", "on")
+    assert coord.camera_capture_block_key() == "dark_period_flowering_snapshot_blocked"
+    hass.states.async_set("binary_sensor.sf_leak", "off")
+    assert coord.camera_capture_block_key() is None
+
+    # 2) TOCTOU protection: conditions flipping while waiting on _tick_lock reject both actions.
+    async with coord.tick_lock:
+        pause_task = asyncio.create_task(coord.async_start_maintenance_pause(minutes=10.0))
+        inspect_task = asyncio.create_task(coord.async_trigger_inspection_light(minutes=5.0))
+        await asyncio.sleep(0)
+        hass.states.async_set("binary_sensor.sf_leak", "on")
+    with pytest.raises(ServiceValidationError) as pause_err:
+        await pause_task
+    assert pause_err.value.translation_key == "emergency_lockout_action_blocked"
+    with pytest.raises(ServiceValidationError) as insp_err:
+        await inspect_task
+    assert insp_err.value.translation_key == "emergency_lockout_action_blocked"
+    assert coord.stored_state.maintenance_pause_until is None
+    assert coord.stored_state.inspection_light_until is None
+
+    # Also check mode switch to Advisor inside _tick_lock rejects maintenance pause & inspection.
+    hass.states.async_set("binary_sensor.sf_leak", "off")
+    async with coord.tick_lock:
+        pause_task2 = asyncio.create_task(coord.async_start_maintenance_pause(minutes=10.0))
+        inspect_task2 = asyncio.create_task(coord.async_trigger_inspection_light(minutes=5.0))
+        await asyncio.sleep(0)
+        coord.stored_state.operating_mode = OperatingMode.ADVISOR
+    with pytest.raises(ServiceValidationError) as pause_err2:
+        await pause_task2
+    assert pause_err2.value.translation_key == "maintenance_pause_requires_autopilot"
+    with pytest.raises(ServiceValidationError) as insp_err2:
+        await inspect_task2
+    assert insp_err2.value.translation_key == "advisor_mode_inspection_blocked"
+    coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+
+    # 3) async_water_zone_now fails closed when leak sensor is unavailable OR secondary watched
+    #    entity on a composite irrigation adapter is unavailable.
+    await hass.async_block_till_done()
+    await coord.async_clear_zone_lockout(irr_sid)
+    hass.states.async_set("binary_sensor.sf_leak", "unavailable")
+    with pytest.raises(ServiceValidationError) as leak_unavail_err:
+        await coord.async_water_zone_now(irr_sid)
+    assert leak_unavail_err.value.translation_key == "irrigation_zone_locked_blocked"
+    assert leak_unavail_err.value.translation_placeholders is not None
+    assert leak_unavail_err.value.translation_placeholders["reason"] == "leak_sensor_unavailable"
+
+    hass.states.async_set("binary_sensor.sf_leak", "off")
+    inner_pump = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.sf_pump",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        entity_id="switch.sf_pump",
+    )
+    coord.adapters["switch.sf_pump"] = SwitchedPowerAdapter(
+        hass,
+        actuator_id="switch.sf_pump",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        power_switch_entity_id="switch.sf_pump_mains",
+        control_adapter=inner_pump,
+    )
+    hass.states.async_set("switch.sf_pump_mains", "unavailable")
+    with pytest.raises(ServiceValidationError) as mains_err:
+        await coord.async_water_zone_now(irr_sid)
+    assert mains_err.value.translation_key == "irrigation_actuator_unavailable"
+    assert mains_err.value.translation_placeholders is not None
+    assert mains_err.value.translation_placeholders["entity_id"] == "switch.sf_pump_mains"
+    hass.states.async_set("switch.sf_pump_mains", "on")
+
+    # 4) Dispatch ordering sorts high_irr and high_tent so P0 cutoffs always dispatch ahead of P1.
+    dispatch_log: list[str] = []
+
+    class _RecordingAdapter(HardwareAdapter):
+        def __init__(self, eid: str, role: ActuatorRole) -> None:
+            self._eid = eid
+            super().__init__(hass, actuator_id=eid, role=role)
+
+        @property
+        def watched_entity_ids(self) -> tuple[str, ...]:
+            return (self._eid,)
+
+        def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+            return False, None, None
+
+        def _is_already_converged(self, command: ActuatorCommand) -> bool:
+            return False
+
+        async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+            dispatch_log.append(
+                f"{command.actuator_id}:{command.priority.name}:{'on' if command.turn_on else 'off'}"
+            )
+            return AdapterWriteResult(dispatched=True)
+
+    coord.adapters["switch.irr_p1"] = _RecordingAdapter(
+        "switch.irr_p1", ActuatorRole.IRRIGATION_VALVE
+    )
+    coord.adapters["switch.irr_p0"] = _RecordingAdapter(
+        "switch.irr_p0", ActuatorRole.IRRIGATION_VALVE
+    )
+    coord.adapters["fan.tent_p1"] = _RecordingAdapter("fan.tent_p1", ActuatorRole.EXHAUST_FAN)
+    coord.adapters["switch.tent_p0_on"] = _RecordingAdapter(
+        "switch.tent_p0_on", ActuatorRole.EXHAUST_FAN
+    )
+    coord.adapters["switch.tent_p0_off"] = _RecordingAdapter(
+        "switch.tent_p0_off", ActuatorRole.GROW_LIGHT
+    )
+
+    now_utc = dt_util.utcnow()
+    irr_p1_cmd = ActuatorCommand(
+        "switch.irr_p1",
+        ActuatorRole.IRRIGATION_VALVE,
+        False,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        reason_key="leak_sensor_unavailable",
+    )
+    irr_p0_cmd = ActuatorCommand(
+        "switch.irr_p0",
+        ActuatorRole.IRRIGATION_VALVE,
+        False,
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        reason_key="emergency_leak_lockout",
+    )
+    fake_irr_runtimes = {
+        "z_p1": IrrigationZoneRuntime(
+            config=IrrigationZoneConfig(
+                zone_id="z_p1",
+                name="Zone P1",
+                actuator_id="switch.irr_p1",
+                mode=IrrigationMode.INTERVAL,
+            ),
+            telemetry=IrrigationZoneTelemetry(),
+            result=IrrigationZoneResult(
+                zone_id="z_p1",
+                status=IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE,
+                command=irr_p1_cmd,
+                state=IrrigationZonePersistentState(),
+                target_vwc_band=RangeBand(35.0, 55.0),
+            ),
+        ),
+        "z_p0": IrrigationZoneRuntime(
+            config=IrrigationZoneConfig(
+                zone_id="z_p0",
+                name="Zone P0",
+                actuator_id="switch.irr_p0",
+                mode=IrrigationMode.INTERVAL,
+            ),
+            telemetry=IrrigationZoneTelemetry(),
+            result=IrrigationZoneResult(
+                zone_id="z_p0",
+                status=IrrigationZoneStatus.LOCKED_LEAK,
+                command=irr_p0_cmd,
+                state=IrrigationZonePersistentState(locked_status=IrrigationZoneStatus.LOCKED_LEAK),
+                target_vwc_band=RangeBand(35.0, 55.0),
+            ),
+        ),
+    }
+    fake_result = TickResult(
+        status=ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        reason_key="emergency_thermal_cutoff",
+        active_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        commands=(
+            ActuatorCommand(
+                "fan.tent_p1",
+                ActuatorRole.EXHAUST_FAN,
+                True,
+                level_pct=100.0,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="mold_guard",
+            ),
+            ActuatorCommand(
+                "switch.tent_p0_on",
+                ActuatorRole.EXHAUST_FAN,
+                True,
+                level_pct=100.0,
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                reason_key="emergency_exhaust",
+            ),
+            ActuatorCommand(
+                "switch.tent_p0_off",
+                ActuatorRole.GROW_LIGHT,
+                False,
+                level_pct=0.0,
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                reason_key="emergency_thermal_cutoff",
+            ),
+        ),
+        safety_events=(),
+        next_wakeup_utc=now_utc + timedelta(seconds=30),
+        counters=PersistentCounters(),
+        is_lights_on=False,
+    )
+    await async_dispatch_tick_commands(
+        coord,
+        now_utc=now_utc,
+        snapshot=coord.data.snapshot,
+        result=fake_result,
+        irrigation_runtimes=fake_irr_runtimes,
+        prev_zone_states={},
+    )
+    assert dispatch_log == [
+        "switch.irr_p0:P0_LIFE_AND_FLOOD_SAFETY:off",
+        "switch.irr_p1:P1_CROP_AND_MOLD_GUARD:off",
+        "switch.tent_p0_off:P0_LIFE_AND_FLOOD_SAFETY:off",
+        "switch.tent_p0_on:P0_LIFE_AND_FLOOD_SAFETY:on",
+        "fan.tent_p1:P1_CROP_AND_MOLD_GUARD:on",
+    ]
+
+    # 5) Stale VWC soil moisture, BLE curing jar, PPFD, and CO2 sensors are ignored as None and
+    #    surfaced as sensor_stale faults (keeping primary temp/RH fresh).
+    freezer.tick(timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS + 120))
+    hass.states.async_set("sensor.sf_t", "24.1")
+    hass.states.async_set("sensor.sf_h", "55.1")
+    await coord.async_refresh()
+    irr_rt = coord.data.irrigation_zones[irr_sid]
+    assert irr_rt.telemetry.soil_moisture_vwc_pct is None
+    assert "sensor_stale" in coord.data.device_fault_reasons
+    assert "sensor.sf_vwc" in coord.data.device_fault_entities
+    assert "sensor.sf_jar_rh" in coord.data.device_fault_entities
+    assert "sensor.sf_jar_t" in coord.data.device_fault_entities
+    assert "sensor.sf_co2" in coord.data.device_fault_entities
+    assert "sensor.sf_ppfd" in coord.data.device_fault_entities
+
+    assert await hass.config_entries.async_unload(entry.entry_id) is True

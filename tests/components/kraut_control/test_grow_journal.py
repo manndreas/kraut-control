@@ -802,19 +802,19 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         {"timestamp_utc": "2026-06-15T10:00:01+00:00"}
     )
 
-    # 2) Legacy camera_stream_url stays redacted in Diagnostics export
+    # 2) Sensitive journal/snapshot fields stay redacted in Diagnostics export
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Legacy Cam Tent")
     hass.config_entries.async_update_entry(
         entry,
         options={
             **dict(entry.options),
-            "camera_stream_url": "rtsp://admin:supersecret@192.168.1.50/stream1",
+            "export_path": "/secret/local/exports",
         },
     )
     await hass.async_block_till_done()
     diag = await async_get_config_entry_diagnostics(hass, entry)
-    assert diag["entry"]["options"]["camera_stream_url"] == "**REDACTED**"
+    assert diag["entry"]["options"]["export_path"] == "**REDACTED**"
 
     # 3) Read-only export_run_data (save_to_file=False) does NOT invoke Pillow GIF generation,
     #    whereas save_to_file=True with include_timelapse=True DOES.

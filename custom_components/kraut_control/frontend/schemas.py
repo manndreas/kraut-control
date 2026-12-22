@@ -1360,6 +1360,7 @@ class GrowboxOverviewPayload(TypedDict):
     stability_current_pct: NotRequired[float | None]
     stability_level: NotRequired[RunStabilityLevel | None]
     camera_entity_id: NotRequired[str | None]
+    last_snapshot_url: NotRequired[str | None]
     entities: NotRequired[OverviewEntitiesPayload]
     server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]

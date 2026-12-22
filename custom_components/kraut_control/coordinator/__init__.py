@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -108,6 +109,9 @@ from ..runs.snapshot_service import (
     async_delete_snapshot as _async_delete_snapshot_impl,
 )
 from ..runs.snapshot_service import (
+    async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
+)
+from ..runs.snapshot_service import (
     async_update_snapshot as _async_update_snapshot_impl,
 )
 from ..telemetry import (
@@ -151,7 +155,7 @@ from .irrigation import (
 from .irrigation import (
     async_water_zone_now as _async_water_zone_now_impl,
 )
-from .tick import async_execute_tick
+from .tick import ScheduledSnapshotRequest, async_execute_tick
 
 __all__ = [
     "GrowboxCoordinatorData",
@@ -218,6 +222,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
         self._last_snapshot_failure_by_camera: dict[str, datetime] = {}
+        self._pending_snapshot_request: ScheduledSnapshotRequest | None = None
+        self._scheduled_snapshot_task: asyncio.Task[None] | None = None
+        self._shutting_down = False
         # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
 
@@ -395,8 +402,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._unsub_pulse_timer = None
 
     async def async_shutdown_entry(self) -> None:
-        """Cleanly unregister from the domain Lung-Room arbiter on entry unload."""
+        """Cleanly cancel background tasks and unregister from the Lung-Room arbiter on unload."""
+        self._shutting_down = True
+        self._pending_snapshot_request = None
         self.async_stop_listeners()
+        snap_task = self._scheduled_snapshot_task
+        if snap_task is not None and not snap_task.done():
+            snap_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await snap_task
+        self._scheduled_snapshot_task = None
         await self._domain_arbiter.async_unregister_growbox(
             self._room_key,
             self.entry.entry_id,
@@ -485,20 +500,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> None:
         """Engage a timed tending pause and gentle inspection dim."""
         growbox_name = self.growbox_display_name()
-        if self.stored_state.operating_mode is not OperatingMode.AUTOPILOT:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="maintenance_pause_requires_autopilot",
-                translation_placeholders={"growbox": growbox_name},
-            )
-        if (p0_reason := self._active_p0_emergency_reason()) is not None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="emergency_lockout_action_blocked",
-                translation_placeholders={"growbox": growbox_name, "reason": p0_reason},
-            )
         duration = sanitize_duration_minutes(minutes)
+        # Validate mode and live P0 lockouts inside _tick_lock so concurrent ticks cannot race.
         async with self._tick_lock:
+            if self.stored_state.operating_mode is not OperatingMode.AUTOPILOT:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="maintenance_pause_requires_autopilot",
+                    translation_placeholders={"growbox": growbox_name},
+                )
+            if (p0_reason := self._active_p0_emergency_reason()) is not None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="emergency_lockout_action_blocked",
+                    translation_placeholders={"growbox": growbox_name, "reason": p0_reason},
+                )
             self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(
                 minutes=duration
             )
@@ -622,13 +638,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Return the translation key blocking camera capture now, or ``None`` when allowed.
 
         Single source of truth for every camera trigger (manual, scheduled-style, journal
-        attachment, AI check, UI hint). Standby, a latched thermal shutoff, and P0 emergencies
-        count as dark because the grow light is parked, so cameras (IR LEDs) must stay off.
+        attachment, AI check, UI hint). Standby, a latched thermal shutoff, live leaks, and P0
+        emergencies count as dark because the grow light is parked, so cameras must stay off.
         """
         status = self.data.result.status if self.data is not None else None
         effectively_lit = (
             self.stored_state.operating_mode is not OperatingMode.STANDBY
             and not self.stored_state.counters.thermal_shutoff_latched
+            and not self.is_live_leak_detected()
             and status
             not in (
                 ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
@@ -649,27 +666,28 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         Refused in read-only Advisor mode and during a guarded photoperiod flowering dark period.
         """
         growbox_name = entry_display_name(self.entry)
-        if self.stored_state.operating_mode is OperatingMode.ADVISOR:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="advisor_mode_inspection_blocked",
-                translation_placeholders={"growbox": growbox_name},
-            )
-        if (p0_reason := self._active_p0_emergency_reason()) is not None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="emergency_lockout_action_blocked",
-                translation_placeholders={"growbox": growbox_name, "reason": p0_reason},
-            )
-        targets = self.build_effective_targets()
-        if targets.dark_period_light_leak_guard and not self.is_currently_lights_on():
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="dark_period_inspection_blocked",
-                translation_placeholders={"growbox": growbox_name},
-            )
         duration = sanitize_duration_minutes(minutes)
+        # Validate mode, P0 lockouts, and dark-period guard inside _tick_lock to eliminate TOCTOU.
         async with self._tick_lock:
+            if self.stored_state.operating_mode is OperatingMode.ADVISOR:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="advisor_mode_inspection_blocked",
+                    translation_placeholders={"growbox": growbox_name},
+                )
+            if (p0_reason := self._active_p0_emergency_reason()) is not None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="emergency_lockout_action_blocked",
+                    translation_placeholders={"growbox": growbox_name, "reason": p0_reason},
+                )
+            targets = self.build_effective_targets()
+            if targets.dark_period_light_leak_guard and not self.is_currently_lights_on():
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="dark_period_inspection_blocked",
+                    translation_placeholders={"growbox": growbox_name},
+                )
             self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
                 minutes=duration
             )
@@ -1268,10 +1286,57 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         super().async_update_listeners()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="journal")
 
+    def queue_scheduled_snapshot(self, request: ScheduledSnapshotRequest) -> None:
+        """Record a due scheduled snapshot to run as a tracked task after ``_tick_lock`` releases."""
+        self._pending_snapshot_request = request
+
+    def _start_scheduled_snapshot_task(self, request: ScheduledSnapshotRequest) -> None:
+        """Launch at most one concurrent post-tick scheduled snapshot task per growbox."""
+        if self._shutting_down or (
+            self._scheduled_snapshot_task is not None and not self._scheduled_snapshot_task.done()
+        ):
+            return
+
+        async def _runner() -> None:
+            try:
+                await _async_maybe_capture_scheduled_snapshot_impl(
+                    self,
+                    now_utc=request.now_utc,
+                    local_dt=request.local_dt,
+                    photo_win=request.photo_win,
+                    targets=request.targets,
+                    cfg=request.cfg,
+                    growbox_env=request.growbox_env,
+                    result=request.result,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _LOGGER.exception(
+                    "Unexpected error during scheduled snapshot capture for %s",
+                    self.entry.entry_id,
+                )
+            finally:
+                if self._scheduled_snapshot_task is asyncio.current_task():
+                    self._scheduled_snapshot_task = None
+
+        self._scheduled_snapshot_task = self.hass.async_create_task(
+            _runner(),
+            name=f"{DOMAIN}_scheduled_snapshot_{self.entry.entry_id}",
+        )
+
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
         async with self._tick_lock:
-            return await self._async_execute_tick()
+            self._pending_snapshot_request = None
+            data = await self._async_execute_tick()
+            pending_snap = self._pending_snapshot_request
+            self._pending_snapshot_request = None
+        # Start slow camera HTTP I/O only after _tick_lock is released so emergency interrupts,
+        # command dispatch, and pulse-end cutoffs are never blocked by camera timeouts.
+        if pending_snap is not None and not self._shutting_down:
+            self._start_scheduled_snapshot_task(pending_snap)
+        return data
 
     async def _async_execute_tick(self) -> GrowboxCoordinatorData:
         """Run one serialized coordinator tick under ``self._tick_lock``."""

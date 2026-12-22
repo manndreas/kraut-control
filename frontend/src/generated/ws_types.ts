@@ -1156,6 +1156,7 @@ export interface GrowboxOverviewPayload {
   stability_current_pct?: number | null;
   stability_level?: RunStabilityLevel | null;
   camera_entity_id?: string | null;
+  last_snapshot_url?: string | null;
   entities?: OverviewEntitiesPayload;
   server_now_utc?: string;
   labels?: Record<string, string>;

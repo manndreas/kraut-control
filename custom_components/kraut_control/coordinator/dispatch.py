@@ -166,21 +166,29 @@ async def async_dispatch_tick_commands(
     )
     prev_by_actuator = {a.actuator_id: a for a in snapshot.actuators}
 
-    high_irr = [
-        item
-        for item in irr_entries
-        if item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    ]
+    # Sort P0/P1 buckets strictly by (priority, turn_on) so P0 cutoffs always dispatch ahead
+    # of P0 turn-ons and P1 commands (a slow P1 call must never delay a P0 safety shutoff).
+    high_irr = sorted(
+        (
+            item
+            for item in irr_entries
+            if item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+        ),
+        key=lambda item: (int(item[0].priority), item[0].turn_on),
+    )
     low_irr = [
         item
         for item in irr_entries
         if not item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
     ]
-    high_tent = [
-        cmd
-        for cmd in result.commands
-        if cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    ]
+    high_tent = sorted(
+        (
+            cmd
+            for cmd in result.commands
+            if cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+        ),
+        key=lambda cmd: (int(cmd.priority), cmd.turn_on),
+    )
     low_tent = [
         cmd
         for cmd in result.commands

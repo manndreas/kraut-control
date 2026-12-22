@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import is_grow_light_dimmable
 from ...bindings import get_role_control
-from ...cameras import primary_camera_entity_id
+from ...cameras import primary_camera_entity_id, resolve_configured_cameras
 from ...coercion import days_since as _days_since
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -46,6 +46,7 @@ from ...i18n import (
 )
 from ...identifiers import entry_display_name, friendly_entity_name, strip_actuator_role_prefix
 from ...models import KrautControlConfigEntry
+from ...runs.snapshots import group_snapshots_by_camera
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
@@ -72,6 +73,7 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
+from .journal import _snapshot_api_url
 from .light_cycle import _read_light_telemetry
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
@@ -624,6 +626,7 @@ def _build_curing_summary(
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
     data: Any,
+    now_utc: datetime,
 ) -> OverviewCuringPayload | None:
     """Serialize compact curing jar humidity range for the meta footer when jars exist."""
     jar_subentries = coord.curing_container_subentries
@@ -643,7 +646,7 @@ def _build_curing_summary(
         sid = sub.subentry_id
         snap = snap_by_id.get(sid)
         if snap is None:
-            snap = read_curing_containers(hass, (sub,))[0]
+            snap = read_curing_containers(hass, (sub,), now_utc=now_utc)[0]
             jar_burp = snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct
         else:
             jar_burp = sid in burp_ids
@@ -817,6 +820,7 @@ def build_growbox_overview_response(
         entity_reg=entity_reg,
         entity_map=entity_map,
         data=data,
+        now_utc=now_utc,
     )
 
     sidebar_enabled = _has_sidebar_dashboard(_loaded_entries(hass))
@@ -832,6 +836,23 @@ def build_growbox_overview_response(
         stability.level if stability_current is not None else None
     )
     camera_eid = primary_camera_entity_id(entry.options)
+    last_snapshot_url: str | None = None
+    if camera_eid is not None:
+        camera_snapshots = [
+            rec for rec in stored.current_run_snapshots if rec.slot_key != "ai_upload"
+        ]
+        if camera_snapshots:
+            buckets = group_snapshots_by_camera(
+                camera_snapshots,
+                configured_cameras=resolve_configured_cameras(entry.options),
+            )
+            primary_bucket = next(
+                (bucket for bucket in buckets if bucket.camera_id == camera_eid),
+                None,
+            )
+            if primary_bucket is not None and primary_bucket.snapshots:
+                newest = max(primary_bucket.snapshots, key=lambda rec: rec.captured_at)
+                last_snapshot_url = _snapshot_api_url(entry.entry_id, newest.file_path)
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)
 
@@ -881,6 +902,7 @@ def build_growbox_overview_response(
         "stability_current_pct": stability_current,
         "stability_level": stability_level,
         "camera_entity_id": camera_eid,
+        "last_snapshot_url": last_snapshot_url,
         "entities": {
             "status": _lookup_entity_id(
                 entity_reg, entry.entry_id, "status", entity_map=entity_map

@@ -33,6 +33,19 @@ _LOGGER = logging.getLogger(__name__)
 
 _DISPATCH_BACKOFF_BASE_SECONDS: Final = 30.0
 _DISPATCH_BACKOFF_MAX_SECONDS: Final = 120.0
+_BEST_EFFORT_STEP_MAX_TIMEOUT_SECONDS: Final = 3.0
+
+
+def best_effort_step_timeout_seconds() -> float:
+    """Return a bounded inner timeout strictly shorter than the outer dispatch deadline.
+
+    Python's ``asyncio.timeout`` injects ``CancelledError`` into the inner await when the
+    outer deadline fires, bypassing ``except TimeoutError``. Giving best-effort pre-steps
+    a shorter inner deadline guarantees a local ``TimeoutError`` and leaves time budget
+    for the mandatory safety shutoff (mains relay off / speed 0).
+    """
+    return min(_BEST_EFFORT_STEP_MAX_TIMEOUT_SECONDS, DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS / 3.0)
+
 
 type UiCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
 
