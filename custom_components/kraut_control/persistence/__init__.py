@@ -11,6 +11,7 @@ from .store import (
     RunMetadata,
     RunSnapshotRecord,
     StoredGrowboxState,
+    bound_run_snapshots,
     compute_yield_grams_per_kwh,
     seed_initial_run_state,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "RunSnapshotRecord",
     "StoredGrowboxState",
     "async_migrate_entry",
+    "bound_run_snapshots",
     "compute_yield_grams_per_kwh",
     "seed_initial_run_state",
 ]

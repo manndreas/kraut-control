@@ -1,4 +1,4 @@
-"""Coordinator snapshot capture, scheduling, deletion, and timelapse sync."""
+"""Coordinator snapshot capture, scheduling, metadata edits, deletion, and timelapse sync."""
 
 from __future__ import annotations
 
@@ -9,11 +9,17 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..cameras import (
+    ConfiguredCamera,
+    camera_display_label,
+    primary_camera_entity_id,
+    resolve_configured_cameras,
+)
 from ..const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
-    CONF_TENT_CAMERA,
     DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
     DOMAIN,
+    MAX_SNAPSHOT_NOTE_LENGTH,
     SNAPSHOT_FAILURE_COOLDOWN_SECONDS,
 )
 from ..engine import (
@@ -26,17 +32,18 @@ from ..engine import (
     ZoneEnvironment,
 )
 from ..persistence import LastRunSummary, RunJournalEntry, RunSnapshotRecord
-from ..telemetry import opt_str as _opt_str
 from .journal_service import (
     _current_run_and_phase_days,
     _live_climate_context,
 )
+from .lifecycle import UNSET
 from .repository import runs_of
 from .snapshots import (
     async_capture_run_snapshot,
     async_delete_snapshot_file,
     async_generate_run_timelapse,
     async_snapshot_file_exists,
+    filter_timelapse_snapshots,
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
 )
@@ -52,12 +59,109 @@ def _unlink_snapshot_from_journal(
     unlinked = 0
     updated: list[RunJournalEntry] = []
     for item in entries:
-        if item.snapshot_path == clean_path:
+        if clean_path in item.snapshot_paths:
             unlinked += 1
-            updated.append(replace(item, snapshot_path=None))
+            remaining = tuple(p for p in item.snapshot_paths if p != clean_path)
+            updated.append(item.with_snapshot_paths(remaining))
         else:
             updated.append(item)
     return updated, unlinked
+
+
+def _resolve_target_camera(
+    coordinator: KrautControlCoordinator,
+    *,
+    camera_entity_id: str | None = None,
+) -> tuple[ConfiguredCamera | None, str | None]:
+    """Return ``(target_camera, primary_camera_id)`` or raise when explicit camera is unknown."""
+    cameras = resolve_configured_cameras(coordinator.entry.options)
+    if not cameras:
+        return None, None
+    primary_id = cameras[0].entity_id
+    if camera_entity_id is None or not camera_entity_id.strip():
+        return cameras[0], primary_id
+    wanted = camera_entity_id.strip().lower()
+    for cam in cameras:
+        if cam.entity_id.lower() == wanted:
+            return cam, primary_id
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="camera_not_configured",
+        translation_placeholders={
+            "camera_entity_id": camera_entity_id.strip(),
+            "growbox": coordinator.growbox_display_name(),
+        },
+    )
+
+
+def _clean_snapshot_path(file_path: str) -> str:
+    clean_path = file_path.strip().lstrip("/") if isinstance(file_path, str) else ""
+    if (
+        not clean_path
+        or "\x00" in clean_path
+        or "\\" in clean_path
+        or ".." in clean_path.split("/")
+    ):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="snapshot_not_found",
+            translation_placeholders={"file_path": str(file_path)},
+        )
+    return clean_path
+
+
+def _clean_snapshot_note(raw_note: Any) -> str | None:
+    if not isinstance(raw_note, str):
+        return None
+    cleaned = raw_note.strip()[:MAX_SNAPSHOT_NOTE_LENGTH].strip()
+    return cleaned or None
+
+
+def _resolve_snapshot_timelapse_target(
+    *,
+    gb_name: str,
+    run_id: str,
+    snapshot_camera_id: str | None,
+    primary_cam_id: str | None,
+    existing_primary_tl: str | None = None,
+    existing_tl_paths: tuple[tuple[str, str], ...] = (),
+) -> tuple[str | None, bool, str]:
+    """Return ``(effective_camera_id, is_primary, expected_tl_path)`` for a snapshot's camera."""
+    effective_cam_id = snapshot_camera_id or primary_cam_id
+    is_primary = (
+        snapshot_camera_id is None or primary_cam_id is None or snapshot_camera_id == primary_cam_id
+    )
+    if is_primary:
+        expected = existing_primary_tl or timelapse_rel_path_for_run(
+            gb_name, run_id, camera_id=effective_cam_id, is_primary=True
+        )
+        return effective_cam_id, True, expected
+    tl_map = dict(existing_tl_paths)
+    expected = (
+        tl_map.get(effective_cam_id) if effective_cam_id is not None else None
+    ) or timelapse_rel_path_for_run(gb_name, run_id, camera_id=effective_cam_id, is_primary=False)
+    return effective_cam_id, False, expected
+
+
+def _update_archived_timelapse_fields(
+    arch: LastRunSummary,
+    *,
+    effective_cam_id: str | None,
+    is_primary: bool,
+    final_tl_path: str | None,
+) -> LastRunSummary:
+    tl_map = dict(arch.timelapse_paths)
+    if effective_cam_id is not None:
+        if final_tl_path is not None:
+            tl_map[effective_cam_id] = final_tl_path
+        else:
+            tl_map.pop(effective_cam_id, None)
+    next_primary = final_tl_path if is_primary else arch.timelapse_path
+    return replace(
+        arch,
+        timelapse_path=next_primary,
+        timelapse_paths=tuple(sorted(tl_map.items())),
+    )
 
 
 async def async_capture_snapshot(
@@ -65,10 +169,11 @@ async def async_capture_snapshot(
     *,
     allow_dark: bool = False,
     slot_key: str = "manual",
+    camera_entity_id: str | None = None,
 ) -> RunSnapshotRecord | None:
-    """Capture an on-demand JPEG snapshot from the linked tent camera."""
-    camera_id = _opt_str(coordinator.entry.options.get(CONF_TENT_CAMERA))
-    if camera_id is None:
+    """Capture an on-demand JPEG snapshot from a linked tent camera (defaults to primary)."""
+    target_cam, primary_id = _resolve_target_camera(coordinator, camera_entity_id=camera_entity_id)
+    if target_cam is None:
         return None
 
     now_utc = dt_util.utcnow()
@@ -81,7 +186,7 @@ async def async_capture_snapshot(
     temp_c, rh_pct, vpd_kpa = _live_climate_context(coordinator)
     record = await async_capture_run_snapshot(
         coordinator.hass,
-        camera_entity_id=camera_id,
+        camera_entity_id=target_cam.entity_id,
         growbox_name=coordinator.growbox_display_name(),
         run_id=expected_run_id,
         run_day=run_day,
@@ -92,6 +197,8 @@ async def async_capture_snapshot(
         canopy_temp_c=temp_c,
         canopy_rh_pct=rh_pct,
         leaf_vpd_kpa=vpd_kpa,
+        camera_label=camera_display_label(coordinator.hass, target_cam),
+        include_camera_slug_in_filename=not target_cam.is_primary,
     )
     if record is None:
         return None
@@ -101,7 +208,7 @@ async def async_capture_snapshot(
         if coordinator.stored_state.current_run_id != expected_run_id:
             orphan_path = record.file_path
         else:
-            coordinator.stored_state.append_run_snapshot(record)
+            coordinator.stored_state.append_run_snapshot(record, primary_camera_id=primary_id)
             await coordinator.store.async_save(coordinator.stored_state)
     if orphan_path is not None:
         await async_delete_snapshot_file(coordinator.hass, orphan_path)
@@ -121,7 +228,7 @@ async def async_maybe_capture_scheduled_snapshot(
     growbox_env: ZoneEnvironment,
     result: TickResult,
 ) -> bool:
-    """Capture a scheduled snapshot slot when due and outside cooldown."""
+    """Capture due scheduled snapshot slots sequentially across all configured cameras."""
     if (
         coordinator.stored_state.operating_mode is OperatingMode.STANDBY
         or result.counters.thermal_shutoff_latched
@@ -132,8 +239,8 @@ async def async_maybe_capture_scheduled_snapshot(
         )
     ):
         return False
-    camera_id = _opt_str(coordinator.entry.options.get(CONF_TENT_CAMERA))
-    if camera_id is None:
+    cameras = resolve_configured_cameras(coordinator.entry.options)
+    if not cameras:
         return False
     per_day = int(
         coordinator.entry.options.get(
@@ -141,53 +248,295 @@ async def async_maybe_capture_scheduled_snapshot(
             DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
         )
     )
-    due_slot = select_due_snapshot_slot(
-        snapshots_per_day=per_day,
-        active_phase=coordinator.stored_state.active_phase,
-        photoperiod=photo_win,
-        local_time=local_dt.time(),
-        local_date=local_dt.date().isoformat(),
-        sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
-        captured_slot_keys=(
+    if per_day <= 0:
+        return False
+    # One shared lights-on / flowering dark-period guard covers every configured camera.
+    if not photo_win.is_lights_on or coordinator.camera_capture_block_key() is not None:
+        return False
+
+    primary_id = cameras[0].entity_id
+    run_day, phase_day = _current_run_and_phase_days(coordinator.stored_state, now_utc)
+    gb_name = coordinator.growbox_display_name()
+    vpd_kpa = result.growbox_metrics.leaf_vpd_kpa if result.growbox_metrics is not None else None
+    captured_any = False
+
+    for cam in cameras:
+        cam_slot_keys = (
             rec.slot_key
             for rec in coordinator.stored_state.current_run_snapshots
             if rec.slot_key is not None
-        ),
-        hours_on=targets.hours_on,
-        local_dt=local_dt,
-    )
-    if due_slot is None:
-        return False
-    last_fail = coordinator.last_snapshot_failure_utc
-    if (
-        last_fail is not None
-        and (now_utc - last_fail).total_seconds() < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
-    ):
-        return False
+            and (rec.camera_id == cam.entity_id or (cam.is_primary and rec.camera_id is None))
+        )
+        due_slot = select_due_snapshot_slot(
+            snapshots_per_day=per_day,
+            active_phase=coordinator.stored_state.active_phase,
+            photoperiod=photo_win,
+            local_time=local_dt.time(),
+            local_date=local_dt.date().isoformat(),
+            sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
+            captured_slot_keys=cam_slot_keys,
+            hours_on=targets.hours_on,
+            local_dt=local_dt,
+        )
+        if due_slot is None:
+            continue
+        last_fail = coordinator.last_snapshot_failure_for_camera(cam.entity_id)
+        if (
+            last_fail is not None
+            and (now_utc - last_fail).total_seconds() < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
+        ):
+            continue
 
-    run_day, phase_day = _current_run_and_phase_days(coordinator.stored_state, now_utc)
-    record = await async_capture_run_snapshot(
-        coordinator.hass,
-        camera_entity_id=camera_id,
-        growbox_name=coordinator.growbox_display_name(),
-        run_id=coordinator.stored_state.current_run_id,
-        run_day=run_day,
-        phase=coordinator.stored_state.active_phase.value,
-        phase_day=phase_day,
-        now_utc=now_utc,
-        slot_key=due_slot,
-        canopy_temp_c=growbox_env.temperature_c,
-        canopy_rh_pct=growbox_env.relative_humidity_pct,
-        leaf_vpd_kpa=(
-            result.growbox_metrics.leaf_vpd_kpa if result.growbox_metrics is not None else None
-        ),
+        record = await async_capture_run_snapshot(
+            coordinator.hass,
+            camera_entity_id=cam.entity_id,
+            growbox_name=gb_name,
+            run_id=coordinator.stored_state.current_run_id,
+            run_day=run_day,
+            phase=coordinator.stored_state.active_phase.value,
+            phase_day=phase_day,
+            now_utc=now_utc,
+            slot_key=due_slot,
+            canopy_temp_c=growbox_env.temperature_c,
+            canopy_rh_pct=growbox_env.relative_humidity_pct,
+            leaf_vpd_kpa=vpd_kpa,
+            camera_label=camera_display_label(coordinator.hass, cam),
+            include_camera_slug_in_filename=not cam.is_primary,
+        )
+        if record is None:
+            coordinator.set_snapshot_failure_for_camera(cam.entity_id, now_utc)
+            continue
+        coordinator.set_snapshot_failure_for_camera(cam.entity_id, None)
+        coordinator.stored_state.append_run_snapshot(record, primary_camera_id=primary_id)
+        captured_any = True
+
+    return captured_any
+
+
+async def _async_sync_camera_timelapse(
+    coordinator: KrautControlCoordinator,
+    *,
+    target_is_active: bool,
+    target_run_id: str,
+    gb_name: str,
+    effective_cam_id: str | None,
+    is_primary: bool,
+    remaining_paths: list[str],
+    existing_tl_path: str | None,
+) -> str | None:
+    if len(remaining_paths) < 2:
+        if existing_tl_path is not None:
+            await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
+        return None
+    # Only rebuild an already-existing timelapse; never create a new one during deletion/edit.
+    if existing_tl_path is None or not await async_snapshot_file_exists(
+        coordinator.hass, existing_tl_path
+    ):
+        return None
+    canonical_tl_path = timelapse_rel_path_for_run(
+        gb_name,
+        target_run_id,
+        camera_id=effective_cam_id,
+        is_primary=is_primary,
     )
-    if record is None:
-        coordinator.last_snapshot_failure_utc = now_utc
-        return False
-    coordinator.last_snapshot_failure_utc = None
-    coordinator.stored_state.append_run_snapshot(record)
-    return True
+    final_tl_path = await async_generate_run_timelapse(
+        coordinator.hass,
+        growbox_name=gb_name,
+        run_id=target_run_id,
+        snapshot_rel_paths=remaining_paths,
+        output_rel_path=canonical_tl_path,
+    )
+    # Remove stale timelapse path if growbox rename changed its canonical slug.
+    if final_tl_path is not None and final_tl_path != existing_tl_path:
+        await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
+    if not target_is_active:
+        async with coordinator.tick_lock:
+            refreshed_arch = coordinator.find_archived_run(target_run_id)
+            if refreshed_arch is not None:
+                updated_arch = _update_archived_timelapse_fields(
+                    refreshed_arch,
+                    effective_cam_id=effective_cam_id,
+                    is_primary=is_primary,
+                    final_tl_path=final_tl_path,
+                )
+                if updated_arch != refreshed_arch:
+                    coordinator.stored_state.update_archived_run(updated_arch)
+                    await coordinator.store.async_save(coordinator.stored_state)
+    return final_tl_path
+
+
+def _update_snapshot_in_state(
+    coordinator: KrautControlCoordinator,
+    *,
+    clean_path: str,
+    raw_run_id: str | None,
+    gb_name: str,
+    note: Any,
+    starred: Any,
+    exclude_from_timelapse: Any,
+) -> tuple[bool, str, RunSnapshotRecord, bool, str | None, bool, list[str], str | None]:
+    stored = coordinator.stored_state
+    primary_cam_id = primary_camera_entity_id(coordinator.entry.options)
+    try:
+        search_active, archived_candidates = runs_of(stored).resolve_search_order(raw_run_id)
+    except KeyError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="run_not_found",
+            translation_placeholders={"run_id": raw_run_id or ""},
+        ) from err
+
+    def _apply_updates(rec: RunSnapshotRecord) -> tuple[RunSnapshotRecord, bool]:
+        next_note = _clean_snapshot_note(note) if note is not UNSET else rec.note
+        next_starred = bool(starred) if starred is not UNSET else rec.starred
+        next_exclude = (
+            bool(exclude_from_timelapse)
+            if exclude_from_timelapse is not UNSET
+            else rec.exclude_from_timelapse
+        )
+        exclude_changed = next_exclude != rec.exclude_from_timelapse
+        return (
+            replace(
+                rec,
+                note=next_note,
+                starred=next_starred,
+                exclude_from_timelapse=next_exclude,
+            ),
+            exclude_changed,
+        )
+
+    if search_active:
+        for idx, snap in enumerate(stored.current_run_snapshots):
+            if snap.file_path == clean_path:
+                updated_rec, exclude_changed = _apply_updates(snap)
+                stored.current_run_snapshots[idx] = updated_rec
+                eff_cam, is_primary, tl_path = _resolve_snapshot_timelapse_target(
+                    gb_name=gb_name,
+                    run_id=stored.current_run_id,
+                    snapshot_camera_id=updated_rec.camera_id,
+                    primary_cam_id=primary_cam_id,
+                )
+                remaining = filter_timelapse_snapshots(
+                    stored.current_run_snapshots,
+                    camera_id=eff_cam,
+                    primary_camera_id=primary_cam_id,
+                )
+                return (
+                    True,
+                    stored.current_run_id,
+                    updated_rec,
+                    exclude_changed,
+                    eff_cam,
+                    is_primary,
+                    remaining,
+                    tl_path,
+                )
+
+    for arch in archived_candidates:
+        for idx, snap in enumerate(arch.snapshots):
+            if snap.file_path == clean_path:
+                updated_rec, exclude_changed = _apply_updates(snap)
+                snaps_list = list(arch.snapshots)
+                snaps_list[idx] = updated_rec
+                eff_cam, is_primary, tl_path = _resolve_snapshot_timelapse_target(
+                    gb_name=gb_name,
+                    run_id=arch.run_id,
+                    snapshot_camera_id=updated_rec.camera_id,
+                    primary_cam_id=primary_cam_id,
+                    existing_primary_tl=arch.timelapse_path,
+                    existing_tl_paths=arch.timelapse_paths,
+                )
+                remaining = filter_timelapse_snapshots(
+                    snaps_list,
+                    camera_id=eff_cam,
+                    primary_camera_id=primary_cam_id,
+                )
+                updated_arch = replace(arch, snapshots=tuple(snaps_list))
+                if exclude_changed and len(remaining) < 2:
+                    updated_arch = _update_archived_timelapse_fields(
+                        updated_arch,
+                        effective_cam_id=eff_cam,
+                        is_primary=is_primary,
+                        final_tl_path=None,
+                    )
+                stored.update_archived_run(updated_arch)
+                return (
+                    False,
+                    arch.run_id,
+                    updated_rec,
+                    exclude_changed,
+                    eff_cam,
+                    is_primary,
+                    remaining,
+                    tl_path,
+                )
+
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="snapshot_not_found",
+        translation_placeholders={"file_path": clean_path},
+    )
+
+
+async def async_update_snapshot(
+    coordinator: KrautControlCoordinator,
+    *,
+    file_path: str,
+    run_id: str | None = None,
+    note: Any = UNSET,
+    starred: Any = UNSET,
+    exclude_from_timelapse: Any = UNSET,
+) -> dict[str, Any]:
+    """Update photo caption, star flag, or timelapse exclusion on an active or archived run."""
+    clean_path = _clean_snapshot_path(file_path)
+    gb_name = coordinator.growbox_display_name()
+
+    async with coordinator.tick_lock:
+        (
+            target_is_active,
+            target_run_id,
+            updated_rec,
+            exclude_changed,
+            eff_cam,
+            is_primary,
+            remaining_paths,
+            existing_tl_path,
+        ) = _update_snapshot_in_state(
+            coordinator,
+            clean_path=clean_path,
+            raw_run_id=run_id,
+            gb_name=gb_name,
+            note=note,
+            starred=starred,
+            exclude_from_timelapse=exclude_from_timelapse,
+        )
+        await coordinator.store.async_save(coordinator.stored_state)
+
+    final_tl_path: str | None = None
+    if exclude_changed:
+        final_tl_path = await _async_sync_camera_timelapse(
+            coordinator,
+            target_is_active=target_is_active,
+            target_run_id=target_run_id,
+            gb_name=gb_name,
+            effective_cam_id=eff_cam,
+            is_primary=is_primary,
+            remaining_paths=remaining_paths,
+            existing_tl_path=existing_tl_path,
+        )
+
+    coordinator.async_notify_journal_updated()
+    return {
+        "growbox": gb_name,
+        "run_id": target_run_id,
+        "file_path": updated_rec.file_path,
+        "camera_id": updated_rec.camera_id,
+        "camera_label": updated_rec.camera_label,
+        "note": updated_rec.note,
+        "starred": updated_rec.starred,
+        "exclude_from_timelapse": updated_rec.exclude_from_timelapse,
+        "timelapse_path": final_tl_path,
+    }
 
 
 def _delete_snapshot_from_state(
@@ -196,9 +545,10 @@ def _delete_snapshot_from_state(
     clean_path: str,
     raw_run_id: str | None,
     gb_name: str,
-) -> tuple[bool, str, list[str], str | None, int]:
+) -> tuple[bool, str, str | None, bool, list[str], str | None, int]:
     """Mutate stored active/archived run state to remove ``clean_path``."""
     stored = coordinator.stored_state
+    primary_cam_id = primary_camera_entity_id(coordinator.entry.options)
     try:
         search_active, archived_candidates = runs_of(stored).resolve_search_order(raw_run_id)
     except KeyError as err:
@@ -209,27 +559,47 @@ def _delete_snapshot_from_state(
         ) from err
 
     if search_active:
-        kept_snaps = [s for s in stored.current_run_snapshots if s.file_path != clean_path]
-        if len(kept_snaps) != len(stored.current_run_snapshots):
+        removed_snap = next(
+            (s for s in stored.current_run_snapshots if s.file_path == clean_path),
+            None,
+        )
+        if removed_snap is not None:
+            kept_snaps = [s for s in stored.current_run_snapshots if s.file_path != clean_path]
             stored.current_run_snapshots = kept_snaps
             new_journal, unlinked = _unlink_snapshot_from_journal(
                 stored.current_run_journal, clean_path
             )
             stored.current_run_journal = new_journal
+            eff_cam, is_primary, tl_path = _resolve_snapshot_timelapse_target(
+                gb_name=gb_name,
+                run_id=stored.current_run_id,
+                snapshot_camera_id=removed_snap.camera_id,
+                primary_cam_id=primary_cam_id,
+            )
+            remaining = filter_timelapse_snapshots(
+                kept_snaps,
+                camera_id=eff_cam,
+                primary_camera_id=primary_cam_id,
+            )
             return (
                 True,
                 stored.current_run_id,
-                [s.file_path for s in kept_snaps],
-                timelapse_rel_path_for_run(gb_name, stored.current_run_id),
+                eff_cam,
+                is_primary,
+                remaining,
+                tl_path,
                 unlinked,
             )
 
     matched_arch: LastRunSummary | None = None
+    removed_arch_snap: RunSnapshotRecord | None = None
     for arch in archived_candidates:
-        if any(s.file_path == clean_path for s in arch.snapshots):
+        found = next((s for s in arch.snapshots if s.file_path == clean_path), None)
+        if found is not None:
             matched_arch = arch
+            removed_arch_snap = found
             break
-    if matched_arch is None:
+    if matched_arch is None or removed_arch_snap is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="snapshot_not_found",
@@ -238,62 +608,41 @@ def _delete_snapshot_from_state(
 
     kept_arch_snaps = tuple(s for s in matched_arch.snapshots if s.file_path != clean_path)
     updated_arch_journal, unlinked = _unlink_snapshot_from_journal(matched_arch.journal, clean_path)
-    existing_tl_path = matched_arch.timelapse_path or timelapse_rel_path_for_run(
-        gb_name, matched_arch.run_id
+    eff_cam, is_primary, existing_tl_path = _resolve_snapshot_timelapse_target(
+        gb_name=gb_name,
+        run_id=matched_arch.run_id,
+        snapshot_camera_id=removed_arch_snap.camera_id,
+        primary_cam_id=primary_cam_id,
+        existing_primary_tl=matched_arch.timelapse_path,
+        existing_tl_paths=matched_arch.timelapse_paths,
     )
-    stored.update_archived_run(
-        replace(
-            matched_arch,
-            snapshots=kept_arch_snaps,
-            journal=tuple(updated_arch_journal),
-            timelapse_path=(None if len(kept_arch_snaps) < 2 else matched_arch.timelapse_path),
+    remaining = filter_timelapse_snapshots(
+        kept_arch_snaps,
+        camera_id=eff_cam,
+        primary_camera_id=primary_cam_id,
+    )
+    updated_arch = replace(
+        matched_arch,
+        snapshots=kept_arch_snaps,
+        journal=tuple(updated_arch_journal),
+    )
+    if len(remaining) < 2:
+        updated_arch = _update_archived_timelapse_fields(
+            updated_arch,
+            effective_cam_id=eff_cam,
+            is_primary=is_primary,
+            final_tl_path=None,
         )
-    )
+    stored.update_archived_run(updated_arch)
     return (
         False,
         matched_arch.run_id,
-        [s.file_path for s in kept_arch_snaps],
+        eff_cam,
+        is_primary,
+        remaining,
         existing_tl_path,
         unlinked,
     )
-
-
-async def _async_sync_timelapse_after_delete(
-    coordinator: KrautControlCoordinator,
-    *,
-    target_is_active: bool,
-    target_run_id: str,
-    gb_name: str,
-    remaining_paths: list[str],
-    existing_tl_path: str | None,
-) -> str | None:
-    if len(remaining_paths) < 2:
-        if existing_tl_path is not None:
-            await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
-        return None
-    # Only rebuild an already-existing timelapse; never create a new one during deletion.
-    if existing_tl_path is None or not await async_snapshot_file_exists(
-        coordinator.hass, existing_tl_path
-    ):
-        return None
-    final_tl_path = await async_generate_run_timelapse(
-        coordinator.hass,
-        growbox_name=gb_name,
-        run_id=target_run_id,
-        snapshot_rel_paths=remaining_paths,
-    )
-    # Remove stale timelapse path if growbox rename changed its canonical slug.
-    if final_tl_path is not None and final_tl_path != existing_tl_path:
-        await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
-    if not target_is_active:
-        async with coordinator.tick_lock:
-            refreshed_arch = coordinator.find_archived_run(target_run_id)
-            if refreshed_arch is not None and refreshed_arch.timelapse_path != final_tl_path:
-                coordinator.stored_state.update_archived_run(
-                    replace(refreshed_arch, timelapse_path=final_tl_path)
-                )
-                await coordinator.store.async_save(coordinator.stored_state)
-    return final_tl_path
 
 
 async def async_delete_snapshot(
@@ -303,14 +652,7 @@ async def async_delete_snapshot(
     run_id: str | None = None,
 ) -> dict[str, Any]:
     """Delete a snapshot from run state, unlink journal refs, remove JPEG, and sync timelapse."""
-    clean_path = file_path.strip().lstrip("/") if isinstance(file_path, str) else ""
-    if not clean_path or "\\" in clean_path or ".." in clean_path.split("/"):
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="snapshot_not_found",
-            translation_placeholders={"file_path": str(file_path)},
-        )
-
+    clean_path = _clean_snapshot_path(file_path)
     gb_name = coordinator.growbox_display_name()
 
     # Persist state removal under lock first so state never points to an unlinked file.
@@ -318,6 +660,8 @@ async def async_delete_snapshot(
         (
             target_is_active,
             target_run_id,
+            eff_cam,
+            is_primary,
             remaining_paths,
             existing_tl_path,
             unlinked_count,
@@ -330,11 +674,13 @@ async def async_delete_snapshot(
         await coordinator.store.async_save(coordinator.stored_state)
 
     deleted_file = await async_delete_snapshot_file(coordinator.hass, clean_path)
-    final_tl_path = await _async_sync_timelapse_after_delete(
+    final_tl_path = await _async_sync_camera_timelapse(
         coordinator,
         target_is_active=target_is_active,
         target_run_id=target_run_id,
         gb_name=gb_name,
+        effective_cam_id=eff_cam,
+        is_primary=is_primary,
         remaining_paths=remaining_paths,
         existing_tl_path=existing_tl_path,
     )

@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 
+from ..cameras import normalize_tent_cameras
 from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_AI_TASK_ENTITY,
@@ -17,6 +18,12 @@ from ..const import (
     CONF_CO2_SENSOR,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_DRY_YIELD_GRAMS,
+    CONF_EXTRA_CAMERA_2,
+    CONF_EXTRA_CAMERA_2_LABEL,
+    CONF_EXTRA_CAMERA_3,
+    CONF_EXTRA_CAMERA_3_LABEL,
+    CONF_EXTRA_CAMERA_4,
+    CONF_EXTRA_CAMERA_4_LABEL,
     CONF_GENETICS_TYPE,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_INITIAL_PHASE,
@@ -36,10 +43,13 @@ from ..const import (
     CONF_SAVE_EXPORT,
     CONF_SENSOR_PLACEMENTS,
     CONF_TENT_CAMERA,
+    CONF_TENT_CAMERA_LABEL,
+    CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_PHASE_DAY,
+    SECTION_ADDITIONAL_CAMERAS,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
     SECTION_POWER_AND_LUX,
@@ -88,6 +98,25 @@ _AUX_POWER_ENTITY_KEYS = (
 _LEGACY_CAMERA_OPTION_KEYS = (
     "camera_card_type",
     "camera_stream_url",
+)
+
+
+_CAMERA_FORM_SLOTS = (
+    (CONF_TENT_CAMERA, CONF_TENT_CAMERA_LABEL),
+    (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_2_LABEL),
+    (CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_3_LABEL),
+    (CONF_EXTRA_CAMERA_4, CONF_EXTRA_CAMERA_4_LABEL),
+)
+
+_TRANSIENT_CAMERA_FORM_KEYS = (
+    CONF_TENT_CAMERA_LABEL,
+    CONF_EXTRA_CAMERA_2,
+    CONF_EXTRA_CAMERA_2_LABEL,
+    CONF_EXTRA_CAMERA_3,
+    CONF_EXTRA_CAMERA_3_LABEL,
+    CONF_EXTRA_CAMERA_4,
+    CONF_EXTRA_CAMERA_4_LABEL,
+    SECTION_ADDITIONAL_CAMERAS,
 )
 
 
@@ -200,23 +229,33 @@ class KrautControlOptionsFlow(OptionsFlow):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Configure optional native HA tent camera, live view, snapshots, and timelapse GIFs."""
+        """Configure optional native HA tent cameras (1..4), live view, snapshots, and timelapse."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            per_day = int(user_input[CONF_CAMERA_SNAPSHOTS_PER_DAY])
-            if per_day > 0 and not user_input.get(CONF_TENT_CAMERA):
+            flat = flatten_sections(user_input, (SECTION_ADDITIONAL_CAMERAS,))
+            raw_camera_entries: list[dict[str, Any]] = [
+                {"entity_id": flat.get(cam_key), "label": flat.get(lbl_key)}
+                for cam_key, lbl_key in _CAMERA_FORM_SLOTS
+                if flat.get(cam_key)
+            ]
+            normalized_cameras = normalize_tent_cameras(raw_camera_entries)
+            per_day = int(flat[CONF_CAMERA_SNAPSHOTS_PER_DAY])
+            if per_day > 0 and not normalized_cameras:
                 errors[CONF_CAMERA_SNAPSHOTS_PER_DAY] = "camera_required_for_snapshots"
             else:
                 cleaned = dict(self.config_entry.options)
-                for legacy_key in _LEGACY_CAMERA_OPTION_KEYS:
+                for legacy_key in (*_LEGACY_CAMERA_OPTION_KEYS, *_TRANSIENT_CAMERA_FORM_KEYS):
                     cleaned.pop(legacy_key, None)
-                if user_input.get(CONF_TENT_CAMERA):
-                    cleaned[CONF_TENT_CAMERA] = user_input[CONF_TENT_CAMERA]
+                if normalized_cameras:
+                    cleaned[CONF_TENT_CAMERAS] = normalized_cameras
+                    # Mirror primary camera to CONF_TENT_CAMERA for backward compatibility.
+                    cleaned[CONF_TENT_CAMERA] = normalized_cameras[0]["entity_id"]
                 else:
+                    cleaned.pop(CONF_TENT_CAMERAS, None)
                     cleaned.pop(CONF_TENT_CAMERA, None)
-                cleaned[CONF_CAMERA_VIEW] = str(user_input[CONF_CAMERA_VIEW])
+                cleaned[CONF_CAMERA_VIEW] = str(flat[CONF_CAMERA_VIEW])
                 cleaned[CONF_CAMERA_SNAPSHOTS_PER_DAY] = per_day
-                cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(user_input[CONF_CAMERA_TIMELAPSE_GIF])
+                cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(flat[CONF_CAMERA_TIMELAPSE_GIF])
                 return self.async_create_entry(title="", data=cleaned)
 
         return self.async_show_form(

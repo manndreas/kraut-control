@@ -554,3 +554,91 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
 
     st = await KrautControlStore(hass, entry.entry_id).async_load()
     assert st.active_phase is GrowthPhase.DRYING
+
+
+async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
+    hass: HomeAssistant,
+) -> None:
+    """Options -> Camera & Timelapse saves up to 4 labeled cameras, deduplicates, and mirrors primary."""
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_SNAPSHOTS_PER_DAY,
+        CONF_CAMERA_TIMELAPSE_GIF,
+        CONF_EXTRA_CAMERA_2,
+        CONF_EXTRA_CAMERA_2_LABEL,
+        CONF_EXTRA_CAMERA_3,
+        CONF_EXTRA_CAMERA_3_LABEL,
+        CONF_TENT_CAMERA,
+        CONF_TENT_CAMERA_LABEL,
+        CONF_TENT_CAMERAS,
+        SECTION_ADDITIONAL_CAMERAS,
+    )
+
+    hass.states.async_set("camera.tent_primary", "idle")
+    hass.states.async_set("image.tent_canopy", "2026-01-01T12:00:00+00:00")
+    hass.states.async_set("camera.tent_side", "idle")
+    entry = await create_growbox_entry(hass, "Multi Cam Options Tent")
+
+    # 1) Save primary + 2 extras (with one duplicate of primary that must be deduplicated).
+    init_res = await hass.config_entries.options.async_init(entry.entry_id)
+    cam_form = await hass.config_entries.options.async_configure(
+        str(init_res["flow_id"]), {"next_step_id": "camera"}
+    )
+    assert cam_form["type"] == FlowResultType.FORM
+    saved = await hass.config_entries.options.async_configure(
+        str(cam_form["flow_id"]),
+        {
+            CONF_TENT_CAMERA: "camera.tent_primary",
+            CONF_TENT_CAMERA_LABEL: "Main View",
+            SECTION_ADDITIONAL_CAMERAS: {
+                CONF_EXTRA_CAMERA_2: "image.tent_canopy",
+                CONF_EXTRA_CAMERA_2_LABEL: "Canopy Close",
+                CONF_EXTRA_CAMERA_3: "camera.tent_primary",
+                CONF_EXTRA_CAMERA_3_LABEL: "Ignored Dup",
+            },
+            CONF_CAMERA_VIEW: "live",
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: "2",
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+        },
+    )
+    assert saved["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_primary"
+    assert entry.options[CONF_TENT_CAMERAS] == [
+        {"entity_id": "camera.tent_primary", "label": "Main View"},
+        {"entity_id": "image.tent_canopy", "label": "Canopy Close"},
+    ]
+    assert CONF_TENT_CAMERA_LABEL not in entry.options
+    assert SECTION_ADDITIONAL_CAMERAS not in entry.options
+
+    # 2) Re-opening the Camera options form populates primary + extras without crashing.
+    init2 = await hass.config_entries.options.async_init(entry.entry_id)
+    cam_form2 = await hass.config_entries.options.async_configure(
+        str(init2["flow_id"]), {"next_step_id": "camera"}
+    )
+    assert cam_form2["type"] == FlowResultType.FORM
+
+    # 3) Clearing all cameras while requesting snapshots/day triggers validation error,
+    #    then clearing with 0/day removes both tent_camera and tent_cameras cleanly.
+    err_res = await hass.config_entries.options.async_configure(
+        str(cam_form2["flow_id"]),
+        {
+            SECTION_ADDITIONAL_CAMERAS: {},
+            CONF_CAMERA_VIEW: "auto",
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: "1",
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+        },
+    )
+    assert err_res["type"] == FlowResultType.FORM
+    assert err_res["errors"] == {CONF_CAMERA_SNAPSHOTS_PER_DAY: "camera_required_for_snapshots"}
+
+    cleared = await hass.config_entries.options.async_configure(
+        str(err_res["flow_id"]),
+        {
+            SECTION_ADDITIONAL_CAMERAS: {},
+            CONF_CAMERA_VIEW: "auto",
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: "0",
+            CONF_CAMERA_TIMELAPSE_GIF: False,
+        },
+    )
+    assert cleared["type"] == FlowResultType.CREATE_ENTRY
+    assert CONF_TENT_CAMERA not in entry.options
+    assert CONF_TENT_CAMERAS not in entry.options

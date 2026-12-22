@@ -31,6 +31,8 @@ from ..const import (
     CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
@@ -55,6 +57,16 @@ def _matching_keys_in_mapping(mapping: Mapping[str, Any], entity_id: str) -> lis
     for key, val in mapping.items():
         if val == entity_id or (isinstance(val, list) and entity_id in val):
             matched.append(key)
+        elif key == CONF_TENT_CAMERAS and isinstance(val, list):
+            if any(
+                isinstance(item, Mapping) and item.get("entity_id") == entity_id for item in val
+            ):
+                matched.append(key)
+        elif key == CONF_TENT_CAMERAS and isinstance(val, list):
+            if any(
+                isinstance(item, Mapping) and item.get("entity_id") == entity_id for item in val
+            ):
+                matched.append(key)
     return matched
 
 
@@ -161,6 +173,31 @@ def _replace_entity_in_mapping(
             replaced = [new_entity_id if item == old_entity_id else item for item in val]
             mapping[key] = list(dict.fromkeys(replaced))
             changed = True
+        elif key == CONF_TENT_CAMERAS and isinstance(val, list):
+            updated_cams: list[dict[str, str]] = []
+            seen_cams: set[str] = set()
+            cam_changed = False
+            for item in val:
+                if not isinstance(item, Mapping):
+                    continue
+                raw_eid = item.get("entity_id")
+                if not isinstance(raw_eid, str) or not raw_eid:
+                    continue
+                target_eid = new_entity_id if raw_eid == old_entity_id else raw_eid
+                if raw_eid == old_entity_id:
+                    cam_changed = True
+                if target_eid in seen_cams:
+                    continue
+                seen_cams.add(target_eid)
+                cam_entry: dict[str, str] = {"entity_id": target_eid}
+                if isinstance(item.get("label"), str) and item["label"].strip():
+                    cam_entry["label"] = item["label"].strip()
+                updated_cams.append(cam_entry)
+            if cam_changed:
+                mapping[CONF_TENT_CAMERAS] = updated_cams
+                if updated_cams:
+                    mapping[CONF_TENT_CAMERA] = updated_cams[0]["entity_id"]
+                changed = True
         elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
             # Carry the old probe's placement onto the replacement unless already assigned.
             updated = dict(val)
@@ -187,6 +224,20 @@ def _remove_entity_in_mapping(
             else:
                 mapping.pop(key, None)
             changed = True
+        elif key == CONF_TENT_CAMERAS and isinstance(val, list):
+            remaining_cams = [
+                dict(item)
+                for item in val
+                if isinstance(item, Mapping) and item.get("entity_id") != old_entity_id
+            ]
+            if len(remaining_cams) != len(val):
+                if remaining_cams:
+                    mapping[CONF_TENT_CAMERAS] = remaining_cams
+                    mapping[CONF_TENT_CAMERA] = remaining_cams[0]["entity_id"]
+                else:
+                    mapping.pop(CONF_TENT_CAMERAS, None)
+                    mapping.pop(CONF_TENT_CAMERA, None)
+                changed = True
         elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
             updated = dict(val)
             updated.pop(old_entity_id, None)

@@ -229,6 +229,40 @@ capture_snapshot:
       default: false
       selector:
         boolean:
+    camera_entity_id:
+      required: false
+      selector:
+        entity:
+          filter:
+            - domain: camera
+            - domain: image
+
+update_snapshot:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    file_path:
+      required: true
+      selector:
+        text:
+    run_id:
+      required: false
+      selector:
+        text:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+    starred:
+      required: false
+      selector:
+        boolean:
+    exclude_from_timelapse:
+      required: false
+      selector:
+        boolean:
 
 delete_snapshot:
   target:
@@ -354,6 +388,22 @@ add_journal_entry:
       default: false
       selector:
         boolean:
+    snapshot_path:
+      required: false
+      selector:
+        text:
+    snapshot_paths:
+      required: false
+      selector:
+        text:
+          multiple: true
+    camera_entity_id:
+      required: false
+      selector:
+        entity:
+          filter:
+            - domain: camera
+            - domain: image
     timestamp:
       required: false
       selector:
@@ -407,6 +457,11 @@ update_journal_entry:
       required: false
       selector:
         text:
+    snapshot_paths:
+      required: false
+      selector:
+        text:
+          multiple: true
 
 delete_journal_entry:
   target:

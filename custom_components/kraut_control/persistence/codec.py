@@ -21,13 +21,15 @@ from ..const import (
     DEFAULT_ROOM_TO_TENT_GAIN,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
+    MAX_CAMERA_LABEL_LENGTH,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     MAX_JOURNAL_ENTRIES_PER_RUN,
+    MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MAX_ROOM_TO_TENT_GAIN,
     MAX_RUN_HISTORY,
-    MAX_SNAPSHOTS_PER_RUN,
+    MAX_SNAPSHOT_NOTE_LENGTH,
     MAX_VALID_TEMP_C,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_ROOM_TO_TENT_GAIN,
@@ -49,6 +51,7 @@ from .store import (
     RunJournalEntry,
     RunMetadata,
     RunSnapshotRecord,
+    bound_run_snapshots,
 )
 
 if TYPE_CHECKING:
@@ -260,7 +263,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         },
         "current_run_snapshots": [
             _snapshot_record_to_dict(rec)
-            for rec in state.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+            for rec in bound_run_snapshots(state.current_run_snapshots)
         ],
         "current_run_journal": [
             _journal_entry_to_dict(item)
@@ -527,7 +530,7 @@ def _phase_record_from_dict(raw: Any) -> PhaseRecord | None:
 
 
 def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "captured_at": _dt_to_iso(rec.captured_at),
         "file_path": rec.file_path,
         "run_day": max(1, int(rec.run_day)),
@@ -538,6 +541,17 @@ def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
         "canopy_rh_pct": _finite_optional_round(rec.canopy_rh_pct, 1),
         "leaf_vpd_kpa": _finite_optional_round(rec.leaf_vpd_kpa, 2),
     }
+    if rec.camera_id is not None:
+        payload["camera_id"] = rec.camera_id
+    if rec.camera_label is not None:
+        payload["camera_label"] = rec.camera_label
+    if rec.note is not None:
+        payload["note"] = rec.note
+    if rec.starred:
+        payload["starred"] = True
+    if rec.exclude_from_timelapse:
+        payload["exclude_from_timelapse"] = True
+    return payload
 
 
 def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
@@ -548,6 +562,8 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
     phase = _optional_str(raw.get("phase"))
     if captured_at is None or file_path is None or phase is None:
         return None
+    raw_label = _optional_str(raw.get("camera_label"))
+    raw_note = _optional_str(raw.get("note"))
     return RunSnapshotRecord(
         captured_at=captured_at,
         file_path=file_path,
@@ -558,6 +574,11 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
+        camera_id=_optional_str(raw.get("camera_id")),
+        camera_label=raw_label[:MAX_CAMERA_LABEL_LENGTH] if raw_label is not None else None,
+        note=raw_note[:MAX_SNAPSHOT_NOTE_LENGTH] if raw_note is not None else None,
+        starred=bool(raw.get("starred", False)),
+        exclude_from_timelapse=bool(raw.get("exclude_from_timelapse", False)),
     )
 
 
@@ -575,6 +596,8 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "leaf_vpd_kpa": _finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_path": entry.snapshot_path,
     }
+    if entry.snapshot_paths:
+        payload["snapshot_paths"] = list(entry.snapshot_paths)
     if entry.burped_container_ids:
         payload["burped_container_ids"] = list(entry.burped_container_ids)
     return payload
@@ -597,6 +620,17 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         if isinstance(raw_cids, list)
         else ()
     )
+    single_snap = _optional_str(raw.get("snapshot_path"))
+    raw_snap_paths = raw.get("snapshot_paths")
+    parsed_paths: list[str] = []
+    if isinstance(raw_snap_paths, list):
+        for item in raw_snap_paths:
+            cleaned_p = _optional_str(item)
+            if cleaned_p is not None and cleaned_p not in parsed_paths:
+                parsed_paths.append(cleaned_p)
+    if single_snap is not None and single_snap not in parsed_paths:
+        parsed_paths.insert(0, single_snap)
+    bounded_paths = tuple(parsed_paths[:MAX_JOURNAL_SNAPSHOT_PATHS])
     return RunJournalEntry(
         entry_id=entry_id,
         timestamp_utc=ts,
@@ -608,7 +642,8 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
-        snapshot_path=_optional_str(raw.get("snapshot_path")),
+        snapshot_path=bounded_paths[0] if bounded_paths else None,
+        snapshot_paths=bounded_paths,
         burped_container_ids=burped_ids,
     )
 
@@ -693,9 +728,20 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         "notes": summary.notes,
         "export_path": summary.export_path,
         "snapshots": [
-            _snapshot_record_to_dict(rec) for rec in summary.snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+            _snapshot_record_to_dict(rec) for rec in bound_run_snapshots(summary.snapshots)
         ],
         "timelapse_path": summary.timelapse_path,
+        **(
+            {
+                "timelapse_paths": {
+                    cam_id: rel_path
+                    for cam_id, rel_path in summary.timelapse_paths
+                    if cam_id and rel_path
+                }
+            }
+            if summary.timelapse_paths
+            else {}
+        ),
         "journal": [
             _journal_entry_to_dict(item) for item in summary.journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
         ],
@@ -713,13 +759,26 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
             if "role_energy_kwh" in cached
             else {}
         ),
+        **(
+            {"timelapse_paths": dict(cached["timelapse_paths"])}
+            if "timelapse_paths" in cached
+            else {}
+        ),
         "snapshots": [dict(rec) for rec in cached["snapshots"]],
         "journal": [
-            (
-                {**item, "burped_container_ids": list(item["burped_container_ids"])}
-                if "burped_container_ids" in item
-                else dict(item)
-            )
+            {
+                **item,
+                **(
+                    {"snapshot_paths": list(item["snapshot_paths"])}
+                    if "snapshot_paths" in item
+                    else {}
+                ),
+                **(
+                    {"burped_container_ids": list(item["burped_container_ids"])}
+                    if "burped_container_ids" in item
+                    else {}
+                ),
+            }
             for item in cached["journal"]
         ],
     }
@@ -748,8 +807,16 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
             snap = _snapshot_record_from_dict(item)
             if snap is not None:
                 snapshots.append(snap)
-        if len(snapshots) > MAX_SNAPSHOTS_PER_RUN:
-            snapshots = snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+        snapshots = bound_run_snapshots(snapshots)
+    raw_tl_paths = raw.get("timelapse_paths")
+    tl_pairs: tuple[tuple[str, str], ...] = ()
+    if isinstance(raw_tl_paths, dict):
+        tl_pairs = tuple(
+            (k_clean, v_clean)
+            for k, v in sorted(raw_tl_paths.items())
+            if (k_clean := _optional_str(k)) is not None
+            and (v_clean := _optional_str(v)) is not None
+        )
     journal_entries: list[RunJournalEntry] = []
     raw_journal = raw.get("journal")
     if isinstance(raw_journal, list):
@@ -789,6 +856,7 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         export_path=_optional_str(raw.get("export_path")),
         snapshots=tuple(snapshots),
         timelapse_path=_optional_str(raw.get("timelapse_path")),
+        timelapse_paths=tl_pairs,
         journal=tuple(journal_entries),
     )
 
@@ -1177,8 +1245,7 @@ def _parse_run_collections(
         if isinstance(raw_snapshots, list)
         else []
     )
-    if len(current_snapshots) > MAX_SNAPSHOTS_PER_RUN:
-        current_snapshots = current_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+    current_snapshots = bound_run_snapshots(current_snapshots)
 
     raw_journal = raw.get("current_run_journal")
     current_journal = (

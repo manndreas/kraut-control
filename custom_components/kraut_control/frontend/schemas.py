@@ -595,6 +595,19 @@ class JournalRunSummary(TypedDict):
     notes: str | None
 
 
+class JournalCameraMeta(TypedDict):
+    """Configured or historical camera metadata in ``JournalPayload`` (#24)."""
+
+    entity_id: str
+    label: str
+    slug: str
+    is_primary: bool
+    snapshot_count: int
+    has_timelapse: bool
+    timelapse_url: str | None
+    timelapse_generate_url: NotRequired[str | None]
+
+
 class JournalSnapshotItem(TypedDict):
     """Camera snapshot entry in ``JournalPayload``."""
 
@@ -609,6 +622,11 @@ class JournalSnapshotItem(TypedDict):
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    note: NotRequired[str | None]
+    starred: NotRequired[bool]
+    exclude_from_timelapse: NotRequired[bool]
 
 
 class JournalTimelineItem(TypedDict):
@@ -635,7 +653,14 @@ class JournalTimelineItem(TypedDict):
     leaf_vpd_kpa: NotRequired[float | None]
     file_path: NotRequired[str | None]
     snapshot_path: NotRequired[str | None]
+    snapshot_paths: NotRequired[list[str]]
     image_url: NotRequired[str | None]
+    image_urls: NotRequired[list[str]]
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    note: NotRequired[str | None]
+    starred: NotRequired[bool]
+    exclude_from_timelapse: NotRequired[bool]
 
 
 class JournalPayload(TypedDict):
@@ -648,6 +673,7 @@ class JournalPayload(TypedDict):
     status_entity_id: NotRequired[str | None]
     phase_entity_id: NotRequired[str | None]
     has_camera: NotRequired[bool]
+    cameras: NotRequired[list[JournalCameraMeta]]
     is_lights_on: NotRequired[bool]
     dark_period_light_leak_guard: NotRequired[bool]
     can_capture_snapshot_now: NotRequired[bool]

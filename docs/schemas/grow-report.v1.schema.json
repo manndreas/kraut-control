@@ -275,6 +275,30 @@
             "number",
             "null"
           ]
+        },
+        "camera_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "camera_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "starred": {
+          "type": "boolean"
+        },
+        "exclude_from_timelapse": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -341,6 +365,12 @@
             "string",
             "null"
           ]
+        },
+        "snapshot_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -747,6 +777,12 @@
             "string",
             "null"
           ]
+        },
+        "timelapse_paths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "notes": {
           "type": [

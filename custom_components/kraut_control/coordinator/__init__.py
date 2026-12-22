@@ -26,6 +26,7 @@ from ..adapters import (
     ManualOverrideTracker,
     StartupGraceTracker,
 )
+from ..cameras import primary_camera_entity_id
 from ..const import (
     CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
@@ -104,6 +105,9 @@ from ..runs.snapshot_service import (
 )
 from ..runs.snapshot_service import (
     async_delete_snapshot as _async_delete_snapshot_impl,
+)
+from ..runs.snapshot_service import (
+    async_update_snapshot as _async_update_snapshot_impl,
 )
 from ..telemetry import (
     opt_str as _opt_str,
@@ -212,7 +216,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         # Non-reentrant: mutating helpers must release _tick_lock before awaiting async_refresh().
         self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
-        self._last_snapshot_failure_utc: datetime | None = None
+        self._last_snapshot_failure_by_camera: dict[str, datetime] = {}
         # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
 
@@ -263,14 +267,29 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Return the per-coordinator serialization lock shared by ticks and journal writes."""
         return self._tick_lock
 
+    def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> datetime | None:
+        """Return timestamp of the last failed scheduled snapshot attempt for one camera."""
+        return self._last_snapshot_failure_by_camera.get(camera_entity_id)
+
+    def set_snapshot_failure_for_camera(
+        self, camera_entity_id: str, value: datetime | None
+    ) -> None:
+        """Record or clear the scheduled snapshot failure cooldown timestamp for one camera."""
+        if value is None:
+            self._last_snapshot_failure_by_camera.pop(camera_entity_id, None)
+        else:
+            self._last_snapshot_failure_by_camera[camera_entity_id] = value
+
     @property
     def last_snapshot_failure_utc(self) -> datetime | None:
-        """Return timestamp of the last failed scheduled snapshot attempt."""
-        return self._last_snapshot_failure_utc
+        """Return timestamp of the primary camera's last failed scheduled snapshot attempt."""
+        cam_id = primary_camera_entity_id(self.entry.options) or ""
+        return self._last_snapshot_failure_by_camera.get(cam_id)
 
     @last_snapshot_failure_utc.setter
     def last_snapshot_failure_utc(self, value: datetime | None) -> None:
-        self._last_snapshot_failure_utc = value
+        cam_id = primary_camera_entity_id(self.entry.options) or ""
+        self.set_snapshot_failure_for_camera(cam_id, value)
 
     @property
     def room_adapters(self) -> Mapping[str, HardwareAdapter]:
@@ -1099,12 +1118,33 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         *,
         allow_dark: bool = False,
         slot_key: str = "manual",
+        camera_entity_id: str | None = None,
     ) -> RunSnapshotRecord | None:
-        """Capture an on-demand JPEG snapshot from the linked tent camera."""
+        """Capture an on-demand JPEG snapshot from a linked tent camera (defaults to primary)."""
         return await _async_capture_snapshot_impl(
             self,
             allow_dark=allow_dark,
             slot_key=slot_key,
+            camera_entity_id=camera_entity_id,
+        )
+
+    async def async_update_snapshot(
+        self,
+        *,
+        file_path: str,
+        run_id: str | None = None,
+        note: Any = UNSET,
+        starred: Any = UNSET,
+        exclude_from_timelapse: Any = UNSET,
+    ) -> dict[str, Any]:
+        """Update caption, star flag, or timelapse exclusion for a persisted snapshot."""
+        return await _async_update_snapshot_impl(
+            self,
+            file_path=file_path,
+            run_id=run_id,
+            note=note,
+            starred=starred,
+            exclude_from_timelapse=exclude_from_timelapse,
         )
 
     async def async_add_journal_entry(
@@ -1114,6 +1154,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         category: str = JOURNAL_CATEGORY_NOTE,
         attach_snapshot: bool = False,
         use_latest_snapshot: bool = False,
+        snapshot_path: str | None = None,
+        snapshot_paths: Sequence[str] | None = None,
+        camera_entity_id: str | None = None,
         timestamp: datetime | str | None = None,
         run_id: str | None = None,
         curing_container_ids: Sequence[str] | None = None,
@@ -1125,6 +1168,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             category=category,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
+            snapshot_path=snapshot_path,
+            snapshot_paths=snapshot_paths,
+            camera_entity_id=camera_entity_id,
             timestamp=timestamp,
             run_id=run_id,
             curing_container_ids=curing_container_ids,
@@ -1138,6 +1184,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         category: Any = UNSET,
         timestamp: Any = UNSET,
         snapshot_path: Any = UNSET,
+        snapshot_paths: Any = UNSET,
         run_id: str | None = None,
     ) -> tuple[RunJournalEntry, str]:
         """Edit an existing grow journal entry on an active or archived run."""
@@ -1148,6 +1195,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             category=category,
             timestamp=timestamp,
             snapshot_path=snapshot_path,
+            snapshot_paths=snapshot_paths,
             run_id=run_id,
         )
 

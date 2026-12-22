@@ -79,6 +79,11 @@ class ExportSnapshot(TypedDict):
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    note: NotRequired[str | None]
+    starred: NotRequired[bool]
+    exclude_from_timelapse: NotRequired[bool]
 
 
 class ExportJournalEntry(TypedDict):
@@ -95,6 +100,7 @@ class ExportJournalEntry(TypedDict):
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
     snapshot_path: str | None
+    snapshot_paths: NotRequired[list[str]]
 
 
 class ExportDailyStatRow(TypedDict):
@@ -196,6 +202,7 @@ class ExportRun(TypedDict):
     snapshots: list[ExportSnapshot]
     journal: list[ExportJournalEntry]
     timelapse_path: str | None
+    timelapse_paths: NotRequired[dict[str, str]]
     notes: str | None
     export_path: str | None
     statistics: ExportStatistics

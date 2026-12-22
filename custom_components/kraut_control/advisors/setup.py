@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 
 from ..adapters import discover_device_power_sensor, resolve_tent_bindings
 from ..bindings import TentBindingsResolution
+from ..cameras import resolve_configured_cameras
 from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -43,7 +44,6 @@ from ..const import (
     CONF_SENSOR_PLACEMENTS,
     CONF_SHADING_COVERS,
     CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_STRATIFICATION_ADVISOR_PCT,
@@ -431,7 +431,7 @@ def _build_safety_sensor_details(
             sec_details.append(DetailSpec("outdoor"))
     elif outdoor_hum_eid is not None:
         sec_details.append(DetailSpec("outdoor_single_sensor"))
-    if _opt_str(opts.get(CONF_TENT_CAMERA)):
+    if resolve_configured_cameras(opts):
         sec_details.append(DetailSpec("camera"))
     return tuple(sec_details) if sec_details else (DetailSpec("default_canopy"),)
 

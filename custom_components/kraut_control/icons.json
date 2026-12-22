@@ -361,6 +361,9 @@
     },
     "update_run_metadata": {
       "service": "mdi:tag-edit-outline"
+    },
+    "update_snapshot": {
+      "service": "mdi:image-edit-outline"
     }
   }
 }

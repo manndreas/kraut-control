@@ -182,12 +182,14 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 
 # ConfigEntry schema version & persistent storage version
 CONFIG_ENTRY_VERSION: Final = 1
-CONFIG_ENTRY_MINOR_VERSION: Final = 7
+CONFIG_ENTRY_MINOR_VERSION: Final = 8
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 20
+STORAGE_MINOR_VERSION: Final = 21
 MAX_RUN_HISTORY: Final = 25
 MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
 MAX_JOURNAL_TEXT_LENGTH: Final = 1000
+MAX_JOURNAL_SNAPSHOT_PATHS: Final = 8
+MAX_SNAPSHOT_NOTE_LENGTH: Final = 500
 
 # Grow journal categories
 JOURNAL_CATEGORY_NOTE: Final = "note"
@@ -329,6 +331,17 @@ CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
 CONF_OUTDOOR_HUMIDITY_SENSOR: Final = "outdoor_humidity_sensor"
 CONF_AI_TASK_ENTITY: Final = "ai_task_entity"
 CONF_TENT_CAMERA: Final = "tent_camera"
+CONF_TENT_CAMERAS: Final = "tent_cameras"
+CONF_TENT_CAMERA_LABEL: Final = "tent_camera_label"
+SECTION_ADDITIONAL_CAMERAS: Final = "additional_cameras"
+CONF_EXTRA_CAMERA_2: Final = "extra_camera_2"
+CONF_EXTRA_CAMERA_2_LABEL: Final = "extra_camera_2_label"
+CONF_EXTRA_CAMERA_3: Final = "extra_camera_3"
+CONF_EXTRA_CAMERA_3_LABEL: Final = "extra_camera_3_label"
+CONF_EXTRA_CAMERA_4: Final = "extra_camera_4"
+CONF_EXTRA_CAMERA_4_LABEL: Final = "extra_camera_4_label"
+MAX_TENT_CAMERAS: Final = 4
+MAX_CAMERA_LABEL_LENGTH: Final = 40
 CONF_CAMERA_VIEW: Final = "camera_view"
 CAMERA_VIEW_AUTO: Final = "auto"
 CAMERA_VIEW_LIVE: Final = "live"
@@ -518,6 +531,7 @@ SERVICE_UPDATE_RUN_METADATA: Final = "update_run_metadata"
 SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
 SERVICE_EXPORT_RUN_DATA: Final = "export_run_data"
 SERVICE_CAPTURE_SNAPSHOT: Final = "capture_snapshot"
+SERVICE_UPDATE_SNAPSHOT: Final = "update_snapshot"
 SERVICE_DELETE_SNAPSHOT: Final = "delete_snapshot"
 SERVICE_ANALYZE_GROWBOX: Final = "analyze_growbox"
 SERVICE_SET_ACTUATOR_EXCLUSION: Final = "set_actuator_exclusion"

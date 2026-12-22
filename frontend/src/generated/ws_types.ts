@@ -496,6 +496,17 @@ export interface JournalRunSummary {
   notes: string | null;
 }
 
+export interface JournalCameraMeta {
+  entity_id: string;
+  label: string;
+  slug: string;
+  is_primary: boolean;
+  snapshot_count: number;
+  has_timelapse: boolean;
+  timelapse_url: string | null;
+  timelapse_generate_url?: string | null;
+}
+
 export interface JournalSnapshotItem {
   captured_at: string;
   file_path: string;
@@ -508,6 +519,11 @@ export interface JournalSnapshotItem {
   canopy_temp_c: number | null;
   canopy_rh_pct: number | null;
   leaf_vpd_kpa: number | null;
+  camera_id?: string | null;
+  camera_label?: string | null;
+  note?: string | null;
+  starred?: boolean;
+  exclude_from_timelapse?: boolean;
 }
 
 export interface JournalTimelineItem {
@@ -532,7 +548,14 @@ export interface JournalTimelineItem {
   leaf_vpd_kpa?: number | null;
   file_path?: string | null;
   snapshot_path?: string | null;
+  snapshot_paths?: string[];
   image_url?: string | null;
+  image_urls?: string[];
+  camera_id?: string | null;
+  camera_label?: string | null;
+  note?: string | null;
+  starred?: boolean;
+  exclude_from_timelapse?: boolean;
 }
 
 export interface JournalPayload {
@@ -543,6 +566,7 @@ export interface JournalPayload {
   status_entity_id?: string | null;
   phase_entity_id?: string | null;
   has_camera?: boolean;
+  cameras?: JournalCameraMeta[];
   is_lights_on?: boolean;
   dark_period_light_leak_guard?: boolean;
   can_capture_snapshot_now?: boolean;

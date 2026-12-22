@@ -47,7 +47,7 @@ immediate while structural wiring stays safe:
 | **Drying & curing containers** (`drying` / `curing` phase; jar/bag hygrometers, optional jar temp, burp alert RH threshold) | Switch phase via **Growth phase** `select` or **Manage Grow Run**; add or edit containers via **Curing Jar / Bag** sub-entry | Growbox / Sub-entry | Phase switch: immediate; Sub-entry: reloads entry |
 | **Cross-device actuator wiring** (`device_binding`: cross-device `mode_select`, `power_switch`, `power_sensor`, display name) | Same-device entities auto-group automatically; link separate HA devices via **Device Wiring** sub-entry | Growbox *(internal sub-entry)* | Reloads entry |
 | **Auxiliary sensors, energy & AI Grow Check** (IR leaf temp, door contact + debounce, floor leak, PPFD/Lux + factor + `nominal_ppfd_umol`, CO₂, outdoor weather/RH, `ai_task.*`, wattage plugs; `electricity_price_per_kwh`, `manual_hold_minutes`; `door_auto_tending`) | Sensors & wattage plugs in **Configure → Auxiliary Sensors, Power Monitoring & AI Check**; scalar debounce, Lux factor, nominal PPFD, electricity price & manual hold inline in **Settings** tab or **Configure**; door auto-tending as live `CONFIG` switch | Growbox | Live switch & scalar options (Settings Hub): immediate; `manual_hold_minutes` & Options flow: reloads entry |
-| **Camera, timelapse & grow run lifecycle** (`tent_camera`, `camera_view`, daily snapshots, timelapse GIF; start/finish run, metadata, dry yield, export, actuator pause/exclude) | Camera entity in **Configure → Camera & Timelapse**; `camera_view`, snapshots/day & timelapse GIF inline in **Settings** tab; guided run transitions in **Configure → Manage Grow Run** or **Run & Maintenance** / **Grow Journal** cards; live pause/exclude on **Regulated Devices** card | Growbox | Dashboard actions, exclusions & scalar camera options (Settings Hub): immediate; Camera entity / Options flow: reloads entry |
+| **Camera, timelapse & grow run lifecycle** (`tent_camera` / `tent_cameras` up to 4 cameras, `camera_view`, daily snapshots, per-camera timelapse GIFs; start/finish run, metadata, dry yield, export, actuator pause/exclude) | Up to 4 labeled cameras (`camera.*` / `image.*`) in **Configure → Camera & Timelapse**; `camera_view`, snapshots/day & timelapse GIF inline in **Settings** tab; guided run transitions in **Configure → Manage Grow Run** or **Run & Maintenance** / **Grow Journal** cards; live pause/exclude on **Regulated Devices** card | Growbox | Dashboard actions, exclusions & scalar camera options (Settings Hub): immediate; Camera entities / Options flow: reloads entry |
 
 ## Primary Entities (Growbox Device)
 
@@ -418,15 +418,36 @@ field reference, JSON Schema (`v1`), and versioning policy.
 
 ### `kraut_control.capture_snapshot`
 
-Captures an immediate JPEG snapshot from the growbox's linked `tent_camera`
-into `config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records
-its run day, growth phase, and live climate telemetry on the active grow run
-(`SupportsResponse.OPTIONAL`).
+Captures an immediate JPEG snapshot from one of the growbox's linked cameras
+(defaults to the primary `tent_camera`) into
+`config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records its
+camera ID/label, run day, growth phase, and live climate telemetry on the
+active grow run (`SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`allow_dark`** *(optional, default `false`)*: Override the photoperiod
   lights-on guard during non-flowering dark periods. Always refused while the
-  photoperiod flowering `dark_period_light_leak_guard` is active.
+  photoperiod flowering `dark_period_light_leak_guard` is active (enforced for
+  **every** configured camera).
+- **`camera_entity_id`** *(optional entity ID)*: Specific configured `camera.*`
+  or `image.*` entity to capture from (defaults to the primary camera).
+
+### `kraut_control.update_snapshot`
+
+Updates photo metadata on an active or archived grow run without touching the
+image file (`SupportsResponse.OPTIONAL`).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`file_path`** *(required string)*: Relative snapshot path inside the run.
+- **`run_id`** *(optional string)*: Target run ID (defaults to searching the
+  active run then archived runs).
+- **`note`** *(optional string or `null`, max 500 chars)*: Short photo caption
+  shown in reports and the Grow Journal (pass `""` or `null` to clear).
+- **`starred`** *(optional boolean)*: Mark or unmark the photo as a favorite
+  highlight.
+- **`exclude_from_timelapse`** *(optional boolean)*: Exclude this frame from
+  timelapse GIF generation while keeping the file on disk and in the gallery
+  (automatically refreshes or removes an existing timelapse GIF for that camera).
 
 ### `kraut_control.analyze_growbox`
 
@@ -508,6 +529,12 @@ Logbook; `SupportsResponse.OPTIONAL`).
   note).
 - **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
   recently captured snapshot of the current run instead of taking a new photo.
+- **`snapshot_path`** *(optional string)*: Attach one existing snapshot from
+  the targeted run by its relative path.
+- **`snapshot_paths`** *(optional list of strings, max `8`)*: Attach multiple
+  existing snapshots from the targeted run to a single journal note.
+- **`camera_entity_id`** *(optional entity ID)*: Specific configured camera to
+  capture from when `attach_snapshot: true` (defaults to the primary camera).
 - **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
   window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
   Recorder (with Long-Term Statistics fallback for > 10 days).
@@ -518,8 +545,9 @@ Logbook; `SupportsResponse.OPTIONAL`).
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 
-Edit (`text`, `category`, `timestamp`, `snapshot_path`) or permanently delete
-existing journal entries on the active run or any archived run.
+Edit (`text`, `category`, `timestamp`, `snapshot_path`, `snapshot_paths`) or
+permanently delete existing journal entries on the active run or any archived
+run.
 
 ### `kraut_control.delete_snapshot`
 

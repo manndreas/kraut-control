@@ -375,18 +375,42 @@
       },
       "camera": {
         "title": "Camera & Timelapse",
-        "description": "Configure an optional native Home Assistant tent camera (including live WebRTC/go2rtc view), daily lights-on snapshots, and timelapse GIFs for grow reports.",
+        "description": "Configure up to 4 optional native Home Assistant tent cameras (including live WebRTC/go2rtc view), daily lights-on snapshots, and per-camera timelapse GIFs for grow reports.",
         "data": {
-          "tent_camera": "Tent camera or snapshot image",
+          "tent_camera": "Primary tent camera or snapshot image",
+          "tent_camera_label": "Primary camera label (optional)",
           "camera_view": "Dashboard camera view mode",
           "camera_snapshots_per_day": "Daily report snapshots (JPEG)",
           "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
         "data_description": {
           "tent_camera": "Shown on the KrautControl dashboard using Home Assistant's native picture-entity card. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "tent_camera_label": "Optional short name such as Canopy or Tent Top (up to 40 characters; defaults to the entity's friendly name).",
           "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's built-in WebRTC/go2rtc stream in the tent view.",
-          "camera_snapshots_per_day": "Automatically captures JPEG photos during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
-          "camera_timelapse_gif": "Compiles captured JPEG snapshots into an animated timelapse GIF whenever a run report is exported (requires at least 2 photos)."
+          "camera_snapshots_per_day": "Automatically captures JPEG photos from all configured cameras during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Compiles captured JPEG snapshots per camera into animated timelapse GIFs whenever a run report is exported (requires at least 2 non-excluded photos per camera)."
+        },
+        "sections": {
+          "additional_cameras": {
+            "name": "Additional cameras (up to 3 extra)",
+            "description": "Optional secondary camera angles (e.g. canopy close-up, under-canopy, or reservoir). All cameras share the daily schedule and flowering dark-period light-leak guard.",
+            "data": {
+              "extra_camera_2": "Camera 2",
+              "extra_camera_2_label": "Camera 2 label (optional)",
+              "extra_camera_3": "Camera 3",
+              "extra_camera_3_label": "Camera 3 label (optional)",
+              "extra_camera_4": "Camera 4",
+              "extra_camera_4_label": "Camera 4 label (optional)"
+            },
+            "data_description": {
+              "extra_camera_2": "Optional second camera or snapshot image entity for this growbox.",
+              "extra_camera_2_label": "Optional short label for camera 2 (up to 40 characters).",
+              "extra_camera_3": "Optional third camera or snapshot image entity for this growbox.",
+              "extra_camera_3_label": "Optional short label for camera 3 (up to 40 characters).",
+              "extra_camera_4": "Optional fourth camera or snapshot image entity for this growbox.",
+              "extra_camera_4_label": "Optional short label for camera 4 (up to 40 characters)."
+            }
+          }
         }
       },
       "manage_run": {
@@ -1516,11 +1540,41 @@
     },
     "capture_snapshot": {
       "name": "Capture grow snapshot",
-      "description": "Captures an immediate JPEG snapshot from the growbox's linked camera for the active run report.",
+      "description": "Captures an immediate JPEG snapshot from one of the growbox's linked cameras for the active run report.",
       "fields": {
         "allow_dark": {
           "name": "Allow capture during dark period",
           "description": "Override the lights-on guard during non-flowering dark periods (always ignored while the photoperiod flowering dark-period light-leak guard is active)."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity (optional)",
+          "description": "Optional configured tent camera or image entity to capture from (defaults to the primary tent camera)."
+        }
+      }
+    },
+    "update_snapshot": {
+      "name": "Update grow snapshot",
+      "description": "Edits a snapshot's caption note, favorite star, or timelapse exclusion flag on an active or archived run (and refreshes the timelapse GIF when exclusion changes).",
+      "fields": {
+        "file_path": {
+          "name": "Snapshot path",
+          "description": "Relative snapshot path (e.g. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+        },
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Optional target run ID (e.g. run-001) or current (defaults to searching the active run and then archived runs)."
+        },
+        "note": {
+          "name": "Photo caption (optional)",
+          "description": "Short caption stored on the photo (up to 500 characters; pass an empty string or null to clear)."
+        },
+        "starred": {
+          "name": "Starred highlight",
+          "description": "Mark or unmark this photo as a favorite highlight."
+        },
+        "exclude_from_timelapse": {
+          "name": "Exclude from timelapse",
+          "description": "Skip this frame when compiling timelapse GIFs while keeping the photo in the gallery and on disk."
         }
       }
     },
@@ -1610,6 +1664,18 @@
           "name": "Link latest run snapshot",
           "description": "Attach a reference to the most recent snapshot already captured in the current run instead of taking a new photo."
         },
+        "snapshot_path": {
+          "name": "Link existing snapshot path (optional)",
+          "description": "Attach one existing snapshot from the targeted run by its relative path."
+        },
+        "snapshot_paths": {
+          "name": "Link multiple snapshot paths (optional)",
+          "description": "Attach up to 8 existing snapshots from the targeted run by their relative paths."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity for live capture (optional)",
+          "description": "Optional configured tent camera to capture from when attach_snapshot is enabled (defaults to the primary tent camera)."
+        },
         "timestamp": {
           "name": "Entry timestamp (optional)",
           "description": "Optional ISO date/time to backdate a journal note (automatically backfills canopy climate context from Home Assistant Recorder)."
@@ -1651,6 +1717,10 @@
         "snapshot_path": {
           "name": "Linked snapshot path",
           "description": "Updated relative snapshot path or empty string to unlink."
+        },
+        "snapshot_paths": {
+          "name": "Linked snapshot paths",
+          "description": "Updated list of relative snapshot paths (up to 8) or empty list to unlink all photos."
         }
       }
     },
@@ -2028,6 +2098,9 @@
     },
     "no_camera_configured": {
       "message": "Growbox {growbox} has no linked tent camera configured in Options."
+    },
+    "camera_not_configured": {
+      "message": "Camera {camera_entity_id} is not configured in Options for growbox {growbox}."
     },
     "dark_period_inspection_blocked": {
       "message": "Inspection light refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted. Use a green work light instead."

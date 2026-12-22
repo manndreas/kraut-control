@@ -20,6 +20,7 @@ from .journal import (
     _timeline_sort_key,
     build_journal_response,
     resolve_active_timelapse_rel_path,
+    resolve_active_timelapse_rel_paths,
 )
 from .light_cycle import build_light_cycle_response
 from .nav import build_nav_summary_response
@@ -57,4 +58,5 @@ __all__ = [
     "build_run_overview_response",
     "build_settings_catalog_response",
     "resolve_active_timelapse_rel_path",
+    "resolve_active_timelapse_rel_paths",
 ]

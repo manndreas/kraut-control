@@ -11,6 +11,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from ..cameras import resolve_configured_cameras
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
@@ -22,7 +23,6 @@ from ..const import (
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     EXPORT_FORMATS,
-    MAX_SNAPSHOTS_PER_RUN,
 )
 from ..engine import (
     GeneticsType,
@@ -39,13 +39,19 @@ from ..persistence import (
     RunMetadata,
     RunSnapshotRecord,
     StoredGrowboxState,
+    bound_run_snapshots,
 )
 from ..telemetry import safe_float
 from .export import async_build_growbox_export, async_save_export_file
 from .journal import sort_and_bound_journal
 from .metrics import FLOWER_PHASES, compute_run_summary_view, run_display_name
 from .repository import runs_of
-from .snapshots import async_generate_run_timelapse
+from .snapshots import (
+    async_generate_run_timelapse,
+    filter_timelapse_snapshots,
+    group_snapshots_by_camera,
+    timelapse_rel_path_for_run,
+)
 
 _LOGGER = logging.getLogger(__name__)
 # Sentinel distinguishing omitted metadata args from explicit None (which clears the field).
@@ -144,7 +150,7 @@ def _merge_run_snapshots(
         if rec.file_path not in seen:
             seen.add(rec.file_path)
             merged.append(rec)
-    return tuple(merged[-MAX_SNAPSHOTS_PER_RUN:])
+    return tuple(bound_run_snapshots(merged))
 
 
 def _merge_run_journal(
@@ -369,18 +375,44 @@ async def async_maybe_auto_export(
     )
     active_summary = summary
     if want_timelapse and len(summary.snapshots) >= 2:
-        try:
-            timelapse_rel = await async_generate_run_timelapse(
-                hass,
-                growbox_name=growbox_name,
-                run_id=summary.run_id,
-                snapshot_rel_paths=[s.file_path for s in summary.snapshots],
+        configured_cams = resolve_configured_cameras(entry.options)
+        buckets = group_snapshots_by_camera(summary.snapshots, configured_cameras=configured_cams)
+        primary_tl: str | None = summary.timelapse_path
+        tl_map: dict[str, str] = dict(summary.timelapse_paths)
+        for bucket in buckets:
+            eligible_paths = filter_timelapse_snapshots(bucket.snapshots)
+            if len(eligible_paths) < 2:
+                continue
+            out_rel = timelapse_rel_path_for_run(
+                growbox_name,
+                summary.run_id,
+                camera_id=bucket.camera_id,
+                is_primary=bucket.is_primary,
             )
+            try:
+                timelapse_rel = await async_generate_run_timelapse(
+                    hass,
+                    growbox_name=growbox_name,
+                    run_id=summary.run_id,
+                    snapshot_rel_paths=eligible_paths,
+                    output_rel_path=out_rel,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Timelapse GIF generation failed for %s: %s", summary.run_id, err)
+                timelapse_rel = None
             if timelapse_rel is not None:
-                active_summary = replace(summary, timelapse_path=timelapse_rel)
-                state.update_latest_archived_run(active_summary)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Timelapse GIF generation failed for %s: %s", summary.run_id, err)
+                if bucket.is_primary:
+                    primary_tl = timelapse_rel
+                if bucket.camera_id is not None:
+                    tl_map[bucket.camera_id] = timelapse_rel
+        next_tl_pairs = tuple(sorted(tl_map.items()))
+        if primary_tl != summary.timelapse_path or next_tl_pairs != summary.timelapse_paths:
+            active_summary = replace(
+                summary,
+                timelapse_path=primary_tl,
+                timelapse_paths=next_tl_pairs,
+            )
+            state.update_latest_archived_run(active_summary)
 
     try:
         # include_timelapse=False avoids regenerating the GIF already persisted above.

@@ -34,12 +34,14 @@ auto-generated from
   sensor's `unit_of_measurement` attribute (or `null` if unavailable).
 - **Media paths:**
   - Inside `report.json`, `snapshots[].file_path`, `journal[].snapshot_path`,
-    and `timelapse_path` are relative POSIX paths rooted under
-    `<config>/kraut_control_exports/` (e.g.
+    `journal[].snapshot_paths[]`, `timelapse_path`, and `timelapse_paths` are
+    relative POSIX paths rooted under `<config>/kraut_control_exports/` (e.g.
     `snapshots/<growbox>/<run_id>/<file>.jpg`).
   - Inside a ZIP archive, `report.md` automatically rewrites those links to the
     packed archive paths relative to the ZIP root (`photos/<file>.jpg`,
-    `photos/<run_id>/<file>.jpg`, `timelapse.gif`, or `<run_id>/timelapse.gif`).
+    `photos/<camera_slug>/<file>.jpg` for multi-camera runs,
+    `photos/<run_id>/...`, `timelapse.gif`, and `timelapse_<camera_slug>.gif`
+    for secondary cameras).
 - **Language:** Exported `setup_advisor` labels and recommendations are always
   rendered in English (`lang="en"`) for deterministic, portable archives.
 
@@ -89,9 +91,10 @@ auto-generated from
 | `electricity_price_per_kwh`, `estimated_cost`, `currency` | `number/string \| null` | Tariff snapshot, estimated electricity cost, and currency code. |
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
 | `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`, optional `energy_kwh`). |
-| `snapshots` | `ExportSnapshot[]` | Captured camera snapshots with run/phase day, optional `slot_key`, and canopy `T`/`RH`/`VPD`. |
-| `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional climate context, and `snapshot_path`. |
-| `timelapse_path` | `string \| null` | Relative path to `timelapse.gif`, if available. |
+| `snapshots` | `ExportSnapshot[]` | Captured camera snapshots with run/phase day, optional `slot_key`, canopy `T`/`RH`/`VPD`, optional `camera_id` / `camera_label`, `note`, `starred`, and `exclude_from_timelapse`. |
+| `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional climate context, `snapshot_path`, and `snapshot_paths`. |
+| `timelapse_path` | `string \| null` | Relative path to the primary `timelapse.gif`, if available. |
+| `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID when multi-camera timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |
 | `export_path` | `string \| null` | Last saved report path on disk for archived runs. |
 | `statistics` | `Record<string, ExportMetricStatistics>` | Per-metric daily Long-Term Statistics (`entity_id`, `unit`, `samples`, `min`, `mean`, `max`, `total_change`, `daily[]`), or `{}` when omitted/unavailable. |

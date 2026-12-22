@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -40,6 +41,34 @@ class RunSnapshotRecord:
     canopy_temp_c: float | None = None
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
+    camera_id: str | None = None
+    camera_label: str | None = None
+    note: str | None = None
+    starred: bool = False
+    exclude_from_timelapse: bool = False
+
+
+def bound_run_snapshots(
+    snapshots: Sequence[RunSnapshotRecord],
+    *,
+    max_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
+    primary_camera_id: str | None = None,
+) -> list[RunSnapshotRecord]:
+    """Bound snapshots chronologically to ``max_per_camera`` per camera (excluded frames count)."""
+    if max_per_camera <= 0:
+        return []
+    # Walk from newest to oldest so each camera keeps its most recent max_per_camera frames
+    # while preserving original chronological order across all cameras.
+    counts: dict[str, int] = {}
+    kept_reversed: list[RunSnapshotRecord] = []
+    for rec in reversed(snapshots):
+        bucket = rec.camera_id or primary_camera_id or ""
+        cur = counts.get(bucket, 0)
+        if cur < max_per_camera:
+            counts[bucket] = cur + 1
+            kept_reversed.append(rec)
+    kept_reversed.reverse()
+    return kept_reversed
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +86,37 @@ class RunJournalEntry:
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
     snapshot_path: str | None = None
+    snapshot_paths: tuple[str, ...] = ()
     burped_container_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # Keep legacy snapshot_path and multi-photo snapshot_paths synchronized;
+        # callers updating attachments via replace() should pass both (or with_snapshot_paths).
+        cleaned_paths = tuple(
+            dict.fromkeys(
+                p.strip() for p in self.snapshot_paths if isinstance(p, str) and p.strip()
+            )
+        )
+        cleaned_single = (
+            self.snapshot_path.strip()
+            if isinstance(self.snapshot_path, str) and self.snapshot_path.strip()
+            else None
+        )
+        if cleaned_single is not None and cleaned_single not in cleaned_paths:
+            cleaned_paths = (cleaned_single, *cleaned_paths)
+        elif cleaned_single is None and cleaned_paths:
+            cleaned_single = cleaned_paths[0]
+        object.__setattr__(self, "snapshot_paths", cleaned_paths)
+        object.__setattr__(self, "snapshot_path", cleaned_single)
+
+    def with_snapshot_paths(self, paths: Sequence[str]) -> RunJournalEntry:
+        """Return a copy with ``snapshot_paths`` and primary ``snapshot_path`` updated cleanly."""
+        cleaned = tuple(dict.fromkeys(p.strip() for p in paths if isinstance(p, str) and p.strip()))
+        return replace(
+            self,
+            snapshot_path=cleaned[0] if cleaned else None,
+            snapshot_paths=cleaned,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +192,7 @@ class LastRunSummary:
     export_path: str | None = None
     snapshots: tuple[RunSnapshotRecord, ...] = ()
     timelapse_path: str | None = None
+    timelapse_paths: tuple[tuple[str, str], ...] = ()
     journal: tuple[RunJournalEntry, ...] = ()
 
     @property
@@ -194,11 +254,19 @@ class StoredGrowboxState:
         """Return the stable identifier for the active grow run (e.g. ``run-001``)."""
         return f"run-{max(1, self.run_counter):03d}"
 
-    def append_run_snapshot(self, record: RunSnapshotRecord) -> None:
-        """Append ``record`` to bounded ``current_run_snapshots``."""
+    def append_run_snapshot(
+        self,
+        record: RunSnapshotRecord,
+        *,
+        primary_camera_id: str | None = None,
+    ) -> None:
+        """Append ``record`` to ``current_run_snapshots`` (bounded per camera)."""
         self.current_run_snapshots.append(record)
-        if len(self.current_run_snapshots) > MAX_SNAPSHOTS_PER_RUN:
-            self.current_run_snapshots = self.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+        self.current_run_snapshots = bound_run_snapshots(
+            self.current_run_snapshots,
+            max_per_camera=MAX_SNAPSHOTS_PER_RUN,
+            primary_camera_id=primary_camera_id,
+        )
 
     def append_journal_entry(self, entry: RunJournalEntry) -> None:
         """Append ``entry`` to bounded ``current_run_journal``."""

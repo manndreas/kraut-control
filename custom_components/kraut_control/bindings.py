@@ -65,6 +65,7 @@ from .const import (
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
@@ -128,6 +129,7 @@ ENTITY_BINDING_DOMAINS: Mapping[str, tuple[str, ...]] = {
     CONF_OUTDOOR_WEATHER_ENTITY: ("weather", "sensor"),
     CONF_OUTDOOR_HUMIDITY_SENSOR: ("sensor",),
     CONF_TENT_CAMERA: ("camera", "image"),
+    CONF_TENT_CAMERAS: ("camera", "image"),
     CONF_GROW_LIGHT: ("light", "switch", "number", "select"),
     CONF_GROW_LIGHT_MODE_SELECT: ("select",),
     CONF_GROW_LIGHT_POWER_SWITCH: ("switch",),
@@ -173,6 +175,18 @@ ENTITY_BINDING_DOMAINS: Mapping[str, tuple[str, ...]] = {
 }
 
 
+def _collect_camera_entities(options: Mapping[str, Any]) -> set[str]:
+    refs: set[str] = set()
+    raw_cameras = options.get(CONF_TENT_CAMERAS)
+    if isinstance(raw_cameras, (list, tuple)):
+        for item in raw_cameras:
+            if isinstance(item, Mapping):
+                cam_eid = item.get("entity_id")
+                if isinstance(cam_eid, str) and cam_eid.strip():
+                    refs.add(cam_eid.strip())
+    return refs
+
+
 def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
     """Collect all non-actuator source entity IDs referenced by ``entry`` and subentries."""
     refs: set[str] = set()
@@ -200,6 +214,8 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
         val = entry.options.get(opt_key)
         if isinstance(val, str) and val:
             refs.add(val)
+
+    refs.update(_collect_camera_entities(entry.options))
 
     for sub in entry.subentries.values():
         for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS, CONF_WINDOW_SENSORS):

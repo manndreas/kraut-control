@@ -1168,3 +1168,62 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     hass.states.async_set("binary_sensor.r7_tent_drying_equilibrium_reached", "on")
     assert dry_cond(hass) is True
     assert CONF_REMOVE_ENTITY == "remove_entity"
+
+
+async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
+    hass: HomeAssistant,
+) -> None:
+    """Missing camera inside tent_cameras can be rebound or cleanly removed via Repairs."""
+    from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
+    from custom_components.kraut_control.const import CONF_TENT_CAMERA, CONF_TENT_CAMERAS
+    from custom_components.kraut_control.repairs.flows import (
+        _matching_keys_in_mapping,
+        _remove_entity_in_mapping,
+        _replace_entity_in_mapping,
+        _resolve_allowed_domains,
+    )
+
+    tent = await create_tent(hass, "Cam Repair Tent")
+    hass.config_entries.async_update_entry(
+        tent,
+        options={
+            **tent.options,
+            CONF_TENT_CAMERA: "camera.prim",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.prim", "label": "Primary"},
+                {"entity_id": "image.sec", "label": "Secondary"},
+            ],
+        },
+    )
+    refs = collect_referenced_sensor_entities(tent)
+    assert {"camera.prim", "image.sec"} <= refs
+    assert CONF_TENT_CAMERAS in _matching_keys_in_mapping(tent.options, "image.sec")
+    assert CONF_TENT_CAMERAS not in _matching_keys_in_mapping(tent.options, "camera.other")
+    assert _resolve_allowed_domains(tent, "image.sec") == ["camera", "image"]
+
+    opts_copy = dict(tent.options)
+    assert _replace_entity_in_mapping(opts_copy, "image.sec", "camera.sec_new") is True
+    assert opts_copy[CONF_TENT_CAMERAS] == [
+        {"entity_id": "camera.prim", "label": "Primary"},
+        {"entity_id": "camera.sec_new", "label": "Secondary"},
+    ]
+    # Replacing a camera onto an already-present camera deduplicates cleanly.
+    dup_opts = {
+        CONF_TENT_CAMERA: "camera.prim",
+        CONF_TENT_CAMERAS: [
+            "bad_item",
+            {"entity_id": ""},
+            {"entity_id": "camera.prim", "label": "Primary"},
+            {"entity_id": "image.sec", "label": "Secondary"},
+        ],
+    }
+    assert _replace_entity_in_mapping(dup_opts, "image.sec", "camera.prim") is True
+    assert dup_opts[CONF_TENT_CAMERAS] == [{"entity_id": "camera.prim", "label": "Primary"}]
+
+    # Removing primary camera promotes secondary into CONF_TENT_CAMERA; removing last clears both.
+    assert _remove_entity_in_mapping(opts_copy, "camera.prim") is True
+    assert opts_copy[CONF_TENT_CAMERA] == "camera.sec_new"
+    assert opts_copy[CONF_TENT_CAMERAS] == [{"entity_id": "camera.sec_new", "label": "Secondary"}]
+    assert _remove_entity_in_mapping(opts_copy, "camera.sec_new") is True
+    assert CONF_TENT_CAMERA not in opts_copy
+    assert CONF_TENT_CAMERAS not in opts_copy

@@ -13,10 +13,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
+from ...cameras import primary_camera_entity_id
 from ...const import (
     CONF_CAMERA_VIEW,
     CONF_ROOM_NAME,
-    CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
     DEFAULT_CAMERA_VIEW,
     DOMAIN,
@@ -387,10 +387,7 @@ def _heading_badges(
 
 
 def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
-    raw = entry.options.get(CONF_TENT_CAMERA)
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return None
+    return primary_camera_entity_id(entry.options)
 
 
 def _build_camera_card(

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import HomeAssistant
 
+from ..cameras import resolve_configured_cameras
 from ..coercion import days_since as _days_since
 from ..coercion import opt_str as _opt_str
 from ..const import (
@@ -23,7 +24,6 @@ from ..const import (
     CONF_PROPAGATION_DOME_USED,
     CONF_RECIPE_NAME,
     CONF_ROOM_NAME,
-    CONF_TENT_CAMERA,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DOMAIN,
@@ -117,9 +117,10 @@ def has_energy_telemetry(coord: KrautControlCoordinator) -> bool:
 
 
 def has_tent_camera(entry: KrautControlConfigEntry) -> bool:
-    """Return True when the growbox has a configured ``camera.*`` entity."""
-    cam = _opt_str(entry.options.get(CONF_TENT_CAMERA))
-    return cam is not None and cam.startswith("camera.")
+    """Return True when the growbox has at least one configured ``camera.*`` entity."""
+    return any(
+        cam.entity_id.startswith("camera.") for cam in resolve_configured_cameras(entry.options)
+    )
 
 
 def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:

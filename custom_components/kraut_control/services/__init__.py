@@ -21,6 +21,7 @@ from ..advisors.ai import (
     AI_UPLOAD_MAX_PHOTOS,
     ALL_AI_SECTIONS,
 )
+from ..cameras import resolve_configured_cameras
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_BREEDER,
@@ -35,7 +36,6 @@ from ..const import (
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
     CONF_SUBSTRATE_NOTE,
-    CONF_TENT_CAMERA,
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DOMAIN,
     EXPORT_FORMAT_JSON,
@@ -61,6 +61,7 @@ from ..const import (
     SERVICE_START_NEW_RUN,
     SERVICE_UPDATE_JOURNAL_ENTRY,
     SERVICE_UPDATE_RUN_METADATA,
+    SERVICE_UPDATE_SNAPSHOT,
 )
 from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode
 from ..frontend import build_dashboard_config, export_dashboard_yaml
@@ -94,6 +95,7 @@ ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
 ATTR_INCLUDE_TIMELAPSE: Final = "include_timelapse"
 ATTR_SAVE_TO_FILE: Final = "save_to_file"
 ATTR_ALLOW_DARK: Final = "allow_dark"
+ATTR_CAMERA_ENTITY_ID: Final = "camera_entity_id"
 ATTR_AI_TASK_ENTITY: Final = CONF_AI_TASK_ENTITY
 ATTR_FOCUS: Final = "focus"
 ATTR_INCLUDE_CAMERA: Final = "include_camera"
@@ -112,7 +114,11 @@ ATTR_RUN_ID: Final = "run_id"
 ATTR_CURING_CONTAINER_IDS: Final = "curing_container_ids"
 ATTR_ENTRY_ID: Final = "entry_id"
 ATTR_SNAPSHOT_PATH: Final = "snapshot_path"
+ATTR_SNAPSHOT_PATHS: Final = "snapshot_paths"
 ATTR_FILE_PATH: Final = "file_path"
+ATTR_NOTE: Final = "note"
+ATTR_STARRED: Final = "starred"
+ATTR_EXCLUDE_FROM_TIMELAPSE: Final = "exclude_from_timelapse"
 ATTR_GENETICS_TYPE: Final = CONF_GENETICS_TYPE
 ATTR_CULTIVAR: Final = CONF_CULTIVAR
 ATTR_BREEDER: Final = CONF_BREEDER
@@ -220,8 +226,19 @@ EXPORT_RUN_DATA_SCHEMA: Final = vol.Schema(_EXPORT_RUN_DATA_FIELDS)
 _CAPTURE_SNAPSHOT_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_ALLOW_DARK, default=False): cv.boolean,
+    vol.Optional(ATTR_CAMERA_ENTITY_ID): cv.entity_id,
 }
 CAPTURE_SNAPSHOT_SCHEMA: Final = vol.Schema(_CAPTURE_SNAPSHOT_FIELDS)
+
+_UPDATE_SNAPSHOT_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_FILE_PATH): cv.string,
+    vol.Optional(ATTR_RUN_ID): cv.string,
+    vol.Optional(ATTR_NOTE): vol.Any(None, cv.string),
+    vol.Optional(ATTR_STARRED): cv.boolean,
+    vol.Optional(ATTR_EXCLUDE_FROM_TIMELAPSE): cv.boolean,
+}
+UPDATE_SNAPSHOT_SCHEMA: Final = vol.Schema(_UPDATE_SNAPSHOT_FIELDS)
 
 _SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -243,6 +260,9 @@ _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     ),
     vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
+    vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
+    vol.Optional(ATTR_SNAPSHOT_PATHS): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional(ATTR_CAMERA_ENTITY_ID): cv.entity_id,
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_RUN_ID): cv.string,
     vol.Optional(ATTR_CURING_CONTAINER_IDS): vol.All(cv.ensure_list, [cv.string]),
@@ -257,6 +277,7 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Optional(ATTR_JOURNAL_CATEGORY): vol.In(list(JOURNAL_CATEGORIES)),
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
+    vol.Optional(ATTR_SNAPSHOT_PATHS): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
 }
 UPDATE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_UPDATE_JOURNAL_ENTRY_FIELDS)
 
@@ -484,17 +505,22 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
 
 async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
+    raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
+    camera_entity_id = str(raw_cam).strip() if raw_cam is not None else None
     captured: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
-        if not coord.entry.options.get(CONF_TENT_CAMERA):
+        if not resolve_configured_cameras(coord.entry.options):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="no_camera_configured",
                 translation_placeholders={"growbox": gb_name},
             )
         try:
-            rec = await coord.async_capture_snapshot(allow_dark=allow_dark)
+            rec = await coord.async_capture_snapshot(
+                allow_dark=allow_dark,
+                camera_entity_id=camera_entity_id,
+            )
         except PermissionError as err:
             err_key = str(err)
             translation_key = (
@@ -523,9 +549,38 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
                 "run_day": rec.run_day,
                 "phase": rec.phase,
                 "phase_day": rec.phase_day,
+                "camera_id": rec.camera_id,
+                "camera_label": rec.camera_label,
             }
         )
     response: dict[str, Any] = {"snapshots": captured}
+    return response
+
+
+async def _handle_update_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    file_path = str(call.data[ATTR_FILE_PATH]).strip()
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
+    note = call.data[ATTR_NOTE] if ATTR_NOTE in call.data else UNSET
+    starred = call.data[ATTR_STARRED] if ATTR_STARRED in call.data else UNSET
+    exclude_from_timelapse = (
+        call.data[ATTR_EXCLUDE_FROM_TIMELAPSE]
+        if ATTR_EXCLUDE_FROM_TIMELAPSE in call.data
+        else UNSET
+    )
+    updated: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        result = await coord.async_update_snapshot(
+            file_path=file_path,
+            run_id=run_id,
+            note=note,
+            starred=starred,
+            exclude_from_timelapse=exclude_from_timelapse,
+        )
+        updated.append(result)
+    response: dict[str, Any] = {"snapshots": updated}
+    if len(updated) == 1:
+        response["snapshot"] = updated[0]
     return response
 
 
@@ -549,6 +604,12 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     category = str(call.data.get(ATTR_JOURNAL_CATEGORY, JOURNAL_CATEGORY_NOTE))
     attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
     use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
+    raw_snap_path = call.data.get(ATTR_SNAPSHOT_PATH)
+    snapshot_path = str(raw_snap_path) if raw_snap_path is not None else None
+    raw_snap_paths = call.data.get(ATTR_SNAPSHOT_PATHS)
+    snapshot_paths = [str(p) for p in raw_snap_paths] if isinstance(raw_snap_paths, list) else None
+    raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
+    camera_entity_id = str(raw_cam).strip() if raw_cam is not None else None
     raw_ts = call.data.get(ATTR_TIMESTAMP)
     timestamp = str(raw_ts) if raw_ts is not None else None
     raw_run_id = call.data.get(ATTR_RUN_ID)
@@ -564,6 +625,9 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             category=category,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
+            snapshot_path=snapshot_path,
+            snapshot_paths=snapshot_paths,
+            camera_entity_id=camera_entity_id,
             timestamp=timestamp,
             run_id=run_id,
             curing_container_ids=curing_container_ids,
@@ -586,11 +650,12 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
-    # UNSET preserves existing fields; explicit None on snapshot_path clears the attachment.
+    # UNSET preserves existing fields; explicit None on snapshot_path(s) clears the attachment(s).
     text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
     category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
     timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
     snapshot_path = call.data[ATTR_SNAPSHOT_PATH] if ATTR_SNAPSHOT_PATH in call.data else UNSET
+    snapshot_paths = call.data[ATTR_SNAPSHOT_PATHS] if ATTR_SNAPSHOT_PATHS in call.data else UNSET
 
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -601,6 +666,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
             category=category,
             timestamp=timestamp,
             snapshot_path=snapshot_path,
+            snapshot_paths=snapshot_paths,
             run_id=run_id,
         )
         updated.append(
@@ -747,6 +813,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_CAPTURE_SNAPSHOT,
         partial(_handle_capture_snapshot, hass),
         schema=CAPTURE_SNAPSHOT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_SNAPSHOT,
+        partial(_handle_update_snapshot, hass),
+        schema=UPDATE_SNAPSHOT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(

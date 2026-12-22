@@ -375,18 +375,42 @@
       },
       "camera": {
         "title": "Kamera & Zeitraffer",
-        "description": "Optionale native Home-Assistant-Zeltkamera (inkl. Live-WebRTC/go2rtc-Ansicht), tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs für Grow-Reports einrichten.",
+        "description": "Bis zu 4 optionale native Home-Assistant-Zeltkameras (inkl. Live-WebRTC/go2rtc-Ansicht), tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs pro Kamera für Grow-Reports einrichten.",
         "data": {
-          "tent_camera": "Zelt-Kamera oder Snapshot-Bild",
+          "tent_camera": "Primäre Zelt-Kamera oder Snapshot-Bild",
+          "tent_camera_label": "Bezeichnung primäre Kamera (optional)",
           "camera_view": "Dashboard-Kameraansicht",
           "camera_snapshots_per_day": "Tägliche Report-Snapshots (JPEG)",
           "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
         },
         "data_description": {
           "tent_camera": "Erscheint direkt im KrautControl-Dashboard als native picture-entity-Karte. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
+          "tent_camera_label": "Optionaler Kurzname wie Blätterdach oder Zelt oben (bis 40 Zeichen; Standard: Anzeigename der Entität).",
           "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants eingebauten WebRTC/go2rtc-Stream in der Zeltansicht.",
-          "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",
-          "camera_timelapse_gif": "Erstellt beim Export eines Grow-Reports automatisch ein animiertes Zeitraffer-GIF aus den gesammelten JPEG-Snapshots (ab mindestens 2 Fotos)."
+          "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos aller konfigurierten Kameras ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",
+          "camera_timelapse_gif": "Erstellt beim Export eines Grow-Reports automatisch ein animiertes Zeitraffer-GIF pro Kamera aus den gesammelten JPEG-Snapshots (ab mindestens 2 nicht ausgeschlossenen Fotos pro Kamera)."
+        },
+        "sections": {
+          "additional_cameras": {
+            "name": "Weitere Kameras (bis zu 3 zusätzliche)",
+            "description": "Optionale zusätzliche Perspektiven (z. B. Nahaufnahme, Unterbau oder Tank). Alle Kameras teilen sich den Tagesplan und den Blüte-Dunkelphasen-Störlichtschutz.",
+            "data": {
+              "extra_camera_2": "Kamera 2",
+              "extra_camera_2_label": "Bezeichnung Kamera 2 (optional)",
+              "extra_camera_3": "Kamera 3",
+              "extra_camera_3_label": "Bezeichnung Kamera 3 (optional)",
+              "extra_camera_4": "Kamera 4",
+              "extra_camera_4_label": "Bezeichnung Kamera 4 (optional)"
+            },
+            "data_description": {
+              "extra_camera_2": "Optionale zweite Kamera- oder Bild-Entität für diese Growbox.",
+              "extra_camera_2_label": "Optionaler Kurzname für Kamera 2 (bis 40 Zeichen).",
+              "extra_camera_3": "Optionale dritte Kamera- oder Bild-Entität für diese Growbox.",
+              "extra_camera_3_label": "Optionaler Kurzname für Kamera 3 (bis 40 Zeichen).",
+              "extra_camera_4": "Optionale vierte Kamera- oder Bild-Entität für diese Growbox.",
+              "extra_camera_4_label": "Optionaler Kurzname für Kamera 4 (bis 40 Zeichen)."
+            }
+          }
         }
       },
       "manage_run": {
@@ -1516,11 +1540,41 @@
     },
     "capture_snapshot": {
       "name": "Grow-Snapshot aufnehmen",
-      "description": "Nimmt sofort einen JPEG-Snapshot der verknüpften Zelt-Kamera für den aktuellen Run-Report auf.",
+      "description": "Nimmt sofort einen JPEG-Snapshot einer verknüpften Zelt-Kamera für den aktuellen Run-Report auf.",
       "fields": {
         "allow_dark": {
           "name": "Aufnahme in der Dunkelphase erlauben",
           "description": "Umgeht den Lichtphasen-Schutz außerhalb der photoperiodischen Blüte (während geschützter Blüte-Dunkelphasen wird diese Option stets ignoriert)."
+        },
+        "camera_entity_id": {
+          "name": "Kamera-Entität (optional)",
+          "description": "Optionale konfigurierte Zelt-Kamera oder Bild-Entität für die Aufnahme (Standard: primäre Zelt-Kamera)."
+        }
+      }
+    },
+    "update_snapshot": {
+      "name": "Grow-Snapshot bearbeiten",
+      "description": "Aktualisiert Bildunterschrift, Favoriten-Stern oder Zeitraffer-Ausschluss eines Snapshots im aktiven oder archivierten Durchgang (und aktualisiert bei geändertem Ausschluss das Zeitraffer-GIF).",
+      "fields": {
+        "file_path": {
+          "name": "Snapshot-Pfad",
+          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Ziel-Run-ID (z. B. run-001) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
+        },
+        "note": {
+          "name": "Bildunterschrift (optional)",
+          "description": "Kurze Notiz direkt am Foto (bis 500 Zeichen; leerer String oder null zum Entfernen)."
+        },
+        "starred": {
+          "name": "Als Highlight markieren",
+          "description": "Markiert das Foto als Favorit oder hebt die Markierung auf."
+        },
+        "exclude_from_timelapse": {
+          "name": "Vom Zeitraffer ausschließen",
+          "description": "Überspringt dieses Bild beim Erstellen von Zeitraffer-GIFs, behält es aber in der Galerie und auf der Festplatte."
         }
       }
     },
@@ -1610,6 +1664,18 @@
           "name": "Letzten Tages-Snapshot verknüpfen",
           "description": "Verweist auf den zuletzt im aktuellen Durchgang aufgenommenen Snapshot, statt ein neues Foto auszulösen."
         },
+        "snapshot_path": {
+          "name": "Bestehenden Snapshot-Pfad verknüpfen (optional)",
+          "description": "Verknüpft ein bereits vorhandenes Foto des Ziel-Durchgangs über seinen relativen Pfad."
+        },
+        "snapshot_paths": {
+          "name": "Mehrere Snapshot-Pfade verknüpfen (optional)",
+          "description": "Verknüpft bis zu 8 bereits vorhandene Fotos des Ziel-Durchgangs über ihre relativen Pfade."
+        },
+        "camera_entity_id": {
+          "name": "Kamera-Entität für Live-Foto (optional)",
+          "description": "Optionale konfigurierte Zelt-Kamera für attach_snapshot (Standard: primäre Zelt-Kamera)."
+        },
         "timestamp": {
           "name": "Zeitstempel (optional)",
           "description": "Optionaler ISO-Zeitstempel zum Rückdatieren eines Eintrags (ermittelt historischen Klima-Kontext automatisch aus dem Home-Assistant-Recorder)."
@@ -1651,6 +1717,10 @@
         "snapshot_path": {
           "name": "Verknüpfter Snapshot-Pfad",
           "description": "Aktualisierter relativer Snapshot-Pfad oder leerer String zum Aufheben der Verknüpfung."
+        },
+        "snapshot_paths": {
+          "name": "Verknüpfte Snapshot-Pfade",
+          "description": "Aktualisierte Liste relativer Snapshot-Pfade (bis zu 8) oder leere Liste zum Aufheben aller Verknüpfungen."
         }
       }
     },
@@ -2028,6 +2098,9 @@
     },
     "no_camera_configured": {
       "message": "Für Growbox {growbox} ist in den Optionen keine Zelt-Kamera konfiguriert."
+    },
+    "camera_not_configured": {
+      "message": "Die Kamera {camera_entity_id} ist in den Optionen für Growbox {growbox} nicht konfiguriert."
     },
     "dark_period_inspection_blocked": {
       "message": "Inspektionslicht in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss ununterbrochen bleiben. Nutze stattdessen ein grünes Arbeitslicht."

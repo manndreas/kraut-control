@@ -11,18 +11,18 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..cameras import camera_display_label, resolve_configured_cameras
 from ..const import (
-    CONF_TENT_CAMERA,
     DOMAIN,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
+    MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
 )
 from ..engine import (
     GrowthPhase,
 )
 from ..persistence import LastRunSummary, RunJournalEntry, RunSnapshotRecord, StoredGrowboxState
-from ..telemetry import opt_str as _opt_str
 from .journal import (
     async_backfill_climate_context,
     parse_journal_timestamp,
@@ -164,6 +164,7 @@ async def _async_add_archived_journal_entry(
     parsed_ts: datetime | None,
     attach_snapshot: bool,
     use_latest_snapshot: bool,
+    snapshot_paths: Sequence[str] | None = None,
     burped_container_ids: tuple[str, ...] = (),
 ) -> tuple[RunJournalEntry, str | None, str]:
     archived_target = coordinator.find_archived_run(req_run_id)
@@ -196,16 +197,9 @@ async def _async_add_archived_journal_entry(
         coordinator.entry.entry_id,
         entry_ts,
     )
-    snapshot_path: str | None = None
     snapshot_status: str | None = None
     if attach_snapshot:
         snapshot_status = "skipped_backdated"
-    elif use_latest_snapshot:
-        if archived_target.snapshots:
-            snapshot_path = archived_target.snapshots[-1].file_path
-            snapshot_status = "reused_latest"
-        else:
-            snapshot_status = "no_snapshot_available"
 
     async with coordinator.tick_lock:
         fresh_archived = coordinator.find_archived_run(archived_target.run_id)
@@ -215,6 +209,19 @@ async def _async_add_archived_journal_entry(
                 translation_key="run_not_found",
                 translation_placeholders={"run_id": archived_target.run_id},
             )
+        linked_paths: tuple[str, ...] = ()
+        if snapshot_paths:
+            linked_paths = _validate_updated_snapshot_paths(
+                snapshot_paths,
+                run_snapshots=fresh_archived.snapshots,
+                existing_snapshot_paths=(),
+            )
+        elif not attach_snapshot and use_latest_snapshot:
+            if fresh_archived.snapshots:
+                linked_paths = (fresh_archived.snapshots[-1].file_path,)
+                snapshot_status = "reused_latest"
+            else:
+                snapshot_status = "no_snapshot_available"
         entry = RunJournalEntry(
             entry_id=secrets.token_hex(6),
             timestamp_utc=entry_ts,
@@ -226,7 +233,8 @@ async def _async_add_archived_journal_entry(
             canopy_temp_c=temp_c,
             canopy_rh_pct=rh_pct,
             leaf_vpd_kpa=vpd_kpa,
-            snapshot_path=snapshot_path,
+            snapshot_path=linked_paths[0] if linked_paths else None,
+            snapshot_paths=linked_paths,
             burped_container_ids=burped_container_ids,
         )
         updated_journal = tuple(sort_and_bound_journal([*fresh_archived.journal, entry]))
@@ -258,12 +266,28 @@ async def _async_capture_attached_journal_snapshot(
     temp_c: float | None,
     rh_pct: float | None,
     vpd_kpa: float | None,
-) -> tuple[RunSnapshotRecord | None, str | None, str]:
+    camera_entity_id: str | None = None,
+) -> tuple[RunSnapshotRecord | None, str | None, str, str | None]:
     if is_backdated:
-        return None, None, "skipped_backdated"
-    camera_id = _opt_str(coordinator.entry.options.get(CONF_TENT_CAMERA))
-    if camera_id is None:
-        return None, None, "no_camera"
+        return None, None, "skipped_backdated", None
+    cameras = resolve_configured_cameras(coordinator.entry.options)
+    if not cameras:
+        return None, None, "no_camera", None
+    primary_id = cameras[0].entity_id
+    target_cam = cameras[0]
+    if camera_entity_id is not None and camera_entity_id.strip():
+        wanted = camera_entity_id.strip().lower()
+        matched_cam = next((c for c in cameras if c.entity_id.lower() == wanted), None)
+        if matched_cam is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="camera_not_configured",
+                translation_placeholders={
+                    "camera_entity_id": camera_entity_id.strip(),
+                    "growbox": coordinator.growbox_display_name(),
+                },
+            )
+        target_cam = matched_cam
 
     if (block_key := coordinator.camera_capture_block_key()) is not None:
         status = (
@@ -271,11 +295,11 @@ async def _async_capture_attached_journal_snapshot(
             if block_key == "dark_period_flowering_snapshot_blocked"
             else "dark_period_guard"
         )
-        return None, None, status
+        return None, None, status, primary_id
 
     rec = await async_capture_run_snapshot(
         coordinator.hass,
-        camera_entity_id=camera_id,
+        camera_entity_id=target_cam.entity_id,
         growbox_name=coordinator.growbox_display_name(),
         run_id=expected_run_id,
         run_day=run_day,
@@ -286,10 +310,61 @@ async def _async_capture_attached_journal_snapshot(
         canopy_temp_c=temp_c,
         canopy_rh_pct=rh_pct,
         leaf_vpd_kpa=vpd_kpa,
+        camera_label=camera_display_label(coordinator.hass, target_cam),
+        include_camera_slug_in_filename=not target_cam.is_primary,
     )
     if rec is None:
-        return None, None, "capture_failed"
-    return rec, rec.file_path, "captured"
+        return None, None, "capture_failed", primary_id
+    return rec, rec.file_path, "captured", primary_id
+
+
+def _merge_explicit_snapshot_args(
+    snapshot_path: str | None,
+    snapshot_paths: Sequence[str] | None,
+) -> list[str]:
+    merged: list[str] = []
+    if isinstance(snapshot_path, str) and snapshot_path.strip():
+        merged.append(snapshot_path.strip())
+    if snapshot_paths is not None:
+        for item in snapshot_paths:
+            if isinstance(item, str) and item.strip() and item.strip() not in merged:
+                merged.append(item.strip())
+    return merged
+
+
+def _resolve_active_entry_snapshot_paths(
+    coordinator: KrautControlCoordinator,
+    *,
+    captured_record: RunSnapshotRecord | None,
+    captured_path: str | None,
+    primary_cam_id: str | None,
+    explicit_snaps: Sequence[str],
+    use_latest_snapshot: bool,
+    snapshot_status: str | None,
+) -> tuple[tuple[str, ...], str | None]:
+    resolved_paths: list[str] = []
+    if captured_record is not None:
+        coordinator.stored_state.append_run_snapshot(
+            captured_record, primary_camera_id=primary_cam_id
+        )
+        if captured_path is not None:
+            resolved_paths.append(captured_path)
+    if explicit_snaps:
+        validated_explicit = _validate_updated_snapshot_paths(
+            explicit_snaps,
+            run_snapshots=coordinator.stored_state.current_run_snapshots,
+            existing_snapshot_paths=(),
+        )
+        for p in validated_explicit:
+            if p not in resolved_paths:
+                resolved_paths.append(p)
+    elif not resolved_paths and use_latest_snapshot:
+        if coordinator.stored_state.current_run_snapshots:
+            resolved_paths.append(coordinator.stored_state.current_run_snapshots[-1].file_path)
+            snapshot_status = "reused_latest"
+        else:
+            snapshot_status = "no_snapshot_available"
+    return tuple(resolved_paths[:MAX_JOURNAL_SNAPSHOT_PATHS]), snapshot_status
 
 
 async def async_add_journal_entry(
@@ -299,6 +374,9 @@ async def async_add_journal_entry(
     category: str = JOURNAL_CATEGORY_NOTE,
     attach_snapshot: bool = False,
     use_latest_snapshot: bool = False,
+    snapshot_path: str | None = None,
+    snapshot_paths: Sequence[str] | None = None,
+    camera_entity_id: str | None = None,
     timestamp: datetime | str | None = None,
     run_id: str | None = None,
     curing_container_ids: Sequence[str] | None = None,
@@ -316,6 +394,7 @@ async def async_add_journal_entry(
         else JOURNAL_CATEGORY_NOTE
     )
     burped_ids = _normalize_container_ids(curing_container_ids)
+    explicit_snaps = _merge_explicit_snapshot_args(snapshot_path, snapshot_paths)
 
     now_utc = dt_util.utcnow()
     parsed_ts = parse_journal_timestamp(timestamp)
@@ -347,6 +426,7 @@ async def async_add_journal_entry(
             parsed_ts=parsed_ts,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
+            snapshot_paths=explicit_snaps,
             burped_container_ids=burped_ids,
         )
 
@@ -377,15 +457,17 @@ async def async_add_journal_entry(
     else:
         temp_c, rh_pct, vpd_kpa = _live_climate_context(coordinator)
 
-    snapshot_path: str | None = None
+    captured_path: str | None = None
     snapshot_status: str | None = None
     captured_record: RunSnapshotRecord | None = None
+    primary_cam_id: str | None = None
     expected_run_id = coordinator.stored_state.current_run_id
     if attach_snapshot:
         (
             captured_record,
-            snapshot_path,
+            captured_path,
             snapshot_status,
+            primary_cam_id,
         ) = await _async_capture_attached_journal_snapshot(
             coordinator,
             is_backdated=is_backdated,
@@ -397,6 +479,7 @@ async def async_add_journal_entry(
             temp_c=temp_c,
             rh_pct=rh_pct,
             vpd_kpa=vpd_kpa,
+            camera_entity_id=camera_entity_id,
         )
 
     # Backfill and camera I/O ran unlocked; re-sync context and drop photo on run rollover.
@@ -414,16 +497,17 @@ async def async_add_journal_entry(
             if captured_record is not None:
                 discarded_snap_path = captured_record.file_path
                 snapshot_status = "discarded_run_changed"
-            snapshot_path = None
-            captured_record = None
-        elif captured_record is not None:
-            coordinator.stored_state.append_run_snapshot(captured_record)
-        elif use_latest_snapshot:
-            if coordinator.stored_state.current_run_snapshots:
-                snapshot_path = coordinator.stored_state.current_run_snapshots[-1].file_path
-                snapshot_status = "reused_latest"
-            else:
-                snapshot_status = "no_snapshot_available"
+            final_paths: tuple[str, ...] = ()
+        else:
+            final_paths, snapshot_status = _resolve_active_entry_snapshot_paths(
+                coordinator,
+                captured_record=captured_record,
+                captured_path=captured_path,
+                primary_cam_id=primary_cam_id,
+                explicit_snaps=explicit_snaps,
+                use_latest_snapshot=use_latest_snapshot,
+                snapshot_status=snapshot_status,
+            )
 
         entry = RunJournalEntry(
             entry_id=secrets.token_hex(6),
@@ -436,7 +520,8 @@ async def async_add_journal_entry(
             canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
             canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
             leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
-            snapshot_path=snapshot_path,
+            snapshot_path=final_paths[0] if final_paths else None,
+            snapshot_paths=final_paths,
             burped_container_ids=burped_ids,
         )
         coordinator.stored_state.current_run_journal = sort_and_bound_journal(
@@ -506,9 +591,9 @@ def _validate_updated_snapshot_path(
     raw_snapshot_path: Any,
     *,
     run_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
-    existing_snapshot_path: str | None,
+    existing_snapshot_paths: Sequence[str],
 ) -> str | None:
-    """Normalize and verify ``snapshot_path`` against the target run's persisted snapshots."""
+    """Normalize and verify one ``snapshot_path`` against the target run's persisted snapshots."""
     if not isinstance(raw_snapshot_path, str) or not raw_snapshot_path.strip():
         return None
     clean = raw_snapshot_path.strip().lstrip("/")
@@ -518,10 +603,9 @@ def _validate_updated_snapshot_path(
             translation_key="snapshot_not_found",
             translation_placeholders={"file_path": clean or raw_snapshot_path.strip()},
         )
-    # Restrict links to this run's snapshots (plus any existing link) to block cross-run paths.
+    # Restrict links to this run's snapshots (plus any existing links) to block cross-run paths.
     allowed = {s.file_path for s in run_snapshots}
-    if existing_snapshot_path is not None:
-        allowed.add(existing_snapshot_path)
+    allowed.update(existing_snapshot_paths)
     if clean not in allowed:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -529,6 +613,32 @@ def _validate_updated_snapshot_path(
             translation_placeholders={"file_path": clean},
         )
     return clean
+
+
+def _validate_updated_snapshot_paths(
+    raw_snapshot_paths: Any,
+    *,
+    run_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
+    existing_snapshot_paths: Sequence[str],
+) -> tuple[str, ...]:
+    """Normalize and verify a sequence of snapshot paths for one journal entry."""
+    if raw_snapshot_paths is None:
+        return ()
+    items = [raw_snapshot_paths] if isinstance(raw_snapshot_paths, str) else raw_snapshot_paths
+    if not isinstance(items, (list, tuple)):
+        return ()
+    validated: list[str] = []
+    for raw_item in items:
+        clean = _validate_updated_snapshot_path(
+            raw_item,
+            run_snapshots=run_snapshots,
+            existing_snapshot_paths=existing_snapshot_paths,
+        )
+        if clean is not None and clean not in validated:
+            validated.append(clean)
+            if len(validated) >= MAX_JOURNAL_SNAPSHOT_PATHS:
+                break
+    return tuple(validated)
 
 
 async def async_update_journal_entry(
@@ -539,6 +649,7 @@ async def async_update_journal_entry(
     category: Any = UNSET,
     timestamp: Any = UNSET,
     snapshot_path: Any = UNSET,
+    snapshot_paths: Any = UNSET,
     run_id: str | None = None,
 ) -> tuple[RunJournalEntry, str]:
     """Edit an existing grow journal entry on an active or archived run."""
@@ -585,15 +696,21 @@ async def async_update_journal_entry(
             if cur_is_active
             else (cur_arch.snapshots if cur_arch is not None else ())
         )
-        next_snap = (
-            _validate_updated_snapshot_path(
+        if snapshot_paths is not UNSET:
+            next_paths = _validate_updated_snapshot_paths(
+                snapshot_paths,
+                run_snapshots=run_snapshots,
+                existing_snapshot_paths=cur_existing.snapshot_paths,
+            )
+        elif snapshot_path is not UNSET:
+            single = _validate_updated_snapshot_path(
                 snapshot_path,
                 run_snapshots=run_snapshots,
-                existing_snapshot_path=cur_existing.snapshot_path,
+                existing_snapshot_paths=cur_existing.snapshot_paths,
             )
-            if snapshot_path is not UNSET
-            else cur_existing.snapshot_path
-        )
+            next_paths = (single,) if single is not None else ()
+        else:
+            next_paths = cur_existing.snapshot_paths
         updated = replace(
             cur_existing,
             timestamp_utc=ts_update[0] if ts_update is not None else cur_existing.timestamp_utc,
@@ -607,7 +724,8 @@ async def async_update_journal_entry(
             canopy_temp_c=ts_update[4] if ts_update is not None else cur_existing.canopy_temp_c,
             canopy_rh_pct=ts_update[5] if ts_update is not None else cur_existing.canopy_rh_pct,
             leaf_vpd_kpa=ts_update[6] if ts_update is not None else cur_existing.leaf_vpd_kpa,
-            snapshot_path=next_snap,
+            snapshot_path=next_paths[0] if next_paths else None,
+            snapshot_paths=next_paths,
         )
         if cur_is_active:
             items = list(coordinator.stored_state.current_run_journal)

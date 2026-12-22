@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Multi-camera growboxes (up to 4 cameras), photo metadata (`update_snapshot`) & multi-photo journal backend (`#24` + `#27` Backend & Migration):**
+  Extended Growbox **Options → Camera & Timelapse** with an optional label on
+  the primary camera plus a collapsible **Additional cameras** section for up
+  to 3 secondary `camera.*` or `image.*` entities (`tent_cameras`, max 4 per
+  growbox, keeping `tent_camera` mirrored to the primary camera and migrating
+  existing v1.7 entries automatically via `CONFIG_ENTRY_MINOR_VERSION = 8`).
+  Upgraded scheduled and manual snapshot capture to run sequentially across all
+  configured cameras behind one shared flowering dark-period light-leak guard,
+  with per-camera slot deduplication, independent per-camera failure cooldowns,
+  a per-camera `500`-snapshot retention cap, and per-camera timelapse GIFs
+  (`timelapse.gif` + `timelapse_<camera_slug>.gif`). Extended persisted
+  snapshots (`STORAGE_MINOR_VERSION = 21`) with `camera_id`, `camera_label`,
+  `note` (up to `500` chars), `starred`, and `exclude_from_timelapse` (skipped
+  during timelapse builds while remaining on disk and in the gallery), added
+  the `kraut_control.update_snapshot` service action, extended journal entries
+  with multi-photo `snapshot_paths` (up to `8` photos, preserving
+  `snapshot_path` backward compatibility), and updated `report.json`
+  (`grow-report.v1.schema.json`), Markdown reports, per-camera ZIP folders,
+  repair flows, and the `kraut_control/journal` WebSocket contract.
+
 - **Settings Hub inline option editing, shared value-spec catalog, per-row resets & JSON export/import (`#26` Stages 2–3):**
   Upgraded `settings_catalog.py` into the shared single source of truth for
   scalar setting types, defaults, numeric bounds, and allowed options

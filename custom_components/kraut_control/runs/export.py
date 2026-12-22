@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ..advisors.setup import evaluate_setup_advisor
+from ..cameras import ConfiguredCamera, resolve_configured_cameras
 from ..coercion import safe_float
 from ..const import (
     CONF_CAMERA_TIMELAPSE_GIF,
@@ -61,7 +62,10 @@ from .export_schema import (
 from .journal import journal_entry_to_dict
 from .metrics import compute_run_summary_view, resolve_run_display_name, run_display_name
 from .repository import runs_of
-from .snapshots import async_generate_run_timelapse
+from .snapshots import (
+    async_generate_run_timelapse,
+    timelapse_rel_path_for_run,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -143,30 +147,86 @@ def _select_runs_for_export(
     return [_archived_run_to_dict(resolved.archived, currency=currency)]
 
 
+def _group_export_snapshot_paths_by_camera(
+    snaps: Sequence[Mapping[str, Any]],
+    *,
+    configured_cameras: Sequence[ConfiguredCamera] = (),
+) -> list[tuple[str | None, bool, list[str]]]:
+    """Group non-excluded exported snapshot paths per camera (primary camera first)."""
+    primary_id = configured_cameras[0].entity_id if configured_cameras else None
+    ordered_buckets: dict[str | None, list[str]] = {}
+    for cam in configured_cameras:
+        ordered_buckets[cam.entity_id] = []
+    for snap in snaps:
+        if snap.get("exclude_from_timelapse"):
+            continue
+        fp = snap.get("file_path")
+        if not isinstance(fp, str) or not fp:
+            continue
+        raw_cam = snap.get("camera_id")
+        cam_key = raw_cam if isinstance(raw_cam, str) and raw_cam else primary_id
+        ordered_buckets.setdefault(cam_key, []).append(fp)
+
+    groups: list[tuple[str | None, bool, list[str]]] = []
+    seen_primary = False
+    for cam in configured_cameras:
+        paths = ordered_buckets.pop(cam.entity_id, [])
+        if paths:
+            groups.append((cam.entity_id, cam.is_primary, paths))
+        if cam.is_primary:
+            seen_primary = True
+    for cam_key, paths in ordered_buckets.items():
+        if not paths:
+            continue
+        is_primary = not seen_primary
+        seen_primary = True
+        groups.append((cam_key, is_primary, paths))
+    return groups
+
+
 async def _async_attach_export_timelapses(
     hass: HomeAssistant,
     *,
     growbox_name: str,
     selected_runs: list[ExportRun],
+    configured_cameras: Sequence[ConfiguredCamera] = (),
 ) -> None:
     for run_dict in selected_runs:
         snaps = run_dict.get("snapshots") or []
         if len(snaps) < 2:
             continue
-        rel_paths = [str(s["file_path"]) for s in snaps if s.get("file_path")]
         run_id_str = str(run_dict.get("run_id") or "run")
-        try:
-            timelapse_rel = await async_generate_run_timelapse(
-                hass,
-                growbox_name=growbox_name,
-                run_id=run_id_str,
-                snapshot_rel_paths=rel_paths,
+        groups = _group_export_snapshot_paths_by_camera(
+            snaps, configured_cameras=configured_cameras
+        )
+        tl_map: dict[str, str] = dict(run_dict.get("timelapse_paths") or {})
+        for cam_id, is_primary, rel_paths in groups:
+            if len(rel_paths) < 2:
+                continue
+            out_rel = timelapse_rel_path_for_run(
+                growbox_name,
+                run_id_str,
+                camera_id=cam_id,
+                is_primary=is_primary,
             )
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Timelapse GIF generation failed for %s: %s", run_id_str, err)
-            timelapse_rel = None
-        if timelapse_rel is not None:
-            run_dict["timelapse_path"] = timelapse_rel
+            try:
+                timelapse_rel = await async_generate_run_timelapse(
+                    hass,
+                    growbox_name=growbox_name,
+                    run_id=run_id_str,
+                    snapshot_rel_paths=rel_paths,
+                    output_rel_path=out_rel,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Timelapse GIF generation failed for %s: %s", run_id_str, err)
+                timelapse_rel = None
+            if timelapse_rel is not None:
+                if is_primary:
+                    run_dict["timelapse_path"] = timelapse_rel
+                if cam_id is not None:
+                    tl_map[cam_id] = timelapse_rel
+        if len(tl_map) > 1 or any(v != run_dict.get("timelapse_path") for v in tl_map.values()):
+            run_dict["timelapse_paths"] = tl_map
 
 
 async def async_build_growbox_export(
@@ -246,6 +306,7 @@ async def async_build_growbox_export(
             hass,
             growbox_name=growbox_name,
             selected_runs=selected_runs,
+            configured_cameras=resolve_configured_cameras(entry.options),
         )
 
     advisor_dict: ExportSetupAdvisor | None = None
@@ -417,6 +478,80 @@ def _append_run_phases_and_stats(lines: list[str], run: Mapping[str, Any]) -> No
         lines.append("")
 
 
+def _format_journal_photo_suffix(
+    j_item: Mapping[str, Any],
+    map_media: Any,
+) -> str:
+    raw_paths = j_item.get("snapshot_paths")
+    j_photos: list[str] = (
+        [str(p) for p in raw_paths if isinstance(p, str) and p]
+        if isinstance(raw_paths, list) and raw_paths
+        else ([str(j_item["snapshot_path"])] if j_item.get("snapshot_path") else [])
+    )
+    if len(j_photos) == 1:
+        return f" ([photo](./{map_media(j_photos[0])}))"
+    if len(j_photos) > 1:
+        links = ", ".join(
+            f"[photo {idx}](./{map_media(p)})" for idx, p in enumerate(j_photos, start=1)
+        )
+        return f" ({links})"
+    return ""
+
+
+def _append_run_timelapse_markdown(
+    lines: list[str],
+    run: Mapping[str, Any],
+    map_media: Any,
+) -> None:
+    primary_tl = run.get("timelapse_path")
+    extra_tls = run.get("timelapse_paths")
+    tl_entries: list[tuple[str | None, str]] = []
+    seen_tl: set[str] = set()
+    if isinstance(primary_tl, str) and primary_tl:
+        tl_entries.append((None, primary_tl))
+        seen_tl.add(primary_tl)
+    if isinstance(extra_tls, Mapping):
+        for cam_id, tl_rel in extra_tls.items():
+            if isinstance(tl_rel, str) and tl_rel and tl_rel not in seen_tl:
+                tl_entries.append((str(cam_id), tl_rel))
+                seen_tl.add(tl_rel)
+    if not tl_entries:
+        return
+    tl_title = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
+    lines.extend(["#### Timelapse", ""])
+    for cam_id, tl_rel in tl_entries:
+        suffix = f" ({_md_inline(cam_id)})" if cam_id else ""
+        lines.append(f"![Timelapse — {tl_title}{suffix}](./{map_media(tl_rel)})")
+        lines.append("")
+
+
+def _append_run_photos_markdown(
+    lines: list[str],
+    snaps: Sequence[Mapping[str, Any]],
+    map_media: Any,
+) -> None:
+    if not snaps:
+        return
+    lines.extend([f"#### Grow Photos ({len(snaps)})", ""])
+    for snap in snaps:
+        caption_parts = [
+            f"Day {snap.get('run_day', 1)}",
+            f"{snap.get('phase', '')} (day {snap.get('phase_day', 1)})",
+        ]
+        cam_label = snap.get("camera_label") or snap.get("camera_id")
+        if isinstance(cam_label, str) and cam_label.strip():
+            caption_parts.append(_md_inline(cam_label))
+        if snap.get("starred"):
+            caption_parts.append("★")
+        if metric_str := _format_climate_metric_triplet(snap):
+            caption_parts.append(metric_str)
+        caption = " · ".join(caption_parts)
+        lines.append(f"![{caption}](./{map_media(str(snap['file_path']))})")
+        if isinstance(snap.get("note"), str) and snap["note"].strip():
+            lines.append(f"_{_md_inline(snap['note'])}_")
+        lines.append("")
+
+
 def _append_run_journal_and_media(
     lines: list[str],
     run: Mapping[str, Any],
@@ -445,38 +580,12 @@ def _append_run_journal_and_media(
             ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
             prefix = f"`{ts_short}` · " if ts_short else ""
             text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
-            photo_suffix = (
-                f" ([photo](./{_map_media(str(j_item['snapshot_path']))}))"
-                if j_item.get("snapshot_path")
-                else ""
-            )
+            photo_suffix = _format_journal_photo_suffix(j_item, _map_media)
             lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
         lines.append("")
 
-    if run.get("timelapse_path"):
-        tl_title = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))
-        lines.extend(
-            [
-                "#### Timelapse",
-                "",
-                f"![Timelapse — {tl_title}](./{_map_media(str(run['timelapse_path']))})",
-                "",
-            ]
-        )
-
-    snaps = run.get("snapshots") or []
-    if snaps:
-        lines.extend([f"#### Grow Photos ({len(snaps)})", ""])
-        for snap in snaps:
-            caption_parts = [
-                f"Day {snap.get('run_day', 1)}",
-                f"{snap.get('phase', '')} (day {snap.get('phase_day', 1)})",
-            ]
-            if metric_str := _format_climate_metric_triplet(snap):
-                caption_parts.append(metric_str)
-            caption = " · ".join(caption_parts)
-            lines.append(f"![{caption}](./{_map_media(str(snap['file_path']))})")
-            lines.append("")
+    _append_run_timelapse_markdown(lines, run, _map_media)
+    _append_run_photos_markdown(lines, run.get("snapshots") or (), _map_media)
 
 
 def _append_setup_advisor_markdown(lines: list[str], advisor: Mapping[str, Any]) -> None:
@@ -694,6 +803,11 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
         "canopy_temp_c": rec.canopy_temp_c,
         "canopy_rh_pct": rec.canopy_rh_pct,
         "leaf_vpd_kpa": rec.leaf_vpd_kpa,
+        "camera_id": rec.camera_id,
+        "camera_label": rec.camera_label,
+        "note": rec.note,
+        "starred": rec.starred,
+        "exclude_from_timelapse": rec.exclude_from_timelapse,
     }
 
 
@@ -744,6 +858,10 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         "export_path": run.export_path,
         "statistics": {},
     }
+    if run.timelapse_paths:
+        out["timelapse_paths"] = {
+            cam_id: rel_path for cam_id, rel_path in run.timelapse_paths if cam_id and rel_path
+        }
     if run.role_energy_kwh:
         out["role_energy_kwh"] = {
             role: round(kwh, 4) for role, kwh in run.role_energy_kwh if role and kwh > 0.0

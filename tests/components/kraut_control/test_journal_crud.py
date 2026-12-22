@@ -1656,6 +1656,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         coord.stored_state.current_run_journal[0] = dc_replace(
             coord.stored_state.current_run_journal[0],
             snapshot_path=None,
+            snapshot_paths=(),
         )
         return 24.5, 52.0, 1.15
 
@@ -1893,3 +1894,237 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         )
         is None
     )
+
+
+async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify multi-photo journal CRUD, partial unlink on snapshot delete, Markdown & WS cameras."""
+    from custom_components.kraut_control.const import (
+        CONF_TENT_CAMERA,
+        CONF_TENT_CAMERAS,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        SERVICE_DELETE_SNAPSHOT,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+    )
+    from custom_components.kraut_control.frontend.widgets.journal import build_journal_response
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
+    from custom_components.kraut_control.runs.export import (
+        RUN_SELECTION_CURRENT,
+        async_build_growbox_export,
+        format_export_markdown,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="MultiPhoto Journal Tent")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_TENT_CAMERA: "camera.main",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.main", "label": "Main"},
+                {"entity_id": "camera.close", "label": "Close-up"},
+            ],
+        },
+    )
+    coord = entry.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+    s1 = RunSnapshotRecord(
+        captured_at=now - timedelta(hours=2),
+        file_path="snapshots/multiphoto_journal_tent/run_001/d1.jpg",
+        run_day=5,
+        phase="early_flower",
+        phase_day=3,
+        camera_id="camera.main",
+        camera_label="Main",
+        note="Canopy check",
+        starred=True,
+    )
+    s2 = RunSnapshotRecord(
+        captured_at=now - timedelta(hours=1),
+        file_path="snapshots/multiphoto_journal_tent/run_001/d1_close.jpg",
+        run_day=5,
+        phase="early_flower",
+        phase_day=3,
+        camera_id="camera.close",
+        camera_label="Close-up",
+    )
+    coord.stored_state.current_run_snapshots = [s1, s2]
+
+    # 1) Create a journal entry linked to BOTH photos via snapshot_paths.
+    add_res = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": "sensor.multiphoto_journal_tent_controller_status",
+            "text": "Checked canopy and close-up trichomes",
+            "category": "milestone",
+            "snapshot_paths": [s1.file_path, s2.file_path],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(add_res, dict)
+    entry_out = add_res["entry"]
+    assert entry_out["snapshot_path"] == s1.file_path
+    assert entry_out["snapshot_paths"] == [s1.file_path, s2.file_path]
+    entry_id = str(entry_out["entry_id"])
+
+    # 2) WS journal payload exposes cameras[], snapshot metadata, and multi-photo timeline item
+    #    without duplicating linked snapshots as standalone timeline cards.
+    payload = build_journal_response(hass, growbox="MultiPhoto Journal Tent", language="en")
+    assert payload["found"] is True
+    assert len(payload["cameras"]) == 2
+    assert payload["cameras"][0]["entity_id"] == "camera.main"
+    assert payload["cameras"][0]["label"] == "Main"
+    assert payload["cameras"][0]["snapshot_count"] == 1
+    assert payload["cameras"][1]["entity_id"] == "camera.close"
+    assert payload["snapshots"][0]["starred"] is True
+    assert payload["snapshots"][0]["note"] == "Canopy check"
+    j_timeline = [t for t in payload["timeline"] if t["kind"] == "journal"]
+    assert len(j_timeline) == 1
+    assert j_timeline[0]["snapshot_paths"] == [s1.file_path, s2.file_path]
+    assert len(j_timeline[0]["image_urls"]) == 2
+    assert [t for t in payload["timeline"] if t["kind"] == "snapshot"] == []
+
+    # Markdown renders multi-photo links ([photo 1](...), [photo 2](...)).
+    exp = await async_build_growbox_export(
+        hass,
+        entry,
+        coord.stored_state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=False,
+        include_timelapse=False,
+        now_utc=now,
+    )
+    md = format_export_markdown([exp])
+    assert "[photo 1](" in md and "[photo 2](" in md
+
+    # 3) Deleting s1 unlinks only s1 and promotes s2 to snapshot_path!
+    del_res = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_DELETE_SNAPSHOT,
+        {
+            "entity_id": "sensor.multiphoto_journal_tent_controller_status",
+            "file_path": s1.file_path,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(del_res, dict)
+    assert del_res["snapshot"]["unlinked_journal_entries"] == 1
+    assert coord.stored_state.current_run_journal[0].snapshot_path == s2.file_path
+    assert coord.stored_state.current_run_journal[0].snapshot_paths == (s2.file_path,)
+
+    # 4) update_journal_entry with snapshot_paths=[] clears all photo attachments.
+    upd_res = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {
+            "entity_id": "sensor.multiphoto_journal_tent_controller_status",
+            "entry_id": entry_id,
+            "snapshot_paths": [],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(upd_res, dict)
+    assert upd_res["entry"]["snapshot_path"] is None
+    assert upd_res["entry"]["snapshot_paths"] == []
+
+    # 5) attach_snapshot with explicit secondary camera_entity_id captures from that camera,
+    #    and unknown camera_entity_id raises ServiceValidationError.
+    with (
+        patch.object(coord, "camera_capture_block_key", return_value=None),
+        patch(
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
+            new=AsyncMock(return_value=_jpeg_bytes()),
+        ),
+    ):
+        sec_res = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": "sensor.multiphoto_journal_tent_controller_status",
+                "text": "Live close-up capture",
+                "attach_snapshot": True,
+                "camera_entity_id": "camera.close",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert isinstance(sec_res, dict)
+        assert sec_res["entry"]["snapshot_status"] == "captured"
+        assert "camera_close" in str(sec_res["entry"]["snapshot_path"])
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_ADD_JOURNAL_ENTRY,
+                {
+                    "entity_id": "sensor.multiphoto_journal_tent_controller_status",
+                    "text": "Bad cam capture",
+                    "attach_snapshot": True,
+                    "camera_entity_id": "camera.does_not_exist",
+                },
+                blocking=True,
+                return_response=True,
+            )
+
+    # 6) Explicit single snapshot_path on add_journal_entry, archived snapshot_paths attach,
+    #    resolve_active_timelapse_rel_path helper, and _validate_updated_snapshot_paths edge cases.
+    from custom_components.kraut_control.frontend.widgets.journal import (
+        resolve_active_timelapse_rel_path,
+    )
+    from custom_components.kraut_control.runs.journal_service import (
+        _validate_updated_snapshot_paths,
+    )
+
+    assert resolve_active_timelapse_rel_path(hass, growbox="MultiPhoto Journal Tent") is not None
+    assert (
+        _validate_updated_snapshot_paths(None, run_snapshots=[], existing_snapshot_paths=()) == ()
+    )
+    assert _validate_updated_snapshot_paths(123, run_snapshots=[], existing_snapshot_paths=()) == ()
+    many_snaps = [
+        RunSnapshotRecord(
+            captured_at=now,
+            file_path=f"snapshots/t/r1/f{i}.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+        )
+        for i in range(10)
+    ]
+    capped = _validate_updated_snapshot_paths(
+        [r.file_path for r in many_snaps],
+        run_snapshots=many_snaps,
+        existing_snapshot_paths=(),
+    )
+    assert len(capped) == 8
+
+    single_add, _, _ = await coord.async_add_journal_entry(
+        text="Single explicit photo",
+        snapshot_path=s2.file_path,
+    )
+    assert single_add.snapshot_paths == (s2.file_path,)
+
+    # Archive, start run-002, then attach explicit snapshot_paths to archived run-001 + query WS payload.
+    with patch(
+        "custom_components.kraut_control.coordinator.dt_util.utcnow",
+        return_value=now + timedelta(days=1),
+    ):
+        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+        await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    arch_entry, _, arch_rid = await coord.async_add_journal_entry(
+        text="Retroactive photo note",
+        run_id="run-001",
+        snapshot_paths=[s2.file_path],
+    )
+    assert arch_rid == "run-001"
+    assert arch_entry.snapshot_paths == (s2.file_path,)
+    arch_payload = build_journal_response(
+        hass, growbox="MultiPhoto Journal Tent", run_id="run-001", language="en"
+    )
+    assert arch_payload["found"] is True
+    assert len(arch_payload["cameras"]) == 2

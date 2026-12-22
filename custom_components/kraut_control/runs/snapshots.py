@@ -8,6 +8,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -16,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
 from PIL import Image, ImageOps
 
+from ..cameras import ConfiguredCamera, camera_slug
 from ..const import (
     EXPORT_DIR_NAME,
     SNAPSHOT_JPEG_QUALITY,
@@ -412,6 +414,8 @@ async def async_capture_run_snapshot(
     canopy_temp_c: float | None = None,
     canopy_rh_pct: float | None = None,
     leaf_vpd_kpa: float | None = None,
+    camera_label: str | None = None,
+    include_camera_slug_in_filename: bool = False,
 ) -> RunSnapshotRecord | None:
     """Capture a JPEG snapshot from ``camera_entity_id`` and save it under exports."""
     raw_bytes = await async_fetch_camera_bytes(hass, camera_entity_id)
@@ -421,7 +425,11 @@ async def async_capture_run_snapshot(
     gb_slug = slugify(growbox_name) or "growbox"
     run_slug = slugify(run_id) or "run"
     stamp = now_utc.strftime("%Y%m%d_%H%M%S")
-    base_name = f"day{max(1, run_day):03d}_{stamp}"
+    base_name = (
+        f"day{max(1, run_day):03d}_{stamp}_{camera_slug(camera_entity_id)}"
+        if include_camera_slug_in_filename
+        else f"day{max(1, run_day):03d}_{stamp}"
+    )
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
 
@@ -447,6 +455,8 @@ async def async_capture_run_snapshot(
         canopy_temp_c=canopy_temp_c,
         canopy_rh_pct=canopy_rh_pct,
         leaf_vpd_kpa=leaf_vpd_kpa,
+        camera_id=camera_entity_id,
+        camera_label=camera_label,
     )
 
 
@@ -456,11 +466,12 @@ async def async_generate_run_timelapse(
     growbox_name: str,
     run_id: str,
     snapshot_rel_paths: Sequence[str],
+    output_rel_path: str | None = None,
 ) -> str | None:
     """Generate (or refresh) a run's timelapse GIF in the executor and return its relative path."""
     if len(snapshot_rel_paths) < 2:
         return None
-    output_rel = timelapse_rel_path_for_run(growbox_name, run_id)
+    output_rel = output_rel_path or timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     return await hass.async_add_executor_job(
         build_timelapse_gif,
@@ -563,11 +574,112 @@ async def async_ensure_run_timelapse(
 _DELETABLE_SNAPSHOT_SUFFIXES = frozenset({".jpg", ".jpeg", ".gif"})
 
 
-def timelapse_rel_path_for_run(growbox_name: str, run_id: str) -> str:
-    """Return canonical relative export path for a run's ``timelapse.gif``."""
+@dataclass(frozen=True, slots=True)
+class CameraSnapshotBucket:
+    """Chronological snapshots grouped for one camera (configured or historical)."""
+
+    camera_id: str | None
+    label: str | None
+    slug: str
+    is_primary: bool
+    snapshots: tuple[RunSnapshotRecord, ...]
+
+
+def filter_timelapse_snapshots(
+    snapshots: Sequence[RunSnapshotRecord],
+    *,
+    camera_id: str | None = None,
+    primary_camera_id: str | None = None,
+) -> list[str]:
+    """Return non-excluded snapshot paths for timelapse generation (optionally per camera)."""
+    paths: list[str] = []
+    for rec in snapshots:
+        if rec.exclude_from_timelapse or not rec.file_path:
+            continue
+        if camera_id is not None:
+            matches = rec.camera_id == camera_id or (
+                camera_id == primary_camera_id and rec.camera_id is None
+            )
+            if not matches:
+                continue
+        paths.append(rec.file_path)
+    return paths
+
+
+def group_snapshots_by_camera(
+    snapshots: Sequence[RunSnapshotRecord],
+    *,
+    configured_cameras: Sequence[ConfiguredCamera] = (),
+) -> list[CameraSnapshotBucket]:
+    """Group ``snapshots`` deterministically by camera, keeping primary first.
+
+    Legacy snapshots without ``camera_id`` fold into the primary configured camera
+    (or form a standalone primary bucket when no cameras are configured).
+    """
+    primary_cam = configured_cameras[0] if configured_cameras else None
+    grouped: dict[str | None, list[RunSnapshotRecord]] = {}
+    labels_by_id: dict[str | None, str | None] = {}
+
+    for cam in configured_cameras:
+        grouped[cam.entity_id] = []
+        labels_by_id[cam.entity_id] = cam.label
+
+    for rec in snapshots:
+        key = rec.camera_id
+        if key is None and primary_cam is not None:
+            key = primary_cam.entity_id
+        if key not in grouped:
+            grouped[key] = []
+            labels_by_id[key] = rec.camera_label
+        elif labels_by_id.get(key) is None and rec.camera_label is not None:
+            labels_by_id[key] = rec.camera_label
+        grouped[key].append(rec)
+
+    buckets: list[CameraSnapshotBucket] = []
+    seen_primary = False
+    for cam in configured_cameras:
+        buckets.append(
+            CameraSnapshotBucket(
+                camera_id=cam.entity_id,
+                label=labels_by_id.get(cam.entity_id),
+                slug=cam.slug,
+                is_primary=cam.is_primary,
+                snapshots=tuple(grouped.pop(cam.entity_id, ())),
+            )
+        )
+        if cam.is_primary:
+            seen_primary = True
+
+    for key, recs in grouped.items():
+        if not recs:
+            continue
+        is_primary = not seen_primary
+        seen_primary = True
+        buckets.append(
+            CameraSnapshotBucket(
+                camera_id=key,
+                label=labels_by_id.get(key),
+                slug=camera_slug(key) if key is not None else "primary",
+                is_primary=is_primary,
+                snapshots=tuple(recs),
+            )
+        )
+    return buckets
+
+
+def timelapse_rel_path_for_run(
+    growbox_name: str,
+    run_id: str,
+    *,
+    camera_id: str | None = None,
+    is_primary: bool = True,
+) -> str:
+    """Return canonical relative export path for a run's timelapse GIF (per camera)."""
     gb_slug = slugify(growbox_name) or "growbox"
     run_slug = slugify(run_id) or "run"
-    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    if is_primary or camera_id is None:
+        return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse_{camera_slug(camera_id)}.gif"
 
 
 def _resolve_verified_snapshot_target(export_dir: Path, rel_path: str) -> Path | None:
