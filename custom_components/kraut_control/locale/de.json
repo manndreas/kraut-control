@@ -73,8 +73,6 @@
       "passive_exhaust_modulation": "passive VPD-/Feuchteregelung",
       "odor_baseline": "Grundabluft für Geruchsschutz",
       "retain_heat_or_moisture": "Abluft reduziert (Wärme/Feuchte halten)",
-      "quiet_hours_exhaust_cap": "Nachtruhe-Abluftbegrenzung",
-      "quiet_hours_circulation_cap": "Nachtruhe-Umluftbegrenzung",
       "canopy_circulation": "Blätterdach-Umluft",
       "canopy_baseline_breeze": "Blätterdach-Grundumluft",
       "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
@@ -224,6 +222,7 @@
       "run_finished": "Grow-Durchgang abgeschlossen → {to_state}",
       "carbon_filter_replaced": "Aktivkohlefilter gewechselt (von {detail} h zurückgesetzt)",
       "journal_entry": "Tagebuch ({category}): {detail}",
+      "action_hint": "Handlungshinweis: {hint}",
       "command_adjusted": "{subject} angepasst",
       "command_adjusted_reason": "{subject} angepasst ({reason})",
       "command_sent": "Steuerbefehl gesendet"
@@ -443,7 +442,21 @@
     "status_fault_tip": "Aktuell {actual} — folgt Ziel {target} nicht",
     "status_target_prefix": "Ziel",
     "status_held_prefix": "Autopilot",
-    "status_value_tip_label": "Ist- und Sollzustand"
+    "status_value_tip_label": "Ist- und Sollzustand",
+    "limit_user_max": "Begrenzt: max. {pct} %",
+    "limit_user_min": "Begrenzt: min. {pct} %",
+    "limit_quiet_hours": "Begrenzt: Nachtruhe {pct} %",
+    "limit_drying_cap": "Begrenzt: Trocknung {pct} %",
+    "limit_lung_room_cap": "Begrenzt: Raum {pct} %",
+    "limit_light_max": "Begrenzt: max. {pct} %",
+    "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
+    "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
+    "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
+    "limit_open_setting": "Einstellung öffnen",
+    "capacity_at_capacity": "Am Limit",
+    "capacity_at_capacity_tooltip": "Läuft dauerhaft mit maximaler Nutzleistung, während das Klima außerhalb des Zielbands bleibt.",
+    "capacity_idle_overshoot": "Taktet / überdimensioniert",
+    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt."
   },
   "journal_card": {
     "title": "Grow-Tagebuch & Timeline",
@@ -660,9 +673,29 @@
         "title": "Boden-Wasserlecksensor (P0-Flutschutz)",
         "reason": "Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor — ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei."
       },
+      "raise_exhaust_limit": {
+        "title": "Maximale Abluft oder Nachtruhe-Grenze anheben",
+        "reason": "Die Abluft wurde {pct} % der letzten {observed} h durch das Maximum oder die Nachtruhe-Grenze gebremst, während das Klima außerhalb des Zielbands lag — das Anheben dieser Regler erschließt mehr Kühl- und Entfeuchtungsleistung, bevor neue Hardware nötig ist."
+      },
+      "raise_circulation_limit": {
+        "title": "Maximale Umluft oder Nachtruhe-Grenze anheben",
+        "reason": "Die Blätterdach-Umluft wurde {pct} % der letzten {observed} h bei hoher Feuchte oder Wärme durch das Maximum, die Nachtruhe oder das Trocknungs-Limit begrenzt — prüfe, ob Lautstärke und Luftstrom eine höhere Grenze zulassen."
+      },
+      "raise_light_limit": {
+        "title": "Maximale Grow-Licht-Intensität anheben",
+        "reason": "Die Grow-Lampe wurde {pct} % der letzten {observed} h durch dein Intensitäts-Limit begrenzt, während der gemessene PPFD unter dem Zielband lag — hebe den Regler für die maximale Lichtintensität an, sofern die Temperatur es zulässt."
+      },
+      "raise_lung_ventilation_limit": {
+        "title": "Lung-Room-Raumlüftung oder Nachtruhe-Limit anheben",
+        "reason": "Die Raumlüftung im Lung Room wurde {pct} % der letzten {observed} h durch dein Lüftungs- oder Nachtruhe-Limit gebremst, während das Zelt Unterstützung brauchte — ein höheres Limit nutzt mehr kostenlosen Luftaustausch."
+      },
       "add_dehumidifier": {
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
         "reason": "Die Zeltfeuchte lag {pct} % der letzten {observed} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
+      },
+      "dehumidifier_at_capacity": {
+        "title": "Luftentfeuchter am Kapazitätslimit",
+        "reason": "Die Luftfeuchte blieb {pct} % der letzten {observed} h trotz dauerhaft laufendem Entfeuchter über dem Zielband — Luftaustausch im Lung Room prüfen, offene Wasserflächen reduzieren oder leistungsstärkeren Entfeuchter einplanen."
       },
       "add_dome_or_humidifier": {
         "title": "Anzuchthaube (Dome) oder Luftbefeuchter",
@@ -679,6 +712,30 @@
       "add_heater": {
         "title": "Zeltheizung oder Heizmatte",
         "reason": "Die Zelt-Temperatur lag {pct} % der letzten {observed} h unter dem Zielband ohne aktive Heizung."
+      },
+      "heater_at_capacity": {
+        "title": "Heizung am Kapazitätslimit",
+        "reason": "Die Zelt-Temperatur blieb {pct} % der letzten {observed} h trotz dauerhafter Heizung unter dem Zielband — kalte Zuluftwege dämmen, Lung Room leicht vorwärmen oder höhere Heizleistung einplanen."
+      },
+      "exhaust_at_capacity": {
+        "title": "Abluft am Kapazitätslimit",
+        "reason": "Die Abluft lief {pct} % der letzten {observed} h nahe 100 %, obwohl die Zuluft noch kühlen oder trocknen konnte — AKF-Widerstand und Schlauchbögen prüfen oder leistungsstärkeren EC-Rohrventilator wählen."
+      },
+      "light_too_weak": {
+        "title": "Grow-Lampe bei 100 % unter PPFD-Ziel",
+        "reason": "Die Grow-Lampe lief {pct} % der letzten {observed} h auf vollen 100 %, während der gemessene PPFD unter dem Phasen-Zielband lag — Lampenabstand verringern, sofern die Temperatur es zulässt, oder stärkere LED einplanen."
+      },
+      "light_thermally_limited": {
+        "title": "Grow-Lampe häufig durch Hitzeschutz gedimmt",
+        "reason": "Das thermische P1-Dimmen reduzierte die Lichtleistung {pct} % der letzten {observed} h — Kühlung oder Abluft verbessern, LED-Treiber auslagern oder die Lichtphase in kühlere Nachtstunden verlegen."
+      },
+      "oversized_appliance_short_cycling": {
+        "title": "Klimagerät taktet häufig oder überschwingt Zielband (Info)",
+        "reason": "Ein An-/Aus-Klimagerät zeigte häufiges Takten oder wiederholtes Überschwingen ({pct} %-Index über {observed} h) — Vorkonditionierung im Lung Room oder ein kleineres bzw. stufenlos regelbares Gerät glättet den Verlauf."
+      },
+      "oversized_exhaust_fan": {
+        "title": "Abluft überwiegend auf Minimalstufe (Info)",
+        "reason": "Die Abluft lief {pct} % der Lichtstunden über {observed} h auf Minimalstufe bei stabilem Zielklima — dein Lüfter hat reichlich Reserve; prüfe, ob die Minimalstufe noch sicheren Unterdruck am AKF hält."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmbare Grow-LED (0–10 V / PWM)",
@@ -703,8 +760,43 @@
       "add_outdoor_humidity_sensor": {
         "title": "Außenfeuchte-Sensor oder Wetter-Entität für Raumlüftung",
         "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft — Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
+      },
+      "frequent_manual_action_hints": {
+        "title": "Häufige manuelle Lüftungshinweise (Info)",
+        "reason": "Manuelle Lüftungs- oder Klimahinweise wurden in den letzten {observed} h {count}-mal ausgelöst — automatische Lung-Room-Lüftung oder gezielte Klimatisierung kann manuelle Eingriffe reduzieren."
       }
     }
+  },
+  "action_hints": {
+    "open_window_cool_title": "Fenster zum Kühlen öffnen",
+    "open_window_cool_detail": "Die Außenluft ist kühler als der Raum, während die automatische Kühlung am Limit läuft.",
+    "open_window_cool_detail_if_closed": "Falls das Fenster noch geschlossen ist, bringt Öffnen kühlere Außenluft, während die Kühlung am Limit läuft.",
+    "open_window_dry_title": "Fenster zum Entfeuchten öffnen",
+    "open_window_dry_detail": "Die Außenluft enthält weniger Feuchte als der Raum, während die Entfeuchtung am Limit läuft.",
+    "open_window_dry_detail_if_closed": "Falls das Fenster noch geschlossen ist, bringt Öffnen trockenere Außenluft, während die Entfeuchtung am Limit läuft.",
+    "close_window_heat_title": "Fenster schließen (Wärme halten)",
+    "close_window_heat_detail": "Das Fenster ist geöffnet, während die Zelt-Temperatur unter dem Zielband liegt und es draußen kälter ist.",
+    "refill_or_empty_appliance_title": "Befeuchter-/Entfeuchter-Tank prüfen",
+    "refill_or_empty_appliance_detail": "Geringe Leistungsaufnahme an einem Feuchtegerät erkannt — Befeuchter nachfüllen oder Entfeuchter-Tank leeren.",
+    "refill_or_empty_humidifier_title": "Befeuchter-Tank nachfüllen",
+    "refill_or_empty_humidifier_detail": "Der Luftbefeuchter zieht im Betrieb kaum Leistung — der Wassertank ist vermutlich leer.",
+    "refill_or_empty_dehumidifier_title": "Entfeuchter-Tank leeren",
+    "refill_or_empty_dehumidifier_detail": "Der Luftentfeuchter zieht im Betrieb kaum Leistung — der Auffangbehälter ist vermutlich voll.",
+    "check_filter_title": "Aktivkohlefilter prüfen",
+    "check_filter_detail": "Die AKF-Abnutzung nähert sich dem empfohlenen Wechselintervall — Geruchsfilterung und Luftwiderstand prüfen.",
+    "raise_light_title": "Lampe höher hängen oder Wärme reduzieren",
+    "raise_light_detail": "Thermisches Dimmen ist aktiv, während die Kühlung am Limit läuft — mehr Lampenabstand oder ausgelagerte Netzteile senken die Blätterdach-Wärme.",
+    "water_manually_title": "Substrat manuell gießen",
+    "water_manually_detail": "Die Bodenfeuchte liegt unter dem Dryback-Ziel, während die automatische Bewässerung pausiert oder gesperrt ist.",
+    "water_manually_detail_zones": "{zones}: Bodenfeuchte unter dem Dryback-Ziel, während automatisches Gießen pausiert oder gesperrt ist.",
+    "open_tent_door_brief_title": "Zelttür kurz lüften",
+    "open_tent_door_brief_detail": "Die Lung-Room-Luft ist kühler oder trockener als im Zelt, während die Abluft gesättigt ist — kurzes Öffnen der Zelttür kann helfen.",
+    "benefit_outdoor_temp_delta_c": "Draußen {delta} °C kühler",
+    "benefit_outdoor_ah_delta_g_m3": "Draußen {delta} g/m³ trockener",
+    "benefit_room_temp_delta_c": "Raum {delta} °C kühler",
+    "benefit_room_ah_delta_g_m3": "Raum {delta} g/m³ trockener",
+    "benefit_filter_wear_pct": "{delta} % Verschleiß",
+    "benefit_vwc_deficit_pct": "{delta} % unter Dryback"
   },
   "guide": {
     "ui": {
@@ -1004,7 +1096,23 @@
     "conflict_drying_vs_hot_intake": "Kompromiss: Entfeuchten ↔ warme Zuluft",
     "conflict_drying_vs_hot_intake_detail": "Die Lung-Room-Luft ist trockener, aber wärmer als das Zelt — die Entfeuchtungs-Abluft wird in P3 begrenzt, um das Zelt nicht zusätzlich aufzuheizen.",
     "conflict_shared_lung_room_priority": "Geteilter Lung Room belegt",
-    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room."
+    "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room.",
+    "limited_by_settings": "Durch Einstellungen begrenzt",
+    "limited_safety_purge": "Sicherheits-Abluft durch Limit begrenzt",
+    "limited_item_detail": "{role}: {applied} % (Ziel {target} %)",
+    "limited_kind_user_max": "Max.-Limit",
+    "limited_kind_user_min": "Min.-Limit",
+    "limited_kind_quiet_hours": "Nachtruhe",
+    "limited_kind_drying_cap": "Trocknungs-Limit",
+    "limited_kind_lung_room_cap": "Raum-Limit",
+    "limited_kind_light_max": "Max.-Licht",
+    "limited_kind_light_min_dim": "Min.-Dim",
+    "action_hint_more": "+{count}",
+    "action_hint_snooze": "2 h schlummern",
+    "action_hint_dismiss": "Hinweis ausblenden",
+    "action_hint_snoozed_toast": "Handlungshinweis für 2 h zurückgestellt.",
+    "action_hint_dismissed_toast": "Handlungshinweis ausgeblendet, bis die Ursache behoben ist.",
+    "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:"
   },
   "phase_tip_card": {
     "loading": "KrautControl-Phasentipp wird geladen…",

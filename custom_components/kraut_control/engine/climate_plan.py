@@ -14,23 +14,30 @@ from ..const import (
     DEFAULT_HEAT_LIMITED_LIGHT_TRIGGER_ERR_C,
     DEFAULT_LEVEL_DEADBAND_PCT,
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
+    DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DEFAULT_TRANSITION_WINDOW_MINUTES,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
 )
+from .capacity import CapacityTickSignals, evaluate_capacity_diagnostics
 from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung_demand
 from .models import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    CapacityState,
     ClimateConflict,
     ControllerStatus,
     GrowthPhase,
+    LightIntensityMode,
+    LimitedActuatorSummary,
+    LimitInfo,
     LungRoomDemand,
     PriorityTier,
     RangeBand,
+    RoleLoadCounters,
     SafetyEvent,
     TickSnapshot,
     UnmetDemandFlags,
@@ -49,7 +56,13 @@ from .psychrometrics import (
     evaluate_ventilation_feasibility,
     would_dehumidifier_breach_temp_ceiling,
 )
-from .tick_status import HeadlineSignals, TickContext, by_role, resolve_headline_status
+from .tick_status import (
+    HeadlineSignals,
+    TickContext,
+    by_role,
+    evaluate_limited_actuators,
+    resolve_headline_status,
+)
 
 # Exhaust PI gains: % fan per °C or kPa error; integral ceiling scales dynamically to usable
 # fan headroom so sustained errors reach effective_fan_cap without a fixed dead zone (CG-01).
@@ -107,6 +120,11 @@ class ClimatePlanResult:
     effective_light_level_pct: float | None = None
     safety_events: tuple[SafetyEvent, ...] = ()
     climate_conflict: ClimateConflict | None = None
+    limited_actuators: tuple[LimitedActuatorSummary, ...] = ()
+    limit_binding_seconds: tuple[tuple[str, float], ...] = ()
+    saturation_active_seconds: tuple[tuple[str, float], ...] = ()
+    role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
+    capacity_states: tuple[tuple[str, CapacityState], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,6 +433,7 @@ def _build_tending_plan(
         ),
         active_moisture_intervention=False,
         unmet_flags=UnmetDemandFlags(),
+        role_load=snapshot.counters.role_load,
     )
 
 
@@ -636,6 +655,7 @@ def _apply_heat_limited_light_dimming(
                 cmd,
                 level_pct=dimmed_level,
                 reason_key="heat_limited_light_dimming",
+                limit=None,
             )
     return dimmed_level
 
@@ -1121,6 +1141,22 @@ def _compute_exhaust_plan(
         balance_reason=balance_reason,
     )
     desired_exhaust = round(desired_exhaust, 1)
+    exhaust_limit = _compute_exhaust_limit(
+        ctx,
+        needs,
+        desired_exhaust=desired_exhaust,
+        exhaust_reason=exhaust_reason,
+        min_exhaust=min_exhaust,
+        max_exhaust=max_exhaust,
+        comfort_max_exhaust=comfort_max_exhaust,
+        is_safety_override=is_safety_override,
+        scaled_proportional=scaled_proportional,
+        pi_integral=pi_integral,
+        balance_share=balance_share,
+        balance_cap=balance_cap,
+        clamped_at_cap=clamped_at_cap,
+        proportional=proportional,
+    )
 
     # P0/P1 exhaust commands bypass manual holds in adapters/base.py; P2/P3 holds cap airflow.
     hold_constrained = False
@@ -1146,6 +1182,7 @@ def _compute_exhaust_plan(
             level_pct=desired_exhaust,
             priority=exhaust_prio,
             reason_key=exhaust_reason,
+            limit=exhaust_limit,
         )
         for exh in exhaust_actuators
     ]
@@ -1159,6 +1196,120 @@ def _compute_exhaust_plan(
         dry_cooling_constrained=dry_cooling_balance,
         hot_intake_drying_constrained=hot_intake_drying_balance,
         hold_constrained=hold_constrained,
+    )
+
+
+def _resolve_upper_cap_limit(
+    *,
+    unconstrained: float,
+    applied: float,
+    quiet_tighter: bool,
+    max_cap: float,
+) -> LimitInfo | None:
+    """Return ``quiet_hours`` or ``user_max`` LimitInfo when an upper bound clips by >= 5 pp."""
+    if quiet_tighter:
+        without_quiet = min(max_cap, unconstrained)
+        if without_quiet - applied >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return LimitInfo(
+                kind="quiet_hours",
+                unconstrained_pct=round(without_quiet, 1),
+                applied_pct=applied,
+            )
+    if unconstrained - applied >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+        return LimitInfo(
+            kind="user_max",
+            unconstrained_pct=round(unconstrained, 1),
+            applied_pct=applied,
+        )
+    return None
+
+
+def _compute_exhaust_limit(
+    ctx: TickContext,
+    needs: _ClimateNeeds,
+    *,
+    desired_exhaust: float,
+    exhaust_reason: str,
+    min_exhaust: float,
+    max_exhaust: float,
+    comfort_max_exhaust: float,
+    is_safety_override: bool,
+    scaled_proportional: float,
+    pi_integral: float,
+    balance_share: float | None,
+    balance_cap: float,
+    clamped_at_cap: bool,
+    proportional: float,
+) -> LimitInfo | None:
+    """Return user-limit metadata when exhaust is clipped by >= 5 pp."""
+    if exhaust_reason in ("emergency_thermal_purge", "mold_guard_purge"):
+        if 100.0 - desired_exhaust >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return LimitInfo(
+                kind="user_max",
+                unconstrained_pct=100.0,
+                applied_pct=desired_exhaust,
+                safety_purge_capped=True,
+            )
+        return None
+    if exhaust_reason == "retain_heat_or_moisture":
+        return (
+            LimitInfo(kind="user_min", unconstrained_pct=0.0, applied_pct=desired_exhaust)
+            if desired_exhaust >= DEFAULT_LIMIT_MIN_DELTA_PCT
+            else None
+        )
+    if exhaust_reason == "odor_baseline":
+        return None
+
+    quiet_tighter = not is_safety_override and comfort_max_exhaust < max_exhaust
+    raw_pi_demand = min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST
+
+    if exhaust_reason == "pre_dark_purge":
+        excess_scale = min(
+            1.0, max(0.0, needs.pre_dark_purge_rh_excess) / _PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
+        )
+        raw_purge = min_exhaust + max(0.0, 70.0 - min_exhaust) * excess_scale
+        return _resolve_upper_cap_limit(
+            unconstrained=min(100.0, max(raw_purge, raw_pi_demand)),
+            applied=desired_exhaust,
+            quiet_tighter=quiet_tighter,
+            max_cap=max_exhaust,
+        )
+
+    if exhaust_reason == "missing_temp_failsafe_exhaust":
+        raw_failsafe = max(min_exhaust, ctx.snapshot.config.missing_temp_exhaust_floor_pct)
+        return _resolve_upper_cap_limit(
+            unconstrained=min(100.0, max(raw_failsafe, raw_pi_demand)),
+            applied=desired_exhaust,
+            quiet_tighter=False,
+            max_cap=max_exhaust,
+        )
+
+    if proportional <= 0.0:
+        return None
+
+    unconstrained_cap = (
+        min_exhaust + balance_share * (100.0 - min_exhaust) if balance_share is not None else 100.0
+    )
+    max_balance_cap = (
+        min_exhaust + balance_share * (max_exhaust - min_exhaust)
+        if balance_share is not None
+        else max_exhaust
+    )
+    # When conditional-integration anti-windup freezes PI at the cap, project the unconstrained
+    # demand past balance_cap so sustained user-limited runs remain transparent (#25).
+    if clamped_at_cap and desired_exhaust >= balance_cap - 0.1 and balance_cap < unconstrained_cap:
+        unconstrained = min(
+            unconstrained_cap,
+            max(raw_pi_demand, balance_cap + max(DEFAULT_LIMIT_MIN_DELTA_PCT, scaled_proportional)),
+        )
+    else:
+        unconstrained = min(unconstrained_cap, raw_pi_demand)
+
+    return _resolve_upper_cap_limit(
+        unconstrained=unconstrained,
+        applied=desired_exhaust,
+        quiet_tighter=quiet_tighter,
+        max_cap=max_balance_cap,
     )
 
 
@@ -1219,6 +1370,47 @@ def _select_exhaust_setpoint(
     return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline"
 
 
+def _compute_circulation_limit(
+    *,
+    is_drying_locked: bool,
+    boost_needed: bool,
+    in_quiet: bool,
+    p1_override: bool,
+    mold_risk: bool,
+    raw_max_circ: float,
+    raw_drying_cap: float,
+    circ_pct: float,
+) -> LimitInfo | None:
+    """Return LimitInfo when circulation boost demand is clipped by >= 5 pp."""
+    if not boost_needed:
+        return None
+    if is_drying_locked:
+        if in_quiet and not mold_risk and raw_drying_cap - circ_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return LimitInfo(
+                kind="quiet_hours",
+                unconstrained_pct=round(raw_drying_cap, 1),
+                applied_pct=circ_pct,
+            )
+        if raw_max_circ - circ_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return LimitInfo(
+                kind="drying_cap",
+                unconstrained_pct=round(raw_max_circ, 1),
+                applied_pct=circ_pct,
+            )
+        return _resolve_upper_cap_limit(
+            unconstrained=100.0,
+            applied=circ_pct,
+            quiet_tighter=False,
+            max_cap=100.0,
+        )
+    return _resolve_upper_cap_limit(
+        unconstrained=100.0,
+        applied=circ_pct,
+        quiet_tighter=in_quiet and not p1_override,
+        max_cap=raw_max_circ,
+    )
+
+
 def _compute_circulation_commands(
     snapshot: TickSnapshot,
     *,
@@ -1252,10 +1444,17 @@ def _compute_circulation_commands(
 
     # Drying caps airflow to avoid case-hardening buds; mold_risk still enforces minimum
     # anti-stagnation breeze to prevent botrytis pockets.
-    if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
-        drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
-        if in_quiet and not mold_risk:
-            drying_cap = min(drying_cap, max(0.0, cfg.quiet_max_circulation_pct))
+    is_drying_locked = (
+        targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost
+    )
+    rh_boost = rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0
+    raw_drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
+    if is_drying_locked:
+        drying_cap = (
+            min(raw_drying_cap, max(0.0, cfg.quiet_max_circulation_pct))
+            if (in_quiet and not mold_risk)
+            else raw_drying_cap
+        )
         circ_pct = round(
             max(DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT, drying_cap) if mold_risk else drying_cap,
             1,
@@ -1264,27 +1463,30 @@ def _compute_circulation_commands(
         circ_prio = (
             PriorityTier.P1_CROP_AND_MOLD_GUARD if mold_risk else PriorityTier.P3_AGRONOMIC_TARGET
         )
-    elif mold_risk:
+    elif mold_risk or high_temp_override:
         circ_pct = round(max(effective_min_circ, raw_max_circ), 1)
-        circ_reason = "humidity_spike_canopy_boost"
-        circ_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
-    elif high_temp_override:
-        circ_pct = round(max(effective_min_circ, raw_max_circ), 1)
-        circ_reason = "heat_spike_canopy_boost"
+        circ_reason = "humidity_spike_canopy_boost" if mold_risk else "heat_spike_canopy_boost"
         circ_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
     # +3% RH hysteresis prevents hunting between baseline and canopy boost on sensor noise.
-    elif rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0:
+    elif rh_boost or heat_boost:
         circ_pct = round(comfort_max_circ, 1)
-        circ_reason = "humidity_spike_canopy_boost"
-        circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
-    elif heat_boost:
-        circ_pct = round(comfort_max_circ, 1)
-        circ_reason = "heat_spike_canopy_boost"
+        circ_reason = "humidity_spike_canopy_boost" if rh_boost else "heat_spike_canopy_boost"
         circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
     else:
         circ_pct = round(min(comfort_max_circ, effective_min_circ), 1)
         circ_reason = "canopy_baseline_breeze"
         circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
+
+    circ_limit = _compute_circulation_limit(
+        is_drying_locked=is_drying_locked,
+        boost_needed=mold_risk or high_temp_override or rh_boost or heat_boost,
+        in_quiet=in_quiet,
+        p1_override=p1_override,
+        mold_risk=mold_risk,
+        raw_max_circ=raw_max_circ,
+        raw_drying_cap=raw_drying_cap,
+        circ_pct=circ_pct,
+    )
 
     return [
         ActuatorCommand(
@@ -1294,6 +1496,7 @@ def _compute_circulation_commands(
             level_pct=circ_pct,
             priority=circ_prio,
             reason_key=circ_reason,
+            limit=circ_limit,
         )
         for circ in by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN)
     ]
@@ -1422,6 +1625,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             level_pct=ctx.light_decision.level_pct,
             priority=ctx.light_decision.priority,
             reason_key=ctx.light_decision.reason_key,
+            limit=ctx.light_decision.limit,
         )
         for light in ctx.light_actuators
     ]
@@ -1933,6 +2137,121 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             missing_temp_failsafe=needs.missing_temp_failsafe,
         )
     )
+    exhaust_upper_oob = (
+        needs.need_cooling
+        or needs.need_drying
+        or needs.mold_risk
+        or needs.high_temp_override
+        or ctx.light_decision.thermal_shutoff_active
+    )
+    exhaust_lower_oob = needs.need_heating or needs.need_humidifying
+    exhaust_has_min_limit = any(
+        cmd.role is ActuatorRole.EXHAUST_FAN
+        and cmd.limit is not None
+        and cmd.limit.kind == "user_min"
+        for cmd in commands
+    )
+    exhaust_has_upper_limit = any(
+        cmd.role is ActuatorRole.EXHAUST_FAN
+        and cmd.limit is not None
+        and cmd.limit.kind != "user_min"
+        for cmd in commands
+    )
+    exhaust_limit_oob = (exhaust_has_upper_limit and exhaust_upper_oob) or (
+        exhaust_has_min_limit and exhaust_lower_oob
+    )
+    circ_limit_oob = any(
+        cmd.role is ActuatorRole.CIRCULATION_FAN and cmd.limit is not None for cmd in commands
+    ) and (
+        needs.mold_risk
+        or needs.high_temp_override
+        or ctx.light_decision.thermal_shutoff_active
+        or cooling_authority_used_up
+        or (needs.rh_tent is not None and needs.rh_tent > targets.target_rh_pct.high + 3.0)
+    )
+    light_limit_oob = (
+        any(cmd.role is ActuatorRole.GROW_LIGHT and cmd.limit is not None for cmd in commands)
+        and ctx.light_decision.ppfd_out_of_band
+    )
+    limited_actuators, limit_binding_seconds = evaluate_limited_actuators(
+        commands,
+        prev_binding_seconds=snapshot.counters.limit_binding_seconds,
+        out_of_band_by_role={
+            ActuatorRole.EXHAUST_FAN.value: exhaust_limit_oob,
+            ActuatorRole.CIRCULATION_FAN.value: circ_limit_oob,
+            ActuatorRole.GROW_LIGHT.value: light_limit_oob,
+        },
+        dt_seconds=ctx.dt_seconds,
+        managed_roles=frozenset(
+            {
+                ActuatorRole.EXHAUST_FAN.value,
+                ActuatorRole.CIRCULATION_FAN.value,
+                ActuatorRole.GROW_LIGHT.value,
+            }
+        ),
+    )
+
+    rh_excess = (
+        max(0.0, needs.rh_tent - targets.target_rh_pct.high) if needs.rh_tent is not None else 0.0
+    )
+    light_ppfd_saturated = (
+        cfg.light_intensity_mode is LightIntensityMode.PPFD_TARGET
+        and ctx.photo_win.is_lights_on
+        and ctx.light_decision.turn_on
+        and ctx.light_decision.limit is None
+        and not ctx.light_decision.thermal_dimming_active
+        and not ctx.light_decision.thermal_shutoff_active
+        and not ctx.light_decision.missing_temp_derating_active
+        and not ctx.light_decision.ppfd_occluded
+        and effective_light_level_pct >= 99.5
+        and snapshot.growbox.ppfd_umol is not None
+        and targets.target_ppfd_umol is not None
+        and snapshot.growbox.ppfd_umol < targets.target_ppfd_umol.low
+    )
+    exhaust_in_band = (
+        not needs.need_cooling
+        and not needs.need_heating
+        and not needs.need_drying
+        and not needs.need_humidifying
+    )
+    capacity_outcome = evaluate_capacity_diagnostics(
+        snapshot.counters,
+        CapacityTickSignals(
+            commands=tuple(commands),
+            actuators=snapshot.actuators,
+            limited_actuators=limited_actuators,
+            climate_conflict=climate_conflict,
+            has_grow_metrics=ctx.grow_metrics is not None,
+            is_lights_on=ctx.photo_win.is_lights_on,
+            need_cooling=needs.need_cooling,
+            need_heating=needs.need_heating,
+            need_drying=needs.need_drying,
+            need_humidifying=needs.need_humidifying,
+            temp_err=needs.temp_err,
+            vpd_err=needs.vpd_err,
+            vpd_control_active=needs.vpd_control_active,
+            rh_excess=rh_excess,
+            rh_deficit=needs.rh_deficit,
+            can_vent_cool=needs.can_vent_cool,
+            can_vent_dry=needs.can_vent_dry,
+            exhaust_fan_saturated=exhaust_fan_saturated,
+            exhaust_at_min_in_band=(
+                min_exhaust > 0.0 and desired_exhaust <= min_exhaust + 0.1 and exhaust_in_band
+            ),
+            exhaust_above_baseline=desired_exhaust > min_exhaust + 0.5,
+            exhaust_user_capped=exhaust_has_upper_limit and exhaust_upper_oob,
+            circ_user_capped=circ_limit_oob,
+            light_user_capped=light_limit_oob,
+            light_ppfd_saturated=light_ppfd_saturated,
+            light_thermal_dimming=(
+                ctx.light_decision.thermal_dimming_active
+                or ctx.light_decision.thermal_shutoff_active
+            ),
+            tending_active=ctx.tending_active,
+            dt_seconds=ctx.dt_seconds,
+        ),
+    )
+
     return ClimatePlanResult(
         commands=tuple(commands),
         status=status,
@@ -1973,7 +2292,15 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             and needs.temp_err >= _SATURATED_COOL_TEMP_ERR_C
             and actual_cooler_on,
             heat_humidity_conflict=climate_conflict == "cooling_vs_humidifying",
+            user_capped_exhaust=exhaust_has_upper_limit and exhaust_upper_oob,
+            user_capped_circulation=circ_limit_oob,
+            user_capped_light=light_limit_oob,
         ),
         safety_events=tuple(plan_safety_events),
         climate_conflict=climate_conflict,
+        limited_actuators=limited_actuators,
+        limit_binding_seconds=limit_binding_seconds,
+        saturation_active_seconds=capacity_outcome.saturation_active_seconds,
+        role_load=capacity_outcome.role_load,
+        capacity_states=capacity_outcome.capacity_states,
     )

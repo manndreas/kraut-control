@@ -76,6 +76,16 @@ Key guardrails built into the blueprint:
   burp RH threshold (`>= 64%`).
 - `kraut_control.drying_equilibrium_ready` — A drying tent holds jar-ready
   equilibrium for 24 hours.
+- `kraut_control.device_at_capacity` — An actuator stays continuously saturated
+  at maximum useful output while climate remains out of target (requires
+  enabling the disabled-by-default **Actuator at capacity** diagnostic binary
+  sensor).
+- `kraut_control.action_hint_active` — KrautControl raises an advisory live
+  manual action hint (for example opening/closing a window, refilling/emptying a
+  tank, or raising a thermally dimmed light; requires enabling the
+  disabled-by-default **Action hint active** diagnostic binary sensor; also
+  available as an opt-in `include_action_hints` toggle in the Critical Safety
+  blueprint, default `false`).
 
 ### Conditions (`conditions.yaml`)
 
@@ -91,6 +101,10 @@ Key guardrails built into the blueprint:
   exceeds its burp RH threshold.
 - `kraut_control.drying_equilibrium_ready` — True while a drying tent holds
   jar-ready `58–62% RH` equilibrium for 24 continuous hours.
+- `kraut_control.device_at_capacity` — True while an actuator is currently
+  running saturated at capacity (requires enabling **Actuator at capacity**).
+- `kraut_control.action_hint_active` — True while at least one live manual
+  action hint is active (requires enabling **Action hint active**).
 
 In the visual Automation Editor, all triggers and conditions target KrautControl
 devices (`target.device_id`; YAML also accepts `entity_id` / `area_id`) and
@@ -217,10 +231,10 @@ mode: single
 
 ## Example 6 — Guard Custom Automations With KrautControl Conditions
 
-All six conditions (`condensation_risk`, `dark_period_light_leak`,
+All eight conditions (`condensation_risk`, `dark_period_light_leak`,
 `device_fault`, `irrigation_lockout`, `curing_burp_needed`,
-`drying_equilibrium_ready`) share the same YAML shape (`behavior: any` or
-`all`):
+`drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`) share
+the same YAML shape (`behavior: any` or `all`):
 
 ```yaml
 conditions:

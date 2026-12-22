@@ -10,7 +10,7 @@ only created for hardware and modules you actually configure.
 | `select` | **Operating mode** | Switch between `autopilot`, `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
 | `climate` | **Climate** | Shows active phase temperature corridor and current canopy temp/RH; adjusting setpoints directly updates **Day temperature offset** (during lights-on) or **Night temperature offset** (during lights-off), and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
-| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
+| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
 | `sensor` | **Canopy CO₂** (`ppm`) | Live canopy CO₂ concentration *(created when `co2_sensor` is linked in Options)*; drives gentle `P3` Lung-Room fresh-air KWL boosts on lights-on depletion (`< 400 ppm`) or high room CO₂ (`> 1200 ppm`). |
@@ -31,7 +31,7 @@ are persisted in `entry.options`):
 | `number` | **Day leaf temperature offset** | Always *(disabled by default)* | Assumed `T_leaf - T_air` difference during lights-on when no IR leaf sensor is linked (default `-1.5 °C`, range `-5.0..+2.0 °C`; also configurable in Options). |
 | `number` | **Night leaf temperature offset** | Always *(disabled by default)* | Assumed `T_leaf - T_air` difference during lights-off (default `0.0 °C`, range `-3.0..+2.0 °C`; smoothly interpolated over 15 min at light transitions; also configurable in Options). |
 | `number` | **Minimum exhaust speed** | Exhaust fan configured | Lower exhaust speed floor (`0–100%`, default `25%`) enforcing odor negative pressure whenever the tent is active (except Standby/Curing); automatically coupled so min never exceeds max. |
-| `number` | **Maximum exhaust speed** | Exhaust fan configured | Hard upper exhaust speed ceiling (`20–100%`, default `100%`) applied across all priority tiers (including `P0`/`P1` purges, e.g. to respect carbon-filter flow ratings or negative-pressure limits); coupled with minimum exhaust speed. |
+| `number` | **Maximum exhaust speed** | Exhaust fan configured | Hard upper exhaust speed ceiling (`20–100%`, default `100%`) applied across all priority tiers (including `P0`/`P1` purges, e.g. to respect carbon-filter flow ratings, acoustics, or negative-pressure limits); coupled with minimum exhaust speed. When set below `95%` and a `P0`/`P1` emergency thermal or mold-guard purge is clipped, the Regulated Devices, Status, and Overview cards escalate a warning chip (*"Safety purge limited by max cap"*) and expose it in `limited_actuators`. |
 | `number` | **Minimum circulation speed** | Variable/stepped circulation fan | Lower canopy fan floor (`0–100%`, default `30%`). Hidden for simple on/off `switch` fans; automatically coupled with maximum circulation speed. |
 | `number` | **Maximum circulation speed** | Variable/stepped circulation fan | Upper canopy fan ceiling (`10–100%`, default `75%`). Also caps Drying circulation if set below `25%`. |
 | `number` | **Maximum grow-light intensity** | Dimmable/stepped grow light | Upper dimmer ceiling (`10–100%`, default `100%`), and the direct target level when **Light intensity mode** is `manual_percent`. An optional `P3` **Heat-limited light dimming cap** (`0–20%`, default `0%` / off) in **Options → Expert offsets** smoothly trims LED output when cooling authority is saturated without changing `P1`/`P0` thermal limits. |
@@ -117,6 +117,8 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
 | `binary_sensor` | **Device or sensor fault** | Always | Turns `on` (after `90 s` startup grace) on degraded/offline primary or auxiliary sensors, unavailable actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), occluded PPFD probes, empty appliance tanks (`< 2.5 W`), or near-zero power draw on commanded-on grow lights, exhaust/circulation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room actuators (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `58–62% RH` for `24` continuous hours without active humidification/dehumidification. |
+| `binary_sensor` | **Actuator at capacity** | Always *(disabled by default)* | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
+| `binary_sensor` | **Action hint active** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
 
 ## Respectful Manual Override Tracking (`event.context`)
 
@@ -142,6 +144,32 @@ context and places **only that actuator** into a timed **Manual Hold** (default
   leak, `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) stay armed.
 - Press **Resume autopilot** at any time to clear maintenance pauses, manual
   holds, and explicit exclusions in one click.
+
+## "Limited by Your Settings" Transparency
+
+When user-configured bounds (`max_exhaust_speed`, `min_exhaust_speed`,
+`max_circulation_speed`, `max_light_intensity`, `min_dim_percent`, Drying
+circulation cap, quiet-hours ceilings, or Lung-Room ventilation min/max/quiet
+bounds) clip an actuator command by `>= 5 pp`:
+
+- **Safety-purge interaction:** `max_exhaust_speed` remains respected as a
+  physical/acoustic ceiling even during `P0` emergency thermal purges and `P1`
+  mold-guard purges, but any `>= 5 pp` cap on a `P0`/`P1` purge is immediately
+  flagged with a **warning** chip on the **Controller Status**, **Overview**,
+  and **Regulated Devices** cards (as well as in the `limited_actuators`
+  diagnostic attribute on `sensor.<growbox>_status`). Quiet-hours caps never
+  restrict `P0`/`P1` safety purges.
+- **No alarm fatigue:** Routine `P2`–`P4` limits appear as a calm **Limited**
+  row chip on the **Regulated Devices** card (with a tooltip showing the
+  unconstrained demand and a 1-tap `more-info` link to the governing `number`
+  or `switch` setting). The **Controller Status** and **Overview** summary
+  chips only appear after a limit holds an out-of-band climate or PPFD target
+  back for `>= 10 min` (with decay hysteresis) — an intentional `80%` max
+  light setting without a PPFD sensor never raises a warning.
+- **Setup Advisor priority:** User-capped hours are tracked separately from
+  hardware saturation (`STORAGE_MINOR_VERSION` 15), so **Setup Advisor**
+  recommends raising your existing speed, quiet-hours, or intensity limits
+  *before* suggesting dedicated hardware upgrades.
 
 ## Grow Run Lifecycle & Multi-Run History
 

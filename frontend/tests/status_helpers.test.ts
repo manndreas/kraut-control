@@ -6,9 +6,11 @@ import {
   formatPriorityBadge,
   formatRemainingCountdown,
   isRedundantSubtitle,
+  resolveActionHintChip,
   resolveAlertMeta,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
+  resolveLimitedSettingsChip,
   resolveStatusPresentation,
   shouldShowResumeAction,
 } from "../src/cards/status/helpers.ts";
@@ -363,4 +365,144 @@ test("resolveClimateConflictChip maps known conflicts, icons, localized tooltips
     label: "future_tradeoff",
     detail: "",
   });
+});
+
+test("resolveLimitedSettingsChip filters irrelevant items, formats EN/DE tooltips, and escalates safety purges", () => {
+  assert.equal(resolveLimitedSettingsChip(null, EN), null);
+  assert.equal(resolveLimitedSettingsChip([], EN), null);
+  assert.equal(
+    resolveLimitedSettingsChip(
+      [
+        null,
+        {
+          role: "exhaust_fan",
+          kind: "user_max",
+          unconstrained_pct: 90,
+          applied_pct: 60,
+          relevant: false,
+        },
+        { role: "exhaust_fan", kind: "", unconstrained_pct: 90, applied_pct: 60, relevant: true },
+        {
+          role: "exhaust_fan",
+          kind: "user_max",
+          unconstrained_pct: "bad",
+          applied_pct: 60,
+          relevant: true,
+        },
+      ],
+      EN,
+    ),
+    null,
+  );
+
+  // Relevant P3 quiet-hours limit -> neutral info chip
+  const infoChip = resolveLimitedSettingsChip(
+    [
+      {
+        role: "exhaust_fan",
+        role_label: "Exhaust fan",
+        kind: "quiet_hours",
+        unconstrained_pct: 80,
+        applied_pct: 45,
+        relevant: true,
+        safety_purge_capped: false,
+      },
+    ],
+    EN,
+  );
+  assert.ok(infoChip);
+  assert.equal(infoChip.isWarning, false);
+  assert.equal(infoChip.icon, "mdi:tune-variant");
+  assert.equal(infoChip.label, EN.limited_by_settings);
+  assert.ok(infoChip.detail.includes("Exhaust fan: 45% (target 80%)"));
+  assert.ok(infoChip.detail.includes("quiet hours"));
+
+  // Safety purge capped -> warning chip + fallback role & unknown kind
+  const warnChip = resolveLimitedSettingsChip(
+    [
+      {
+        role: "exhaust_fan",
+        kind: "custom_cap",
+        unconstrained_pct: 100,
+        applied_pct: 60,
+        safety_purge_capped: true,
+      },
+      {
+        kind: "user_max",
+        unconstrained_pct: 100,
+        applied_pct: 70,
+      },
+    ],
+    DE,
+  );
+  assert.ok(warnChip);
+  assert.equal(warnChip.isWarning, true);
+  assert.equal(warnChip.icon, "mdi:alert-circle-outline");
+  assert.equal(warnChip.label, DE.limited_safety_purge);
+  assert.equal(warnChip.count, 2);
+  assert.ok(warnChip.detail.includes("exhaust_fan: 60 % (Ziel 100 %) · custom_cap"));
+  assert.ok(warnChip.detail.includes("Actuator: 70 % (Ziel 100 %)"));
+});
+
+test("resolveActionHintChip selects top hint, +N overflow, severity, and icons", () => {
+  assert.equal(resolveActionHintChip(null, EN), null);
+  assert.equal(resolveActionHintChip([], EN), null);
+  assert.equal(resolveActionHintChip([null, { code: "", title: "" }], EN), null);
+
+  const single = resolveActionHintChip(
+    [
+      {
+        code: "open_window_cool",
+        severity: "info",
+        title: "Open window to cool",
+        detail: "Outdoors 8.0 °C cooler",
+      },
+    ],
+    EN,
+  );
+  assert.ok(single);
+  assert.equal(single.code, "open_window_cool");
+  assert.equal(single.isWarning, false);
+  assert.equal(single.icon, "mdi:window-open-variant");
+  assert.equal(single.moreLabel, null);
+  assert.equal(single.count, 1);
+
+  const multi = resolveActionHintChip(
+    [
+      {
+        code: "refill_or_empty_appliance",
+        severity: "warning",
+        title: "Refill humidifier tank",
+        detail: "Low power draw detected",
+      },
+      {
+        code: "check_filter",
+        severity: "info",
+        title: "Check carbon filter",
+        detail: "90% wear",
+      },
+      {
+        code: "unknown_future_hint",
+        severity: "info",
+        title: "Future hint",
+        detail: "",
+      },
+    ],
+    DE,
+  );
+  assert.ok(multi);
+  assert.equal(multi.isWarning, true);
+  assert.equal(multi.icon, "mdi:cup-off-outline");
+  assert.equal(multi.moreLabel, "+2");
+  assert.equal(multi.count, 3);
+  assert.ok(multi.detail.includes("Low power draw detected"));
+  assert.ok(multi.detail.includes("Check carbon filter"));
+  assert.ok(multi.detail.includes("Future hint"));
+
+  const fallbackIcon = resolveActionHintChip(
+    [{ code: "unknown_future_hint", severity: "info", title: "Future hint" }],
+    EN,
+  );
+  assert.ok(fallbackIcon);
+  assert.equal(fallbackIcon.icon, "mdi:lightbulb-on-outline");
 });

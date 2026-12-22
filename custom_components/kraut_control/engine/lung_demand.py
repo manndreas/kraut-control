@@ -18,7 +18,9 @@ from ..const import (
     RECOVERY_FROST_SHUTOFF_TEMP_C,
     RECOVERY_UNHEATED_CHILL_MARGIN_C,
 )
+from .action_hints import compute_action_hints
 from .arbiter import LungRoomArbitrationResult, SharedLungRoomTargets
+from .capacity import LungAssistCapacityInput, reconcile_lung_assist_capacity
 from .models import (
     ActuatorRole,
     ClimateConflict,
@@ -44,6 +46,7 @@ from .psychrometrics import (
     estimate_rh_at_temperature_pct,
     evaluate_ventilation_feasibility,
 )
+from .tick_status import compute_raw_dt_seconds, evaluate_limited_actuators
 
 
 @dataclass(frozen=True, slots=True)
@@ -781,37 +784,144 @@ def reconcile_lung_room_assist(
                 cur_unmet.saturated_cooling_hours <= prev_unmet.saturated_cooling_hours
             )
 
+    # Reconcile Lung-Room KWL ventilation user limits into limited_actuators & counters (#25).
+    room_vent_cmds = (
+        tuple(
+            cmd
+            for cmd in arb.commands
+            if cmd.role is ActuatorRole.ROOM_VENTILATION and cmd.actuator_id not in blocked_ids
+        )
+        if not arb.all_standby and not arb.window_open_paused
+        else ()
+    )
+    room_vent_limited = any(cmd.limit is not None for cmd in room_vent_cmds)
+    room_vent_oob = room_vent_limited and (
+        demand is not None
+        and (
+            demand.request_cool
+            or demand.request_dehumidify
+            or demand.request_heat
+            or demand.request_humidify
+            or demand.room_mold_breach
+        )
+    )
+    dt_tick_seconds = min(
+        600.0, compute_raw_dt_seconds(snapshot.now_utc, snapshot.counters.last_tick_utc)
+    )
+    room_limited_summaries, merged_binding_seconds = evaluate_limited_actuators(
+        room_vent_cmds,
+        prev_binding_seconds=result.counters.limit_binding_seconds,
+        out_of_band_by_role={ActuatorRole.ROOM_VENTILATION.value: room_vent_oob},
+        dt_seconds=dt_tick_seconds,
+        managed_roles=frozenset({ActuatorRole.ROOM_VENTILATION.value}),
+    )
+    merged_limited_actuators = (*result.limited_actuators, *room_limited_summaries)
+    room_vent_capped_hours = (
+        round(cur_unmet.user_capped_lung_ventilation_hours + dt_obs, 4)
+        if (room_vent_oob and dt_obs > 0.0)
+        else cur_unmet.user_capped_lung_ventilation_hours
+    )
+
+    temp_err = temp_band.signed_error(gm.air_temp_c) if gm is not None else 0.0
+    rh_excess = (
+        max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high) if gm is not None else 0.0
+    )
+    rh_deficit = (
+        max(0.0, targets.target_rh_pct.low - gm.relative_humidity_pct) if gm is not None else 0.0
+    )
+    vpd_err = (
+        targets.target_leaf_vpd_kpa.signed_error(gm.leaf_vpd_kpa)
+        if (gm is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
+        else 0.0
+    )
+    lung_cap = reconcile_lung_assist_capacity(
+        role_load=result.counters.role_load,
+        saturation_active_seconds=result.counters.saturation_active_seconds,
+        capacity_states=result.capacity_states,
+        room_vent_relevant_limited=any(s.relevant for s in room_limited_summaries),
+        inp=LungAssistCapacityInput(
+            heat_assisted=heat_assisted,
+            cool_assisted=cool_assisted,
+            hum_assisted=hum_assisted,
+            dehum_assisted=dehum_assisted,
+            active_roles=frozenset(active_roles),
+            req_heat=bool(demand and demand.request_heat),
+            req_cool=bool(demand and demand.request_cool),
+            req_hum=bool(demand and demand.request_humidify),
+            req_dehum=bool(demand and demand.request_dehumidify),
+            temp_err=temp_err,
+            rh_excess=rh_excess,
+            rh_deficit=rh_deficit,
+            vpd_err=vpd_err,
+            vpd_control_active=vpd_active,
+            room_vent_oob=room_vent_oob,
+            climate_conflict=result.climate_conflict,
+            dt_seconds=dt_tick_seconds,
+            dt_obs_hours=dt_obs,
+            observed_hours=cur_unmet.observed_hours,
+        ),
+    )
+    effective_room_cool_sat = room_cool_saturated or (
+        lung_cap.room_cool_saturated
+        and cur_unmet.saturated_cooling_hours <= prev_unmet.saturated_cooling_hours
+    )
+    effective_room_hum_sat = room_hum_saturated or (
+        lung_cap.room_hum_saturated
+        and cur_unmet.saturated_humidify_hours <= prev_unmet.saturated_humidify_hours
+    )
+
     new_unmet = UnmetDemandCounters(
         observed_hours=cur_unmet.observed_hours,
         unmet_dehumidify_hours=(
             prev_unmet.unmet_dehumidify_hours
-            if dehum_assisted
+            if (dehum_assisted and not lung_cap.suppress_unmet_dehum_rollback)
             else cur_unmet.unmet_dehumidify_hours
         ),
         unmet_humidify_hours=(
-            prev_unmet.unmet_humidify_hours if hum_assisted else cur_unmet.unmet_humidify_hours
+            prev_unmet.unmet_humidify_hours
+            if (hum_assisted and not lung_cap.suppress_unmet_hum_rollback)
+            else cur_unmet.unmet_humidify_hours
         ),
         unmet_heating_hours=(
-            prev_unmet.unmet_heating_hours if heat_assisted else cur_unmet.unmet_heating_hours
+            prev_unmet.unmet_heating_hours
+            if (heat_assisted and not lung_cap.suppress_unmet_heat_rollback)
+            else cur_unmet.unmet_heating_hours
         ),
         unmet_cooling_hours=(
-            prev_unmet.unmet_cooling_hours if cool_assisted else cur_unmet.unmet_cooling_hours
+            prev_unmet.unmet_cooling_hours
+            if (cool_assisted and not lung_cap.suppress_unmet_cool_rollback)
+            else cur_unmet.unmet_cooling_hours
         ),
         saturated_humidify_hours=(
             round(cur_unmet.saturated_humidify_hours + dt_obs, 4)
-            if room_hum_saturated
+            if effective_room_hum_sat
             else cur_unmet.saturated_humidify_hours
         ),
         saturated_cooling_hours=(
             round(cur_unmet.saturated_cooling_hours + dt_obs, 4)
-            if room_cool_saturated
+            if effective_room_cool_sat
             else cur_unmet.saturated_cooling_hours
         ),
         heat_humidity_conflict_hours=cur_unmet.heat_humidity_conflict_hours,
+        user_capped_exhaust_hours=cur_unmet.user_capped_exhaust_hours,
+        user_capped_circulation_hours=cur_unmet.user_capped_circulation_hours,
+        user_capped_light_hours=cur_unmet.user_capped_light_hours,
+        user_capped_lung_ventilation_hours=room_vent_capped_hours,
     )
     new_counters = (
-        replace(result.counters, unmet_demand=new_unmet)
-        if new_unmet != cur_unmet
+        replace(
+            result.counters,
+            unmet_demand=new_unmet,
+            limit_binding_seconds=merged_binding_seconds,
+            saturation_active_seconds=lung_cap.saturation_active_seconds,
+            role_load=lung_cap.role_load,
+        )
+        if (
+            new_unmet != cur_unmet
+            or merged_binding_seconds != result.counters.limit_binding_seconds
+            or lung_cap.saturation_active_seconds != result.counters.saturation_active_seconds
+            or lung_cap.role_load != result.counters.role_load
+        )
         else result.counters
     )
 
@@ -867,20 +977,39 @@ def reconcile_lung_room_assist(
                 assist=assist,
             )
 
-    if (
-        new_status is result.status
-        and new_reason == result.reason_key
-        and new_counters == result.counters
-        and new_conflict == result.climate_conflict
-    ):
-        return result
-    return replace(
+    reconciled = replace(
         result,
         status=new_status,
         reason_key=new_reason,
         counters=new_counters,
         climate_conflict=new_conflict,
+        limited_actuators=merged_limited_actuators,
+        capacity_states=lung_cap.capacity_states,
     )
+    active_vent_axis = (
+        demand.ventilation_boost_axis
+        if (vent_boost_assisted and vent_requested_boost and demand is not None)
+        else None
+    )
+    # Re-evaluate action hints idempotently from snapshot.counters so live Lung-Room assist
+    # immediately suppresses manual window hints when room conditioning is handling the load.
+    hints, hinted_counters = compute_action_hints(
+        snapshot,
+        reconciled,
+        room_assist_active_roles=frozenset(active_roles),
+        room_vent_boost_axis=active_vent_axis,
+    )
+    if (
+        new_status is result.status
+        and new_reason == result.reason_key
+        and hinted_counters == result.counters
+        and new_conflict == result.climate_conflict
+        and merged_limited_actuators == result.limited_actuators
+        and lung_cap.capacity_states == result.capacity_states
+        and hints == result.action_hints
+    ):
+        return result
+    return replace(reconciled, action_hints=hints, counters=hinted_counters)
 
 
 def _is_sibling_lung_room_preemption(

@@ -294,6 +294,8 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         "irrigation_lockout",
         "curing_burp_needed",
         "drying_equilibrium_ready",
+        "device_at_capacity",
+        "action_hint_active",
     }
     assert set(conditions) == {
         "condensation_risk",
@@ -302,6 +304,8 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         "irrigation_lockout",
         "curing_burp_needed",
         "drying_equilibrium_ready",
+        "device_at_capacity",
+        "action_hint_active",
     }
 
     all_entity_ids = {s.entity_id for s in hass.states.async_all()}

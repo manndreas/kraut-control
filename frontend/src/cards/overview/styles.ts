@@ -405,8 +405,26 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-chip.kind-inspection_light,
-  .ov-chip.kind-climate_conflict {
+  .ov-chip.kind-climate_conflict,
+  .ov-chip.kind-limited_info,
+  .ov-chip.kind-action_hint_info {
     --ov-chip-accent: var(--info-color, #039be5);
+  }
+
+  .ov-chip.kind-limited_warning,
+  .ov-chip.kind-action_hint_warning {
+    --ov-chip-accent: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--ov-chip-accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--ov-chip-accent) 44%, transparent);
+  }
+
+  .ov-hint-more {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ov-chip-accent, var(--info-color, #039be5)) 18%, transparent);
+    color: var(--primary-text-color);
   }
 
   button.ov-chip {

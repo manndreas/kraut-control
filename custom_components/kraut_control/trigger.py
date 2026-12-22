@@ -45,6 +45,8 @@ DeviceFaultTrigger = _TRIGGER_CLASSES["device_fault"]
 IrrigationLockoutTrigger = _TRIGGER_CLASSES["irrigation_lockout"]
 CuringBurpNeededTrigger = _TRIGGER_CLASSES["curing_burp_needed"]
 DryingEquilibriumTrigger = _TRIGGER_CLASSES["drying_equilibrium_ready"]
+DeviceAtCapacityTrigger = _TRIGGER_CLASSES["device_at_capacity"]
+ActionHintActiveTrigger = _TRIGGER_CLASSES["action_hint_active"]
 
 
 async def async_get_triggers(hass: HomeAssistant) -> dict[str, type[Trigger]]:

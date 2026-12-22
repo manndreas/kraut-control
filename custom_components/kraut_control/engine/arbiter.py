@@ -9,6 +9,8 @@ from types import MappingProxyType
 from typing import Final
 
 from ..const import (
+    DEFAULT_CO2_VENT_BOOST_PCT,
+    DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_MIN_CYCLE_OFF_SECONDS,
     DEFAULT_MIN_CYCLE_ON_SECONDS,
@@ -20,6 +22,7 @@ from .models import (
     ActuatorRole,
     ActuatorStateSnapshot,
     GrowthPhase,
+    LimitInfo,
     LungRoomDemand,
     LungRoomStatus,
     OperatingMode,
@@ -661,6 +664,109 @@ def _build_balanced_ventilation_command(
     )
 
 
+def _is_co2_only_vent_demand(demand: LungRoomDemand) -> bool:
+    """Return True when ``demand`` requests KWL ventilation exclusively for CO2 fresh air."""
+    return demand.ventilation_boost_axis == "co2" or (
+        demand.ventilation_boost_axis is None
+        and demand.request_co2_ventilation
+        and not demand.request_dehumidify
+        and not demand.request_cool
+        and not demand.request_heat
+        and not demand.request_humidify
+        and not demand.room_mold_breach
+    )
+
+
+def _evaluate_vent_boost_demands(
+    boost_demands: Sequence[LungRoomDemand],
+    *,
+    effective_min_vent: float,
+    effective_max_vent: float,
+    mid_vent_cap: float,
+    quiet_active: bool,
+    effective_quiet_max_vent: float | None,
+    quiet_ceiling: float,
+    run_heat: bool,
+) -> tuple[float, float, bool, LimitInfo | None]:
+    """Select the winning KWL boost percentage, ceiling, quiet-capped flag, and optional LimitInfo."""
+    # Cap each boost demand against its own authority ceiling so a P3 tent cannot
+    # piggyback on another tent's P1 override to exceed quiet-hours limits.
+    evaluated_boosts: list[tuple[float, float, bool, float, float, bool]] = []
+    for demand in boost_demands:
+        raw = demand.desired_ventilation_pct or 0.0
+        unconstrained_raw = (
+            max(raw, DEFAULT_CO2_VENT_BOOST_PCT)
+            if _is_co2_only_vent_demand(demand)
+            else max(raw, 100.0)
+        )
+        if demand.room_mold_breach:
+            evaluated_boosts.append(
+                (max(effective_min_vent, min(100.0, raw)), 100.0, False, 100.0, 100.0, False)
+            )
+        elif demand.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+            capped = max(effective_min_vent, min(effective_max_vent, raw))
+            evaluated_boosts.append(
+                (capped, effective_max_vent, False, unconstrained_raw, unconstrained_raw, True)
+            )
+        else:
+            cold_conflict = _is_cold_outdoor_heating_conflict(demand, run_heat=run_heat)
+            p3_cap = mid_vent_cap if cold_conflict else effective_max_vent
+            unclamped_without_quiet = min(p3_cap, raw)
+            unclamped_room = (
+                unclamped_without_quiet if cold_conflict else min(100.0, unconstrained_raw)
+            )
+            if quiet_active and effective_quiet_max_vent is not None:
+                capped = max(effective_min_vent, min(quiet_ceiling, unclamped_without_quiet))
+                evaluated_boosts.append(
+                    (
+                        capped,
+                        quiet_ceiling,
+                        quiet_ceiling < unclamped_without_quiet,
+                        unclamped_without_quiet,
+                        unclamped_room,
+                        False,
+                    )
+                )
+            else:
+                evaluated_boosts.append(
+                    (
+                        max(effective_min_vent, min(p3_cap, raw)),
+                        p3_cap,
+                        False,
+                        unclamped_without_quiet,
+                        unclamped_room,
+                        False,
+                    )
+                )
+
+    # On equal speed, prefer higher authority ceiling and uncapped status over quiet-capped.
+    (
+        best_pct,
+        ceiling,
+        best_quiet_capped,
+        best_unclamped_quiet,
+        best_unclamped_room,
+        best_p1_non_mold,
+    ) = max(evaluated_boosts, key=lambda item: (item[0], item[1], not item[2]))
+    vent_pct = round(best_pct, 1)
+    has_p1_mold = any(d.room_mold_breach for d in boost_demands)
+    vent_limit: LimitInfo | None = None
+    if best_quiet_capped and best_unclamped_quiet - vent_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+        vent_limit = LimitInfo(
+            kind="quiet_hours",
+            unconstrained_pct=round(best_unclamped_quiet, 1),
+            applied_pct=vent_pct,
+        )
+    elif not has_p1_mold and best_unclamped_room - vent_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+        vent_limit = LimitInfo(
+            kind="lung_room_cap",
+            unconstrained_pct=round(best_unclamped_room, 1),
+            applied_pct=vent_pct,
+            safety_purge_capped=best_p1_non_mold,
+        )
+    return vent_pct, ceiling, best_quiet_capped, vent_limit
+
+
 def _build_ventilation_commands(
     targets: SharedLungRoomTargets,
     active: Sequence[LungRoomDemand],
@@ -738,59 +844,18 @@ def _build_ventilation_commands(
         or _demand_rank(boost_demands[0]) <= _demand_rank(throttle_demands[0])
     )
     if boost_outranks_throttle:
-        # Cap each boost demand against its own authority ceiling so a P3 tent cannot
-        # piggyback on another tent's P1 override to exceed quiet-hours limits.
-        evaluated_boosts: list[tuple[float, float, bool]] = []
-        for demand in boost_demands:
-            raw = demand.desired_ventilation_pct or 0.0
-            if demand.room_mold_breach:
-                evaluated_boosts.append((max(effective_min_vent, min(100.0, raw)), 100.0, False))
-            elif demand.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                evaluated_boosts.append(
-                    (
-                        max(effective_min_vent, min(effective_max_vent, raw)),
-                        effective_max_vent,
-                        False,
-                    )
-                )
-            else:
-                p3_cap = (
-                    mid_vent_cap
-                    if _is_cold_outdoor_heating_conflict(demand, run_heat=run_heat)
-                    else effective_max_vent
-                )
-                if quiet_active and effective_quiet_max_vent is not None:
-                    unclamped = min(p3_cap, raw)
-                    capped = max(effective_min_vent, min(quiet_ceiling, unclamped))
-                    evaluated_boosts.append((capped, quiet_ceiling, quiet_ceiling < unclamped))
-                else:
-                    evaluated_boosts.append(
-                        (
-                            max(effective_min_vent, min(p3_cap, raw)),
-                            p3_cap,
-                            False,
-                        )
-                    )
-
-        # On equal speed, prefer higher authority ceiling and uncapped status over quiet-capped.
-        best_pct, ceiling, best_quiet_capped = max(
-            evaluated_boosts,
-            key=lambda item: (item[0], item[1], not item[2]),
+        vent_pct, ceiling, best_quiet_capped, vent_limit = _evaluate_vent_boost_demands(
+            boost_demands,
+            effective_min_vent=effective_min_vent,
+            effective_max_vent=effective_max_vent,
+            mid_vent_cap=mid_vent_cap,
+            quiet_active=quiet_active,
+            effective_quiet_max_vent=effective_quiet_max_vent,
+            quiet_ceiling=quiet_ceiling,
+            run_heat=run_heat,
         )
         has_p1_mold = any(d.room_mold_breach for d in boost_demands)
-        co2_only_boost = all(
-            d.ventilation_boost_axis == "co2"
-            or (
-                d.ventilation_boost_axis is None
-                and d.request_co2_ventilation
-                and not d.request_dehumidify
-                and not d.request_cool
-                and not d.request_heat
-                and not d.request_humidify
-                and not d.room_mold_breach
-            )
-            for d in boost_demands
-        )
+        co2_only_boost = all(_is_co2_only_vent_demand(d) for d in boost_demands)
         reason_key = (
             "arbiter_quiet_hours_cap"
             if best_quiet_capped
@@ -810,7 +875,6 @@ def _build_ventilation_commands(
             )
             else boost_demands[0].priority
         )
-        vent_pct = round(best_pct, 1)
         supply_pct = vent_pct
         extract_pct: float | None = None
         if odor_neg_active and vent_pct > 0.0:
@@ -830,6 +894,7 @@ def _build_ventilation_commands(
                     secondary_level_pct=extract_pct,
                     priority=vent_prio,
                     reason_key=reason_key,
+                    limit=vent_limit,
                 )
             ],
             False,
@@ -856,6 +921,15 @@ def _build_ventilation_commands(
             return balanced
 
         throttle_pct = round(effective_min_vent, 1)
+        throttle_limit = (
+            LimitInfo(
+                kind="lung_room_cap",
+                unconstrained_pct=0.0,
+                applied_pct=throttle_pct,
+            )
+            if throttle_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT
+            else None
+        )
         supply_pct = throttle_pct
         extract_pct = None
         if odor_neg_active and throttle_pct > 0.0:
@@ -874,6 +948,7 @@ def _build_ventilation_commands(
                     secondary_level_pct=extract_pct,
                     priority=moisture_prio,
                     reason_key="arbiter_throttle_for_humidification",
+                    limit=throttle_limit,
                 )
             ],
             True,

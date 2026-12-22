@@ -1145,6 +1145,12 @@
       "drying_equilibrium_ready": {
         "name": "Trocknungs-Gleichgewicht erreicht"
       },
+      "actuator_at_capacity": {
+        "name": "Aktor am Kapazitätslimit"
+      },
+      "action_hint_active": {
+        "name": "Handlungshinweis aktiv"
+      },
       "lung_room_mold_risk": {
         "name": "Raum-Schimmel- / Kondensationsrisiko"
       },
@@ -1628,6 +1634,30 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "device_at_capacity": {
+      "name": "Aktor läuft am Kapazitätslimit",
+      "description": "Löst aus, wenn ein Aktor dauerhaft am Maximum läuft, während das Klima außerhalb des Zielbands bleibt (erfordert Aktivierung des Diagnose-Binärsensors Aktor am Kapazitätslimit).",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "action_hint_active": {
+      "name": "Manueller Handlungshinweis aktiv",
+      "description": "Löst aus, wenn KrautControl einen konkreten manuellen Eingriff vorschlägt, etwa Fenster öffnen oder Tank prüfen (erfordert Aktivierung des Diagnose-Binärsensors Handlungshinweis aktiv).",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "conditions": {
@@ -1694,6 +1724,30 @@
     "drying_equilibrium_ready": {
       "name": "Trocknungs-Gleichgewicht erreicht",
       "description": "Prüft, ob ein Trockenzelt aktuell über 24 Stunden stabil im Einmachglas-Zielbereich liegt.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "device_at_capacity": {
+      "name": "Aktor läuft am Kapazitätslimit",
+      "description": "Prüft, ob eine Growbox aktuell einen dauerhaft am Kapazitätslimit laufenden Aktor meldet.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "action_hint_active": {
+      "name": "Manueller Handlungshinweis aktiv",
+      "description": "Prüft, ob für eine Growbox aktuell ein manueller Handlungshinweis aktiv ist.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"

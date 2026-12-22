@@ -612,6 +612,12 @@ def apply_phase_change(
         lights_on_start_temp_c=None,
         ppfd_target_dim_pct=None,
         heat_limited_light_cut_pct=0.0,
+        limit_binding_seconds=(),
+        saturation_active_seconds=(),
+        action_hint_pending_seconds=(),
+        action_hint_dismissed_codes=(),
+        action_hint_active_since=(),
+        action_hint_baseline_error=(),
     )
     return prev_phase
 
@@ -805,6 +811,8 @@ def apply_finish_run(
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=now,
         stability_score_ema=100.0,
+        role_load=prev.role_load,
+        action_hint_counts=prev.action_hint_counts,
         unmet_demand=prev.unmet_demand,
     )
     return summary

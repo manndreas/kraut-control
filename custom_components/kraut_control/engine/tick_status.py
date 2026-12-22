@@ -18,6 +18,7 @@ from ..const import (
     DEFAULT_EMPTY_TANK_MIN_WATTS,
     DEFAULT_FAN_FAULT_MIN_WATTS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
+    DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
 )
 from .models import (
@@ -27,10 +28,12 @@ from .models import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
+    LimitedActuatorSummary,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
     PsychrometricMetrics,
+    RoleLoadCounters,
     SafetyEvent,
     StabilityBreakdown,
     TickSnapshot,
@@ -140,6 +143,9 @@ class CounterUpdateInput:
     new_lung_cool_setpoint_offset_c: float = 0.0
     new_heat_limited_light_cut_pct: float = 0.0
     minutes_into_period: float = 0.0
+    new_limit_binding_seconds: tuple[tuple[str, float], ...] = ()
+    new_saturation_active_seconds: tuple[tuple[str, float], ...] = ()
+    new_role_load: tuple[tuple[str, RoleLoadCounters], ...] | None = None
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
@@ -752,6 +758,70 @@ def _update_lamp_warmup_learning(
     return prev.lamp_warmup_rise_c, prev.lights_on_start_temp_c
 
 
+def evaluate_limited_actuators(
+    commands: Sequence[ActuatorCommand],
+    *,
+    prev_binding_seconds: Sequence[tuple[str, float]],
+    out_of_band_by_role: Mapping[str, bool],
+    dt_seconds: float,
+    managed_roles: frozenset[str],
+) -> tuple[tuple[LimitedActuatorSummary, ...], tuple[tuple[str, float], ...]]:
+    """Advance per-role limit-binding timers (10 min + hysteresis) and build summaries."""
+    prev_map = dict(prev_binding_seconds)
+    next_map = {k: v for k, v in prev_map.items() if k not in managed_roles and v > 0.0}
+    cmds_by_role: dict[str, list[ActuatorCommand]] = {}
+    for cmd in commands:
+        role_key = cmd.role.value
+        if role_key in managed_roles and cmd.limit is not None:
+            cmds_by_role.setdefault(role_key, []).append(cmd)
+
+    summaries: list[LimitedActuatorSummary] = []
+    safe_dt = max(0.0, dt_seconds)
+    for role_key in sorted(managed_roles):
+        role_cmds = cmds_by_role.get(role_key)
+        if not role_cmds:
+            continue
+        prev_sec = max(0.0, prev_map.get(role_key, 0.0))
+        any_safety_capped = any(
+            cmd.limit is not None and cmd.limit.safety_purge_capped for cmd in role_cmds
+        )
+        target_out_of_band = bool(out_of_band_by_role.get(role_key, False))
+        if any_safety_capped:
+            next_sec = DEFAULT_LIMIT_RELEVANCE_SECONDS
+        elif target_out_of_band:
+            next_sec = min(DEFAULT_LIMIT_RELEVANCE_SECONDS, prev_sec + safe_dt)
+        else:
+            # Decay at 2x speed while limit still binds in-band to prevent band-edge flicker.
+            next_sec = max(0.0, prev_sec - 2.0 * safe_dt)
+        if next_sec > 0.0:
+            next_map[role_key] = round(next_sec, 2)
+        role_relevant = (
+            any_safety_capped
+            or next_sec >= DEFAULT_LIMIT_RELEVANCE_SECONDS
+            or (
+                prev_sec >= DEFAULT_LIMIT_RELEVANCE_SECONDS
+                and next_sec >= DEFAULT_LIMIT_RELEVANCE_SECONDS * 0.5
+            )
+        )
+        for cmd in role_cmds:
+            lim = cmd.limit
+            if lim is None:
+                continue
+            summaries.append(
+                LimitedActuatorSummary(
+                    role=cmd.role,
+                    actuator_id=cmd.actuator_id,
+                    kind=lim.kind,
+                    unconstrained_pct=lim.unconstrained_pct,
+                    applied_pct=lim.applied_pct,
+                    relevant=lim.safety_purge_capped or role_relevant,
+                    safety_purge_capped=lim.safety_purge_capped,
+                    priority=cmd.priority,
+                )
+            )
+    return tuple(summaries), tuple(sorted(next_map.items()))
+
+
 def update_counters(
     snapshot: TickSnapshot,
     inp: CounterUpdateInput,
@@ -826,6 +896,21 @@ def update_counters(
                     + (dt_hours if flags.heat_humidity_conflict else 0.0),
                     4,
                 ),
+                user_capped_exhaust_hours=round(
+                    unmet.user_capped_exhaust_hours
+                    + (dt_hours if flags.user_capped_exhaust else 0.0),
+                    4,
+                ),
+                user_capped_circulation_hours=round(
+                    unmet.user_capped_circulation_hours
+                    + (dt_hours if flags.user_capped_circulation else 0.0),
+                    4,
+                ),
+                user_capped_light_hours=round(
+                    unmet.user_capped_light_hours + (dt_hours if flags.user_capped_light else 0.0),
+                    4,
+                ),
+                user_capped_lung_ventilation_hours=unmet.user_capped_lung_ventilation_hours,
             )
 
     return (
@@ -856,6 +941,9 @@ def update_counters(
             ppfd_target_dim_pct=inp.ppfd_target_dim_pct,
             heat_limited_light_cut_pct=inp.new_heat_limited_light_cut_pct,
             thermal_shutoff_latched=inp.thermal_shutoff_latched,
+            limit_binding_seconds=inp.new_limit_binding_seconds,
+            saturation_active_seconds=inp.new_saturation_active_seconds,
+            role_load=prev.role_load if inp.new_role_load is None else inp.new_role_load,
             unmet_demand=unmet,
         ),
         breakdown,

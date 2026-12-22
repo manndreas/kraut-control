@@ -130,6 +130,18 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
     return base
 
 
+def _format_action_hint_message(data: dict[str, Any], *, lang: str, reason_key: str) -> str:
+    detail_target = data.get("detail")
+    title_key = f"action_hints.{reason_key}_title"
+    if reason_key == "refill_or_empty_appliance" and detail_target in (
+        "humidifier",
+        "dehumidifier",
+    ):
+        title_key = f"action_hints.refill_or_empty_{detail_target}_title"
+    hint_title = t_or(lang, title_key, reason_key.replace("_", " "))
+    return t(lang, "logbook.templates.action_hint", hint=hint_title)
+
+
 def format_activity_message(data: dict[str, Any], *, language: str | None) -> str:
     """Format a ``kraut_control_activity`` payload into a localized human-readable sentence."""
     lang = normalize_language(language)
@@ -203,6 +215,8 @@ def format_activity_message(data: dict[str, Any], *, language: str | None) -> st
             category=category,
             detail=str(data.get("detail") or ""),
         )
+    if kind == "action_hint":
+        return _format_action_hint_message(data, lang=lang, reason_key=reason_key)
     return _reason_label(lang, reason_key or kind)
 
 

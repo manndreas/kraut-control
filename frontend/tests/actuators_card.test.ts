@@ -1694,3 +1694,272 @@ test("Lit Actuators card shows plural German fault chip without Resume all when 
     el.remove();
   }
 });
+
+test("Lit Actuators card renders interactive and static limit chips with warning escalation and setting more-info", async () => {
+  const moreInfoIds: string[] = [];
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ language: "en", show_header: false });
+    el.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [
+            {
+              actuator_id: "fan.exh",
+              name: "Exhaust Fan",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "exhaust_fan",
+              role_label: "Exhaust fan",
+              icon: "mdi:fan",
+              capability_kind: "variable",
+              actual_is_on: true,
+              actual_level_pct: 60,
+              actual_label: "60%",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: 60,
+              target_preset_mode: null,
+              target_label: "60%",
+              priority: "P1",
+              reason_key: "mold_guard_purge",
+              reason_label: "mold & dew-point guard purge",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 18,
+              limit: {
+                kind: "user_max",
+                unconstrained_pct: 100,
+                applied_pct: 60,
+                safety_purge_capped: true,
+                relevant: true,
+                setting_entity_id: "number.tent_maximum_exhaust_speed",
+              },
+            },
+            {
+              actuator_id: "fan.circ",
+              name: "Circulation Fan",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "circulation_fan",
+              role_label: "Circulation fan",
+              icon: "mdi:weather-windy",
+              capability_kind: "variable",
+              actual_is_on: true,
+              actual_level_pct: 25,
+              actual_label: "25%",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: 25,
+              target_preset_mode: null,
+              target_label: "25%",
+              priority: "P3",
+              reason_key: "drying_gentle_anti_case_hardening",
+              reason_label: "gentle drying circulation",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 5,
+              limit: {
+                kind: "drying_cap",
+                unconstrained_pct: 75,
+                applied_pct: 25,
+                safety_purge_capped: false,
+                relevant: false,
+                setting_entity_id: null,
+              },
+            },
+          ],
+        }) as unknown as T,
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    const warnWrap = root.querySelector('[data-limit-kind="user_max"][data-limit-warning="true"]');
+    assert.ok(warnWrap);
+    const settingBtn = warnWrap.querySelector<HTMLButtonElement>("button.ac-limit-chip.is-warning");
+    assert.ok(settingBtn);
+    assert.ok(settingBtn.textContent?.includes("Limited: max 60%"));
+    assert.ok(warnWrap.querySelector("kc-tooltip"));
+    settingBtn.click();
+    assert.equal(moreInfoIds.at(-1), "number.tent_maximum_exhaust_speed");
+
+    const staticWrap = root.querySelector(
+      '[data-limit-kind="drying_cap"][data-limit-warning="false"]',
+    );
+    assert.ok(staticWrap);
+    assert.equal(staticWrap.querySelector("button"), null);
+    assert.ok(
+      staticWrap.querySelector("span.ac-limit-chip")?.textContent?.includes("Limited: drying 25%"),
+    );
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    el.remove();
+  }
+});
+
+test("Lit Actuators card renders capacity chips for at_capacity and idle_overshoot without duplicating user_limited", async () => {
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ language: "en", show_header: false });
+    el.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [
+            {
+              actuator_id: "switch.dehum",
+              name: "Dehumidifier",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "dehumidifier",
+              role_label: "Dehumidifier",
+              icon: "mdi:air-humidifier-off",
+              capability_kind: "binary",
+              actual_is_on: true,
+              actual_level_pct: null,
+              actual_label: "On",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: null,
+              target_preset_mode: null,
+              target_label: "On",
+              priority: "P3",
+              reason_key: "dehumidifying",
+              reason_label: "Dehumidifying",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 220,
+              capacity_state: "at_capacity",
+            },
+            {
+              actuator_id: "switch.heater",
+              name: "Heater",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "heater",
+              role_label: "Heater",
+              icon: "mdi:radiator",
+              capability_kind: "binary",
+              actual_is_on: true,
+              actual_level_pct: null,
+              actual_label: "On",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: null,
+              target_preset_mode: null,
+              target_label: "On",
+              priority: "P3",
+              reason_key: "min_on_cycle_guard",
+              reason_label: "Minimum on-time cycle guard",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 500,
+              capacity_state: "idle_overshoot",
+            },
+            {
+              actuator_id: "fan.exh",
+              name: "Exhaust",
+              scope: "tent",
+              scope_label: "Growbox",
+              role: "exhaust_fan",
+              role_label: "Exhaust fan",
+              icon: "mdi:fan",
+              capability_kind: "variable",
+              actual_is_on: true,
+              actual_level_pct: 60,
+              actual_label: "60%",
+              is_unavailable: false,
+              has_command: true,
+              is_converged: true,
+              target_turn_on: true,
+              target_level_pct: 60,
+              target_preset_mode: null,
+              target_label: "60%",
+              priority: "P3",
+              reason_key: "passive_exhaust_cooling",
+              reason_label: "Passive cooling",
+              control_state: "active",
+              control_state_label: "Autopilot",
+              excluded: false,
+              excluded_until: null,
+              manual_hold_until: null,
+              power_w: 15,
+              capacity_state: "user_limited",
+              limit: {
+                kind: "user_max",
+                unconstrained_pct: 90,
+                applied_pct: 60,
+                safety_purge_capped: false,
+                relevant: true,
+                setting_entity_id: "number.tent_maximum_exhaust_speed",
+              },
+            },
+          ],
+        }) as unknown as T,
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    const capWarn = root.querySelector('.ac-capacity-wrap[data-capacity-state="at_capacity"]');
+    assert.ok(capWarn);
+    assert.ok(
+      capWarn.querySelector(".ac-limit-chip.is-warning")?.textContent?.includes("At capacity"),
+    );
+    assert.ok(capWarn.querySelector("kc-tooltip"));
+
+    const capOver = root.querySelector('.ac-capacity-wrap[data-capacity-state="idle_overshoot"]');
+    assert.ok(capOver);
+    assert.ok(
+      capOver.querySelector(".ac-limit-chip")?.textContent?.includes("Short-cycling / oversized"),
+    );
+
+    // user_limited renders only its #25 limit chip, never a duplicate capacity chip
+    const exhRow = root.querySelector('[data-actuator-id="fan.exh"]')!;
+    assert.ok(exhRow.querySelector('[data-limit-kind="user_max"]'));
+    assert.equal(exhRow.querySelector(".ac-capacity-wrap"), null);
+  } finally {
+    el.remove();
+  }
+});

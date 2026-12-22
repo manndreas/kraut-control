@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 from ..const import (
@@ -9,6 +10,7 @@ from ..const import (
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
+from .action_hints import compute_action_hints
 from .climate_plan import (
     ClimatePlanResult,
     append_light_power_and_dark_guards,
@@ -619,6 +621,9 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
             new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
             minutes_into_period=ctx.photo_win.minutes_into_period,
+            new_limit_binding_seconds=plan.limit_binding_seconds,
+            new_saturation_active_seconds=plan.saturation_active_seconds,
+            new_role_load=plan.role_load,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
             last_door_open=ctx.last_door_open,
@@ -652,7 +657,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             if ctx.light_decision.thermal_shutoff_active
             else ControllerStatus.ADVISOR_OBSERVING
         )
-        return TickResult(
+        advisor_result = TickResult(
             status=advisor_status,
             reason_key=plan.headline_reason,
             active_priority=plan.active_priority,
@@ -673,9 +678,13 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             curing_dry_container_ids=ctx.dry_jar_ids,
             stability_breakdown=stability_breakdown,
             climate_conflict=plan.climate_conflict,
+            limited_actuators=plan.limited_actuators,
+            capacity_states=plan.capacity_states,
         )
+        hints, hinted_counters = compute_action_hints(snapshot, advisor_result)
+        return replace(advisor_result, action_hints=hints, counters=hinted_counters)
 
-    return TickResult(
+    autopilot_result = TickResult(
         status=plan.status,
         reason_key=plan.headline_reason,
         active_priority=plan.active_priority,
@@ -695,4 +704,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
         climate_conflict=plan.climate_conflict,
+        limited_actuators=plan.limited_actuators,
+        capacity_states=plan.capacity_states,
     )
+    hints, hinted_counters = compute_action_hints(snapshot, autopilot_result)
+    return replace(autopilot_result, action_hints=hints, counters=hinted_counters)

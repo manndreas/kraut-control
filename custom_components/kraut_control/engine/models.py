@@ -309,6 +309,7 @@ class ZoneEnvironment:
     ppfd_umol: float | None = None
     contact_open: bool = False
     contact_open_since_utc: datetime | None = None
+    contact_configured: bool = False
     leak_detected: bool = False
 
 
@@ -425,6 +426,96 @@ class ActuatorStateSnapshot:
     preset_mode: str | None = None
 
 
+type LimitKind = Literal[
+    "user_max",
+    "user_min",
+    "quiet_hours",
+    "drying_cap",
+    "lung_room_cap",
+    "light_max",
+    "light_min_dim",
+]
+
+type CapacityState = Literal["ok", "at_capacity", "user_limited", "idle_overshoot"]
+
+type ActionHintSeverity = Literal["info", "warning"]
+
+type ActionHintCode = Literal[
+    "refill_or_empty_appliance",
+    "open_window_dry",
+    "open_window_cool",
+    "close_window_heat",
+    "raise_light",
+    "water_manually",
+    "check_filter",
+    "open_tent_door_brief",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class ActionHint:
+    """Advisory live manual intervention hint (strictly read-only, never actuates)."""
+
+    code: ActionHintCode
+    severity: ActionHintSeverity
+    target_zone: ZoneKind = ZoneKind.GROWBOX
+    since_utc: datetime | None = None
+    expected_benefit_key: str | None = None
+    expected_delta: float | None = None
+    window_contact_known: bool = True
+    detail_target: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationHintZone:
+    """Minimal per-zone irrigation summary passed into pure action-hint evaluation."""
+
+    zone_id: str
+    name: str
+    locked: bool = False
+    needs_manual_watering: bool = False
+    vwc_deficit_pct: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class RoleLoadCounters:
+    """Per-role capacity, saturation, and short-cycling counters accumulated per run."""
+
+    demand_hours: float = 0.0
+    saturated_hours: float = 0.0
+    user_capped_hours: float = 0.0
+    idle_overshoot_hours: float = 0.0
+    thermal_dimming_hours: float = 0.0
+    cycles: int = 0
+    cycle_guard_hits: int = 0
+    lights_on_min_hours: float = 0.0
+    lights_on_hours: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class LimitInfo:
+    """User-configured bound currently constraining an actuator command."""
+
+    kind: LimitKind
+    unconstrained_pct: float
+    applied_pct: float
+    safety_purge_capped: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class LimitedActuatorSummary:
+    """Structured diagnostic summary of an active user-limit constraint."""
+
+    role: ActuatorRole
+    actuator_id: str
+    kind: LimitKind
+    unconstrained_pct: float
+    applied_pct: float
+    relevant: bool
+    safety_purge_capped: bool = False
+    priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
+
+
 @dataclass(frozen=True, slots=True)
 class ActuatorCommand:
     """Desired command emitted by the pure controller engine."""
@@ -437,6 +528,7 @@ class ActuatorCommand:
     preset_mode: str | None = None
     priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
     reason_key: str = "optimal"
+    limit: LimitInfo | None = None
 
 
 def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
@@ -477,6 +569,9 @@ class UnmetDemandFlags:
     saturated_hum: bool = False
     saturated_cool: bool = False
     heat_humidity_conflict: bool = False
+    user_capped_exhaust: bool = False
+    user_capped_circulation: bool = False
+    user_capped_light: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -617,6 +712,10 @@ class UnmetDemandCounters:
     saturated_humidify_hours: float = 0.0
     saturated_cooling_hours: float = 0.0
     heat_humidity_conflict_hours: float = 0.0
+    user_capped_exhaust_hours: float = 0.0
+    user_capped_circulation_hours: float = 0.0
+    user_capped_light_hours: float = 0.0
+    user_capped_lung_ventilation_hours: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -651,6 +750,15 @@ class PersistentCounters:
     ppfd_target_dim_pct: float | None = None
     heat_limited_light_cut_pct: float = 0.0
     thermal_shutoff_latched: bool = False
+    limit_binding_seconds: tuple[tuple[str, float], ...] = ()
+    saturation_active_seconds: tuple[tuple[str, float], ...] = ()
+    role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
+    action_hint_pending_seconds: tuple[tuple[str, float], ...] = ()
+    action_hint_snoozed_until: tuple[tuple[str, datetime], ...] = ()
+    action_hint_dismissed_codes: tuple[str, ...] = ()
+    action_hint_active_since: tuple[tuple[str, datetime], ...] = ()
+    action_hint_baseline_error: tuple[tuple[str, float], ...] = ()
+    action_hint_counts: tuple[tuple[str, int], ...] = ()
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
@@ -669,6 +777,7 @@ class TickSnapshot:
     counters: PersistentCounters = field(default_factory=PersistentCounters)
     config: ControllerConfig = field(default_factory=ControllerConfig)
     curing_containers: tuple[CuringContainerSnapshot, ...] = ()
+    irrigation_hint_zones: tuple[IrrigationHintZone, ...] = ()
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
     local_dt: datetime | None = None
@@ -709,3 +818,6 @@ class TickResult:
     curing_dry_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None
     climate_conflict: ClimateConflict | None = None
+    limited_actuators: tuple[LimitedActuatorSummary, ...] = ()
+    capacity_states: tuple[tuple[str, CapacityState], ...] = ()
+    action_hints: tuple[ActionHint, ...] = ()

@@ -33,7 +33,7 @@ from .coordinator.read_models import (
     sensor_degraded_active,
 )
 from .entity import KrautControlEntity
-from .i18n import format_mold_alert_detail, normalize_language, t_or
+from .i18n import format_action_hint, format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
@@ -69,6 +69,23 @@ def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         "fault_reasons": reasons,
         "fault_summary": summary,
         "affected_entities": list(data.device_fault_entities),
+    }
+
+
+def _actuator_at_capacity_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    states = dict(coord.data.result.capacity_states)
+    return {
+        "at_capacity_roles": [role for role, state in states.items() if state == "at_capacity"],
+        "capacity_states": states,
+    }
+
+
+def _action_hint_active_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
+    hints = [format_action_hint(hint, lang=lang) for hint in coord.data.result.action_hints]
+    return {
+        "hint_codes": [h["code"] for h in hints],
+        "active_hints": hints,
     }
 
 
@@ -180,6 +197,23 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="drying_equilibrium_ready",
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: d.result.drying_equilibrium_reached,
+    ),
+    KrautControlBinarySensorDescription(
+        key="actuator_at_capacity",
+        translation_key="actuator_at_capacity",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        is_on_fn=lambda d: any(state == "at_capacity" for _, state in d.result.capacity_states),
+        extra_attrs_fn=_actuator_at_capacity_attributes,
+    ),
+    KrautControlBinarySensorDescription(
+        key="action_hint_active",
+        translation_key="action_hint_active",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        is_on_fn=lambda d: bool(d.result.action_hints),
+        extra_attrs_fn=_action_hint_active_attributes,
     ),
 )
 

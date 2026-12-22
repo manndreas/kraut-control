@@ -24,8 +24,10 @@ hashed card chunks on demand):
   top-first inline-expandable P0/P1 alerts (including flowering dark-period
   light leaks, reservoir EC/pH/temp drift, offline leak sensors, and curing jar
   burp warnings with `+N more` overflow), compact controller status with
-  `P0`–`P4` tooltip and discrete `P3` climate-conflict balance chip (hidden when
-  healthy), target-band colored canopy KPIs (Temperature / Humidity /
+  `P0`–`P4` tooltip, discrete `P3` climate-conflict balance chip, and
+  *"Limited by your settings"* chip (hidden when healthy; escalating to warning
+  tone if a `P0`/`P1` safety purge is capped), target-band colored canopy KPIs
+  (Temperature / Humidity /
   Leaf VPD), contextual light / `60/60` equilibrium / curing jars + stability
   footer, and an optional compact camera snapshot preview (pausing background
   proxy polling during guarded flowering nights) opening native live streaming
@@ -33,7 +35,8 @@ hashed card chunks on demand):
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
   with a calm, scannable cockpit using `custom:kraut-control-status-card` (with
   integrated active P0/P1 problem alerts, live pause/hold/inspection countdowns,
-  informational `P3` climate-conflict balance chip with tooltip when active,
+  informational `P3` climate-conflict balance and *"Limited by your settings"*
+  chips with tooltips when active,
   semantic accent bar, and inline **Resume** button), the interactive
   `custom:kraut-control-climate-chart-card` (selectable `Leaf VPD | Temp | RH`
   tabs, integrated live target gauge, green target band, dark-period shading,
@@ -66,9 +69,26 @@ hashed card chunks on demand):
     supply/extract row, state-aware **Actual → Target** display — showing an
     arrow with tooltip only while ramping, held manually, or lagging —
     localized reason, interactive `P0`–`P4` full-stack priority tooltip linking
-    to Field Guide Ch. 10, pause/extend/resume controls, fault/pause badges, and
+    to Field Guide Ch. 10, compact **"Limited"** row chips with unconstrained
+    target tooltip and 1-tap `more-info` drill-down to the governing setting,
+    **"At capacity"** / **"Short-cycling / oversized"** row chips when capacity
+    diagnostics trigger, pause/extend/resume controls, fault/pause badges, and
     `Resume all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
     offsets).
+  - **Live Manual Action Hints (Status & Overview cards):** Whenever a
+    persistent (`>= 10 min`) manual intervention can help while automation is
+    absent or at capacity (such as opening a window when outdoor air is
+    cooler/drier, closing a window when cold, refilling/emptying a tank,
+    checking carbon-filter wear, raising a thermally dimmed light, or manually
+    watering a dry locked/monitor-only zone), `kraut-control-status-card` and
+    `kraut-control-overview-card` display a single compact top-1 (`+N`) chip
+    (`0 px` footprint when none are active) with expected outdoor/room
+    psychrometric benefit in the tooltip and one-click **Snooze 2 h** /
+    **Dismiss** controls on the Status card. Hints are strictly advisory (never
+    actuate), respect Lung-Room quiet hours unless urgent, never suggest
+    opening the tent door during guarded flowering dark periods, and
+    automatically cool down for `6 h` if an error does not improve within
+    `30 min`.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing a unified `custom:kraut-control-status-card`

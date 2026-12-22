@@ -36,11 +36,10 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 1. **Contracts & tooling (`M`):** `TD-36` (screenshot release gate/bot
    Steps 2–3; Step 1 soft CI hint done). `TD-38` (`ENGINE_OVERVIEW.md`) is
    complete.
-2. **Remaining control diagnostics & post-`v1.0` CO₂ valve (`M`–`L`):**
-   `CG-25` (paired with [IDEAS.md #28](./IDEAS.md) Stage 1) and `CG-26` (paired
-   with [IDEAS.md #8](./IDEAS.md) Stage 2 `P0` gas-safety plan). All core
-   climate, transition, and multi-tent arbitration gaps (`CG-01`–`CG-24`,
-   `CG-27`) are resolved.
+2. **Remaining post-`v1.0` CO₂ valve (`L`):** `CG-26` (paired with
+   [IDEAS.md #8](./IDEAS.md) Stage 2 `P0` gas-safety plan). All core climate,
+   transition, capacity-diagnostic, and multi-tent arbitration gaps
+   (`CG-01`–`CG-25`, `CG-27`) are resolved.
 
 ---
 
@@ -74,7 +73,6 @@ disable a lever, and missing feed-forward.
 
 | ID | Gap (scenario → code → fix) | Where | Effort | Risk | Impact |
 | --- | --- | --- | --- | --- | --- |
-| CG-25 | **Saturation diagnostics exist only for humidifier and cooler; Lung-Room rollback hides residual shortfall.** `unmet.heat`/`unmet.dehum` require the device to be *off*; no `saturated_heat`/`saturated_dehum`; the Lung-Room assist rollback suppresses `unmet_cooling` when a vent boost assists even though the tent stays 0.5–1.2 °C warm. **Fix:** fix the Lung-Room rollback suppression here and generalize per-role saturation flags in [IDEAS.md #28](./IDEAS.md) Stage 1. | `engine/climate_plan.py` (~L1259-1275), `engine/tick_status.py` (~L715-746), `engine/lung_demand.py` (~L446-449) | M | Low | Low–Medium |
 | CG-26 | **CO₂ logic is coarse and currently unreachable.** Valve on when lights on, door closed, < 800 ppm (hard-coded), exhaust ≤ min + 15; no hysteresis, no cycle guard, no upper ppm limit, no stale check, no stop before sunset ramp; no adapter or binding wires `CO2_VALVE`. Address together with [IDEAS.md #8](./IDEAS.md) Stage 2 (dedicated `P0` gas-safety plan). | `engine/climate_plan.py` (~L1082) | L | High (gas safety) | Low today |
 
 ---

@@ -34,6 +34,7 @@ from ..const import (
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
+    DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
@@ -55,6 +56,7 @@ from ..engine import (
     OperatingMode,
     TickResult,
     TickSnapshot,
+    apply_action_hint_snooze,
     evaluate_photoperiod_window,
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
@@ -493,6 +495,27 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
         for sibling_coord in siblings_to_refresh:
             await sibling_coord.async_refresh()
+
+    async def async_snooze_action_hint(
+        self,
+        code: str,
+        *,
+        snooze_minutes: int = DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
+        dismiss: bool = False,
+    ) -> None:
+        """Snooze or dismiss an active live action hint and persist immediately."""
+        now_utc = dt_util.utcnow()
+        async with self._tick_lock:
+            self.stored_state.counters = apply_action_hint_snooze(
+                self.stored_state.counters,
+                code=code,
+                now_utc=now_utc,
+                snooze_minutes=snooze_minutes,
+                dismiss=dismiss,
+            )
+            self.activity.logged_action_hint_codes.discard(code)
+            await self.store.async_save(self.stored_state)
+        await self.async_refresh()
 
     def apply_tent_actuator_exclusion(
         self,

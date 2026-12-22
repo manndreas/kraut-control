@@ -73,8 +73,6 @@
       "passive_exhaust_modulation": "passive humidity/VPD modulation",
       "odor_baseline": "minimum odor-control exhaust",
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
-      "quiet_hours_exhaust_cap": "quiet-hours fan cap",
-      "quiet_hours_circulation_cap": "quiet-hours circulation cap",
       "canopy_circulation": "canopy airflow",
       "canopy_baseline_breeze": "canopy baseline airflow",
       "drying_gentle_circulation": "gentle drying circulation",
@@ -224,6 +222,7 @@
       "run_finished": "Grow run finished → {to_state}",
       "carbon_filter_replaced": "Carbon filter replaced (reset from {detail} h)",
       "journal_entry": "Journal ({category}): {detail}",
+      "action_hint": "Action hint: {hint}",
       "command_adjusted": "{subject} adjusted",
       "command_adjusted_reason": "{subject} adjusted ({reason})",
       "command_sent": "command sent"
@@ -443,7 +442,21 @@
     "status_fault_tip": "Currently {actual} — not following target {target}",
     "status_target_prefix": "target",
     "status_held_prefix": "autopilot",
-    "status_value_tip_label": "Actual and target state"
+    "status_value_tip_label": "Actual and target state",
+    "limit_user_max": "Limited: max {pct}%",
+    "limit_user_min": "Limited: min {pct}%",
+    "limit_quiet_hours": "Limited: quiet {pct}%",
+    "limit_drying_cap": "Limited: drying {pct}%",
+    "limit_lung_room_cap": "Limited: room {pct}%",
+    "limit_light_max": "Limited: max {pct}%",
+    "limit_light_min_dim": "Limited: min dim {pct}%",
+    "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by your setting)",
+    "limit_safety_purge_tooltip": "Safety purge capped at {applied}% instead of {target}% by your maximum speed setting",
+    "limit_open_setting": "Open setting",
+    "capacity_at_capacity": "At capacity",
+    "capacity_at_capacity_tooltip": "Running continuously at maximum useful output while climate remains out of target.",
+    "capacity_idle_overshoot": "Short-cycling / oversized",
+    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected."
   },
   "journal_card": {
     "title": "Grow Journal & Timeline",
@@ -660,9 +673,29 @@
         "title": "Floor water-leak sensor (P0 flood safety)",
         "reason": "Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs."
       },
+      "raise_exhaust_limit": {
+        "title": "Raise maximum exhaust speed or quiet-hours cap",
+        "reason": "Exhaust airflow was held back by your maximum speed or quiet-hours limit for {pct}% of the last {observed} h while climate was outside target — raising those sliders unlocks more cooling and drying capacity before adding hardware."
+      },
+      "raise_circulation_limit": {
+        "title": "Raise maximum circulation speed or quiet-hours cap",
+        "reason": "Canopy circulation was limited by your maximum speed, quiet-hours, or drying cap for {pct}% of the last {observed} h during high humidity or heat — consider raising the cap if noise and leaf movement allow."
+      },
+      "raise_light_limit": {
+        "title": "Raise maximum grow-light intensity",
+        "reason": "Grow-light output was held back by your maximum intensity limit for {pct}% of the last {observed} h while measured PPFD remained below target — raise the Maximum grow-light intensity slider if canopy heat allows."
+      },
+      "raise_lung_ventilation_limit": {
+        "title": "Raise Lung-Room maximum ventilation or quiet-hours cap",
+        "reason": "Lung-Room ventilation was held back by your room ventilation or quiet-hours limit for {pct}% of the last {observed} h while the tent needed room assist — raising the room ventilation ceiling unlocks extra free air exchange."
+      },
       "add_dehumidifier": {
         "title": "Dehumidifier (ideally placed in the Lung Room)",
         "reason": "Canopy humidity exceeded target or exhaust drying saturated for {pct}% of the last {observed} h without an active dehumidifier."
+      },
+      "dehumidifier_at_capacity": {
+        "title": "Dehumidifier running at capacity",
+        "reason": "Humidity stayed above target for {pct}% of the last {observed} h even with continuous dehumidification — check room air-exchange, reduce standing water or over-transpiration, or step up to a higher-capacity dehumidifier."
       },
       "add_dome_or_humidifier": {
         "title": "Propagation dome or ultrasonic/evaporative humidifier",
@@ -679,6 +712,30 @@
       "add_heater": {
         "title": "Tent heater or root-zone heat mat",
         "reason": "Canopy temperature fell below the target band for {pct}% of the last {observed} h without an active heater."
+      },
+      "heater_at_capacity": {
+        "title": "Heater running at capacity",
+        "reason": "Canopy temperature remained below target for {pct}% of the last {observed} h despite continuous heating — insulate cold intake ducts, warm the Lung Room slightly, or add higher heating capacity."
+      },
+      "exhaust_at_capacity": {
+        "title": "Exhaust fan running at capacity",
+        "reason": "Exhaust airflow stayed near 100% for {pct}% of the last {observed} h while intake air could still help cool or dry the tent — check carbon-filter flow restriction and duct bends, or step up to a higher-airflow EC inline fan."
+      },
+      "light_too_weak": {
+        "title": "Grow light at 100% below PPFD target",
+        "reason": "The grow light ran at full 100% output for {pct}% of the last {observed} h while measured PPFD stayed below the phase target — lower the hanging height if canopy temperature allows, or consider a higher-output LED fixture."
+      },
+      "light_thermally_limited": {
+        "title": "Grow light frequently dimmed by heat protection",
+        "reason": "P1 thermal dimming reduced grow-light output for {pct}% of the last {observed} h — improve cooling or exhaust airflow, relocate LED drivers outside the tent, or shift lights-on into cooler night hours."
+      },
+      "oversized_appliance_short_cycling": {
+        "title": "Climate appliance short-cycling or overshooting target (info)",
+        "reason": "An on/off climate appliance showed frequent short-cycling or repeated band overshoot ({pct}% index over {observed} h) — pre-conditioning the Lung Room or switching to a lower-wattage or variable-output unit smooths control."
+      },
+      "oversized_exhaust_fan": {
+        "title": "Exhaust fan mostly pinned at minimum speed (info)",
+        "reason": "Exhaust sat at its minimum speed for {pct}% of lights-on hours over {observed} h while staying comfortably in band — your fan has ample headroom; verify that minimum speed still maintains gentle negative odor pressure."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmable grow LED (0–10 V / PWM)",
@@ -703,8 +760,43 @@
       "add_outdoor_humidity_sensor": {
         "title": "Outdoor humidity sensor or weather entity for room ventilation",
         "reason": "A single outdoor sensor is linked without an outdoor humidity sensor — cooling and frost guards work, but room-ventilation dehumidification boosts and exact moisture throttling need a weather.* entity or an outdoor humidity sensor."
+      },
+      "frequent_manual_action_hints": {
+        "title": "Frequent manual ventilation hints (info)",
+        "reason": "Live manual ventilation or climate hints triggered {count} times over the last {observed} h — adding Lung-Room ventilation automation or dedicated climate conditioning can reduce manual interventions."
       }
     }
+  },
+  "action_hints": {
+    "open_window_cool_title": "Open window to cool",
+    "open_window_cool_detail": "Outdoor air is cooler than the room while automated cooling is at its limit.",
+    "open_window_cool_detail_if_closed": "If the window is still closed, opening it brings in cooler outdoor air while cooling is at its limit.",
+    "open_window_dry_title": "Open window to dry",
+    "open_window_dry_detail": "Outdoor air holds less moisture than the room while dehumidification is at its limit.",
+    "open_window_dry_detail_if_closed": "If the window is still closed, opening it brings in drier outdoor air while dehumidification is at its limit.",
+    "close_window_heat_title": "Close window to retain heat",
+    "close_window_heat_detail": "Window is open while canopy temperature is below target and outdoor air is colder.",
+    "refill_or_empty_appliance_title": "Check humidifier / dehumidifier tank",
+    "refill_or_empty_appliance_detail": "Low power draw detected on a moisture appliance — refill the humidifier or empty the dehumidifier tank.",
+    "refill_or_empty_humidifier_title": "Refill humidifier tank",
+    "refill_or_empty_humidifier_detail": "Humidifier is drawing near-zero power while active — the water tank is likely empty.",
+    "refill_or_empty_dehumidifier_title": "Empty dehumidifier tank",
+    "refill_or_empty_dehumidifier_detail": "Dehumidifier is drawing near-zero power while active — the collection bucket is likely full.",
+    "check_filter_title": "Check carbon filter",
+    "check_filter_detail": "Carbon filter wear is approaching its recommended replacement interval — inspect odor control and airflow restriction.",
+    "raise_light_title": "Raise grow light or reduce heat load",
+    "raise_light_detail": "Thermal light dimming is active while cooling is at capacity — raising fixture height or relocating drivers reduces canopy heat.",
+    "water_manually_title": "Water substrate manually",
+    "water_manually_detail": "Soil moisture is below the dryback target while automatic irrigation is paused or locked out.",
+    "water_manually_detail_zones": "{zones}: soil moisture is below the dryback target while automatic watering is paused or locked out.",
+    "open_tent_door_brief_title": "Vent tent door briefly",
+    "open_tent_door_brief_detail": "Lung-Room air is cooler or drier than the tent while exhaust is saturated — briefly venting the tent door can help.",
+    "benefit_outdoor_temp_delta_c": "Outdoors {delta} °C cooler",
+    "benefit_outdoor_ah_delta_g_m3": "Outdoors {delta} g/m³ drier",
+    "benefit_room_temp_delta_c": "Room {delta} °C cooler",
+    "benefit_room_ah_delta_g_m3": "Room {delta} g/m³ drier",
+    "benefit_filter_wear_pct": "{delta}% wear",
+    "benefit_vwc_deficit_pct": "{delta}% below dryback"
   },
   "guide": {
     "ui": {
@@ -1004,7 +1096,23 @@
     "conflict_drying_vs_hot_intake": "Balance: Drying ↔ Warm intake",
     "conflict_drying_vs_hot_intake_detail": "Lung-Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
     "conflict_shared_lung_room_priority": "Shared Lung-Room priority",
-    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room."
+    "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room.",
+    "limited_by_settings": "Limited by your settings",
+    "limited_safety_purge": "Safety purge limited by max cap",
+    "limited_item_detail": "{role}: {applied}% (target {target}%)",
+    "limited_kind_user_max": "max limit",
+    "limited_kind_user_min": "min limit",
+    "limited_kind_quiet_hours": "quiet hours",
+    "limited_kind_drying_cap": "drying cap",
+    "limited_kind_lung_room_cap": "room cap",
+    "limited_kind_light_max": "max light",
+    "limited_kind_light_min_dim": "min dim",
+    "action_hint_more": "+{count}",
+    "action_hint_snooze": "Snooze 2 h",
+    "action_hint_dismiss": "Dismiss hint",
+    "action_hint_snoozed_toast": "Action hint snoozed for 2 h.",
+    "action_hint_dismissed_toast": "Action hint dismissed until condition clears.",
+    "action_hint_error": "Could not update action hint:"
   },
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",

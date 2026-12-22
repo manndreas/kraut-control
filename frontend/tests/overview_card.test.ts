@@ -1192,6 +1192,115 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
     assert.ok(ovConflict);
     assert.ok(ovConflict.querySelector("kc-tooltip"));
 
+    // Verify limited_actuators chip renders info and warning variants in overview status row
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Other Tent",
+        alerts: [],
+        status: {
+          state: "cooling_passive",
+          label: "Cooling (passive exhaust)",
+          reason: "exhausting heat",
+          priority: "P3",
+          limited_actuators: [
+            {
+              actuator_id: "fan.exh",
+              role: "exhaust_fan",
+              role_label: "Exhaust fan",
+              kind: "quiet_hours",
+              unconstrained_pct: 80,
+              applied_pct: 45,
+              safety_purge_capped: false,
+            },
+          ],
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    assert.ok(
+      card.shadowRoot?.querySelector('.ov-chip.kind-limited_info[data-limited-settings="info"]'),
+    );
+
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Other Tent",
+        alerts: [],
+        status: {
+          state: "dehumidifying",
+          label: "Dehumidifying",
+          reason: "mold guard",
+          priority: "P1",
+          limited_actuators: [
+            {
+              actuator_id: "fan.exh",
+              role: "exhaust_fan",
+              role_label: "Exhaust fan",
+              kind: "user_max",
+              unconstrained_pct: 100,
+              applied_pct: 60,
+              safety_purge_capped: true,
+            },
+          ],
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    assert.ok(
+      card.shadowRoot?.querySelector(
+        '.ov-chip.kind-limited_warning[data-limited-settings="warning"]',
+      ),
+    );
+
+    // Verify read-only action_hints top-1 (+N) chip renders in overview status row
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Other Tent",
+        alerts: [],
+        status: {
+          state: "out_of_range",
+          label: "Out of range",
+          reason: "too warm",
+          priority: "P3",
+          action_hints: [
+            {
+              code: "open_window_cool",
+              severity: "warning",
+              target_zone: "lung_room",
+              title: "Open window to cool",
+              detail: "Outdoors 6.0 °C cooler",
+            },
+            {
+              code: "check_filter",
+              severity: "info",
+              target_zone: "growbox",
+              title: "Check carbon filter",
+              detail: "90% wear",
+            },
+          ],
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    const ovHint = card.shadowRoot?.querySelector(
+      '.ov-chip.kind-action_hint_warning[data-action-hint="open_window_cool"]',
+    );
+    assert.ok(ovHint);
+    assert.ok(ovHint.textContent?.includes("Open window to cool"));
+    assert.ok(ovHint.textContent?.includes("+1"));
+    assert.ok(ovHint.querySelector("kc-tooltip"));
+
     const unsubBefore = unsubCount;
     card.hass = undefined;
     assert.equal(card.hass, null);

@@ -17,6 +17,7 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
     PriorityTier,
+    RoleLoadCounters,
     SharedLungRoomTargets,
     TickSnapshot,
     ZoneEnvironment,
@@ -54,6 +55,9 @@ class SimulationSummary:
     exhaust_min_drop_while_warm_ticks: int = 0
     sunrise_heater_ticks: int = 0
     final_lamp_warmup_rise_c: float | None = None
+    at_capacity_ticks: int = 0
+    action_hint_ticks: int = 0
+    final_role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
 
 
 def _rh_from_ah(temp_c: float, ah_g_m3: float) -> float:
@@ -238,6 +242,8 @@ def run_simulation(
     min_lung_cool_setpoint_c: float | None = None
     exhaust_min_drop_while_warm_ticks = 0
     sunrise_heater_ticks = 0
+    at_capacity_ticks = 0
+    action_hint_ticks = 0
     status_counts: dict[str, int] = {}
 
     for step_idx in range(total_steps):
@@ -272,6 +278,8 @@ def run_simulation(
         )
         res = evaluate_tick(snap)
         counters = res.counters
+        at_capacity_ticks += int(any(state == "at_capacity" for _, state in res.capacity_states))
+        action_hint_ticks += int(bool(res.action_hints))
         status_counts[res.status.value] = status_counts.get(res.status.value, 0) + 1
         if res.growbox_metrics is not None:
             vpd_sum += res.growbox_metrics.leaf_vpd_kpa
@@ -391,6 +399,9 @@ def run_simulation(
         exhaust_min_drop_while_warm_ticks=exhaust_min_drop_while_warm_ticks,
         sunrise_heater_ticks=sunrise_heater_ticks,
         final_lamp_warmup_rise_c=counters.lamp_warmup_rise_c,
+        at_capacity_ticks=at_capacity_ticks,
+        action_hint_ticks=action_hint_ticks,
+        final_role_load=counters.role_load,
     )
 
 

@@ -494,6 +494,82 @@ export class KrautControlActuatorsCard extends LitElement {
     return this._lbl("status_ramping_tip", params);
   }
 
+  private _renderLimitChip(dev: ActuatorOverviewDevice): TemplateResult | typeof nothing {
+    const lim = dev.limit;
+    if (!lim) return nothing;
+    const isWarn = lim.safety_purge_capped === true;
+    const applied = Math.round(lim.applied_pct);
+    const target = Math.round(lim.unconstrained_pct);
+    const labelKey = `limit_${lim.kind}` as ActuatorsCardI18nKey;
+    const chipLabel = this._lbl(labelKey, { pct: applied });
+    const tipText = this._lbl(isWarn ? "limit_safety_purge_tooltip" : "limit_tooltip", {
+      target,
+      applied,
+    });
+    const icon = isWarn ? "mdi:alert-circle-outline" : "mdi:tune-variant";
+    const settingEid = lim.setting_entity_id ?? null;
+
+    return html`
+      <span
+        class="ac-limit-wrap ${isWarn ? "is-warning" : ""}"
+        data-limit-kind=${lim.kind}
+        data-limit-warning=${isWarn ? "true" : "false"}
+      >
+        ${
+          settingEid
+            ? html`
+              <button
+                type="button"
+                class="kc-chip ac-limit-chip is-interactive ${isWarn ? "is-warning" : ""}"
+                title="${this._lbl("limit_open_setting")} · ${settingEid}"
+                @click=${() => this._openMoreInfo(settingEid)}
+              >
+                <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                <span>${chipLabel}</span>
+                <ha-icon
+                  class="kc-drill-icon ac-limit-drill"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+            : html`
+              <span class="kc-chip ac-limit-chip ${isWarn ? "is-warning" : ""}">
+                <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                <span>${chipLabel}</span>
+              </span>
+            `
+        }
+        <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
+      </span>
+    `;
+  }
+
+  private _renderCapacityChip(dev: ActuatorOverviewDevice): TemplateResult | typeof nothing {
+    const cap = dev.capacity_state;
+    // Skip "ok" and avoid duplicating "user_limited" when dev.limit already renders its #25 chip.
+    if (cap !== "at_capacity" && cap !== "idle_overshoot") return nothing;
+    const isWarn = cap === "at_capacity";
+    const chipLabel = this._lbl(isWarn ? "capacity_at_capacity" : "capacity_idle_overshoot");
+    const tipText = this._lbl(
+      isWarn ? "capacity_at_capacity_tooltip" : "capacity_idle_overshoot_tooltip",
+    );
+    const icon = isWarn ? "mdi:gauge-full" : "mdi:chart-bell-curve";
+
+    return html`
+      <span
+        class="ac-limit-wrap ac-capacity-wrap ${isWarn ? "is-warning" : ""}"
+        data-capacity-state=${cap}
+      >
+        <span class="kc-chip ac-limit-chip ${isWarn ? "is-warning" : ""}">
+          <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+          <span>${chipLabel}</span>
+        </span>
+        <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
+      </span>
+    `;
+  }
+
   private _renderDurationMenu(dev: ActuatorOverviewDevice, busy: boolean): TemplateResult {
     const isExtend = this._openMenuMode === "extend";
     return html`
@@ -738,7 +814,7 @@ export class KrautControlActuatorsCard extends LitElement {
           </div>
 
           <div class="ac-reason-cell">
-            ${ctrlPill}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
+            ${ctrlPill}${this._renderLimitChip(dev)}${this._renderCapacityChip(dev)}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
           </div>
         </div>
 

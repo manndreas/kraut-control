@@ -9,6 +9,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Live Action Hints for manual interventions (`STORAGE_MINOR_VERSION` 17):**
+  Added a pure, strictly advisory `engine/action_hints.py` module evaluating 8
+  live manual interventions (`open_window_cool`, `open_window_dry`,
+  `close_window_heat`, `refill_or_empty_appliance`, `check_filter`,
+  `raise_light`, `water_manually`, and low-priority `open_tent_door_brief`)
+  with `10 min` continuous persistence (`2 min` for empty-tank events),
+  outdoor/room psychrometric expected-benefit deltas, conditional phrasing when
+  no window contact is configured, Lung-Room quiet-hours respect unless urgent,
+  and strict flowering dark-period lockout on `open_tent_door_brief`; persisted
+  per-hint snooze (`2 h` default via `kraut_control/snooze_action_hint` WS
+  command), episode-scoped dismiss, and Stage 3 `30 min` effectiveness tracking
+  (auto-cooling down ineffective hints for `6 h` and surfacing recurring manual
+  climate hints in **Setup Advisor**); exposed localized `action_hints` on
+  `sensor.<growbox>_status`, compact top-1 (`+N`) chips (`0 px` when inactive)
+  on `kraut-control-status-card` (with 1-click Snooze/Dismiss) and
+  `kraut-control-overview-card`, debounced Activity Log entries, an opt-in
+  disabled-by-default `action_hint_active` diagnostic binary sensor with native
+  `kraut_control.action_hint_active` trigger & condition, and an opt-in
+  `include_action_hints` toggle (default `false`) in the Critical Safety
+  blueprint.
+- **Generalized capacity & oversizing diagnostics across all actuator roles
+  (`STORAGE_MINOR_VERSION` 16):** Added per-role `RoleLoadCounters` and
+  `saturation_active_seconds` timers (`30 min` continuous ON with 2x decay
+  hysteresis for binary appliances, `>= 95%` / `180 s` debounce for feasible
+  exhaust, `100%` unmet `PPFD_TARGET` output and `P1` thermal dimming for grow
+  lights — strictly suppressed during user caps, mutual climate conflicts,
+  tending, or degraded sensors); fixed Lung-Room assist rollback (`CG-25`) so
+  sustained `>= 30 min` KWL boost or room-appliance shortfalls no longer hide
+  unmet demand or capacity saturation; expanded **Setup Advisor** with
+  brand-neutral Stage 1 saturation advice (`dehumidifier_at_capacity`,
+  `heater_at_capacity`, `exhaust_at_capacity`, `light_too_weak`,
+  `light_thermally_limited`) and calm `P4` Stage 2 oversizing hints after
+  `>= 7 days` (`oversized_appliance_short_cycling`, `oversized_exhaust_fan`);
+  exposed `capacity_diagnostics` on `sensor.<growbox>_status`, an opt-in
+  disabled-by-default `actuator_at_capacity` diagnostic binary sensor with
+  native `kraut_control.device_at_capacity` trigger & condition, and compact
+  **At capacity** / **Short-cycling / oversized** chips on
+  `kraut-control-actuators-card`.
+- **"Limited by Your Settings" transparency (`STORAGE_MINOR_VERSION` 15):**
+  Attached additive `LimitInfo` metadata (`user_max`, `user_min`,
+  `quiet_hours`, `drying_cap`, `lung_room_cap`, `light_max`, `light_min_dim`)
+  to exhaust, circulation, grow-light (excluding thermal and `P3` heat-limited
+  dimming), and Lung-Room KWL commands whenever user limits clip demand by
+  `>= 5 pp`; added a `10 min` out-of-band relevance filter with decay
+  hysteresis (immediate warning escalation when a `P0`/`P1` thermal or mold
+  purge is capped by `max_exhaust_speed`); exposed `limited_actuators` on
+  `sensor.<growbox>_status`; added compact **Limited** row chips (with
+  unconstrained-target tooltip and 1-tap `more-info` drill-down to the
+  governing setting) to `kraut-control-actuators-card` and summary chips to
+  `kraut-control-status-card` and `kraut-control-overview-card`; tracked
+  `user_capped_*_hours` separately in `PersistentCounters` so **Setup Advisor**
+  recommends raising existing speed/quiet-hours/intensity limits before
+  suggesting hardware upgrades; and removed dead `quiet_hours_*_cap` locale
+  keys.
 - **Optional `P3` heat-limited light dimming, HRV/ERV summer bypass & CO₂
   visibility / KWL fresh-air boost (`CONFIG_ENTRY_MINOR_VERSION` 7,
   `STORAGE_MINOR_VERSION` 14):** Added an opt-in `heat_limited_light_max_cut_pct`

@@ -11,7 +11,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
+    DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
+    DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
@@ -28,6 +31,7 @@ from ..engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RoleLoadCounters,
     UnmetDemandCounters,
 )
 from .store import (
@@ -97,6 +101,59 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "ppfd_target_dim_pct": _finite_optional_round(state.counters.ppfd_target_dim_pct, 2),
         "heat_limited_light_cut_pct": _finite_round(state.counters.heat_limited_light_cut_pct, 2),
         "thermal_shutoff_latched": bool(state.counters.thermal_shutoff_latched),
+        "limit_binding_seconds": {
+            role_key: _finite_round(seconds, 2)
+            for role_key, seconds in state.counters.limit_binding_seconds
+            if role_key and seconds > 0.0
+        },
+        "saturation_active_seconds": {
+            role_key: _finite_round(seconds, 2)
+            for role_key, seconds in state.counters.saturation_active_seconds
+            if role_key and seconds > 0.0
+        },
+        "role_load": {
+            role_key: {
+                "demand_hours": _finite_round(rl.demand_hours, 4),
+                "saturated_hours": _finite_round(rl.saturated_hours, 4),
+                "user_capped_hours": _finite_round(rl.user_capped_hours, 4),
+                "idle_overshoot_hours": _finite_round(rl.idle_overshoot_hours, 4),
+                "thermal_dimming_hours": _finite_round(rl.thermal_dimming_hours, 4),
+                "cycles": max(0, int(rl.cycles)),
+                "cycle_guard_hits": max(0, int(rl.cycle_guard_hits)),
+                "lights_on_min_hours": _finite_round(rl.lights_on_min_hours, 4),
+                "lights_on_hours": _finite_round(rl.lights_on_hours, 4),
+            }
+            for role_key, rl in state.counters.role_load
+            if role_key
+        },
+        "action_hint_pending_seconds": {
+            code: _finite_round(seconds, 2)
+            for code, seconds in state.counters.action_hint_pending_seconds
+            if code and seconds > 0.0
+        },
+        "action_hint_snoozed_until": {
+            code: _dt_to_iso(until)
+            for code, until in state.counters.action_hint_snoozed_until
+            if code
+        },
+        "action_hint_dismissed_codes": [
+            code for code in state.counters.action_hint_dismissed_codes if code
+        ],
+        "action_hint_active_since": {
+            code: _dt_to_iso(since)
+            for code, since in state.counters.action_hint_active_since
+            if code
+        },
+        "action_hint_baseline_error": {
+            code: _finite_round(err, 3)
+            for code, err in state.counters.action_hint_baseline_error
+            if code
+        },
+        "action_hint_counts": {
+            code: max(0, int(cnt))
+            for code, cnt in state.counters.action_hint_counts
+            if code and cnt > 0
+        },
         "unmet_demand": {
             "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
             "unmet_dehumidify_hours": _finite_round(
@@ -119,6 +176,18 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             ),
             "heat_humidity_conflict_hours": _finite_round(
                 state.counters.unmet_demand.heat_humidity_conflict_hours, 4
+            ),
+            "user_capped_exhaust_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_exhaust_hours, 4
+            ),
+            "user_capped_circulation_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_circulation_hours, 4
+            ),
+            "user_capped_light_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_light_hours, 4
+            ),
+            "user_capped_lung_ventilation_hours": _finite_round(
+                state.counters.unmet_demand.user_capped_lung_ventilation_hours, 4
             ),
         },
         "daily_budget_date": state.daily_budget_date,
@@ -648,6 +717,120 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         else None
     )
 
+    raw_limit_sec = raw.get("limit_binding_seconds")
+    limit_sec_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_limit_sec, dict):
+        limit_sec_pairs = tuple(
+            (k, round(min(DEFAULT_LIMIT_RELEVANCE_SECONDS, max(0.0, float(v))), 2))
+            for k, v in sorted(raw_limit_sec.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        )
+
+    raw_sat_sec = raw.get("saturation_active_seconds")
+    sat_sec_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_sat_sec, dict):
+        sat_sec_pairs = tuple(
+            (k, round(min(DEFAULT_APPLIANCE_SATURATION_SECONDS, max(0.0, float(v))), 2))
+            for k, v in sorted(raw_sat_sec.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        )
+
+    raw_role_load = raw.get("role_load")
+    role_load_pairs: tuple[tuple[str, RoleLoadCounters], ...] = ()
+    if isinstance(raw_role_load, dict):
+        parsed_roles: list[tuple[str, RoleLoadCounters]] = []
+        for k, v in sorted(raw_role_load.items()):
+            if not isinstance(k, str) or not k or not isinstance(v, dict):
+                continue
+            parsed_roles.append(
+                (
+                    k,
+                    RoleLoadCounters(
+                        demand_hours=_non_negative_float(v.get("demand_hours")),
+                        saturated_hours=_non_negative_float(v.get("saturated_hours")),
+                        user_capped_hours=_non_negative_float(v.get("user_capped_hours")),
+                        idle_overshoot_hours=_non_negative_float(v.get("idle_overshoot_hours")),
+                        thermal_dimming_hours=_non_negative_float(v.get("thermal_dimming_hours")),
+                        cycles=_non_negative_int(v.get("cycles")),
+                        cycle_guard_hits=_non_negative_int(v.get("cycle_guard_hits")),
+                        lights_on_min_hours=_non_negative_float(v.get("lights_on_min_hours")),
+                        lights_on_hours=_non_negative_float(v.get("lights_on_hours")),
+                    ),
+                )
+            )
+        role_load_pairs = tuple(parsed_roles)
+
+    raw_hint_pending = raw.get("action_hint_pending_seconds")
+    hint_pending_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_hint_pending, dict):
+        hint_pending_pairs = tuple(
+            (k, round(min(DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS, max(0.0, float(v))), 2))
+            for k, v in sorted(raw_hint_pending.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        )
+
+    raw_hint_snooze = raw.get("action_hint_snoozed_until")
+    hint_snooze_pairs: tuple[tuple[str, datetime], ...] = ()
+    if isinstance(raw_hint_snooze, dict):
+        hint_snooze_pairs = tuple(
+            (k, parsed_dt)
+            for k, v in sorted(raw_hint_snooze.items())
+            if isinstance(k, str) and k and (parsed_dt := _iso_to_dt(v)) is not None
+        )
+
+    raw_hint_dismissed = raw.get("action_hint_dismissed_codes")
+    hint_dismissed: tuple[str, ...] = ()
+    if isinstance(raw_hint_dismissed, list):
+        hint_dismissed = tuple(
+            sorted({c for item in raw_hint_dismissed if (c := _optional_str(item)) is not None})
+        )
+
+    raw_hint_since = raw.get("action_hint_active_since")
+    hint_since_pairs: tuple[tuple[str, datetime], ...] = ()
+    if isinstance(raw_hint_since, dict):
+        hint_since_pairs = tuple(
+            (k, parsed_dt)
+            for k, v in sorted(raw_hint_since.items())
+            if isinstance(k, str) and k and (parsed_dt := _iso_to_dt(v)) is not None
+        )
+
+    raw_hint_baseline = raw.get("action_hint_baseline_error")
+    hint_baseline_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_hint_baseline, dict):
+        hint_baseline_pairs = tuple(
+            (k, round(max(0.0, float(v)), 3))
+            for k, v in sorted(raw_hint_baseline.items())
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+        )
+
+    raw_hint_counts = raw.get("action_hint_counts")
+    hint_count_pairs: tuple[tuple[str, int], ...] = ()
+    if isinstance(raw_hint_counts, dict):
+        hint_count_pairs = tuple(
+            (k, cnt)
+            for k, v in sorted(raw_hint_counts.items())
+            if isinstance(k, str) and k and (cnt := _non_negative_int(v)) > 0
+        )
+
     raw_unmet = raw.get("unmet_demand")
     unmet = (
         UnmetDemandCounters(
@@ -660,6 +843,16 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             saturated_cooling_hours=_non_negative_float(raw_unmet.get("saturated_cooling_hours")),
             heat_humidity_conflict_hours=_non_negative_float(
                 raw_unmet.get("heat_humidity_conflict_hours")
+            ),
+            user_capped_exhaust_hours=_non_negative_float(
+                raw_unmet.get("user_capped_exhaust_hours")
+            ),
+            user_capped_circulation_hours=_non_negative_float(
+                raw_unmet.get("user_capped_circulation_hours")
+            ),
+            user_capped_light_hours=_non_negative_float(raw_unmet.get("user_capped_light_hours")),
+            user_capped_lung_ventilation_hours=_non_negative_float(
+                raw_unmet.get("user_capped_lung_ventilation_hours")
             ),
         )
         if isinstance(raw_unmet, dict)
@@ -705,6 +898,15 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
         ),
         thermal_shutoff_latched=bool(raw.get("thermal_shutoff_latched", False)),
+        limit_binding_seconds=limit_sec_pairs,
+        saturation_active_seconds=sat_sec_pairs,
+        role_load=role_load_pairs,
+        action_hint_pending_seconds=hint_pending_pairs,
+        action_hint_snoozed_until=hint_snooze_pairs,
+        action_hint_dismissed_codes=hint_dismissed,
+        action_hint_active_since=hint_since_pairs,
+        action_hint_baseline_error=hint_baseline_pairs,
+        action_hint_counts=hint_count_pairs,
         unmet_demand=unmet,
     )
 

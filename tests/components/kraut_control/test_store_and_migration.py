@@ -807,3 +807,143 @@ async def test_migration_v17_heat_limited_cut_and_co2_sensor_entity(hass: HomeAs
     co2_state = hass.states.get("sensor.co2_tent_canopy_co2")
     assert co2_state is not None
     assert float(co2_state.state) == pytest.approx(680.0)
+
+
+def test_store_v15_limit_binding_and_user_capped_roundtrip_and_v14_upgrade() -> None:
+    """Verify v15 user_capped_*_hours and limit_binding_seconds roundtrip, clamping, v14 upgrade & reset."""
+    from custom_components.kraut_control.const import STORAGE_MINOR_VERSION
+    from custom_components.kraut_control.engine import UnmetDemandCounters
+    from custom_components.kraut_control.runs.lifecycle import apply_phase_change
+
+    assert STORAGE_MINOR_VERSION >= 16
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            limit_binding_seconds=(
+                ("exhaust_fan", 420.5),
+                ("room_ventilation", 600.0),
+            ),
+            unmet_demand=UnmetDemandCounters(
+                observed_hours=90.0,
+                user_capped_exhaust_hours=12.5,
+                user_capped_circulation_hours=6.25,
+                user_capped_light_hours=4.0,
+                user_capped_lung_ventilation_hours=8.75,
+            ),
+        ),
+    )
+    dumped = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(dumped)
+    assert reloaded.counters.limit_binding_seconds == (
+        ("exhaust_fan", 420.5),
+        ("room_ventilation", 600.0),
+    )
+    assert reloaded.counters.unmet_demand.user_capped_exhaust_hours == pytest.approx(12.5)
+    assert reloaded.counters.unmet_demand.user_capped_circulation_hours == pytest.approx(6.25)
+    assert reloaded.counters.unmet_demand.user_capped_light_hours == pytest.approx(4.0)
+    assert reloaded.counters.unmet_demand.user_capped_lung_ventilation_hours == pytest.approx(8.75)
+
+    # Legacy v14 payload missing limit_binding_seconds and user_capped_*_hours defaults cleanly
+    legacy = dict(dumped)
+    legacy.pop("limit_binding_seconds", None)
+    legacy["unmet_demand"] = {"observed_hours": 80.0}
+    upgraded = StoredGrowboxState.from_dict(legacy)
+    assert upgraded.counters.limit_binding_seconds == ()
+    assert upgraded.counters.unmet_demand.user_capped_exhaust_hours == 0.0
+    assert upgraded.counters.unmet_demand.user_capped_lung_ventilation_hours == 0.0
+
+    # Corrupt out-of-range binding seconds are clamped/dropped safely
+    corrupt = dict(dumped)
+    corrupt["limit_binding_seconds"] = {
+        "exhaust_fan": 9999.0,
+        "bad_zero": 0.0,
+        "bad_bool": True,
+    }
+    cleaned = StoredGrowboxState.from_dict(corrupt)
+    assert cleaned.counters.limit_binding_seconds == (("exhaust_fan", 600.0),)
+
+    # Phase change clears limit_binding_seconds
+    apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
+    assert not reloaded.counters.limit_binding_seconds
+
+
+def test_store_v16_role_load_and_saturation_roundtrip_and_v15_upgrade() -> None:
+    """Verify v16 role_load & saturation_active_seconds roundtrip, v15 upgrade, and phase reset."""
+    from custom_components.kraut_control.engine import RoleLoadCounters
+    from custom_components.kraut_control.runs.lifecycle import apply_phase_change
+
+    now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            saturation_active_seconds=(("dehumidifier", 1200.5), ("room_assist:cooler", 900.0)),
+            role_load=(
+                (
+                    "dehumidifier",
+                    RoleLoadCounters(
+                        demand_hours=24.5,
+                        saturated_hours=11.25,
+                        idle_overshoot_hours=1.5,
+                        cycles=42,
+                        cycle_guard_hits=12,
+                    ),
+                ),
+                (
+                    "exhaust_fan",
+                    RoleLoadCounters(
+                        demand_hours=40.0,
+                        saturated_hours=5.0,
+                        user_capped_hours=3.0,
+                        lights_on_min_hours=85.0,
+                        lights_on_hours=90.0,
+                    ),
+                ),
+                (
+                    "grow_light",
+                    RoleLoadCounters(
+                        demand_hours=90.0,
+                        saturated_hours=12.0,
+                        thermal_dimming_hours=14.5,
+                    ),
+                ),
+            ),
+        ),
+    )
+    dumped = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(dumped)
+    assert reloaded.counters.saturation_active_seconds == (
+        ("dehumidifier", 1200.5),
+        ("room_assist:cooler", 900.0),
+    )
+    reloaded_roles = dict(reloaded.counters.role_load)
+    assert reloaded_roles["dehumidifier"].saturated_hours == pytest.approx(11.25)
+    assert reloaded_roles["dehumidifier"].cycles == 42
+    assert reloaded_roles["dehumidifier"].cycle_guard_hits == 12
+    assert reloaded_roles["exhaust_fan"].lights_on_min_hours == pytest.approx(85.0)
+    assert reloaded_roles["grow_light"].thermal_dimming_hours == pytest.approx(14.5)
+
+    # Legacy v15 payload missing role_load & saturation_active_seconds upgrades cleanly
+    legacy = dict(dumped)
+    legacy.pop("role_load", None)
+    legacy.pop("saturation_active_seconds", None)
+    upgraded = StoredGrowboxState.from_dict(legacy)
+    assert upgraded.counters.role_load == ()
+    assert upgraded.counters.saturation_active_seconds == ()
+
+    # Corrupt entries are clamped or dropped safely
+    corrupt = dict(dumped)
+    corrupt["saturation_active_seconds"] = {"dehumidifier": 9999.0, "bad": -5.0, "bool": True}
+    corrupt["role_load"] = {"bad_entry": "not_a_dict", "": {"cycles": 5}}
+    cleaned = StoredGrowboxState.from_dict(corrupt)
+    assert cleaned.counters.saturation_active_seconds == (("dehumidifier", 1800.0),)
+    assert cleaned.counters.role_load == ()
+
+    # Phase change clears transient saturation_active_seconds while keeping per-run role_load
+    apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
+    assert not reloaded.counters.saturation_active_seconds
+    assert dict(reloaded.counters.role_load)["dehumidifier"].saturated_hours == pytest.approx(11.25)

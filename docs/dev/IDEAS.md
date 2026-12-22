@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,9 +41,6 @@ and post-`v1.0` subsystems.
 | **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P2** | **#25** | Climate / UX | "Limited by your settings" transparency (engine `LimitInfo`, Actuators/Status chips, Setup Advisor) | `M` | `Low–Medium` | Surfaces when user caps (`max_exhaust`, quiet hours) bind |
-| **P2** | **#28** | Diagnostics | Capacity diagnostics for all actuator roles (undersized & oversized / short-cycling) | `M`–`L` | `Low–Medium` | Generalizes humidifier/cooling saturation; pairs with `CG-25`, `#25` |
-| **P2** | **#30** | Climate / UX | Live action hints for manual interventions (open window, check filter, raise light, …) | `M` | `Low` | Advisory only; reuses feasibility + `#25`/`#28` flags |
 | **P2** | **#37** | Light | Light-schedule flexibility: gradual night-phase shift, per-phase photoperiod & phase-duration plan | `S` / `M` | `Low–Medium` | Must honor flowering dark-period guard & `P2` pre-dark purge |
 | **P2** | **#39** | Climate | Demand-derived Lung-Room cooling setpoint (pre-cool room further when exhaust is saturated) | `S` / `M` | `Low–Medium` | **Depends on** `CG-01`–`CG-03` (exhaust authority signal) |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
@@ -324,52 +321,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Hard cap on cameras per growbox? Global vs. per-camera
   snapshot cadence? Keep `image.*` entities supported alongside `camera.*`?
 
-### 25. "Limited by Your Settings" Transparency
-
-- **Priority:** `P2` · **Effort:** `M` · **Risk:** `Low–Medium` (additive
-  engine output + `STORAGE_MINOR_VERSION` bump for counters)
-- **Problem:** The engine silently clamps commands to user limits
-  (`max_exhaust_pct`, `min_exhaust`, quiet-hours caps, circulation/drying caps,
-  light `min_dim_percent`/max, Lung-Room ventilation bounds):
-  - User `max_exhaust_pct` currently caps `P0`/`P1` purges too
-    (`emergency_thermal_purge`, `mold_guard_purge`) without surfacing that the
-    user limit is constraining a safety purge.
-  - `quiet_hours_exhaust_cap` and `quiet_hours_circulation_cap` exist in
-    `locale/{en,de}.json` but are never emitted by the engine.
-  - Setup Advisor cannot distinguish hardware at 100% from hardware held at a
-    60% user slider, risking misleading upgrade advice.
-- **Proposal:**
-  1. **Additive engine metadata:** Attach `limit: LimitInfo | None`
-     (`{kind, unconstrained_pct, applied_pct}` with `kind` in
-     `{user_max, user_min, quiet_hours, drying_cap, lung_room_cap, light_max,
-     light_min_dim}`) to `ActuatorCommand` whenever unconstrained demand
-     exceeds applied output by `>= 5 pp`. Wire or remove dead
-     `quiet_hours_*_cap` locale keys.
-  2. **Relevance filter (no alarm fatigue):** Flag a limit as relevant only
-     when it binds **and** the related target is out of band for `~10 min` with
-     hysteresis.
-  3. **UI & Advisor surfaces:**
-     - *Actuators card:* Compact row chip (`"Limited: max 60 %"` with tooltip
-       showing unconstrained target and tap opening the relevant `number`
-       entity's `more-info`).
-     - *Status / Overview cards:* Neutral info chip (*"Limited by your
-       settings"*), escalating to **warning tone** if a `P0`/`P1` purge is
-       capped.
-     - *Setup Advisor:* Track `user_capped_*_hours` separately from hardware
-       saturation (`#28`) to suggest raising the slider before buying hardware.
-     - Diagnostic attribute `limited_actuators` on the status sensor (no new
-       default entities).
-  4. **Docs:** Document in `docs/CONTROLS.md` how min/max bounds interact with
-     safety purges.
-- **Change checklist:** `engine/{models,climate_plan,arbiter}.py`,
-  `persistence/{store,codec}.py`, `frontend/schemas.py` + `ws_types.ts`,
-  Actuators/Status/Overview cards, `advisors/setup.py`, `locale/{en,de}.json`,
-  `docs/{CONTROLS,DASHBOARD}.md`, engine/advisor tests.
-- **Open questions:** Should `P0`/`P1` purges be allowed to exceed a *comfort
-  max* while respecting an optional *hardware max* (separate safety-semantics
-  decision + simulator run)? Include grow light in the chip (thermal dimming is
-  already surfaced separately)?
-
 ### 26. Settings Hub — All Configuration in One Searchable, Tiered Place
 
 - **Priority:** `P1` · **Effort:** Stage 0 `S` · Stage 1 `M` · Stage 2 `L` ·
@@ -455,55 +406,6 @@ and post-`v1.0` subsystems.
   starred frames in day groups? Do excluded frames still count toward
   `MAX_SNAPSHOTS_PER_RUN`?
 
-### 28. Capacity Diagnostics for All Actuators (Undersized / Oversized)
-
-- **Priority:** `P2` · **Effort:** Stage 1 `M` · Stage 2 `M`–`L` · Stage 3
-  `S` · **Risk:** `Low–Medium` (additive counters + `STORAGE_MINOR_VERSION`
-  bump; no control changes)
-- **Current state:** Saturation diagnostics exist only for humidifiers
-  (`humidifier_at_capacity_or_heat_conflict`) and cooling
-  (`cooling_at_capacity`). Dehumidifier, heater, exhaust, circulation, and grow
-  light only detect *missing* hardware (`add_*`) or have no capacity tracking;
-  oversizing / short-cycling is not detected anywhere. See also `CG-25` in
-  [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) for the Lung-Room rollback bug.
-- **Core principle:** Report saturation only when demand persists at maximum
-  useful output **and** is not explained by a user cap (`#25`), intake-air
-  physics (`can_vent_*` false), mutual `climate_conflict`, or degraded sensors
-  (`#23`/`CG-13`), gated by persistence, hysteresis, and the 72 h warmup
-  (`SETUP_ADVISOR_WARMUP_HOURS`).
-- **Stages:**
-  1. **Generalized per-role saturation counters (`M`):** Replace ad hoc
-     `saturated_*` fields with `RoleLoadCounters{demand_hours, saturated_hours,
-     user_capped_hours, idle_overshoot_hours, cycles}` keyed by `ActuatorRole`:
-     - *Dehumidifier / humidifier / heater / cooler / AC:* continuous demand at
-       max output (`>= 95%` or on `>= N min`) with non-shrinking error.
-     - *Exhaust:* output `>= 95%` of effective cap while error persists and
-       intake can help (`can_vent_*`).
-     - *Grow light:* unmet closed-loop PPFD at 100% (`light_too_weak`) or heavy
-       `P1` thermal dimming (`light_thermally_limited`).
-     - *Circulation:* evidence-only via stratification (`#23` Stage 3) or
-       persistent RH pocket.
-     - New brand-neutral Setup Advisor codes: `dehumidifier_at_capacity`,
-       `heater_at_capacity`, `exhaust_at_capacity`, `light_too_weak`,
-       `light_thermally_limited`.
-  2. **Oversizing detection (`M`–`L`):** Evidence-based (never volume
-     formulas), info-level only after `>= 7 days` of data: compressor-guard
-     short-cycling (`P2` hits / high cycles per hour), repeated target-band
-     overshoot, or exhaust pinned at `min_exhaust` `>= 90%` of lights-on time
-     while comfortably in band.
-  3. **Live surfacing (`S`):** Per-device `capacity_state` (`ok | at_capacity |
-     user_limited | idle_overshoot`) in Actuators WS payload + chip sharing the
-     `#25` pattern; optional `device_at_capacity` trigger/condition (no new
-     default entities).
-- **Change checklist:** `engine/{models,climate_plan,lung_demand,
-  tick_status}.py`, `persistence/{store,codec,migration}.py`,
-  `advisors/setup.py`, `locale/{en,de}.json`, `frontend/schemas.py` +
-  `ws_types.ts`, Actuators card, `docs/DASHBOARD.md`, Field Guide, simulator
-  fixtures proving zero false positives on the 24 h reference run.
-- **Open questions:** Continuous-runtime threshold for on/off devices without
-  level feedback? Should oversizing tips be opt-in? Per-run vs. rolling-window
-  counters (rolling reacts faster to hardware swaps)?
-
 ### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
 
 - **Priority:** `P4` · **Effort:** Stage 0 `S` · Stage 1 `M` · Stage 2 `S` ·
@@ -538,57 +440,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Genetics-level typical windows vs. per-cultivar free
   entry? Check drying-space readiness in the hint? Dedicated `trichome_check`
   category vs. structured note?
-
-### 30. Live Action Hints for Manual Interventions ("Open the Window", …)
-
-- **Priority:** `P2` · **Effort:** Stage 1 `M` · Stage 2 `S`–`M` · Stage 3
-  `S` · **Risk:** `Low` (advisory only; additive WS fields)
-- **Current state:** Setup Advisor emits long-term hardware upgrade advice
-  after 72 h, and window contacts only *suppress* room requests — nothing
-  suggests live manual actions even though the engine already computes
-  `VentilationFeasibility` (room + outdoor), `_ClimateNeeds`, window state,
-  filter wear, and (`#25`/`#28`) user-limited / at-capacity flags.
-- **Concept:** Pure clock-free `engine/action_hints.py::compute_action_hints`
-  returning `tuple[ActionHint, ...]` (`code`, `severity`, `target`, `since`,
-  expected benefit). Fires only when: (1) demand persists with hysteresis,
-  (2) automation cannot fix it, (3) manual action improves the error sign, and
-  (4) preconditions are observed (sensor present, sensors healthy).
-- **Initial hint catalog:**
-  - `open_window_cool` / `open_window_dry` / `close_window_heat` (outdoor
-    weather + window state)
-  - `refill_or_empty_appliance` (exposed tank/bucket state)
-  - `check_filter` (`carbon_filter_wear_hours` threshold)
-  - `raise_light` (persistent `P1` thermal dimming with saturated cooling)
-  - `water_manually` (monitor-only/locked-out irrigation zone below dryback)
-  - `open_tent_door_brief` (opt-in, low priority; strictly suppressed during
-    guarded flowering dark periods)
-- **Stages:**
-  1. **Engine + surfaces (`M`):** `TickResult.action_hints`, cooldown/dismiss
-     state in `PersistentCounters` (`STORAGE_MINOR_VERSION` bump), compact
-     Status/Overview chip (`top hint + N`, zero layout shift per `UX-01`,
-     Snooze/Dismiss), status attribute `action_hints`, native
-     `action_hint_active` trigger/condition (`AUTOMATION_SPECS`), optional
-     blueprint support, and debounced Activity Log entries.
-  2. **Outdoor & window physics (`S`–`M`):** Expected-benefit estimates from
-     psychrometrics when `outdoor_weather_entity` is configured; conditional
-     phrasing without window contacts; respect Lung-Room quiet hours unless
-     urgent.
-  3. **Effectiveness feedback (`S`, optional):** Track whether the error
-     improved within `~30 min` and suppress ineffective hints; surface counts
-     in Setup Advisor.
-- **Guardrails:** Never actuate on a hint; supplement (never replace) `P0`/`P1`
-  alerts; suppress during warmup, degraded fusion (`#23`/`CG-13`), or guarded
-  flowering dark periods (Invariant #4); cap visible hints to `<= 1` + counter;
-  no default push notifications.
-- **Change checklist:** `engine/{models,action_hints,controller,
-  lung_demand}.py`, `persistence/*`, `coordinator/tick.py`, `sensor.py`,
-  `frontend/schemas.py` → `ws_types.ts`, Status/Overview cards,
-  `automation.py` + `triggers.yaml`/`conditions.yaml`, blueprint,
-  `locale/{en,de}.json`, `docs/{AUTOMATION_EXAMPLES,DASHBOARD,CONTROLS}.md`,
-  simulator tests proving zero flapping.
-- **Open questions:** Per-category enable toggles? Ask once during setup
-  whether a window/door can be opened? Persist dismissals across restarts or
-  per day?
 
 ### 31. Climate Time Series in the Export (Hourly, Day/Night, CSV)
 

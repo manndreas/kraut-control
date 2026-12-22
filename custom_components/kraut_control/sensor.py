@@ -30,6 +30,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .activity_log import priority_code
 from .advisors.capabilities import has_configured_power_telemetry as _has_power_telemetry
 from .coercion import days_since as _days_since
 from .const import (
@@ -69,7 +70,7 @@ from .engine import (
     is_manual_inspection_light_active,
 )
 from .entity import KrautControlEntity
-from .i18n import normalize_language, t_or
+from .i18n import format_action_hint, normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 from .runs.repository import runs_of
@@ -203,6 +204,20 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
     reason_key = data.result.reason_key
     conflict = data.result.climate_conflict
+    limited_actuators = [
+        {
+            "actuator_id": strip_actuator_role_prefix(item.actuator_id),
+            "role": item.role.value,
+            "role_label": t_or(lang, f"logbook.roles.{item.role.value}", item.role.value),
+            "kind": item.kind,
+            "unconstrained_pct": round(item.unconstrained_pct, 1),
+            "applied_pct": round(item.applied_pct, 1),
+            "relevant": item.relevant,
+            "safety_purge_capped": item.safety_purge_capped,
+            "priority": priority_code(item.priority),
+        }
+        for item in data.result.limited_actuators
+    ]
     return {
         "reason_key": reason_key,
         "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
@@ -214,6 +229,9 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         "climate_conflict_detail": (
             t_or(lang, f"status_card.conflict_{conflict}_detail", "") if conflict else None
         ),
+        "limited_actuators": limited_actuators,
+        "capacity_diagnostics": dict(data.result.capacity_states),
+        "action_hints": [format_action_hint(hint, lang=lang) for hint in data.result.action_hints],
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,

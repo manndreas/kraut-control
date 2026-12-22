@@ -28,6 +28,16 @@ type ActuatorControlState = Literal[
 ]
 type ActuatorCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
 type ActuatorScope = Literal["tent", "irrigation", "lung_room"]
+type ActuatorLimitKind = Literal[
+    "user_max",
+    "user_min",
+    "quiet_hours",
+    "drying_cap",
+    "lung_room_cap",
+    "light_max",
+    "light_min_dim",
+]
+type ActuatorCapacityState = Literal["ok", "at_capacity", "user_limited", "idle_overshoot"]
 type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
@@ -418,6 +428,17 @@ class LightCyclePayload(TypedDict):
     empty_message: NotRequired[str]
 
 
+class ActuatorLimitInfo(TypedDict):
+    """User-configured bound constraining an actuator command (#25)."""
+
+    kind: ActuatorLimitKind
+    unconstrained_pct: float
+    applied_pct: float
+    safety_purge_capped: NotRequired[bool]
+    relevant: NotRequired[bool]
+    setting_entity_id: NotRequired[str | None]
+
+
 class ActuatorOverviewDevice(TypedDict):
     """Single regulated actuator row in ``ActuatorOverviewPayload``."""
 
@@ -456,6 +477,8 @@ class ActuatorOverviewDevice(TypedDict):
     extract_level_pct: NotRequired[float | None]
     target_supply_pct: NotRequired[float | None]
     target_extract_pct: NotRequired[float | None]
+    limit: NotRequired[ActuatorLimitInfo | None]
+    capacity_state: NotRequired[ActuatorCapacityState]
 
 
 class ActuatorOverviewPayload(TypedDict):
@@ -970,6 +993,33 @@ type ClimateConflictKind = Literal[
 ]
 
 
+class OverviewLimitedActuatorItem(TypedDict):
+    """Relevant active user-limit entry for Status and Overview summary chips (#25)."""
+
+    actuator_id: str
+    role: str
+    role_label: str
+    kind: ActuatorLimitKind
+    unconstrained_pct: float
+    applied_pct: float
+    safety_purge_capped: NotRequired[bool]
+
+
+type OverviewActionHintSeverity = Literal["info", "warning"]
+
+
+class OverviewActionHintItem(TypedDict):
+    """Advisory live manual action hint entry for Status and Overview chips (#30)."""
+
+    code: str
+    severity: OverviewActionHintSeverity
+    target_zone: str
+    title: str
+    detail: str
+    expected_benefit: NotRequired[str]
+    since: NotRequired[str]
+
+
 class OverviewStatusPayload(TypedDict):
     """Controller status, priority tier, and active overrides inside ``GrowboxOverviewPayload``."""
 
@@ -978,6 +1028,8 @@ class OverviewStatusPayload(TypedDict):
     reason: str
     priority: NotRequired[str | None]
     climate_conflict: NotRequired[ClimateConflictKind | None]
+    limited_actuators: NotRequired[list[OverviewLimitedActuatorItem]]
+    action_hints: NotRequired[list[OverviewActionHintItem]]
     advisor_recommendation: NotRequired[str | None]
     manual_override_names: NotRequired[list[str]]
     excluded_actuators_count: int
