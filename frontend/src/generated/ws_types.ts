@@ -1056,3 +1056,149 @@ export interface GrowboxOverviewPayload {
   labels?: Record<string, string>;
   empty_message?: string;
 }
+
+export type SettingsSourceKind = "live_control" | "options" | "reconfigure" | "subentry";
+
+export type SettingsControlDomain = "number" | "switch" | "select";
+
+export type SettingsHintTone = "info" | "warn" | "ok";
+
+export type SettingsOptionValueType = "number" | "int" | "bool" | "select" | "time";
+
+export type SettingsOptionScope = "growbox" | "global";
+
+export interface SettingsSelectOption {
+  value: string;
+  label: string;
+}
+
+export interface SettingsEntityControl {
+  entity_id: string;
+  domain: SettingsControlDomain;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  unit?: string | null;
+  options?: SettingsSelectOption[];
+  disabled_in_registry?: boolean;
+  default_value?: number | boolean | string | null;
+}
+
+export interface SettingsOptionControl {
+  value_type: SettingsOptionValueType;
+  raw_value: number | number | boolean | string;
+  default_value: number | number | boolean | string;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  unit?: string | null;
+  options?: SettingsSelectOption[];
+  mid_run_risky: boolean;
+  scope: SettingsOptionScope;
+}
+
+export interface SettingsRowItem {
+  id: string;
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+  source: SettingsSourceKind;
+  source_label: string;
+  menu_path: string;
+  deep_link: string;
+  value_display: string;
+  default_display?: string | null;
+  unit?: string | null;
+  is_modified: boolean;
+  is_expert: boolean;
+  requires_reload: boolean;
+  effective_hint?: string | null;
+  effective_tone?: SettingsHintTone | null;
+  keywords: string;
+  entry_id?: string | null;
+  can_reset?: boolean;
+  entity_control?: SettingsEntityControl | null;
+  option_control?: SettingsOptionControl | null;
+  sub_block_id?: string | null;
+  sub_block_label?: string | null;
+}
+
+export interface SettingsGroupPayload {
+  key: string;
+  title: string;
+  icon: string;
+  configured: boolean;
+  modified_count: number;
+  live_count: number;
+  expert_count: number;
+  add_hint?: string | null;
+  deep_link: string;
+  rows: SettingsRowItem[];
+}
+
+export interface SettingsGrowboxPayload {
+  entry_id: string;
+  name: string;
+  phase: string;
+  phase_label: string;
+  operating_mode: string;
+  operating_mode_label: string;
+  status_entity_id?: string | null;
+  modified_count: number;
+  live_count: number;
+  groups: SettingsGroupPayload[];
+}
+
+export interface SettingsCatalogPayload {
+  found: boolean;
+  language: string;
+  scope: string;
+  selected_growbox?: string | null;
+  growbox_names: string[];
+  integration_url: string;
+  global_group?: SettingsGroupPayload | null;
+  growboxes: SettingsGrowboxPayload[];
+  server_now_utc?: string;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface SettingsUpdateResultPayload {
+  ok: boolean;
+  entry_id: string;
+  key: string;
+  value: number | number | boolean | string;
+  reloaded: boolean;
+}
+
+export interface SettingsExportPayload {
+  schema_version: number;
+  exported_at_utc: string;
+  growbox: string;
+  entry_id: string;
+  diff_count: number;
+  diff: Record<string, number | number | boolean | string>;
+  all_settings: Record<string, number | number | boolean | string>;
+}
+
+export interface SettingsImportDiffItem {
+  key: string;
+  label: string;
+  current_display: string;
+  next_display: string;
+  mid_run_risky: boolean;
+  requires_reload: boolean;
+}
+
+export interface SettingsImportResultPayload {
+  ok: boolean;
+  dry_run: boolean;
+  entry_id: string;
+  applied_count: number;
+  skipped_keys: string[];
+  invalid_keys: Record<string, string>;
+  changes: SettingsImportDiffItem[];
+  requires_reload: boolean;
+  has_mid_run_risky: boolean;
+}

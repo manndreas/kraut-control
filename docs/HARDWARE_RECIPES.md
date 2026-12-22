@@ -16,9 +16,9 @@ Use the recipes below to connect popular grow hardware cleanly.
 - **Setup (Step 2):** Select the dimmer `light.*` or `number.*` (`0–10 V`
   Shelly Plus 0–10 V Dimmer, ESPHome DAC/PWM output, or Zigbee/Matter dimmer)
   as **Grow light or dimmer**.
-- **Driver cutoff protection:** Under **Configure → Control, Leaf VPD & Quiet
-  Hours**, set **Minimum LED dim percentage** (default `10%`) to match your
-  driver's flicker/cutoff floor.
+- **Driver cutoff protection:** Under **Configure → Control, Quiet Hours,
+  Expert Offsets & Dashboard**, set **Minimum LED dim percentage** (default
+  `10%`) to match your driver's flicker/cutoff floor.
 
 ### Option B — Dimmer + Mains Relay / Smart Plug (`SwitchedPowerAdapter`)
 
@@ -35,10 +35,10 @@ stress during flowering dark periods.
 - **Behavior:** KrautControl energizes the smart plug *before* ramping the
   dimmer on, and cuts the smart plug completely to `0 W` during every dark
   period.
-- **Bonus:** Link the smart plug's wattage sensor under **Configure → Optional
-  Auxiliary Sensors → Power monitoring & Lux conversion → Grow-light / tent
-  power sensor** (or via a **Device Wiring** subentry) to enable automatic
-  lamp-failure, stuck-relay, and run-energy (`kWh`) tracking.
+- **Bonus:** Link the smart plug's wattage sensor under **Configure → Auxiliary
+  Sensors, Power Monitoring & AI Check → Power monitoring & Lux conversion →
+  Grow-light / tent power sensor** (or via a **Device Wiring** subentry) to
+  enable automatic lamp-failure, stuck-relay, and run-energy (`kWh`) tracking.
 
 ## 2. AC Infinity UIS Controllers (Controller 69 Pro / AI+)
 
@@ -83,9 +83,9 @@ stress during flowering dark periods.
   thermostatic heaters/coolers/room appliances) and raises `device_fault` plus
   an auto-clearing Repair notice on power loss (respecting startup grace, manual
   holds, and shared power strips).
-- **Bedroom setups:** Enable **Quiet hours** under **Configure → Control, Leaf
-  VPD & Quiet Hours** to cap exhaust and circulation noise overnight while
-  preserving `P0`/`P1` thermal and mold overrides.
+- **Bedroom setups:** Enable **Quiet hours** under **Configure → Control, Quiet
+  Hours, Expert Offsets & Dashboard** to cap exhaust and circulation noise
+  overnight while preserving `P0`/`P1` thermal and mold overrides.
 
 ## 4. Humidifiers & Dehumidifiers (Trotec, Comfee, Midea, Meaco, Govee, Levoit, SwitchBot)
 
@@ -96,10 +96,10 @@ stress during flowering dark periods.
   handles hysteresis, compressor `180 s` min on/off cycle guards, and
   dehumidifier heat-trap protection automatically.
 - **Empty / full tank detection:** Link the smart plug's wattage sensor under
-  **Configure → Optional Auxiliary Sensors → Power monitoring & Lux
-  conversion** (**Humidifier power sensor** / **Dehumidifier power sensor**). If
-  an active unit draws `< 2.5 W` after warm-up, KrautControl raises an
-  auto-clearing **Empty appliance tank** notice.
+  **Configure → Auxiliary Sensors, Power Monitoring & AI Check → Power
+  monitoring & Lux conversion** (**Humidifier power sensor** / **Dehumidifier
+  power sensor**). If an active unit draws `< 2.5 W` after warm-up, KrautControl
+  raises an auto-clearing **Empty appliance tank** notice.
 
 ## 5. Room Ventilation / HRV (Meltem, Zehnder, Vallox, Brink)
 

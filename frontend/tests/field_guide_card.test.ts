@@ -3184,3 +3184,159 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
     KrautControlFieldGuideCard._resetTabModuleCache();
   }
 });
+
+test("My Setup Settings Finder (#26 Stage 0) starts collapsed, filters bilingual/multi-token queries, and resets cleanly", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  try {
+    card.setConfig({
+      language: "de",
+      initial_tab: "setup",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      tent_contexts: [
+        {
+          entry_id: "tent_setup",
+          name: "Blütezelt",
+          phase: "early_flower",
+          genetics: "photoperiod",
+          is_lights_on: true,
+          targets: {},
+          entities: {},
+        },
+      ],
+      setup_advisor: [
+        {
+          growbox: "Blütezelt",
+          setup_stage: "starter",
+          observed_hours: 12,
+          warmup_hours: 72,
+          warmup_complete: false,
+          capabilities: [
+            {
+              subsystem: "exhaust",
+              label: "Abluft",
+              tier: "variable",
+              tier_code: "T4",
+              tier_label: "Stufenlos",
+              importance: "core",
+              importance_label: "Kern",
+              detail: "fan.abluft",
+            },
+          ],
+          recommendations: [],
+        },
+      ],
+    });
+    card.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await waitForTabReady(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // Collapsed by default so My Setup remains compact
+    const details = mustEl<HTMLDetailsElement>(root.querySelector(".setup-where-box"), "where box");
+    assert.equal(details.open, false);
+    assert.ok(
+      mustEl(root.querySelector(".setup-where-title"), "where title").textContent?.includes(
+        "Wo finde ich welche Einstellung?",
+      ),
+    );
+
+    // Expanding opens the full 15-entry map with semantic source badges
+    mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+    await card.updateComplete;
+    assert.equal(details.open, true);
+    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+    assert.equal(
+      mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
+      "15 / 15",
+    );
+    assert.ok(root.querySelector(".setup-where-source.src-live"));
+    assert.ok(root.querySelector(".setup-where-source.src-options"));
+    assert.ok(root.querySelector(".setup-where-source.src-reconfigure"));
+    assert.ok(root.querySelector(".setup-where-source.src-subentry"));
+    assert.ok(root.querySelector(".setup-where-source.src-dashboard"));
+
+    // Multi-token + English synonym + umlaut-folded lookup
+    const searchInput = mustEl<HTMLInputElement>(
+      root.getElementById("in-where-search"),
+      "#in-where-search",
+    );
+    searchInput.value = "quiet hours";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    const quietIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
+      (el) => el.dataset.whereId,
+    );
+    assert.ok(quietIds.includes("quiet_hours"));
+    assert.ok(quietIds.length < 15);
+    assert.ok(root.querySelector("[data-where-clear]"));
+
+    // Umlaut folding ("blueten" / "blaetterdach" -> "Blätterdach")
+    searchInput.value = "blaetterdach position";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    const placementIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
+      (el) => el.dataset.whereId,
+    );
+    assert.deepEqual(placementIds, ["sensors_placement"]);
+
+    // Unmatched query renders empty state + Reset button that restores all items & focus
+    searchInput.value = "zzzunmatchedsettingxyz";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(root.querySelectorAll(".setup-where-item").length, 0);
+    assert.equal(
+      mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
+      "0 / 15",
+    );
+    let focused = false;
+    searchInput.focus = () => {
+      focused = true;
+    };
+    mustEl<HTMLButtonElement>(root.querySelector("[data-where-reset]"), "where reset").click();
+    await settle(card);
+    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+    assert.equal(searchInput.value, "");
+    assert.equal(focused, true);
+
+    // Clear button also resets query
+    searchInput.value = "bewaesserung";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(root.querySelectorAll(".setup-where-item").length, 1);
+    mustEl<HTMLButtonElement>(root.querySelector("[data-where-clear]"), "where clear").click();
+    await settle(card);
+    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+
+    // "Open Settings Hub" button inside Settings Finder navigates to the Settings tab
+    let navigatedToSettings = false;
+    const onLoc = () => {
+      navigatedToSettings = window.location.pathname.endsWith("/settings");
+    };
+    window.addEventListener("location-changed", onLoc);
+    try {
+      mustEl<HTMLButtonElement>(
+        root.querySelector("[data-where-open-hub]"),
+        "open settings hub button",
+      ).click();
+      assert.equal(navigatedToSettings, true);
+    } finally {
+      window.removeEventListener("location-changed", onLoc);
+    }
+
+    // Clicking summary collapses cleanly again
+    mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+    await card.updateComplete;
+    assert.equal(details.open, false);
+  } finally {
+    card.remove();
+  }
+});

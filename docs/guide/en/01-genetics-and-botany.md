@@ -103,8 +103,8 @@ Under severe survival stress, genetically female kraut can develop **hermaphrodi
 ## How KrautControl Helps
 
 - **Photoperiod / Autoflower Decoupling:** Selecting **Autoflower** keeps your `18/6` or `20/4` light schedule automatically across flowering phases while applying flowering VPD, mold guards, and DLI-scaled PPFD targets.
-- **Dark-Period Light-Leak Guard:** Link a **Tent door / zipper contact sensor** under **Optional Auxiliary Sensors** to receive immediate `dark_period_light_leak` alerts if a photoperiod flowering tent opens during lights-off.
-- **Propagation Dome Option:** Enabling **Propagation dome used for seedlings/clones** under **Control, Leaf VPD & Quiet Hours** allows Seedling/Clone RH up to `65–72%` safely without tripping carbon-filter humidity caps.
+- **Dark-Period Light-Leak Guard:** Link a **Tent door / zipper contact sensor** under **Auxiliary Sensors, Power Monitoring & AI Check** to receive immediate `dark_period_light_leak` alerts if a photoperiod flowering tent opens during lights-off.
+- **Propagation Dome Option:** Enabling **Propagation dome used for seedlings/clones** under **Control, Quiet Hours, Expert Offsets & Dashboard** allows Seedling/Clone RH up to `65–72%` safely without tripping carbon-filter humidity caps.
 
 ## Scientific References
 

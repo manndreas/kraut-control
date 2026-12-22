@@ -183,6 +183,20 @@
     "setup_empty": "Noch keine Setup-Analyse verfügbar.",
     "setup_recipes_link": "Markenneutrale Hardware-Rezepte",
     "setup_ch00_link": "Kapitel 00 — Planung & Setup-Grundlagen",
+    "setup_where_title": "Wo finde ich welche Einstellung?",
+    "setup_where_intro": "Schnellübersicht über Live-Gerätesteuerungen, Growbox-Optionen, Neu konfigurieren und Untereinträge.",
+    "setup_where_search_placeholder": "Einstellungen suchen (z. B. Nachtruhe, Abluft, VPD, Licht-an, Bewässerung)…",
+    "setup_where_search_clear": "Einstellungssuche leeren",
+    "setup_where_empty": "Keine passenden Einstellungen gefunden.",
+    "setup_where_open_hub": "Einstellungs-Hub öffnen",
+    "setup_where_reset": "Suche zurücksetzen",
+    "setup_where_sources": {
+      "live_control": "Live-Steuerung",
+      "options": "Optionen",
+      "reconfigure": "Setup / Neu konfig.",
+      "subentry": "Untereintrag",
+      "dashboard": "Dashboard"
+    },
     "chart_phase_title": "Phasen-Zielverlauf",
     "chart_metric_vpd": "Blatt-VPD",
     "chart_metric_temp": "Temp °C",
@@ -1281,6 +1295,143 @@
       "cat": "KrautControl-Konzepte",
       "def": "Zeitgesteuerte Pause (30 Min.-Button oder optionaler Türkontakt), die Befeuchtung/CO₂ pausiert, grelle LEDs auf 15% dimmt und sanfte Abluft hält.",
       "file": "glossar.md"
+    }
+  ],
+  "settings_map": [
+    {
+      "id": "live_mode_phase",
+      "topic": "Betriebsmodus, Wachstumsphase & Phasentag",
+      "source": "live_control",
+      "path": "Growbox-Gerät · Cockpit & Durchgang-Karte (Genetik unter Neu konfigurieren)",
+      "examples": "Autopilot / Advisor / Standby, aktive Phase, Phasenplan, Wartungspause & Inspektionslicht",
+      "keywords": "betriebsmodus mode phase tag day genetik genetics autopilot advisor standby pause plan",
+      "effect": "Sofort"
+    },
+    {
+      "id": "climate_offsets",
+      "topic": "Klimaziele, Blatt-VPD & Temperatur-Offsets",
+      "source": "live_control",
+      "path": "Growbox-Gerät · Geräte & Steuerung (eigene Bänder als Phasen-Rezept-Untereintrag)",
+      "examples": "Tag-/Nachttemperatur-Offset, Blatt-VPD-Offset, Klima-Entität, Anzuchthaube, Blatttemperatur-Offsets",
+      "keywords": "klima climate temp temperatur vpd blatt leaf offset ziel target sollwert haube dome rezept recipe",
+      "effect": "Live: sofort · Optionen: Neustart"
+    },
+    {
+      "id": "exhaust_akf",
+      "topic": "Abluft-Grenzen & Aktivkohlefilter",
+      "source": "live_control",
+      "path": "Growbox-Gerät · Luftstrom (Lüfter-Hardware & AKF-Schalter unter Neu konfigurieren 2/3)",
+      "examples": "Min./Max.-Abluftstufe, Aktivkohlefilter vorhanden, Filter-Verschleiß-Reset auf Durchgang-Karte",
+      "keywords": "abluft exhaust luefter fan min max drehzahl akf aktivkohlefilter carbon filter verschleiss",
+      "effect": "Live: sofort · Neu konfig.: Neustart"
+    },
+    {
+      "id": "circulation_breeze",
+      "topic": "Umluft-Grenzen & Wind-Variation",
+      "source": "live_control",
+      "path": "Growbox-Gerät · Luftstrom (Umluft-Entitäten unter Neu konfigurieren 2/3)",
+      "examples": "Min./Max.-Umluftstufe, opt-in Blätterdach-Wind-Variation (stufenlose/mehrstufige Lüfter)",
+      "keywords": "umluft circulation clip luefter fan min max wind breeze variation boeen schichtung",
+      "effect": "Live: sofort · Neu konfig.: Neustart"
+    },
+    {
+      "id": "light_photoperiod",
+      "topic": "Grow-Lampe, Intensität & Photoperiode",
+      "source": "reconfigure",
+      "path": "Neu konfigurieren (2/3) · Live-Grenzen am Gerät · Sanfte Verschiebung per shift_lights_on_time",
+      "examples": "Grow-Lampe, Licht-an-Zeit, Max.-Intensität, Lichtmodus, Sonnenaufgangsrampe, Pflege-Dimmen, Autoflower-Stunden, Mindestdimmwert & Hitze-Dimmung",
+      "keywords": "licht light led dimmer photoperiode lichtzeit lights_on_time sonnenaufgang sunrise rampe ppfd autoflower min_dim hitze",
+      "effect": "Live & Shift: sofort · Menü: Neustart"
+    },
+    {
+      "id": "sensors_placement",
+      "topic": "Zelt-Sensoren & Sensorpositionierung",
+      "source": "options",
+      "path": "Neu konfigurieren (1/3) · Optionen → Sensorpositionierung & Regelung",
+      "examples": "Temperatur- & Feuchtesonden, Rollen Blätterdach / Oben / Unten / Reglersonde / Nur-Überwachung, Fusionsstrategie",
+      "keywords": "sensor sonde probe temperatur feuchte position placement blaetterdach canopy oben upper unten lower monitor_only fusion",
+      "effect": "Lädt Eintrag neu"
+    },
+    {
+      "id": "quiet_hours",
+      "topic": "Nachtruhe (Zelt & Lung Room)",
+      "source": "options",
+      "path": "Optionen → Regelung, Nachtruhe, Experten-Offsets & Dashboard · Live-Schalter am Gerät",
+      "examples": "Zelt Start-/Endzeit, Nachtruhe-Max.-Abluft & -Umluft, Live-Schalter; Raum-Nachtruhe im Lung-Room-Untereintrag",
+      "keywords": "nachtruhe quiet hours schlafzimmer bedroom leise lautstaerke zeitplan schedule deckel",
+      "effect": "Schalter: sofort · Zeitplan: Neustart"
+    },
+    {
+      "id": "appliances",
+      "topic": "Zelt-Befeuchter, Entfeuchter, Heizung & Kühlung",
+      "source": "reconfigure",
+      "path": "Neu konfigurieren (3/3) · Tank-/Leistungsstecker unter Optionen → Zusatzsensoren",
+      "examples": "Zelt-Befeuchter, Entfeuchter, Heizung/Heizmatte, Kühlung/Klima sowie Leistungssensoren für Tank-leer-/voll-Warnungen",
+      "keywords": "befeuchter humidifier entfeuchter dehumidifier heizung heizmatte heater kuehlung cooler klima ac tank stecker watt",
+      "effect": "Lädt Eintrag neu"
+    },
+    {
+      "id": "auxiliary_energy_ai",
+      "topic": "Zusatzsensoren, Strompreis & KI-Grow-Check",
+      "source": "options",
+      "path": "Optionen → Zusatzsensoren, Leistungsmessung & KI-Check · Strompreis & Haltezeit unter Regelung",
+      "examples": "IR-Blattsensor, Türkontakt + Entprellzeit + Live-Pflegemodus-Schalter, Lecksensor, PPFD/Lux + kalibrierter 100%-PPFD, CO₂, Außenwetter/-rF, ai_task-Entität, Leistungssensoren, kWh-Preis & Haltezeit",
+      "keywords": "zusatz auxiliary sensor ir tuer door kontakt pflegemodus tending leck leak wasser ppfd lux dli co2 aussen outdoor wetter ki ai task ollama leistung strom preis kwh haltezeit",
+      "effect": "Tür-Schalter: sofort · Optionen: Neustart"
+    },
+    {
+      "id": "lung_room",
+      "topic": "Lung Room (Aufstellraum) & Raumlüftung (KWL)",
+      "source": "subentry",
+      "path": "Untereinträge → Lung Room (1-Klick-Teilen) · Live-Grenzen am Lung-Room-Gerät & Tab",
+      "examples": "Raumsensoren, KWL/WRG/ERV, zweiter Abluftventilator, Geruchs-Unterdruck, Fensterkontakte, Raumgeräte/Verschattung, Standby-Verhalten, Schimmel-Deckel, Komfort-Temp. & Raum-Nachtruhe",
+      "keywords": "lung room aufstellraum raum kwl wrg erv hrv lueftung ventilation fenster window verschattung rollladen schimmel mold komfort geruch unterdruck standby",
+      "effect": "Live-Grenzen: sofort · Untereintrag: Neustart"
+    },
+    {
+      "id": "irrigation",
+      "topic": "Bewässerungszonen, Substrat & eigene VWC-Bänder",
+      "source": "subentry",
+      "path": "Untereinträge → Bewässerungszone · Jetzt gießen & Sperre aufheben am Gerät / Bewässerungskarte",
+      "examples": "Ventil/Pumpe, Substrat-Profil, Zeitplan vs. Feuchte-Autopilot, Boden-VWC-Sonde, eigenes VWC-Band, Puls-/Soak-/Tages-Watchdogs, Tank-/Pumpen-/EC-/pH-/Wassertemp.-Sonden",
+      "keywords": "bewaesserung irrigation giessen zone pumpe pump ventil valve substrat erde coco vwc feuchte moisture eigenes custom puls soak watchdog sperre lockout ec ph tank",
+      "effect": "Buttons: sofort · Untereintrag: Neustart"
+    },
+    {
+      "id": "curing_drying",
+      "topic": "Trocknung (60/60) & Curing-Gläser / Grove Bags",
+      "source": "subentry",
+      "path": "Untereinträge → Curing-Glas / Beutel · Phasenwechsel per Wachstumsphase oder Grow verwalten",
+      "examples": "60/60-Trocknungsgleichgewicht, Funk-Hygrometer & Temperatur pro Glas/Beutel, Lüft-Alarm-Schwelle (Burp), Tagebuch-Protokoll",
+      "keywords": "trocknung trocknen drying 60/60 curing reifen glas jar grove bag burp lueften gleichgewicht",
+      "effect": "Phasenwechsel: sofort · Untereintrag: Neustart"
+    },
+    {
+      "id": "device_wiring",
+      "topic": "Geräteübergreifende Aktor-Kopplung (Stecker / Modus / Leistung)",
+      "source": "subentry",
+      "path": "Untereinträge → Geräte-Kopplung (Entitäten desselben Geräts gruppieren sich automatisch)",
+      "examples": "Separaten Smart-Plug-Schalter, externen Regler-Modus-Select, fremden Leistungssensor oder Anzeigenamen an einen Aktor koppeln",
+      "keywords": "geraete kopplung device wiring binding power switch stecker mode select ac infinity uis smart plug relais leistungssensor",
+      "effect": "Lädt Eintrag neu"
+    },
+    {
+      "id": "camera_timelapse",
+      "topic": "Zelt-Kamera, Live-Ansicht & Zeitraffer-GIFs",
+      "source": "options",
+      "path": "Optionen → Kamera & Zeitraffer · Manueller Snapshot auf der Tagebuch-Karte",
+      "examples": "Zelt-Kamera/Bild-Entität, Auto- vs. Live-WebRTC/go2rtc-Ansicht, tägliche Lichtphasen-Snapshots (nie im Dunkeln), Zeitraffer-GIF",
+      "keywords": "kamera camera live webrtc go2rtc rtsp snapshot foto bild zeitraffer timelapse gif",
+      "effect": "Lädt Eintrag neu"
+    },
+    {
+      "id": "dashboard_run_export",
+      "topic": "Dashboard, Kraut-Guide, Durchgänge & Berichts-Export",
+      "source": "dashboard",
+      "path": "Optionen → Regelung (Dashboard & Auto-Export) · Grow verwalten · Tagebuch- & Durchgang-Karte",
+      "examples": "Seitenleisten-Dashboard ein/aus, Kraut-Guide-Tipps, automatischer Export & Format, Durchgang abschließen/starten, Trockenertrag, Aktor pausieren",
+      "keywords": "dashboard seitenleiste sidebar guide praxis export bericht report markdown json zip durchgang run ernte harvest ertrag yield pause pausieren",
+      "effect": "Dashboard-Aktionen: sofort · Optionen: Neustart"
     }
   ]
 }

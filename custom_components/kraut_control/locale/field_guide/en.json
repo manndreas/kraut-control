@@ -183,6 +183,20 @@
     "setup_empty": "No setup analysis available yet.",
     "setup_recipes_link": "Brand-neutral Hardware Recipes",
     "setup_ch00_link": "Chapter 00 — Planning & Setup Basics",
+    "setup_where_title": "Where is each setting?",
+    "setup_where_intro": "Quick lookup across live device controls, Growbox Options, Reconfigure, and Sub-entries.",
+    "setup_where_search_placeholder": "Search settings (e.g. quiet hours, exhaust, VPD, lights-on, irrigation)…",
+    "setup_where_search_clear": "Clear settings search",
+    "setup_where_empty": "No matching settings found.",
+    "setup_where_open_hub": "Open Settings Hub",
+    "setup_where_reset": "Reset search",
+    "setup_where_sources": {
+      "live_control": "Live control",
+      "options": "Options",
+      "reconfigure": "Setup / Reconfigure",
+      "subentry": "Sub-entry",
+      "dashboard": "Dashboard"
+    },
     "chart_phase_title": "Phase Target Progression",
     "chart_metric_vpd": "Leaf VPD",
     "chart_metric_temp": "Temp °C",
@@ -1281,6 +1295,143 @@
       "cat": "KrautControl Concepts",
       "def": "Timed pause (30 min button or optional door contact) that suspends misting/CO₂, dims blinding LEDs to 15%, and holds gentle exhaust while you work in the tent.",
       "file": "glossary.md"
+    }
+  ],
+  "settings_map": [
+    {
+      "id": "live_mode_phase",
+      "topic": "Operating mode, growth phase & phase day",
+      "source": "live_control",
+      "path": "Growbox device · Cockpit & Run card (genetics in Reconfigure)",
+      "examples": "Autopilot / Advisor / Standby, active phase, custom phase plan, maintenance pause & inspection light",
+      "keywords": "operating mode modus phase tag day genetics genetik autopilot advisor standby pause plan",
+      "effect": "Immediate"
+    },
+    {
+      "id": "climate_offsets",
+      "topic": "Climate targets, Leaf VPD & temperature offsets",
+      "source": "live_control",
+      "path": "Growbox device · Devices & Control (custom targets via Phase Recipe sub-entry)",
+      "examples": "Day/night temperature offset, Leaf VPD offset, Climate entity, propagation dome, stomatal leaf offsets",
+      "keywords": "climate klima temp temperatur vpd leaf blatt offset target ziel sollwert dome haube recipe rezept",
+      "effect": "Live: immediate · Options: reloads"
+    },
+    {
+      "id": "exhaust_akf",
+      "topic": "Exhaust fan limits & carbon filter",
+      "source": "live_control",
+      "path": "Growbox device · Airflow (fan hardware & filter toggle in Reconfigure 2/3)",
+      "examples": "Min/max exhaust speed, activated carbon filter toggle, filter wear reset on Run card",
+      "keywords": "exhaust abluft fan luefter min max speed akf carbon filter kohlefilter wear verschleiss",
+      "effect": "Live: immediate · Reconfigure: reloads"
+    },
+    {
+      "id": "circulation_breeze",
+      "topic": "Canopy circulation & breeze variation",
+      "source": "live_control",
+      "path": "Growbox device · Airflow (fan entities in Reconfigure 2/3)",
+      "examples": "Min/max circulation speed, opt-in canopy breeze variation switch (variable/stepped fans)",
+      "keywords": "circulation umluft clip fan luefter min max breeze wind variation boeen gust stratification",
+      "effect": "Live: immediate · Reconfigure: reloads"
+    },
+    {
+      "id": "light_photoperiod",
+      "topic": "Grow light, intensity & photoperiod",
+      "source": "reconfigure",
+      "path": "Reconfigure (2/3) · Live limits on Growbox device · Safe shift via shift_lights_on_time",
+      "examples": "Grow light entity, lights-on time, max intensity, intensity mode, sunrise ramp, tending dim, autoflower hours, min dim & heat-dim cap",
+      "keywords": "light licht led dimmer photoperiod lights_on_time lichtzeit sunrise sonnenaufgang ramp ppfd autoflower min_dim heat_limited",
+      "effect": "Live & shift: immediate · Flow: reloads"
+    },
+    {
+      "id": "sensors_placement",
+      "topic": "Primary tent sensors & probe placement",
+      "source": "options",
+      "path": "Reconfigure (1/3) · Configure → Sensor Placement & Control",
+      "examples": "Temperature & humidity probes, Canopy / Upper / Lower / Controller probe / Monitor only roles, multi-sensor fusion strategy",
+      "keywords": "sensor sonde probe temp humidity feuchte placement position canopy blaetterdach upper oben lower unten monitor_only fusion",
+      "effect": "Reloads entry"
+    },
+    {
+      "id": "quiet_hours",
+      "topic": "Quiet hours (tent & Lung Room)",
+      "source": "options",
+      "path": "Configure → Control, Quiet Hours, Expert Offsets & Dashboard · Live arm switch on device",
+      "examples": "Tent start/end window, quiet max exhaust & circulation, live arm/disarm switch; room quiet schedule in Lung Room sub-entry",
+      "keywords": "quiet hours nachtruhe schlafzimmer bedroom noise leise lautstaerke zeitplan schedule cap ceiling",
+      "effect": "Arm switch: immediate · Schedule: reloads"
+    },
+    {
+      "id": "appliances",
+      "topic": "Tent humidifier, dehumidifier, heater & cooler",
+      "source": "reconfigure",
+      "path": "Reconfigure (3/3) · Optional tank/energy plugs in Configure → Auxiliary Sensors",
+      "examples": "Tent humidifier, dehumidifier, heater/heat mat, cooler/AC, plus humidifier & dehumidifier power sensors for empty/full tank alerts",
+      "keywords": "humidifier befeuchter dehumidifier entfeuchter heater heizung heizmatte cooler klima ac tank plug watt",
+      "effect": "Reloads entry"
+    },
+    {
+      "id": "auxiliary_energy_ai",
+      "topic": "Auxiliary sensors, energy price & AI Grow Check",
+      "source": "options",
+      "path": "Configure → Auxiliary Sensors, Power Monitoring & AI Check · Price & manual hold in Control",
+      "examples": "IR leaf sensor, tent door contact + debounce + live auto-tending switch, leak sensor, PPFD/Lux + calibrated 100% PPFD, CO₂, outdoor weather/RH, ai_task entity, wattage plugs, kWh price & manual hold",
+      "keywords": "auxiliary zusatz sensor ir door tuer kontakt auto tending leak leck wasser ppfd lux dli co2 outdoor aussen wetter ai ki task ollama power strom preis kwh manual hold",
+      "effect": "Door switch: immediate · Options: reloads"
+    },
+    {
+      "id": "lung_room",
+      "topic": "Coupled Lung Room & room ventilation (HRV/ERV)",
+      "source": "subentry",
+      "path": "Sub-entries → Lung Room (1-click sharing) · Live limits on Lung Room device & tab",
+      "examples": "Room sensors, HRV/ERV ventilation, extract fan, odor negative pressure, window contacts, room appliances/covers, standby policy, mold RH ceiling, comfort temps & room quiet hours",
+      "keywords": "lung room aufstellraum raum hrv erv kwl lueftung ventilation fenster window shading rollladen jalousie mold schimmel comfort odor geruch unterdruck standby",
+      "effect": "Live limits: immediate · Sub-entry: reloads"
+    },
+    {
+      "id": "irrigation",
+      "topic": "Irrigation zones, substrate & custom VWC bands",
+      "source": "subentry",
+      "path": "Sub-entries → Irrigation Zone · Water now & Reset lockout on Zone device / Irrigation card",
+      "examples": "Valve/pump entity, substrate preset, interval vs. moisture autopilot, soil VWC probe, optional custom VWC band, pulse/soak/daily watchdogs, reservoir float/pump/EC/pH/water-temp probes",
+      "keywords": "irrigation bewaesserung giessen zone pumpe pump ventil valve substrate erde coco vwc moisture feuchte custom pulse soak watchdog lockout ec ph tank",
+      "effect": "Buttons: immediate · Sub-entry: reloads"
+    },
+    {
+      "id": "curing_drying",
+      "topic": "Drying (60/60) & curing jars / Grove Bags",
+      "source": "subentry",
+      "path": "Sub-entries → Curing Jar / Bag · Phase switch via Growth phase or Manage Grow Run",
+      "examples": "60/60 drying equilibrium tracking, wireless jar/bag humidity & temp probes, burp alert RH threshold, last-burped journal log",
+      "keywords": "drying trocknen trocknung 60/60 curing reifen jar glas grove bag burp lueften equilibrium gleichgewicht",
+      "effect": "Phase switch: immediate · Sub-entry: reloads"
+    },
+    {
+      "id": "device_wiring",
+      "topic": "Cross-device actuator wiring (power plug / mode / wattage)",
+      "source": "subentry",
+      "path": "Sub-entries → Device Wiring (same-device entities auto-group automatically)",
+      "examples": "Attach a separate smart plug power switch, external controller mode select, third-party power sensor, or display name to any actuator",
+      "keywords": "device wiring geraete kopplung binding power switch stecker mode select ac infinity uis smart plug relay relais power sensor",
+      "effect": "Reloads entry"
+    },
+    {
+      "id": "camera_timelapse",
+      "topic": "Tent camera, live view & timelapse GIFs",
+      "source": "options",
+      "path": "Configure → Camera & Timelapse · Manual snapshot on Grow Journal card",
+      "examples": "Tent camera/image entity, Auto vs. Live WebRTC/go2rtc view, daily lights-on JPEG snapshots (never during dark periods), timelapse GIF generation",
+      "keywords": "camera kamera live webrtc go2rtc rtsp snapshot foto bild timelapse zeitraffer gif",
+      "effect": "Reloads entry"
+    },
+    {
+      "id": "dashboard_run_export",
+      "topic": "Dashboard, Field Guide, grow runs & report exports",
+      "source": "dashboard",
+      "path": "Configure → Control (Dashboard & auto-export) · Manage Grow Run · Grow Journal & Run cards",
+      "examples": "Sidebar dashboard visibility, Field Guide tips toggle, automatic post-harvest export & format, finish/start run, dry yield, actuator pause/exclude",
+      "keywords": "dashboard sidebar seitenleiste field guide praxis export report bericht markdown json zip run durchgang ernte harvest yield ertrag pause exclude",
+      "effect": "Dashboard actions: immediate · Options: reloads"
     }
   ]
 }

@@ -83,7 +83,8 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
 
     # Field Guide card omits ai_task_entity unless configured.
     dash_default = build_dashboard_config(hass)
-    card_default = dash_default["views"][-1]["sections"][0]["cards"][0]
+    guide_view = next(v for v in dash_default["views"] if v["path"] == "field-guide")
+    card_default = guide_view["sections"][0]["cards"][0]
     assert "ai_task_entity" not in card_default["tent_contexts"][0]
 
     # SupportsResponse.ONLY rejects calls without return_response=True.
@@ -143,7 +144,8 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     await hass.async_block_till_done()
 
     dash_ai = build_dashboard_config(hass)
-    ctx_ai = dash_ai["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
+    guide_view_ai = next(v for v in dash_ai["views"] if v["path"] == "field-guide")
+    ctx_ai = guide_view_ai["sections"][0]["cards"][0]["tent_contexts"][0]
     assert ctx_ai["ai_task_entity"] == "ai_task.local_ollama"
     assert ctx_ai["entities"]["status"] == "sensor.ai_tent_controller_status"
 
@@ -499,7 +501,8 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
         AI_SECTION_CAMERA,
     ]
     dash = build_dashboard_config(hass)
-    ctx_full = dash["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
+    guide_view = next(v for v in dash["views"] if v["path"] == "field-guide")
+    ctx_full = guide_view["sections"][0]["cards"][0]["tent_contexts"][0]
     assert ctx_full["ai_sections"] == sections
 
     ws_upload_handler, ws_upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]

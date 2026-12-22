@@ -13,7 +13,7 @@ from homeassistant.util.yaml import dump as yaml_dump
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
-from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
+from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
 from ..field_guide import build_field_guide_view
 from .common import (
     _build_entry_paths,
@@ -119,6 +119,38 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         shared_room_status_eids=ctx.shared_room_status_eids,
     ),
 }
+
+
+def _build_settings_view(
+    *,
+    labels: dict[str, str],
+    language: str,
+    growbox: str | None = None,
+) -> dict[str, Any]:
+    """Build the admin-only Settings Hub top-level view (#26 Stage 1)."""
+    card: dict[str, Any] = {
+        "type": "custom:kraut-control-settings-card",
+        "scope": "growbox" if growbox else "all",
+        "language": language,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if growbox:
+        card["growbox"] = growbox
+    return {
+        "type": "sections",
+        "title": labels["settings_tab"],
+        "path": SETTINGS_VIEW_PATH,
+        "icon": "mdi:cog-outline",
+        "show_icon_and_title": True,
+        "max_columns": 2,
+        "sections": [
+            {
+                "type": "grid",
+                "column_span": 2,
+                "cards": [card],
+            }
+        ],
+    }
 
 
 def _build_multi_tent_overview_view(
@@ -417,6 +449,13 @@ def build_dashboard_config(
                 )
             )
 
+        views.append(
+            _build_settings_view(
+                labels=labels,
+                language=resolved_lang,
+            )
+        )
+
     return {
         "title": "KrautControl",
         "views": views,
@@ -487,6 +526,23 @@ def build_view_config(
                 entry_paths=entry_paths,
                 labels=labels,
                 language=resolved_lang,
+            )
+
+        if view_key == "settings":
+            resolved_box: str | None = None
+            if growbox and growbox.strip():
+                matched = _resolve_entry(loaded_entries, growbox)
+                if matched is None:
+                    return _fallback_view(
+                        labels["strategy_growbox_not_found"].format(growbox=growbox.strip()),
+                        title=labels["settings_tab"],
+                        path=SETTINGS_VIEW_PATH,
+                    )
+                resolved_box = entry_display_name(matched)
+            return _build_settings_view(
+                labels=labels,
+                language=resolved_lang,
+                growbox=resolved_box,
             )
 
         if view_key == "lung_rooms":
@@ -584,6 +640,26 @@ def build_section_config(
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
             )
+
+        if section_key == "settings":
+            card: dict[str, Any] = {
+                "type": "custom:kraut-control-settings-card",
+                "scope": "growbox" if growbox and growbox.strip() else "all",
+                "language": resolved_lang,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            }
+            if growbox and growbox.strip():
+                matched = _resolve_entry(loaded_entries, growbox)
+                if matched is None:
+                    return _fallback_grid_section(
+                        labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
+                    )
+                card["growbox"] = entry_display_name(matched)
+            return {
+                "type": "grid",
+                "column_span": 2,
+                "cards": [card],
+            }
 
         entry = _resolve_entry(loaded_entries, growbox)
         if entry is None:

@@ -250,6 +250,7 @@
     "subview_journal": "Durchgang & Tagebuch",
     "subview_devices": "Geräte & Regelung",
     "more_views": "Weitere Ansichten",
+    "settings_tab": "Einstellungen",
     "lung_room": "Lung Room · {title}",
     "lung_rooms_tab": "Lung Rooms",
     "lung_room_overview": "Raum-Status",
@@ -305,8 +306,8 @@
     "tile_water_temp": "Wassertemp.",
     "strategy_growbox_not_found": "Keine KrautControl-Growbox mit dem Namen `{growbox}` gefunden.",
     "strategy_section_empty": "Die Sektion `{section}` ist für **{growbox}** derzeit nicht konfiguriert.",
-    "strategy_unknown_section": "Unbekannte KrautControl-Sektion `{section}`. Verfügbare Sektionen: `cockpit`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`.",
-    "strategy_unknown_view": "Unbekannte KrautControl-Ansicht `{view}`. Verfügbare Ansichten: `growbox`, `journal`, `devices`, `overview`, `lung_rooms`, `field_guide`.",
+    "strategy_unknown_section": "Unbekannte KrautControl-Sektion `{section}`. Verfügbare Sektionen: `cockpit`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`, `settings`.",
+    "strategy_unknown_view": "Unbekannte KrautControl-Ansicht `{view}`. Verfügbare Ansichten: `growbox`, `journal`, `devices`, `overview`, `lung_rooms`, `field_guide`, `settings`.",
     "strategy_no_lung_rooms": "Es ist noch kein Lung-Room-Untereintrag konfiguriert."
   },
   "nav_card": {
@@ -1507,5 +1508,532 @@
     "config_show_camera": "Kamera-Vorschau anzeigen",
     "config_navigation_path": "Navigationspfad (optional)",
     "config_entity": "Growbox-Entität (optional)"
+  },
+  "settings_card": {
+    "heading": "Einstellungs-Hub",
+    "subtitle": "Alle KrautControl-Einstellungen durchsuchbar an einem Ort",
+    "loading": "Lade Einstellungskatalog…",
+    "waiting": "Warte auf KrautControl…",
+    "load_error": "Einstellungskatalog konnte nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "admin_only_title": "Administratorrechte erforderlich",
+    "admin_only_body": "Der KrautControl-Einstellungs-Hub steht nur Home-Assistant-Administratoren zur Verfügung.",
+    "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
+    "search_placeholder": "Einstellungen, Synonyme oder Entitäts-IDs suchen…",
+    "search_clear": "Suche löschen",
+    "search_results": "{shown} / {total} Einstellungen",
+    "scope_all": "Alle",
+    "scope_global": "Global",
+    "filter_all": "Alle",
+    "filter_modified": "Geändert ({count})",
+    "filter_live": "Live-Regler ({count})",
+    "filter_expert": "Experte ({count})",
+    "reset_filters": "Filter zurücksetzen",
+    "no_matches": "Keine Einstellungen passen zur aktuellen Suche oder dem Filter.",
+    "badge_modified": "Geändert",
+    "badge_expert": "Experte",
+    "badge_reload": "Lädt neu",
+    "default_prefix": "Standard: {value}",
+    "open_integration": "In Integration öffnen",
+    "open_integration_short": "Integration",
+    "open_entity_details": "Entitätsdetails öffnen",
+    "unconfigured_heading": "Optionale Module noch nicht eingerichtet ({count})",
+    "add_in_integration": "In Integration hinzufügen",
+    "disabled_entity_cta": "In HA aktivieren",
+    "saving": "Speichert…",
+    "saved_toast": "{label} aktualisiert.",
+    "save_error": "Einstellung konnte nicht gespeichert werden:",
+    "dismiss": "Schließen",
+    "tier_global": "Alle Growboxen (Global)",
+    "decrease_value": "{label} verringern",
+    "increase_value": "{label} erhöhen",
+    "toggle_label": "{label} umschalten",
+    "select_label": "{label} auswählen",
+    "time_label": "Uhrzeit für {label} setzen",
+    "growbox_switcher_label": "Growbox auswählen",
+    "reset_to_default": "{label} auf Standard zurücksetzen",
+    "reset_done_toast": "{label} auf Standard zurückgesetzt.",
+    "saved_reload_toast": "{label} aktualisiert — Integration lädt kurz neu.",
+    "badge_mid_run": "Im Betrieb",
+    "confirm_change_title": "{label} ändern: {current} → {next}?",
+    "confirm_reset_title": "{label} auf Standard ({next}) zurücksetzen?",
+    "confirm_mid_run_note": "Änderung im laufenden Grow: passt aktives Klima- oder Lichtverhalten sofort an.",
+    "confirm_reload_note": "Lädt die Growbox-Integration kurz neu, um diese Änderung anzuwenden.",
+    "confirm_apply": "Anwenden",
+    "confirm_cancel": "Abbrechen",
+    "export_import_btn": "Export / Import",
+    "export_import_close": "Schließen",
+    "export_heading": "Einstellungen als JSON exportieren",
+    "export_hint": "Exportiert ausschließlich skalare Optionen und Tuning-Werte. Hardware-Entitäts-IDs und Kamerapfade werden niemals exportiert.",
+    "export_download": "JSON herunterladen",
+    "export_copy": "JSON kopieren",
+    "export_copied_toast": "Einstellungs-JSON in die Zwischenablage kopiert.",
+    "export_downloaded_toast": "Einstellungs-JSON für {growbox} heruntergeladen.",
+    "export_diff_summary": "{count} vom Standard abweichend",
+    "export_no_diffs": "Alle skalaren Einstellungen stehen auf Standard",
+    "import_heading": "Einstellungen aus JSON importieren",
+    "import_hint": "KrautControl-Einstellungs-JSON einfügen oder laden. Unbekannte Schlüssel und Hardware-Entitäts-IDs werden sicher ignoriert.",
+    "import_placeholder": "Exportiertes Einstellungs-JSON hier einfügen…",
+    "import_load_file": "JSON-Datei wählen",
+    "import_preview_btn": "Änderungen prüfen",
+    "import_apply_btn": "{count} Änderungen anwenden",
+    "import_apply_one_btn": "1 Änderung anwenden",
+    "import_invalid_json": "Ungültige JSON-Syntax:",
+    "import_no_changes": "Alle gültigen Einstellungen entsprechen bereits den aktuellen Werten.",
+    "import_skipped_note": "Ignorierte Schlüssel (Entitäts-IDs / unbekannt): {keys}",
+    "import_invalid_note": "Validierungsfehler — vor dem Anwenden korrigieren:",
+    "import_col_setting": "Einstellung",
+    "import_col_current": "Aktuell",
+    "import_col_next": "Neu",
+    "import_done_toast": "{count} importierte Einstellungen angewendet.",
+    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu."
+  },
+  "settings_hub": {
+    "groups": {
+      "global": "Alle Growboxen (Global)",
+      "sensors_placement": "Sensoren & Platzierung",
+      "light_photoperiod": "Licht & Photoperiode",
+      "exhaust": "Abluft & Aktivkohlefilter",
+      "circulation": "Umluft",
+      "climate_vpd": "Klima & Blatt-VPD",
+      "appliances": "Klimageräte",
+      "quiet_hours": "Nachtruhe",
+      "lung_room": "Lung Room",
+      "irrigation": "Bewässerungszonen",
+      "curing": "Curing-Behälter",
+      "device_wiring": "Geräte-Verknüpfung",
+      "auxiliary_safety": "Zusatzsensoren, Energie & Sicherheit",
+      "camera_export": "Kamera, Zeitraffer & Export"
+    },
+    "sources": {
+      "live_control": "Live-Regler",
+      "options": "Optionen",
+      "reconfigure": "Setup / Neukonfiguration",
+      "subentry": "Untereintrag"
+    },
+    "menus": {
+      "live_device_config": "Live-Konfigurationsentität (direkt änderbar)",
+      "live_lung_room_config": "Lung-Room-Konfigurationsentität (direkt änderbar)",
+      "options_tuning": "Integration → Konfigurieren → Klima, Licht & Dashboard",
+      "options_placements": "Integration → Konfigurieren → Sensor-Platzierung",
+      "options_auxiliary": "Integration → Konfigurieren → Zusatzsensoren, Energie & KI",
+      "options_camera": "Integration → Konfigurieren → Kamera & Snapshots",
+      "reconfigure_sensors": "Integration → Neu konfigurieren → Schritt 1 (Sensoren & Genetik)",
+      "reconfigure_actuators": "Integration → Neu konfigurieren → Schritt 2 (Aktoren & Licht)",
+      "subentry_lung_room": "Integration → Untereintrag Lung Room",
+      "subentry_irrigation": "Integration → Untereintrag Bewässerungszone",
+      "subentry_phase_recipe": "Integration → Untereintrag Phasen-Rezept",
+      "subentry_curing": "Integration → Untereintrag Curing-Behälter",
+      "subentry_device_wiring": "Integration → Untereintrag Geräte-Verknüpfung",
+      "ha_profile": "Home-Assistant-Benutzerprofil → Sprache"
+    },
+    "values": {
+      "on": "An",
+      "off": "Aus",
+      "not_set": "Nicht gesetzt",
+      "none_configured": "Keine eingerichtet",
+      "all_canopy": "Alle Blätterdach (Standard)",
+      "mixed_ratio": "Gemischt ({enabled}/{total} Growboxen)",
+      "pause_appliances": "Raumgeräte pausieren",
+      "summer_bypass": "Sommer-Bypass",
+      "odor_neg_pressure": "Unterdruck +{pct} %",
+      "snapshots_per_day": "{count} / Tag"
+    },
+    "hints": {
+      "global_mixed": "Unterschiedliche Werte je Growbox — bei Bedarf in den Optionen jeder Growbox angleichen.",
+      "shared_lung_rooms_active": "Mehrere Growboxen teilen sich einen Lung-Room-Arbiter; Raum-Einstellungen gelten für alle verknüpften Zelte.",
+      "lights_on_shift_active": "Sanfte Licht-Verschiebung aktiv: {current} → {target}",
+      "akf_cap_active": "Begrenzt aktuell die Phasen-Feuchtegrenze auf 68 % zum Schutz des AKF.",
+      "ir_leaf_overrides_offset": "Wird durch deinen Live-IR-Blatttemperatursensor übersteuert, solange dieser verfügbar ist.",
+      "recipe_active": "Aktuell aktives eigenes Phasen-Rezept.",
+      "quiet_active_until": "Jetzt aktiv bis {time} (Sicherheitsstufen P0–P1 behalten Vorrang).",
+      "quiet_armed_next": "Aktiviert · nächstes Fenster startet um {time}.",
+      "lung_room_shared": "Geteilt mit {count} Growboxen ({tents}) — Änderungen gelten für alle.",
+      "custom_vwc_active": "Eigenes VWC-Band aktiv (überschreibt Substrat-Vorgabe).",
+      "entity_disabled_default": "In HA standardmäßig deaktiviert — in der Geräteansicht aktivieren, um direkt hier zu ändern.",
+      "limit_active": "Begrenzt aktuell den Aktor auf {applied} % (unbegrenztes Ziel {target} %).",
+      "limit_safety_purge": "Begrenzt aktuell die Sicherheits-Abluft auf {applied} % statt {target} %."
+    },
+    "add_hints": {
+      "light_photoperiod": "Keine Grow-Lampe verknüpft. Über Integration → Neu konfigurieren hinzufügen.",
+      "exhaust": "Kein Abluftlüfter verknüpft. Über Integration → Neu konfigurieren hinzufügen.",
+      "circulation": "Keine Umluftlüfter verknüpft. Über Integration → Neu konfigurieren hinzufügen.",
+      "appliances": "Noch kein Zelt-Befeuchter, Entfeuchter, Heizer oder Kühler verknüpft.",
+      "quiet_hours": "Erfordert einen Abluft- oder Umluftlüfter (über Integration → Neu konfigurieren hinzufügen).",
+      "lung_room": "Kein Lung Room eingerichtet. In der Integration einen Lung-Room-Untereintrag hinzufügen.",
+      "irrigation": "Keine Bewässerungszonen eingerichtet. In der Integration eine Bewässerungszone hinzufügen.",
+      "curing": "Keine Curing-Behälter eingerichtet. In der Integration einen Curing-Behälter hinzufügen.",
+      "device_wiring": "Noch keine geräteübergreifende Verknüpfung nötig. Nur für getrennte Smart-Plug- oder UIS-Kopplungen anlegen.",
+      "camera_export": "Noch keine Zeltkamera oder Auto-Export aktiv. Unter Optionen → Kamera & Snapshots oder Klima, Licht & Dashboard einrichten."
+    },
+    "enums": {
+      "operating_mode": {
+        "autopilot": "Autopilot",
+        "advisor": "Ratgeber",
+        "standby": "Standby"
+      },
+      "fusion_strategy": {
+        "average": "Durchschnitt (ausreißersicher)",
+        "canopy_priority": "Blätterdach-Priorität",
+        "worst_case": "Worst-Case konservativ"
+      },
+      "genetics_type": {
+        "photoperiod": "Photoperiodisch",
+        "autoflower": "Autoflower"
+      },
+      "light_intensity_mode": {
+        "manual_percent": "Manuelles Max. %",
+        "phase_preset": "Phasen-Vorgabe %",
+        "ppfd_target": "PPFD-Zielregelung"
+      },
+      "ventilation_recovery_type": {
+        "none": "Keine Wärmerückgewinnung",
+        "wrg": "Wärmerückgewinnung (WRG)",
+        "erv": "Enthalpierückgewinnung (ERV)"
+      },
+      "standby_release_policy": {
+        "release_only": "Steuerung nur freigeben",
+        "apply_baseline_preset": "Grundstufe / Preset setzen",
+        "restore_previous": "Vorherigen Zustand herstellen"
+      },
+      "irrigation_mode": {
+        "interval": "Intervall-Zeitplan",
+        "moisture_autopilot": "Feuchte-Autopilot (VWC)"
+      },
+      "camera_view": {
+        "auto": "Auto (regelmäßige Vorschau)",
+        "live": "Live-Stream"
+      },
+      "export_format": {
+        "markdown": "Markdown",
+        "json": "JSON"
+      }
+    },
+    "items": {
+      "register_sidebar_dashboard": {
+        "label": "Seitenleisten-Dashboard",
+        "desc": "Registriert das KrautControl-Lovelace-Dashboard automatisch in der Home-Assistant-Seitenleiste."
+      },
+      "show_field_guide": {
+        "label": "Praxis-Guide-Tab",
+        "desc": "Zeigt den interaktiven Kraut-Praxis-Guide als eigenen Tab im KrautControl-Dashboard an."
+      },
+      "shared_lung_rooms": {
+        "label": "Geteilte Lung Rooms",
+        "desc": "Gekoppelte Lung Rooms, die für eine oder mehrere Growboxen gemeinsam geregelt werden."
+      },
+      "ui_language": {
+        "label": "Oberflächensprache",
+        "desc": "Folgt der Sprache deines Home-Assistant-Benutzerprofils (Englisch & Deutsch integriert)."
+      },
+      "temp_sensors": {
+        "label": "Temperatursensoren",
+        "desc": "Primäre Blätterdach- und Zelt-Temperaturfühler für die Sensorfusion."
+      },
+      "humidity_sensors": {
+        "label": "Luftfeuchtesensoren",
+        "desc": "Primäre Blätterdach- und Zelt-Feuchtefühler für Blatt-VPD und Schimmelschutz."
+      },
+      "sensor_placements": {
+        "label": "Sensor-Platzierung",
+        "desc": "Physische Position je Sonde (Blätterdach, Oben, Unten, Controller-Sonde oder Nur Überwachung) für vertikale Schichtung."
+      },
+      "fusion_strategy": {
+        "label": "Sensorfusions-Strategie",
+        "desc": "Verfahren zum Kombinieren mehrerer Blätterdach-Sonden für Temperatur und Luftfeuchte."
+      },
+      "grow_light": {
+        "label": "Grow-Lampe",
+        "desc": "Primäre Grow-Licht-Entität (sowie optionaler UIS-Modus-Select oder vorgeschalteter Smart-Plug)."
+      },
+      "genetics_type": {
+        "label": "Genetik-Typ",
+        "desc": "Photoperiodisch (18/6 Veg, 12/12 Blüte) oder Autoflower (feste tägliche Lichtstunden)."
+      },
+      "lights_on_time": {
+        "label": "Licht-an-Zeit",
+        "desc": "Täglicher Beginn der Tagphase (im laufenden Grow sanft per Dienst oder Durchgangs-Karte verschiebbar)."
+      },
+      "max_light_intensity": {
+        "label": "Max. Lichtintensität",
+        "desc": "Obergrenze der Helligkeit für dimmbare Grow-Lampen (greift vor thermischem Dimmen)."
+      },
+      "light_intensity_mode": {
+        "label": "Lichtintensitäts-Modus",
+        "desc": "Wahl zwischen festem Max. %, phasenskalierter Vorgabe oder PPFD-Zielregelung."
+      },
+      "sunrise_ramp_duration": {
+        "label": "Sonnenauf-/untergangsrampe",
+        "desc": "Dauer in Minuten zum sanften Hochdimmen bei Licht-an und Herunterdimmen vor Licht-aus."
+      },
+      "inspection_dim_enabled": {
+        "label": "Pflege-Lichtdimmung",
+        "desc": "Dimmt die Grow-Lampe automatisch bei Wartung oder geöffneter Tür (umgeht niemals den Blüte-Dunkelschutz)."
+      },
+      "autoflower_hours_on": {
+        "label": "Autoflower-Lichtstunden",
+        "desc": "Tägliche Lichtstunden für Autoflower-Genetik in Wachstums- und Blütephasen."
+      },
+      "min_dim_percent": {
+        "label": "Minimaler Dimmwert",
+        "desc": "Niedrigster stabiler Dimmwert deines LED-Treibers vor dem vollständigen Ausschalten."
+      },
+      "heat_limited_light_max_cut_pct": {
+        "label": "Hitze-Lichtreduktion (P3)",
+        "desc": "Optionales P3-Dimmbudget bei gesättigter Kühlung, bevor P0/P1-Temperaturgrenzen erreicht werden."
+      },
+      "exhaust_fan": {
+        "label": "Abluftlüfter",
+        "desc": "Primärer Zelt-Abluftaktor (sowie optionaler UIS-Modus, Smart-Plug oder Leistungssensor)."
+      },
+      "carbon_filter_installed": {
+        "label": "Aktivkohlefilter (AKF) installiert",
+        "desc": "Aktiviert die 68-%-rF-Obergrenze und die feuchtegewichtete AKF-Verschleißberechnung."
+      },
+      "min_exhaust_speed": {
+        "label": "Min. Abluftgeschwindigkeit",
+        "desc": "Untergrenze für Geruchsschutz und stabilen Unterdruck im Zelt."
+      },
+      "max_exhaust_speed": {
+        "label": "Max. Abluftgeschwindigkeit",
+        "desc": "Obergrenze zur Lautstärkebegrenzung (begrenzt auch Sicherheits-Abluft, sofern nicht erhöht)."
+      },
+      "circulation_fans": {
+        "label": "Umluftlüfter",
+        "desc": "Ventilatoren am Blätterdach gegen Mikroklima-Nester und Schimmel."
+      },
+      "min_circulation_speed": {
+        "label": "Min. Umluftgeschwindigkeit",
+        "desc": "Grundbewegung der Luft am Blätterdach im Normalbetrieb."
+      },
+      "max_circulation_speed": {
+        "label": "Max. Umluftgeschwindigkeit",
+        "desc": "Obergrenze gegen Windbrand oder zu hohe Lautstärke."
+      },
+      "circulation_breeze_variation": {
+        "label": "Windböen-Variation",
+        "desc": "Variiert die Umluft sanft um den Zielwert, um natürlichen Wind zu simulieren."
+      },
+      "day_temp_offset": {
+        "label": "Tag-Temperatur-Offset",
+        "desc": "Temporäre Live-Verschiebung des Tag-Temperaturzielbands der aktuellen Phase."
+      },
+      "night_temp_offset": {
+        "label": "Nacht-Temperatur-Offset",
+        "desc": "Temporäre Live-Verschiebung des Nacht-Temperaturzielbands der aktuellen Phase."
+      },
+      "vpd_offset": {
+        "label": "Blatt-VPD-Offset",
+        "desc": "Temporäre Live-Verschiebung des Blatt-VPD-Zielbands der aktuellen Phase."
+      },
+      "day_leaf_temp_offset": {
+        "label": "Tag-Blatttemperatur-Offset",
+        "desc": "Angenommene Differenz Blatt minus Luft bei eingeschaltetem Licht ohne IR-Blattsensor."
+      },
+      "night_leaf_temp_offset": {
+        "label": "Nacht-Blatttemperatur-Offset",
+        "desc": "Angenommene Differenz Blatt minus Luft in der Dunkelphase ohne IR-Blattsensor."
+      },
+      "propagation_dome_used": {
+        "label": "Anzuchthaube verwendet",
+        "desc": "Entspannt Sämlings-Feuchtewarnungen, solange Stecklinge/Sämlinge unter einer Haube stehen."
+      },
+      "phase_recipe": {
+        "label": "Eigenes Phasen-Rezept",
+        "desc": "Benutzerdefiniertes Klima-, VPD- und Lichtprofil, wählbar neben den eingebauten Phasen."
+      },
+      "humidifier": {
+        "label": "Zelt-Befeuchter",
+        "desc": "Luftbefeuchter im Zelt (optional mit Leistungssensor zur Leertank-Erkennung)."
+      },
+      "dehumidifier": {
+        "label": "Zelt-Entfeuchter",
+        "desc": "Luftentfeuchter im Zelt (optional mit Leistungssensor zur Volltank-Erkennung)."
+      },
+      "heater": {
+        "label": "Zelt-Heizung",
+        "desc": "Aktive Heizung zum Halten von Mindesttemperatur und Taupunktabstand."
+      },
+      "cooler": {
+        "label": "Zelt-Kühlung",
+        "desc": "Aktive Kühlung oder Klimaanlage für Temperatur- und Entfeuchtungs-Unterstützung."
+      },
+      "quiet_hours_enabled": {
+        "label": "Nachtruhe-Zeitplan",
+        "desc": "Aktiviert den Nachtruhe-Zeitplan; Lüfterlimits greifen nur innerhalb des konfigurierten Zeitfensters."
+      },
+      "quiet_hours_start": {
+        "label": "Nachtruhe-Beginn",
+        "desc": "Lokale Startzeit, ab der die Nachtruhe-Lüfterlimits greifen (P0–P1-Schutz bleibt vorrangig)."
+      },
+      "quiet_hours_end": {
+        "label": "Nachtruhe-Ende",
+        "desc": "Lokale Endzeit, ab der wieder die regulären Lüfterlimits gelten."
+      },
+      "quiet_max_fan_pct": {
+        "label": "Max. Abluft (Nachtruhe)",
+        "desc": "Maximal erlaubte Abluftgeschwindigkeit während aktiver Nachtruhe."
+      },
+      "quiet_max_circulation_pct": {
+        "label": "Max. Umluft (Nachtruhe)",
+        "desc": "Maximal erlaubte Umluftgeschwindigkeit während aktiver Nachtruhe."
+      },
+      "lung_room_identity": {
+        "label": "Gekoppelter Lung Room",
+        "desc": "Zuluft-Raum, dessen Temperatur, Feuchte und Lüftung mit dieser Growbox koordiniert werden."
+      },
+      "lung_room_max_rh": {
+        "label": "Raum-Schimmelgrenze",
+        "desc": "P1-Feuchteobergrenze zum Bausubstanz- und Schimmelschutz im Lung Room."
+      },
+      "lung_room_min_temp": {
+        "label": "Min. Raum-Komforttemperatur",
+        "desc": "Mindest-Wohntemperatur, die Raumlüftung und Kühlung respektieren."
+      },
+      "lung_room_max_temp": {
+        "label": "Max. Raum-Komforttemperatur",
+        "desc": "Maximale Wohntemperatur, die Raumheizung und Lüftung respektieren."
+      },
+      "lung_room_min_ventilation": {
+        "label": "Min. Raumlüftung",
+        "desc": "Untergrenze der Wohnraumlüftung / KWL im Lung Room."
+      },
+      "lung_room_max_ventilation": {
+        "label": "Max. Raumlüftung",
+        "desc": "Obergrenze der Wohnraumlüftung / KWL im Lung Room."
+      },
+      "lung_room_quiet_hours_enabled": {
+        "label": "Raum-Nachtruhe-Zeitplan",
+        "desc": "Aktiviert Lüftungsbegrenzung und optionales Pausieren von Raumgeräten zur Nachtruhe."
+      },
+      "lung_room_quiet_max_ventilation": {
+        "label": "Max. Raumlüftung (Nachtruhe)",
+        "desc": "Maximale KWL-/Lüftungsstufe während der Lung-Room-Nachtruhe."
+      },
+      "lung_room_quiet_window": {
+        "label": "Raum-Nachtruhe-Fenster",
+        "desc": "Geplantes Nachtruhe-Zeitfenster und Geräte-Pausenverhalten im Lung Room."
+      },
+      "lung_room_ventilation_physics": {
+        "label": "WRG / ERV & Geruchs-Unterdruck",
+        "desc": "Wärme- oder Enthalpierückgewinnung, automatischer Sommer-Bypass und Abluft-Unterdruck."
+      },
+      "lung_room_standby_policy": {
+        "label": "Standby-Freigabestrategie",
+        "desc": "Verhalten der Lung-Room-Aktoren, sobald alle verknüpften Growboxen in Standby gehen."
+      },
+      "lung_room_windows": {
+        "label": "Fenstersensoren & Verzögerung",
+        "desc": "Fensterkontakte, die aktive Raum-Klimageräte nach der eingestellten Verzögerung pausieren."
+      },
+      "irrigation_zone_mode": {
+        "label": "Aktor, Substrat & Modus",
+        "desc": "Ventil-/Pumpenentität, Substrat-Dryback-Profil sowie Intervall- oder Feuchte-Autopilot."
+      },
+      "irrigation_zone_vwc": {
+        "label": "Bodenfeuchte & VWC-Band",
+        "desc": "Verknüpfte VWC-Sonde und aktives Ziel-Dryback-Fenster (Substrat-Vorgabe oder eigenes Band)."
+      },
+      "irrigation_zone_watchdogs": {
+        "label": "Puls, Watchdogs & Intervall",
+        "desc": "Einzelpuls-Dauer, P0-Max-Puls-Watchdog, Tagesbudget und Intervall-Fallback."
+      },
+      "irrigation_zone_reservoir": {
+        "label": "Tank- & Pumpensensoren",
+        "desc": "Optionaler Leertank-Kontakt, Pumpen-Leistungssensor (Trockenlauf) sowie EC/pH/Wassertemp-Sonden."
+      },
+      "curing_container_sensor": {
+        "label": "Behälter-Sensoren",
+        "desc": "Feuchte- (und optional Temperatur-)Sensor im Curing-Glas oder Grove Bag."
+      },
+      "curing_container_burp": {
+        "label": "Lüftungs-Warnschwelle",
+        "desc": "Relative Luftfeuchte, ab der eine Lüftungswarnung ausgelöst wird."
+      },
+      "device_binding_row": {
+        "label": "Geräte-Verknüpfung",
+        "desc": "Verbindet die Steuerentität eines Aktors mit einem separaten Smart-Plug, UIS-Modus oder Leistungssensor."
+      },
+      "ir_leaf_temp_sensor": {
+        "label": "IR-Blatttemperatursensor",
+        "desc": "Direkte Messung der Blatttemperatur, ersetzt den statischen Blatttemperatur-Offset."
+      },
+      "tent_door_sensor": {
+        "label": "Zelttür-Sensor",
+        "desc": "Binärkontakt zur Erkennung einer geöffneten Zelttür für die automatische Pflegepause."
+      },
+      "auto_tending_enabled": {
+        "label": "Tür-Pflegeautomatik",
+        "desc": "Pausiert Lüfter/Geräte und dimmt optional das Licht automatisch bei geöffneter Zelttür."
+      },
+      "tent_door_open_delay_seconds": {
+        "label": "Tür-Öffnungsverzögerung",
+        "desc": "Entprellzeit in Sekunden, bevor eine geöffnete Zelttür die Pflegeautomatik auslöst."
+      },
+      "leak_sensor": {
+        "label": "Boden-Lecksensor",
+        "desc": "P0-Hochwasserschutz für sofortige Abschaltung von Bewässerung und Befeuchter."
+      },
+      "ppfd_sensor": {
+        "label": "PPFD- / Lux-Sensor",
+        "desc": "Lichtsensor am Blätterdach für DLI-Tracking und optionale PPFD-Zielregelung."
+      },
+      "lux_to_ppfd_factor": {
+        "label": "Lux → PPFD-Faktor",
+        "desc": "Umrechnungsfaktor, wenn der verknüpfte Lichtsensor Beleuchtungsstärke in Lux liefert."
+      },
+      "nominal_ppfd_umol": {
+        "label": "Nominale PPFD bei 100 %",
+        "desc": "Ersatz-PPFD-Schätzwert bei voller Leistung, wenn kein Live-PPFD-/Lux-Sensor verknüpft ist."
+      },
+      "co2_sensor": {
+        "label": "CO₂-Sensor",
+        "desc": "Überwacht die CO₂-Konzentration am Blätterdach und steuert sanfte Lung-Room-Frischluftschübe."
+      },
+      "outdoor_sensors": {
+        "label": "Außenwetter & Außenfeuchte",
+        "desc": "Außentemperatur und -feuchte für WRG-Machbarkeit und automatischen Sommer-Bypass."
+      },
+      "ai_task_entity": {
+        "label": "KI-Grow-Check-Task",
+        "desc": "Opt-in-Home-Assistant-AI-Task-Entität für schreibgeschützte Diagnosen im Praxis-Guide."
+      },
+      "power_sensors": {
+        "label": "Leistungs- & Watt-Sensoren",
+        "desc": "Energieverbrauch, Stromkosten-Prognose sowie Geräteausfall- und Leertank-Erkennung."
+      },
+      "electricity_price_per_kwh": {
+        "label": "Stromtarif",
+        "desc": "Statischer Preis pro kWh für Durchgangskosten und Restlaufzeit-Prognose."
+      },
+      "manual_hold_minutes": {
+        "label": "Manuelle Haltezeit",
+        "desc": "Minuten, die KrautControl nach einem externen manuellen Eingriff am Aktor abwartet."
+      },
+      "tent_camera": {
+        "label": "Zeltkamera",
+        "desc": "Kamera- oder Bildentität für das Cockpit und automatische Tag-Snapshots."
+      },
+      "camera_view": {
+        "label": "Kamera-Ansichtsmodus",
+        "desc": "Wahl zwischen regelmäßigen Vorschaubildern (Auto) und kontinuierlichem Live-Stream."
+      },
+      "camera_snapshots_per_day": {
+        "label": "Tägliche Snapshots",
+        "desc": "Automatisch aufgenommene Tag-Fotos (während Dunkelphasen strikt gesperrt)."
+      },
+      "camera_timelapse_gif": {
+        "label": "Zeitraffer-GIF",
+        "desc": "Erzeugt animierte Zeitraffer-GIFs aus aufgenommenen Durchgangs-Snapshots."
+      },
+      "auto_export_on_finish": {
+        "label": "Auto-Export bei Abschluss",
+        "desc": "Schreibt beim Abschließen eines Grows automatisch einen Markdown- oder JSON-Bericht."
+      },
+      "auto_export_format": {
+        "label": "Auto-Export-Format",
+        "desc": "Dateiformat beim automatischen Export eines abgeschlossenen Grows (Markdown oder JSON)."
+      }
+    }
   }
 }

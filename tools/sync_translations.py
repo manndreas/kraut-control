@@ -47,6 +47,7 @@ CARD_I18N_SECTIONS: Final[tuple[tuple[str, str, str], ...]] = (
     ("curing_card", "CURING_CARD_I18N", "CuringCardI18nKey"),
     ("run_card", "RUN_CARD_I18N", "RunCardI18nKey"),
     ("overview_card", "OVERVIEW_CARD_I18N", "OverviewCardI18nKey"),
+    ("settings_card", "SETTINGS_CARD_I18N", "SettingsCardI18nKey"),
 )
 
 

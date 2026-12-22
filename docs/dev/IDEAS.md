@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#26`, `#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -37,7 +37,6 @@ and post-`v1.0` subsystems.
 | --- | --- | --- | --- | --- | --- | --- |
 | **P1** | **#7** | Release | Home Assistant Marketplace Default Repository submission | `S` | `Low` | Biggest reach lever for `v1.0` (after live burn-in) |
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
-| **P1** | **#26** | UX | Settings Hub: one searchable, tiered place for every setting backed by a declarative catalog | `M` / `L` | `Low` → `Medium` | Stage 0–1 read-only (`Low` risk); Stage 2 inline edit |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
@@ -232,58 +231,6 @@ and post-`v1.0` subsystems.
   schema (`TD-37`), snapshot tests.
 - **Open questions:** Hard cap on cameras per growbox? Global vs. per-camera
   snapshot cadence? Keep `image.*` entities supported alongside `camera.*`?
-
-### 26. Settings Hub — All Configuration in One Searchable, Tiered Place
-
-- **Priority:** `P1` · **Effort:** Stage 0 `S` · Stage 1 `M` · Stage 2 `L` ·
-  **Risk:** Stage 0–1 `Low` · Stage 2 `Medium`
-- **Problem:** Growbox settings are spread across five UIs with different
-  mental models (Config/Reconfigure flow + collapsed advanced sections, Options
-  flow menu, 4 Subentry types, 20+ config entities, and dashboard panels/
-  services). Single topics like quiet hours or exhaust are split across
-  multiple locations (see also `UX-04`).
-- **Information architecture:**
-  - **All growboxes (global):** Dashboard/sidebar, export, language, shared
-    Lung Rooms.
-  - **Growbox → topic groups:** *Sensors & placement* (`#23`), *Light &
-    photoperiod*, *Exhaust*, *Circulation*, *Climate & Leaf VPD*,
-    *Humidity/heat appliances*, *Irrigation zones*, *Camera & timelapse*,
-    *Run & journal*, *Quiet hours*, *Safety & alerts*, *Expert*.
-  - **Sub-elements:** One block per device/subentry (aligns with `#22`).
-  - Only configured capabilities appear (progressive disclosure); unconfigured
-    groups collapse to *"Add …"* links.
-  - **Row anatomy:** Label, current value + unit, *changed from default*
-    marker, tooltip, source badge (*Live control*, *Option*, *Setup*,
-    *Sub-device*), effective-state hint (`UX-04`, `#25`), and one edit action
-    (inline for entity-backed settings, deep link for flow-backed ones).
-  - **Client-side search:** Active locale + English labels/descriptions,
-    synonyms (*Abluft/exhaust*, *Nachtruhe/quiet*), entity IDs, config keys,
-    plus filter chips (*Changed from default*, *Live controls*, *Expert*) with
-    tier breadcrumbs.
-- **Stages:**
-  - **Stage 0 (`S`):** Settings map table in `docs/CONTROLS.md`, options menu
-    regrouping/wording alignment, and a *"Where is …?"* section in the Field
-    Guide setup tab.
-  - **Stage 1 (`M`, read-only hub):** Declarative backend settings catalog
-    served via typed WS (`schemas.py` → `ws_types.ts`) and lazy-loaded
-    admin-only `custom:kraut-control-settings-card` (`scope: all | growbox |
-    <group>`), with inline editing for entity-backed settings and deep links
-    for flows.
-  - **Stage 2 (`L`, single source of truth + inline edit):** Generate options
-    flow schemas, config-entity descriptions, docs settings map, and hub from
-    one catalog; add validated admin-only WS writes for option-backed settings
-    reusing flow validators with confirm dialogs for mid-run-risky changes
-    (photoperiod, phase targets). Keep hardware re-binding in native
-    Reconfigure flow.
-  - **Stage 3 (optional):** Per-growbox settings export/import, diff vs.
-    defaults, and per-row reset.
-- **Guardrails:** Flow validators remain the sole write path; `P0`–`P4` safety
-  bounds stay read-only or clamped by `TUNING_BOUNDS`; `360px` zero-overflow;
-  HA-native styling per `UI_STYLE_GUIDE.md`; no entities for unconfigured
-  capabilities.
-- **Open questions:** Replace *Devices & Control* tuning tiles or link to them?
-  Accept "open integration entry" as the deep link until Stage 2 inline edit
-  ships? How to host the global tier across `1..N` config entries?
 
 ### 27. Editable Photos in the Journal (Note, Star, Timelapse Control)
 

@@ -9,6 +9,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Settings Hub inline option editing, shared value-spec catalog, per-row resets & JSON export/import (`#26` Stages 2–3):**
+  Upgraded `settings_catalog.py` into the shared single source of truth for
+  scalar setting types, defaults, numeric bounds, and allowed options
+  (`SettingValueSpec`, consumed directly by `flows/options_schemas.py` and
+  enforced by parity tests against `number.py` and `switch.py`). Added three
+  strictly `@websocket_api.require_admin`-gated WebSocket commands
+  (`kraut_control/update_setting`, `kraut_control/export_settings`, and
+  `kraut_control/import_settings` in `frontend/widgets/settings_actions.py`,
+  fully typed in `schemas.py` → `ws_types.ts`). Upgraded
+  `custom:kraut-control-settings-card` with inline controls (`switch`,
+  `select`, `time`, and stepped `number`/`int`) for all 21 scalar
+  `entry.options` settings (including global sidebar/Field Guide sync across
+  all loaded growboxes, separate editable quiet-hours start/end times, and
+  auto-export format), inline confirmation bars for mid-run-risky
+  (`fusion_strategy`, `autoflower_hours_on`, `min_dim_percent`,
+  `heat_limited_light_max_cut_pct`) and reload-triggering (`min_dim_percent`,
+  `manual_hold_minutes`) edits, one-tap per-row reset-to-default buttons on
+  modified live and option rows, and a collapsible per-growbox **Export /
+  Import** drawer offering pure scalar JSON download/copy (strictly excluding
+  hardware entity IDs and PII) and dry-run validated JSON import with diff
+  preview, ignored-key notice, and atomic apply.
+
+- **Admin-only Searchable Settings Hub (`#26` Stage 1):**
+  Added a declarative backend settings catalog (`settings_catalog.py` &
+  `frontend/widgets/settings_hub.py`) served over typed, strictly
+  `@websocket_api.require_admin`-gated WebSocket commands
+  (`kraut_control/settings_catalog` and
+  `kraut_control/subscribe_settings_catalog`) and rendered via a new
+  code-split lazy-loaded Lovelace card
+  (`custom:kraut-control-settings-card`, supporting `scope: all | global |
+  growbox | <group>`). Added a dedicated top-level **Settings** (`settings`,
+  `mdi:cog-outline`) tab to the auto-generated KrautControl dashboard (plus
+  `view: settings` / `section: settings` strategies and a direct **Open
+  Settings Hub** shortcut inside the Field Guide's **My Setup** Settings
+  Finder). Groups global multi-tent settings and all 13 growbox topic sections
+  with progressive disclosure (unconfigured optional modules collapse into an
+  *Add in Integration* drawer), bilingual multi-token/umlaut/synonym/entity-ID
+  search, **Changed / Live controls / Expert** filter chips, live effective
+  hints (active `limited_actuators` caps, gradual lights-on shifts, quiet-hours
+  window state, AKF `68%` ceiling, IR leaf override, shared Lung Rooms),
+  direct inline editing via native `hass.callService` + `more-info` for all 23
+  `EntityCategory.CONFIG` entities (`number`, `switch`, `select`), Integration
+  deep links with exact menu paths for flow-backed settings, a calm admin-only
+  notice for non-admin users, and verified `360px` / `820px` zero-overflow
+  layout in real Chromium.
+
+- **Settings Map, aligned Options-menu wording & searchable Field Guide Settings Finder (`#26` Stage 0):**
+  Added a topic-grouped **Where is each setting?** lookup table in
+  `docs/CONTROLS.md` (cross-linked from `docs/SETUP.md` and `docs/DASHBOARD.md`)
+  mapping every live `CONFIG` entity, Growbox Options dialog, Reconfigure step,
+  and modular sub-entry along with its scope and reload behavior. Aligned the
+  bilingual Growbox Options menu titles and guidance text in `strings.json` /
+  `translations/{en,de}.json` (preserving all five step IDs) so users see
+  immediately which settings live in Options vs. Reconfigure, live device
+  controls, or Sub-entries. Added a collapsed, searchable **Where is each
+  setting?** quick-reference panel (`settings_map` in
+  `locale/field_guide/{en,de}.json`) at the bottom of the Field Guide's **My
+  Setup** tab with semantic source badges, umlaut- and multi-token-friendly
+  bilingual search, and zero-overflow `360px` mobile layout.
+
 - **Multi-plant irrigation duplicate-actuator guard, per-zone custom VWC bands & topology docs:**
   Added a hard duplicate-actuator validation guard in the `irrigation_zone`
   subentry flow (`actuator_already_assigned`) preventing two irrigation zones

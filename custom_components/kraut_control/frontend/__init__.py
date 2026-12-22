@@ -31,6 +31,7 @@ from .widgets import (
     build_light_cycle_response,
     build_nav_summary_response,
     build_run_overview_response,
+    build_settings_catalog_response,
 )
 from .ws_api import register_ws_commands
 
@@ -54,6 +55,7 @@ __all__ = [
     "build_phase_tip_response",
     "build_run_overview_response",
     "build_section_config",
+    "build_settings_catalog_response",
     "build_view_config",
     "export_dashboard_yaml",
     "status_tile_color",

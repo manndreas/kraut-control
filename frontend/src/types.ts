@@ -17,11 +17,19 @@ export interface HassConnection {
   ): Promise<() => void>;
 }
 
+export interface HassUser {
+  id?: string;
+  name?: string;
+  is_admin?: boolean;
+  is_owner?: boolean;
+}
+
 export interface HomeAssistant {
   language?: string;
   locale?: {
     language?: string;
   };
+  user?: HassUser;
   states?: Record<string, HassEntityState | undefined>;
   connection?: HassConnection;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
@@ -134,6 +142,22 @@ export type {
   RunPhasePlanStatus,
   RunStabilityLevel,
   SensorPlacementKind,
+  SettingsCatalogPayload,
+  SettingsControlDomain,
+  SettingsEntityControl,
+  SettingsExportPayload,
+  SettingsGroupPayload,
+  SettingsGrowboxPayload,
+  SettingsHintTone,
+  SettingsImportDiffItem,
+  SettingsImportResultPayload,
+  SettingsOptionControl,
+  SettingsOptionScope,
+  SettingsOptionValueType,
+  SettingsRowItem,
+  SettingsSelectOption,
+  SettingsSourceKind,
+  SettingsUpdateResultPayload,
   SetupAdvisorLocaleData,
   SetupAdvisorReport,
   SetupCapabilityItem,
@@ -202,6 +226,19 @@ export interface GlossaryItem {
   cat: string;
   def: string;
   file: string;
+}
+
+export type SettingsFinderSource =
+  "live_control" | "options" | "reconfigure" | "subentry" | "dashboard";
+
+export interface SettingsFinderItem {
+  id: string;
+  topic: string;
+  source: SettingsFinderSource;
+  path: string;
+  examples: string;
+  keywords?: string;
+  effect: string;
 }
 
 export interface FieldGuideUiStrings {
@@ -418,6 +455,14 @@ export interface FieldGuideUiStrings {
   setup_col_details: string;
   setup_recipes_link: string;
   setup_ch00_link: string;
+  setup_where_title?: string;
+  setup_where_intro?: string;
+  setup_where_search_placeholder?: string;
+  setup_where_search_clear?: string;
+  setup_where_empty?: string;
+  setup_where_open_hub?: string;
+  setup_where_reset?: string;
+  setup_where_sources?: Partial<Record<SettingsFinderSource, string>>;
 }
 
 export interface FieldGuideLocale {
@@ -429,6 +474,7 @@ export interface FieldGuideLocale {
   triage_zones: TriageZone[];
   chapters: HandbookChapter[];
   glossary: GlossaryItem[];
+  settings_map?: SettingsFinderItem[];
 }
 
 export interface LiveZoneReading {

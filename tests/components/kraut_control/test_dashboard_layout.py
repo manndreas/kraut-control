@@ -106,7 +106,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert isinstance(kc_dash, KrautControlLovelaceDashboard)
     assert kc_dash.mode == "yaml"
     info = await kc_dash.async_get_info()
-    assert info["views"] == 8
+    assert info["views"] == 9
     loaded_cfg = await kc_dash.async_load(False)
     assert loaded_cfg["title"] == "KrautControl"
     frag = await kc_dash.async_json(False)
@@ -254,7 +254,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
         ent_reg.async_remove(item.entity_id)
     sparse_dash = build_dashboard_config(hass)
-    assert len(sparse_dash["views"]) == 9
+    assert len(sparse_dash["views"]) == 10
     lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
     assert lung_view["title"] == "Cam Room"
 
@@ -511,8 +511,13 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
 
     dash = build_dashboard_config(hass)
-    # Overview + 2*(main + journal + devices) + Field Guide = 8 views (4 tabs + 4 subviews)
-    assert len(dash["views"]) == 8
+    # Overview + 2*(main + journal + devices) + Field Guide + Settings = 9 views (5 tabs + 4 subviews)
+    assert len(dash["views"]) == 9
+    assert dash["views"][-1]["path"] == "settings"
+    assert dash["views"][-1]["icon"] == "mdi:cog-outline"
+    assert (
+        dash["views"][-1]["sections"][0]["cards"][0]["type"] == "custom:kraut-control-settings-card"
+    )
     for view in dash["views"]:
         assert view.get("icon")
         assert view.get("title")
@@ -567,7 +572,8 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     # Explicit language override yields German labels regardless of hass.config.language
     dash_de_override = build_dashboard_config(hass, language="de")
     assert dash_de_override["views"][0]["title"] == "Alle Growboxen"
-    assert dash_de_override["views"][-1]["title"] == "Kraut-Guide"
+    assert dash_de_override["views"][-2]["title"] == "Kraut-Guide"
+    assert dash_de_override["views"][-1]["title"] == "Einstellungen"
 
     # Multi-tent overview renders one unified custom:kraut-control-overview-card per tent (zero raw HA entity tiles)
     assert dash["views"][0]["max_columns"] == 2

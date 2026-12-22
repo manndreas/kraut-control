@@ -43,7 +43,7 @@ import type {
   TriageSymptom,
 } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
-import { dispatchMoreInfo } from "../shared.ts";
+import { dispatchMoreInfo, navigateToLovelacePath } from "../shared.ts";
 import { FieldGuideAiController } from "./ai_controller.ts";
 import { FieldGuideCalcController } from "./calc_controller.ts";
 import { buildSymptomPromptText } from "./constants.ts";
@@ -158,6 +158,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     _tabLoadTick: { state: true },
     _checklistOpenOverride: { state: true },
     _highlightedRecId: { state: true },
+    _settingsFinderOpen: { state: true },
+    _settingsFinderQuery: { state: true },
   };
 
   static _tabLoaders: FieldGuideTabLoaders = _DEFAULT_TAB_LOADERS;
@@ -224,6 +226,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _tabLoadTick: number;
   declare private _checklistOpenOverride: boolean | null;
   declare private _highlightedRecId: string | null;
+  declare private _settingsFinderOpen: boolean;
+  declare private _settingsFinderQuery: string;
 
   constructor() {
     super();
@@ -241,6 +245,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._tabLoadTick = 0;
     this._checklistOpenOverride = null;
     this._highlightedRecId = null;
+    this._settingsFinderOpen = false;
+    this._settingsFinderQuery = "";
     this._localeCtrl = new FieldGuideLocaleController(this, {
       getConfig: () => this._config,
       onLoaded: () => {
@@ -1205,6 +1211,8 @@ export class KrautControlFieldGuideCard extends LitElement {
         reports: this._config.setup_advisor || [],
         activeTentName: contexts.length >= 2 ? (activeCtx?.name ?? null) : null,
         highlightedRecId: this._highlightedRecId,
+        settingsFinderOpen: this._settingsFinderOpen,
+        settingsFinderQuery: this._settingsFinderQuery,
         recipesUrl: this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
         docsUrl: (file) => this._docsUrl(file),
         callbacks: {
@@ -1216,6 +1224,24 @@ export class KrautControlFieldGuideCard extends LitElement {
               ?.getElementById(elementId)
               ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" });
             this._highlightRecommendation(elementId);
+          },
+          onToggleSettingsFinder: (open) => {
+            this._settingsFinderOpen = open;
+          },
+          onSettingsQueryInput: (value) => {
+            this._settingsFinderQuery = value;
+          },
+          onClearSettingsQuery: () => {
+            this._settingsFinderQuery = "";
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-where-search");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
+          onOpenSettingsHub: () => {
+            navigateToLovelacePath("settings");
           },
         },
       });

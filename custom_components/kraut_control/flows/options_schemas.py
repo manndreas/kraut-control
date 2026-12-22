@@ -91,7 +91,6 @@ from ..const import (
     DEFAULT_SHOW_FIELD_GUIDE,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     EXPORT_FORMATS,
-    MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
     SECTION_POWER_AND_LUX,
@@ -105,6 +104,7 @@ from ..engine.models import (
     SensorPlacement,
 )
 from ..identifiers import friendly_entity_name
+from ..settings_catalog import get_numeric_bounds, get_setting_spec
 from ..telemetry import resolve_sensor_placement
 from .selectors import opt_entity
 
@@ -274,13 +274,21 @@ def build_options_tuning_schema(
         != DEFAULT_AUTO_EXPORT_FORMAT
     )
 
+    auto_min, auto_max, auto_step = get_numeric_bounds("autoflower_hours_on")
+    hold_min, hold_max, hold_step = get_numeric_bounds("manual_hold_minutes")
+    price_min, price_max, price_step = get_numeric_bounds("electricity_price_per_kwh")
+    qfan_min, qfan_max, qfan_step = get_numeric_bounds("quiet_max_fan_pct")
+    qcirc_min, qcirc_max, qcirc_step = get_numeric_bounds("quiet_max_circulation_pct")
+    dim_min, dim_max, dim_step = get_numeric_bounds("min_dim_percent")
+    hcut_min, hcut_max, hcut_step = get_numeric_bounds("heat_limited_light_max_cut_pct")
+
     fields: dict[Any, Any] = {
         vol.Required(
             CONF_FUSION_STRATEGY,
             default=defaults.get(CONF_FUSION_STRATEGY, FusionStrategy.AVERAGE.value),
         ): selector.SelectSelector(
             selector.SelectSelectorConfig(
-                options=[f.value for f in FusionStrategy],
+                options=list(get_setting_spec("fusion_strategy").options),
                 translation_key="fusion_strategy",
                 mode=selector.SelectSelectorMode.DROPDOWN,
             )
@@ -297,9 +305,9 @@ def build_options_tuning_schema(
             )
         ] = selector.NumberSelector(
             selector.NumberSelectorConfig(
-                min=12.0,
-                max=24.0,
-                step=1.0,
+                min=auto_min,
+                max=auto_max,
+                step=auto_step,
                 unit_of_measurement=UnitOfTime.HOURS,
                 mode=selector.NumberSelectorMode.BOX,
             )
@@ -317,9 +325,9 @@ def build_options_tuning_schema(
                 ),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=0,
-                    max=240,
-                    step=5,
+                    min=hold_min,
+                    max=hold_max,
+                    step=hold_step,
                     unit_of_measurement=UnitOfTime.MINUTES,
                     mode=selector.NumberSelectorMode.BOX,
                 )
@@ -332,9 +340,9 @@ def build_options_tuning_schema(
                 ),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=0.0,
-                    max=5.0,
-                    step=0.01,
+                    min=price_min,
+                    max=price_max,
+                    step=price_step,
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
@@ -367,9 +375,9 @@ def build_options_tuning_schema(
                             ),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
-                                min=10.0,
-                                max=100.0,
-                                step=5.0,
+                                min=qfan_min,
+                                max=qfan_max,
+                                step=qfan_step,
                                 unit_of_measurement="%",
                                 mode=selector.NumberSelectorMode.BOX,
                             )
@@ -382,9 +390,9 @@ def build_options_tuning_schema(
                             ),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
-                                min=10.0,
-                                max=100.0,
-                                step=5.0,
+                                min=qcirc_min,
+                                max=qcirc_max,
+                                step=qcirc_step,
                                 unit_of_measurement="%",
                                 mode=selector.NumberSelectorMode.BOX,
                             )
@@ -434,9 +442,9 @@ def build_options_tuning_schema(
                             ),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
-                                min=1.0,
-                                max=40.0,
-                                step=1.0,
+                                min=dim_min,
+                                max=dim_max,
+                                step=dim_step,
                                 unit_of_measurement="%",
                                 mode=selector.NumberSelectorMode.BOX,
                             )
@@ -449,9 +457,9 @@ def build_options_tuning_schema(
                             ),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
-                                min=0.0,
-                                max=MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-                                step=1.0,
+                                min=hcut_min,
+                                max=hcut_max,
+                                step=hcut_step,
                                 unit_of_measurement="%",
                                 mode=selector.NumberSelectorMode.BOX,
                             )
@@ -620,6 +628,7 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
             opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
         ]
     )
+    door_min, door_max, door_step = get_numeric_bounds("tent_door_open_delay_seconds")
     fields[
         vol.Required(
             CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
@@ -630,9 +639,9 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
         )
     ] = selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=0,
-            max=300,
-            step=5,
+            min=door_min,
+            max=door_max,
+            step=door_step,
             unit_of_measurement=UnitOfTime.SECONDS,
             mode=selector.NumberSelectorMode.BOX,
         )
@@ -700,6 +709,8 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
             ),
         ]
     )
+    lux_min, lux_max, _lux_step = get_numeric_bounds("lux_to_ppfd_factor")
+    nom_min, nom_max, nom_step = get_numeric_bounds("nominal_ppfd_umol")
     power_fields[
         vol.Required(
             CONF_LUX_TO_PPFD_FACTOR,
@@ -707,8 +718,8 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
         )
     ] = selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=0.005,
-            max=0.05,
+            min=lux_min,
+            max=lux_max,
             step="any",
             mode=selector.NumberSelectorMode.BOX,
         )
@@ -724,9 +735,9 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
     )
     power_fields[nom_key] = selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=50,
-            max=2500,
-            step=10,
+            min=nom_min,
+            max=nom_max,
+            step=nom_step,
             unit_of_measurement="µmol/m²/s",
             mode=selector.NumberSelectorMode.BOX,
         )

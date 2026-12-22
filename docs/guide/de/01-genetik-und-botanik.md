@@ -103,8 +103,8 @@ Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Po
 ## So hilft KrautControl
 
 - **Photoperiod / Autoflower-Entkopplung:** Wählst du im Setup **Autoflower**, bleibt dein `18/6`- oder `20/4`-Lichtplan über alle Blütephasen aktiv, während Blüte-VPD, Schimmelschutz und DLI-angepasste PPFD-Ziele automatisch greifen.
-- **Dunkelphasen-Störlicht-Wächter:** Verknüpfe einen **Zelttür- / Reißverschluss-Kontaktsensor** unter **Optionale Zusatzsensoren**, um bei geöffneter Tür in der Blüte-Dunkelphase sofort einen `dark_period_light_leak`-Alarm zu erhalten.
-- **Anzuchthauben-Option:** Ist unter **Regelung, Blatt-VPD & Nachtruhe** die Option **Anzuchthaube (Dome) für Sämlinge/Stecklinge genutzt** aktiv, erlaubt das Sämlingsprofil `65–72% rF` lokal ohne Konflikt mit dem Aktivkohlefilter-Deckel.
+- **Dunkelphasen-Störlicht-Wächter:** Verknüpfe einen **Zelttür- / Reißverschluss-Kontaktsensor** unter **Zusatzsensoren, Leistungsmessung & KI-Check**, um bei geöffneter Tür in der Blüte-Dunkelphase sofort einen `dark_period_light_leak`-Alarm zu erhalten.
+- **Anzuchthauben-Option:** Ist unter **Regelung, Nachtruhe, Experten-Offsets & Dashboard** die Option **Anzuchthaube (Dome) für Sämlinge/Stecklinge genutzt** aktiv, erlaubt das Sämlingsprofil `65–72% rF` lokal ohne Konflikt mit dem Aktivkohlefilter-Deckel.
 
 ## Wissenschaftliche Quellen
 
