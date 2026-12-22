@@ -150,10 +150,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never delayed, sorted `P0` commands strictly ahead of `P1`, added staleness
   checks for VWC/curing/PPFD/CO₂/outdoor probes, eliminated TOCTOU races and
   live-leak gaps on manual actions, expanded Diagnostics redaction to cover
-  journal bodies and snapshot paths, fixed ±1 h DST drift in irrigation
-  interval scheduling, hardened shared Lung-Room reload handling, and migrated
-  the canopy CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
-  `UnitOfRatio.PARTS_PER_MILLION`.
+  journal bodies and snapshot paths, strictly allowlisted AI Grow Check
+  statistics (stripping internal entity IDs, sanitizing embedded statistics
+  markdown, including journal trichome logs, and blocking unintended follow-up
+  camera uploads), unified effective photoperiod resolution across dashboard
+  widgets, `ClimateEntity`, and Harvest Readiness (honoring active
+  `lights_on_shift` schedules and ignoring night inspection lights), fixed
+  ±1 h DST drift in irrigation interval scheduling, hardened shared Lung-Room
+  reload handling, and migrated the canopy CO₂ unit from deprecated
+  `CONCENTRATION_PARTS_PER_MILLION` to `UnitOfRatio.PARTS_PER_MILLION`.
 
 ## [0.13.0] - 2026-12-19
 
