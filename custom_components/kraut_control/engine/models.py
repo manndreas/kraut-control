@@ -96,9 +96,10 @@ class SensorPlacement(StrEnum):
     """Physical placement of a sensor inside a zone."""
 
     CANOPY = "canopy"
+    UPPER = "upper"
     LOWER = "lower"
     CONTROLLER_PROBE = "controller_probe"
-    AMBIENT = "ambient"
+    MONITOR_ONLY = "monitor_only"
 
 
 class FusionStrategy(StrEnum):
@@ -281,7 +282,7 @@ class SensorSample:
 
     sensor_id: str
     value: float | None
-    placement: SensorPlacement = SensorPlacement.AMBIENT
+    placement: SensorPlacement = SensorPlacement.CANOPY
     is_available: bool = True
     is_stale: bool = False
 
@@ -295,8 +296,17 @@ class FusedChannelResult:
     rejected_outlier_ids: tuple[str, ...] = ()
     unavailable_sensor_ids: tuple[str, ...] = ()
     stale_sensor_ids: tuple[str, ...] = ()
+    monitor_only_sensor_ids: tuple[str, ...] = ()
     probe_spread_detected: bool = False
     degraded: bool = False
+    min_value: float | None = None
+    max_value: float | None = None
+    top_value: float | None = None
+    bottom_value: float | None = None
+    stratification_delta: float | None = None
+    thermal_value: float | None = None
+    mold_value: float | None = None
+    canopy_fallback_active: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +323,15 @@ class ZoneEnvironment:
     contact_open_since_utc: datetime | None = None
     contact_configured: bool = False
     leak_detected: bool = False
+    thermal_temperature_c: float | None = None
+    mold_relative_humidity_pct: float | None = None
+    mold_temperature_c: float | None = None
+    temp_min_c: float | None = None
+    temp_max_c: float | None = None
+    rh_min_pct: float | None = None
+    rh_max_pct: float | None = None
+    stratification_temp_delta_c: float | None = None
+    stratification_rh_delta_pct: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -574,6 +593,7 @@ class UnmetDemandFlags:
     user_capped_exhaust: bool = False
     user_capped_circulation: bool = False
     user_capped_light: bool = False
+    stratified: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -720,6 +740,7 @@ class UnmetDemandCounters:
     user_capped_circulation_hours: float = 0.0
     user_capped_light_hours: float = 0.0
     user_capped_lung_ventilation_hours: float = 0.0
+    stratification_hours: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

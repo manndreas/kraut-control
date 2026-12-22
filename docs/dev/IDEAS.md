@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`, `#34`, `#37`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#28`, `#30`, `#34`, `#37`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
-| **P3** | **#23** | Sensors | Sensor placement (`canopy` / `upper` / `lower` / `controller_probe` / `monitor_only`) & stratification | `M`–`L` | `Medium` | Short-term doc fix is `UX-03`; pairs with `CG-13`, `#22` |
 | **P3** | **#24** | Media | Multiple cameras per growbox (named views, per-camera snapshots, journal, timelapse, AI) | `M`–`L` | `Medium` | Dark-period guard must cover every camera; pairs with `TD-37` |
 | **P3** | **#27** | Journal | Editable photos in the journal (caption, star, exclude from timelapse, "add note about photo") | `S`–`M` | `Low` | Builds on existing journal services; pairs with `#24`, `TD-37` |
 | **P3** | **#31** | Export | Export climate time series (hourly LTS, day/night split, `climate.csv`, report sparklines) | `S`–`M` | `Low` | **Depends on** `TD-37` (export JSON Schema & versioning) |
@@ -202,49 +201,6 @@ and post-`v1.0` subsystems.
 - **Remaining Stage 3 scope:** Store all actuators uniformly as bindings once
   Stage 2 proves out in real-world setups, and optionally attach `energy_sensor`
   (`kWh`) alongside `#2`.
-
-### 23. Sensor Placement for Temperature / Humidity Probes
-
-- **Priority:** `P3` · **Effort:** `M`–`L` (3 stages) · **Risk:** `Medium`
-  (changes fused inputs to `P0`/`P1` guards; simulator verification required)
-- **Problem:** `engine/models.py::SensorPlacement` and `engine/fusion.py`
-  already support placement-weighted fusion (`3.0 / 1.0 / 1.5 / 1.0`), but
-  `telemetry.py::read_sensor_list` assigns placement by **list order only**
-  (first probe = `canopy`, rest = `lower`; `controller_probe` and `ambient` are
-  never produced; temp and RH lists are placed independently). See `UX-03` in
-  [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) for the short-term documentation fix
-  and `CG-13` for disagreeing/frozen probe detection.
-- **Placement choices:** `canopy`, `upper` (near lamp/exhaust), `lower` (below
-  canopy / near substrate), `controller_probe`, `monitor_only` (UI only,
-  excluded from control and safety). Retire unused `ambient` (belongs to Lung
-  Room).
-- **Stages:**
-  1. **Config + per-channel engine semantics (`M`):** Dynamic *"Sensor
-     placement"* options step grouped per physical HA device (ties into `#22`),
-     stored as `sensor_placements: {entity_id: placement}` (defaults to current
-     order rule when absent — no migration needed). Per-channel policies:
-     - *Control (`P3` Leaf VPD / temp):* canopy-weighted with fallback.
-     - *Mold / dew-point (`P1`):* worst-case (max RH, min dew-point spread)
-       across `canopy` + `lower` (never less conservative than today).
-     - *Thermal dimming / shutoff (`P1`/`P0`):* canopy-based (`upper` fallback
-       only when no canopy probe exists; verify against Invariant #3).
-     - `monitor_only` excluded from fusion, outlier rejection, and safety.
-  2. **UI (`M`):** Climate History card keeps the fused line bold, adds a
-     subtle min–max spread band across control probes, and a *"Sensors"* legend
-     toggle revealing per-placement lines from HA Recorder history (no new
-     persistence); small `"ΔT top ↔ bottom"` chip when `>= 2` placements exist;
-     probe list with placement in *Devices & Control* + Setup Advisor hint if
-     no canopy probe is configured. Respect `360px` zero-overflow and `UX-01`.
-  3. **Stratification intelligence (`S`–`M`):** Detect vertical stratification
-     (e.g. `ΔT > 3 °C` or `ΔRH > 10%`) → Setup Advisor tip and optional `P3`
-     circulation boost (feeds `#38` Stage 3) + Field Guide placement guide.
-- **Change checklist:** `telemetry.py`, `engine/{fusion,models}.py`, options
-  flow + strings/translations, `bindings.py`, `schemas.py` → `ws_types.ts`,
-  `docs/{PHASES_AND_VPD,SETUP,DASHBOARD}.md`, Field Guide Ch. 3/10, simulator +
-  policy tests.
-- **Open questions:** Keep global `fusion_strategy` as a control-only override
-  or retire it once placements exist? Keep `monitor_only` alerts strictly on
-  `curing_container` subentries?
 
 ### 24. Multiple Cameras per Growbox
 

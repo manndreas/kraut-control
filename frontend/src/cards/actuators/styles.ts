@@ -749,6 +749,84 @@ export const ACTUATORS_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
+  /* Tent climate probes & placement list (#23) */
+  .ac-sensors-section {
+    margin-top: 6px;
+  }
+  .ac-sensor-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .ac-sensor-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 8px 4px;
+    border-top: 1px solid var(--kc-divider);
+  }
+  .ac-sensor-row:first-child {
+    border-top: none;
+  }
+  .ac-sensor-row.is-monitor {
+    opacity: 0.85;
+  }
+  .ac-sensor-ident {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 160px;
+  }
+  .ac-sensor-meta {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-left: auto;
+  }
+  .ac-placement-chip {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+  }
+  .ac-placement-chip.is-canopy {
+    border-color: color-mix(in srgb, #10b981 48%, transparent);
+    background: color-mix(in srgb, #10b981 12%, transparent);
+  }
+  .ac-placement-chip.is-upper {
+    border-color: color-mix(in srgb, #ef4444 45%, transparent);
+    background: color-mix(in srgb, #ef4444 10%, transparent);
+  }
+  .ac-placement-chip.is-lower {
+    border-color: color-mix(in srgb, #6366f1 45%, transparent);
+    background: color-mix(in srgb, #6366f1 10%, transparent);
+  }
+  .ac-placement-chip.is-controller_probe {
+    border-color: color-mix(in srgb, #a855f7 45%, transparent);
+    background: color-mix(in srgb, #a855f7 10%, transparent);
+  }
+  .ac-placement-chip.is-monitor_only {
+    border-color: var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    color: var(--secondary-text-color);
+  }
+  .ac-sensor-ui-note {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+  }
+  .ac-sensor-val {
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-text-color);
+    min-width: 48px;
+    text-align: right;
+  }
+  .ac-sensor-val.is-fault {
+    color: var(--error-color, #e53935);
+  }
+
   /* Desktop 6-column table layout via Container Query */
   @container ac-card (min-width: 680px) {
     .ac-scope-heading {

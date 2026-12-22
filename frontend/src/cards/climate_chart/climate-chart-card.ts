@@ -38,6 +38,7 @@ import type {
   ClimateChartMetric,
   ClimateChartPoint,
   ClimateChartRange,
+  ClimateProbeInfo,
   ClimateTargetsPayload,
   HomeAssistant,
   NumberBand,
@@ -49,6 +50,7 @@ import {
   type ClimateChartCardConfig,
   classifyMetricStatus,
   computeBulletGauge,
+  computeControlSpreadBand,
   computeSeriesBounds,
   computeYDomain,
   downsampleSeries,
@@ -67,8 +69,11 @@ import {
   METRIC_COLORS,
   METRIC_ICONS,
   type MetricStatus,
+  PLACEMENT_COLORS,
+  PLACEMENT_DASH,
   PLOT_H,
   PLOT_W,
+  type ProbeSpreadPoint,
   parseHistorySeries,
   parseStatisticsSeries,
   RANGE_HOURS,
@@ -77,6 +82,7 @@ import {
   resolveYTickDecimals,
   type SeriesBounds,
   STATUS_ICONS,
+  sampleSeriesAtTimestamp,
   splitLightAndDarkSegments,
   toEpochMs,
   type YDomain,
@@ -89,12 +95,14 @@ export type {
   LightDarkSegment,
   LiveMetricReading,
   MetricStatus,
+  ProbeSpreadPoint,
   SeriesBounds,
   YDomain,
 };
 export {
   classifyMetricStatus,
   computeBulletGauge,
+  computeControlSpreadBand,
   computeSeriesBounds,
   computeYDomain,
   downsampleSeries,
@@ -105,6 +113,7 @@ export {
   parseStatisticsSeries,
   resolveDarkIntervals,
   resolveLiveMetricReading,
+  sampleSeriesAtTimestamp,
   splitLightAndDarkSegments,
   toEpochMs,
 };
@@ -124,6 +133,8 @@ export class KrautControlClimateChartCard extends LitElement {
     _metric: { state: true },
     _range: { state: true },
     _series: { state: true },
+    _probeSeries: { state: true },
+    _showSensors: { state: true },
     _windowStartMs: { state: true },
     _windowEndMs: { state: true },
     _loadingMeta: { state: true },
@@ -161,6 +172,8 @@ export class KrautControlClimateChartCard extends LitElement {
   declare private _metric: ClimateChartMetric;
   declare private _range: ClimateChartRange;
   declare private _series: ClimateChartPoint[];
+  declare private _probeSeries: Record<string, ClimateChartPoint[]>;
+  declare private _showSensors: boolean;
   declare private _windowStartMs: number;
   declare private _windowEndMs: number;
   declare private _loadingMeta: boolean;
@@ -177,6 +190,8 @@ export class KrautControlClimateChartCard extends LitElement {
     this._metric = "vpd";
     this._range = "24h";
     this._series = [];
+    this._probeSeries = {};
+    this._showSensors = false;
     const now = Date.now();
     this._windowEndMs = now;
     this._windowStartMs = now - 24 * 3_600_000;
@@ -423,7 +438,12 @@ export class KrautControlClimateChartCard extends LitElement {
 
     const reqMetric = this._metric;
     const reqRange = this._range;
-    const seriesKey = `${entityId}|${reqRange}`;
+    const metricProbes = this._probesForMetric(reqMetric);
+    const probeIds =
+      metricProbes.length >= 2
+        ? metricProbes.map((p) => p.entity_id).filter((id) => id !== entityId)
+        : [];
+    const seriesKey = `${entityId}|${reqRange}|${probeIds.join(",")}`;
     const keyChanged = seriesKey !== this._lastSeriesKey;
     if (!force && !keyChanged && this._series.length > 0) {
       return;
@@ -447,37 +467,47 @@ export class KrautControlClimateChartCard extends LitElement {
     this._windowStartMs = startMs;
     this._windowEndMs = endMs;
 
+    const allEntityIds = [entityId, ...probeIds];
+
     try {
       let parsed: ClimateChartPoint[];
+      const nextProbes: Record<string, ClimateChartPoint[]> = {};
       if (reqRange === "7d") {
         const res = await this._hass.callWS<Record<string, unknown>>({
           type: "recorder/statistics_during_period",
           start_time: new Date(startMs).toISOString(),
           end_time: new Date(endMs).toISOString(),
-          statistic_ids: [entityId],
+          statistic_ids: allEntityIds,
           period: "hour",
           types: ["mean", "min", "max", "state"],
         });
         if (seq !== this._seriesSeq) return;
         parsed = parseStatisticsSeries(res, entityId);
+        for (const pid of probeIds) {
+          nextProbes[pid] = parseStatisticsSeries(res, pid);
+        }
       } else {
         const res = await this._hass.callWS<Record<string, unknown>>({
           type: "history/history_during_period",
           start_time: new Date(startMs).toISOString(),
           end_time: new Date(endMs).toISOString(),
-          entity_ids: [entityId],
+          entity_ids: allEntityIds,
           minimal_response: true,
           no_attributes: true,
           significant_changes_only: false,
         });
         if (seq !== this._seriesSeq) return;
         parsed = downsampleSeries(parseHistorySeries(res, entityId), MAX_DOWNSAMPLE_BUCKETS);
+        for (const pid of probeIds) {
+          nextProbes[pid] = downsampleSeries(parseHistorySeries(res, pid), MAX_DOWNSAMPLE_BUCKETS);
+        }
       }
       this._seriesMetric = reqMetric;
       this._seriesRange = reqRange;
       this._seriesWindowStartMs = startMs;
       this._seriesWindowEndMs = endMs;
       this._series = parsed;
+      this._probeSeries = nextProbes;
     } catch (err) {
       if (seq !== this._seriesSeq) return;
       this._seriesMetric = reqMetric;
@@ -485,6 +515,7 @@ export class KrautControlClimateChartCard extends LitElement {
       this._seriesWindowStartMs = startMs;
       this._seriesWindowEndMs = endMs;
       this._series = [];
+      this._probeSeries = {};
       if (isRecorderUnavailableError(err)) {
         this._recorderUnavailable = true;
       } else {
@@ -512,6 +543,17 @@ export class KrautControlClimateChartCard extends LitElement {
     if (entityId) {
       dispatchMoreInfo(this, entityId);
     }
+  }
+
+  private _probesForMetric(metric: ClimateChartMetric): ClimateProbeInfo[] {
+    if (metric === "vpd") return [];
+    const raw = this._meta?.probes;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((p) => p.metric === metric);
+  }
+
+  private _toggleSensors(): void {
+    this._showSensors = !this._showSensors;
   }
 
   private _selectMetric(metric: ClimateChartMetric): void {
@@ -879,7 +921,26 @@ export class KrautControlClimateChartCard extends LitElement {
     const startMs = this._seriesWindowStartMs;
     const endMs = this._effectiveEndMs(points);
     const spanMs = Math.max(1, endMs - startMs);
-    const domain = computeYDomain(plotMetric, points, meta.targets);
+    const plotProbes = this._probesForMetric(plotMetric);
+    const probeEntries =
+      plotProbes.length >= 2
+        ? plotProbes
+            .map((probe) => ({
+              probe,
+              pts: this._probeSeries[probe.entity_id] ?? [],
+            }))
+            .filter((entry) => entry.pts.length > 0)
+        : [];
+    const controlProbeSeries = probeEntries
+      .filter((entry) => entry.probe.is_control)
+      .map((entry) => entry.pts);
+    const extraDomainSeries =
+      this._showSensors && probeEntries.length > 0
+        ? probeEntries.map((entry) => entry.pts)
+        : controlProbeSeries.length >= 2
+          ? controlProbeSeries
+          : undefined;
+    const domain = computeYDomain(plotMetric, points, meta.targets, extraDomainSeries);
     const ySpan = Math.max(0.0001, domain.max - domain.min);
 
     const xOf = (t: number): number =>
@@ -958,6 +1019,33 @@ export class KrautControlClimateChartCard extends LitElement {
         .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(pt.min ?? pt.v).toFixed(1)}`);
       minMaxPath = `${upper.join(" ")} ${lower.join(" ")} Z`;
     }
+
+    const spreadBandPts =
+      controlProbeSeries.length >= 2 ? computeControlSpreadBand(points, controlProbeSeries) : [];
+    let controlSpreadPath = "";
+    if (spreadBandPts.length >= 2) {
+      const upper = spreadBandPts.map(
+        (pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.max).toFixed(1)}`,
+      );
+      const lower = [...spreadBandPts]
+        .reverse()
+        .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(pt.min).toFixed(1)}`);
+      controlSpreadPath = `${upper.join(" ")} ${lower.join(" ")} Z`;
+    }
+    const probeLinePaths =
+      this._showSensors && probeEntries.length > 0
+        ? probeEntries.map((entry) => ({
+            probe: entry.probe,
+            color: PLACEMENT_COLORS[entry.probe.placement] ?? "#9ca3af",
+            dash: PLACEMENT_DASH[entry.probe.placement] ?? "",
+            d: entry.pts
+              .map(
+                (pt, idx) =>
+                  `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`,
+              )
+              .join(" "),
+          }))
+        : [];
 
     const hardMaxRh = plotMetric === "rh" && targets ? targets.hard_max_rh_pct : null;
     const hardMaxY =
@@ -1164,6 +1252,37 @@ export class KrautControlClimateChartCard extends LitElement {
                     : nothing
                 }
 
+                ${
+                  controlSpreadPath
+                    ? svg`
+                      <path
+                        class="cc-spread-band"
+                        d=${controlSpreadPath}
+                        fill=${accent}
+                        fill-opacity="0.13"
+                      />
+                    `
+                    : nothing
+                }
+
+                ${probeLinePaths.map(
+                  (pl) => svg`
+                    <path
+                      class="cc-probe-line is-${pl.probe.placement}"
+                      data-probe-id=${pl.probe.entity_id}
+                      d=${pl.d}
+                      fill="none"
+                      stroke=${pl.color}
+                      stroke-opacity=${pl.probe.is_control ? "0.78" : "0.55"}
+                      stroke-width="1.3"
+                      stroke-dasharray=${pl.dash || nothing}
+                      stroke-linejoin="round"
+                      stroke-linecap="round"
+                      vector-effect="non-scaling-stroke"
+                    />
+                  `,
+                )}
+
                 <path class="cc-area" d=${areaPath} fill="url(#${gradId})" />
                 <path
                   class="cc-line"
@@ -1242,6 +1361,25 @@ export class KrautControlClimateChartCard extends LitElement {
                             <div class="cc-tt-meta">
                               ${this._lbl("tooltip_target")}:
                               ${formatBandShort(hoverTargetBand, plotMetric, lang)}
+                            </div>
+                          `
+                          : nothing
+                      }
+                      ${
+                        this._showSensors && probeEntries.length > 0
+                          ? html`
+                            <div class="cc-tt-probes">
+                              ${probeEntries.map((entry) => {
+                                const v = sampleSeriesAtTimestamp(entry.pts, hoverPt.t);
+                                const col = PLACEMENT_COLORS[entry.probe.placement] ?? "#9ca3af";
+                                return html`
+                                  <div class="cc-tt-probe-row">
+                                    <span class="cc-tt-probe-dot" style="background:${col}"></span>
+                                    <span class="cc-tt-probe-lbl">${entry.probe.placement_label}</span>
+                                    <span class="cc-tt-probe-val">${formatMetricValue(v, plotMetric, lang)}</span>
+                                  </div>
+                                `;
+                              })}
                             </div>
                           `
                           : nothing
@@ -1330,6 +1468,16 @@ export class KrautControlClimateChartCard extends LitElement {
               : nothing
           }
           ${
+            controlSpreadPath
+              ? html`
+                <span class="cc-leg-item">
+                  <span class="cc-swatch is-spread"></span>
+                  <span>${this._lbl("legend_probe_spread")}</span>
+                </span>
+              `
+              : nothing
+          }
+          ${
             hardMaxY !== null && hardMaxRh !== null
               ? html`
                 <span class="cc-leg-item">
@@ -1351,8 +1499,94 @@ export class KrautControlClimateChartCard extends LitElement {
               `
               : nothing
           }
+          ${this._renderStratificationChip(lang)}
+          ${
+            plotProbes.length >= 2
+              ? html`
+                <button
+                  type="button"
+                  class="cc-sensors-toggle ${this._showSensors ? "is-active" : ""}"
+                  aria-pressed=${this._showSensors ? "true" : "false"}
+                  data-action="toggle-sensors"
+                  @click=${() => this._toggleSensors()}
+                >
+                  <ha-icon icon="mdi:thermometer-lines" aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("toggle_sensors")}</span>
+                </button>
+              `
+              : nothing
+          }
+          ${
+            this._showSensors && plotProbes.length >= 2
+              ? html`
+                <div class="cc-probe-key">
+                  ${plotProbes.map(
+                    (probe) => html`
+                      <span class="cc-probe-key-item">
+                        <span
+                          class="cc-probe-key-line is-${probe.placement}"
+                          style="border-top-color:${PLACEMENT_COLORS[probe.placement] ?? "#9ca3af"}"
+                        ></span>
+                        <span>${probe.name} (${probe.placement_label})</span>
+                      </span>
+                    `,
+                  )}
+                </div>
+              `
+              : nothing
+          }
         </div>
       </div>
+    `;
+  }
+
+  private _renderStratificationChip(lang: string): TemplateResult | typeof nothing {
+    const strat = this._meta?.stratification;
+    if (!strat) return nothing;
+    const hasTemp = typeof strat.temp_delta_c === "number" && Number.isFinite(strat.temp_delta_c);
+    const hasRh = typeof strat.rh_delta_pct === "number" && Number.isFinite(strat.rh_delta_pct);
+    if (!hasTemp && !hasRh) return nothing;
+
+    const detailParts: string[] = [];
+    if (
+      hasTemp &&
+      typeof strat.temp_top_c === "number" &&
+      typeof strat.temp_bottom_c === "number"
+    ) {
+      detailParts.push(
+        this._lbl("stratification_top_bottom", {
+          top: formatMetricValue(strat.temp_top_c, "temp", lang),
+          bottom: formatMetricValue(strat.temp_bottom_c, "temp", lang),
+        }),
+      );
+    }
+    if (hasRh && typeof strat.rh_top_pct === "number" && typeof strat.rh_bottom_pct === "number") {
+      detailParts.push(
+        this._lbl("stratification_top_bottom", {
+          top: formatMetricValue(strat.rh_top_pct, "rh", lang),
+          bottom: formatMetricValue(strat.rh_bottom_pct, "rh", lang),
+        }),
+      );
+    }
+    const chipLabel = hasTemp
+      ? this._lbl("stratification_chip", {
+          delta: `${formatNum(Math.abs(strat.temp_delta_c!), lang, 1)} °C`,
+        })
+      : this._lbl("stratification_rh_chip", {
+          delta: `${formatNum(Math.abs(strat.rh_delta_pct!), lang, 0)} %`,
+        });
+    const tipText = this._lbl("stratification_tip", {
+      detail: detailParts.join(" · ") || chipLabel,
+    });
+    return html`
+      <span
+        class="cc-strat-chip ${strat.is_stratified ? "is-warn" : ""}"
+        data-stratified=${strat.is_stratified ? "true" : "false"}
+      >
+        <ha-icon icon="mdi:swap-vertical" aria-hidden="true"></ha-icon>
+        <span>${chipLabel}</span>
+        <kc-tooltip .text=${tipText}></kc-tooltip>
+      </span>
     `;
   }
 

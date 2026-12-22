@@ -40,6 +40,7 @@ from .const import (
     CONF_PPFD_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_PLACEMENTS,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
@@ -178,6 +179,21 @@ def is_state_stale(
     return (now_utc - reported_at).total_seconds() > max_staleness_seconds
 
 
+def resolve_sensor_placement(
+    entity_id: str,
+    *,
+    index: int,
+    sensor_placements: Mapping[str, Any] | None = None,
+) -> SensorPlacement:
+    """Resolve explicit placement or fall back to list-order default (first=canopy, rest=lower)."""
+    default_placement = SensorPlacement.CANOPY if index == 0 else SensorPlacement.LOWER
+    if isinstance(sensor_placements, Mapping):
+        raw = sensor_placements.get(entity_id)
+        if raw is not None:
+            return safe_enum(SensorPlacement, raw, default_placement)
+    return default_placement
+
+
 def read_sensor_list(
     hass: HomeAssistant,
     entity_ids: Any,
@@ -185,6 +201,7 @@ def read_sensor_list(
     is_temperature: bool = False,
     now_utc: datetime | None = None,
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
+    sensor_placements: Mapping[str, Any] | None = None,
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     samples: list[SensorSample] = []
@@ -194,8 +211,11 @@ def read_sensor_list(
         entity_id = raw_entity_id.strip()
         if not entity_id:
             continue
-        # First valid probe is treated as canopy-level; subsequent probes are lower-canopy.
-        placement = SensorPlacement.CANOPY if not samples else SensorPlacement.LOWER
+        placement = resolve_sensor_placement(
+            entity_id,
+            index=len(samples),
+            sensor_placements=sensor_placements,
+        )
         val = (
             read_temperature_c(hass, entity_id) if is_temperature else read_numeric(hass, entity_id)
         )
@@ -270,10 +290,23 @@ def read_growbox_zone(
         options.get(CONF_FUSION_STRATEGY),
         FusionStrategy.AVERAGE,
     )
-    temp_samples = read_sensor_list(
-        hass, data.get(CONF_TEMP_SENSORS, ()), is_temperature=True, now_utc=now_utc
+    raw_placements = options.get(CONF_SENSOR_PLACEMENTS)
+    placements: Mapping[str, Any] | None = (
+        raw_placements if isinstance(raw_placements, Mapping) else None
     )
-    rh_samples = read_sensor_list(hass, data.get(CONF_HUMIDITY_SENSORS, ()), now_utc=now_utc)
+    temp_samples = read_sensor_list(
+        hass,
+        data.get(CONF_TEMP_SENSORS, ()),
+        is_temperature=True,
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+    rh_samples = read_sensor_list(
+        hass,
+        data.get(CONF_HUMIDITY_SENSORS, ()),
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
     ir_id = opt_str(options.get(CONF_IR_LEAF_TEMP_SENSOR))
     ir_samples = read_sensor_list(
         hass, (ir_id,) if ir_id else (), is_temperature=True, now_utc=now_utc

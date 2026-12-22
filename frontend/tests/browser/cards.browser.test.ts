@@ -2550,3 +2550,168 @@ test("UX-02: light-cycle-card snaps now cursor to device pixels with symmetric 4
     wrapper.remove();
   }
 });
+
+test("kraut-control-climate-chart-card & actuators-card multi-probe overlays (#23) have zero 360px overflow and stable UX-01 height", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const targetsPayload: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Strat Tent",
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    entities: {
+      vpd: "sensor.st_vpd",
+      temp: "sensor.st_temp",
+      rh: "sensor.st_rh",
+    },
+    live: { vpd_kpa: 1.15, temp_c: 24.5, rh_pct: 54.0 },
+    targets: {
+      vpd_kpa: [1.0, 1.3],
+      day_temp_c: [23.0, 26.0],
+      night_temp_c: [19.0, 22.0],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 65.0,
+    },
+    photoperiod: {
+      mode: "normal",
+      is_lights_on: true,
+      lights_on_minutes: 360,
+      hours_on: 12,
+    },
+    dark_intervals: [],
+    probes: [
+      {
+        entity_id: "sensor.st_canopy_t",
+        name: "Canopy",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value: 26.5,
+      },
+      {
+        entity_id: "sensor.st_lower_t",
+        name: "Lower",
+        metric: "temp",
+        placement: "lower",
+        placement_label: "Lower",
+        is_control: true,
+        value: 22.8,
+      },
+    ],
+    stratification: {
+      temp_delta_c: 3.7,
+      temp_top_c: 26.5,
+      temp_bottom_c: 22.8,
+      is_stratified: true,
+    },
+    server_now_utc: new Date(nowSec * 1000).toISOString(),
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const chart = new KrautControlClimateChartCard();
+  chart.setConfig({ growbox: "Strat Tent", default_metric: "vpd", default_range: "24h" });
+  wrapper.appendChild(chart);
+  document.body.appendChild(wrapper);
+
+  try {
+    chart.hass = {
+      language: "en",
+      states: {
+        "sensor.st_vpd": { state: "1.15" },
+        "sensor.st_temp": { state: "24.5" },
+        "sensor.st_rh": { state: "54.0" },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/climate_targets") {
+          return targetsPayload as unknown as T;
+        }
+        return {
+          "sensor.st_vpd": [
+            { s: "1.10", lu: nowSec - 3600 },
+            { s: "1.15", lu: nowSec - 60 },
+          ],
+          "sensor.st_temp": [
+            { s: "24.2", lu: nowSec - 3600 },
+            { s: "24.5", lu: nowSec - 60 },
+          ],
+          "sensor.st_canopy_t": [
+            { s: "26.2", lu: nowSec - 3600 },
+            { s: "26.5", lu: nowSec - 60 },
+          ],
+          "sensor.st_lower_t": [
+            { s: "22.5", lu: nowSec - 3600 },
+            { s: "22.8", lu: nowSec - 60 },
+          ],
+        } as unknown as T;
+      },
+    };
+    await waitForShadow<SVGSVGElement>(chart, "svg.cc-plot-svg");
+    await nextFrame(chart);
+    const haCard = chart.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    const vpdHeight = haCard.getBoundingClientRect().height;
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Switch to Temp (now shows spread band + Sensors toggle + ΔT chip) — UX-01 stable height!
+    chart.shadowRoot!.querySelector<HTMLButtonElement>('button[data-metric="temp"]')!.click();
+    await waitForShadow<SVGPathElement>(chart, "path.cc-spread-band");
+    await nextFrame(chart);
+    const tempHeight = haCard.getBoundingClientRect().height;
+    expect(Math.abs(tempHeight - vpdHeight)).toBeLessThanOrEqual(2);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Toggle Sensors ON -> zero horizontal overflow at 360px
+    chart.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
+    await nextFrame(chart);
+    expect(chart.shadowRoot!.querySelectorAll("path.cc-probe-line").length).toBe(2);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Actuators card with Climate Sensors list at 360px has zero horizontal overflow
+    const act = new KrautControlActuatorsCard();
+    act.setConfig({ growbox: "Strat Tent", show_header: false });
+    wrapper.appendChild(act);
+    act.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [],
+          sensors: [
+            {
+              entity_id: "sensor.st_canopy_t",
+              name: "Canopy Probe (Top Bud Level)",
+              metric: "temp",
+              placement: "canopy",
+              placement_label: "Canopy",
+              is_control: true,
+              value_label: "26.5 °C",
+              is_unavailable: false,
+            },
+            {
+              entity_id: "sensor.st_lower_t",
+              name: "Lower Probe (Substrate)",
+              metric: "temp",
+              placement: "lower",
+              placement_label: "Lower",
+              is_control: true,
+              value_label: "22.8 °C",
+              is_unavailable: false,
+            },
+          ],
+        }) as unknown as T,
+    };
+    await waitForShadow<HTMLElement>(act, ".ac-sensors-section");
+    await nextFrame(act);
+    const actCard = act.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(actCard.scrollWidth).toBeLessThanOrEqual(actCard.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});

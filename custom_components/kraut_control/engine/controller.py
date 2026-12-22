@@ -241,13 +241,19 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
 
     light_actuators = by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
     current_light_pct = _observed_light_level_pct(light_actuators)
+    # P1/P0 thermal protection uses the canopy-first thermal channel (fallback upper -> lower).
+    thermal_temp_c = (
+        snapshot.growbox.thermal_temperature_c
+        if snapshot.growbox.thermal_temperature_c is not None
+        else snapshot.growbox.temperature_c
+    )
 
     light_decision = evaluate_light_schedule(
         photo_win,
         LightScheduleParams(
             hours_on=effective_hours_on,
             lock_light_off=targets.lock_light_off,
-            canopy_temp_c=snapshot.growbox.temperature_c,
+            canopy_temp_c=thermal_temp_c,
             min_dim_percent=cfg.min_dim_percent,
             max_dim_percent=cfg.max_light_intensity_pct,
             intensity_mode=cfg.light_intensity_mode,

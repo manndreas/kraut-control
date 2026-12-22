@@ -251,7 +251,10 @@ export const ACTUATORS_CARD_I18N = {
     "capacity_at_capacity": "At capacity",
     "capacity_at_capacity_tooltip": "Running continuously at maximum useful output while climate remains out of target.",
     "capacity_idle_overshoot": "Short-cycling / oversized",
-    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected."
+    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected.",
+    "sensors_heading": "Climate Sensors",
+    "state_stale": "Stale",
+    "sensor_monitor_only_note": "UI only"
   },
   "de": {
     "heading": "Geregelte Geräte",
@@ -335,7 +338,10 @@ export const ACTUATORS_CARD_I18N = {
     "capacity_at_capacity": "Am Limit",
     "capacity_at_capacity_tooltip": "Läuft dauerhaft mit maximaler Nutzleistung, während das Klima außerhalb des Zielbands bleibt.",
     "capacity_idle_overshoot": "Taktet / überdimensioniert",
-    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt."
+    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt.",
+    "sensors_heading": "Klimasensoren",
+    "state_stale": "Veraltet",
+    "sensor_monitor_only_note": "Nur Anzeige"
   }
 } as const;
 export type ActuatorsCardI18nKey = keyof typeof ACTUATORS_CARD_I18N.en;
@@ -623,6 +629,13 @@ export const CLIMATE_CHART_I18N = {
     "legend_hard_max_rh": "Mold ceiling",
     "legend_akf_max_rh": "Mold / Carbon ceiling",
     "legend_min_max": "Min–Max range",
+    "legend_probe_spread": "Probe spread",
+    "toggle_sensors": "Sensors",
+    "stratification_chip": "ΔT {delta}",
+    "stratification_rh_chip": "ΔRH {delta}",
+    "stratification_tip": "Vertical gradient between upper/canopy and lower probes: {detail}",
+    "stratification_top_bottom": "Top {top} ↔ Bottom {bottom}",
+    "tooltip_probes": "Probes",
     "tooltip_day": "Day",
     "tooltip_night": "Night",
     "tooltip_target": "Target",
@@ -674,6 +687,13 @@ export const CLIMATE_CHART_I18N = {
     "legend_hard_max_rh": "Schimmel-Grenze",
     "legend_akf_max_rh": "Schimmel- / AKF-Grenze",
     "legend_min_max": "Min–Max-Spanne",
+    "legend_probe_spread": "Sensor-Spanne",
+    "toggle_sensors": "Sensoren",
+    "stratification_chip": "ΔT {delta}",
+    "stratification_rh_chip": "ΔrF {delta}",
+    "stratification_tip": "Vertikaler Gradient zwischen oberer/Blätterdach- und unterer Sonde: {detail}",
+    "stratification_top_bottom": "Oben {top} ↔ Unten {bottom}",
+    "tooltip_probes": "Sensoren",
     "tooltip_day": "Tag",
     "tooltip_night": "Nacht",
     "tooltip_target": "Ziel",

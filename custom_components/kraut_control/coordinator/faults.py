@@ -107,6 +107,7 @@ def _collect_lung_room_and_referenced_faults(
     domain_arbiter: LungRoomDomainCoordinator,
     room_key: str | None,
     room_power_fault_entities: tuple[str, ...],
+    monitor_only_ids: frozenset[str] = frozenset(),
     now_utc: datetime | None = None,
 ) -> None:
     if lung_sub is not None:
@@ -126,9 +127,13 @@ def _collect_lung_room_and_referenced_faults(
     if domain_arbiter.has_config_mismatch(room_key):
         acc.add_reason("lung_room_config_mismatch")
 
-    # Skip entities already recorded under specific sensor/lung-room faults to avoid duplicates.
+    # Skip entities already recorded under specific sensor/lung-room faults or marked monitor_only.
     for eid in sorted(collect_referenced_sensor_entities(entry)):
-        if eid not in acc.affected and is_missing_or_unavailable(hass, eid):
+        if (
+            eid not in acc.affected
+            and eid not in monitor_only_ids
+            and is_missing_or_unavailable(hass, eid)
+        ):
             acc.add("sensor_unavailable", eid)
 
     for eid in room_power_fault_entities:
@@ -196,6 +201,9 @@ def collect_device_faults(
         rh_res=rh_res,
         adapters=adapters,
     )
+    monitor_only_ids = frozenset(
+        (*temp_res.monitor_only_sensor_ids, *rh_res.monitor_only_sensor_ids)
+    )
     _collect_lung_room_and_referenced_faults(
         hass,
         acc,
@@ -204,6 +212,7 @@ def collect_device_faults(
         domain_arbiter=domain_arbiter,
         room_key=room_key,
         room_power_fault_entities=room_power_fault_entities,
+        monitor_only_ids=monitor_only_ids,
         now_utc=now_utc,
     )
     _collect_safety_event_faults(acc, entry=entry, result=result)

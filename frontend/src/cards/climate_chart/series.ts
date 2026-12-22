@@ -15,6 +15,7 @@ import type {
   ClimateTimeInterval,
   HassEntityState,
   NumberBand,
+  SensorPlacementKind,
 } from "../../types.ts";
 
 export interface ClimateChartCardConfig {
@@ -46,6 +47,28 @@ export interface SeriesBounds {
   min: number;
   max: number;
 }
+
+export interface ProbeSpreadPoint {
+  t: number;
+  min: number;
+  max: number;
+}
+
+export const PLACEMENT_COLORS: Record<SensorPlacementKind, string> = {
+  canopy: "#10b981",
+  upper: "#ef4444",
+  lower: "#6366f1",
+  controller_probe: "#a855f7",
+  monitor_only: "#9ca3af",
+};
+
+export const PLACEMENT_DASH: Record<SensorPlacementKind, string> = {
+  canopy: "",
+  upper: "4 2",
+  lower: "4 2",
+  controller_probe: "2 2",
+  monitor_only: "1.5 2.5",
+};
 
 export interface BulletGaugeGeometry {
   min: number;
@@ -393,18 +416,29 @@ function niceStep(rawStep: number): number {
 }
 
 /**
- * Compute clean Y-axis domain & ticks covering the series, target bands, and hard RH ceiling.
+ * Compute clean Y-axis domain & ticks covering the series, optional overlay series,
+ * target bands, and hard RH ceiling.
  */
 export function computeYDomain(
   metric: ClimateChartMetric,
   points: readonly ClimateChartPoint[],
   targets?: ClimateTargetsBandConfig | null,
+  extraSeries?: readonly (readonly ClimateChartPoint[])[],
 ): YDomain {
   const vals: number[] = [];
   for (const pt of points) {
     vals.push(pt.v);
     if (pt.min !== undefined) vals.push(pt.min);
     if (pt.max !== undefined) vals.push(pt.max);
+  }
+  if (extraSeries) {
+    for (const s of extraSeries) {
+      for (const pt of s) {
+        vals.push(pt.v);
+        if (pt.min !== undefined) vals.push(pt.min);
+        if (pt.max !== undefined) vals.push(pt.max);
+      }
+    }
   }
 
   if (targets) {
@@ -473,6 +507,68 @@ export function computeYDomain(
     max: ticks[ticks.length - 1] ?? niceMax,
     ticks,
   };
+}
+
+/**
+ * Sample a sorted HA state-history series at `targetMs` using step-hold semantics
+ * (latest sample at or before `targetMs`, falling back to the first sample if earlier).
+ */
+export function sampleSeriesAtTimestamp(
+  points: readonly ClimateChartPoint[],
+  targetMs: number,
+): number | null {
+  if (points.length === 0) return null;
+  if (targetMs <= points[0].t) return points[0].v;
+  if (targetMs >= points[points.length - 1].t) return points[points.length - 1].v;
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (points[mid].t <= targetMs) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return points[lo].v;
+}
+
+/**
+ * Compute a min–max spread envelope across >= 2 control-probe series aligned to
+ * `referencePoints` timestamps (monitor_only probes must be excluded by caller).
+ */
+export function computeControlSpreadBand(
+  referencePoints: readonly ClimateChartPoint[],
+  controlSeriesList: readonly (readonly ClimateChartPoint[])[],
+): ProbeSpreadPoint[] {
+  const nonEmpty = controlSeriesList.filter((s) => s.length > 0);
+  if (referencePoints.length < 2 || nonEmpty.length < 2) return [];
+  const cursors = nonEmpty.map(() => 0);
+  const out: ProbeSpreadPoint[] = [];
+  for (const ref of referencePoints) {
+    const t = ref.t;
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    let count = 0;
+    for (let sIdx = 0; sIdx < nonEmpty.length; sIdx++) {
+      const series = nonEmpty[sIdx];
+      let c = cursors[sIdx];
+      while (c + 1 < series.length && series[c + 1].t <= t) {
+        c += 1;
+      }
+      cursors[sIdx] = c;
+      const v = series[c].v;
+      if (Number.isFinite(v)) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+        count += 1;
+      }
+    }
+    if (count >= 2) {
+      out.push({ t, min: lo, max: hi });
+    }
+  }
+  return out.some((p) => p.max > p.min) ? out : [];
 }
 
 /** Binary search for the nearest point index to `targetMs`. */

@@ -222,6 +222,9 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             "user_capped_lung_ventilation_hours": _finite_round(
                 state.counters.unmet_demand.user_capped_lung_ventilation_hours, 4
             ),
+            "stratification_hours": _finite_round(
+                state.counters.unmet_demand.stratification_hours, 4
+            ),
         },
         "daily_budget_date": state.daily_budget_date,
         "maintenance_pause_until": _dt_to_iso(state.maintenance_pause_until),
@@ -1036,6 +1039,7 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             user_capped_lung_ventilation_hours=_non_negative_float(
                 raw_unmet.get("user_capped_lung_ventilation_hours")
             ),
+            stratification_hours=_non_negative_float(raw_unmet.get("stratification_hours")),
         )
         if isinstance(raw_unmet, dict)
         else UnmetDemandCounters()

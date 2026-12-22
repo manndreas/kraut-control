@@ -20,6 +20,10 @@ export type ActuatorLimitKind = "user_max" | "user_min" | "quiet_hours" | "dryin
 
 export type ActuatorCapacityState = "ok" | "at_capacity" | "user_limited" | "idle_overshoot";
 
+export type SensorPlacementKind = "canopy" | "upper" | "lower" | "controller_probe" | "monitor_only";
+
+export type ClimateProbeMetric = "temp" | "rh";
+
 export type JournalTimelineKind = "phase" | "journal" | "snapshot";
 
 export type JournalRunStatus = "active" | "completed";
@@ -413,6 +417,18 @@ export interface ActuatorOverviewDevice {
   capacity_state?: ActuatorCapacityState;
 }
 
+export interface ActuatorOverviewSensor {
+  entity_id: string;
+  name: string;
+  metric: ClimateProbeMetric;
+  placement: SensorPlacementKind;
+  placement_label: string;
+  is_control: boolean;
+  value_label: string;
+  is_unavailable: boolean;
+  is_stale?: boolean;
+}
+
 export interface ActuatorOverviewPayload {
   found: boolean;
   language: string;
@@ -426,6 +442,7 @@ export interface ActuatorOverviewPayload {
   manual_hold_count?: number;
   server_now_utc?: string;
   devices: ActuatorOverviewDevice[];
+  sensors?: ActuatorOverviewSensor[];
   labels?: Record<string, string>;
   empty_message?: string;
 }
@@ -604,6 +621,28 @@ export interface ClimateTargetsPhotoperiod {
   tz_offset_minutes?: number;
 }
 
+export interface ClimateProbeInfo {
+  entity_id: string;
+  name: string;
+  metric: ClimateProbeMetric;
+  placement: SensorPlacementKind;
+  placement_label: string;
+  is_control: boolean;
+  value?: number | null;
+  unavailable?: boolean;
+  stale?: boolean;
+}
+
+export interface ClimateStratificationInfo {
+  temp_delta_c?: number | null;
+  rh_delta_pct?: number | null;
+  temp_top_c?: number | null;
+  temp_bottom_c?: number | null;
+  rh_top_pct?: number | null;
+  rh_bottom_pct?: number | null;
+  is_stratified: boolean;
+}
+
 export interface ClimateTargetsPayload {
   found: boolean;
   language: string;
@@ -617,6 +656,8 @@ export interface ClimateTargetsPayload {
   targets?: ClimateTargetsBandConfig;
   photoperiod?: ClimateTargetsPhotoperiod;
   dark_intervals?: Array<readonly [string, string]>;
+  probes?: ClimateProbeInfo[];
+  stratification?: ClimateStratificationInfo | null;
   server_now_utc?: string;
   labels?: Record<string, string>;
   empty_message?: string;

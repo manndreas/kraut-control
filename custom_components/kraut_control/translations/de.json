@@ -33,6 +33,15 @@
         "worst_case": "Worst-Case / Spitzenwert-Schutz"
       }
     },
+    "sensor_placement": {
+      "options": {
+        "canopy": "Blätterdach (Hauptregelung & Übertemperaturschutz)",
+        "upper": "Oben (nahe Lampe / Abluft)",
+        "lower": "Unten (unter dem Blätterdach / nahe Substrat)",
+        "controller_probe": "Controller-Sonde (integrierter Zelt-Controller)",
+        "monitor_only": "Nur Überwachung (nur Diagramm & UI, nicht für Regelung)"
+      }
+    },
     "standby_release_policy": {
       "options": {
         "release_only": "Steuerung freigeben (Hausautomation übernimmt)",
@@ -235,13 +244,18 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Wähle, ob du Regelparameter anpassen, optionale Sensoren verknüpfen, Kamera & Zeitraffer einrichten oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
+        "description": "Wähle, ob du Regelparameter anpassen, Sensorpositionen zuweisen, optionale Sensoren verknüpfen, Kamera & Zeitraffer einrichten oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
         "menu_options": {
           "tuning": "Regelung, Blatt-VPD & Nachtruhe",
+          "sensor_placements": "Sensorpositionierung (Blätterdach / Oben / Unten)",
           "auxiliary_sensors": "Optionale Zusatzsensoren",
           "camera": "Kamera & Zeitraffer",
           "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
         }
+      },
+      "sensor_placements": {
+        "title": "Sensorpositionierung",
+        "description": "Lege für jede physische Temperatur-/Feuchtesonde fest, wo sie im Zelt hängt. Blätterdach-Sonden steuern P3-Blatt-VPD und P1/P0-Übertemperaturschutz; Blätterdach + Unten überwachen P1-Schimmel-/Taupunktschutz; Nur-Überwachung-Sonden erscheinen nur im Diagramm ohne Einfluss auf Regelung oder Sicherheit."
       },
       "tuning": {
         "title": "Regelung, Blatt-VPD & Nachtruhe",
@@ -254,7 +268,7 @@
           "electricity_price_per_kwh": "Strompreis pro kWh"
         },
         "data_description": {
-          "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt. „Blätterdach-Priorität“ gewichtet jeweils den ersten ausgewählten Temperatur- und Luftfeuchtesensor 3× stärker als weitere Sonden.",
+          "fusion_strategy": "Gewichtung mehrerer Regelsonden im Zelt für P3-Klimaziele. Schutzfunktionen bleiben immer konservativ (P1-Schimmelschutz prüft Blätterdach + Unten; P1/P0-Temperaturschutz prüft zuerst Blätterdach; Nur-Überwachung-Sonden werden ausgeschlossen).",
           "autoflower_hours_on": "Lichtstunden pro Tag über alle Wachstums- und Blütephasen bei Autoflowers.",
           "propagation_dome_used": "Erlaubt höhere Sämlings-Sollwerte ohne Sättigung des Zelt-Aktivkohlefilters.",
           "manual_hold_minutes": "Minuten, für die ein manuell verstellter Aktor pausiert, bevor der Autopilot übernimmt.",

@@ -25,6 +25,7 @@ from ..const import (
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
@@ -39,10 +40,13 @@ from ..const import (
     CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SENSOR_PLACEMENTS,
     CONF_SHADING_COVERS,
+    CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_STRATIFICATION_ADVISOR_PCT,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SETUP_ADVISOR_WARMUP_HOURS,
     SUBENTRY_TYPE_DEVICE_BINDING,
@@ -53,7 +57,13 @@ from ..const import (
 )
 from ..engine.action_hints import count_climate_action_hints
 from ..engine.capacity import is_appliance_oversized, is_exhaust_oversized
-from ..engine.models import ActuatorRole, GrowthPhase, RoleLoadCounters, UnmetDemandCounters
+from ..engine.models import (
+    ActuatorRole,
+    GrowthPhase,
+    RoleLoadCounters,
+    SensorPlacement,
+    UnmetDemandCounters,
+)
 from ..i18n import format_number, normalize_language, t
 from ..identifiers import entry_display_name
 from ..runs.export_schema import (
@@ -68,6 +78,7 @@ from ..runs.export_schema import (
     ExportSetupTier,
     ExportSetupTierCode,
 )
+from ..telemetry import resolve_sensor_placement
 from .capabilities import (
     TIER_NONE,
     TIER_ON_OFF,
@@ -136,6 +147,8 @@ _RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
     "add_lung_room_sensors": "lung_room",
     "add_outdoor_humidity_sensor": "safety_sensors",
     "ambiguous_device_binding": "circulation",
+    "no_canopy_probe_assigned": "safety_sensors",
+    "vertical_stratification_detected": "circulation",
 }
 
 
@@ -1104,7 +1117,38 @@ def _collect_climate_recommendations(
         and max(dehum_pct, hum_pct, cool_pct, sat_hum_pct, conflict_pct) >= 10.0
     ):
         recs.append(HardwareRecommendation(code="add_lung_room_sensors", priority="P3"))
+    strat_pct = _bounded_pct(unmet_demand.stratification_hours, observed)
+    if strat_pct >= DEFAULT_STRATIFICATION_ADVISOR_PCT:
+        recs.append(
+            HardwareRecommendation(
+                code="vertical_stratification_detected",
+                priority="P3",
+                observed_pct=strat_pct,
+                observed_hours=observed,
+            )
+        )
     return recs, suppressed_room_ok
+
+
+def _is_missing_canopy_probe_assignment(entry: ConfigEntry[Any]) -> bool:
+    """Return True when explicit sensor placements leave no canopy temp/RH probe assigned."""
+    raw_placements = entry.options.get(CONF_SENSOR_PLACEMENTS)
+    if not isinstance(raw_placements, Mapping) or not raw_placements:
+        return False
+    has_climate_probes = False
+    for list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
+        raw_list = entry.data.get(list_key, ())
+        valid_ids = [
+            eid.strip() for eid in (raw_list or ()) if isinstance(eid, str) and eid.strip()
+        ]
+        for idx, eid in enumerate(valid_ids):
+            has_climate_probes = True
+            if (
+                resolve_sensor_placement(eid, index=idx, sensor_placements=raw_placements)
+                is SensorPlacement.CANOPY
+            ):
+                return False
+    return has_climate_probes
 
 
 def evaluate_setup_advisor(
@@ -1149,6 +1193,10 @@ def evaluate_setup_advisor(
                 event_count=len(binding_resolution.ambiguous_groups),
             )
         )
+
+    # Immediate hint when explicit placements leave no canopy probe for P3/P1/P0 control.
+    if _is_missing_canopy_probe_assignment(entry):
+        recs.append(HardwareRecommendation(code="no_canopy_probe_assigned", priority="P3"))
 
     outdoor_eid = _opt_str(entry.options.get(CONF_OUTDOOR_WEATHER_ENTITY))
     outdoor_hum_eid = _opt_str(entry.options.get(CONF_OUTDOOR_HUMIDITY_SENSOR))

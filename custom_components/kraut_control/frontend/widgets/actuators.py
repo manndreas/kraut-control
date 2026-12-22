@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
@@ -21,11 +21,25 @@ from ...adapters import (
     RoomVentilationAdapter,
     SwitchedPowerAdapter,
 )
-from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME
-from ...engine import ActuatorCommand, ActuatorRole, LimitInfo, OperatingMode, command_rank
+from ...const import (
+    CONF_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_SENSOR_PLACEMENTS,
+    CONF_TEMP_SENSORS,
+    CONF_ZONE_NAME,
+)
+from ...engine import (
+    ActuatorCommand,
+    ActuatorRole,
+    LimitInfo,
+    OperatingMode,
+    SensorPlacement,
+    command_rank,
+)
 from ...entity_state import is_state_unavailable
-from ...i18n import normalize_language, t_or, t_section
+from ...i18n import format_number, normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
+from ...telemetry import read_sensor_list
 from ..schemas import (
     ActuatorCapabilityKind,
     ActuatorCapacityState,
@@ -33,7 +47,10 @@ from ..schemas import (
     ActuatorLimitInfo,
     ActuatorOverviewDevice,
     ActuatorOverviewPayload,
+    ActuatorOverviewSensor,
     ActuatorScope,
+    ClimateProbeMetric,
+    SensorPlacementKind,
 )
 from .common import (
     _build_entry_entity_map,
@@ -648,6 +665,65 @@ def _collect_ranked_commands(
     return ranked
 
 
+def _build_tent_sensor_rows(
+    hass: HomeAssistant,
+    *,
+    entry_data: Mapping[str, Any],
+    entry_options: Mapping[str, Any],
+    now_utc: datetime,
+    lang: str,
+    labels: dict[str, str],
+) -> list[ActuatorOverviewSensor]:
+    """Serialize configured tent climate probes with placement badges for Devices & Control."""
+    raw_placements = entry_options.get(CONF_SENSOR_PLACEMENTS)
+    placements: Mapping[str, Any] | None = (
+        raw_placements if isinstance(raw_placements, Mapping) else None
+    )
+    temp_samples = read_sensor_list(
+        hass,
+        entry_data.get(CONF_TEMP_SENSORS, ()),
+        is_temperature=True,
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+    rh_samples = read_sensor_list(
+        hass,
+        entry_data.get(CONF_HUMIDITY_SENSORS, ()),
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+    rows: list[ActuatorOverviewSensor] = []
+    metric_batches: tuple[tuple[ClimateProbeMetric, tuple[Any, ...]], ...] = (
+        ("temp", temp_samples),
+        ("rh", rh_samples),
+    )
+    for metric, samples in metric_batches:
+        for sample in samples:
+            p_val: SensorPlacementKind = sample.placement.value
+            if sample.is_stale:
+                val_label = labels.get("state_stale", labels["state_unavailable"])
+            elif not sample.is_available or sample.value is None:
+                val_label = labels["state_unavailable"]
+            elif metric == "temp":
+                val_label = f"{format_number(sample.value, lang, decimals=1)} °C"
+            else:
+                val_label = f"{format_number(sample.value, lang, decimals=0)} %"
+            rows.append(
+                {
+                    "entity_id": sample.sensor_id,
+                    "name": _friendly_name(hass, sample.sensor_id),
+                    "metric": metric,
+                    "placement": p_val,
+                    "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
+                    "is_control": sample.placement is not SensorPlacement.MONITOR_ONLY,
+                    "value_label": val_label,
+                    "is_unavailable": not sample.is_available,
+                    "is_stale": sample.is_stale,
+                }
+            )
+    return rows
+
+
 def build_actuator_overview_response(
     hass: HomeAssistant,
     *,
@@ -795,8 +871,20 @@ def build_actuator_overview_response(
 
     excluded_count = sum(1 for d in devices if d["excluded"])
     manual_hold_count = sum(1 for d in devices if d["control_state"] == "manual_hold")
+    sensors = (
+        _build_tent_sensor_rows(
+            hass,
+            entry_data=entry.data,
+            entry_options=entry.options,
+            now_utc=now_utc,
+            lang=resolved_lang,
+            labels=card_labels,
+        )
+        if clean_scope in ("all", "tent")
+        else []
+    )
 
-    return {
+    payload: ActuatorOverviewPayload = {
         "found": True,
         "entry_id": entry.entry_id,
         "growbox": entry_display_name(entry),
@@ -813,3 +901,6 @@ def build_actuator_overview_response(
         "devices": devices,
         "labels": card_labels,
     }
+    if sensors:
+        payload["sensors"] = sensors
+    return payload

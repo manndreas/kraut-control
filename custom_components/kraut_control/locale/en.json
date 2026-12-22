@@ -75,6 +75,7 @@
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
       "canopy_circulation": "canopy airflow",
       "canopy_baseline_breeze": "canopy baseline airflow",
+      "stratification_mixing_boost": "vertical stratification mixing boost",
       "drying_gentle_circulation": "gentle drying circulation",
       "drying_gentle_anti_case_hardening": "gentle drying circulation",
       "vpd_humidifying": "VPD humidification",
@@ -464,7 +465,17 @@
     "capacity_at_capacity": "At capacity",
     "capacity_at_capacity_tooltip": "Running continuously at maximum useful output while climate remains out of target.",
     "capacity_idle_overshoot": "Short-cycling / oversized",
-    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected."
+    "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected.",
+    "sensors_heading": "Climate Sensors",
+    "state_stale": "Stale",
+    "sensor_monitor_only_note": "UI only"
+  },
+  "sensor_placements": {
+    "canopy": "Canopy",
+    "upper": "Upper",
+    "lower": "Lower",
+    "controller_probe": "Controller probe",
+    "monitor_only": "Monitor only"
   },
   "journal_card": {
     "title": "Grow Journal & Timeline",
@@ -773,6 +784,14 @@
         "title": "Clarify multi-entity device wiring",
         "reason": "{count} device(s) share multiple selected control and switch/mode entities that could not be matched automatically — add a Device Wiring subentry (or keep only the primary speed entity selected) so KrautControl drives each physical fan cleanly."
       },
+      "no_canopy_probe_assigned": {
+        "title": "Assign a canopy climate probe",
+        "reason": "Explicit sensor placements are configured, but no temperature or humidity probe is assigned to Canopy — KrautControl falls back to remaining control probes; assigning a canopy-level probe improves Leaf VPD accuracy and thermal light protection."
+      },
+      "vertical_stratification_detected": {
+        "title": "Vertical climate stratification detected",
+        "reason": "Vertical temperature (> 3 °C) or humidity (> 10 %) stratification persisted for {pct}% of {observed} h — aim circulation fans across the canopy boundary, raise circulation ceiling slightly, or shield upper probes from direct lamp heat."
+      },
       "frequent_manual_action_hints": {
         "title": "Frequent manual ventilation hints (info)",
         "reason": "Live manual ventilation or climate hints triggered {count} times over the last {observed} h — adding Lung-Room ventilation automation or dedicated climate conditioning can reduce manual interventions."
@@ -994,6 +1013,13 @@
     "legend_hard_max_rh": "Mold ceiling",
     "legend_akf_max_rh": "Mold / Carbon ceiling",
     "legend_min_max": "Min–Max range",
+    "legend_probe_spread": "Probe spread",
+    "toggle_sensors": "Sensors",
+    "stratification_chip": "ΔT {delta}",
+    "stratification_rh_chip": "ΔRH {delta}",
+    "stratification_tip": "Vertical gradient between upper/canopy and lower probes: {detail}",
+    "stratification_top_bottom": "Top {top} ↔ Bottom {bottom}",
+    "tooltip_probes": "Probes",
     "tooltip_day": "Day",
     "tooltip_night": "Night",
     "tooltip_target": "Target",

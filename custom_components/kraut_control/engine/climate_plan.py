@@ -16,6 +16,7 @@ from ..const import (
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
     DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_ROOM_TO_TENT_GAIN,
+    DEFAULT_STRATIFICATION_BOOST_STEP_PCT,
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -23,6 +24,7 @@ from ..const import (
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
 )
 from .capacity import CapacityTickSignals, evaluate_capacity_diagnostics
+from .fusion import is_zone_stratified
 from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung_demand
 from .models import (
     ActuatorCommand,
@@ -52,6 +54,7 @@ from .photoperiod import (
     is_time_in_window,
 )
 from .psychrometrics import (
+    compute_psychrometrics,
     does_intake_worsen_dryness,
     estimate_rh_at_temperature_pct,
     evaluate_ventilation_feasibility,
@@ -699,14 +702,34 @@ def _evaluate_climate_needs(
     mold_risk = False
     akf_ceiling_hit = False
     if ctx.grow_metrics is not None:
-        mold_risk = (
-            ctx.grow_metrics.condensation_risk
-            or ctx.grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
+        # P1 mold/dew-point always evaluates worst-case across canopy + lower (never less
+        # conservative than fused grow_metrics regardless of P3 fusion_strategy).
+        gb = snapshot.growbox
+        mold_rh = (
+            max(ctx.grow_metrics.relative_humidity_pct, gb.mold_relative_humidity_pct)
+            if gb.mold_relative_humidity_pct is not None
+            else ctx.grow_metrics.relative_humidity_pct
         )
-        akf_ceiling_hit = (
-            targets.akf_rh_cap_active
-            and ctx.grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
+        mold_temp = (
+            min(ctx.grow_metrics.air_temp_c, gb.mold_temperature_c)
+            if gb.mold_temperature_c is not None
+            else ctx.grow_metrics.air_temp_c
         )
+        mold_condensation = ctx.grow_metrics.condensation_risk
+        if not mold_condensation and (
+            mold_rh > ctx.grow_metrics.relative_humidity_pct
+            or mold_temp < ctx.grow_metrics.air_temp_c
+        ):
+            leaf_delta = ctx.grow_metrics.leaf_temp_c - ctx.grow_metrics.air_temp_c
+            mold_psych = compute_psychrometrics(
+                mold_temp,
+                mold_rh,
+                leaf_temp_c=min(mold_temp, mold_temp + leaf_delta),
+                min_dew_point_spread_c=targets.min_dew_point_spread_c,
+            )
+            mold_condensation = mold_psych.condensation_risk
+        mold_risk = mold_condensation or mold_rh > targets.effective_max_rh_pct
+        akf_ceiling_hit = targets.akf_rh_cap_active and mold_rh > targets.effective_max_rh_pct
         if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
             safety_events.append(
                 SafetyEvent(
@@ -717,11 +740,16 @@ def _evaluate_climate_needs(
             )
 
     # Engage P1 thermal override even during lights-off or without grow lights, so quiet-hours
-    # fan caps are lifted whenever tent temperature exceeds the thermal dimming threshold.
+    # fan caps are lifted whenever canopy thermal temperature exceeds the thermal dimming start.
+    thermal_temp_c = (
+        snapshot.growbox.thermal_temperature_c
+        if snapshot.growbox.thermal_temperature_c is not None
+        else t_tent
+    )
     high_temp_override = ctx.light_decision.thermal_dimming_active or (
-        t_tent is not None
+        thermal_temp_c is not None
         and not ctx.light_decision.thermal_shutoff_active
-        and t_tent > cfg.thermal_dim_start_c
+        and thermal_temp_c > cfg.thermal_dim_start_c
         and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
     )
 
@@ -1424,6 +1452,7 @@ def _compute_circulation_commands(
     in_quiet: bool,
     heat_boost: bool = False,
     high_temp_override: bool = False,
+    stratification_boost: bool = False,
 ) -> list[ActuatorCommand]:
     """Compute canopy circulation breeze commands with Drying anti-case-hardening lock (CG-16)."""
     cfg = snapshot.config
@@ -1476,6 +1505,14 @@ def _compute_circulation_commands(
     elif rh_boost or heat_boost:
         circ_pct = round(comfort_max_circ, 1)
         circ_reason = "humidity_spike_canopy_boost" if rh_boost else "heat_spike_canopy_boost"
+        circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
+    elif stratification_boost:
+        # Gentle P3 mixing bump when vertical ΔT/ΔRH stratification is detected; respects quiet cap.
+        circ_pct = round(
+            min(comfort_max_circ, effective_min_circ + DEFAULT_STRATIFICATION_BOOST_STEP_PCT),
+            1,
+        )
+        circ_reason = "stratification_mixing_boost"
         circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
     else:
         circ_pct = round(min(comfort_max_circ, effective_min_circ), 1)
@@ -1742,7 +1779,8 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         ctx,
         heat_limited_light_cut_pct,
     )
-    # CG-16: Canopy circulation reacts to heat spikes when cooling authority is exhausted / P1.
+    # CG-16 & #23: Canopy circulation reacts to heat spikes, mold risk, and vertical stratification.
+    stratified_now = is_zone_stratified(snapshot.growbox)
     commands.extend(
         _compute_circulation_commands(
             snapshot,
@@ -1753,6 +1791,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             high_temp_override=(
                 needs.high_temp_override or ctx.light_decision.thermal_shutoff_active
             ),
+            stratification_boost=stratified_now,
         )
     )
 
@@ -2303,6 +2342,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             user_capped_exhaust=exhaust_has_upper_limit and exhaust_upper_oob,
             user_capped_circulation=circ_limit_oob,
             user_capped_light=light_limit_oob,
+            stratified=stratified_now,
         ),
         safety_events=tuple(plan_safety_events),
         climate_conflict=climate_conflict,

@@ -1213,3 +1213,157 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     vi.useRealTimers();
   }
 });
+
+test("Lit Climate Chart card renders control-probe spread band, Sensors toggle overlay, and stratification chip (#23)", async () => {
+  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+    typeof KrautControlClimateChartCard
+  >;
+  document.body.appendChild(el);
+  try {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const payload: ClimateTargetsPayload = {
+      found: true,
+      language: "en",
+      entry_id: "e1",
+      growbox: "Multi-Probe Tent",
+      phase: "early_flower",
+      phase_label: "Early Flower",
+      entities: {
+        vpd: "sensor.tent_vpd",
+        temp: "sensor.tent_temp",
+        rh: "sensor.tent_rh",
+      },
+      live: { vpd_kpa: 1.1, temp_c: 24.5, rh_pct: 55.0 },
+      targets: {
+        vpd_kpa: [1.0, 1.3],
+        day_temp_c: [23.0, 26.0],
+        night_temp_c: [19.0, 22.0],
+        rh_pct: [45.0, 55.0],
+        hard_max_rh_pct: 65.0,
+      },
+      photoperiod: {
+        mode: "normal",
+        is_lights_on: true,
+        lights_on_minutes: 360,
+        hours_on: 12,
+      },
+      dark_intervals: [],
+      probes: [
+        {
+          entity_id: "sensor.probe_canopy_t",
+          name: "Canopy Probe",
+          metric: "temp",
+          placement: "canopy",
+          placement_label: "Canopy",
+          is_control: true,
+          value: 26.5,
+        },
+        {
+          entity_id: "sensor.probe_lower_t",
+          name: "Lower Probe",
+          metric: "temp",
+          placement: "lower",
+          placement_label: "Lower",
+          is_control: true,
+          value: 22.8,
+        },
+        {
+          entity_id: "sensor.probe_mon_t",
+          name: "Shelf Monitor",
+          metric: "temp",
+          placement: "monitor_only",
+          placement_label: "Monitor only",
+          is_control: false,
+          value: 29.0,
+        },
+      ],
+      stratification: {
+        temp_delta_c: 3.7,
+        temp_top_c: 26.5,
+        temp_bottom_c: 22.8,
+        rh_delta_pct: -8.0,
+        rh_top_pct: 50.0,
+        rh_bottom_pct: 58.0,
+        is_stratified: true,
+      },
+      server_now_utc: new Date(nowSec * 1000).toISOString(),
+    };
+
+    const fetchedBatches: string[][] = [];
+    el.setConfig({ growbox: "Multi-Probe Tent", default_metric: "temp", default_range: "24h" });
+    el.hass = {
+      language: "en",
+      states: {
+        "sensor.tent_vpd": { state: "1.1" },
+        "sensor.tent_temp": { state: "24.5" },
+        "sensor.tent_rh": { state: "55.0" },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/climate_targets") {
+          return payload as unknown as T;
+        }
+        if (msg.type === "history/history_during_period") {
+          fetchedBatches.push(msg.entity_ids as string[]);
+          return {
+            "sensor.tent_temp": [
+              { s: "24.2", lu: nowSec - 7200 },
+              { s: "24.5", lu: nowSec - 3600 },
+              { s: "24.6", lu: nowSec - 60 },
+            ],
+            "sensor.probe_canopy_t": [
+              { s: "26.2", lu: nowSec - 7200 },
+              { s: "26.5", lu: nowSec - 60 },
+            ],
+            "sensor.probe_lower_t": [
+              { s: "22.5", lu: nowSec - 7200 },
+              { s: "22.8", lu: nowSec - 60 },
+            ],
+            "sensor.probe_mon_t": [
+              { s: "28.8", lu: nowSec - 7200 },
+              { s: "29.0", lu: nowSec - 60 },
+            ],
+          } as unknown as T;
+        }
+        return {} as unknown as T;
+      },
+    };
+    await new Promise((r) => setTimeout(r, 20));
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    // Single batch history fetch included fused + all 3 probes
+    assert.deepEqual(fetchedBatches[0], [
+      "sensor.tent_temp",
+      "sensor.probe_canopy_t",
+      "sensor.probe_lower_t",
+      "sensor.probe_mon_t",
+    ]);
+
+    // Subtle control-probe spread band rendered; probe lines stay hidden until toggled
+    assert.ok(root.querySelector("path.cc-spread-band"));
+    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
+
+    // Stratification chip highlighted as warning
+    const stratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
+    assert.ok(stratChip);
+    assert.ok(stratChip.textContent?.includes("3.7"));
+
+    // Toggle "Sensors" ON -> renders all 3 probe lines + probe key + hover probe readings
+    const toggleBtn = root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!;
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
+    toggleBtn.click();
+    await el.updateComplete;
+
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "true");
+    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 3);
+    assert.equal(root.querySelectorAll(".cc-probe-key-item").length, 3);
+
+    // Keyboard hover renders per-probe breakdown inside crosshair tooltip
+    const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await el.updateComplete;
+    assert.equal(root.querySelectorAll(".cc-tt-probe-row").length, 3);
+  } finally {
+    el.remove();
+  }
+});

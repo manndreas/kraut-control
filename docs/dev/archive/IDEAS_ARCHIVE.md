@@ -24,6 +24,7 @@ Original idea numbers are preserved so references from
 | **18** | Setup Capabilities Overview & Data-Driven Hardware Recommendations | `M` | `v0.10.0` |
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
 | **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
+| **23** | Sensor Placement, Per-Channel Safety Fusion & Vertical Stratification | `M`–`L` | `Unreleased` |
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
@@ -307,3 +308,25 @@ Original idea numbers are preserved so references from
   metadata, and a calm localized *"Pre-cooling Lung Room (… → … °C) to assist
   tent"* status subtitle on `sensor.<room>_room_status` and the Lung Room
   status card with zero new entities.
+
+### 23. Sensor Placement for Temperature / Humidity Probes
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Effort:** `M`–`L`
+- **Summary:** Added a dynamic **Sensor Placement** options step grouped per
+  physical Home Assistant device (`sensor_placements: {entity_id: placement}`
+  supporting `canopy`, `upper`, `lower`, `controller_probe`, and
+  `monitor_only`; retired unused `ambient`; list-order defaults preserved when
+  absent). Upgraded `engine/fusion.py`, `engine/controller.py`,
+  `engine/climate_plan.py`, and `coordinator/read_models.py` with per-channel
+  semantics (`P3` control keeps `fusion_strategy`, `P1` mold/dew-point always
+  uses worst-case across `canopy` + `lower`, `P1`/`P0` thermal protection uses
+  `canopy` first with `upper → controller_probe → lower` fallback and
+  `sensor_degraded`, and `monitor_only` is strictly excluded from fusion,
+  outlier checks, safety, and fault alerts). Added vertical stratification
+  detection (`ΔT > 3.0 °C` or `ΔRH > 10.0%`, `STORAGE_MINOR_VERSION` 20) with a
+  gentle bounded `P3` circulation mixing boost (`stratification_mixing_boost`),
+  Setup Advisor hints (`no_canopy_probe_assigned` and
+  `vertical_stratification_detected`), Climate History control-probe spread
+  band + *"Sensors"* legend toggle + `ΔT` chip, *Devices & Control* **Climate
+  Sensors** placement list, and bilingual Field Guide Ch. 03 & 10 updates.

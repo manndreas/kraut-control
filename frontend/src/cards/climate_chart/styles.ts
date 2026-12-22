@@ -560,6 +560,38 @@ export const CLIMATE_CHART_STYLES = css`
     color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums;
   }
+  .cc-tt-probes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 3px;
+    padding-top: 4px;
+    border-top: 1px solid var(--kc-divider);
+  }
+  .cc-tt-probe-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cc-tt-probe-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .cc-tt-probe-lbl {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--secondary-text-color);
+  }
+  .cc-tt-probe-val {
+    font-weight: 600;
+    flex-shrink: 0;
+  }
 
   /* ── Tier 4: Separated Lightweight Legend ───────────────────────────────── */
   /* Fixed min-height across all metrics/ranges prevents height shifts when legend items wrap. */
@@ -624,11 +656,103 @@ export const CLIMATE_CHART_STYLES = css`
     border: 1px solid
       color-mix(in srgb, var(--cc-accent, #0ea5e9) 55%, transparent);
   }
+  .cc-swatch.is-spread {
+    background: color-mix(
+      in srgb,
+      var(--cc-accent, #0ea5e9) 16%,
+      transparent
+    );
+    border: 1px dashed
+      color-mix(in srgb, var(--cc-accent, #0ea5e9) 48%, transparent);
+  }
   .cc-swatch.is-ceil {
     width: 14px;
     height: 0;
     border-radius: 0;
     border-top: 2px dashed var(--error-color, #e53935);
+  }
+  .cc-strat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    color: var(--primary-text-color);
+    font-weight: 600;
+    font-size: var(--kc-font-xs, 0.78rem);
+    line-height: 1.35;
+    --mdc-icon-size: 13px;
+  }
+  .cc-strat-chip.is-warn {
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 55%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, transparent);
+  }
+  .cc-strat-chip.is-warn ha-icon {
+    color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
+  }
+  .cc-strat-chip kc-tooltip {
+    --kc-tip-size: 14px;
+    --kc-tip-font-size: 9px;
+    --kc-tip-gap: 0px;
+  }
+  .cc-sensors-toggle {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    padding: 1px 8px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    color: var(--secondary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs, 0.78rem);
+    font-weight: 600;
+    line-height: 1.35;
+    cursor: pointer;
+    --mdc-icon-size: 13px;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+  .cc-sensors-toggle:hover {
+    border-color: var(--primary-color, #03a9f4);
+    color: var(--primary-text-color);
+  }
+  .cc-sensors-toggle.is-active {
+    border-color: color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, transparent);
+    background: color-mix(in srgb, var(--cc-accent, #0ea5e9) 14%, transparent);
+    color: var(--primary-text-color);
+  }
+  .cc-probe-key {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding-top: 4px;
+    font-size: var(--kc-font-xs, 0.78rem);
+    color: var(--secondary-text-color);
+  }
+  .cc-probe-key-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .cc-probe-key-line {
+    width: 14px;
+    height: 0;
+    border-top: 2px solid currentColor;
+    flex-shrink: 0;
+  }
+  .cc-probe-key-line.is-upper,
+  .cc-probe-key-line.is-lower {
+    border-top-style: dashed;
+  }
+  .cc-probe-key-line.is-controller_probe,
+  .cc-probe-key-line.is-monitor_only {
+    border-top-style: dotted;
   }
 
   /* ── Calm Plot-Area Fallback States & Card Skeleton (uses KC_CARD_CHROME_STYLES .kc-empty-box) ── */
@@ -706,6 +830,7 @@ export const CLIMATE_CHART_STYLES = css`
     button.cc-phase-btn,
     .cc-tab,
     .cc-more-info-btn,
+    .cc-sensors-toggle,
     .cc-chart-shell {
       transition: none;
     }

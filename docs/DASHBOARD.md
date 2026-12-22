@@ -76,7 +76,9 @@ hashed card chunks on demand):
     to Field Guide Ch. 10, compact **"Limited"** row chips with unconstrained
     target tooltip and 1-tap `more-info` drill-down to the governing setting,
     **"At capacity"** / **"Short-cycling / oversized"** row chips when capacity
-    diagnostics trigger, pause/extend/resume controls, fault/pause badges, and
+    diagnostics trigger, pause/extend/resume controls, fault/pause badges,
+    a **Climate Sensors** list with per-probe placement badges (`Canopy`,
+    `Upper`, `Lower`, `Controller probe`, `Monitor only`), and
     `Resume all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
     offsets).
   - **Live Manual Action Hints (Status & Overview cards):** Whenever a
@@ -239,7 +241,10 @@ automatically via WebSocket:
   Interactive Recorder history chart with selectable `Leaf VPD | Temp | RH`
   tabs, integrated live horizontal target gauge, `6h` / `24h` / `7d` range
   buttons, active target band shading, dark-period intervals, mold/carbon-filter
-  ceiling markers, keyboard/touch scrubbing, and instant WebSocket push updates.
+  ceiling markers, subtle min–max control-probe spread band and optional
+  **"Sensors"** legend toggle for per-placement probe lines on multi-probe
+  tents, compact `ΔT` vertical stratification chip with top↔bottom tooltip,
+  keyboard/touch scrubbing, and instant WebSocket push updates.
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live

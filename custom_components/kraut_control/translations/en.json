@@ -33,6 +33,15 @@
         "worst_case": "Worst-case / Peak guard"
       }
     },
+    "sensor_placement": {
+      "options": {
+        "canopy": "Canopy (primary control & thermal protection)",
+        "upper": "Upper (near lamp / exhaust)",
+        "lower": "Lower (below canopy / near substrate)",
+        "controller_probe": "Controller probe (integrated tent controller)",
+        "monitor_only": "Monitor only (chart & UI only, excluded from control)"
+      }
+    },
     "standby_release_policy": {
       "options": {
         "release_only": "Release control (house automation resumes)",
@@ -235,13 +244,18 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Choose whether to tune control parameters, link optional sensors, configure camera & timelapse, or finish / start a grow run.",
+        "description": "Choose whether to tune control parameters, assign sensor placements, link optional sensors, configure camera & timelapse, or finish / start a grow run.",
         "menu_options": {
           "tuning": "Control, Leaf VPD & Quiet Hours",
+          "sensor_placements": "Sensor Placement (Canopy / Upper / Lower)",
           "auxiliary_sensors": "Optional Auxiliary Sensors",
           "camera": "Camera & Timelapse",
           "manage_run": "Manage Grow Run (Finish / Start New)"
         }
+      },
+      "sensor_placements": {
+        "title": "Sensor Placement",
+        "description": "Assign where each physical temperature/humidity probe is mounted inside the tent. Canopy probes drive P3 Leaf VPD and P1/P0 thermal protection; Canopy + Lower protect against P1 mold/dew-point; Monitor-only probes appear in charts without affecting control or safety."
       },
       "tuning": {
         "title": "Control, Leaf VPD & Quiet Hours",
@@ -254,7 +268,7 @@
           "electricity_price_per_kwh": "Electricity price per kWh"
         },
         "data_description": {
-          "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted. Canopy priority gives the first selected temperature sensor and the first selected humidity sensor 3x weight over additional probes.",
+          "fusion_strategy": "How multiple control probes in the tent are combined for P3 climate targets. Safety guards always stay conservative (P1 mold checks Canopy + Lower; P1/P0 thermal checks Canopy first; Monitor-only probes are excluded).",
           "autoflower_hours_on": "Daily light hours maintained across all veg and flower phases for autoflowers.",
           "propagation_dome_used": "Allows higher seedling humidity presets without saturating the tent carbon filter.",
           "manual_hold_minutes": "Minutes an actuator pauses automatic control after you adjust it manually.",
