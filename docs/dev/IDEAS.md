@@ -261,9 +261,11 @@ and post-`v1.0` subsystems.
     plus filter chips (*Changed from default*, *Live controls*, *Expert*) with
     tier breadcrumbs.
 - **Stages:**
-  - **Stage 0 (`S`):** Settings map table in `docs/CONTROLS.md`, options menu
-    regrouping/wording alignment, and a *"Where is …?"* section in the Field
-    Guide setup tab.
+  - **Stage 0 (`S`, shipped):** Settings map table in `docs/CONTROLS.md`
+    (cross-linked from `docs/SETUP.md` and `docs/DASHBOARD.md`), aligned
+    Options-menu titles and guidance wording in EN/DE, and a collapsed
+    searchable *"Where is each setting?"* quick-reference panel in the Field
+    Guide **My Setup** tab.
   - **Stage 1 (`M`, read-only hub):** Declarative backend settings catalog
     served via typed WS (`schemas.py` → `ws_types.ts`) and lazy-loaded
     admin-only `custom:kraut-control-settings-card` (`scope: all | growbox |

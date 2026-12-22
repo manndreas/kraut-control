@@ -80,7 +80,9 @@ hashed card chunks on demand):
     a **Climate Sensors** list with per-probe placement badges (`Canopy`,
     `Upper`, `Lower`, `Controller probe`, `Monitor only`), and
     `Resume all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
-    offsets).
+    offsets). See [Where is each setting?](./CONTROLS.md#where-is-each-setting)
+    for a complete lookup of live dashboard controls versus Options, Reconfigure,
+    and Sub-entry settings.
   - **Live Manual Action Hints (Status & Overview cards):** Whenever a
     persistent (`>= 10 min`) manual intervention can help while automation is
     absent or at capacity (such as opening a window when outdoor air is
@@ -158,8 +160,8 @@ your first growbox is set up — no YAML copy-pasting required.
   directly inside the **Grow Journal** export drawer without exposing public
   files under `www/`.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
-  dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
-  VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to
+  dashboard in Home Assistant sidebar** off under **Configure → Control, Quiet
+  Hours, Expert Offsets & Dashboard** (with multiple growboxes, disable it on all growboxes to
   hide the shared sidebar entry).
 - To hide the contextual **Field Guide · Phase Tip** card and the **Field
   Guide** tab for a minimalist cockpit, toggle **Show Kraut Field Guide &

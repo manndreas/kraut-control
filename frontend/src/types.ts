@@ -204,6 +204,19 @@ export interface GlossaryItem {
   file: string;
 }
 
+export type SettingsFinderSource =
+  "live_control" | "options" | "reconfigure" | "subentry" | "dashboard";
+
+export interface SettingsFinderItem {
+  id: string;
+  topic: string;
+  source: SettingsFinderSource;
+  path: string;
+  examples: string;
+  keywords?: string;
+  effect: string;
+}
+
 export interface FieldGuideUiStrings {
   title: string;
   tent_selector_label: string;
@@ -418,6 +431,13 @@ export interface FieldGuideUiStrings {
   setup_col_details: string;
   setup_recipes_link: string;
   setup_ch00_link: string;
+  setup_where_title?: string;
+  setup_where_intro?: string;
+  setup_where_search_placeholder?: string;
+  setup_where_search_clear?: string;
+  setup_where_empty?: string;
+  setup_where_reset?: string;
+  setup_where_sources?: Partial<Record<SettingsFinderSource, string>>;
 }
 
 export interface FieldGuideLocale {
@@ -429,6 +449,7 @@ export interface FieldGuideLocale {
   triage_zones: TriageZone[];
   chapters: HandbookChapter[];
   glossary: GlossaryItem[];
+  settings_map?: SettingsFinderItem[];
 }
 
 export interface LiveZoneReading {

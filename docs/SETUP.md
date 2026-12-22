@@ -164,18 +164,27 @@ time:
 
 ## Reconfiguring & Tuning Options
 
+> **Looking for a specific setting?** See the topic-grouped
+> [Where is each setting?](./CONTROLS.md#where-is-each-setting) lookup table in
+> [Controls & Entities](./CONTROLS.md) (also available as a searchable quick
+> reference inside the Field Guide's **My Setup** tab).
+
 - Use **Reconfigure** on a growbox (or on any subentry) to change bound hardware
-  entities or core settings.
+  entities, `lights_on_time`, or core setup fields.
+- Adjust day-to-day limits and offsets (**Minimum/Maximum exhaust & circulation
+  speed**, **Canopy breeze variation**, **Day/Night temperature & Leaf VPD
+  offsets**, **Maximum grow-light intensity**, **Quiet-hours schedule** switch)
+  live on the Growbox device or dashboard without reloading.
 - Select **Configure** (gear icon) on a growbox for:
-  - **Control, Leaf VPD & Quiet Hours:** Core tuning (multi-sensor fusion
-    strategy, autoflower hours, propagation dome toggle, manual override hold
-    minutes, electricity price per `kWh`) plus collapsible sections for
-    **Bedroom quiet hours** (with separate exhaust and circulation caps),
-    **Expert offsets & delays** (day/night leaf temperature offsets, minimum
-    LED dim percentage, tent door debounce delay), and **Dashboard, Field Guide
-    & auto-export** (sidebar dashboard registration, contextual Field Guide
-    tips, automatic grow-report export and format).
-  - **Sensor Placement (Canopy / Upper / Lower):** Dynamically groups configured
+  - **Control, Quiet Hours, Expert Offsets & Dashboard:** Core tuning
+    (multi-sensor fusion strategy, autoflower hours, propagation dome toggle,
+    manual override hold minutes, electricity price per `kWh`) plus collapsible
+    sections for **Bedroom quiet hours** (with separate exhaust and circulation
+    caps), **Expert offsets** (day/night leaf temperature offsets, minimum LED
+    dim percentage, opt-in P3 heat-limited light dimming cap), and **Dashboard,
+    Field Guide & auto-export** (sidebar dashboard registration, contextual
+    Field Guide tips, automatic grow-report export and format).
+  - **Sensor Placement (Canopy / Upper / Lower / Monitor):** Dynamically groups configured
     tent temperature and humidity sensors by physical Home Assistant device so
     each probe can be assigned to **Canopy**, **Upper**, **Lower**,
     **Controller probe**, or **Monitor only** (UI/chart only, excluded from
@@ -183,8 +192,8 @@ time:
     of `P3` fusion strategy (`P1` mold/dew-point checks Canopy + Lower;
     `P1`/`P0` thermal protection checks Canopy first with deterministic
     fallback).
-  - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
-    contact, floor water-leak sensor, canopy PPFD/Lux sensor, calibrated 100%
+  - **Auxiliary Sensors, Power Monitoring & AI Check:** IR leaf temperature probe, tent door/zipper
+    contact (and open debounce delay), floor water-leak sensor, canopy PPFD/Lux sensor, calibrated 100%
     canopy PPFD (`nominal_ppfd_umol`, for estimated DLI without a light probe),
     CO2 sensor, outdoor reference (`weather.*` or `sensor.*`) plus an optional
     dedicated **Outdoor humidity sensor** (combining with a temperature-only

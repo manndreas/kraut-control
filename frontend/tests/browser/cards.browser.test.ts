@@ -2715,3 +2715,93 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays (#2
     wrapper.remove();
   }
 });
+
+test("kraut-control-field-guide-card Setup Settings Finder (#26 Stage 0) has zero 360px overflow collapsed and expanded", async () => {
+  window.sessionStorage?.clear?.();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/__browser_fg_where_locale/")) {
+      return new Response(JSON.stringify(enFieldGuideLocale), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlFieldGuideCard();
+  card.setConfig({
+    language: "en",
+    initial_tab: "setup",
+    available_locales: ["en", "de"],
+    locale_base_url: "/__browser_fg_where_locale",
+    tent_contexts: [
+      {
+        entry_id: "tent_browser_setup",
+        name: "Browser Tent",
+        phase: "early_flower",
+        genetics: "photoperiod",
+        is_lights_on: true,
+        targets: {},
+        entities: {},
+      },
+    ],
+    setup_advisor: [
+      {
+        growbox: "Browser Tent",
+        setup_stage: "precision",
+        observed_hours: 80,
+        warmup_hours: 72,
+        warmup_complete: true,
+        capabilities: [
+          {
+            subsystem: "exhaust",
+            label: "Exhaust fan",
+            tier: "variable",
+            tier_code: "T4",
+            tier_label: "Variable / Loop",
+            importance: "core",
+            importance_label: "Core",
+            detail: "fan.exhaust",
+          },
+        ],
+        recommendations: [],
+      },
+    ],
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => ({}) as T,
+    };
+    const details = await waitForShadow<HTMLDetailsElement>(card, ".setup-where-box");
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(details.open).toBe(false);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Expand and verify zero overflow across all 15 entries at 360px
+    card.shadowRoot!.querySelector<HTMLElement>(".setup-where-summary")!.click();
+    await nextFrame(card);
+    expect(details.open).toBe(true);
+    expect(card.shadowRoot!.querySelectorAll(".setup-where-item").length).toBe(15);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Filter down via search input and verify zero overflow
+    const input = card.shadowRoot!.getElementById("in-where-search") as HTMLInputElement;
+    input.value = "quiet hours";
+    input.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelectorAll(".setup-where-item").length).toBeGreaterThanOrEqual(1);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+  } finally {
+    globalThis.fetch = origFetch;
+    wrapper.remove();
+  }
+});

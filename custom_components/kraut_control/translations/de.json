@@ -244,11 +244,11 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Wähle, ob du Regelparameter anpassen, Sensorpositionen zuweisen, optionale Sensoren verknüpfen, Kamera & Zeitraffer einrichten oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
+        "description": "Passe Regelung, Sensorpositionen, optionale Zusatzsensoren, Kamera & Zeitraffer oder den Grow-Durchgang an. Gerätezuordnungen und tägliche Licht-an-Zeit findest du unter Neu konfigurieren; Live-Grenzen und Offsets (Lüfter Min/Max, Wind-Variation, Tag-/Nacht-Temp.- & VPD-Offsets, Nachtruhe-Schalter) liegen direkt auf dem Growbox-Gerät und im Dashboard; Lung Room, Bewässerungszonen, Phasen-Rezepte, Curing-Gläser und Geräte-Kopplungen liegen unter Untereinträge.",
         "menu_options": {
-          "tuning": "Regelung, Blatt-VPD & Nachtruhe",
-          "sensor_placements": "Sensorpositionierung (Blätterdach / Oben / Unten)",
-          "auxiliary_sensors": "Optionale Zusatzsensoren",
+          "tuning": "Regelung, Nachtruhe, Experten-Offsets & Dashboard",
+          "sensor_placements": "Sensorpositionierung (Blätterdach / Oben / Unten / Monitor)",
+          "auxiliary_sensors": "Zusatzsensoren, Leistungsmessung & KI-Check",
           "camera": "Kamera & Zeitraffer",
           "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
         }
@@ -258,8 +258,8 @@
         "description": "Lege für jede physische Temperatur-/Feuchtesonde fest, wo sie im Zelt hängt. Blätterdach-Sonden steuern P3-Blatt-VPD und P1/P0-Übertemperaturschutz; Blätterdach + Unten überwachen P1-Schimmel-/Taupunktschutz; Nur-Überwachung-Sonden erscheinen nur im Diagramm ohne Einfluss auf Regelung oder Sicherheit."
       },
       "tuning": {
-        "title": "Regelung, Blatt-VPD & Nachtruhe",
-        "description": "Feinabstimmung für Sensor-Fusion, Tag-/Nacht-Blattoffsets, LED-Mindestdimmwert, manuelle Sperrzeit, Nachtruhe und automatischen Grow-Bericht-Export.",
+        "title": "Regelung, Nachtruhe, Experten-Offsets & Dashboard",
+        "description": "Feinabstimmung für Sensor-Fusion, Autoflower-Lichtstunden, manuelle Haltezeit, Strompreis, Nachtruhe-Zeitplan, Blatt-/Dimmer-Experten-Offsets, Seitenleisten-Dashboard und automatische Grow-Berichte. Live-Lüfter-/Lichtgrenzen sowie Temp.-/VPD-Offsets lassen sich ohne Neustart direkt auf dem Growbox-Gerät anpassen.",
         "data": {
           "fusion_strategy": "Multi-Sensor-Fusionsstrategie",
           "autoflower_hours_on": "Tägliche Lichtstunden für Autoflower",
@@ -328,8 +328,8 @@
         }
       },
       "auxiliary_sensors": {
-        "title": "Optionale Zusatzsensoren",
-        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO2-, Außenwetter- oder Leistungssensoren verknüpfen.",
+        "title": "Zusatzsensoren, Leistungsmessung & KI-Check",
+        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO2-, Außenwetter-, Zwischenstecker-Leistungssensoren oder eine freiwillige Nur-Lesen AI-Task-Entität verknüpfen.",
         "data": {
           "ir_leaf_temp_sensor": "IR-Blatttemperatursensor",
           "tent_door_sensor": "Zelttür- / Reißverschluss-Kontaktsensor",

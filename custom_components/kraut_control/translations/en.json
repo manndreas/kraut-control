@@ -244,11 +244,11 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Choose whether to tune control parameters, assign sensor placements, link optional sensors, configure camera & timelapse, or finish / start a grow run.",
+        "description": "Adjust control tuning, probe placements, optional sensors, camera & timelapse, or grow-run lifecycle. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are directly on the Growbox device and dashboard; Lung Room, Irrigation Zones, Phase Recipes, Curing Jars, and Device Wiring live under Sub-entries.",
         "menu_options": {
-          "tuning": "Control, Leaf VPD & Quiet Hours",
-          "sensor_placements": "Sensor Placement (Canopy / Upper / Lower)",
-          "auxiliary_sensors": "Optional Auxiliary Sensors",
+          "tuning": "Control, Quiet Hours, Expert Offsets & Dashboard",
+          "sensor_placements": "Sensor Placement (Canopy / Upper / Lower / Monitor)",
+          "auxiliary_sensors": "Auxiliary Sensors, Power Monitoring & AI Check",
           "camera": "Camera & Timelapse",
           "manage_run": "Manage Grow Run (Finish / Start New)"
         }
@@ -258,8 +258,8 @@
         "description": "Assign where each physical temperature/humidity probe is mounted inside the tent. Canopy probes drive P3 Leaf VPD and P1/P0 thermal protection; Canopy + Lower protect against P1 mold/dew-point; Monitor-only probes appear in charts without affecting control or safety."
       },
       "tuning": {
-        "title": "Control, Leaf VPD & Quiet Hours",
-        "description": "Fine-tune multi-sensor fusion, stomatal day/night leaf offsets, LED dead-zone protection, manual override duration, quiet hours, and automatic grow-run backup exports.",
+        "title": "Control, Quiet Hours, Expert Offsets & Dashboard",
+        "description": "Fine-tune sensor fusion, autoflower hours, manual override hold, electricity price, quiet-hours schedule, leaf/dimmer expert offsets, sidebar dashboard, and automatic grow-report backups. Live fan/light limits and temp/VPD offsets can be adjusted without reloading directly on the Growbox device.",
         "data": {
           "fusion_strategy": "Multi-sensor fusion strategy",
           "autoflower_hours_on": "Autoflower daily light hours",
@@ -328,8 +328,8 @@
         }
       },
       "auxiliary_sensors": {
-        "title": "Optional Auxiliary Sensors",
-        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO2, outdoor reference, or power sensors.",
+        "title": "Auxiliary Sensors, Power Monitoring & AI Check",
+        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO2, outdoor reference, smart-plug wattage sensors, or an opt-in read-only AI Task entity.",
         "data": {
           "ir_leaf_temp_sensor": "IR leaf temperature sensor",
           "tent_door_sensor": "Tent door / zipper contact sensor",

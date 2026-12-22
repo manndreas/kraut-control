@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Settings Map, aligned Options-menu wording & searchable Field Guide Settings Finder (`#26` Stage 0):**
+  Added a topic-grouped **Where is each setting?** lookup table in
+  `docs/CONTROLS.md` (cross-linked from `docs/SETUP.md` and `docs/DASHBOARD.md`)
+  mapping every live `CONFIG` entity, Growbox Options dialog, Reconfigure step,
+  and modular sub-entry along with its scope and reload behavior. Aligned the
+  bilingual Growbox Options menu titles and guidance text in `strings.json` /
+  `translations/{en,de}.json` (preserving all five step IDs) so users see
+  immediately which settings live in Options vs. Reconfigure, live device
+  controls, or Sub-entries. Added a collapsed, searchable **Where is each
+  setting?** quick-reference panel (`settings_map` in
+  `locale/field_guide/{en,de}.json`) at the bottom of the Field Guide's **My
+  Setup** tab with semantic source badges, umlaut- and multi-token-friendly
+  bilingual search, and zero-overflow `360px` mobile layout.
+
 - **Multi-plant irrigation duplicate-actuator guard, per-zone custom VWC bands & topology docs:**
   Added a hard duplicate-actuator validation guard in the `irrigation_zone`
   subentry flow (`actuator_already_assigned`) preventing two irrigation zones

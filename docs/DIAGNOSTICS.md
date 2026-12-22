@@ -58,9 +58,9 @@ KrautControl automatically creates and clears Repair issues:
   offers a 1-click switch to `On`.
 - **Empty Appliance Tank:** Raises a warning notice when an active humidifier or
   dehumidifier with a dedicated **Humidifier power sensor** or **Dehumidifier
-  power sensor** (**Configure → Optional Auxiliary Sensors → Power monitoring
-  & Lux conversion**) draws `< 2.5 W` after a `60 s` warm-up, clearing
-  automatically once normal power draw resumes.
+  power sensor** (**Configure → Auxiliary Sensors, Power Monitoring & AI Check
+  → Power monitoring & Lux conversion**) draws `< 2.5 W` after a `60 s` warm-up,
+  clearing automatically once normal power draw resumes.
 - **Irrigation Safety Lockout:** Guides you through physical inspection before
   clearing a latched flood/dry-run/`ΔVWC` lockout.
 
@@ -85,8 +85,9 @@ To prevent losing historical grow context across repeated cycles:
   (`report.md`, `report.json`, `photos/*.jpg`, and existing `timelapse.gif`) via
   `/api/kraut_control/export_zip/<entry_id>/<run_selection>`.
 - **Automatic Post-Harvest Backups:** Enable **Automatically export grow report
-  on run finish** under **Configure → Control, Leaf VPD & Quiet Hours** to save
-  a `Markdown` or `JSON` backup automatically whenever a run completes.
+  on run finish** under **Configure → Control, Quiet Hours, Expert Offsets &
+  Dashboard** to save a `Markdown` or `JSON` backup automatically whenever a run
+  completes.
 
 ## Activity Log (Home Assistant Logbook)
 

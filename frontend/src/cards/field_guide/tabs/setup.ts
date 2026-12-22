@@ -6,16 +6,22 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type {
   FieldGuideLocale,
+  SettingsFinderItem,
+  SettingsFinderSource,
   SetupAdvisorReport,
   SetupCapabilityItem,
   SetupRecommendationItem,
 } from "../../../types.ts";
 import { fmtNum } from "../physics.ts";
+import { matchesSearchTokens } from "../search.ts";
 
 export { SETUP_TAB_STYLES as TAB_STYLES } from "./styles_setup.ts";
 
 export interface SetupTabCallbacks {
   onScrollToRecommendation: (elementId: string) => void;
+  onToggleSettingsFinder?: (open: boolean) => void;
+  onSettingsQueryInput?: (value: string) => void;
+  onClearSettingsQuery?: () => void;
 }
 
 export interface SetupTabArgs {
@@ -24,6 +30,8 @@ export interface SetupTabArgs {
   reports: readonly SetupAdvisorReport[];
   activeTentName?: string | null;
   highlightedRecId?: string | null;
+  settingsFinderOpen?: boolean;
+  settingsFinderQuery?: string;
   recipesUrl: string;
   docsUrl: (file: string) => string;
   callbacks: SetupTabCallbacks;
@@ -138,12 +146,60 @@ function renderExternalLink(href: string, icon: string, label: string): Template
   `;
 }
 
+function settingsSourceMeta(source: SettingsFinderSource): {
+  cls: string;
+  icon: string;
+  fallbackLabel: string;
+} {
+  if (source === "live_control") {
+    return { cls: "src-live", icon: "mdi:tune-variant", fallbackLabel: "Live control" };
+  }
+  if (source === "options") {
+    return { cls: "src-options", icon: "mdi:cog-outline", fallbackLabel: "Options" };
+  }
+  if (source === "reconfigure") {
+    return {
+      cls: "src-reconfigure",
+      icon: "mdi:wrench-cog-outline",
+      fallbackLabel: "Setup / Reconfigure",
+    };
+  }
+  if (source === "subentry") {
+    return { cls: "src-subentry", icon: "mdi:puzzle-outline", fallbackLabel: "Sub-entry" };
+  }
+  return { cls: "src-dashboard", icon: "mdi:view-dashboard-outline", fallbackLabel: "Dashboard" };
+}
+
+export function filterSettingsFinderItems(
+  items: readonly SettingsFinderItem[],
+  query: string,
+  sourceLabels: Partial<Record<SettingsFinderSource, string>> | undefined,
+): SettingsFinderItem[] {
+  if (!query.trim()) {
+    return [...items];
+  }
+  return items.filter((item) => {
+    const srcLabel = sourceLabels?.[item.source] || settingsSourceMeta(item.source).fallbackLabel;
+    const haystack = [
+      item.topic,
+      item.path,
+      item.examples,
+      item.keywords || "",
+      item.effect,
+      srcLabel,
+    ].join(" ");
+    return matchesSearchTokens(haystack, query);
+  });
+}
+
 export function renderSetupTab({
   loc,
   lang,
   reports,
   activeTentName,
   highlightedRecId,
+  settingsFinderOpen = false,
+  settingsFinderQuery = "",
   recipesUrl,
   docsUrl,
   callbacks,
@@ -499,6 +555,149 @@ export function renderSetupTab({
           `
           : nothing
       }
+
+      ${(() => {
+        const settingsMap = Array.isArray(loc.settings_map) ? loc.settings_map : [];
+        if (settingsMap.length === 0) {
+          return nothing;
+        }
+        const sourceLabels = t.setup_where_sources;
+        const query = settingsFinderQuery || "";
+        const hasQuery = query.length > 0;
+        const filtered = filterSettingsFinderItems(settingsMap, query, sourceLabels);
+        const title = t.setup_where_title || "Where is each setting?";
+        const intro = t.setup_where_intro || "";
+        const placeholder = t.setup_where_search_placeholder || "Search settings…";
+        const clearLabel = t.setup_where_search_clear || "Clear search";
+        const emptyMsg = t.setup_where_empty || "No matching settings found.";
+        const resetLabel = t.setup_where_reset || "Reset search";
+
+        return html`
+          <details class="setup-where-box" ?open=${settingsFinderOpen}>
+            <summary
+              class="setup-where-summary"
+              @click=${(ev: Event) => {
+                if (!callbacks.onToggleSettingsFinder) return;
+                ev.preventDefault();
+                callbacks.onToggleSettingsFinder(!settingsFinderOpen);
+              }}
+            >
+              <span class="setup-where-head">
+                <ha-icon
+                  class="setup-where-icon"
+                  icon="mdi:compass-outline"
+                  aria-hidden="true"
+                ></ha-icon>
+                <span class="setup-where-title">${title}</span>
+                <span class="setup-where-badge">${settingsMap.length}</span>
+              </span>
+              <ha-icon
+                class="setup-where-chevron"
+                icon="mdi:chevron-down"
+                aria-hidden="true"
+              ></ha-icon>
+            </summary>
+            <div class="setup-where-body">
+              ${intro ? html`<p class="setup-where-intro">${intro}</p>` : nothing}
+              <div class="setup-where-search-row">
+                <div class="setup-where-search-wrap">
+                  <ha-icon
+                    class="setup-where-search-icon"
+                    icon="mdi:magnify"
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <input
+                    id="in-where-search"
+                    type="search"
+                    class="kc-input setup-where-input ${hasQuery ? "has-clear" : ""}"
+                    placeholder=${placeholder}
+                    aria-label=${placeholder}
+                    .value=${query}
+                    @input=${(ev: Event) =>
+                      callbacks.onSettingsQueryInput?.((ev.target as HTMLInputElement).value)}
+                  />
+                  ${
+                    hasQuery
+                      ? html`
+                        <button
+                          type="button"
+                          class="setup-where-clear"
+                          data-where-clear
+                          aria-label=${clearLabel}
+                          title=${clearLabel}
+                          @click=${() => callbacks.onClearSettingsQuery?.()}
+                        >
+                          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                        </button>
+                      `
+                      : nothing
+                  }
+                </div>
+                <span class="setup-where-count" data-where-count>
+                  ${filtered.length} / ${settingsMap.length}
+                </span>
+              </div>
+
+              ${
+                filtered.length > 0
+                  ? html`
+                    <ul class="setup-where-list" data-where-results>
+                      ${filtered.map((item) => {
+                        const meta = settingsSourceMeta(item.source);
+                        const srcLabel = sourceLabels?.[item.source] || meta.fallbackLabel;
+                        return html`
+                          <li class="setup-where-item" data-where-id=${item.id}>
+                            <div class="setup-where-item-head">
+                              <strong class="setup-where-topic">${item.topic}</strong>
+                              <span class="setup-where-source ${meta.cls}">
+                                <ha-icon icon=${meta.icon} aria-hidden="true"></ha-icon>
+                                <span>${srcLabel}</span>
+                              </span>
+                            </div>
+                            <div class="setup-where-path">
+                              <ha-icon
+                                icon="mdi:subdirectory-arrow-right"
+                                aria-hidden="true"
+                              ></ha-icon>
+                              <span>${item.path}</span>
+                            </div>
+                            <div class="setup-where-meta">
+                              <span class="setup-where-examples">${item.examples}</span>
+                              <span class="setup-where-effect">${item.effect}</span>
+                            </div>
+                          </li>
+                        `;
+                      })}
+                    </ul>
+                  `
+                  : html`
+                    <div class="kc-empty-state setup-where-empty">
+                      <div class="setup-where-empty-msg">
+                        <ha-icon icon="mdi:text-box-search-outline" aria-hidden="true"></ha-icon>
+                        <span>${emptyMsg}</span>
+                      </div>
+                      ${
+                        hasQuery
+                          ? html`
+                            <button
+                              type="button"
+                              class="kc-btn-secondary setup-where-reset-btn"
+                              data-where-reset
+                              @click=${() => callbacks.onClearSettingsQuery?.()}
+                            >
+                              <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>
+                              <span>${resetLabel}</span>
+                            </button>
+                          `
+                          : nothing
+                      }
+                    </div>
+                  `
+              }
+            </div>
+          </details>
+        `;
+      })()}
 
       <div class="result-footer setup-footer">
         ${
