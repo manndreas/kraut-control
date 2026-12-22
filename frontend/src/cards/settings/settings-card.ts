@@ -9,6 +9,7 @@
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import "../../components/tooltip.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
@@ -647,7 +648,7 @@ export class KrautControlSettingsCard extends LitElement {
           aria-label=${this._t("select_label", { label: row.label })}
           ?disabled=${busy}
           data-inline-select=${ctrl.entity_id}
-          .value=${currentVal}
+          .value=${live(currentVal)}
           @change=${(ev: Event) => {
             const val = (ev.target as HTMLSelectElement).value;
             void this._callEntityControl(row, "select", "select_option", { option: val });
@@ -706,7 +707,7 @@ export class KrautControlSettingsCard extends LitElement {
           step=${step}
           ?disabled=${busy}
           data-inline-number=${ctrl.entity_id}
-          .value=${currentNum !== null ? String(currentNum) : ""}
+          .value=${live(currentNum !== null ? String(currentNum) : "")}
           @change=${(ev: Event) => {
             const parsed = Number((ev.target as HTMLInputElement).value);
             if (Number.isFinite(parsed)) {
@@ -746,6 +747,11 @@ export class KrautControlSettingsCard extends LitElement {
 
   private _renderOptionControl(row: SettingsRowItem, ctrl: SettingsOptionControl): TemplateResult {
     const busy = this._busyIds.has(row.id);
+    // Keep candidate value visible while inline confirm is open; live() snaps DOM back on Cancel.
+    const pendingEdit =
+      this._pendingConfirm && this._pendingConfirm.rowId === row.id && !this._pendingConfirm.reset
+        ? this._pendingConfirm
+        : null;
     const resetBtn = this._renderResetButton(row, () =>
       this._requestOptionChange(row, ctrl, ctrl.default_value, true),
     );
@@ -771,6 +777,7 @@ export class KrautControlSettingsCard extends LitElement {
 
     if (ctrl.value_type === "select") {
       const currentVal = String(ctrl.raw_value);
+      const displayVal = pendingEdit ? String(pendingEdit.nextValue) : currentVal;
       const options = ctrl.options ?? [];
       return html`
         <select
@@ -778,7 +785,7 @@ export class KrautControlSettingsCard extends LitElement {
           aria-label=${this._t("select_label", { label: row.label })}
           ?disabled=${busy}
           data-option-select=${row.key}
-          .value=${currentVal}
+          .value=${live(displayVal)}
           @change=${(ev: Event) => {
             const val = (ev.target as HTMLSelectElement).value;
             this._requestOptionChange(row, ctrl, val, false);
@@ -786,7 +793,7 @@ export class KrautControlSettingsCard extends LitElement {
         >
           ${options.map(
             (opt) => html`
-              <option value=${opt.value} ?selected=${opt.value === currentVal}>${opt.label}</option>
+              <option value=${opt.value} ?selected=${opt.value === displayVal}>${opt.label}</option>
             `,
           )}
         </select>
@@ -796,6 +803,7 @@ export class KrautControlSettingsCard extends LitElement {
 
     if (ctrl.value_type === "time") {
       const timeVal = String(ctrl.raw_value).slice(0, 5);
+      const displayTime = pendingEdit ? String(pendingEdit.nextValue).slice(0, 5) : timeVal;
       return html`
         <input
           type="time"
@@ -803,7 +811,7 @@ export class KrautControlSettingsCard extends LitElement {
           aria-label=${this._t("time_label", { label: row.label })}
           ?disabled=${busy}
           data-option-time=${row.key}
-          .value=${timeVal}
+          .value=${live(displayTime)}
           @change=${(ev: Event) => {
             const nextVal = (ev.target as HTMLInputElement).value;
             if (nextVal) {
@@ -818,6 +826,8 @@ export class KrautControlSettingsCard extends LitElement {
     // Numeric (`number` / `int`) inline option control
     const currentNum = Number(ctrl.raw_value);
     const validNum = Number.isFinite(currentNum);
+    const displayNum = pendingEdit ? Number(pendingEdit.nextValue) : currentNum;
+    const validDisplayNum = Number.isFinite(displayNum);
     const step = typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1;
     const minVal = typeof ctrl.min === "number" ? ctrl.min : undefined;
     const maxVal = typeof ctrl.max === "number" ? ctrl.max : undefined;
@@ -850,7 +860,7 @@ export class KrautControlSettingsCard extends LitElement {
           step=${step}
           ?disabled=${busy}
           data-option-number=${row.key}
-          .value=${validNum ? String(currentNum) : ""}
+          .value=${live(validDisplayNum ? String(displayNum) : "")}
           @change=${(ev: Event) => {
             const parsed = Number((ev.target as HTMLInputElement).value);
             if (Number.isFinite(parsed)) {
@@ -1316,6 +1326,7 @@ export class KrautControlSettingsCard extends LitElement {
     data: SettingsCatalogPayload,
     allScopeRows: readonly SettingsRowItem[],
     shownCount: number,
+    activeTier: string,
   ): TemplateResult {
     const counts = countSettingsRows(allScopeRows);
     const hasQuery = this._query.length > 0;
@@ -1331,8 +1342,8 @@ export class KrautControlSettingsCard extends LitElement {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected=${this._selectedTier === "all" ? "true" : "false"}
-                  class="sh-tier-btn ${this._selectedTier === "all" ? "is-active" : ""}"
+                  aria-selected=${activeTier === "all" ? "true" : "false"}
+                  class="sh-tier-btn ${activeTier === "all" ? "is-active" : ""}"
                   data-tier-tab="all"
                   @click=${() => {
                     this._selectedTier = "all";
@@ -1344,8 +1355,8 @@ export class KrautControlSettingsCard extends LitElement {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected=${this._selectedTier === "global" ? "true" : "false"}
-                  class="sh-tier-btn ${this._selectedTier === "global" ? "is-active" : ""}"
+                  aria-selected=${activeTier === "global" ? "true" : "false"}
+                  class="sh-tier-btn ${activeTier === "global" ? "is-active" : ""}"
                   data-tier-tab="global"
                   @click=${() => {
                     this._selectedTier = "global";
@@ -1359,8 +1370,8 @@ export class KrautControlSettingsCard extends LitElement {
                     <button
                       type="button"
                       role="tab"
-                      aria-selected=${this._selectedTier === box.entry_id ? "true" : "false"}
-                      class="sh-tier-btn ${this._selectedTier === box.entry_id ? "is-active" : ""}"
+                      aria-selected=${activeTier === box.entry_id ? "true" : "false"}
+                      class="sh-tier-btn ${activeTier === box.entry_id ? "is-active" : ""}"
                       data-tier-tab=${box.entry_id}
                       @click=${() => {
                         this._selectedTier = box.entry_id;
@@ -1509,15 +1520,22 @@ export class KrautControlSettingsCard extends LitElement {
       `;
     }
 
+    // Fall back to "all" if a previously selected growbox entry was removed or unloaded.
+    const activeTier =
+      this._selectedTier === "all" ||
+      this._selectedTier === "global" ||
+      data.growboxes.some((b) => b.entry_id === this._selectedTier)
+        ? this._selectedTier
+        : "all";
+
     const showGlobal =
-      Boolean(data.global_group) &&
-      (this._selectedTier === "all" || this._selectedTier === "global");
+      Boolean(data.global_group) && (activeTier === "all" || activeTier === "global");
     const visibleBoxes: SettingsGrowboxPayload[] =
-      this._selectedTier === "global"
+      activeTier === "global"
         ? []
-        : this._selectedTier === "all"
+        : activeTier === "all"
           ? data.growboxes
-          : data.growboxes.filter((b) => b.entry_id === this._selectedTier);
+          : data.growboxes.filter((b) => b.entry_id === activeTier);
 
     const allScopeRows: SettingsRowItem[] = [];
     if (showGlobal && data.global_group) {
@@ -1576,7 +1594,7 @@ export class KrautControlSettingsCard extends LitElement {
               `
               : nothing
           }
-          ${this._renderToolbar(data, allScopeRows, shownCount)}
+          ${this._renderToolbar(data, allScopeRows, shownCount, activeTier)}
           ${
             shownCount === 0
               ? html`

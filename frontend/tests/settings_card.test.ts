@@ -1266,3 +1266,139 @@ test("kraut-control-settings-card renders not-found empty state cleanly", async 
     card.remove();
   }
 });
+
+test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and falls back if selected growbox disappears", async () => {
+  const catalogA = makeCatalogPayload();
+  const entryA = catalogA.growboxes[0];
+  entryA.groups[0].rows.push({
+    id: `${entryA.entry_id}:fusion_strategy`,
+    key: "fusion_strategy",
+    group: "sensors_placement",
+    label: "Sensor fusion strategy",
+    description: "Fusion.",
+    source: "options",
+    source_label: "Options",
+    menu_path: "Configure",
+    deep_link: "/config/integrations/integration/kraut_control",
+    value_display: "Average",
+    default_display: "Average",
+    is_modified: false,
+    is_expert: true,
+    requires_reload: false,
+    keywords: "fusion",
+    entry_id: entryA.entry_id,
+    can_reset: false,
+    option_control: {
+      value_type: "select",
+      raw_value: "average",
+      default_value: "average",
+      mid_run_risky: true,
+      scope: "growbox",
+      options: [
+        { value: "average", label: "Average" },
+        { value: "median", label: "Median" },
+      ],
+    },
+  });
+  entryA.groups[0].rows.push({
+    id: `${entryA.entry_id}:manual_hold_minutes`,
+    key: "manual_hold_minutes",
+    group: "sensors_placement",
+    label: "Manual override hold",
+    description: "Hold.",
+    source: "options",
+    source_label: "Options",
+    menu_path: "Configure",
+    deep_link: "/config/integrations/integration/kraut_control",
+    value_display: "30 min",
+    default_display: "30 min",
+    is_modified: false,
+    is_expert: true,
+    requires_reload: true,
+    keywords: "hold",
+    entry_id: entryA.entry_id,
+    can_reset: false,
+    option_control: {
+      value_type: "int",
+      raw_value: 30,
+      default_value: 30,
+      min: 0,
+      max: 240,
+      step: 5,
+      unit: "min",
+      mid_run_risky: false,
+      scope: "growbox",
+    },
+  });
+
+  const pushCbs: Array<(payload: SettingsCatalogPayload) => void> = [];
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card" });
+  document.body.appendChild(card);
+  try {
+    card.hass = {
+      language: "en",
+      user: { is_admin: true },
+      connection: {
+        subscribeMessage: async (cb) => {
+          const typedCb = cb as (payload: SettingsCatalogPayload) => void;
+          pushCbs.push(typedCb);
+          typedCb(catalogA);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => catalogA as unknown as T,
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1. Mutate mid-run-risky select -> confirm bar opens -> Cancel snaps DOM select back
+    const sel = root.querySelector<HTMLSelectElement>('[data-option-select="fusion_strategy"]')!;
+    assert.equal(sel.value, "average");
+    sel.value = "median";
+    sel.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    assert.equal(sel.value, "median");
+    const selBar = root.querySelector('[data-confirm-bar="fusion_strategy"]')!;
+    (selBar.querySelector("[data-confirm-cancel]") as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-confirm-bar="fusion_strategy"]'), null);
+    assert.equal(sel.value, "average");
+
+    // 2. Mutate reload-required number input -> confirm bar opens -> Cancel snaps DOM input back
+    const numInput = root.querySelector<HTMLInputElement>(
+      '[data-option-number="manual_hold_minutes"]',
+    )!;
+    assert.equal(numInput.value, "30");
+    numInput.value = "60";
+    numInput.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    assert.equal(numInput.value, "60");
+    const numBar = root.querySelector('[data-confirm-bar="manual_hold_minutes"]')!;
+    (numBar.querySelector("[data-confirm-cancel]") as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.equal(numInput.value, "30");
+
+    // 3. Select a specific growbox tier tab, then push a catalog where that growbox is gone
+    const box2Id = catalogA.growboxes[1].entry_id;
+    (root.querySelector(`[data-tier-tab="${box2Id}"]`) as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.ok(root.querySelector(`[data-tier-section="${box2Id}"]`));
+    assert.equal(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`), null);
+
+    const updatedCatalog: SettingsCatalogPayload = {
+      ...catalogA,
+      growboxes: [entryA],
+      growbox_names: [entryA.name],
+    };
+    pushCbs[0]?.(updatedCatalog);
+    await card.updateComplete;
+    assert.ok(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`));
+    assert.equal(
+      root.querySelector('[data-tier-tab="all"]')?.getAttribute("aria-selected"),
+      "true",
+    );
+  } finally {
+    card.remove();
+  }
+});
