@@ -622,3 +622,70 @@ def test_store_unmet_demand_saturation_counters_roundtrip_and_v9_upgrade() -> No
     assert upgraded.counters.unmet_demand.saturated_humidify_hours == 0.0
     assert upgraded.counters.unmet_demand.saturated_cooling_hours == 0.0
     assert upgraded.counters.unmet_demand.heat_humidity_conflict_hours == 0.0
+
+
+def test_store_v12_latches_and_dynamic_cooling_offset_roundtrip_and_phase_reset() -> None:
+    """Verify v12 latch/offset persistence, v11 legacy upgrade, clamping, and phase-change reset."""
+    from custom_components.kraut_control.runs.lifecycle import apply_phase_change
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        counters=PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            exhaust_saturated_seconds=145.5,
+            cooler_latched=True,
+            heater_latched=False,
+            dehumidifier_latched=True,
+            humidifier_latched=False,
+            lung_cool_assist_latched=True,
+            lung_dehum_assist_latched=True,
+            lung_cool_setpoint_offset_c=2.25,
+        ),
+    )
+    dumped = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(dumped)
+    assert reloaded.counters.exhaust_saturated_seconds == pytest.approx(145.5)
+    assert reloaded.counters.cooler_latched is True
+    assert reloaded.counters.heater_latched is False
+    assert reloaded.counters.dehumidifier_latched is True
+    assert reloaded.counters.humidifier_latched is False
+    assert reloaded.counters.lung_cool_assist_latched is True
+    assert reloaded.counters.lung_dehum_assist_latched is True
+    assert reloaded.counters.lung_cool_setpoint_offset_c == pytest.approx(2.25)
+
+    # Legacy v11 payload missing the 7 new keys defaults cleanly
+    legacy_v11 = {
+        k: v
+        for k, v in dumped.items()
+        if k
+        not in {
+            "cooler_latched",
+            "heater_latched",
+            "dehumidifier_latched",
+            "humidifier_latched",
+            "lung_cool_assist_latched",
+            "lung_dehum_assist_latched",
+            "lung_cool_setpoint_offset_c",
+        }
+    }
+    upgraded = StoredGrowboxState.from_dict(legacy_v11)
+    assert upgraded.counters.cooler_latched is False
+    assert upgraded.counters.lung_cool_assist_latched is False
+    assert upgraded.counters.lung_cool_setpoint_offset_c == 0.0
+
+    # Corrupt out-of-range offset is clamped into [0.0, 4.0]
+    corrupt = dict(dumped)
+    corrupt["lung_cool_setpoint_offset_c"] = 99.0
+    assert StoredGrowboxState.from_dict(corrupt).counters.lung_cool_setpoint_offset_c == 4.0
+    corrupt["lung_cool_setpoint_offset_c"] = -5.0
+    assert StoredGrowboxState.from_dict(corrupt).counters.lung_cool_setpoint_offset_c == 0.0
+
+    # Phase change resets all control latches and dynamic cooling offset
+    apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.EARLY_FLOWER)
+    assert reloaded.counters.cooler_latched is False
+    assert reloaded.counters.dehumidifier_latched is False
+    assert reloaded.counters.lung_cool_assist_latched is False
+    assert reloaded.counters.lung_dehum_assist_latched is False
+    assert reloaded.counters.lung_cool_setpoint_offset_c == 0.0

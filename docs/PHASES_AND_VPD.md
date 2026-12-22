@@ -129,6 +129,21 @@ appliances, Lung-Room assist, and unmet-demand counters:
   thermal or mold override, or while a user manual hold keeps exhaust below the
   requested speed, KrautControl marks exhaust authority as used up and
   escalates to tent coolers/dehumidifiers and Lung-Room assist.
+- **Tent appliance midpoint hysteresis & latched Lung-Room assist:** Once a
+  tent cooler, heater, dehumidifier, or humidifier turns on at the band edge,
+  it stays latched on until crossing the target band midpoint (with immediate
+  override by safety, conflict, or empty-tank guards) so compressors and relays
+  do not chatter at band edges. Likewise, Lung-Room cooling and
+  dehumidification assist stay latched until the tent returns in band or the
+  room reaches its target, and shared Lung-Room appliances enforce the same
+  `180 s` min-on/min-off cycle protection (`P0`/`P1` bypass) as tent
+  appliances.
+- **Dynamic Lung-Room pre-cooling:** While tent exhaust authority is used up
+  and the tent remains `>= 0.3 °C` above target, the coupled Lung-Room cooling
+  setpoint steps down smoothly (`0.5 °C / 10 min`, up to `-4.0 °C` below the
+  `day_temp_low - 1.5 °C` base), hard-floored by both `lung_room_min_temp_c`
+  and the room dew-point condensation margin (`dew_point + 2.5 °C`), then
+  releases slowly once the tent returns in band.
 
 ### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
 

@@ -33,15 +33,14 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 
 ## Recommended Next Steps
 
-1. **Latched Lung-Room assist & tent appliance hysteresis (`S`–`M`):** `CG-04`
-   (latched room assist + min-on/min-off) and `CG-06` (tent appliance
-   hysteresis), together with [IDEAS.md #39](./IDEAS.md) Stage 1 (`CG-01`–`CG-03`,
-   `CG-05`, and `CG-10`–`CG-14` resolved).
+1. **Transition-aware climate & remaining levers (`S`–`M`):** `CG-07`
+   (day/night transition feed-forward), `CG-08` (psychrometric pre-dark purge),
+   `CG-09` (smart dehumidifier heat-trap guard & cooler-as-dehumidifier),
+   `CG-24`, and `CG-27`, then `CG-15`–`CG-23` (`CG-01`–`CG-06` and
+   `CG-10`–`CG-14` resolved).
 2. **Contracts & tooling (`S`–`M`):** `TD-36` (screenshot release gate/bot
    Steps 2–3; Step 1 soft CI hint done) and `TD-38` (`ENGINE_OVERVIEW.md` once
-   exhaust-authority rules settle).
-3. **Transition-aware climate & remaining levers:** `CG-07` + `CG-08` + `CG-09`
-   together, then `CG-15`–`CG-27`.
+   control-architecture slices settle).
 
 ---
 
@@ -76,8 +75,6 @@ disable a lever, and missing feed-forward.
 
 | ID | Gap (scenario → code → fix) | Where | Effort | Risk | Impact |
 | --- | --- | --- | --- | --- | --- |
-| CG-04 | **Lung-Room assist switches itself off as soon as it works.** `req_cool`/`req_dehum` have no latch: the room cooler starts because the gradient is gone, cools the room until the gradient is back, then gets OFF (`idle`) and the cycle repeats; the room only ever reaches ~1.2 K below the tent, the setpoint is never approached. Room appliances get no min-on/min-off (only tent appliances use `_guarded_binary_command`), and the adapter rate limit does not apply to on↔off flips. **Fix:** latch room requests while the tent still has the need; release on tent-in-band or room-at-setpoint with hysteresis; add min-on/min-off for room cooler and dehumidifier. | `engine/lung_demand.py` (~L220-230), `engine/arbiter.py` (`_build_thermal_commands`), `adapters/base.py` (~L296-303) | S–M | Low | High |
-| CG-06 | **Tent appliances switch at the band edge without hysteresis, but get the band midpoint as device setpoint.** `need_cooling = temp_err > 0` and `signed_error` is 0 inside the band; `want_cooler`/`want_heater` follow it directly (same for humidifier/dehumidifier with the RH midpoint). The cooler gets 24.5 °C but is switched off at 25.0 °C, so its thermostat never reaches the target; only the 180 s minimum cycle damps sensor noise on a 1 K band. **Fix:** latch on above the band edge, release at midpoint (or edge − margin), keep the latch state in the tick snapshot. | `engine/climate_plan.py` (`need_cooling` ~L426, `want_*` ~L1034-1039, setpoints ~L1124/L1160) | S–M | Low | Medium–High |
 | CG-07 | **Day/night band switch is a hard step without feed-forward.** `temp_band = day if is_lights_on else night` (tent and Lung Room). At lights-off (tent 25 °C vs. night 20–21 °C) the exhaust jumps (P ≈ 56 %), the cooler may start and room cooling may be requested exactly when the lamp heat stops (undershoot, worse RH spike); at lights-on the heater and room heater start immediately while the lamp is still ramping up (`DEFAULT_SUNRISE_RAMP_MINUTES` = 20 min, verified user report: wasted energy + overshoot, then exhaust has to undo it). The sunrise/sunset ramps shape only the lamp. **Fix:** **Stage 1 (`S`):** hold the tent heater (and room heater request) for the first N minutes after lights-on (default ≈ ramp length + 10 min) unless the error is large (e.g. > 3 °C) or the tent is below a hard floor. **Stage 2 (`M`):** learn the lamp's heating rate (°C per 15 min after lights-on from prior days, per phase/level) and block heating when `T_now + predicted_rise ≥ band.low`. **Stage 3 (`M`):** interpolate day/night bands over a 30–60 min transition window and suppress heater/cooler/room requests aligned with expected lamp drift unless the error is large (exhaust stays allowed). | `engine/climate_plan.py` (~L366), `engine/lung_demand.py` (~L213), `engine/photoperiod.py` | M | Low–Medium | High |
 | CG-08 | **Pre-dark purge is time-based and ignores the actual need; it can fight the heater.** The purge forces exhaust ≥ 70 % gated only by `can_vent_dry` (intake drier), not by whether the tent is too humid or whether the RH *predicted* after cooling to the night band would exceed the target; the humidifier is blocked; `want_heater` does not check the purge, so heater and 70 % exhaust can run together when the tent is slightly cold. **Fix:** purge only if RH at constant absolute humidity at `night_temp.midpoint` > `target_rh.high`, scale the floor with the excess, skip/soften when `need_heating`, never heat during the purge. | `engine/climate_plan.py` (`_select_exhaust_setpoint` ~L748-755, `need_humidifying` ~L445, `want_heater` ~L1039) | S–M | Low | Medium–High |
 | CG-09 | **(re-checked) Dehumidifier heat-trap guard is a fixed +1.5 °C check and blocks drying in most of the band.** `would_dehumidifier_breach_temp_ceiling(t, band.high + 0.8)` with a fixed 1.5 K rise allows the tent dehumidifier only at `t ≤ band.high − 0.7`, i.e. the lowest 0.3 K of a 1 K band; it ignores spare exhaust authority, `need_heating` (heat welcome) and the falling trend after lights-off — where the RH spike happens. Inside the band nothing else dries (exhaust P-term needs `can_vent_dry`, cooler needs `need_cooling`), although the cooler's `DEHUMIDIFIES` side-effect profile exists but is unused in planning. Partly mitigated by a room dehumidifier hand-off. **Fix:** allow when exhaust has spare authority, when `need_heating`, or for N min after lights-off; use the cooler as dehumidifier when drying is heat-blocked. Mold path → careful tests. | `engine/climate_plan.py` (~L1041-1056), `engine/psychrometrics.py` (~L343-350, `_SIDE_EFFECT_PROFILES`) | S–M | Medium | High |

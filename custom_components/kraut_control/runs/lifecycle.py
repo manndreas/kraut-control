@@ -599,6 +599,13 @@ def apply_phase_change(
         phase_started_at=new_phase_start,
         pi_integral_error=0.0,
         exhaust_saturated_seconds=0.0,
+        cooler_latched=False,
+        heater_latched=False,
+        dehumidifier_latched=False,
+        humidifier_latched=False,
+        lung_cool_assist_latched=False,
+        lung_dehum_assist_latched=False,
+        lung_cool_setpoint_offset_c=0.0,
         drying_equilibrium_hours=0.0,
         ppfd_target_dim_pct=None,
     )

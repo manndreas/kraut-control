@@ -2527,3 +2527,280 @@ def test_cg05_manual_exhaust_hold_awareness_escalates_cooler_dehum_and_lung_room
     assert held_sim.cooler_on_ticks > 0
     assert held_sim.max_temp_c < 29.0
     assert held_sim.simultaneous_heat_and_cool_ticks == 0
+
+
+def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() -> None:
+    """Tent appliances stay latched until crossing band midpoint; safety/tending/standby reset."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    changed = now - timedelta(minutes=10)
+    flower = resolve_effective_targets(
+        GrowthPhase.EARLY_FLOWER
+    )  # day 24-25 (mid 24.5), RH 48-52 (mid 50), VPD 1.2-1.4 (mid 1.3)
+
+    # 1) Cooler latches ON above band high (26.0 °C), stays ON inside band above midpoint (24.8 °C),
+    # releases at midpoint (24.5 °C), and does NOT re-latch during min_on_cycle_guard tail!
+    cool_start = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot(
+                    "cooler.tent", ActuatorRole.COOLER, False, last_changed_at=changed
+                ),
+            ),
+        )
+    )
+    assert next(c for c in cool_start.commands if c.role is ActuatorRole.COOLER).turn_on is True
+    assert cool_start.counters.cooler_latched is True
+
+    # Inside band (24.8 °C > 24.5 °C midpoint): latch holds cooler ON!
+    cool_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.8, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot(
+                    "cooler.tent", ActuatorRole.COOLER, True, last_changed_at=changed
+                ),
+            ),
+            counters=cool_start.counters,
+        )
+    )
+    assert next(c for c in cool_hold.commands if c.role is ActuatorRole.COOLER).turn_on is True
+    assert cool_hold.counters.cooler_latched is True
+    assert cool_hold.status is ControllerStatus.COOLING_ACTIVE
+
+    # Crossed midpoint (24.5 °C <= 24.5 °C): even if min_on_cycle_guard keeps relay ON, latch clears!
+    cool_min_on_tail = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=60),
+            local_time=time(12, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot(
+                    "cooler.tent",
+                    ActuatorRole.COOLER,
+                    True,
+                    last_changed_at=now + timedelta(seconds=30),
+                ),
+            ),
+            counters=cool_hold.counters,
+        )
+    )
+    tail_cmd = next(c for c in cool_min_on_tail.commands if c.role is ActuatorRole.COOLER)
+    assert tail_cmd.turn_on is True
+    assert tail_cmd.reason_key == "min_on_cycle_guard"
+    assert cool_min_on_tail.counters.cooler_latched is False
+
+    # 2) Heater latches ON below band low (23.0 °C), stays ON below midpoint (24.2 °C),
+    # releases at midpoint (24.5 °C), and clears immediately on Standby / Tending.
+    heat_start = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "heater.tent", ActuatorRole.HEATER, False, last_changed_at=changed
+                ),
+            ),
+        )
+    )
+    assert heat_start.counters.heater_latched is True
+    heat_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.2, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "heater.tent", ActuatorRole.HEATER, True, last_changed_at=changed
+                ),
+            ),
+            counters=heat_start.counters,
+        )
+    )
+    assert next(c for c in heat_hold.commands if c.role is ActuatorRole.HEATER).turn_on is True
+    assert heat_hold.counters.heater_latched is True
+
+    # Tending & Standby clear all latches cleanly
+    tending_clear = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=60),
+            local_time=time(12, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0),
+            maintenance_pause_until=now + timedelta(minutes=20),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "heater.tent", ActuatorRole.HEATER, True, last_changed_at=changed
+                ),
+            ),
+            counters=heat_hold.counters,
+        )
+    )
+    assert tending_clear.counters.heater_latched is False
+    standby_clear = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=60),
+            local_time=time(12, 1),
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0),
+            counters=heat_hold.counters,
+        )
+    )
+    assert standby_clear.counters.heater_latched is False
+
+    # 3) Dehumidifier & Humidifier hysteresis in VPD (day) and RH-only (night) modes
+    # Day VPD mode: Early Flower target_leaf_vpd = 1.2-1.4 (mid 1.3), target_rh = 48-52 (mid 50).
+    # At 24.0 °C / 51% RH (leaf 22.5 °C): VPD ~1.21 < 1.3 mid -> latched dehum keeps drying!
+    dehum_day_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 51.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot(
+                    "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=changed
+                ),
+            ),
+            counters=PersistentCounters(dehumidifier_latched=True),
+        )
+    )
+    assert (
+        next(c for c in dehum_day_hold.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
+        is True
+    )
+    assert dehum_day_hold.counters.dehumidifier_latched is True
+
+    # Heat-trap guard immediately overrides and clears dehum latch!
+    dehum_heat_clear = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 51.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=changed
+                ),
+            ),
+            counters=PersistentCounters(dehumidifier_latched=True),
+        )
+    )
+    assert (
+        next(c for c in dehum_heat_clear.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
+        is False
+    )
+    assert dehum_heat_clear.counters.dehumidifier_latched is False
+
+    # Night RH-only mode: target_rh 48-52 (mid 50) -> dehum holds at 51% RH, releases at 49%;
+    # humidifier holds at 49% RH, releases at 51%, and clears during pre-dark purge!
+    dehum_night_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 51.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=changed
+                ),
+            ),
+            counters=PersistentCounters(dehumidifier_latched=True),
+        )
+    )
+    assert dehum_night_hold.counters.dehumidifier_latched is True
+
+    hum_night_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 49.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=changed
+                ),
+            ),
+            counters=PersistentCounters(humidifier_latched=True),
+        )
+    )
+    assert next(c for c in hum_night_hold.commands if c.role is ActuatorRole.HUMIDIFIER).turn_on
+    assert hum_night_hold.counters.humidifier_latched is True
+
+    # Day VPD humidifier holds inside band above VPD mid (24.5 °C / 47% -> VPD ~1.37 > 1.30) and
+    # clears on pre-dark purge.
+    hum_day_hold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 47.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=changed
+                ),
+            ),
+            counters=PersistentCounters(humidifier_latched=True),
+        )
+    )
+    assert hum_day_hold.counters.humidifier_latched is True
+
+    hum_purge_clear = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 47.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=changed
+                ),
+            ),
+            counters=PersistentCounters(humidifier_latched=True),
+        )
+    )
+    assert hum_purge_clear.counters.humidifier_latched is False
+
+    # 4) Closed-loop simulator confirms bounded tent cooler transitions without edge flapping
+    hyst_sim = run_simulation(
+        phase=GrowthPhase.EARLY_FLOWER,
+        hours=8,
+        step_seconds=60,
+        lung_temp_c=23.5,
+        lung_rh_pct=46.0,
+        led_heat_c_min=0.95,
+    )
+    assert hyst_sim.cooler_on_ticks > 0
+    assert hyst_sim.cooler_transitions <= 20
+    assert hyst_sim.simultaneous_heat_and_cool_ticks == 0

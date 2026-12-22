@@ -186,6 +186,12 @@ class ClimateActuatorAdapter(HardwareAdapter):
             return max(0.25, step / 2.0)
         return 0.25
 
+    def _read_preset_mode(self) -> str | None:
+        state = self._hass.states.get(self._entity_id)
+        if state is not None and state.state in (HVACMode.HEAT, HVACMode.COOL):
+            return str(state.state)
+        return None
+
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):

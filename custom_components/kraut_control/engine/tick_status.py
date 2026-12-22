@@ -127,6 +127,13 @@ class CounterUpdateInput:
     ppfd_target_dim_pct: float | None
     thermal_shutoff_latched: bool
     new_exhaust_saturated_seconds: float = 0.0
+    new_cooler_latched: bool = False
+    new_heater_latched: bool = False
+    new_dehumidifier_latched: bool = False
+    new_humidifier_latched: bool = False
+    new_lung_cool_assist_latched: bool = False
+    new_lung_dehum_assist_latched: bool = False
+    new_lung_cool_setpoint_offset_c: float = 0.0
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
@@ -760,6 +767,13 @@ def update_counters(
             lifetime_energy_kwh=lifetime_kwh,
             pi_integral_error=inp.new_pi_integral,
             exhaust_saturated_seconds=inp.new_exhaust_saturated_seconds,
+            cooler_latched=inp.new_cooler_latched,
+            heater_latched=inp.new_heater_latched,
+            dehumidifier_latched=inp.new_dehumidifier_latched,
+            humidifier_latched=inp.new_humidifier_latched,
+            lung_cool_assist_latched=inp.new_lung_cool_assist_latched,
+            lung_dehum_assist_latched=inp.new_lung_dehum_assist_latched,
+            lung_cool_setpoint_offset_c=inp.new_lung_cool_setpoint_offset_c,
             drying_equilibrium_hours=eq_hours,
             last_door_open_utc=inp.last_door_open,
             last_tick_utc=snapshot.now_utc,

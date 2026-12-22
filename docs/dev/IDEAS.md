@@ -882,15 +882,17 @@ and post-`v1.0` subsystems.
   sits at `26 °C` (target `25 °C`) with saturated exhaust, the room cooler stays
   idle even though pre-cooling intake air to `19–20 °C` would close the gap.
 - **Stages:**
-  1. **Error-driven setpoint (`S`):** While exhaust authority is used up
-     (`CG-02`) and tent remains above target for `N min`, step the room cooling
-     setpoint down proportionally (`clamp(base - k * tent_err)`, rate-limited
-     e.g. `0.5 °C / 10 min`, hard-floored by `lung_room_min_temp_c` and room
-     condensation/dew-point margin; `P1` mold ceiling unchanged), releasing
-     slowly with hysteresis once the tent returns in band (and stopping when
-     error `< 0.3 °C` or exhaust is no longer saturated).
-  2. **Gain-aware pre-cooling (`M`):** Estimate room-to-tent thermal gain from
-     history to weigh energy cost (`#34`) vs. cooling benefit, respect room
+  1. **Error-driven setpoint (`S` — done in `STORAGE_MINOR_VERSION` 12):**
+     Implemented in `engine/lung_demand.py` (`_compute_dynamic_cool_setpoint`,
+     persisted `lung_cool_setpoint_offset_c`): while exhaust authority is used
+     up and `temp_err >= 0.3 °C`, bridges any idle deadband above current
+     `room_temp_c` and steps the cooling setpoint down at `0.5 °C / 10 min`
+     (up to `-4.0 °C` below `day_temp_low - 1.5 °C`), hard-floored by
+     `lung_room_min_temp_c` and `room_dew_point_c + 2.5 °C` (`adapters/climate.py`
+     additionally clamps against the entity's `min_temp` attribute), holding
+     while recovering and releasing at `0.5 °C / 10 min` once back in band.
+  2. **Gain-aware pre-cooling (`M` — open):** Estimate room-to-tent thermal gain
+     from history to weigh energy cost (`#34`) vs. cooling benefit, respect room
      cooler capacity (`#28`), and surface *"pre-cooling Lung Room (21 → 19 °C)
      to assist tent"* in the Lung Room card.
 - **Change checklist:** `engine/{lung_demand,arbiter,models}.py`,

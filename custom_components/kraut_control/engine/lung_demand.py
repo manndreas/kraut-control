@@ -6,6 +6,11 @@ import math
 from dataclasses import dataclass, replace
 
 from ..const import (
+    DEFAULT_LUNG_COOL_GAIN_C_PER_C,
+    DEFAULT_LUNG_COOL_MAX_OFFSET_C,
+    DEFAULT_LUNG_COOL_STEP_C_PER_10MIN,
+    DEFAULT_LUNG_COOL_TRIGGER_ERR_C,
+    DEFAULT_MIN_DEW_POINT_SPREAD_C,
     RECOVERY_FROST_SHUTOFF_TEMP_C,
     RECOVERY_UNHEATED_CHILL_MARGIN_C,
 )
@@ -52,6 +57,18 @@ class LungDemandSignals:
     high_temp_override: bool = False
     dry_cooling_constrained: bool = False
     cooling_vs_humidity_share: float | None = None
+    temp_err: float = 0.0
+    dt_seconds: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class LungDemandOutcome:
+    """Resolved Lung-Room demand plus updated assist latches and dynamic cooling offset."""
+
+    demand: LungRoomDemand | None
+    cool_assist_latched: bool = False
+    dehum_assist_latched: bool = False
+    cool_setpoint_offset_c: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,14 +161,83 @@ def _select_desired_room_vent_pct(
     return None
 
 
+def _compute_dynamic_cool_setpoint(
+    *,
+    base_cool_room_temp: float,
+    room_min_t: float,
+    room_max_t: float,
+    room_temp_c: float | None,
+    room_dew_point_c: float | None,
+    prev_offset_c: float,
+    need_cooling: bool,
+    cooling_saturated: bool,
+    temp_err: float,
+    window_open: bool,
+    dt_seconds: float,
+) -> tuple[float, float]:
+    """Step the Lung-Room cooling setpoint downward while tent exhaust is saturated (#39 S1)."""
+    dew_floor = (
+        room_dew_point_c + DEFAULT_MIN_DEW_POINT_SPREAD_C
+        if room_dew_point_c is not None
+        else room_min_t
+    )
+    dynamic_floor = min(room_max_t, max(room_min_t, dew_floor))
+    # Cap offset so pre-cooling never breaches room_min_t or room dew-point spread.
+    max_effective_offset = max(
+        0.0,
+        min(DEFAULT_LUNG_COOL_MAX_OFFSET_C, base_cool_room_temp - dynamic_floor),
+    )
+    prev_offset = max(0.0, min(max_effective_offset, prev_offset_c))
+    max_step = (
+        DEFAULT_LUNG_COOL_STEP_C_PER_10MIN * (dt_seconds / 600.0) if dt_seconds > 0.0 else 0.0
+    )
+
+    if (
+        need_cooling
+        and cooling_saturated
+        and not window_open
+        and temp_err >= DEFAULT_LUNG_COOL_TRIGGER_ERR_C
+    ):
+        deadband_offset = (
+            max(0.0, base_cool_room_temp - room_temp_c) if room_temp_c is not None else 0.0
+        )
+        error_target = min(
+            max_effective_offset,
+            deadband_offset + DEFAULT_LUNG_COOL_GAIN_C_PER_C * temp_err,
+        )
+        # Bridge any idle deadband above current room_temp_c without shocking the AC, then step
+        # smoothly toward error_target at 0.5 °C / 10 min while exhaust stays saturated.
+        effective_prev = (
+            min(max_effective_offset, max(prev_offset, deadband_offset))
+            if (deadband_offset > 0.0 and dt_seconds > 0.0)
+            else prev_offset
+        )
+        new_offset = (
+            min(error_target, effective_prev + max_step)
+            if error_target > effective_prev
+            else effective_prev
+        )
+    elif need_cooling and not window_open:
+        new_offset = prev_offset
+    else:
+        new_offset = max(0.0, prev_offset - max_step)
+
+    new_offset = round(max(0.0, min(max_effective_offset, new_offset)), 3)
+    desired_cool_room_temp = round(
+        min(room_max_t, max(room_min_t, base_cool_room_temp - new_offset)),
+        1,
+    )
+    return desired_cool_room_temp, new_offset
+
+
 def build_lung_room_demand(
     snapshot: TickSnapshot,
     signals: LungDemandSignals,
     safety_events: list[SafetyEvent],
-) -> LungRoomDemand | None:
-    """Compute a growbox's coupled Lung-Room demand for domain-level arbitration."""
+) -> LungDemandOutcome:
+    """Compute a growbox's coupled Lung-Room demand, assist latches, and dynamic cool offset."""
     if snapshot.lung_room is None:
-        return None
+        return LungDemandOutcome(demand=None)
 
     cfg = snapshot.config
     targets = snapshot.targets
@@ -197,7 +283,10 @@ def build_lung_room_demand(
         else None
     )
 
-    req_dehum = (
+    # Latch room dehumidification assist once engaged until tent recovers or room hits target
+    # so the room dehumidifier does not flap across the 0.6 g/m³ gradient boundary (CG-04).
+    dehum_target_rh = max(30.0, min(cfg.lung_room_max_rh_pct - 5.0, targets.target_rh_pct.low))
+    req_dehum_base = (
         room_mold_breach
         or signals.mold_risk
         or (
@@ -212,6 +301,15 @@ def build_lung_room_demand(
             )
         )
     )
+    dehum_latch_hold = (
+        snapshot.counters.lung_dehum_assist_latched
+        and signals.need_drying
+        and not signals.window_open
+        and (room_rh_pct is None or room_rh_pct > dehum_target_rh)
+    )
+    req_dehum = req_dehum_base or dehum_latch_hold
+    new_dehum_latch = req_dehum and not signals.window_open
+
     room_at_or_below_min_temp = room_temp_c is not None and room_temp_c <= cfg.lung_room_min_temp_c
     room_at_or_above_max_temp = room_temp_c is not None and room_temp_c >= cfg.lung_room_max_temp_c
     cold_outdoor_blocked = _is_cold_outdoor_blocked(
@@ -224,11 +322,25 @@ def build_lung_room_demand(
     temp_band = targets.day_temp_c if signals.is_lights_on else targets.night_temp_c
     room_min_t = cfg.lung_room_min_temp_c
     room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
-    desired_cool_room_temp = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
+    base_cool_room_temp = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
+    desired_cool_room_temp, new_cool_offset = _compute_dynamic_cool_setpoint(
+        base_cool_room_temp=base_cool_room_temp,
+        room_min_t=room_min_t,
+        room_max_t=room_max_t,
+        room_temp_c=room_temp_c,
+        room_dew_point_c=lung_metrics.dew_point_c if lung_metrics is not None else None,
+        prev_offset_c=snapshot.counters.lung_cool_setpoint_offset_c,
+        need_cooling=signals.need_cooling,
+        cooling_saturated=signals.cooling_saturated,
+        temp_err=signals.temp_err,
+        window_open=signals.window_open,
+        dt_seconds=signals.dt_seconds,
+    )
 
     req_hum = signals.need_humidifying and not room_mold_breach and not req_dehum
-    # Request closed-room cooling/shading early when tent exhaust is throttled to preserve VPD.
-    req_cool = (
+    # Request closed-room cooling/shading early when tent exhaust is throttled to preserve VPD,
+    # and latch assist until tent recovers or room reaches desired_cool_room_temp (CG-04).
+    req_cool_base = (
         signals.need_cooling
         and not room_at_or_below_min_temp
         and (
@@ -239,6 +351,15 @@ def build_lung_room_demand(
             )
         )
     )
+    cool_latch_hold = (
+        snapshot.counters.lung_cool_assist_latched
+        and signals.need_cooling
+        and not room_at_or_below_min_temp
+        and not signals.window_open
+        and (room_temp_c is None or room_temp_c > desired_cool_room_temp)
+    )
+    req_cool = req_cool_base or cool_latch_hold
+    new_cool_latch = req_cool and not signals.window_open
     req_heat = signals.need_heating and not req_cool and not room_at_or_above_max_temp
 
     # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
@@ -331,33 +452,38 @@ def build_lung_room_demand(
         else None
     )
 
-    return LungRoomDemand(
-        growbox_id=signals.growbox_id,
-        operating_mode=snapshot.operating_mode,
-        phase=targets.phase,
-        priority=prio,
-        window_open=signals.window_open,
-        request_dehumidify=req_dehum and not signals.window_open,
-        request_humidify=req_hum and not signals.window_open,
-        request_cool=req_cool and not signals.window_open,
-        request_heat=req_heat and not signals.window_open,
-        throttle_ventilation=throttle_vent,
-        desired_ventilation_pct=desired_vent_pct,
-        close_shading=close_shading,
-        room_mold_breach=room_mold_breach,
-        max_room_rh_pct=cfg.lung_room_max_rh_pct,
-        min_room_temp_c=cfg.lung_room_min_temp_c,
-        max_room_temp_c=cfg.lung_room_max_temp_c,
-        min_room_ventilation_pct=min_vent,
-        max_room_ventilation_pct=max_vent,
-        quiet_hours_active=in_room_quiet,
-        quiet_max_room_ventilation_pct=quiet_max_vent,
-        quiet_pause_appliances=cfg.lung_room_quiet_pause_appliances,
-        target_room_temp_c=target_room_temp_c,
-        target_room_rh_pct=target_room_rh_pct,
-        cooling_vs_humidity_share=room_cool_vs_hum_share,
-        heat_vs_dehum_cold_outdoor=heat_vs_dehum_cold_outdoor,
-        reason_key="window_open_pause" if signals.window_open else "coupled_room_assist",
+    return LungDemandOutcome(
+        demand=LungRoomDemand(
+            growbox_id=signals.growbox_id,
+            operating_mode=snapshot.operating_mode,
+            phase=targets.phase,
+            priority=prio,
+            window_open=signals.window_open,
+            request_dehumidify=req_dehum and not signals.window_open,
+            request_humidify=req_hum and not signals.window_open,
+            request_cool=req_cool and not signals.window_open,
+            request_heat=req_heat and not signals.window_open,
+            throttle_ventilation=throttle_vent,
+            desired_ventilation_pct=desired_vent_pct,
+            close_shading=close_shading,
+            room_mold_breach=room_mold_breach,
+            max_room_rh_pct=cfg.lung_room_max_rh_pct,
+            min_room_temp_c=cfg.lung_room_min_temp_c,
+            max_room_temp_c=cfg.lung_room_max_temp_c,
+            min_room_ventilation_pct=min_vent,
+            max_room_ventilation_pct=max_vent,
+            quiet_hours_active=in_room_quiet,
+            quiet_max_room_ventilation_pct=quiet_max_vent,
+            quiet_pause_appliances=cfg.lung_room_quiet_pause_appliances,
+            target_room_temp_c=target_room_temp_c,
+            target_room_rh_pct=target_room_rh_pct,
+            cooling_vs_humidity_share=room_cool_vs_hum_share,
+            heat_vs_dehum_cold_outdoor=heat_vs_dehum_cold_outdoor,
+            reason_key="window_open_pause" if signals.window_open else "coupled_room_assist",
+        ),
+        cool_assist_latched=new_cool_latch,
+        dehum_assist_latched=new_dehum_latch,
+        cool_setpoint_offset_c=new_cool_offset,
     )
 
 

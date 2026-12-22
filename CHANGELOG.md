@@ -55,6 +55,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Latched Lung-Room assist, room-appliance cycle protection, tent appliance
+  hysteresis & dynamic Lung-Room cooling setpoint (`STORAGE_MINOR_VERSION`
+  12):** Latched Lung-Room cooling and dehumidification assist demands until
+  the tent recovers into band or the room reaches its target (preventing
+  short-cycling across the `1.2 °C` / `0.6 g/m³` gradient boundary), added
+  `180 s` min-on/min-off cycle protection with strict mutual exclusion (and
+  `P0`/`P1` bypass) for shared Lung-Room coolers, heaters, dehumidifiers,
+  humidifiers, and dual-mode heat pumps, latched tent coolers, heaters,
+  dehumidifiers, and humidifiers ON until crossing the band midpoint instead of
+  bouncing at the band edge, and added an error-driven, rate-limited
+  (`0.5 °C / 10 min`, up to `-4.0 °C`) dynamic Lung-Room cooling setpoint
+  floored by `lung_room_min_temp_c` and the room dew-point spread while tent
+  exhaust is saturated.
 - **Unified exhaust-authority control, dynamic PI headroom & manual-hold
   awareness (`STORAGE_MINOR_VERSION` 11):** Replaced the fixed `+40%` exhaust
   PI integral cap with dynamic headroom scaling up to the effective fan cap (so

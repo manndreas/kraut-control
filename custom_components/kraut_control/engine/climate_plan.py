@@ -73,6 +73,13 @@ class ClimatePlanResult:
     active_moisture_intervention: bool
     unmet_flags: UnmetDemandFlags
     exhaust_saturated_seconds: float = 0.0
+    cooler_latched: bool = False
+    heater_latched: bool = False
+    dehumidifier_latched: bool = False
+    humidifier_latched: bool = False
+    lung_cool_assist_latched: bool = False
+    lung_dehum_assist_latched: bool = False
+    lung_cool_setpoint_offset_c: float = 0.0
     safety_events: tuple[SafetyEvent, ...] = ()
     climate_conflict: ClimateConflict | None = None
 
@@ -89,6 +96,7 @@ class _ClimateNeeds:
     vpd_control_active: bool
     rh_deficit: float
     mold_risk: bool
+    akf_ceiling_hit: bool
     high_temp_override: bool
     missing_temp_failsafe: bool
     lung_temp_unknown: bool
@@ -566,6 +574,7 @@ def _evaluate_climate_needs(
         vpd_control_active=vpd_active,
         rh_deficit=rh_deficit,
         mold_risk=mold_risk,
+        akf_ceiling_hit=akf_ceiling_hit,
         high_temp_override=high_temp_override,
         missing_temp_failsafe=ctx.light_decision.missing_temp_derating_active,
         lung_temp_unknown=lung_temp_unknown,
@@ -1158,25 +1167,79 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     # Stage passive exhaust first; engage cooler when exhaust authority is used up, constrained
     # by a dry-humidity conflict, or near saturation (>=85% cap). Engage dehum when authority
     # is used up, intentionally held low to retain heat (compressor waste heat helps), or >=75%.
-    want_cooler = needs.need_cooling and (
-        cooling_authority_used_up
-        or dry_cooling_constrained
-        or desired_exhaust >= effective_fan_cap * 0.85
+    # Tent appliances stay latched ON until crossing the band midpoint to avoid short-cycling
+    # at band edges (CG-06), while safety/conflict guards always override immediately.
+    temp_mid = needs.temp_band.midpoint
+    cooler_continue_latch = (
+        has_cooler
+        and snapshot.counters.cooler_latched
+        and needs.t_tent is not None
+        and needs.t_tent > temp_mid
+        and not needs.need_heating
     )
-    want_heater = needs.need_heating and not want_cooler
+    want_cooler = cooler_continue_latch or (
+        needs.need_cooling
+        and (
+            cooling_authority_used_up
+            or dry_cooling_constrained
+            or desired_exhaust >= effective_fan_cap * 0.85
+        )
+    )
+    heater_continue_latch = (
+        has_heater
+        and snapshot.counters.heater_latched
+        and needs.t_tent is not None
+        and needs.t_tent < temp_mid
+        and not needs.need_cooling
+        and not ctx.light_decision.thermal_shutoff_active
+        and not needs.high_temp_override
+    )
+    want_heater = (needs.need_heating or heater_continue_latch) and not want_cooler
     # Block non-emergency dehumidification if compressor waste heat would breach ceiling + 0.8 °C.
     dehum_heat_blocked = (
         needs.t_tent is not None
         and not needs.mold_risk
         and would_dehumidifier_breach_temp_ceiling(needs.t_tent, needs.temp_band.high + 0.8)
     )
+    if (
+        needs.vpd_control_active
+        and ctx.grow_metrics is not None
+        and targets.target_leaf_vpd_kpa is not None
+    ):
+        dehum_above_midpoint = (
+            ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.midpoint
+            or (
+                needs.rh_tent is not None
+                and needs.rh_tent > targets.target_rh_pct.midpoint
+                and ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.high
+            )
+        )
+        hum_below_midpoint = ctx.grow_metrics.leaf_vpd_kpa > targets.target_leaf_vpd_kpa.midpoint
+    else:
+        dehum_above_midpoint = (
+            needs.rh_tent is not None and needs.rh_tent > targets.target_rh_pct.midpoint
+        )
+        hum_below_midpoint = (
+            needs.rh_tent is not None and needs.rh_tent < targets.target_rh_pct.midpoint
+        )
+    dehum_continue_latch = (
+        has_dehum
+        and snapshot.counters.dehumidifier_latched
+        and dehum_above_midpoint
+        and not needs.need_humidifying
+    )
     want_dehum = (
-        needs.need_drying
-        and (
-            drying_authority_used_up
-            or exhaust_retaining
-            or hot_intake_drying_constrained
-            or desired_exhaust >= effective_fan_cap * 0.75
+        (
+            dehum_continue_latch
+            or (
+                needs.need_drying
+                and (
+                    drying_authority_used_up
+                    or exhaust_retaining
+                    or hot_intake_drying_constrained
+                    or desired_exhaust >= effective_fan_cap * 0.75
+                )
+            )
         )
         and not dehum_heat_blocked
         and not ctx.light_decision.thermal_shutoff_active
@@ -1193,14 +1256,24 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         if any_hum_currently_on
         else max(min_exhaust + 15.0, hum_off_cap - _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT)
     )
+    hum_continue_latch = (
+        has_hum
+        and snapshot.counters.humidifier_latched
+        and hum_below_midpoint
+        and not needs.mold_risk
+        and not needs.akf_ceiling_hit
+        and not ctx.photo_win.in_pre_dark_purge
+        and not needs.need_drying
+    )
+    hum_demanded = needs.need_humidifying or hum_continue_latch
     hum_exhaust_blocked = (
-        needs.need_humidifying
+        hum_demanded
         and not want_dehum
         and not ctx.light_decision.thermal_shutoff_active
         and desired_exhaust > hum_exhaust_cap
     )
     want_hum = (
-        needs.need_humidifying
+        hum_demanded
         and not want_dehum
         and not ctx.light_decision.thermal_shutoff_active
         and not hum_exhaust_blocked
@@ -1299,7 +1372,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         for co2 in by_role(snapshot.actuators, ActuatorRole.CO2_VALVE)
     )
 
-    lung_demand = build_lung_room_demand(
+    lung_outcome = build_lung_room_demand(
         snapshot,
         LungDemandSignals(
             growbox_id=ctx.growbox_id,
@@ -1319,14 +1392,22 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             ),
             dry_cooling_constrained=dry_cooling_constrained,
             cooling_vs_humidity_share=needs.cooling_vs_humidity_share,
+            temp_err=needs.temp_err,
+            dt_seconds=ctx.dt_seconds,
         ),
         plan_safety_events,
     )
+    lung_demand = lung_outcome.demand
 
     actual_cooler_on = any(c.turn_on for c in cooler_cmds)
     actual_heater_on = any(c.turn_on for c in heater_cmds)
     actual_dehum_on = any(c.turn_on for c in dehum_cmds)
     actual_hum_on = any(c.turn_on for c in hum_cmds)
+    # Only latch when an appliance exists, was wanted, and is commanded ON (not min-on tail).
+    new_cooler_latched = has_cooler and want_cooler and actual_cooler_on
+    new_heater_latched = has_heater and want_heater and actual_heater_on
+    new_dehum_latched = has_dehum and want_dehum and actual_dehum_on
+    new_hum_latched = has_hum and want_hum and actual_hum_on
 
     climate_conflict: ClimateConflict | None
     if has_dehum and needs.need_drying and dehum_heat_blocked:
@@ -1382,6 +1463,13 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         active_priority=prio,
         pi_integral=round(pi_integral, 4),
         exhaust_saturated_seconds=round(exhaust_saturated_seconds, 2),
+        cooler_latched=new_cooler_latched,
+        heater_latched=new_heater_latched,
+        dehumidifier_latched=new_dehum_latched,
+        humidifier_latched=new_hum_latched,
+        lung_cool_assist_latched=lung_outcome.cool_assist_latched,
+        lung_dehum_assist_latched=lung_outcome.dehum_assist_latched,
+        lung_cool_setpoint_offset_c=lung_outcome.cool_setpoint_offset_c,
         lung_demand=lung_demand,
         active_moisture_intervention=actual_hum_on or actual_dehum_on,
         unmet_flags=UnmetDemandFlags(

@@ -923,7 +923,16 @@ class LungRoomDomainCoordinator:
             room.demands[entry_id] = demand
 
         self._sync_room_climate_capabilities(room)
-        result = arbitrate_lung_room(tuple(room.demands.values()), room.targets)
+        actuator_states = {
+            act_id: adapter.read_snapshot(now_utc=now_utc)
+            for act_id, adapter in room.adapters.items()
+        }
+        result = arbitrate_lung_room(
+            tuple(room.demands.values()),
+            room.targets,
+            actuator_states=actuator_states,
+            now_utc=now_utc,
+        )
         room.last_result = result
 
         if result.all_standby:

@@ -419,6 +419,7 @@ class ActuatorStateSnapshot:
     last_changed_at: datetime | None = None
     power_sensor_id: str | None = None
     power_sensor_shared: bool = False
+    preset_mode: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -618,6 +619,13 @@ class PersistentCounters:
     lifetime_energy_kwh: float = 0.0
     pi_integral_error: float = 0.0
     exhaust_saturated_seconds: float = 0.0
+    cooler_latched: bool = False
+    heater_latched: bool = False
+    dehumidifier_latched: bool = False
+    humidifier_latched: bool = False
+    lung_cool_assist_latched: bool = False
+    lung_dehum_assist_latched: bool = False
+    lung_cool_setpoint_offset_c: float = 0.0
     drying_equilibrium_hours: float = 0.0
     last_door_open_utc: datetime | None = None
     last_tick_utc: datetime | None = None

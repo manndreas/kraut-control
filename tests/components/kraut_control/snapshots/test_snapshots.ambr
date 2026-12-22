@@ -175,18 +175,25 @@
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
           'carbon_filter_wear_hours': 0.0,
+          'cooler_latched': False,
           'daily_irrigation_seconds': list([
             list([
               '01KRAUTSNAPSUBIRR000000000',
               0.0,
             ]),
           ]),
+          'dehumidifier_latched': False,
           'drying_equilibrium_hours': 0.0,
           'energy_kwh_current_run': 0.0,
           'exhaust_saturated_seconds': 0.0,
+          'heater_latched': False,
+          'humidifier_latched': False,
           'last_door_open_utc': None,
           'last_tick_utc': '2026-12-09T12:00:00+00:00',
           'lifetime_energy_kwh': 0.0,
+          'lung_cool_assist_latched': False,
+          'lung_cool_setpoint_offset_c': 0.0,
+          'lung_dehum_assist_latched': False,
           'phase_started_at': '2026-11-19T12:00:00+00:00',
           'pi_integral_error': 0.875,
           'ppfd_target_dim_pct': None,
@@ -335,6 +342,7 @@
             'power_sensor_id': 'sensor.snap_power',
             'power_sensor_shared': False,
             'power_w': 240.0,
+            'preset_mode': None,
             'role': 'grow_light',
           }),
           dict({
@@ -348,6 +356,7 @@
             'power_sensor_id': None,
             'power_sensor_shared': False,
             'power_w': None,
+            'preset_mode': None,
             'role': 'exhaust_fan',
           }),
           dict({
@@ -361,6 +370,7 @@
             'power_sensor_id': None,
             'power_sensor_shared': False,
             'power_w': None,
+            'preset_mode': None,
             'role': 'irrigation_valve',
           }),
         ]),
@@ -413,14 +423,21 @@
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
           'carbon_filter_wear_hours': 0.0,
+          'cooler_latched': False,
           'daily_irrigation_seconds': list([
           ]),
+          'dehumidifier_latched': False,
           'drying_equilibrium_hours': 0.0,
           'energy_kwh_current_run': 0.0,
           'exhaust_saturated_seconds': 0.0,
+          'heater_latched': False,
+          'humidifier_latched': False,
           'last_door_open_utc': None,
           'last_tick_utc': None,
           'lifetime_energy_kwh': 0.0,
+          'lung_cool_assist_latched': False,
+          'lung_cool_setpoint_offset_c': 0.0,
+          'lung_dehum_assist_latched': False,
           'phase_started_at': '2026-11-19T12:00:00+00:00',
           'pi_integral_error': 0.0,
           'ppfd_target_dim_pct': None,
@@ -522,6 +539,7 @@
         'active_phase': 'early_flower',
         'carbon_filter_wear_hours': 0.0,
         'completed_flower_days': 0,
+        'cooler_latched': False,
         'curing_last_burped': dict({
         }),
         'current_run_journal': list([
@@ -552,12 +570,15 @@
         'daily_irrigation_seconds': dict({
           '01KRAUTSNAPSUBIRR000000000': 0.0,
         }),
+        'dehumidifier_latched': False,
         'drying_equilibrium_hours': 0.0,
         'energy_kwh_current_run': 0.0,
         'excluded_actuators': dict({
         }),
         'exhaust_saturated_seconds': 0.0,
         'flower_started_at': '2026-11-19T12:00:00+00:00',
+        'heater_latched': False,
+        'humidifier_latched': False,
         'inspection_light_until': None,
         'irrigation_zones': dict({
           '01KRAUTSNAPSUBIRR000000000': dict({
@@ -577,6 +598,9 @@
         'last_run_summary': None,
         'last_tick_utc': '2026-12-09T12:00:00+00:00',
         'lifetime_energy_kwh': 0.0,
+        'lung_cool_assist_latched': False,
+        'lung_cool_setpoint_offset_c': 0.0,
+        'lung_dehum_assist_latched': False,
         'maintenance_pause_until': None,
         'manual_holds': dict({
         }),
