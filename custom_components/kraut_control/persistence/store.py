@@ -69,6 +69,7 @@ class PhaseRecord:
     ended_at: datetime | None = None
     duration_days: int | None = None
     custom_recipe_name: str | None = None
+    energy_kwh: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,7 @@ class LastRunSummary:
     estimated_cost: float | None = None
     currency: str | None = None
     phase_history: tuple[PhaseRecord, ...] = ()
+    role_energy_kwh: tuple[tuple[str, float], ...] = ()
     drying_days: int | None = None
     drying_energy_kwh: float | None = None
     drying_finished_at: datetime | None = None
@@ -172,6 +174,7 @@ class StoredGrowboxState:
     run_counter: int = 1
     current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
+    current_run_phase_plan: dict[str, int] = field(default_factory=dict)
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)

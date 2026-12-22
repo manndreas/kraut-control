@@ -36,12 +36,15 @@ from ..const import (
     CONF_SAVE_EXPORT,
     CONF_SUBSTRATE_NOTE,
     CONF_TENT_CAMERA,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DOMAIN,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
+    MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
@@ -53,11 +56,13 @@ from ..const import (
     SERVICE_RESET_CARBON_FILTER_WEAR,
     SERVICE_SET_ACTUATOR_EXCLUSION,
     SERVICE_SET_PHASE_DAY,
+    SERVICE_SET_PHASE_PLAN,
+    SERVICE_SHIFT_LIGHTS_ON_TIME,
     SERVICE_START_NEW_RUN,
     SERVICE_UPDATE_JOURNAL_ENTRY,
     SERVICE_UPDATE_RUN_METADATA,
 )
-from ..engine import GeneticsType, GrowthPhase, OperatingMode
+from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode
 from ..frontend import build_dashboard_config, export_dashboard_yaml
 from ..identifiers import entry_display_name
 from ..runs.export import (
@@ -114,6 +119,11 @@ ATTR_BREEDER: Final = CONF_BREEDER
 ATTR_PLANT_COUNT: Final = CONF_PLANT_COUNT
 ATTR_SUBSTRATE_NOTE: Final = CONF_SUBSTRATE_NOTE
 ATTR_DRY_YIELD_GRAMS: Final = CONF_DRY_YIELD_GRAMS
+ATTR_KEEP_PHASE_PLAN: Final = "keep_phase_plan"
+ATTR_TARGET_TIME: Final = "target_time"
+ATTR_MAX_MINUTES_PER_DAY: Final = "max_minutes_per_day"
+ATTR_CANCEL: Final = "cancel"
+ATTR_RESET_TO_DEFAULTS: Final = "reset_to_defaults"
 
 
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
@@ -155,6 +165,7 @@ _START_NEW_RUN_FIELDS: VolDictType = {
     vol.Optional(ATTR_SUBSTRATE_NOTE): cv.string,
     vol.Optional(ATTR_PHASE_DAY, default=1): vol.All(_strict_int, vol.Range(min=1, max=365)),
     vol.Optional(ATTR_OPERATING_MODE): vol.In([m.value for m in OperatingMode]),
+    vol.Optional(ATTR_KEEP_PHASE_PLAN, default=False): cv.boolean,
 }
 START_NEW_RUN_SCHEMA: Final = vol.Schema(_START_NEW_RUN_FIELDS)
 
@@ -265,6 +276,27 @@ DELETE_SNAPSHOT_SCHEMA: Final = vol.Schema(_DELETE_SNAPSHOT_FIELDS)
 
 RESET_CARBON_FILTER_WEAR_SCHEMA: Final = vol.Schema({**cv.TARGET_SERVICE_FIELDS})
 
+_SHIFT_LIGHTS_ON_TIME_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_TARGET_TIME): cv.time,
+    vol.Optional(ATTR_MAX_MINUTES_PER_DAY, default=DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES): vol.All(
+        _strict_int,
+        vol.Range(min=MIN_LIGHTS_ON_SHIFT_STEP_MINUTES, max=MAX_LIGHTS_ON_SHIFT_STEP_MINUTES),
+    ),
+    vol.Optional(ATTR_CANCEL, default=False): cv.boolean,
+}
+SHIFT_LIGHTS_ON_TIME_SCHEMA: Final = vol.Schema(_SHIFT_LIGHTS_ON_TIME_FIELDS)
+
+_SET_PHASE_PLAN_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    **{
+        vol.Optional(phase.value): vol.All(_strict_int, vol.Range(min=1, max=365))
+        for phase in PLAN_PHASES
+    },
+    vol.Optional(ATTR_RESET_TO_DEFAULTS, default=False): cv.boolean,
+}
+SET_PHASE_PLAN_SCHEMA: Final = vol.Schema(_SET_PHASE_PLAN_FIELDS)
+
 
 async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     phase = GrowthPhase(str(call.data[ATTR_INITIAL_PHASE]))
@@ -283,6 +315,7 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     plant_count = int(raw_plants) if raw_plants is not None else None
     raw_sub = call.data.get(ATTR_SUBSTRATE_NOTE)
     substrate_note = str(raw_sub) if raw_sub is not None else None
+    keep_phase_plan = bool(call.data.get(ATTR_KEEP_PHASE_PLAN, False))
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(
             initial_phase=phase,
@@ -294,6 +327,7 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
             breeder=breeder,
             plant_count=plant_count,
             substrate_note=substrate_note,
+            keep_phase_plan=keep_phase_plan,
         )
 
 
@@ -625,6 +659,44 @@ async def _handle_reset_carbon_filter_wear(hass: HomeAssistant, call: ServiceCal
         await coord.async_reset_carbon_filter_wear()
 
 
+async def _handle_shift_lights_on_time(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    cancel = bool(call.data.get(ATTR_CANCEL, False))
+    target_time = call.data.get(ATTR_TARGET_TIME)
+    max_minutes = int(call.data.get(ATTR_MAX_MINUTES_PER_DAY, DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES))
+    results: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        shift_res = await coord.async_shift_lights_on_time(
+            target_time=target_time,
+            max_minutes_per_day=max_minutes,
+            cancel=cancel,
+        )
+        results.append({"growbox": entry_display_name(coord.entry), **shift_res})
+    response: dict[str, Any] = {"shifts": results}
+    if len(results) == 1:
+        response["shift"] = results[0]
+    return response
+
+
+async def _handle_set_phase_plan(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    reset_to_defaults = bool(call.data.get(ATTR_RESET_TO_DEFAULTS, False))
+    phase_days = {
+        phase.value: int(call.data[phase.value])
+        for phase in PLAN_PHASES
+        if phase.value in call.data
+    }
+    plans: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        resolved = await coord.async_set_phase_plan(
+            phase_days=phase_days,
+            reset_to_defaults=reset_to_defaults,
+        )
+        plans.append({"growbox": entry_display_name(coord.entry), "phase_plan": resolved})
+    response: dict[str, Any] = {"plans": plans}
+    if len(plans) == 1:
+        response["plan"] = plans[0]
+    return response
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register domain-level KrautControl service actions idempotently."""
@@ -723,4 +795,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_RESET_CARBON_FILTER_WEAR,
         partial(_handle_reset_carbon_filter_wear, hass),
         schema=RESET_CARBON_FILTER_WEAR_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SHIFT_LIGHTS_ON_TIME,
+        partial(_handle_shift_lights_on_time, hass),
+        schema=SHIFT_LIGHTS_ON_TIME_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        partial(_handle_set_phase_plan, hass),
+        schema=SET_PHASE_PLAN_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

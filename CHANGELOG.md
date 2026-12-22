@@ -9,6 +9,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Phase-aware electricity forecast & gain-aware Lung-Room pre-cooling (`STORAGE_MINOR_VERSION` 19):**
+  Upgraded `project_run_electricity_cost` (`engine/profiles.py`) from a flat
+  run-average to phase-aware light-index scaling (`L = intensity% × hours_on /
+  100`, `75%` initial light share, `20%` lights-off Drying baseline, honoring
+  the editable phase plan and autoflower photoperiods), per-role energy
+  accounting (`grow_light`, `exhaust_fan`, `circulation_fan`, `dehumidifier`,
+  `humidifier`, `cooler`, `heater`, and `other` for shared/standalone sensors,
+  skipping unavailable power ticks), per-phase `energy_kwh` persistence on
+  `PhaseRecord` and archived `LastRunSummary.phase_history` with prior-run
+  blending, and automatic 10%-step grow-light dim-curve calibration after
+  `>= 5 min` stable operation on dedicated light power sensors; kept
+  `sensor.<growbox>_projected_run_electricity_cost` state as the single central
+  estimate while exposing `projected_total_cost_low`,
+  `projected_total_cost_high`, `forecast_method`, `phase_breakdown`, and
+  `role_energy_kwh` attributes, additive `energy_kwh` / `role_energy_kwh`
+  fields in `report.json` (`grow-report.v1.schema.json`), and a Forecast
+  low–high range plus compact *"Where does my power go?"* stacked role bar on
+  `kraut-control-run-card`. Extended dynamic Lung-Room cooling (`engine/lung_demand.py`,
+  `engine/arbiter.py`) with bounded EMA `room_to_tent_gain` learning
+  (`[0.3, 1.0]`, default `0.75`), automatic setpoint-offset freeze when the
+  room cooler is `at_capacity` (`#28`) or pre-cooling yields no tent drop while
+  preserving hard `lung_room_min_temp_c` and `room_dew_point_c + 2.5 °C` floors,
+  and a calm localized pre-cooling status subtitle (*"Pre-cooling Lung Room
+  (21.0 → 19.5 °C) to assist tent"*) on `sensor.<room>_room_status` and the
+  Lung Room status card with zero new entities.
+- **Light-schedule flexibility — gradual night-phase shift & editable phase-duration plan (`STORAGE_MINOR_VERSION` 18):**
+  Added `kraut_control.shift_lights_on_time` (`target_time`,
+  `max_minutes_per_day` default `30 min`, `cancel`) to move daily
+  `lights_on_time` along the shortest 24-hour path (including across midnight)
+  without ever shortening a flowering dark period — later shifts extend
+  darkness, earlier shifts shorten the light phase with `P2` Pre-Dark Purge,
+  ramps, and camera dark guards aligned automatically, and completed shifts sync
+  back into `entry.data` (while manual Reconfigure edits cancel any active
+  shift); added editable per-run phase-duration plans (`kraut_control.set_phase_plan`
+  plus `keep_phase_plan` on `start_new_run`) prefilled from Photoperiod/Autoflower
+  tables and wired into `estimate_remaining_run_days` / energy forecasts; added
+  an interactive Phase Plan timeline with inline editor and advisory "planned
+  end reached" notice on `kraut-control-run-card` (strictly advisory — never
+  auto-switches phases), shift status & cancel controls on
+  `kraut-control-light-cycle-card` and `kraut-control-run-card`, an opt-in
+  disabled-by-default `phase_plan_due` diagnostic binary sensor with native
+  `kraut_control.phase_plan_due` trigger & condition, immediate-impact form
+  warnings in Reconfigure and Phase Recipe flows, and a bilingual EN/DE Field
+  Guide section in Chapter 02.
 - **Live Action Hints for manual interventions (`STORAGE_MINOR_VERSION` 17):**
   Added a pure, strictly advisory `engine/action_hints.py` module evaluating 8
   live manual interventions (`open_window_cool`, `open_window_dry`,

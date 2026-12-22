@@ -86,6 +86,10 @@ Key guardrails built into the blueprint:
   disabled-by-default **Action hint active** diagnostic binary sensor; also
   available as an opt-in `include_action_hints` toggle in the Critical Safety
   blueprint, default `false`).
+- `kraut_control.phase_plan_due` — The active growth phase exceeds its planned
+  duration in days from the per-run phase plan (strictly advisory, never
+  switches phases automatically; requires enabling the disabled-by-default
+  **Phase plan end reached** diagnostic binary sensor).
 
 ### Conditions (`conditions.yaml`)
 
@@ -105,6 +109,8 @@ Key guardrails built into the blueprint:
   running saturated at capacity (requires enabling **Actuator at capacity**).
 - `kraut_control.action_hint_active` — True while at least one live manual
   action hint is active (requires enabling **Action hint active**).
+- `kraut_control.phase_plan_due` — True while the active growth phase exceeds
+  its planned duration in days (requires enabling **Phase plan end reached**).
 
 In the visual Automation Editor, all triggers and conditions target KrautControl
 devices (`target.device_id`; YAML also accepts `entity_id` / `area_id`) and

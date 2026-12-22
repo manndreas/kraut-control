@@ -49,7 +49,7 @@ sharing the same Lung Room without reloading):
 
 | Platform | Entity | Category | Source & Calculation |
 | --- | --- | --- | --- |
-| `sensor` | **Room status** (`ENUM`) | Primary | Output of the domain-level `LungRoomArbiter` (`idle`, `dehumidifying`, `humidifying`, `cooling`, `heating`, `ventilation_boost`, `ventilation_throttled`, `mold_guard`, `paused_window_open`, `standby`) with attributes `winning_growbox_id`, `active_priority`, `effective_max_room_rh_pct`, `window_open_paused`, `ventilation_throttled`, `quiet_hours_active`, `cooling_feasible`, and `drying_feasible`. |
+| `sensor` | **Room status** (`ENUM`) | Primary | Output of the domain-level `LungRoomArbiter` (`idle`, `dehumidifying`, `humidifying`, `cooling`, `heating`, `ventilation_boost`, `ventilation_throttled`, `mold_guard`, `paused_window_open`, `standby`) with attributes `winning_growbox_id`, `active_priority`, `effective_max_room_rh_pct`, `window_open_paused`, `ventilation_throttled`, `quiet_hours_active`, `cooling_feasible`, `drying_feasible`, `pre_cooling_active`, `pre_cooling_offset_c`, `pre_cooling_target_temp_c`, `pre_cooling_detail`, `room_to_tent_gain`, and localized `status_reason` while dynamic pre-cooling is active. |
 | `sensor` | **Room temperature** (`°C`) | Primary | Fused, outlier-filtered ambient temperature from the configured `room_temp_sensors`. |
 | `sensor` | **Room humidity** (`%`) | Primary | Fused, outlier-filtered relative humidity from the configured `room_humidity_sensors`. |
 | `binary_sensor` | **Room mold / condensation risk** | Primary | Turns `on` when fused **Room humidity** exceeds `max_room_rh_pct` (default `62%`) or room dew-point condensation risk triggers. |
@@ -108,10 +108,10 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Grow run energy** (`kWh`) | Any power sensor linked or auto-discovered | Cumulative `kWh` integrated across bound and device-discovered smart-plug power sensors (light, exhaust, circulation, humidifier, dehumidifier, heater, cooler, irrigation pump; deduplicated if shared) for the current grow run. |
 | `sensor` | **Lifetime energy** (`kWh`) | Any power sensor linked or auto-discovered | Monotonic `RestoreSensor` (`TOTAL_INCREASING`) compatible with the Home Assistant Energy Dashboard; never resets on `start_new_run`. |
 | `sensor` | **Grow run electricity cost** | Any power sensor linked or auto-discovered | `Grow run energy × electricity_price_per_kwh` in your Home Assistant currency. Attributes (`last_run_*`, `archived_runs_count`) also surface the latest archived run's ID, name, days, drying days, kWh, cost, and stability score after `finish_run` or `start_new_run`. |
-| `sensor` | **Projected run electricity cost** | Any power sensor linked or auto-discovered | Extrapolated end-of-run electricity cost based on current daily average consumption and expected remaining cycle duration (with `projected_run_days`, `daily_average_kwh`, and `daily_average_cost` attributes). |
+| `sensor` | **Projected run electricity cost** | Any power sensor linked or auto-discovered | Phase-aware end-of-run electricity cost projection scaling remaining planned phases by light index (`intensity% × hours_on`), measured per-role energy split, archived prior-run phase history, and calibrated 10%-step grow-light dim curves (with `projected_total_kwh`, `projected_total_cost_low`, `projected_total_cost_high`, `forecast_method`, `phase_breakdown`, `role_energy_kwh`, `avg_daily_kwh`, `avg_daily_cost`, and `assumed_remaining_days` attributes). |
 | `sensor` | **Maintenance pause ends** (`TIMESTAMP`) | Always | UTC timestamp when an active 30-minute Maintenance Pause expires (`unknown` when inactive); rendered as a live browser countdown without Recorder spam. |
 | `sensor` | **Manual hold ends** (`TIMESTAMP`) | Always | Latest UTC expiry timestamp across any tent or shared Lung-Room actuators currently in **Manual Hold** (`unknown` when inactive). |
-| `sensor` | **Next light transition** (`TIMESTAMP`) | Grow light linked | Exact DST-safe UTC timestamp of the next scheduled grow-light switch (`unknown` during `0/24` drying/curing or `24/0` continuous light); attributes expose `next_state` (`on`, `off`, `continuous_dark`, `continuous_light`), `hours_on`, `hours_off`, and `dark_period_light_leak_guard`. |
+| `sensor` | **Next light transition** (`TIMESTAMP`) | Grow light linked | Exact DST-safe UTC timestamp of the next scheduled grow-light switch (`unknown` during `0/24` drying/curing or `24/0` continuous light); attributes expose `next_state` (`on`, `off`, `continuous_dark`, `continuous_light`), `hours_on`, `hours_off`, `dark_period_light_leak_guard`, and `lights_on_shift` when a gradual daily shift is active. |
 | `binary_sensor` | **Condensation / mold risk** | Always | Turns `on` when `Leaf dew-point spread` drops below the phase safety margin or RH exceeds the phase hard mold ceiling. |
 | `binary_sensor` | **Flowering dark-period light leak** | Grow light or tent door sensor linked | Turns `on` if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active, or if the grow light is observed `on` there for more than 2 minutes after lights-off. |
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
@@ -119,6 +119,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `58–62% RH` for `24` continuous hours without active humidification/dehumidification. |
 | `binary_sensor` | **Actuator at capacity** | Always *(disabled by default)* | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
 | `binary_sensor` | **Action hint active** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
+| `binary_sensor` | **Phase plan end reached** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
 
 ## Respectful Manual Override Tracking (`event.context`)
 
@@ -229,6 +230,8 @@ energy counters for a fresh grow.
 - **`operating_mode`** *(optional)*: Explicit mode override (`autopilot`,
   `advisor`, `standby`). When omitted, `standby` automatically resumes
   `autopilot` while `advisor` is preserved.
+- **`keep_phase_plan`** *(optional, default `false`)*: Preserve the current
+  custom per-phase duration plan instead of resetting to genetics defaults.
 
 ### `kraut_control.set_phase_day`
 
@@ -237,6 +240,41 @@ onboarding an already running tent.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`phase_day`** *(required, `1..365`)*: Current day in phase.
+
+### `kraut_control.shift_lights_on_time`
+
+Gradually shifts daily `lights_on_time` across cycles along the shortest path on
+the 24-hour clock (including across midnight) without ever shrinking a flowering
+dark period: later shifts extend darkness by the daily step, while earlier
+shifts shorten the light phase so the ensuing dark period stays full length
+(with `P2` Pre-Dark Purge, sunrise/sunset ramps, and camera dark guards aligned
+automatically). Once the target is reached, `lights_on_time` syncs back into the
+growbox configuration automatically.
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`target_time`** *(optional time, required unless `cancel: true`)*: Desired
+  wall-clock lights-on time (`HH:MM` or `HH:MM:SS`).
+- **`max_minutes_per_day`** *(optional integer, `5..120`, default `30`)*:
+  Maximum shift applied per photoperiod cycle in minutes.
+- **`cancel`** *(optional boolean, default `false`)*: Abort an active gradual
+  shift and keep the currently reached effective `lights_on_time`.
+
+### `kraut_control.set_phase_plan`
+
+Sets editable per-phase planned durations (days) for the active grow run,
+powering the **Run & Maintenance** phase-plan timeline, remaining-days energy
+forecasts, and optional advisory reminders (including the disabled-by-default
+`binary_sensor.<growbox>_phase_plan_due` entity and
+`kraut_control.phase_plan_due` trigger/condition). Growth phases **never**
+switch automatically.
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`seedling` / `early_veg` / `late_veg` / `stretch` / `early_flower` /
+  `late_flower` / `drying`** *(optional integers, `1..365`)*: Planned days for
+  each respective phase.
+- **`reset_to_defaults`** *(optional boolean, default `false`)*: Clear custom
+  overrides and restore the typical Photoperiod (`95 d`) or Autoflower (`72 d`)
+  defaults.
 
 ### `kraut_control.finish_run`
 

@@ -648,18 +648,39 @@ def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
     return runs_of(state).archived
 
 
-def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> ExportPhase:
+def _phase_record_to_export_dict(
+    rec: PhaseRecord,
+    *,
+    now: datetime,
+    active_phase_energy_kwh: float | None = None,
+) -> ExportPhase:
     duration = rec.duration_days
     if duration is None:
         end_ref = rec.ended_at or now
         duration = max(1, int((end_ref - rec.started_at).total_seconds() // 86400) + 1)
-    return {
+    energy = (
+        rec.energy_kwh
+        if rec.energy_kwh is not None
+        else (
+            active_phase_energy_kwh
+            if (
+                rec.ended_at is None
+                and active_phase_energy_kwh is not None
+                and active_phase_energy_kwh > 0.0
+            )
+            else None
+        )
+    )
+    payload: ExportPhase = {
         "phase": cast(ExportGrowthPhase, rec.phase),
         "started_at": rec.started_at.isoformat(),
         "ended_at": rec.ended_at.isoformat() if rec.ended_at is not None else None,
         "duration_days": duration,
         "custom_recipe_name": rec.custom_recipe_name,
     }
+    if energy is not None and math.isfinite(energy) and energy >= 0.0:
+        payload["energy_kwh"] = round(energy, 4)
+    return payload
 
 
 def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
@@ -677,7 +698,7 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
 
 
 def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
-    return {
+    out: ExportRun = {
         "run_id": run.run_id,
         "run_number": run.run_number,
         "run_name": run.run_name,
@@ -723,6 +744,11 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         "export_path": run.export_path,
         "statistics": {},
     }
+    if run.role_energy_kwh:
+        out["role_energy_kwh"] = {
+            role: round(kwh, 4) for role, kwh in run.role_energy_kwh if role and kwh > 0.0
+        }
+    return out
 
 
 def _build_current_run_dict(
@@ -749,7 +775,7 @@ def _build_current_run_dict(
     meta = state.current_run_metadata
     raw_run_name = state.current_run_name or meta.run_name
     run_number = max(1, state.run_counter)
-    return {
+    out: ExportRun = {
         "run_id": state.current_run_id,
         "run_number": run_number,
         "run_name": raw_run_name,
@@ -787,7 +813,12 @@ def _build_current_run_dict(
         "estimated_cost": cost,
         "currency": currency,
         "average_stability_score": view.average_stability_score,
-        "phase_history": [_phase_record_to_export_dict(rec, now=now) for rec in phases],
+        "phase_history": [
+            _phase_record_to_export_dict(
+                rec, now=now, active_phase_energy_kwh=counters.phase_energy_kwh
+            )
+            for rec in phases
+        ],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
         "journal": [journal_entry_to_dict(item) for item in state.current_run_journal],
         "timelapse_path": None,
@@ -795,6 +826,11 @@ def _build_current_run_dict(
         "export_path": None,
         "statistics": {},
     }
+    if counters.role_energy_kwh:
+        out["role_energy_kwh"] = {
+            role: round(val, 4) for role, val in counters.role_energy_kwh if role and val > 0.0
+        }
+    return out
 
 
 def _discover_metric_entities(

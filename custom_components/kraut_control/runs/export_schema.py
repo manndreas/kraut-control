@@ -64,6 +64,7 @@ class ExportPhase(TypedDict):
     ended_at: str | None
     duration_days: int
     custom_recipe_name: str | None
+    energy_kwh: NotRequired[float | None]
 
 
 class ExportSnapshot(TypedDict):
@@ -186,6 +187,7 @@ class ExportRun(TypedDict):
     drying_energy_kwh: float | None
     drying_finished_at: str | None
     total_energy_kwh: float
+    role_energy_kwh: NotRequired[dict[str, float]]
     electricity_price_per_kwh: float | None
     estimated_cost: float | None
     currency: str | None

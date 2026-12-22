@@ -633,7 +633,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
 
 def test_store_v17_roundtrip_v16_upgrade_and_lifecycle_resets() -> None:
     """v17 action_hint fields roundtrip cleanly, v16 loads cleanly, and phase/run resets behave properly."""
-    assert STORAGE_MINOR_VERSION == 17
+    assert STORAGE_MINOR_VERSION >= 17
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     state = StoredGrowboxState(
         active_phase=GrowthPhase.EARLY_FLOWER,

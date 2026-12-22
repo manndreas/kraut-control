@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -30,15 +30,19 @@ from ..const import (
     CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
     CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
     JOURNAL_CATEGORY_NOTE,
+    MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
@@ -48,6 +52,7 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine import (
+    PLAN_PHASES,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
@@ -56,8 +61,11 @@ from ..engine import (
     OperatingMode,
     TickResult,
     TickSnapshot,
+    advance_lights_on_shift,
     apply_action_hint_snooze,
-    evaluate_photoperiod_window,
+    create_lights_on_shift,
+    evaluate_effective_photoperiod,
+    resolve_phase_plan_days,
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
@@ -556,16 +564,29 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def is_currently_lights_on(self) -> bool:
         """Evaluate the live photoperiod window right now (never relies on cached ticks)."""
-        local_now = dt_util.as_local(dt_util.utcnow())
+        now_utc = dt_util.utcnow()
+        local_now = dt_util.as_local(now_utc)
         targets = self.build_effective_targets()
         cfg = self.build_controller_config()
-        return evaluate_photoperiod_window(
-            local_now.time(),
-            lights_on_time=cfg.lights_on_time,
+        shift, completed = advance_lights_on_shift(
+            self.stored_state.counters.lights_on_shift,
+            now_utc=now_utc,
+            local_dt=local_now,
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        )
+        photo_win, _, _, _ = evaluate_effective_photoperiod(
+            local_time=local_now.time(),
+            base_lights_on_time=completed or cfg.lights_on_time,
+            shift=shift,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
             local_dt=local_now,
-        ).is_lights_on
+            now_utc=now_utc,
+        )
+        return photo_win.is_lights_on
 
     def camera_capture_block_key(self, *, allow_dark: bool = False) -> str | None:
         """Return the translation key blocking camera capture now, or ``None`` when allowed.
@@ -611,22 +632,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 translation_placeholders={"growbox": growbox_name, "reason": p0_reason},
             )
         targets = self.build_effective_targets()
-        if targets.dark_period_light_leak_guard:
-            cfg = self.build_controller_config()
-            local_now = dt_util.as_local(dt_util.utcnow())
-            photo_win = evaluate_photoperiod_window(
-                local_now.time(),
-                lights_on_time=cfg.lights_on_time,
-                hours_on=targets.hours_on,
-                lock_light_off=targets.lock_light_off,
-                local_dt=local_now,
+        if targets.dark_period_light_leak_guard and not self.is_currently_lights_on():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="dark_period_inspection_blocked",
+                translation_placeholders={"growbox": growbox_name},
             )
-            if not photo_win.is_lights_on:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="dark_period_inspection_blocked",
-                    translation_placeholders={"growbox": growbox_name},
-                )
         duration = sanitize_duration_minutes(minutes)
         async with self._tick_lock:
             self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
@@ -666,6 +677,164 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             raise
         if armed and not changed:
             self.consume_reload_suppression()
+
+    def _sync_active_entry_lights_on_time(self, lights_on_time: time) -> None:
+        """Update ``entry.data[CONF_LIGHTS_ON_TIME]`` in-place without triggering entry reload."""
+        formatted = lights_on_time.strftime("%H:%M:%S")
+        if str(self.entry.data.get(CONF_LIGHTS_ON_TIME, "")) == formatted:
+            return
+        armed = bool(self.entry.update_listeners)
+        if armed:
+            self.suppress_next_reload()
+        try:
+            changed = self.hass.config_entries.async_update_entry(
+                self.entry,
+                data={**self.entry.data, CONF_LIGHTS_ON_TIME: formatted},
+            )
+        except Exception:
+            if armed:
+                self.consume_reload_suppression()
+            raise
+        if armed and not changed:
+            self.consume_reload_suppression()
+
+    async def async_shift_lights_on_time(
+        self,
+        *,
+        target_time: time | None = None,
+        max_minutes_per_day: int = DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
+        cancel: bool = False,
+    ) -> dict[str, Any]:
+        """Start, update, or cancel a gradual daily shift of ``lights_on_time`` (#37)."""
+        now_utc = dt_util.utcnow()
+        local_dt = dt_util.as_local(now_utc)
+        async with self._tick_lock:
+            prev_shift = self.stored_state.counters.lights_on_shift
+            cfg = self.build_controller_config()
+            effective_current = (
+                prev_shift.current_time if prev_shift is not None else cfg.lights_on_time
+            )
+            if cancel:
+                # Persist whatever effective time was reached so cancelling never jumps backwards.
+                if prev_shift is not None:
+                    self._sync_active_entry_lights_on_time(prev_shift.current_time)
+                self.stored_state.counters = replace(
+                    self.stored_state.counters,
+                    lights_on_shift=None,
+                )
+                if prev_shift is not None:
+                    self.emit_lifecycle_activity(
+                        kind="lights_on_shift_cancelled",
+                        reason_key="lights_on_shift_cancelled",
+                        from_state=prev_shift.target_time.strftime("%H:%M"),
+                        to_state=prev_shift.current_time.strftime("%H:%M"),
+                    )
+                await self.store.async_save(self.stored_state)
+                result_payload: dict[str, Any] = {
+                    "active": False,
+                    "cancelled": prev_shift is not None,
+                    "current_time": effective_current.strftime("%H:%M"),
+                }
+            else:
+                if target_time is None:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="shift_target_time_required",
+                    )
+                targets = self.build_effective_targets()
+                step_cap = max(
+                    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+                    min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(max_minutes_per_day)),
+                )
+                new_shift = create_lights_on_shift(
+                    current_time=effective_current,
+                    target_time=target_time,
+                    max_minutes_per_day=step_cap,
+                    hours_on=targets.hours_on,
+                    lock_light_off=targets.lock_light_off,
+                    now_utc=now_utc,
+                    local_dt=local_dt,
+                    pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+                )
+                if new_shift is None:
+                    self._sync_active_entry_lights_on_time(
+                        time(target_time.hour, target_time.minute)
+                    )
+                    self.stored_state.counters = replace(
+                        self.stored_state.counters,
+                        lights_on_shift=None,
+                    )
+                    await self.store.async_save(self.stored_state)
+                    result_payload = {
+                        "active": False,
+                        "current_time": f"{target_time.hour:02d}:{target_time.minute:02d}",
+                        "target_time": f"{target_time.hour:02d}:{target_time.minute:02d}",
+                    }
+                else:
+                    self.stored_state.counters = replace(
+                        self.stored_state.counters,
+                        lights_on_shift=new_shift,
+                    )
+                    self.emit_lifecycle_activity(
+                        kind="lights_on_shift_started",
+                        reason_key="lights_on_shift_started",
+                        from_state=new_shift.current_time.strftime("%H:%M"),
+                        to_state=new_shift.target_time.strftime("%H:%M"),
+                        detail=f"{new_shift.max_minutes_per_day} min/d",
+                    )
+                    await self.store.async_save(self.stored_state)
+                    result_payload = {
+                        "active": True,
+                        "start_time": new_shift.start_time.strftime("%H:%M"),
+                        "current_time": new_shift.current_time.strftime("%H:%M"),
+                        "target_time": new_shift.target_time.strftime("%H:%M"),
+                        "max_minutes_per_day": new_shift.max_minutes_per_day,
+                        "direction": "later" if new_shift.step_direction >= 0 else "earlier",
+                        "completed_steps": new_shift.completed_steps,
+                        "total_steps": new_shift.total_steps,
+                        "next_step_at_utc": (
+                            new_shift.next_step_at_utc.isoformat()
+                            if new_shift.next_step_at_utc is not None
+                            else None
+                        ),
+                    }
+        await self.async_refresh()
+        return result_payload
+
+    async def async_set_phase_plan(
+        self,
+        *,
+        phase_days: Mapping[str, int] | None = None,
+        reset_to_defaults: bool = False,
+    ) -> dict[str, int]:
+        """Update or reset per-phase planned durations (days) for the active run (#37)."""
+        from .read_models import entry_genetics
+
+        genetics = entry_genetics(
+            self.stored_state.current_run_metadata.genetics_type
+            or self.entry.data.get(CONF_GENETICS_TYPE)
+        )
+        defaults = resolve_phase_plan_days(genetics)
+        async with self._tick_lock:
+            if reset_to_defaults:
+                self.stored_state.current_run_phase_plan = {}
+            elif phase_days:
+                valid_keys = {phase.value for phase in PLAN_PHASES}
+                updated = dict(self.stored_state.current_run_phase_plan)
+                for key, raw_days in phase_days.items():
+                    if key not in valid_keys:
+                        continue
+                    days = max(1, min(365, int(raw_days)))
+                    # Store only deviations from genetics defaults so genetics changes inherit cleanly.
+                    if days == defaults[GrowthPhase(key)]:
+                        updated.pop(key, None)
+                    else:
+                        updated[key] = days
+                self.stored_state.current_run_phase_plan = updated
+            await self.store.async_save(self.stored_state)
+            effective = resolve_phase_plan_days(genetics, self.stored_state.current_run_phase_plan)
+        await self.async_refresh()
+        return {phase.value: effective[phase] for phase in PLAN_PHASES}
 
     async def async_update_option_value(self, key: str, value: Any) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
@@ -711,6 +880,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         breeder: str | None = None,
         plant_count: int | None = None,
         substrate_note: str | None = None,
+        keep_phase_plan: bool = False,
     ) -> None:
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
@@ -732,6 +902,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 breeder=breeder,
                 plant_count=plant_count,
                 substrate_note=substrate_note,
+                keep_phase_plan=keep_phase_plan,
             )
             if self.stored_state.current_run_metadata.genetics_type:
                 self._sync_active_entry_genetics(
@@ -791,6 +962,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         new_phase: GrowthPhase,
         phase_day: int,
         baseline: tuple[str, str, int] | None,
+        cancel_lights_on_shift: bool = False,
     ) -> bool:
         """Apply reconfigured mode/phase/phase_day under ``_tick_lock`` and persist."""
         now = dt_util.utcnow()
@@ -802,6 +974,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 new_phase=new_phase,
                 phase_day=phase_day,
                 baseline=baseline,
+                cancel_lights_on_shift=cancel_lights_on_shift,
             )
             if changed:
                 await self.store.async_save(self.stored_state)

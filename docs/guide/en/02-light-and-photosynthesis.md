@@ -103,11 +103,22 @@ Photosynthesis obeys **Liebig's Law of the Minimum**: growth is limited by which
 - **Practical budget option:** A calibrated lux meter or Zigbee/ESPHome `illuminance` sensor multiplied by the spectrum factor — **`~0.0185`** for `3500K–4000K` full-spectrum white LEDs (so `40,000 lx ≈ 740 µmol/m²/s`). Smartphone PAR apps are convenient for ballpark checks, *provided* you use a proper paper diffuser over the front camera as instructed.
 - Always measure flat at **canopy height** across the center and all four corners to verify uniformity.
 
+## Shifting Light Cycles & Photoperiods Safely
+
+Occasionally you need to move your daily `lights_on_time` — for example to run LEDs during cooler night hours in summer, align with quiet hours, or match your daily routine. How you shift depends on the phase:
+
+- **Vegetative & autoflower phases (`18/6` / `20/4`):** Plants tolerate moderate shifts well, though gradual steps (`30–60 min/day`) keep transpiration and irrigation windows steady.
+- **Photoperiod flowering (`12/12`):** The **uninterrupted dark period** triggers and maintains floral hormone signaling. Never shorten a flowering night below `12 h`:
+  - **Shifting later** (e.g. `06:00 → 08:00`) extends darkness on each transition night — biologically safe.
+  - **Shifting earlier** (e.g. `06:00 → 04:00`) must **shorten the light period** on each transition day (e.g. `11.5 h` on) so the following dark period remains a full `12 h`.
+- **Direct edits vs. gradual shift:** Changing `lights_on_time` in Reconfigure or `photoperiod_hours_on` in an active custom recipe takes effect immediately and can interrupt an ongoing dark period. Prefer gradual daily steps whenever plants are in flower.
+
 ## How KrautControl Helps
 
 - **Three Light Intensity Modes:** Choose `manual_percent`, automatic `phase_preset` dimming (`35%` → `100%` → `95%`), or sensor-guided `ppfd_target` control when a canopy light sensor is linked.
 - **Automatic `lx → PPFD` Conversion & Live DLI:** Any Home Assistant `illuminance` sensor converts automatically via the configurable **Lux-to-PPFD factor** (default `0.0185`) to track live `daily_light_integral` (`mol/m²/d`).
 - **Thermal Dimming & Sunrise/Sunset Ramps:** Linear thermal dimming begins at `31 °C` (`P1`), critical light shutoff protects at `43 °C` (`P0`), and gentle 20-minute sunrise/sunset ramps avoid sudden stomatal shock.
+- **Gradual Schedule Shifts & Phase Plan:** Use `kraut_control.shift_lights_on_time` to move `lights_on_time` in daily steps (default `30 min/day`, including across midnight) while guaranteeing flowering nights never shrink and `P2` Pre-Dark Purge stays aligned. Track optional target durations per phase on the **Run & Maintenance** card (strictly advisory — phases never switch automatically).
 
 ## Scientific References
 

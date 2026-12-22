@@ -458,6 +458,25 @@ export const LIGHT_CYCLE_STYLES = css`
     background: linear-gradient(90deg, #312e81 0%, #ea580c 50%, #fbbf24 100%);
   }
 
+  /* ── Gradual Lights-On Shift Banner (#37) ─────────────────────────────── */
+  .lc-shift-banner {
+    margin-bottom: 8px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .lc-shift-body {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .lc-shift-cancel-btn {
+    flex-shrink: 0;
+    min-height: 28px;
+  }
+  .lc-shift-error {
+    margin-bottom: 8px;
+  }
+
   /* ── Loading Skeleton Bar Height (paired with shared KC_CARD_CHROME_STYLES) ─ */
   .lc-skel-bar {
     height: 28px;

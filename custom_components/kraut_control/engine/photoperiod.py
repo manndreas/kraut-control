@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
 from typing import Final
 
@@ -11,6 +11,7 @@ from ..const import (
     DEFAULT_GHOST_POWER_MAX_WATTS,
     DEFAULT_LAMP_FAULT_MIN_WATTS,
     DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MIN_DIM_PERCENT,
@@ -21,10 +22,13 @@ from ..const import (
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
     DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
+    MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
 )
 from .models import (
     ControllerStatus,
     LightIntensityMode,
+    LightsOnShiftState,
     LimitInfo,
     OperatingMode,
     PriorityTier,
@@ -266,6 +270,329 @@ def compute_next_light_transition_utc(
         lock_light_off=lock_light_off,
     )
     return (now_utc + timedelta(minutes=window.minutes_until_transition)).replace(microsecond=0)
+
+
+def _normalize_hhmm(value: time) -> time:
+    """Truncate seconds/microseconds so schedule shifts operate on clean minute boundaries."""
+    return time(value.hour, value.minute)
+
+
+def signed_shortest_minutes_delta(from_time: time, to_time: time) -> int:
+    """Return shortest signed 24h delta in minutes ``[-719, +720]`` (crossing midnight if shorter)."""
+    from_m = from_time.hour * 60 + from_time.minute
+    to_m = to_time.hour * 60 + to_time.minute
+    raw = (to_m - from_m) % 1440
+    # At exact 12h opposite (720 min) prefer +720 (later) so flowering darkness lengthens.
+    return raw if raw <= 720 else raw - 1440
+
+
+def add_minutes_to_time(base: time, delta_minutes: int) -> time:
+    """Add signed ``delta_minutes`` to ``base`` modulo 24h."""
+    total = (base.hour * 60 + base.minute + delta_minutes) % 1440
+    return time(total // 60, total % 60)
+
+
+def _effective_shift_step_minutes(
+    *,
+    remaining_abs_minutes: int,
+    max_minutes_per_day: int,
+    hours_on: float,
+    step_direction: int,
+    lock_light_off: bool,
+) -> int:
+    """Clamp one daily shift step so earlier shifts keep >= 60 min light when hours_on > 1h."""
+    capped = min(
+        remaining_abs_minutes,
+        max(
+            MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+            min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(max_minutes_per_day)),
+        ),
+    )
+    if step_direction < 0 and not lock_light_off and 0.0 < hours_on < 24.0:
+        on_m = int(round(hours_on * 60.0))
+        if on_m > 60:
+            capped = min(capped, on_m - 60)
+    return max(1, capped)
+
+
+def _cycle_anchors_for_shift(
+    *,
+    current_time: time,
+    now_utc: datetime,
+    local_dt: datetime | None,
+) -> tuple[datetime, datetime, datetime]:
+    """Return ``(cur_utc, anchor_utc, next_on_utc)`` using local tz when available, else UTC."""
+    if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
+        cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(local_dt, current_time)
+        return cur_utc, anchor_utc, next_on_utc
+    utc_ref = now_utc.astimezone(UTC) if now_utc.tzinfo is not None else now_utc.replace(tzinfo=UTC)
+    cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(utc_ref, current_time)
+    return cur_utc, anchor_utc, next_on_utc
+
+
+def compute_next_shift_step_at_utc(
+    *,
+    current_time: time,
+    step_direction: int,
+    step_minutes: int,
+    hours_on: float,
+    lock_light_off: bool,
+    now_utc: datetime,
+    local_dt: datetime | None = None,
+    pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES,
+) -> datetime:
+    """Return UTC timestamp when the next gradual shift step fires without shrinking darkness."""
+    cur_utc, anchor_utc, next_on_utc = _cycle_anchors_for_shift(
+        current_time=current_time,
+        now_utc=now_utc,
+        local_dt=local_dt,
+    )
+    if lock_light_off or hours_on <= 0.0 or hours_on >= 24.0 or step_direction >= 0:
+        # Later shifts step at the upcoming lights-on boundary, extending darkness by step_minutes.
+        return next_on_utc.replace(microsecond=0)
+
+    # Earlier shifts shorten the light phase by step_minutes so the ensuing dark period keeps
+    # its full (24 - hours_on) duration. Wait for the next cycle if the shortened lights-off
+    # would leave less than pre_dark_purge_minutes for a clean ramp/purge.
+    short_on_m = max(60.0, hours_on * 60.0 - float(step_minutes))
+    guard_margin = timedelta(minutes=max(1.0, pre_dark_purge_minutes))
+    curr_short_off_utc = anchor_utc + timedelta(minutes=short_on_m)
+    if curr_short_off_utc > cur_utc + guard_margin:
+        return curr_short_off_utc.replace(microsecond=0)
+    return (next_on_utc + timedelta(minutes=short_on_m)).replace(microsecond=0)
+
+
+def create_lights_on_shift(
+    *,
+    current_time: time,
+    target_time: time,
+    max_minutes_per_day: int = DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    hours_on: float = 12.0,
+    lock_light_off: bool = False,
+    now_utc: datetime,
+    local_dt: datetime | None = None,
+    pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES,
+) -> LightsOnShiftState | None:
+    """Create a gradual ``lights_on_time`` shift plan, or ``None`` if already at target."""
+    cur = _normalize_hhmm(current_time)
+    tgt = _normalize_hhmm(target_time)
+    delta = signed_shortest_minutes_delta(cur, tgt)
+    if delta == 0:
+        return None
+    step_cap = max(
+        MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+        min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(max_minutes_per_day)),
+    )
+    direction = 1 if delta > 0 else -1
+    first_step = _effective_shift_step_minutes(
+        remaining_abs_minutes=abs(delta),
+        max_minutes_per_day=step_cap,
+        hours_on=hours_on,
+        step_direction=direction,
+        lock_light_off=lock_light_off,
+    )
+    total_steps = max(1, math.ceil(abs(delta) / first_step))
+    next_step_at = compute_next_shift_step_at_utc(
+        current_time=cur,
+        step_direction=direction,
+        step_minutes=first_step,
+        hours_on=hours_on,
+        lock_light_off=lock_light_off,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        pre_dark_purge_minutes=pre_dark_purge_minutes,
+    )
+    return LightsOnShiftState(
+        start_time=cur,
+        current_time=cur,
+        target_time=tgt,
+        max_minutes_per_day=step_cap,
+        step_direction=direction,
+        next_step_at_utc=next_step_at,
+        total_steps=total_steps,
+        completed_steps=0,
+    )
+
+
+def advance_lights_on_shift(
+    shift: LightsOnShiftState | None,
+    *,
+    now_utc: datetime,
+    local_dt: datetime | None = None,
+    hours_on: float = 12.0,
+    lock_light_off: bool = False,
+    pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES,
+) -> tuple[LightsOnShiftState | None, time | None]:
+    """Advance ``shift`` by at most one daily step; return ``(next_shift, completed_time)``."""
+    if shift is None:
+        return None, None
+    remaining = signed_shortest_minutes_delta(shift.current_time, shift.target_time)
+    if remaining == 0:
+        return None, shift.target_time
+    direction = 1 if shift.step_direction >= 0 else -1
+    step_mag = _effective_shift_step_minutes(
+        remaining_abs_minutes=abs(remaining),
+        max_minutes_per_day=shift.max_minutes_per_day,
+        hours_on=hours_on,
+        step_direction=direction,
+        lock_light_off=lock_light_off,
+    )
+    if shift.next_step_at_utc is None:
+        next_at = compute_next_shift_step_at_utc(
+            current_time=shift.current_time,
+            step_direction=direction,
+            step_minutes=step_mag,
+            hours_on=hours_on,
+            lock_light_off=lock_light_off,
+            now_utc=now_utc,
+            local_dt=local_dt,
+            pre_dark_purge_minutes=pre_dark_purge_minutes,
+        )
+        return replace(shift, next_step_at_utc=next_at), None
+    if now_utc < shift.next_step_at_utc:
+        return shift, None
+
+    # Apply at most one step per tick even after multi-day outages so schedules never jump.
+    new_current = add_minutes_to_time(shift.current_time, direction * step_mag)
+    new_completed = shift.completed_steps + 1
+    rem_after = signed_shortest_minutes_delta(new_current, shift.target_time)
+    if rem_after == 0 or (rem_after * direction) <= 0:
+        return None, shift.target_time
+
+    next_step_mag = _effective_shift_step_minutes(
+        remaining_abs_minutes=abs(rem_after),
+        max_minutes_per_day=shift.max_minutes_per_day,
+        hours_on=hours_on,
+        step_direction=direction,
+        lock_light_off=lock_light_off,
+    )
+    # For later shifts, probe past the just-extended lights-on time so today's new lights-on
+    # boundary does not fire a second step minutes later on the same morning; guard < 12h for
+    # multi-day outages landing right before today's new_current.
+    probe_offset = timedelta(minutes=step_mag, seconds=1) if direction > 0 else timedelta(seconds=1)
+    probe_now = now_utc + probe_offset
+    probe_local = local_dt + probe_offset if local_dt is not None else None
+    next_at = compute_next_shift_step_at_utc(
+        current_time=new_current,
+        step_direction=direction,
+        step_minutes=next_step_mag,
+        hours_on=hours_on,
+        lock_light_off=lock_light_off,
+        now_utc=probe_now,
+        local_dt=probe_local,
+        pre_dark_purge_minutes=pre_dark_purge_minutes,
+    )
+    if direction > 0 and (next_at - now_utc) < timedelta(hours=12):
+        skip_delta = (next_at - now_utc) + timedelta(seconds=1)
+        next_at = compute_next_shift_step_at_utc(
+            current_time=new_current,
+            step_direction=direction,
+            step_minutes=next_step_mag,
+            hours_on=hours_on,
+            lock_light_off=lock_light_off,
+            now_utc=next_at + timedelta(seconds=1),
+            local_dt=local_dt + skip_delta if local_dt is not None else None,
+            pre_dark_purge_minutes=pre_dark_purge_minutes,
+        )
+    rem_steps = max(1, math.ceil(abs(rem_after) / next_step_mag))
+    return (
+        replace(
+            shift,
+            current_time=new_current,
+            completed_steps=new_completed,
+            total_steps=max(shift.total_steps, new_completed + rem_steps),
+            next_step_at_utc=next_at,
+        ),
+        None,
+    )
+
+
+def evaluate_effective_photoperiod(
+    *,
+    local_time: time,
+    base_lights_on_time: time,
+    shift: LightsOnShiftState | None,
+    hours_on: float,
+    lock_light_off: bool = False,
+    pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES,
+    local_dt: datetime | None = None,
+    now_utc: datetime | None = None,
+) -> tuple[PhotoperiodWindow, datetime | None, time, float]:
+    """Evaluate photoperiod window & next transition accounting for an active gradual shift.
+
+    Returns ``(window, next_transition_utc, effective_lights_on_time, effective_hours_on)``.
+    """
+    effective_on = shift.current_time if shift is not None else base_lights_on_time
+    effective_hours_on = hours_on
+
+    if (
+        shift is not None
+        and shift.step_direction < 0
+        and shift.next_step_at_utc is not None
+        and not lock_light_off
+        and 0.0 < hours_on < 24.0
+        and now_utc is not None
+    ):
+        _, anchor_utc, _ = _cycle_anchors_for_shift(
+            current_time=effective_on,
+            now_utc=now_utc,
+            local_dt=local_dt,
+        )
+        normal_off_utc = anchor_utc + timedelta(hours=hours_on)
+        # When this cycle owns the upcoming earlier-shift lights-off, shorten hours_on so
+        # sunset ramp and P2 pre-dark purge automatically align to the earlier cutoff.
+        if anchor_utc < shift.next_step_at_utc <= normal_off_utc:
+            effective_hours_on = max(
+                0.5,
+                (shift.next_step_at_utc - anchor_utc).total_seconds() / 3600.0,
+            )
+
+    window = evaluate_photoperiod_window(
+        local_time,
+        lights_on_time=effective_on,
+        hours_on=effective_hours_on,
+        lock_light_off=lock_light_off,
+        pre_dark_purge_minutes=pre_dark_purge_minutes,
+        local_dt=local_dt,
+    )
+    next_transition = (
+        compute_next_light_transition_utc(
+            now_utc=now_utc,
+            local_time=local_time,
+            lights_on_time=effective_on,
+            hours_on=effective_hours_on,
+            lock_light_off=lock_light_off,
+            local_dt=local_dt,
+        )
+        if now_utc is not None
+        else None
+    )
+
+    # During dark ahead of a later shift step, project the extended lights-on time directly
+    # so countdowns and next_light_transition do not jump at the old boundary.
+    if (
+        shift is not None
+        and shift.step_direction > 0
+        and shift.next_step_at_utc is not None
+        and not window.is_lights_on
+        and next_transition is not None
+        and abs((next_transition - shift.next_step_at_utc).total_seconds()) <= 60.0
+    ):
+        rem = abs(signed_shortest_minutes_delta(shift.current_time, shift.target_time))
+        extra_m = _effective_shift_step_minutes(
+            remaining_abs_minutes=rem,
+            max_minutes_per_day=shift.max_minutes_per_day,
+            hours_on=hours_on,
+            step_direction=1,
+            lock_light_off=lock_light_off,
+        )
+        next_transition = next_transition + timedelta(minutes=extra_m)
+        window = replace(
+            window,
+            minutes_until_transition=round(window.minutes_until_transition + extra_m, 3),
+        )
+
+    return window, next_transition, effective_on, effective_hours_on
 
 
 def _compute_ppfd_closed_loop_ceiling(

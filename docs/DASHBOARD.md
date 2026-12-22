@@ -41,7 +41,8 @@ hashed card chunks on demand):
   `custom:kraut-control-climate-chart-card` (selectable `Leaf VPD | Temp | RH`
   tabs, integrated live target gauge, green target band, dark-period shading,
   and `6h–7d` range selector with instant push updates), the 24-hour graphical
-  Light Cycle card (with active safety/mismatch banners, `Photoperiod` /
+  Light Cycle card (with active safety/mismatch banners, active gradual
+  lights-on shift banner & cancel button, `Photoperiod` /
   `Autoflower` badge, live marker, ramps, Pre-Dark Purge, Quiet Hours, and
   DST-safe countdown), optional camera, airflow tuning, and a **More views**
   heading above the live **Navigation Jump Card** (`custom:kraut-control-nav-card`)
@@ -60,8 +61,11 @@ hashed card chunks on demand):
     schema) — paired with a right sidebar holding
     the live **Field Guide · Phase Tip** card (`custom:kraut-control-phase-tip-card`),
     the consolidated **Run & Maintenance** card (`custom:kraut-control-run-card`
-    with run/phase days, **Current** vs. **Run average** stability, energy &
-    electricity cost forecast, humidity-weighted carbon-filter wear & reset,
+    with run/phase days, **Current** vs. **Run average** stability, editable
+    per-run **Phase plan** timeline with advisory due notice and active
+    light-shift chip, phase-aware energy & electricity cost forecast with
+    low–high range and compact *"Where does my power go?"* stacked role bar,
+    humidity-weighted carbon-filter wear & reset,
     and inline-confirmed lifecycle actions), and the 24-hour **Activity**
     `logbook` card.
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
@@ -92,7 +96,9 @@ hashed card chunks on demand):
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing a unified `custom:kraut-control-status-card`
-  (with integrated `lung_room_mold_risk` alerts and participating growboxes),
+  (with integrated `lung_room_mold_risk` alerts, calm localized pre-cooling
+  status subtitles when gain-aware dynamic room pre-cooling is assisting a tent,
+  and participating growboxes),
   window contacts, 24-hour room climate sparklines, a room-scoped **Regulated
   Devices** card (showing composite HRV `In % · Out %` supply/extract targets
   when odor negative pressure is active and the same state-aware **Actual →

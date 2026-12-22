@@ -36,9 +36,9 @@ from .models import (
 )
 from .photoperiod import (
     LightScheduleParams,
-    compute_next_light_transition_utc,
+    advance_lights_on_shift,
+    evaluate_effective_photoperiod,
     evaluate_light_schedule,
-    evaluate_photoperiod_window,
     time_to_minutes,
 )
 from .psychrometrics import compute_psychrometrics
@@ -84,38 +84,50 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     dt_seconds = min(600.0, raw_dt_seconds)
     next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
 
-    photo_win = evaluate_photoperiod_window(
-        snapshot.local_time,
-        lights_on_time=cfg.lights_on_time,
+    updated_shift, completed_lights_on_time = advance_lights_on_shift(
+        snapshot.counters.lights_on_shift,
+        now_utc=now,
+        local_dt=snapshot.local_dt,
         hours_on=targets.hours_on,
         lock_light_off=targets.lock_light_off,
         pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-        local_dt=snapshot.local_dt,
     )
-    next_light_transition_utc = compute_next_light_transition_utc(
-        now_utc=now,
-        local_time=snapshot.local_time,
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=snapshot.local_dt,
+    base_lights_on = completed_lights_on_time or cfg.lights_on_time
+    photo_win, next_light_transition_utc, effective_lights_on_time, effective_hours_on = (
+        evaluate_effective_photoperiod(
+            local_time=snapshot.local_time,
+            base_lights_on_time=base_lights_on,
+            shift=updated_shift,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+            local_dt=snapshot.local_dt,
+            now_utc=now,
+        )
     )
+    if (
+        updated_shift is not None
+        and updated_shift.next_step_at_utc is not None
+        and now < updated_shift.next_step_at_utc < next_wakeup
+    ):
+        next_wakeup = updated_shift.next_step_at_utc
 
     # Prefer DST-aware minutes_into_period when a split day/night schedule has local_dt;
     # fall back to wall-clock modulo for 0h/24h/locked schedules.
     if (
         not targets.lock_light_off
-        and 0.0 < targets.hours_on < 24.0
+        and 0.0 < effective_hours_on < 24.0
         and snapshot.local_dt is not None
     ):
         elapsed_since_lights_on_s = (
             photo_win.minutes_into_period * 60.0
             if photo_win.is_lights_on
-            else (targets.hours_on * 60.0 + photo_win.minutes_into_period) * 60.0
+            else (effective_hours_on * 60.0 + photo_win.minutes_into_period) * 60.0
         )
     else:
         elapsed_since_lights_on_s = (
-            (time_to_minutes(snapshot.local_time) - time_to_minutes(cfg.lights_on_time)) % 1440.0
+            (time_to_minutes(snapshot.local_time) - time_to_minutes(effective_lights_on_time))
+            % 1440.0
         ) * 60.0
     crossed_lights_on = raw_dt_seconds > 0.0 and elapsed_since_lights_on_s < raw_dt_seconds
     elapsed_into_dark_s = (
@@ -123,7 +135,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         if (
             not photo_win.is_lights_on
             and not targets.lock_light_off
-            and 0.0 < targets.hours_on < 24.0
+            and 0.0 < effective_hours_on < 24.0
         )
         else None
     )
@@ -233,7 +245,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     light_decision = evaluate_light_schedule(
         photo_win,
         LightScheduleParams(
-            hours_on=targets.hours_on,
+            hours_on=effective_hours_on,
             lock_light_off=targets.lock_light_off,
             canopy_temp_c=snapshot.growbox.temperature_c,
             min_dim_percent=cfg.min_dim_percent,
@@ -354,6 +366,8 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         next_wakeup=next_wakeup,
         next_light_transition_utc=next_light_transition_utc,
         safety_events=tuple(safety_events),
+        updated_lights_on_shift=updated_shift,
+        completed_lights_on_time=completed_lights_on_time,
     )
 
 
@@ -449,6 +463,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
             new_exhaust_saturated_seconds=0.0,
+            new_room_to_tent_gain=snapshot.counters.room_to_tent_gain,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
@@ -457,6 +472,10 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
             thermal_shutoff_latched=ctx.light_decision.thermal_shutoff_active,
         ),
+    )
+    updated_counters = replace(
+        updated_counters,
+        lights_on_shift=ctx.updated_lights_on_shift,
     )
     standby_drying_eq = (
         targets.phase is GrowthPhase.DRYING
@@ -512,6 +531,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         curing_burp_container_ids=ctx.burp_ids,
         curing_dry_container_ids=ctx.dry_jar_ids,
         stability_breakdown=stability_breakdown,
+        completed_lights_on_time=ctx.completed_lights_on_time,
     )
 
 
@@ -619,6 +639,9 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_lung_cool_assist_latched=plan.lung_cool_assist_latched,
             new_lung_dehum_assist_latched=plan.lung_dehum_assist_latched,
             new_lung_cool_setpoint_offset_c=plan.lung_cool_setpoint_offset_c,
+            new_room_to_tent_gain=plan.room_to_tent_gain,
+            new_lung_cool_baseline_room_temp_c=plan.lung_cool_baseline_room_temp_c,
+            new_lung_cool_baseline_tent_temp_c=plan.lung_cool_baseline_tent_temp_c,
             new_heat_limited_light_cut_pct=plan.heat_limited_light_cut_pct,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             new_limit_binding_seconds=plan.limit_binding_seconds,
@@ -636,6 +659,10 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             thermal_shutoff_latched=ctx.light_decision.thermal_shutoff_active,
             unmet_flags=plan.unmet_flags,
         ),
+    )
+    updated_counters = replace(
+        updated_counters,
+        lights_on_shift=ctx.updated_lights_on_shift,
     )
     drying_eq = (
         snapshot.targets.phase is GrowthPhase.DRYING
@@ -680,6 +707,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             climate_conflict=plan.climate_conflict,
             limited_actuators=plan.limited_actuators,
             capacity_states=plan.capacity_states,
+            completed_lights_on_time=ctx.completed_lights_on_time,
         )
         hints, hinted_counters = compute_action_hints(snapshot, advisor_result)
         return replace(advisor_result, action_hints=hints, counters=hinted_counters)
@@ -706,6 +734,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         climate_conflict=plan.climate_conflict,
         limited_actuators=plan.limited_actuators,
         capacity_states=plan.capacity_states,
+        completed_lights_on_time=ctx.completed_lights_on_time,
     )
     hints, hinted_counters = compute_action_hints(snapshot, autopilot_result)
     return replace(autopilot_result, action_hints=hints, counters=hinted_counters)

@@ -27,6 +27,9 @@ Original idea numbers are preserved so references from
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
+| **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
+| **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
+| **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `Unreleased` |
 
 ---
 
@@ -248,3 +251,59 @@ Original idea numbers are preserved so references from
   `kraut_control.action_hint_active` trigger/condition, and opt-in
   `include_action_hints` toggle (default `false`) in the Critical Safety
   blueprint.
+
+### 37. Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan)
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Effort:** `M`
+- **Summary:** Added bilingual EN/DE Field Guide guidance in Chapter 02 and
+  immediate-effect form hints in Reconfigure and Phase Recipe flows; added
+  pure DST- and midnight-safe gradual `lights_on_time` stepping
+  (`engine/photoperiod.py`, `kraut_control.shift_lights_on_time`, default
+  `30 min/day`, `STORAGE_MINOR_VERSION` 18) that never shrinks a flowering dark
+  period (extending darkness when shifting later, shortening the light phase
+  when shifting earlier with aligned `P2` Pre-Dark Purge, ramps, and camera
+  dark guards) and syncs completed shifts into `entry.data`; added editable
+  per-run phase-duration plans (`kraut_control.set_phase_plan`,
+  `keep_phase_plan` on `start_new_run`) wired into `estimate_remaining_run_days`
+  and energy forecasts, an interactive Phase Plan timeline & inline editor on
+  `custom:kraut-control-run-card` (strictly advisory, never auto-switching),
+  active shift status & cancel controls on `custom:kraut-control-light-cycle-card`
+  and `custom:kraut-control-run-card`, and an opt-in disabled-by-default
+  `phase_plan_due` diagnostic binary sensor with native
+  `kraut_control.phase_plan_due` trigger/condition.
+
+### 34. Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration)
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–4)
+- **Effort:** `M`
+- **Summary:** Replaced the flat run-average projection in `engine/profiles.py`
+  with phase-aware light-index scaling (`L = intensity% × hours_on / 100`,
+  `75%` initial light share, `20%` Drying baseline, honoring custom phase plans
+  and autoflower photoperiods), per-role energy accounting (`grow_light`,
+  `exhaust_fan`, `circulation_fan`, `dehumidifier`, `humidifier`, `cooler`,
+  `heater`, and `other` for shared/standalone sensors, skipping unavailable
+  ticks), per-phase `energy_kwh` persistence on `PhaseRecord` and archived
+  `LastRunSummary.phase_history` with prior-run blending, and automatic
+  10%-step grow-light dim-curve calibration (`>= 5 min` stable operation,
+  `STORAGE_MINOR_VERSION` 19). Exposed `projected_total_cost_low/high`,
+  `forecast_method`, `phase_breakdown`, and `role_energy_kwh` on
+  `sensor.<growbox>_projected_run_electricity_cost`, additive `energy_kwh` and
+  `role_energy_kwh` fields in `report.json` (`grow-report.v1.schema.json`), and
+  a forecast range plus compact *"Where does my power go?"* stacked role bar on
+  `custom:kraut-control-run-card`.
+
+### 39. Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint
+
+- **Status:** `Implemented` (`Unreleased`, Stage 1 in `v12`, Stage 2 in `v19`)
+- **Effort:** `M`
+- **Summary:** Added dynamic exhaust-saturation-driven Lung-Room cooling
+  setpoint stepping (`engine/lung_demand.py::_compute_dynamic_cool_setpoint`,
+  `0.5 °C / 10 min` up to `-4.0 °C`, hard-floored by `lung_room_min_temp_c`,
+  `room_dew_point_c + 2.5 °C`, and the `climate.*` entity's `min_temp`), plus
+  Stage 2 bounded EMA `room_to_tent_gain` learning (`[0.3, 1.0]`, default
+  `0.75`), automatic setpoint-offset freeze when the room cooler is
+  `at_capacity` (`#28`) or yields no tent cooling benefit, arbiter pre-cooling
+  metadata, and a calm localized *"Pre-cooling Lung Room (… → … °C) to assist
+  tent"* status subtitle on `sensor.<room>_room_status` and the Lung Room
+  status card with zero new entities.

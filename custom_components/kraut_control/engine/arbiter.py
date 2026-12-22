@@ -82,6 +82,10 @@ class LungRoomArbitrationResult:
     commands: tuple[ActuatorCommand, ...]
     status: LungRoomStatus = LungRoomStatus.STANDBY
     quiet_hours_active: bool = False
+    pre_cooling_active: bool = False
+    pre_cooling_offset_c: float = 0.0
+    pre_cooling_target_temp_c: float | None = None
+    pre_cooling_base_temp_c: float | None = None
 
 
 _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C: Final = 0.5
@@ -1193,6 +1197,18 @@ def arbitrate_lung_room(
         throttled=throttled,
         vent_boost_active=vent_boost_active,
     )
+    cool_cmd_target = next(
+        (c.level_pct for c in thermal_cmds if c.role is ActuatorRole.COOLER and c.turn_on),
+        None,
+    )
+    pre_cool_demands = [d for d in cool_demands if d.pre_cooling_offset_c > 0.0]
+    pre_cool_active = eff_run_cool and bool(pre_cool_demands)
+    pre_cool_offset = (
+        round(max(d.pre_cooling_offset_c for d in pre_cool_demands), 3) if pre_cool_active else 0.0
+    )
+    pre_cool_bases = [
+        d.base_cool_room_temp_c for d in pre_cool_demands if d.base_cool_room_temp_c is not None
+    ]
     return LungRoomArbitrationResult(
         all_standby=False,
         winning_growbox_id=leader.growbox_id,
@@ -1203,6 +1219,12 @@ def arbitrate_lung_room(
         commands=_deduplicate_commands(commands),
         status=room_status,
         quiet_hours_active=quiet_active,
+        pre_cooling_active=pre_cool_active,
+        pre_cooling_offset_c=pre_cool_offset,
+        pre_cooling_target_temp_c=cool_cmd_target if pre_cool_active else None,
+        pre_cooling_base_temp_c=(
+            min(pre_cool_bases) if (pre_cool_active and pre_cool_bases) else None
+        ),
     )
 
 

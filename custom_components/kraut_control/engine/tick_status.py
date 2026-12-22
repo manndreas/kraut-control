@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from types import MappingProxyType
 from typing import Final, Literal
 
@@ -18,7 +18,11 @@ from ..const import (
     DEFAULT_EMPTY_TANK_MIN_WATTS,
     DEFAULT_FAN_FAULT_MIN_WATTS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
+    DEFAULT_LIGHT_DIM_CURVE_BUCKET_STEP_PCT,
+    DEFAULT_LIGHT_DIM_CURVE_EMA_ALPHA,
+    DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS,
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
+    DEFAULT_ROOM_TO_TENT_GAIN,
     DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
 )
 from .models import (
@@ -28,6 +32,7 @@ from .models import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
+    LightsOnShiftState,
     LimitedActuatorSummary,
     OperatingMode,
     PersistentCounters,
@@ -84,6 +89,8 @@ class TickContext:
     next_wakeup: datetime
     next_light_transition_utc: datetime | None
     safety_events: tuple[SafetyEvent, ...]
+    updated_lights_on_shift: LightsOnShiftState | None = None
+    completed_lights_on_time: time | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +148,9 @@ class CounterUpdateInput:
     new_lung_cool_assist_latched: bool = False
     new_lung_dehum_assist_latched: bool = False
     new_lung_cool_setpoint_offset_c: float = 0.0
+    new_room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
+    new_lung_cool_baseline_room_temp_c: float | None = None
+    new_lung_cool_baseline_tent_temp_c: float | None = None
     new_heat_limited_light_cut_pct: float = 0.0
     minutes_into_period: float = 0.0
     new_limit_binding_seconds: tuple[tuple[str, float], ...] = ()
@@ -644,10 +654,32 @@ def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> floa
     )
 
 
-def _compute_delta_kwh(actuators: tuple[ActuatorStateSnapshot, ...], dt_hours: float) -> float:
-    """Integrate tick energy (kWh), deduplicating actuators that share one power sensor."""
+_TRACKED_ENERGY_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
+    {
+        ActuatorRole.GROW_LIGHT,
+        ActuatorRole.EXHAUST_FAN,
+        ActuatorRole.CIRCULATION_FAN,
+        ActuatorRole.DEHUMIDIFIER,
+        ActuatorRole.HUMIDIFIER,
+        ActuatorRole.COOLER,
+        ActuatorRole.HEATER,
+    }
+)
+
+
+def _compute_delta_kwh_by_role(
+    actuators: tuple[ActuatorStateSnapshot, ...],
+    dt_hours: float,
+) -> tuple[float, dict[str, float], bool]:
+    """Integrate tick energy (kWh) overall and per role, deduplicating shared power sensors.
+
+    Unavailable/non-finite power readings are skipped (never filled as 0). Shared multi-role
+    power sensors are attributed to ``other`` so no single role is overstated.
+    """
     seen_power_sensors: set[str] = set()
     total_watts = 0.0
+    role_watts: dict[str, float] = {}
+    any_valid_reading = False
     for act in actuators:
         if act.power_w is None or not math.isfinite(act.power_w):
             continue
@@ -655,8 +687,83 @@ def _compute_delta_kwh(actuators: tuple[ActuatorStateSnapshot, ...], dt_hours: f
             if act.power_sensor_id in seen_power_sensors:
                 continue
             seen_power_sensors.add(act.power_sensor_id)
-        total_watts += max(0.0, act.power_w)
-    return (total_watts * dt_hours) / 1000.0
+        any_valid_reading = True
+        watts = max(0.0, act.power_w)
+        total_watts += watts
+        if watts > 0.0:
+            bucket = (
+                "other"
+                if (act.power_sensor_shared or act.role not in _TRACKED_ENERGY_ROLES)
+                else act.role.value
+            )
+            role_watts[bucket] = role_watts.get(bucket, 0.0) + watts
+    total_kwh = (total_watts * dt_hours) / 1000.0
+    role_kwh = {role: (watts * dt_hours) / 1000.0 for role, watts in role_watts.items()}
+    return total_kwh, role_kwh, any_valid_reading
+
+
+def _merge_role_energy(
+    prev_pairs: tuple[tuple[str, float], ...],
+    delta_by_role: Mapping[str, float],
+) -> tuple[tuple[str, float], ...]:
+    if not delta_by_role:
+        return prev_pairs
+    merged = {k: max(0.0, float(v)) for k, v in prev_pairs if k and v > 0.0}
+    for role, dkwh in delta_by_role.items():
+        if dkwh > 0.0 and math.isfinite(dkwh):
+            merged[role] = round(merged.get(role, 0.0) + dkwh, 5)
+    return tuple(sorted((k, v) for k, v in merged.items() if v > 0.0))
+
+
+def _update_light_dim_curve(
+    snapshot: TickSnapshot,
+    inp: CounterUpdateInput,
+) -> tuple[tuple[tuple[int, float], ...], int | None, float]:
+    """Learn (10% dim bucket -> EMA watts) after >= 5 min stable dedicated grow-light operation (#34 S4)."""
+    prev = snapshot.counters
+    if not inp.is_lights_on or inp.thermal_shutoff_latched or inp.dt_seconds <= 0.0:
+        return prev.light_dim_curve, None, 0.0
+
+    dedicated_lights = [
+        act
+        for act in snapshot.actuators
+        if act.role is ActuatorRole.GROW_LIGHT
+        and act.is_on
+        and not act.power_sensor_shared
+        and act.power_w is not None
+        and math.isfinite(act.power_w)
+        and act.power_w > 0.0
+        and act.level_pct is not None
+        and math.isfinite(act.level_pct)
+        and act.level_pct >= 5.0
+    ]
+    if not dedicated_lights:
+        return prev.light_dim_curve, None, 0.0
+
+    avg_level = sum(float(a.level_pct) for a in dedicated_lights if a.level_pct is not None) / len(
+        dedicated_lights
+    )
+    step = DEFAULT_LIGHT_DIM_CURVE_BUCKET_STEP_PCT
+    bucket = max(step, min(100, int(round(avg_level / step) * step)))
+    observed_watts = sum(float(a.power_w) for a in dedicated_lights if a.power_w is not None)
+
+    if prev.light_dim_stable_bucket != bucket:
+        return prev.light_dim_curve, bucket, 0.0
+
+    stable_s = min(
+        DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS,
+        max(0.0, prev.light_dim_stable_seconds) + inp.dt_seconds,
+    )
+    if stable_s < DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS:
+        return prev.light_dim_curve, bucket, round(stable_s, 2)
+
+    curve = dict(prev.light_dim_curve)
+    if bucket in curve:
+        alpha = DEFAULT_LIGHT_DIM_CURVE_EMA_ALPHA
+        curve[bucket] = round(curve[bucket] * (1.0 - alpha) + observed_watts * alpha, 2)
+    else:
+        curve[bucket] = round(observed_watts, 2)
+    return tuple(sorted(curve.items())), bucket, round(stable_s, 2)
 
 
 DRYING_EQUILIBRIUM_RESET_MARGIN_PCT: Final = 2.0
@@ -837,9 +944,21 @@ def update_counters(
         rh = inp.grow_metrics.relative_humidity_pct if inp.grow_metrics is not None else 55.0
         akf_wear = round(akf_wear + dt_hours * carbon_filter_wear_multiplier(rh), 4)
 
-    delta_kwh = _compute_delta_kwh(snapshot.actuators, dt_hours)
+    delta_kwh, role_delta_kwh, any_power_reading = _compute_delta_kwh_by_role(
+        snapshot.actuators, dt_hours
+    )
     energy_kwh = round(prev.energy_kwh_current_run + delta_kwh, 5)
     lifetime_kwh = round(prev.lifetime_energy_kwh + delta_kwh, 5)
+    phase_energy_kwh = round(prev.phase_energy_kwh + delta_kwh, 5)
+    # Only advance phase energy hours on ticks with valid power readings so unavailable sensor
+    # gaps do not artificially depress the phase's kWh/day rate (#34).
+    phase_energy_hours = (
+        round(prev.phase_energy_hours + dt_hours, 4)
+        if (any_power_reading and dt_hours > 0.0)
+        else prev.phase_energy_hours
+    )
+    role_energy_kwh = _merge_role_energy(prev.role_energy_kwh, role_delta_kwh)
+    light_dim_curve, light_dim_bucket, light_dim_stable_s = _update_light_dim_curve(snapshot, inp)
 
     eq_hours, eq_int_seconds = _update_drying_equilibrium(
         prev.drying_equilibrium_hours,
@@ -920,6 +1039,12 @@ def update_counters(
             carbon_filter_wear_hours=akf_wear,
             energy_kwh_current_run=energy_kwh,
             lifetime_energy_kwh=lifetime_kwh,
+            phase_energy_kwh=phase_energy_kwh,
+            phase_energy_hours=phase_energy_hours,
+            role_energy_kwh=role_energy_kwh,
+            light_dim_curve=light_dim_curve,
+            light_dim_stable_bucket=light_dim_bucket,
+            light_dim_stable_seconds=light_dim_stable_s,
             pi_integral_error=inp.new_pi_integral,
             exhaust_saturated_seconds=inp.new_exhaust_saturated_seconds,
             cooler_latched=inp.new_cooler_latched,
@@ -929,6 +1054,9 @@ def update_counters(
             lung_cool_assist_latched=inp.new_lung_cool_assist_latched,
             lung_dehum_assist_latched=inp.new_lung_dehum_assist_latched,
             lung_cool_setpoint_offset_c=inp.new_lung_cool_setpoint_offset_c,
+            room_to_tent_gain=inp.new_room_to_tent_gain,
+            lung_cool_baseline_room_temp_c=inp.new_lung_cool_baseline_room_temp_c,
+            lung_cool_baseline_tent_temp_c=inp.new_lung_cool_baseline_tent_temp_c,
             drying_equilibrium_hours=eq_hours,
             drying_intervention_seconds=eq_int_seconds,
             lamp_warmup_rise_c=lamp_warmup_rise_c,

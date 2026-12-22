@@ -34,6 +34,7 @@ from .activity_log import priority_code
 from .advisors.capabilities import has_configured_power_telemetry as _has_power_telemetry
 from .coercion import days_since as _days_since
 from .const import (
+    CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
     CONF_EC_SENSOR,
@@ -46,6 +47,7 @@ from .const import (
     CONF_PPFD_SENSOR,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_WATER_TEMP_SENSOR,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
@@ -61,16 +63,20 @@ from .coordinator.read_models import (
     resolve_stability_summary,
 )
 from .engine import (
+    PLAN_PHASES,
     ControllerStatus,
     IrrigationZoneStatus,
+    LightsOnShiftState,
     LungRoomStatus,
     ZoneKind,
-    evaluate_photoperiod_window,
+    evaluate_effective_photoperiod,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
+    is_phase_plan_due,
+    resolve_phase_plan_days,
 )
 from .entity import KrautControlEntity
-from .i18n import format_action_hint, normalize_language, t_or
+from .i18n import format_action_hint, format_number, normalize_language, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 from .runs.repository import runs_of
@@ -123,19 +129,44 @@ def _has_grow_light(coord: KrautControlCoordinator) -> bool:
     return bool(coord.entry.data.get(CONF_GROW_LIGHT))
 
 
+def _format_lights_on_shift_attr(shift: LightsOnShiftState | None) -> dict[str, Any] | None:
+    if shift is None:
+        return None
+    return {
+        "start_time": shift.start_time.strftime("%H:%M"),
+        "current_time": shift.current_time.strftime("%H:%M"),
+        "target_time": shift.target_time.strftime("%H:%M"),
+        "max_minutes_per_day": shift.max_minutes_per_day,
+        "direction": "later" if shift.step_direction >= 0 else "earlier",
+        "completed_steps": shift.completed_steps,
+        "total_steps": shift.total_steps,
+        "next_step_at_utc": (
+            shift.next_step_at_utc.isoformat() if shift.next_step_at_utc is not None else None
+        ),
+    }
+
+
 def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
     targets = data.snapshot.targets
+    shift = data.result.counters.lights_on_shift
     if targets.lock_light_off or targets.hours_on <= 0.0:
         next_state = "continuous_dark"
     elif targets.hours_on >= 24.0:
         next_state = "continuous_light"
     else:
-        photo_win = evaluate_photoperiod_window(
-            data.snapshot.local_time,
-            lights_on_time=data.snapshot.config.lights_on_time,
+        # Evaluate the scheduled photoperiod window (not result.is_lights_on, which is True
+        # during dark-period standby inspection light) while honoring any active shift.
+        photo_win, _, _, _ = evaluate_effective_photoperiod(
+            local_time=data.snapshot.local_time,
+            base_lights_on_time=(
+                data.result.completed_lights_on_time or data.snapshot.config.lights_on_time
+            ),
+            shift=shift,
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=data.snapshot.config.pre_dark_purge_minutes,
             local_dt=data.snapshot.local_dt,
+            now_utc=data.snapshot.now_utc,
         )
         next_state = "off" if photo_win.is_lights_on else "on"
     return {
@@ -143,6 +174,7 @@ def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[s
         "hours_on": targets.hours_on,
         "hours_off": targets.hours_off,
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
+        "lights_on_shift": _format_lights_on_shift_attr(shift),
     }
 
 
@@ -218,6 +250,18 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         }
         for item in data.result.limited_actuators
     ]
+    state = coord.stored_state
+    phase_day = _days_since(data.result.counters.phase_started_at, now)
+    genetics = entry_genetics(
+        state.current_run_metadata.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE)
+    )
+    phase_due, planned_days = is_phase_plan_due(
+        active_phase=state.active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        custom_plan=state.current_run_phase_plan,
+    )
+    resolved_plan = resolve_phase_plan_days(genetics, state.current_run_phase_plan)
     return {
         "reason_key": reason_key,
         "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
@@ -232,6 +276,10 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         "limited_actuators": limited_actuators,
         "capacity_diagnostics": dict(data.result.capacity_states),
         "action_hints": [format_action_hint(hint, lang=lang) for hint in data.result.action_hints],
+        "lights_on_shift": _format_lights_on_shift_attr(data.result.counters.lights_on_shift),
+        "phase_plan_due": phase_due,
+        "phase_plan_target_days": planned_days,
+        "phase_plan_days": {p.value: resolved_plan[p] for p in PLAN_PHASES},
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,
@@ -252,7 +300,44 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     }
 
 
-def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+def _format_pre_cooling_detail(
+    *,
+    lang: str,
+    room_temp_c: float | None,
+    base_temp_c: float | None,
+    target_temp_c: float | None,
+) -> str | None:
+    """Format a calm localized Lung-Room pre-cooling status subtitle (#39 S2)."""
+    if target_temp_c is None:
+        return None
+    target_str = format_number(target_temp_c, lang, decimals=1)
+    from_temp = (
+        room_temp_c
+        if (room_temp_c is not None and room_temp_c > target_temp_c + 0.05)
+        else (
+            base_temp_c
+            if (base_temp_c is not None and base_temp_c > target_temp_c + 0.05)
+            else None
+        )
+    )
+    if from_temp is not None:
+        from_str = format_number(from_temp, lang, decimals=1)
+        template = t_or(
+            lang,
+            "status_card.lung_room_pre_cooling_detail",
+            "Pre-cooling Lung Room ({from_temp} → {target_temp} °C) to assist tent",
+        )
+        return template.format(from_temp=from_str, target_temp=target_str)
+    template = t_or(
+        lang,
+        "status_card.lung_room_pre_cooling_target",
+        "Pre-cooling Lung Room ({target_temp} °C) to assist tent",
+    )
+    return template.format(target_temp=target_str)
+
+
+def _lung_room_status_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    data = coord.data
     arb = data.room_arbitration
     grow_env = data.snapshot.growbox
     lung_env = data.snapshot.lung_room
@@ -270,7 +355,20 @@ def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, A
         and lung_env.temperature_c is not None
         else None
     )
-    return {
+    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
+    pre_cool_active = bool(arb and arb.pre_cooling_active)
+    pre_cool_target = arb.pre_cooling_target_temp_c if pre_cool_active and arb is not None else None
+    pre_cool_detail = (
+        _format_pre_cooling_detail(
+            lang=lang,
+            room_temp_c=lung_env.temperature_c if lung_env is not None else None,
+            base_temp_c=arb.pre_cooling_base_temp_c if arb is not None else None,
+            target_temp_c=pre_cool_target,
+        )
+        if pre_cool_active
+        else None
+    )
+    attrs: dict[str, Any] = {
         "winning_growbox_id": arb.winning_growbox_id if arb is not None else None,
         "active_priority": arb.winning_priority.name if arb is not None else None,
         "effective_max_room_rh_pct": (
@@ -287,7 +385,15 @@ def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, A
         "drying_feasible": (
             feas.can_dehumidify_target if (feas is not None and feas.humidity_axis_known) else None
         ),
+        "pre_cooling_active": pre_cool_active,
+        "pre_cooling_offset_c": arb.pre_cooling_offset_c if (pre_cool_active and arb) else 0.0,
+        "pre_cooling_target_temp_c": pre_cool_target,
+        "pre_cooling_detail": pre_cool_detail,
+        "room_to_tent_gain": round(data.result.counters.room_to_tent_gain, 3),
     }
+    if pre_cool_detail is not None:
+        attrs["status_reason"] = pre_cool_detail
+    return attrs
 
 
 def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
@@ -545,7 +651,7 @@ LUNG_ROOM_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
             if d.room_arbitration is not None
             else LungRoomStatus.STANDBY.value
         ),
-        extra_attrs_fn=_lung_room_status_attributes,
+        coord_attrs_fn=_lung_room_status_attributes,
     ),
     KrautControlSensorDescription(
         key="lung_room_temperature",
@@ -885,7 +991,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
-        self._cached_key: tuple[datetime, float, datetime | None, str, float, str] | None = None
+        self._cached_key: tuple[Any, ...] | None = None
         self._cached_forecast: RunEnergyProjection | None = None
 
     def _compute_projection(self) -> RunEnergyProjection:
@@ -899,17 +1005,46 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
             ),
         )
-        active_phase = self.coordinator.stored_state.active_phase
-        genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
+        autoflower_h = _safe_float(
+            self.coordinator.entry.options.get(
+                CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON
+            ),
+            DEFAULT_AUTOFLOWER_HOURS_ON,
+        )
+        stored = self.coordinator.stored_state
+        active_phase = stored.active_phase
+        meta = getattr(stored, "current_run_metadata", None)
+        genetics = entry_genetics(
+            (meta.genetics_type if meta is not None else None)
+            or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
+        )
         counters = data.result.counters
+        phase_plan = getattr(stored, "current_run_phase_plan", None) or {}
+        phase_history = getattr(stored, "current_run_phase_history", None) or ()
+        run_history = getattr(stored, "run_history", None) or ()
+        targets = getattr(data.snapshot, "targets", None)
+        active_hours_on = getattr(targets, "hours_on", None)
+        active_light_pct = getattr(targets, "default_light_intensity_pct", None)
+        plan_key = tuple(sorted(phase_plan.items()))
         # Key on immutable forecast inputs instead of id(data), which CPython can recycle after GC.
         cache_key = (
             data.snapshot.now_utc,
             counters.energy_kwh_current_run,
+            counters.phase_energy_kwh,
+            counters.phase_energy_hours,
+            counters.role_energy_kwh,
+            counters.light_dim_curve,
             counters.run_started_at,
+            counters.phase_started_at,
             active_phase.value,
             price,
             genetics.value,
+            autoflower_h,
+            active_hours_on,
+            active_light_pct,
+            plan_key,
+            len(phase_history),
+            len(run_history),
         )
         if self._cached_key == cache_key and self._cached_forecast is not None:
             return self._cached_forecast
@@ -919,6 +1054,12 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             active_phase=active_phase,
             genetics=genetics,
             price_per_kwh=price,
+            phase_plan=phase_plan,
+            autoflower_hours_on=autoflower_h,
+            active_hours_on=active_hours_on,
+            active_light_intensity_pct=active_light_pct,
+            phase_history=phase_history,
+            run_history=run_history,
         )
         self._cached_key = cache_key
         self._cached_forecast = forecast
@@ -937,10 +1078,17 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
-        """Expose transparent forecast assumptions and daily average rate."""
-        phase = self.coordinator.stored_state.active_phase
+        """Expose transparent phase-aware forecast assumptions, range, and role energy split."""
+        stored = self.coordinator.stored_state
+        phase = stored.active_phase
         forecast = self._compute_projection()
-        genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
+        meta = getattr(stored, "current_run_metadata", None)
+        genetics = entry_genetics(
+            (meta.genetics_type if meta is not None else None)
+            or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
+        )
+        counters = self.coordinator.data.result.counters
+        role_energy = {role: round(kwh, 4) for role, kwh in counters.role_energy_kwh if kwh > 0.0}
         projection = forecast.projection
         if projection is None:
             return {
@@ -949,12 +1097,28 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
                 "assumed_remaining_days": forecast.assumed_remaining_days,
                 "phase": phase.value,
                 "genetics": genetics.value,
+                "role_energy_kwh": role_energy,
             }
         return {
             "warmup_complete": True,
             "avg_daily_kwh": projection.avg_daily_kwh,
             "avg_daily_cost": projection.avg_daily_cost,
             "projected_total_kwh": projection.projected_total_kwh,
+            "projected_total_cost_low": projection.projected_total_cost_low,
+            "projected_total_cost_high": projection.projected_total_cost_high,
+            "forecast_method": projection.forecast_method,
+            "phase_breakdown": [
+                {
+                    "phase": seg.phase,
+                    "remaining_days": seg.remaining_days,
+                    "projected_daily_kwh": seg.projected_daily_kwh,
+                    "projected_kwh": seg.projected_kwh,
+                    "projected_cost": seg.projected_cost,
+                    "source": seg.source,
+                }
+                for seg in projection.phase_breakdown
+            ],
+            "role_energy_kwh": role_energy,
             "assumed_remaining_days": projection.assumed_remaining_days,
             "elapsed_days": projection.elapsed_days,
             "phase": phase.value,

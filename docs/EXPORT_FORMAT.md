@@ -85,9 +85,10 @@ auto-generated from
 | `total_days`, `flower_days` | `integer >= 0` | Elapsed total and flowering days. |
 | `drying_days`, `drying_energy_kwh`, `drying_finished_at` | `integer/number/string \| null` | Post-harvest drying summary once completed. |
 | `total_energy_kwh` | `number` | Cumulative grow energy (`kWh`). |
+| `role_energy_kwh` | `Record<string, number>` *(optional)* | Cumulative per-role energy split (`grow_light`, `exhaust_fan`, `circulation_fan`, `dehumidifier`, `humidifier`, `cooler`, `heater`, `other`) in `kWh` when per-device or standalone power telemetry was recorded. |
 | `electricity_price_per_kwh`, `estimated_cost`, `currency` | `number/string \| null` | Tariff snapshot, estimated electricity cost, and currency code. |
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
-| `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`). |
+| `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`, optional `energy_kwh`). |
 | `snapshots` | `ExportSnapshot[]` | Captured camera snapshots with run/phase day, optional `slot_key`, and canopy `T`/`RH`/`VPD`. |
 | `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional climate context, and `snapshot_path`. |
 | `timelapse_path` | `string \| null` | Relative path to `timelapse.gif`, if available. |

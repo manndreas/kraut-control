@@ -16,6 +16,7 @@ from ..const import (
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
@@ -35,6 +36,7 @@ from ..const import (
     DEFAULT_PRE_DARK_PURGE_MINUTES,
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
+    DEFAULT_ROOM_TO_TENT_GAIN,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_SUNSET_RAMP_MINUTES,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
@@ -693,6 +695,8 @@ class LungRoomDemand:
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
     target_room_dehum_rh_pct: float | None = None
+    pre_cooling_offset_c: float = 0.0
+    base_cool_room_temp_c: float | None = None
     thermal_error_c: float = 0.0
     cooling_vs_humidity_share: float | None = None
     heat_vs_dehum_cold_outdoor: bool = False
@@ -719,6 +723,20 @@ class UnmetDemandCounters:
 
 
 @dataclass(frozen=True, slots=True)
+class LightsOnShiftState:
+    """Pending gradual shift of ``lights_on_time`` across daily photoperiod cycles (#37)."""
+
+    start_time: time
+    current_time: time
+    target_time: time
+    max_minutes_per_day: int = DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES
+    step_direction: int = 1
+    next_step_at_utc: datetime | None = None
+    total_steps: int = 1
+    completed_steps: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class PersistentCounters:
     """Reboot-persisted operational counters carried across ticks."""
 
@@ -729,6 +747,12 @@ class PersistentCounters:
     carbon_filter_wear_hours: float = 0.0
     energy_kwh_current_run: float = 0.0
     lifetime_energy_kwh: float = 0.0
+    phase_energy_kwh: float = 0.0
+    phase_energy_hours: float = 0.0
+    role_energy_kwh: tuple[tuple[str, float], ...] = ()
+    light_dim_curve: tuple[tuple[int, float], ...] = ()
+    light_dim_stable_bucket: int | None = None
+    light_dim_stable_seconds: float = 0.0
     pi_integral_error: float = 0.0
     exhaust_saturated_seconds: float = 0.0
     cooler_latched: bool = False
@@ -738,6 +762,9 @@ class PersistentCounters:
     lung_cool_assist_latched: bool = False
     lung_dehum_assist_latched: bool = False
     lung_cool_setpoint_offset_c: float = 0.0
+    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
+    lung_cool_baseline_room_temp_c: float | None = None
+    lung_cool_baseline_tent_temp_c: float | None = None
     drying_equilibrium_hours: float = 0.0
     drying_intervention_seconds: float = 0.0
     lamp_warmup_rise_c: float | None = None
@@ -759,6 +786,7 @@ class PersistentCounters:
     action_hint_active_since: tuple[tuple[str, datetime], ...] = ()
     action_hint_baseline_error: tuple[tuple[str, float], ...] = ()
     action_hint_counts: tuple[tuple[str, int], ...] = ()
+    lights_on_shift: LightsOnShiftState | None = None
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
@@ -821,3 +849,4 @@ class TickResult:
     limited_actuators: tuple[LimitedActuatorSummary, ...] = ()
     capacity_states: tuple[tuple[str, CapacityState], ...] = ()
     action_hints: tuple[ActionHint, ...] = ()
+    completed_lights_on_time: time | None = None

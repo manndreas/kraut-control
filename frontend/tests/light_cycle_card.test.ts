@@ -1076,3 +1076,75 @@ test("Lit Light Cycle card supports more-info drilldown, interactive scrubbing, 
     el.remove();
   }
 });
+
+test("Lit Light Cycle card renders gradual shift banner and supports cancelling shift", async () => {
+  const serviceCalls: Array<{ domain: string; service: string; data: unknown; target: unknown }> =
+    [];
+  let shouldFail = false;
+  const shiftPayload: LightCyclePayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Flower Tent",
+    mode: "normal",
+    is_lights_on: true,
+    is_dimmable: true,
+    lights_on_time: "06:30",
+    lights_off_time: "18:30",
+    lights_on_minutes: 390,
+    lights_off_minutes: 1110,
+    hours_on: 12,
+    hours_off: 12,
+    status_entity_id: "sensor.flower_tent_controller_status",
+    server_local_minutes: 600,
+    lights_on_shift: {
+      start_time: "06:00",
+      current_time: "06:30",
+      target_time: "08:00",
+      max_minutes_per_day: 30,
+      direction: "later",
+      completed_steps: 1,
+      total_steps: 4,
+      next_step_at_utc: "2026-06-02T06:30:00+00:00",
+    },
+  };
+
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Flower Tent", show_header: true });
+    el.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => shiftPayload as unknown as T,
+      callService: async (domain, service, data, target) => {
+        if (shouldFail) throw new Error("cancel_failed");
+        serviceCalls.push({ domain, service, data, target });
+      },
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    const banner = root.querySelector('[data-lights-on-shift="true"]');
+    assert.ok(banner);
+    assert.ok(banner.textContent?.includes("06:30 → 08:00"));
+    assert.ok(banner.textContent?.includes("1/4"));
+
+    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]');
+    assert.ok(cancelBtn);
+    cancelBtn.click();
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(serviceCalls[0].service, "shift_lights_on_time");
+    assert.deepEqual(serviceCalls[0].data, { cancel: true });
+
+    shouldFail = true;
+    cancelBtn.click();
+    await settle(el);
+    assert.ok(root.querySelector(".lc-shift-error")?.textContent?.includes("cancel_failed"));
+  } finally {
+    el.remove();
+  }
+});

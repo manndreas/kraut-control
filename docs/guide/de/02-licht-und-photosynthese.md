@@ -103,11 +103,22 @@ Photosynthese folgt dem **Liebigschen Minimumgesetz**: Das Wachstum wird immer v
 - **Gute Budget-Option:** Ein kalibriertes Luxmeter oder Zigbee-/ESPHome-`illuminance`-Sensor multipliziert mit dem Spektrumfaktor — ca. **`0,0185`** für `3500K–4000K` Vollspektrum-Weiß-LEDs (`40.000 lx ≈ 740 µmol/m²/s`). Smartphone-PAR-Apps taugen für eine solide Grobeinschätzung, *sofern* der vorgeschriebene Papier-Diffusor sauber über der Frontkamera liegt.
 - Miss immer waagerecht auf **Blätterdach-Höhe** — sowohl mittig als auch in allen vier Ecken.
 
+## Lichtzyklus & Photoperiode sicher verschieben
+
+Gelegentlich muss die tägliche `lights_on_time` verschoben werden — etwa um die LED im Sommer in die kühleren Nachtstunden zu legen, die Nachtruhe anzupassen oder den Tagesablauf zu treffen. Das sichere Vorgehen hängt von der Phase ab:
+
+- **Vegetations- & Autoflower-Phasen (`18/6` / `20/4`):** Pflanzen verkraften moderate Verschiebungen gut; sanfte Schritte (`30–60 Min./Tag`) halten Transpiration und Bewässerungsfenster ruhig.
+- **Photoperiodische Blüte (`12/12`):** Die **ununterbrochene Dunkelphase** steuert die Blütenhormone. Verkürze eine Blüte-Nacht niemals unter `12 h`:
+  - **Nach später verschieben** (z. B. `06:00 → 08:00`) verlängert die Nacht an jedem Übergangstag — biologisch sicher.
+  - **Nach früher verschieben** (z. B. `06:00 → 04:00`) muss die **Lichtphase** am Übergangstag verkürzen (z. B. `11,5 h` Licht), damit die anschließende Dunkelphase volle `12 h` behält.
+- **Direkte Änderung vs. sanfter Shift:** Eine direkte Änderung von `lights_on_time` in *Neu konfigurieren* oder von `photoperiod_hours_on` in einem aktiven Rezept wirkt sofort und kann eine laufende Dunkelphase stören. Nutze in der Blüte bevorzugt schrittweise Tagesverschiebungen.
+
 ## So hilft KrautControl
 
 - **Drei Licht-Modi:** Wähle `manual_percent`, automatisches `phase_preset`-Dimmen (`35%` → `100%` → `95%`) oder sensorgeführte `ppfd_target`-Regelung mit verknüpftem Lichtsensor.
 - **Automatische `lx → PPFD`-Umrechnung & Live-DLI:** Jeder HA-`illuminance`-Sensor rechnet automatisch über den konfigurierbaren **Lux-zu-PPFD-Faktor** (Standard `0,0185`) in `µmol/m²/s` um und integriert den täglichen `daily_light_integral` (`mol/m²/d`).
 - **Thermisches Dimmen & Sonnenauf-/untergang:** Lineares Schutzdimmen ab `31 °C` (`P1`), Notabschaltung ab `43 °C` (`P0`) und sanfte 20-Minuten-Rampen verhindern Stomata-Schocks.
+- **Sanfter Licht-Shift & Phasenplan:** Mit `kraut_control.shift_lights_on_time` wandert `lights_on_time` schrittweise pro Zyklus (Standard `30 Min./Tag`, auch über Mitternacht), ohne dass Blüte-Nächte schrumpfen und mit sauber ausgerichtetem `P2` Pre-Dark Purge. Optionale Soll-Tage pro Phase lassen sich auf der **Durchgang & Wartung**-Karte planen (rein beratend — Phasen wechseln nie automatisch).
 
 ## Wissenschaftliche Quellen
 

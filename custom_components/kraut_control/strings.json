@@ -169,7 +169,7 @@
         },
         "data_description": {
           "grow_light": "Switchable or dimmable light, smart plug, 0-10V number, or stepped select entity.",
-          "lights_on_time": "Wall-clock start of the plant day for photoperiod and day/night setpoints.",
+          "lights_on_time": "Wall-clock start of the plant day for photoperiod and day/night setpoints. Editing this directly applies immediately and can disturb an active flowering dark period — use the shift_lights_on_time action for gradual daily shifts.",
           "exhaust_fan": "Main extraction fan, continuous speed number, or multi-speed select entity.",
           "carbon_filter_installed": "Caps seedling humidity at 68% RH to prevent waterlogging activated carbon.",
           "circulation_fans": "One or more clip/canopy fans, smart plugs, speed numbers, or multi-speed selects."
@@ -798,7 +798,7 @@
           "data_description": {
             "recipe_name": "Unique name shown in the growbox phase selector.",
             "base_phase": "Inherits safety guards (such as mold priority or drying light lockout) from this stage.",
-            "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying).",
+            "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying). Changes apply immediately once active — avoid cutting an active flowering dark period short.",
             "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
           },
           "sections": {
@@ -848,7 +848,7 @@
           "data_description": {
             "recipe_name": "Unique name shown in the growbox phase selector.",
             "base_phase": "Inherits safety guards (such as mold priority or drying light lockout) from this stage.",
-            "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying).",
+            "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying). Changes apply immediately once active — avoid cutting an active flowering dark period short.",
             "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
           },
           "sections": {
@@ -1151,6 +1151,9 @@
       "action_hint_active": {
         "name": "Action hint active"
       },
+      "phase_plan_due": {
+        "name": "Phase plan end reached"
+      },
       "lung_room_mold_risk": {
         "name": "Room mold / condensation risk"
       },
@@ -1294,6 +1297,10 @@
         "operating_mode": {
           "name": "Operating mode",
           "description": "Optional mode override. When omitted, Standby automatically resumes Autopilot while Advisor is preserved."
+        },
+        "keep_phase_plan": {
+          "name": "Keep current phase plan",
+          "description": "Preserve the current custom phase-duration plan instead of resetting to genetics defaults."
         }
       }
     },
@@ -1560,6 +1567,62 @@
     "reset_carbon_filter_wear": {
       "name": "Reset carbon filter wear",
       "description": "Resets the humidity-weighted activated-carbon filter wear counter to 0 hours after installing a new filter."
+    },
+    "shift_lights_on_time": {
+      "name": "Gradually shift lights-on time",
+      "description": "Steps daily lights-on time toward a target across multiple cycles without ever shortening a flowering dark period (later shifts extend darkness; earlier shifts shorten the light phase).",
+      "fields": {
+        "target_time": {
+          "name": "Target lights-on time",
+          "description": "Desired wall-clock lights-on time (shortest path across the 24h clock, including across midnight)."
+        },
+        "max_minutes_per_day": {
+          "name": "Max shift per day",
+          "description": "Maximum daily step in minutes (5–120, default 30)."
+        },
+        "cancel": {
+          "name": "Cancel active shift",
+          "description": "Abort an in-progress gradual shift and keep the currently reached lights-on time."
+        }
+      }
+    },
+    "set_phase_plan": {
+      "name": "Set phase-duration plan",
+      "description": "Updates planned duration (days) per growth phase for the active run's timeline, advisory reminders, and energy forecast (never switches phases automatically).",
+      "fields": {
+        "seedling": {
+          "name": "Seedling / Clone (days)",
+          "description": "Planned days in Seedling / Clone (1–365)."
+        },
+        "early_veg": {
+          "name": "Early Veg (days)",
+          "description": "Planned days in Early Veg (1–365)."
+        },
+        "late_veg": {
+          "name": "Late Veg (days)",
+          "description": "Planned days in Late Veg (1–365)."
+        },
+        "stretch": {
+          "name": "Stretch / Transition (days)",
+          "description": "Planned days in Stretch / Transition (1–365)."
+        },
+        "early_flower": {
+          "name": "Early / Mid Flower (days)",
+          "description": "Planned days in Early / Mid Flower (1–365)."
+        },
+        "late_flower": {
+          "name": "Late Flower / Ripening (days)",
+          "description": "Planned days in Late Flower / Ripening (1–365)."
+        },
+        "drying": {
+          "name": "Drying (days)",
+          "description": "Planned days in 60/60 Drying (1–365)."
+        },
+        "reset_to_defaults": {
+          "name": "Reset to genetics defaults",
+          "description": "Discard custom phase durations and restore the typical Photoperiod or Autoflower defaults."
+        }
+      }
     }
   },
   "triggers": {
@@ -1658,6 +1721,18 @@
           "name": "For at least"
         }
       }
+    },
+    "phase_plan_due": {
+      "name": "Planned phase duration reached",
+      "description": "Advisory trigger firing once the active phase exceeds its planned duration in days (requires enabling the Phase plan end reached diagnostic binary sensor; never switches phases automatically).",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "conditions": {
@@ -1748,6 +1823,18 @@
     "action_hint_active": {
       "name": "Manual action hint active",
       "description": "Checks whether a growbox currently has an active live manual action hint.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "phase_plan_due": {
+      "name": "Planned phase duration reached",
+      "description": "Checks whether the active growth phase currently exceeds its planned duration in days.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"
@@ -1915,6 +2002,9 @@
     },
     "invalid_numeric_value": {
       "message": "Numeric value for {entity} must be a finite number."
+    },
+    "shift_target_time_required": {
+      "message": "Provide a target_time or set cancel: true to abort an active shift."
     }
   },
   "system_health": {

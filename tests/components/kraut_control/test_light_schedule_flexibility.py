@@ -1,0 +1,724 @@
+"""Tests for Slice 4.2 (#37): gradual lights-on shift and per-run phase-duration plan."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_LIGHTS_ON_TIME,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_TEMP_SENSORS,
+    DOMAIN,
+    SERVICE_SET_PHASE_PLAN,
+    SERVICE_SHIFT_LIGHTS_ON_TIME,
+    SERVICE_START_NEW_RUN,
+    STORAGE_MINOR_VERSION,
+)
+from custom_components.kraut_control.engine import (
+    ActuatorRole,
+    ActuatorStateSnapshot,
+    ControllerConfig,
+    GeneticsType,
+    GrowthPhase,
+    LightsOnShiftState,
+    OperatingMode,
+    PersistentCounters,
+    TickSnapshot,
+    ZoneEnvironment,
+    ZoneKind,
+    add_minutes_to_time,
+    advance_lights_on_shift,
+    create_lights_on_shift,
+    default_phase_plan_days,
+    estimate_remaining_run_days,
+    evaluate_effective_photoperiod,
+    evaluate_tick,
+    is_phase_plan_due,
+    project_run_electricity_cost,
+    resolve_effective_targets,
+    resolve_phase_plan_days,
+    signed_shortest_minutes_delta,
+)
+from custom_components.kraut_control.frontend.widgets.light_cycle import build_light_cycle_response
+from custom_components.kraut_control.frontend.widgets.run_overview import (
+    build_run_overview_response,
+)
+from custom_components.kraut_control.logbook import format_activity_message
+from custom_components.kraut_control.persistence import StoredGrowboxState
+from custom_components.kraut_control.runs.lifecycle import apply_finish_run, apply_start_new_run
+
+
+def test_shortest_delta_and_time_wrap_across_midnight() -> None:
+    """Shortest signed delta wraps across midnight and breaks 12h ties toward +720 (later)."""
+    assert signed_shortest_minutes_delta(time(6, 0), time(6, 0)) == 0
+    assert signed_shortest_minutes_delta(time(6, 0), time(8, 0)) == 120
+    assert signed_shortest_minutes_delta(time(6, 0), time(4, 0)) == -120
+    assert signed_shortest_minutes_delta(time(22, 0), time(2, 0)) == 240
+    assert signed_shortest_minutes_delta(time(2, 0), time(22, 0)) == -240
+    assert signed_shortest_minutes_delta(time(6, 0), time(18, 0)) == 720
+    assert add_minutes_to_time(time(23, 45), 30) == time(0, 15)
+    assert add_minutes_to_time(time(0, 15), -30) == time(23, 45)
+
+
+def test_gradual_shift_later_extends_darkness_and_completes_in_flowering() -> None:
+    """Shifting later (06:00 -> 08:00, 30 min/day) extends every flowering dark period to 12.5h."""
+    tz = ZoneInfo("Europe/Berlin")
+    start_local = datetime(2026, 6, 1, 10, 0, tzinfo=tz)
+    start_utc = start_local.astimezone(UTC)
+    shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(8, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        lock_light_off=False,
+        now_utc=start_utc,
+        local_dt=start_local,
+    )
+    assert shift is not None
+    assert shift.step_direction == 1
+    assert shift.total_steps == 4
+    assert shift.completed_steps == 0
+    assert shift.next_step_at_utc == datetime(2026, 6, 2, 6, 0, tzinfo=tz).astimezone(UTC)
+
+    # During dark ahead of step 1 (2026-06-02 02:00), next transition already projects 06:30.
+    dark_local = datetime(2026, 6, 2, 2, 0, tzinfo=tz)
+    win, next_tr, eff_on, eff_h = evaluate_effective_photoperiod(
+        local_time=dark_local.time(),
+        base_lights_on_time=time(6, 0),
+        shift=shift,
+        hours_on=12.0,
+        local_dt=dark_local,
+        now_utc=dark_local.astimezone(UTC),
+    )
+    assert win.is_lights_on is False
+    assert eff_on == time(6, 0)
+    assert eff_h == 12.0
+    assert next_tr == datetime(2026, 6, 2, 6, 30, tzinfo=tz).astimezone(UTC)
+
+    # Simulate 5 days at 15-minute resolution through pure evaluate_tick: verify zero shortened
+    # dark periods (< 12h) and clean completion at 08:00.
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
+    cfg = ControllerConfig(lights_on_time=time(6, 0))
+    counters = PersistentCounters(lights_on_shift=shift)
+    prev_on: bool | None = None
+    dark_start: datetime | None = None
+    completed_at: time | None = None
+    observed_dark_durations_h: list[float] = []
+
+    cursor_local = start_local
+    for _ in range(5 * 24 * 4):
+        cur_utc = cursor_local.astimezone(UTC)
+        snap = TickSnapshot(
+            now_utc=cur_utc,
+            local_time=cursor_local.time(),
+            local_dt=cursor_local,
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    actuator_id="light.grow",
+                    role=ActuatorRole.GROW_LIGHT,
+                    is_on=bool(prev_on),
+                ),
+            ),
+            counters=counters,
+            config=cfg,
+        )
+        res = evaluate_tick(snap)
+        counters = res.counters
+        if res.completed_lights_on_time is not None:
+            completed_at = res.completed_lights_on_time
+            cfg = ControllerConfig(lights_on_time=completed_at)
+        if prev_on is True and not res.is_lights_on:
+            dark_start = cur_utc
+        elif prev_on is False and res.is_lights_on and dark_start is not None:
+            observed_dark_durations_h.append((cur_utc - dark_start).total_seconds() / 3600.0)
+            dark_start = None
+        prev_on = res.is_lights_on
+        cursor_local += timedelta(minutes=15)
+
+    assert completed_at == time(8, 0)
+    assert counters.lights_on_shift is None
+    assert len(observed_dark_durations_h) >= 4
+    # Flowering invariant: no dark period ever shrinks below 12.0h, AND strictly 1 step/day
+    # (four separate 12.5h nights rather than collapsing all 4 steps into one 14h morning jump).
+    assert all(12.0 <= dur <= 12.55 for dur in observed_dark_durations_h)
+    assert sum(1 for dur in observed_dark_durations_h if dur >= 12.45) == 4
+
+    # Outage guard: if a later step fires 23h50m late right before today's new_current (06:30),
+    # the next step must still wait for the following day (>= 12h away), not 40 min later.
+    outage_shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(8, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        lock_light_off=False,
+        now_utc=datetime(2026, 6, 1, 10, 0, tzinfo=tz).astimezone(UTC),
+        local_dt=datetime(2026, 6, 1, 10, 0, tzinfo=tz),
+    )
+    assert outage_shift is not None
+    late_local = datetime(2026, 6, 3, 5, 50, tzinfo=tz)
+    late_utc = late_local.astimezone(UTC)
+    after_late, comp_late = advance_lights_on_shift(
+        outage_shift,
+        now_utc=late_utc,
+        local_dt=late_local,
+        hours_on=12.0,
+    )
+    assert comp_late is None
+    assert after_late is not None
+    assert after_late.current_time == time(6, 30)
+    assert after_late.next_step_at_utc is not None
+    assert after_late.next_step_at_utc == datetime(2026, 6, 4, 6, 30, tzinfo=tz).astimezone(UTC)
+
+
+def test_gradual_shift_earlier_shortens_light_preserves_full_12h_dark_and_purge() -> None:
+    """Shifting earlier (06:00 -> 04:00, 30 min/day) shortens light to 11.5h so dark stays 12.0h."""
+    tz = ZoneInfo("Europe/Berlin")
+    start_local = datetime(2026, 6, 1, 10, 0, tzinfo=tz)
+    shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(4, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        lock_light_off=False,
+        now_utc=start_local.astimezone(UTC),
+        local_dt=start_local,
+    )
+    assert shift is not None
+    assert shift.step_direction == -1
+    assert shift.total_steps == 4
+    # First shortened lights-off fires today at 17:30 (11.5h after 06:00).
+    assert shift.next_step_at_utc == datetime(2026, 6, 1, 17, 30, tzinfo=tz).astimezone(UTC)
+
+    # At 17:15 (15 min before shortened 17:30 cutoff), P2 pre-dark purge must already be active!
+    purge_local = datetime(2026, 6, 1, 17, 15, tzinfo=tz)
+    win, next_tr, eff_on, eff_h = evaluate_effective_photoperiod(
+        local_time=purge_local.time(),
+        base_lights_on_time=time(6, 0),
+        shift=shift,
+        hours_on=12.0,
+        pre_dark_purge_minutes=20.0,
+        local_dt=purge_local,
+        now_utc=purge_local.astimezone(UTC),
+    )
+    assert win.is_lights_on is True
+    assert win.in_pre_dark_purge is True
+    assert eff_on == time(6, 0)
+    assert eff_h == pytest.approx(11.5)
+    assert next_tr == datetime(2026, 6, 1, 17, 30, tzinfo=tz).astimezone(UTC)
+
+    # Simulate 5 days at 15-minute resolution: verify dark is NEVER < 12.0h and completes at 04:00.
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
+    cfg = ControllerConfig(lights_on_time=time(6, 0))
+    counters = PersistentCounters(lights_on_shift=shift)
+    prev_on: bool | None = None
+    dark_start: datetime | None = None
+    completed_at: time | None = None
+    observed_dark_durations_h: list[float] = []
+
+    cursor_local = start_local
+    for _ in range(5 * 24 * 4):
+        cur_utc = cursor_local.astimezone(UTC)
+        snap = TickSnapshot(
+            now_utc=cur_utc,
+            local_time=cursor_local.time(),
+            local_dt=cursor_local,
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            counters=counters,
+            config=cfg,
+        )
+        res = evaluate_tick(snap)
+        counters = res.counters
+        if res.completed_lights_on_time is not None:
+            completed_at = res.completed_lights_on_time
+            cfg = ControllerConfig(lights_on_time=completed_at)
+        if prev_on is True and not res.is_lights_on:
+            dark_start = cur_utc
+        elif prev_on is False and res.is_lights_on and dark_start is not None:
+            observed_dark_durations_h.append((cur_utc - dark_start).total_seconds() / 3600.0)
+            dark_start = None
+        prev_on = res.is_lights_on
+        cursor_local += timedelta(minutes=15)
+
+    assert completed_at == time(4, 0)
+    assert counters.lights_on_shift is None
+    assert len(observed_dark_durations_h) >= 4
+    assert all(dur >= 12.0 for dur in observed_dark_durations_h)
+
+
+def test_shift_edge_cases_midnight_deferral_outage_and_small_hours() -> None:
+    """Midnight crossings, late-day earlier deferral, multi-day outage single-stepping & edge cases."""
+    tz = ZoneInfo("Europe/Berlin")
+    # 1) Starting an earlier shift too close to shortened cutoff (17:20 vs 17:30 with 20m purge)
+    # defers first step to tomorrow's 17:30 so sunset/purge is never abruptly skipped.
+    late_local = datetime(2026, 6, 1, 17, 20, tzinfo=tz)
+    deferred = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(5, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        now_utc=late_local.astimezone(UTC),
+        local_dt=late_local,
+        pre_dark_purge_minutes=20.0,
+    )
+    assert deferred is not None
+    assert deferred.next_step_at_utc == datetime(2026, 6, 2, 17, 30, tzinfo=tz).astimezone(UTC)
+
+    # 2) Crossing midnight earlier (00:15 -> 23:45) and later (23:45 -> 00:15)
+    mid_utc = datetime(2026, 6, 1, 2, 0, tzinfo=UTC)
+    s_back = create_lights_on_shift(
+        current_time=time(0, 15),
+        target_time=time(23, 45),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        now_utc=mid_utc,
+    )
+    assert s_back is not None
+    assert s_back.step_direction == -1
+    assert s_back.total_steps == 1
+    done_shift, done_time = advance_lights_on_shift(
+        s_back,
+        now_utc=datetime(2026, 6, 1, 11, 45, tzinfo=UTC),
+        hours_on=12.0,
+    )
+    assert done_shift is None
+    assert done_time == time(23, 45)
+
+    # 3) Multi-day outage advances AT MOST one step per tick (never jumps multiple days at once).
+    s_multi = create_lights_on_shift(
+        current_time=time(23, 30),
+        target_time=time(1, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        now_utc=datetime(2026, 6, 1, 10, 0, tzinfo=UTC),
+    )
+    assert s_multi is not None
+    assert s_multi.step_direction == 1
+    assert s_multi.total_steps == 3
+    after_outage, completed = advance_lights_on_shift(
+        s_multi,
+        now_utc=datetime(2026, 6, 5, 10, 0, tzinfo=UTC),
+        hours_on=12.0,
+    )
+    assert completed is None
+    assert after_outage is not None
+    assert after_outage.current_time == time(0, 0)
+    assert after_outage.completed_steps == 1
+
+    # 4) Same target returns None; missing next_step_at_utc recovers; already-equal completes.
+    assert (
+        create_lights_on_shift(
+            current_time=time(6, 0),
+            target_time=time(6, 0),
+            now_utc=mid_utc,
+        )
+        is None
+    )
+    missing_ts = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(6, 0),
+        target_time=time(7, 0),
+        next_step_at_utc=None,
+    )
+    repaired, comp = advance_lights_on_shift(missing_ts, now_utc=mid_utc, hours_on=12.0)
+    assert comp is None
+    assert repaired is not None and repaired.next_step_at_utc is not None
+
+    already_done = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(7, 0),
+        target_time=time(7, 0),
+    )
+    done_s, done_t = advance_lights_on_shift(already_done, now_utc=mid_utc, hours_on=12.0)
+    assert done_s is None and done_t == time(7, 0)
+
+    # 5) Small hours_on (1.5h) clamps earlier shift step to keep >= 60m light; locked-off steps on next_on.
+    s_small = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(4, 0),
+        max_minutes_per_day=120,
+        hours_on=1.5,
+        now_utc=datetime(2026, 6, 1, 6, 5, tzinfo=UTC),
+    )
+    assert s_small is not None
+    assert s_small.total_steps == 4  # 120 min / 30 min max cut per day
+    s_locked = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(8, 0),
+        max_minutes_per_day=60,
+        hours_on=0.0,
+        lock_light_off=True,
+        now_utc=mid_utc,
+    )
+    assert s_locked is not None and s_locked.next_step_at_utc is not None
+
+
+def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
+    """Phase-duration plans derive defaults, validate overrides, compute due, and feed forecasts."""
+    photo_def = default_phase_plan_days(GeneticsType.PHOTOPERIOD)
+    auto_def = default_phase_plan_days(GeneticsType.AUTOFLOWER)
+    assert sum(photo_def.values()) == 95
+    assert sum(auto_def.values()) == 72
+
+    resolved = resolve_phase_plan_days(
+        GeneticsType.PHOTOPERIOD,
+        {"early_veg": 28, "invalid_phase": 10, "drying": 0, "stretch": 999},
+    )
+    assert resolved[GrowthPhase.EARLY_VEG] == 28
+    assert resolved[GrowthPhase.DRYING] == 7
+    assert resolved[GrowthPhase.STRETCH] == 20
+
+    # 1-indexed phase_day: day == planned is still inside planned days; day > planned is due.
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.EARLY_VEG,
+        phase_day=15,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (False, 15)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.EARLY_VEG,
+        phase_day=16,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (True, 15)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.EARLY_VEG,
+        phase_day=20,
+        genetics=GeneticsType.PHOTOPERIOD,
+        custom_plan={"early_veg": 25},
+    ) == (False, 25)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.CURING,
+        phase_day=50,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (False, None)
+
+    # Custom phase plan flows into estimate_remaining_run_days & project_run_electricity_cost.
+    rem_default = estimate_remaining_run_days(
+        GrowthPhase.EARLY_VEG, GeneticsType.PHOTOPERIOD, phase_day=1
+    )
+    rem_custom = estimate_remaining_run_days(
+        GrowthPhase.EARLY_VEG,
+        GeneticsType.PHOTOPERIOD,
+        phase_day=1,
+        phase_plan={"early_veg": 25},
+    )
+    assert rem_custom == rem_default + 10
+    proj_def = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    proj_custom = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_plan={"early_veg": 25},
+    )
+    assert proj_def is not None and proj_custom is not None
+    assert proj_custom.assumed_remaining_days == proj_def.assumed_remaining_days + 10
+    assert proj_custom.projected_total_cost > proj_def.projected_total_cost
+
+
+def test_store_v18_roundtrip_v17_upgrade_and_lifecycle_preservation() -> None:
+    """v18 shift & phase-plan fields roundtrip cleanly, v17 loads cleanly, and lifecycle preserves shift."""
+    assert STORAGE_MINOR_VERSION >= 18
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(6, 30),
+        target_time=time(8, 0),
+        max_minutes_per_day=30,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 6, 2, 6, 30, tzinfo=UTC),
+        total_steps=4,
+        completed_steps=1,
+    )
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        operating_mode=OperatingMode.AUTOPILOT,
+        counters=PersistentCounters(
+            run_started_at=now - timedelta(days=5),
+            phase_started_at=now - timedelta(days=5),
+            lights_on_shift=shift,
+        ),
+        current_run_phase_plan={"early_veg": 24, "drying": 10},
+    )
+    raw = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(raw)
+    assert reloaded.counters.lights_on_shift == shift
+    assert reloaded.current_run_phase_plan == {"early_veg": 24, "drying": 10}
+
+    # v17 payload without new keys loads cleanly; corrupt fields fall back safely.
+    v17_raw = dict(raw)
+    v17_raw.pop("lights_on_shift", None)
+    v17_raw.pop("current_run_phase_plan", None)
+    v17_loaded = StoredGrowboxState.from_dict(v17_raw)
+    assert v17_loaded.counters.lights_on_shift is None
+    assert v17_loaded.current_run_phase_plan == {}
+
+    corrupt_raw = {
+        **raw,
+        "lights_on_shift": {"start_time": "bad", "current_time": None},
+        "current_run_phase_plan": {"early_veg": True, "late_veg": -5, "unknown": 12, "drying": 9},
+    }
+    corrupt_loaded = StoredGrowboxState.from_dict(corrupt_raw)
+    assert corrupt_loaded.counters.lights_on_shift is None
+    assert corrupt_loaded.current_run_phase_plan == {"drying": 9}
+
+
+async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end(
+    hass: HomeAssistant,
+) -> None:
+    """End-to-end HA integration test for shift_lights_on_time, set_phase_plan, phase_plan_due, and UI."""
+    hass.states.async_set("sensor.tent_temp", "24.0")
+    hass.states.async_set("sensor.tent_rh", "58.0")
+    hass.states.async_set("light.tent_lamp", "on", {"brightness": 180})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Schedule Tent",
+        data={
+            "name": "Schedule Tent",
+            CONF_TEMP_SENSORS: ["sensor.tent_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
+            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_PHASE_DAY: 10,
+            CONF_GROW_LIGHT: "light.tent_lamp",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    coord = entry.runtime_data.coordinator
+    status_eid = "sensor.schedule_tent_controller_status"
+
+    # 1) Calling shift_lights_on_time without target_time or cancel raises validation error.
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SHIFT_LIGHTS_ON_TIME,
+            {"entity_id": status_eid},
+            blocking=True,
+            return_response=True,
+        )
+
+    # 2) Start gradual shift 06:00 -> 08:00 at 30 min/day.
+    shift_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SHIFT_LIGHTS_ON_TIME,
+        {"entity_id": status_eid, "target_time": "08:00:00", "max_minutes_per_day": 30},
+        blocking=True,
+        return_response=True,
+    )
+    assert shift_resp is not None
+    assert shift_resp["shift"]["active"] is True
+    assert shift_resp["shift"]["target_time"] == "08:00"
+    assert shift_resp["shift"]["total_steps"] == 4
+
+    # Both light_cycle and run_overview widgets + status sensor expose the active shift.
+    lc = build_light_cycle_response(hass, growbox="Schedule Tent", language="en")
+    assert lc["found"] is True
+    assert lc["lights_on_shift"] is not None
+    assert lc["lights_on_shift"]["target_time"] == "08:00"
+
+    ro = build_run_overview_response(hass, growbox="Schedule Tent", language="en")
+    assert ro["found"] is True
+    assert ro["lights_on_shift"] is not None
+    assert ro["phase_plan"] is not None
+    assert ro["phase_plan"]["total_planned_days"] == 95
+    assert ro["phase_plan"]["active_phase_due"] is False
+
+    status_state = hass.states.get(status_eid)
+    assert status_state is not None
+    assert status_state.attributes["lights_on_shift"]["target_time"] == "08:00"
+    assert status_state.attributes["phase_plan_due"] is False
+
+    # 3) Cancel shift keeps current reached time and clears shift.
+    cancel_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SHIFT_LIGHTS_ON_TIME,
+        {"entity_id": status_eid, "cancel": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert cancel_resp is not None
+    assert cancel_resp["shift"]["active"] is False
+    assert cancel_resp["shift"]["cancelled"] is True
+    assert coord.stored_state.counters.lights_on_shift is None
+
+    # Same target time as current is a clean no-op.
+    noop_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SHIFT_LIGHTS_ON_TIME,
+        {"entity_id": status_eid, "target_time": "06:00:00"},
+        blocking=True,
+        return_response=True,
+    )
+    assert noop_resp is not None
+    assert noop_resp["shift"]["active"] is False
+
+    # 4) Set custom phase plan making day 10 > planned 7 days -> phase_plan_due turns ON.
+    ent_reg = er.async_get(hass)
+    due_eid = next(
+        e.entity_id
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        if e.unique_id.endswith("_phase_plan_due")
+    )
+    assert ent_reg.async_get(due_eid) is not None
+    assert ent_reg.async_get(due_eid).disabled_by is er.RegistryEntryDisabler.INTEGRATION  # type: ignore[union-attr]
+    ent_reg.async_update_entity(due_eid, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    plan_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        {"entity_id": status_eid, "early_veg": 7, "drying": 10},
+        blocking=True,
+        return_response=True,
+    )
+    assert plan_resp is not None
+    assert plan_resp["plan"]["phase_plan"]["early_veg"] == 7
+    assert plan_resp["plan"]["phase_plan"]["drying"] == 10
+
+    due_state = hass.states.get(due_eid)
+    assert due_state is not None
+    assert due_state.state == "on"
+    assert due_state.attributes["planned_days"] == 7
+    assert due_state.attributes["overdue_days"] == 3
+
+    ro_due = build_run_overview_response(hass, growbox="Schedule Tent", language="en")
+    assert ro_due["phase_plan"] is not None
+    assert ro_due["phase_plan"]["active_phase_due"] is True
+    assert ro_due["phase_plan"]["is_custom"] is True
+
+    # 5) Start new run with keep_phase_plan=True keeps custom plan; default resets it.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {"entity_id": status_eid, "initial_phase": "early_veg", "keep_phase_plan": True},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {
+        "early_veg": 7,
+        "drying": 10,
+    }
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {"entity_id": status_eid, "initial_phase": "seedling"},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {}
+
+    # 6) Reset to defaults via set_phase_plan.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        {"entity_id": status_eid, "early_veg": 20},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {"early_veg": 20}
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        {"entity_id": status_eid, "reset_to_defaults": True},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {}
+
+    # 7) Completing a shift during a coordinator tick syncs entry.data[CONF_LIGHTS_ON_TIME].
+    coord_now = entry.runtime_data.coordinator
+    past_due = datetime(2025, 1, 1, 6, 0, tzinfo=UTC)
+    coord_now.stored_state.counters = PersistentCounters(
+        run_started_at=coord_now.stored_state.counters.run_started_at,
+        phase_started_at=coord_now.stored_state.counters.phase_started_at,
+        lights_on_shift=LightsOnShiftState(
+            start_time=time(6, 0),
+            current_time=time(6, 0),
+            target_time=time(6, 30),
+            max_minutes_per_day=30,
+            step_direction=1,
+            next_step_at_utc=past_due,
+            total_steps=1,
+            completed_steps=0,
+        ),
+    )
+    await coord_now.async_refresh()
+    assert entry.data[CONF_LIGHTS_ON_TIME] == "06:30:00"
+    assert coord_now.stored_state.counters.lights_on_shift is None
+
+    # 8) Reconfigure changing lights_on_time cancels any pending shift; finish/start preserves it.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SHIFT_LIGHTS_ON_TIME,
+        {"entity_id": status_eid, "target_time": "08:00:00", "max_minutes_per_day": 30},
+        blocking=True,
+    )
+    assert coord_now.stored_state.counters.lights_on_shift is not None
+    state_copy = StoredGrowboxState.from_dict(coord_now.stored_state.to_dict())
+    now_t = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    apply_finish_run(hass, entry, state_copy, now=now_t, next_phase=GrowthPhase.DRYING)
+    assert state_copy.counters.lights_on_shift is not None
+    apply_start_new_run(hass, entry, state_copy, now=now_t, initial_phase=GrowthPhase.SEEDLING)
+    assert state_copy.counters.lights_on_shift is not None
+
+    await coord_now.async_sync_reconfigured_state(
+        new_mode=OperatingMode.AUTOPILOT,
+        new_phase=coord_now.stored_state.active_phase,
+        phase_day=1,
+        baseline=None,
+        cancel_lights_on_shift=True,
+    )
+    assert coord_now.stored_state.counters.lights_on_shift is None
+
+    # 9) Logbook message formatting in EN and DE for all three shift activity kinds.
+    for lang in ("en", "de"):
+        assert "06:00" in format_activity_message(
+            {
+                "kind": "lights_on_shift_started",
+                "from_state": "06:00",
+                "to_state": "08:00",
+                "detail": "30 min/d",
+            },
+            language=lang,
+        )
+        assert "08:00" in format_activity_message(
+            {"kind": "lights_on_shift_completed", "to_state": "08:00"},
+            language=lang,
+        )
+        assert "06:30" in format_activity_message(
+            {
+                "kind": "lights_on_shift_cancelled",
+                "from_state": "08:00",
+                "to_state": "06:30",
+            },
+            language=lang,
+        )

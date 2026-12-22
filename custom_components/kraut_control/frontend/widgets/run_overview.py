@@ -12,9 +12,11 @@ from homeassistant.util import dt as dt_util
 from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
 from ...coercion import days_since as _days_since
 from ...const import (
+    CONF_AUTOFLOWER_HOURS_ON,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
     CONF_POWER_SENSOR,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
 from ...coordinator.read_models import (
@@ -23,9 +25,14 @@ from ...coordinator.read_models import (
     resolve_stability_summary,
 )
 from ...engine import (
+    PLAN_PHASES,
     ActuatorRole,
     GeneticsType,
+    GrowthPhase,
     carbon_filter_wear_multiplier,
+    default_phase_plan_days,
+    is_phase_plan_due,
+    resolve_phase_plan_days,
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -35,8 +42,13 @@ from ...telemetry import safe_float
 from ..schemas import (
     RunCarbonFilterPayload,
     RunEnergyPayload,
+    RunEnergyPhaseItem,
+    RunEnergyRoleItem,
     RunLimitingFactor,
     RunOverviewPayload,
+    RunPhasePlanItem,
+    RunPhasePlanPayload,
+    RunPhasePlanStatus,
 )
 from .common import (
     _build_entry_entity_map,
@@ -44,6 +56,7 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
+from .light_cycle import _serialize_lights_on_shift
 
 _VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
     "optimal": "optimal",
@@ -71,6 +84,33 @@ def _resolve_live_power(
     return watts, live.clickable_entity_id, live.is_unavailable, live.configured_sensor_ids
 
 
+def _build_role_energy_breakdown(
+    role_energy_kwh: tuple[tuple[str, float], ...],
+    *,
+    lang: str,
+) -> list[RunEnergyRoleItem]:
+    """Build sorted percentage breakdown of accumulated run energy by device role (#34)."""
+    positive = [(role, float(kwh)) for role, kwh in role_energy_kwh if role and kwh > 0.0]
+    total = sum(kwh for _, kwh in positive)
+    if total <= 0.0:
+        return []
+    positive.sort(key=lambda item: (-item[1], item[0]))
+    other_label = t_or(lang, "run_card.role_other", "Other / shared")
+    return [
+        {
+            "role": role,
+            "label": (
+                other_label
+                if role == "other"
+                else t_or(lang, f"logbook.roles.{role}", role.replace("_", " "))
+            ),
+            "kwh": round(kwh, 2),
+            "pct": round((kwh / total) * 100.0, 1),
+        }
+        for role, kwh in positive
+    ]
+
+
 def _build_energy_payload(
     hass: HomeAssistant,
     *,
@@ -84,6 +124,7 @@ def _build_energy_payload(
     phase_day: int,
     genetics: GeneticsType,
     data: Any,
+    lang: str,
 ) -> RunEnergyPayload:
     """Serialize run/lifetime energy, costs, live wattage, and transparent forecast."""
     price = max(
@@ -93,23 +134,52 @@ def _build_energy_payload(
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         ),
     )
+    autoflower_h = safe_float(
+        entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON),
+        DEFAULT_AUTOFLOWER_HOURS_ON,
+    )
     raw_run_kwh = max(0.0, counters.energy_kwh_current_run)
     run_kwh = round(raw_run_kwh, 2)
     lifetime_kwh = round(max(run_kwh, counters.lifetime_energy_kwh), 2)
     # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
     run_cost = round(raw_run_kwh * price, 2)
 
+    targets = getattr(data.snapshot, "targets", None) if data is not None else None
+    stored = coord.stored_state
     forecast = compute_run_energy_projection(
         counters=counters,
         now_utc=now_utc,
         active_phase=active_phase,
         genetics=genetics,
         price_per_kwh=price,
+        phase_plan=stored.current_run_phase_plan,
+        autoflower_hours_on=autoflower_h,
+        active_hours_on=getattr(targets, "hours_on", None),
+        active_light_intensity_pct=getattr(targets, "default_light_intensity_pct", None),
+        phase_history=stored.current_run_phase_history,
+        run_history=stored.run_history,
     )
     projection = forecast.projection
     remaining_days = forecast.assumed_remaining_days
     warmup_complete = forecast.warmup_complete
     warmup_remaining_h = forecast.warmup_remaining_hours
+
+    role_breakdown = _build_role_energy_breakdown(counters.role_energy_kwh, lang=lang)
+    phase_breakdown: list[RunEnergyPhaseItem] = (
+        [
+            {
+                "phase": seg.phase,
+                "label": t_or(lang, f"phases.{seg.phase}", seg.phase),
+                "remaining_days": seg.remaining_days,
+                "projected_kwh": seg.projected_kwh,
+                "projected_cost": seg.projected_cost,
+                "source": seg.source,
+            }
+            for seg in projection.phase_breakdown
+        ]
+        if projection is not None
+        else []
+    )
 
     power_sensor_eid = _opt_str(entry.options.get(CONF_POWER_SENSOR))
     live_power_w, live_power_eid, live_power_unavail, power_sensor_eids = _resolve_live_power(
@@ -120,7 +190,7 @@ def _build_energy_payload(
     )
     currency = str(getattr(hass.config, "currency", "EUR") or "EUR")
 
-    return {
+    payload: RunEnergyPayload = {
         "live_power_w": live_power_w,
         "live_power_entity_id": live_power_eid,
         "live_power_unavailable": live_power_unavail,
@@ -129,7 +199,14 @@ def _build_energy_payload(
         "lifetime_energy_kwh": lifetime_kwh,
         "run_cost": run_cost,
         "projected_cost": projection.projected_total_cost if projection is not None else None,
+        "projected_cost_low": (
+            projection.projected_total_cost_low if projection is not None else None
+        ),
+        "projected_cost_high": (
+            projection.projected_total_cost_high if projection is not None else None
+        ),
         "projected_total_kwh": projection.projected_total_kwh if projection is not None else None,
+        "forecast_method": projection.forecast_method if projection is not None else None,
         "avg_daily_cost": projection.avg_daily_cost if projection is not None else None,
         "assumed_remaining_days": remaining_days,
         "warmup_complete": warmup_complete,
@@ -147,6 +224,86 @@ def _build_energy_payload(
         ),
         "projected_cost_entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "projected_run_electricity_cost", entity_map=entity_map
+        ),
+    }
+    if role_breakdown:
+        payload["role_breakdown"] = role_breakdown
+    if phase_breakdown:
+        payload["phase_breakdown"] = phase_breakdown
+    return payload
+
+
+def _build_phase_plan_payload(
+    *,
+    entry_id: str,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    stored: Any,
+    active_phase: GrowthPhase,
+    phase_day: int,
+    genetics: GeneticsType,
+    lang: str,
+) -> RunPhasePlanPayload:
+    """Serialize editable per-run phase-duration timeline and advisory due indicator (#37)."""
+    defaults = default_phase_plan_days(genetics)
+    custom_map = stored.current_run_phase_plan
+    resolved = resolve_phase_plan_days(genetics, custom_map)
+    active_due, active_planned = is_phase_plan_due(
+        active_phase=active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        custom_plan=custom_map,
+    )
+
+    completed_days_by_phase: dict[str, int] = {}
+    for rec in stored.current_run_phase_history:
+        if rec.ended_at is not None and rec.duration_days is not None:
+            completed_days_by_phase[rec.phase] = completed_days_by_phase.get(rec.phase, 0) + max(
+                1, int(rec.duration_days)
+            )
+
+    active_idx = (
+        PLAN_PHASES.index(active_phase) if active_phase in PLAN_PHASES else len(PLAN_PHASES)
+    )
+    items: list[RunPhasePlanItem] = []
+    for idx, phase in enumerate(PLAN_PHASES):
+        planned = resolved[phase]
+        is_custom = planned != defaults[phase]
+        status: RunPhasePlanStatus
+        actual_days: int | None
+        if phase is active_phase:
+            status = "active"
+            actual_days = phase_day
+        elif idx < active_idx:
+            status = "completed"
+            actual_days = completed_days_by_phase.get(phase.value)
+        else:
+            status = "upcoming"
+            actual_days = None
+        items.append(
+            {
+                "phase": phase.value,
+                "label": t_or(lang, f"phases.{phase.value}", phase.value),
+                "planned_days": planned,
+                "actual_days": actual_days,
+                "status": status,
+                "is_custom": is_custom,
+                "due": phase is active_phase and active_due,
+            }
+        )
+
+    overdue = (
+        max(0, phase_day - active_planned) if (active_due and active_planned is not None) else 0
+    )
+    return {
+        "items": items,
+        "total_planned_days": sum(resolved[p] for p in PLAN_PHASES),
+        "is_custom": any(item["is_custom"] for item in items),
+        "active_phase_due": active_due,
+        "active_planned_days": active_planned,
+        "overdue_days": overdue,
+        "phase_plan_due_entity_id": _lookup_entity_id(
+            entity_reg, entry_id, "phase_plan_due", entity_map=entity_map
         ),
     }
 
@@ -241,7 +398,7 @@ def build_run_overview_response(
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_day = _days_since(counters.run_started_at, now_utc)
 
-    raw_gen = entry.data.get(CONF_GENETICS_TYPE)
+    raw_gen = stored.current_run_metadata.genetics_type or entry.data.get(CONF_GENETICS_TYPE)
     genetics = (
         GeneticsType.AUTOFLOWER
         if raw_gen == GeneticsType.AUTOFLOWER.value
@@ -270,6 +427,7 @@ def build_run_overview_response(
             phase_day=phase_day,
             genetics=genetics,
             data=data,
+            lang=resolved_lang,
         )
         if has_energy_data(coord, counters)
         else None
@@ -282,6 +440,17 @@ def build_run_overview_response(
         counters=counters,
         data=data,
     )
+    phase_plan_payload = _build_phase_plan_payload(
+        entry_id=entry.entry_id,
+        entity_reg=entity_reg,
+        entity_map=entity_map,
+        stored=stored,
+        active_phase=active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        lang=resolved_lang,
+    )
+    lights_on_shift_payload = _serialize_lights_on_shift(counters.lights_on_shift)
 
     return {
         "found": True,
@@ -303,6 +472,8 @@ def build_run_overview_response(
         "limiting_factor": limiting_factor,
         "energy": energy_payload,
         "carbon_filter": carbon_filter_payload,
+        "phase_plan": phase_plan_payload,
+        "lights_on_shift": lights_on_shift_payload,
         "entities": {
             "status": _lookup_entity_id(
                 entity_reg, entry.entry_id, "status", entity_map=entity_map

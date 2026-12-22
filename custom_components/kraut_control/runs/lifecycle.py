@@ -80,8 +80,16 @@ def close_open_phase_record(
     now: datetime,
     fallback_phase: str,
     fallback_started_at: datetime | None,
+    phase_energy_kwh: float | None = None,
 ) -> list[PhaseRecord]:
     """Close the trailing open ``PhaseRecord`` (or synthesize one from fallback metadata)."""
+    resolved_energy = (
+        round(phase_energy_kwh, 4)
+        if phase_energy_kwh is not None
+        and math.isfinite(phase_energy_kwh)
+        and phase_energy_kwh > 0.0
+        else None
+    )
     updated = list(history)
     if not updated:
         if fallback_started_at is not None:
@@ -92,13 +100,19 @@ def close_open_phase_record(
                     started_at=fallback_started_at,
                     ended_at=now,
                     duration_days=duration,
+                    energy_kwh=resolved_energy,
                 )
             )
         return updated
     last = updated[-1]
     if last.ended_at is None:
         duration = max(1, int((now - last.started_at).total_seconds() // 86400) + 1)
-        updated[-1] = replace(last, ended_at=now, duration_days=duration)
+        updated[-1] = replace(
+            last,
+            ended_at=now,
+            duration_days=duration,
+            energy_kwh=last.energy_kwh if last.energy_kwh is not None else resolved_energy,
+        )
     return updated
 
 
@@ -170,6 +184,7 @@ def build_run_summary(
     electricity_price_per_kwh: float | None = None,
     currency: str | None = None,
     phase_history: tuple[PhaseRecord, ...] = (),
+    role_energy_kwh: tuple[tuple[str, float], ...] = (),
     notes: str | None = None,
     snapshots: tuple[RunSnapshotRecord, ...] = (),
     timelapse_path: str | None = None,
@@ -213,6 +228,7 @@ def build_run_summary(
         estimated_cost=estimated_cost,
         currency=currency,
         phase_history=phase_history,
+        role_energy_kwh=role_energy_kwh,
         notes=notes,
         snapshots=snapshots,
         timelapse_path=timelapse_path,
@@ -236,6 +252,7 @@ def archive_active_cultivation_run(
         now=now,
         fallback_phase=state.active_phase.value,
         fallback_started_at=prev.phase_started_at,
+        phase_energy_kwh=prev.phase_energy_kwh,
     )
     price = max(
         0.0,
@@ -268,6 +285,7 @@ def archive_active_cultivation_run(
         electricity_price_per_kwh=price,
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
+        role_energy_kwh=prev.role_energy_kwh,
         notes=clean_optional_text(notes),
         snapshots=tuple(state.current_run_snapshots),
         journal=tuple(state.current_run_journal),
@@ -419,9 +437,15 @@ def _archive_unarchived_post_harvest_run(
     if state.active_phase is GrowthPhase.DRYING:
         anchor = state.counters.phase_started_at or now
         drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+        drying_kwh = (
+            round(state.counters.phase_energy_kwh, 4)
+            if state.counters.phase_energy_kwh > 0.0
+            else None
+        )
         summary = replace(
             summary,
             drying_days=drying_days,
+            drying_energy_kwh=drying_kwh,
             drying_finished_at=now,
         )
         state.update_latest_archived_run(summary)
@@ -443,6 +467,7 @@ def apply_start_new_run(
     breeder: str | None = None,
     plant_count: int | None = None,
     substrate_note: str | None = None,
+    keep_phase_plan: bool = False,
 ) -> LastRunSummary | None:
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
@@ -512,6 +537,8 @@ def apply_start_new_run(
     state.flower_started_at = start_ts if initial_phase in FLOWER_PHASES else None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=initial_phase.value, started_at=start_ts)]
+    if not keep_phase_plan:
+        state.current_run_phase_plan = {}
     state.current_run_snapshots = []
     state.current_run_journal = []
 
@@ -529,12 +556,15 @@ def apply_start_new_run(
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
         energy_kwh_current_run=0.0,
         lifetime_energy_kwh=prev.lifetime_energy_kwh,
+        light_dim_curve=prev.light_dim_curve,
         pi_integral_error=0.0,
         exhaust_saturated_seconds=0.0,
+        room_to_tent_gain=prev.room_to_tent_gain,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=None,
         last_tick_utc=now,
         stability_score_ema=100.0,
+        lights_on_shift=prev.lights_on_shift,
     )
     return archived_summary
 
@@ -574,6 +604,7 @@ def apply_phase_change(
         now=now,
         fallback_phase=prev_phase.value,
         fallback_started_at=state.counters.phase_started_at,
+        phase_energy_kwh=state.counters.phase_energy_kwh,
     )
     closed_history.append(
         PhaseRecord(
@@ -597,6 +628,8 @@ def apply_phase_change(
         prev,
         run_started_at=run_start,
         phase_started_at=new_phase_start,
+        phase_energy_kwh=0.0,
+        phase_energy_hours=0.0,
         pi_integral_error=0.0,
         exhaust_saturated_seconds=0.0,
         cooler_latched=False,
@@ -606,6 +639,8 @@ def apply_phase_change(
         lung_cool_assist_latched=False,
         lung_dehum_assist_latched=False,
         lung_cool_setpoint_offset_c=0.0,
+        lung_cool_baseline_room_temp_c=None,
+        lung_cool_baseline_tent_temp_c=None,
         drying_equilibrium_hours=0.0,
         drying_intervention_seconds=0.0,
         lamp_warmup_rise_c=None,
@@ -682,6 +717,7 @@ def apply_reconfigured_state(
     phase_day: int,
     fallback_day: int = 1,
     baseline: tuple[str, str, int] | None = None,
+    cancel_lights_on_shift: bool = False,
 ) -> bool:
     """Apply reconfigured mode, phase, or phase_day edits to ``state``; return True if changed."""
     current_day = (
@@ -717,6 +753,9 @@ def apply_reconfigured_state(
         changed = True
     elif clamped_day != base_day:
         apply_set_phase_day(state, now=now, phase_day=clamped_day)
+        changed = True
+    if cancel_lights_on_shift and state.counters.lights_on_shift is not None:
+        state.counters = replace(state.counters, lights_on_shift=None)
         changed = True
     return changed
 
@@ -805,14 +844,17 @@ def apply_finish_run(
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
         energy_kwh_current_run=0.0,
         lifetime_energy_kwh=prev.lifetime_energy_kwh,
+        light_dim_curve=prev.light_dim_curve,
         pi_integral_error=0.0,
         exhaust_saturated_seconds=0.0,
+        room_to_tent_gain=prev.room_to_tent_gain,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=now,
         stability_score_ema=100.0,
         role_load=prev.role_load,
         action_hint_counts=prev.action_hint_counts,
+        lights_on_shift=prev.lights_on_shift,
         unmet_demand=prev.unmet_demand,
     )
     return summary

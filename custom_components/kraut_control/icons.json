@@ -28,6 +28,9 @@
       "lung_room_mold_risk": {
         "default": "mdi:water-alert"
       },
+      "phase_plan_due": {
+        "default": "mdi:calendar-check-outline"
+      },
       "reservoir_nutrient_drift": {
         "default": "mdi:flask-outline"
       },
@@ -340,6 +343,12 @@
     },
     "set_phase_day": {
       "service": "mdi:calendar-edit"
+    },
+    "set_phase_plan": {
+      "service": "mdi:calendar-range-outline"
+    },
+    "shift_lights_on_time": {
+      "service": "mdi:sun-clock-outline"
     },
     "start_new_run": {
       "service": "mdi:sprout-outline"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -14,26 +14,35 @@ from ..const import (
     DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
+    DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
+    DEFAULT_ROOM_TO_TENT_GAIN,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_TEXT_LENGTH,
+    MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MAX_ROOM_TO_TENT_GAIN,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
     MAX_VALID_TEMP_C,
+    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MIN_ROOM_TO_TENT_GAIN,
     MIN_VALID_TEMP_C,
 )
 from ..engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ..engine.models import (
     GrowthPhase,
+    LightsOnShiftState,
     OperatingMode,
     PersistentCounters,
     RoleLoadCounters,
     UnmetDemandCounters,
 )
+from ..engine.profiles import PLAN_PHASES
 from .store import (
     LastRunSummary,
     PhaseRecord,
@@ -80,6 +89,20 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "carbon_filter_wear_hours": _finite_round(state.counters.carbon_filter_wear_hours, 4),
         "energy_kwh_current_run": _finite_round(state.counters.energy_kwh_current_run, 5),
         "lifetime_energy_kwh": _finite_round(state.counters.lifetime_energy_kwh, 5),
+        "phase_energy_kwh": _finite_round(state.counters.phase_energy_kwh, 5),
+        "phase_energy_hours": _finite_round(state.counters.phase_energy_hours, 4),
+        "role_energy_kwh": {
+            role: _finite_round(kwh, 5)
+            for role, kwh in state.counters.role_energy_kwh
+            if role and kwh > 0.0
+        },
+        "light_dim_curve": {
+            str(int(bucket)): _finite_round(watts, 2)
+            for bucket, watts in state.counters.light_dim_curve
+            if 1 <= int(bucket) <= 100 and watts > 0.0
+        },
+        "light_dim_stable_bucket": state.counters.light_dim_stable_bucket,
+        "light_dim_stable_seconds": _finite_round(state.counters.light_dim_stable_seconds, 2),
         "pi_integral_error": _finite_round(state.counters.pi_integral_error, 4),
         "exhaust_saturated_seconds": _finite_round(state.counters.exhaust_saturated_seconds, 2),
         "cooler_latched": bool(state.counters.cooler_latched),
@@ -89,6 +112,15 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "lung_cool_assist_latched": bool(state.counters.lung_cool_assist_latched),
         "lung_dehum_assist_latched": bool(state.counters.lung_dehum_assist_latched),
         "lung_cool_setpoint_offset_c": _finite_round(state.counters.lung_cool_setpoint_offset_c, 3),
+        "room_to_tent_gain": _finite_round(
+            state.counters.room_to_tent_gain, 3, fallback=DEFAULT_ROOM_TO_TENT_GAIN
+        ),
+        "lung_cool_baseline_room_temp_c": _finite_optional_round(
+            state.counters.lung_cool_baseline_room_temp_c, 2
+        ),
+        "lung_cool_baseline_tent_temp_c": _finite_optional_round(
+            state.counters.lung_cool_baseline_tent_temp_c, 2
+        ),
         "drying_equilibrium_hours": _finite_round(state.counters.drying_equilibrium_hours, 4),
         "drying_intervention_seconds": _finite_round(state.counters.drying_intervention_seconds, 2),
         "lamp_warmup_rise_c": _finite_optional_round(state.counters.lamp_warmup_rise_c, 3),
@@ -154,6 +186,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             for code, cnt in state.counters.action_hint_counts
             if code and cnt > 0
         },
+        "lights_on_shift": _lights_on_shift_to_dict(state.counters.lights_on_shift),
         "unmet_demand": {
             "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
             "unmet_dehumidify_hours": _finite_round(
@@ -215,6 +248,13 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "current_run_phase_history": [
             _phase_record_to_dict(rec) for rec in state.current_run_phase_history
         ],
+        "current_run_phase_plan": {
+            phase.value: int(days)
+            for phase in PLAN_PHASES
+            if isinstance((days := state.current_run_phase_plan.get(phase.value)), int)
+            and not isinstance(days, bool)
+            and 1 <= days <= 365
+        },
         "current_run_snapshots": [
             _snapshot_record_to_dict(rec)
             for rec in state.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
@@ -279,6 +319,7 @@ def deserialize_stored_state(
         run_counter=run_counter,
         current_run_metadata=resolved_meta,
         current_run_phase_history=phase_history,
+        current_run_phase_plan=_parse_phase_plan(raw.get("current_run_phase_plan")),
         current_run_snapshots=current_snapshots,
         current_run_journal=current_journal,
         run_history=run_history,
@@ -297,6 +338,91 @@ def _finite_optional_round(value: float | None, ndigits: int) -> float | None:
 
 def _dt_to_iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+def _time_to_hhmm(value: time) -> str:
+    return f"{value.hour:02d}:{value.minute:02d}"
+
+
+def _parse_hhmm(raw: Any) -> time | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    parsed = dt_util.parse_time(raw)
+    if parsed is None:
+        return None
+    return time(parsed.hour, parsed.minute)
+
+
+def _lights_on_shift_to_dict(shift: LightsOnShiftState | None) -> dict[str, Any] | None:
+    if shift is None:
+        return None
+    return {
+        "start_time": _time_to_hhmm(shift.start_time),
+        "current_time": _time_to_hhmm(shift.current_time),
+        "target_time": _time_to_hhmm(shift.target_time),
+        "max_minutes_per_day": max(
+            MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+            min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(shift.max_minutes_per_day)),
+        ),
+        "step_direction": 1 if shift.step_direction >= 0 else -1,
+        "next_step_at_utc": _dt_to_iso(shift.next_step_at_utc),
+        "total_steps": max(1, int(shift.total_steps)),
+        "completed_steps": max(0, int(shift.completed_steps)),
+    }
+
+
+def _lights_on_shift_from_dict(raw: Any) -> LightsOnShiftState | None:
+    if not isinstance(raw, dict):
+        return None
+    start_t = _parse_hhmm(raw.get("start_time"))
+    current_t = _parse_hhmm(raw.get("current_time"))
+    target_t = _parse_hhmm(raw.get("target_time"))
+    if start_t is None or current_t is None or target_t is None:
+        return None
+    raw_step = raw.get("max_minutes_per_day")
+    step_cap = (
+        max(
+            MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+            min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(raw_step)),
+        )
+        if isinstance(raw_step, (int, float))
+        and not isinstance(raw_step, bool)
+        and math.isfinite(raw_step)
+        else DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES
+    )
+    raw_dir = raw.get("step_direction")
+    direction = -1 if (isinstance(raw_dir, (int, float)) and raw_dir < 0) else 1
+    total_steps = max(1, _non_negative_int(raw.get("total_steps")) or 1)
+    completed_steps = min(total_steps, _non_negative_int(raw.get("completed_steps")))
+    return LightsOnShiftState(
+        start_time=start_t,
+        current_time=current_t,
+        target_time=target_t,
+        max_minutes_per_day=step_cap,
+        step_direction=direction,
+        next_step_at_utc=_iso_to_dt(raw.get("next_step_at_utc")),
+        total_steps=total_steps,
+        completed_steps=completed_steps,
+    )
+
+
+def _parse_phase_plan(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    valid_keys = {phase.value for phase in PLAN_PHASES}
+    plan: dict[str, int] = {}
+    for key, val in raw.items():
+        if (
+            isinstance(key, str)
+            and key in valid_keys
+            and isinstance(val, (int, float))
+            and not isinstance(val, bool)
+            and math.isfinite(val)
+        ):
+            days = int(val)
+            if 1 <= days <= 365:
+                plan[key] = days
+    return plan
 
 
 def _iso_to_dt(value: Any) -> datetime | None:
@@ -368,13 +494,16 @@ def _optional_non_negative_float(value: Any) -> float | None:
 
 
 def _phase_record_to_dict(rec: PhaseRecord) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "phase": rec.phase,
         "started_at": _dt_to_iso(rec.started_at),
         "ended_at": _dt_to_iso(rec.ended_at),
         "duration_days": rec.duration_days,
         "custom_recipe_name": rec.custom_recipe_name,
     }
+    if rec.energy_kwh is not None and math.isfinite(rec.energy_kwh) and rec.energy_kwh >= 0.0:
+        payload["energy_kwh"] = round(rec.energy_kwh, 4)
+    return payload
 
 
 def _phase_record_from_dict(raw: Any) -> PhaseRecord | None:
@@ -390,6 +519,7 @@ def _phase_record_from_dict(raw: Any) -> PhaseRecord | None:
         ended_at=_iso_to_dt(raw.get("ended_at")),
         duration_days=_optional_non_negative_int(raw.get("duration_days")),
         custom_recipe_name=_optional_str(raw.get("custom_recipe_name")),
+        energy_kwh=_optional_non_negative_float(raw.get("energy_kwh")),
     )
 
 
@@ -543,6 +673,17 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         "currency": summary.currency,
         "average_stability_score": _finite_optional_round(summary.average_stability_score, 2),
         "phase_history": [_phase_record_to_dict(rec) for rec in summary.phase_history],
+        **(
+            {
+                "role_energy_kwh": {
+                    role: _finite_round(kwh, 4)
+                    for role, kwh in summary.role_energy_kwh
+                    if role and kwh > 0.0
+                }
+            }
+            if summary.role_energy_kwh
+            else {}
+        ),
         "drying_days": summary.drying_days,
         "drying_energy_kwh": _finite_optional_round(summary.drying_energy_kwh, 4),
         "drying_finished_at": _dt_to_iso(summary.drying_finished_at),
@@ -564,6 +705,11 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
     return {
         **cached,
         "phase_history": [dict(rec) for rec in cached["phase_history"]],
+        **(
+            {"role_energy_kwh": dict(cached["role_energy_kwh"])}
+            if "role_energy_kwh" in cached
+            else {}
+        ),
         "snapshots": [dict(rec) for rec in cached["snapshots"]],
         "journal": [
             (
@@ -632,6 +778,7 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         estimated_cost=_optional_non_negative_float(raw.get("estimated_cost")),
         currency=_optional_str(raw.get("currency")),
         phase_history=tuple(phases),
+        role_energy_kwh=_parse_role_energy_pairs(raw.get("role_energy_kwh")),
         drying_days=_optional_non_negative_int(raw.get("drying_days")),
         drying_energy_kwh=_optional_non_negative_float(raw.get("drying_energy_kwh")),
         drying_finished_at=_iso_to_dt(raw.get("drying_finished_at")),
@@ -685,6 +832,41 @@ def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
         locked_status=locked,
         manual_pulse_requested=bool(raw.get("manual_pulse_requested", False)),
     )
+
+
+def _parse_role_energy_pairs(raw: Any) -> tuple[tuple[str, float], ...]:
+    if not isinstance(raw, dict):
+        return ()
+    return tuple(
+        (k, round(float(v), 5))
+        for k, v in sorted(raw.items())
+        if isinstance(k, str)
+        and k
+        and isinstance(v, (int, float))
+        and not isinstance(v, bool)
+        and math.isfinite(v)
+        and float(v) > 0.0
+    )
+
+
+def _parse_light_dim_curve(raw: Any) -> tuple[tuple[int, float], ...]:
+    if not isinstance(raw, dict):
+        return ()
+    parsed: dict[int, float] = {}
+    for k, v in raw.items():
+        try:
+            bucket = int(k)
+        except TypeError, ValueError:
+            continue
+        if (
+            1 <= bucket <= 100
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and float(v) > 0.0
+        ):
+            parsed[bucket] = round(float(v), 2)
+    return tuple(sorted(parsed.items()))
 
 
 def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
@@ -859,6 +1041,28 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         else UnmetDemandCounters()
     )
 
+    raw_stable_bucket = raw.get("light_dim_stable_bucket")
+    stable_bucket = (
+        int(raw_stable_bucket)
+        if isinstance(raw_stable_bucket, (int, float))
+        and not isinstance(raw_stable_bucket, bool)
+        and math.isfinite(raw_stable_bucket)
+        and 1 <= int(raw_stable_bucket) <= 100
+        else None
+    )
+    raw_base_room_t = _optional_float(raw.get("lung_cool_baseline_room_temp_c"))
+    base_room_t = (
+        min(MAX_VALID_TEMP_C, max(MIN_VALID_TEMP_C, raw_base_room_t))
+        if raw_base_room_t is not None
+        else None
+    )
+    raw_base_tent_t = _optional_float(raw.get("lung_cool_baseline_tent_temp_c"))
+    base_tent_t = (
+        min(MAX_VALID_TEMP_C, max(MIN_VALID_TEMP_C, raw_base_tent_t))
+        if raw_base_tent_t is not None
+        else None
+    )
+
     return PersistentCounters(
         run_started_at=_iso_to_dt(raw.get("run_started_at")),
         phase_started_at=_iso_to_dt(raw.get("phase_started_at")),
@@ -867,6 +1071,17 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         carbon_filter_wear_hours=_non_negative_float(raw.get("carbon_filter_wear_hours")),
         energy_kwh_current_run=_non_negative_float(raw.get("energy_kwh_current_run")),
         lifetime_energy_kwh=_non_negative_float(raw.get("lifetime_energy_kwh")),
+        phase_energy_kwh=_non_negative_float(raw.get("phase_energy_kwh")),
+        phase_energy_hours=_non_negative_float(raw.get("phase_energy_hours")),
+        role_energy_kwh=_parse_role_energy_pairs(raw.get("role_energy_kwh")),
+        light_dim_curve=_parse_light_dim_curve(raw.get("light_dim_curve")),
+        light_dim_stable_bucket=stable_bucket,
+        light_dim_stable_seconds=_bounded_float(
+            raw.get("light_dim_stable_seconds"),
+            0.0,
+            0.0,
+            DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS,
+        ),
         pi_integral_error=_signed_float(raw.get("pi_integral_error")),
         exhaust_saturated_seconds=_non_negative_float(raw.get("exhaust_saturated_seconds")),
         cooler_latched=bool(raw.get("cooler_latched", False)),
@@ -881,6 +1096,14 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
             0.0,
             DEFAULT_LUNG_COOL_MAX_OFFSET_C,
         ),
+        room_to_tent_gain=_bounded_float(
+            raw.get("room_to_tent_gain"),
+            DEFAULT_ROOM_TO_TENT_GAIN,
+            MIN_ROOM_TO_TENT_GAIN,
+            MAX_ROOM_TO_TENT_GAIN,
+        ),
+        lung_cool_baseline_room_temp_c=base_room_t,
+        lung_cool_baseline_tent_temp_c=base_tent_t,
         drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
         drying_intervention_seconds=_non_negative_float(raw.get("drying_intervention_seconds")),
         lamp_warmup_rise_c=lamp_warmup_rise,
@@ -907,6 +1130,7 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         action_hint_active_since=hint_since_pairs,
         action_hint_baseline_error=hint_baseline_pairs,
         action_hint_counts=hint_count_pairs,
+        lights_on_shift=_lights_on_shift_from_dict(raw.get("lights_on_shift")),
         unmet_demand=unmet,
     )
 

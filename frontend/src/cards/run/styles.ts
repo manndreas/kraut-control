@@ -237,6 +237,79 @@ export const RUN_CARD_STYLES = css`
     overflow-wrap: break-word;
   }
 
+  .run-kpi-range {
+    font-size: var(--kc-font-xs);
+    line-height: 1.25;
+    font-weight: 500;
+    color: var(--run-tile-muted);
+    overflow-wrap: break-word;
+  }
+
+  .run-role-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
+  }
+
+  .run-role-heading {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--secondary-text-color);
+  }
+
+  .run-role-bar {
+    display: flex;
+    width: 100%;
+    height: 8px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--run-tile-bg);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    overflow: hidden;
+    gap: 1px;
+  }
+
+  .run-role-seg {
+    height: 100%;
+    min-width: 3px;
+  }
+
+  .run-role-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    color: var(--secondary-text-color);
+  }
+
+  .run-role-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .run-role-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .run-role-name {
+    color: var(--primary-text-color);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-role-pct {
+    color: var(--run-tile-muted);
+    white-space: nowrap;
+  }
+
   .run-kpi-sub.is-warn,
   .run-kpi-sub.is-error {
     color: var(--primary-text-color);
@@ -438,6 +511,157 @@ export const RUN_CARD_STYLES = css`
   .run-akf-mult ha-icon {
     color: var(--run-icon-warn);
     flex-shrink: 0;
+  }
+
+  /* ── Block 2b: Gradual Light Shift & Editable Phase Plan (#37) ────────── */
+  .run-shift-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .run-shift-chip {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, var(--kc-surface-card));
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 36%, transparent);
+    color: var(--primary-text-color);
+    font-size: var(--kc-font-xs);
+  }
+
+  .run-shift-cancel-btn {
+    min-height: 28px;
+    flex-shrink: 0;
+  }
+
+  .run-plan-total {
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
+
+  .run-plan-edit-btn {
+    flex-shrink: 0;
+    min-height: 28px;
+  }
+
+  .run-plan-due {
+    margin: 0;
+  }
+
+  .run-plan-due-body {
+    align-items: flex-start;
+  }
+
+  .run-plan-due-body > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .run-plan-due-note {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    font-weight: 400;
+  }
+
+  .run-plan-track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .run-plan-step {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 4px 8px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+    font-size: var(--kc-font-xs);
+    line-height: 1.25;
+    color: var(--secondary-text-color);
+  }
+
+  .run-plan-step.is-completed {
+    opacity: 0.72;
+  }
+
+  .run-plan-step.is-active {
+    border-color: color-mix(in srgb, var(--run-phase-color) 65%, transparent);
+    background: color-mix(in srgb, var(--run-phase-color) 13%, var(--kc-surface-card));
+    color: var(--primary-text-color);
+    font-weight: 600;
+  }
+
+  .run-plan-step.is-active.is-due {
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 65%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, var(--kc-surface-card));
+  }
+
+  .run-plan-step-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-plan-step-days {
+    font-weight: 600;
+    color: var(--primary-text-color);
+    white-space: nowrap;
+  }
+
+  .run-plan-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+  }
+
+  .run-plan-editor-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 8px;
+  }
+
+  .run-plan-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .run-plan-field-lbl {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-plan-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-card);
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+  }
+
+  .run-plan-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   /* ── Block 4: Guarded Lifecycle Actions & Contextual Confirmation Bar ──── */

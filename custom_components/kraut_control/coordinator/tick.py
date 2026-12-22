@@ -21,8 +21,9 @@ from ..engine import (
     PhotoperiodWindow,
     TickResult,
     TickSnapshot,
+    advance_lights_on_shift,
     apply_irrigation_action_hints,
-    evaluate_photoperiod_window,
+    evaluate_effective_photoperiod,
     evaluate_tick,
     reconcile_lung_room_assist,
     resolve_zone_vwc_band,
@@ -34,6 +35,7 @@ from ..telemetry import (
     read_growbox_zone,
     read_lung_room_zone,
     read_outdoor_zone,
+    read_standalone_power_watts_optional,
 )
 from .activity import emit_safety_and_hold_activities
 from .dispatch import async_dispatch_tick_commands
@@ -111,13 +113,23 @@ def read_tick_inputs(
     cfg = coord.build_controller_config()
     targets = coord.build_effective_targets()
 
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
+    preview_shift, completed_on = advance_lights_on_shift(
+        coord.stored_state.counters.lights_on_shift,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+    )
+    photo_win, _, _, _ = evaluate_effective_photoperiod(
+        local_time=local_dt.time(),
+        base_lights_on_time=completed_on or cfg.lights_on_time,
+        shift=preview_shift,
         hours_on=targets.hours_on,
         lock_light_off=targets.lock_light_off,
         pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
         local_dt=local_dt,
+        now_utc=now_utc,
     )
 
     growbox_env, temp_res, rh_res = read_growbox_zone(
@@ -262,15 +274,48 @@ def sync_stored_state(
         for z_id, rt in sorted(irrigation_runtimes.items())
     )
     rc = result.counters
-    standalone_watts = coord._read_standalone_power_watts()
-    extra_kwh = (standalone_watts * (dt_seconds / 3600.0)) / 1000.0 if standalone_watts else 0.0
+    standalone_watts = read_standalone_power_watts_optional(
+        coord.hass, coord.entry.options, coord.adapters
+    )
+    dt_hours = dt_seconds / 3600.0
+    extra_kwh = (standalone_watts * dt_hours) / 1000.0 if standalone_watts else 0.0
+    next_role_energy = rc.role_energy_kwh
+    next_phase_kwh = rc.phase_energy_kwh
+    next_phase_hours = rc.phase_energy_hours
+    if extra_kwh > 0.0:
+        role_map = dict(rc.role_energy_kwh)
+        role_map["other"] = round(role_map.get("other", 0.0) + extra_kwh, 5)
+        next_role_energy = tuple(sorted((k, v) for k, v in role_map.items() if v > 0.0))
+        next_phase_kwh = round(rc.phase_energy_kwh + extra_kwh, 5)
+    # Advance phase_energy_hours on any valid standalone reading (including 0 W during dark)
+    # when no actuator power sensor already credited this tick; skip unavailable readings.
+    if (
+        standalone_watts is not None
+        and next_phase_hours == inp.snapshot.counters.phase_energy_hours
+        and dt_hours > 0.0
+    ):
+        next_phase_hours = round(next_phase_hours + dt_hours, 4)
     updated_counters = replace(
         rc,
         daily_irrigation_seconds=daily_irr_pairs,
         energy_kwh_current_run=round(rc.energy_kwh_current_run + extra_kwh, 5),
         lifetime_energy_kwh=round(rc.lifetime_energy_kwh + extra_kwh, 5),
+        phase_energy_kwh=next_phase_kwh,
+        phase_energy_hours=next_phase_hours,
+        role_energy_kwh=next_role_energy,
     )
+    prev_shift = coord.stored_state.counters.lights_on_shift
     coord.stored_state.counters = updated_counters
+    if updated_counters.lights_on_shift != prev_shift:
+        needs_immediate_save = True
+    if result.completed_lights_on_time is not None:
+        coord._sync_active_entry_lights_on_time(result.completed_lights_on_time)
+        coord.emit_lifecycle_activity(
+            kind="lights_on_shift_completed",
+            reason_key="lights_on_shift_completed",
+            to_state=result.completed_lights_on_time.strftime("%H:%M"),
+        )
+        needs_immediate_save = True
     prev_holds = dict(coord.stored_state.manual_holds)
     new_holds = coord.override_tracker.active_holds(now_utc=now_utc)
     coord.stored_state.manual_holds = new_holds

@@ -19,6 +19,7 @@ import {
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
+  roleEnergyColor,
   stabilityTone,
   statusToneIcon,
 } from "../src/cards/run/run-card.ts";
@@ -890,6 +891,192 @@ test("run-card quantizes fallback power watch-key to avoid sub-watt WS churn", a
     card.hass = makeHass("342.2", "37.0");
     await settle(card);
     assert.equal(fetches, baseline + 1);
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card renders phase plan timeline, due notice, inline editor, and gradual light shift controls", async () => {
+  const serviceCalls: Array<{ domain: string; service: string; data: unknown; target: unknown }> =
+    [];
+  let shouldFailService = false;
+  const payload = makePayload({
+    phase: "early_veg",
+    phase_label: "Early Veg",
+    phase_day: 16,
+    phase_plan: {
+      total_planned_days: 95,
+      is_custom: false,
+      active_phase_due: true,
+      active_planned_days: 15,
+      overdue_days: 1,
+      phase_plan_due_entity_id: "binary_sensor.flower_tent_1_phase_plan_end_reached",
+      items: [
+        {
+          phase: "seedling",
+          label: "Seedling",
+          planned_days: 15,
+          actual_days: 14,
+          status: "completed",
+          is_custom: false,
+          due: false,
+        },
+        {
+          phase: "early_veg",
+          label: "Early Veg",
+          planned_days: 15,
+          actual_days: 16,
+          status: "active",
+          is_custom: false,
+          due: true,
+        },
+        {
+          phase: "drying",
+          label: "Drying",
+          planned_days: 7,
+          actual_days: null,
+          status: "upcoming",
+          is_custom: false,
+          due: false,
+        },
+      ],
+    },
+    lights_on_shift: {
+      start_time: "06:00",
+      current_time: "06:30",
+      target_time: "08:00",
+      max_minutes_per_day: 30,
+      direction: "later",
+      completed_steps: 1,
+      total_steps: 4,
+      next_step_at_utc: "2026-12-19T06:30:00+00:00",
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Flower Tent 1" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+      callService: async (domain, service, data, target) => {
+        if (shouldFailService) throw new Error("service_failed");
+        serviceCalls.push({ domain, service, data, target });
+      },
+    };
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    assert.ok(root.querySelector('[data-phase-plan-block="true"]'));
+    assert.ok(root.querySelector('[data-phase-plan-due="true"]')?.textContent?.includes("16 / 15"));
+    assert.ok(
+      root.querySelector('[data-run-lights-on-shift="true"]')?.textContent?.includes("08:00"),
+    );
+
+    // Open inline phase plan editor, adjust early_veg, and save
+    const toggleBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]');
+    assert.ok(toggleBtn);
+    toggleBtn.click();
+    await settle(card);
+    const earlyInput = root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]');
+    assert.ok(earlyInput);
+    earlyInput.value = "21";
+    earlyInput.dispatchEvent(new Event("change"));
+    await settle(card);
+
+    const saveBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]');
+    assert.ok(saveBtn);
+    saveBtn.click();
+    await settle(card);
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(serviceCalls[0].service, "set_phase_plan");
+    assert.equal((serviceCalls[0].data as Record<string, number>).early_veg, 21);
+
+    // Re-open editor and reset to defaults
+    toggleBtn.click();
+    await settle(card);
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-reset="true"]');
+    assert.ok(resetBtn);
+    resetBtn.click();
+    await settle(card);
+    assert.equal(serviceCalls.length, 2);
+    assert.deepEqual(serviceCalls[1].data, { reset_to_defaults: true });
+
+    // Cancel active gradual shift
+    const cancelShiftBtn = root.querySelector<HTMLButtonElement>('[data-run-cancel-shift="true"]');
+    assert.ok(cancelShiftBtn);
+    cancelShiftBtn.click();
+    await settle(card);
+    assert.equal(serviceCalls.length, 3);
+    assert.equal(serviceCalls[2].service, "shift_lights_on_time");
+    assert.deepEqual(serviceCalls[2].data, { cancel: true });
+
+    // Error paths surface scoped error alerts calmly
+    shouldFailService = true;
+    toggleBtn.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]')?.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-action-error-scope="plan"]'));
+
+    cancelShiftBtn.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-action-error-scope="shift"]'));
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card renders phase-aware forecast range, method tooltip, and role energy breakdown (#34)", async () => {
+  assert.equal(roleEnergyColor("grow_light"), "#f59e0b");
+  assert.equal(roleEnergyColor("exhaust_fan"), "#0ea5e9");
+  assert.equal(roleEnergyColor("unknown_role"), "#64748b");
+
+  const base = makePayload();
+  const payload = makePayload({
+    energy: {
+      ...base.energy!,
+      projected_cost: 68.93,
+      projected_cost_low: 62.1,
+      projected_cost_high: 75.8,
+      forecast_method: "dim_curve",
+      role_breakdown: [
+        { role: "grow_light", label: "Grow light", kwh: 138.4, pct: 75.0 },
+        { role: "exhaust_fan", label: "Exhaust fan", kwh: 31.4, pct: 17.0 },
+        { role: "other", label: "Other / shared", kwh: 14.8, pct: 8.0 },
+      ],
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Flower Tent 1" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
+    assert.ok(forecastBtn);
+    assert.ok((forecastBtn.textContent || "").includes("62.10"));
+    assert.ok((forecastBtn.textContent || "").includes("75.80"));
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("Calibrated dim-curve model"));
+
+    const roleBlock = root.querySelector('[data-energy-roles="true"]');
+    assert.ok(roleBlock);
+    assert.ok((roleBlock.textContent || "").includes("Where does my power go?"));
+    assert.ok((roleBlock.textContent || "").includes("Grow light"));
+    assert.ok((roleBlock.textContent || "").includes("75%"));
+    assert.equal(roleBlock.querySelectorAll(".run-role-seg").length, 3);
+    assert.ok(roleBlock.querySelector('[data-energy-role="exhaust_fan"]'));
   } finally {
     card.remove();
   }
