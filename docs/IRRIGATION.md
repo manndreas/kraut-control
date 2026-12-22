@@ -38,10 +38,15 @@ and `daily_max_seconds: 180 s` (`5–3600 s`), both configurable per subentry.
   safety lockouts are dispatched). **Advisor** mode is strictly read-only and
   also refuses manual **Water now** pulses, whereas **Standby** still allows
   explicit confirmation-guarded **Water now** pulses.
-- **Fail-safe leak sensor supervision:** If a floor `leak_sensor` is configured
-  and currently `unavailable` or `unknown`, automatic watering pauses safely
-  (`leak_sensor_unavailable`) and aborts any active automatic pulse until the
-  sensor comes back online.
+- **Fail-safe leak & soil-moisture sensor supervision:** If a floor
+  `leak_sensor` is configured and currently `unavailable` or `unknown`,
+  automatic watering pauses safely (`leak_sensor_unavailable`) and aborts any
+  active automatic pulse until the sensor comes back online. Likewise, in
+  **Soil-Moisture Autopilot (*Pulse & Soak*)** mode, if the linked VWC probe
+  goes `unavailable` or `unknown`, the zone switches to `sensor_unavailable`
+  with a `P2` alert (`irrigation_vwc_sensor_unavailable`) rather than silently
+  staying `idle`, preserving its `ΔVWC` watchdog baseline while keeping manual
+  **Water now** pulses available.
 
 ## Five-Layer Flood & Hardware Safety Interlocks
 
@@ -63,7 +68,9 @@ layers:
    `N` pulse-and-soak cycles fail to raise soil moisture by at least
    `min_delta_vwc_pct`, KrautControl locks out the zone *before* the daily cap
    can be pumped onto the floor — catching dislodged drippers, kinked lines, or
-   probes that slipped out of the pot.
+   probes that slipped out of the pot. Pending unresponsive-pulse counts and
+   their baseline are preserved across both brief sensor dropouts and overnight
+   dark-window cutoffs so a detached dripper cannot reset the watchdog nightly.
 
 ## Irrigation & Root-Zone Dashboard Card
 

@@ -40,6 +40,7 @@ from .const import (
     CONF_MIN_ROOM_TEMP_C,
     CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
@@ -82,6 +83,7 @@ ENTITY_BINDING_DOMAINS: Mapping[str, tuple[str, ...]] = {
     CONF_HUMIDIFIER_POWER_SENSOR: ("sensor",),
     CONF_DEHUMIDIFIER_POWER_SENSOR: ("sensor",),
     CONF_OUTDOOR_WEATHER_ENTITY: ("weather", "sensor"),
+    CONF_OUTDOOR_HUMIDITY_SENSOR: ("sensor",),
     CONF_TENT_CAMERA: ("camera", "image"),
     CONF_GROW_LIGHT: ("light", "switch", "number", "select"),
     CONF_GROW_LIGHT_POWER_SWITCH: ("switch",),
@@ -134,6 +136,7 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
         CONF_HUMIDIFIER_POWER_SENSOR,
         CONF_DEHUMIDIFIER_POWER_SENSOR,
         CONF_OUTDOOR_WEATHER_ENTITY,
+        CONF_OUTDOOR_HUMIDITY_SENSOR,
         CONF_TENT_CAMERA,
     ):
         val = entry.options.get(opt_key)

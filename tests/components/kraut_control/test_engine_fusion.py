@@ -165,3 +165,64 @@ def test_fuse_zone_environment_growbox_vs_lung_room() -> None:
     )
     assert dead_tent.temperature_c is None
     assert dead_tent.leaf_temperature_c is None
+
+
+def test_cg13_two_probe_spread_and_stale_sensor_isolation() -> None:
+    """CG-13: flag 2-probe spread > max_outlier_deviation and isolate stale probes."""
+    # Within threshold (4.0 C): clean, not degraded
+    ok_pair = fuse_sensor_samples(
+        [
+            SensorSample("canopy", 24.0, placement=SensorPlacement.CANOPY),
+            SensorSample("lower", 28.0, placement=SensorPlacement.LOWER),
+        ],
+        strategy=FusionStrategy.AVERAGE,
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert ok_pair.value == pytest.approx(26.0)
+    assert ok_pair.probe_spread_detected is False
+    assert ok_pair.degraded is False
+
+    # Beyond threshold (7.0 C > 4.0 C): keep fused reading so control stays active, flag degraded
+    spread_pair = fuse_sensor_samples(
+        [
+            SensorSample("canopy", 24.0, placement=SensorPlacement.CANOPY),
+            SensorSample("lower", 31.0, placement=SensorPlacement.LOWER),
+        ],
+        strategy=FusionStrategy.AVERAGE,
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert spread_pair.value == pytest.approx(27.5)
+    assert spread_pair.active_sensor_ids == ("canopy", "lower")
+    assert spread_pair.probe_spread_detected is True
+    assert spread_pair.degraded is True
+
+    # One stale probe falls back seamlessly to the remaining live probe
+    stale_fallback = fuse_sensor_samples(
+        [
+            SensorSample("canopy_stale", None, is_available=False, is_stale=True),
+            SensorSample("lower_live", 23.5, placement=SensorPlacement.LOWER),
+        ],
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    )
+    assert stale_fallback.value == pytest.approx(23.5)
+    assert stale_fallback.active_sensor_ids == ("lower_live",)
+    assert stale_fallback.stale_sensor_ids == ("canopy_stale",)
+    assert stale_fallback.unavailable_sensor_ids == ()
+    assert stale_fallback.probe_spread_detected is False
+    assert stale_fallback.degraded is True
+
+    # All probes stale -> value is None and stale_sensor_ids is populated
+    all_stale = fuse_sensor_samples(
+        [SensorSample("sole_probe", 25.0, is_available=True, is_stale=True)],
+        min_valid=-40.0,
+        max_valid=70.0,
+    )
+    assert all_stale.value is None
+    assert all_stale.stale_sensor_ids == ("sole_probe",)
+    assert all_stale.degraded is True

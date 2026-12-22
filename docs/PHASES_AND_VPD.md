@@ -163,8 +163,11 @@ subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
 
 - **`none` (Direct exhaust / no heat recovery):** Full outdoor temperature and
   moisture exchange (`η_T = 0%`, `η_H = 0%`). Supports passive summer night
-  cooling when outdoor air is cooler, and pauses winter boosts if outdoor air
-  would chill the room below `min_room_temp_c`.
+  cooling when outdoor air is cooler (including with a temperature-only outdoor
+  `sensor.*` binding), and pauses winter boosts if outdoor air would chill the
+  room below `min_room_temp_c`. Pair a temperature-only outdoor `sensor.*` with
+  the optional **Outdoor humidity sensor** (or use a `weather.*` entity) to
+  also unlock absolute-humidity (`g/m³`) outdoor dehumidification boosts.
 - **`heat_recovery` (HRV):** Models post-exchanger supply air at
   `~88%` thermal recovery and `0%` moisture recovery
   ($T_{\text{eff}} = T_{\text{out}} + 0.88 \cdot (T_{\text{room}} - T_{\text{out}})$).

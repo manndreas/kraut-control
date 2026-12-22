@@ -318,6 +318,7 @@
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
           "co2_sensor": "Tent CO2 sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
+          "outdoor_humidity_sensor": "Outdoor humidity sensor (optional)",
           "ai_task_entity": "Optional AI Task entity (read-only Grow Check)"
         },
         "data_description": {
@@ -327,7 +328,8 @@
           "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
           "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
           "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
-          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
+          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor temperature and absolute humidity (g/m³).",
+          "outdoor_humidity_sensor": "Optional outdoor relative humidity sensor complementing a temperature-only outdoor sensor for room-ventilation g/m³ checks.",
           "ai_task_entity": "Strictly opt-in Home Assistant ai_task.* entity (e.g. local Ollama or cloud model) unlocking the read-only AI Grow Check service and Diagnostics trigger (zero AI in control loop)."
         },
         "sections": {
@@ -1093,6 +1095,7 @@
           "manual_pulse": "Manual watering pulse",
           "dark_window_blocked": "Waiting for daytime steering window",
           "leak_sensor_unavailable": "Paused (Leak sensor unavailable)",
+          "sensor_unavailable": "Paused (Moisture sensor unavailable)",
           "locked_leak": "Locked (Water leak)",
           "locked_empty_reservoir": "Locked (Empty reservoir)",
           "locked_daily_cap": "Locked (Daily runtime cap)",

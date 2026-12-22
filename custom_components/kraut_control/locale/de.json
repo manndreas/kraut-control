@@ -53,6 +53,8 @@
       "inspection_light_active": "Inspektionslicht aktiv",
       "inspection_light_expired": "Inspektionslicht beendet",
       "thermal_light_dimming": "thermisches Dimmen",
+      "missing_temp_light_derating": "Zelt-Temperatursensor verloren — Licht sicher gedrosselt",
+      "missing_temp_failsafe_exhaust": "Zelt-Temperatursensor verloren — sichere Mindest-Abluft aktiv",
       "emergency_thermal_cutoff": "Notabschaltung wegen Übertemperatur",
       "emergency_thermal_purge": "Notlüftung wegen Übertemperatur",
       "mold_guard_purge": "Schimmel- & Taupunktschutz",
@@ -117,6 +119,7 @@
       "irrigation_leak_lockout": "Bewässerungs-Leckagesperre",
       "irrigation_leak_sensor_unavailable": "Lecksensor nicht verfügbar — automatisches Gießen pausiert",
       "leak_sensor_unavailable": "Lecksensor nicht verfügbar — automatisches Gießen pausiert",
+      "irrigation_vwc_sensor_unavailable": "Bodenfeuchte-Sensor nicht verfügbar — automatisches Gießen pausiert",
       "irrigation_pulse_watchdog": "Bewässerungs-Puls-Watchdog ausgelöst",
       "irrigation_daily_cap": "Tages-Bewässerungslimit erreicht",
       "irrigation_no_vwc_response": "keine Bodenfeuchte-Reaktion (Sperre)",
@@ -125,6 +128,8 @@
       "reservoir_ph_drift": "Nährlösungs-pH außerhalb des Zielbereichs",
       "reservoir_temp_drift": "Wassertemperatur außerhalb des Zielbereichs",
       "high_temperature_dimming": "thermisches Dimmen aktiv",
+      "canopy_temp_sensor_missing": "Zelt-Temperatursensor während Lichtphase ausgefallen",
+      "canopy_temp_sensor_missing_derating": "Zelt-Temperatursensor ausgefallen — Licht gedeckelt und sichere Abluft gehalten",
       "botrytis_mold_ceiling": "Schimmel-/Taupunktobergrenze im Zelt überschritten",
       "lung_room_mold_ceiling": "Schimmel-Feuchtegrenze im Lung Room überschritten",
       "curing_burp_needed": "Curing-Glas zu feucht — Lüften (Burp) nötig",
@@ -175,10 +180,13 @@
       "out_of_range_lung_room_temp_limit": "Raum-Temp.-Limit erreicht",
       "out_of_range_lung_room_humidity_limit": "Raum-Feuchtelimit erreicht",
       "sensor_degraded": "Klima-Sensor im Zelt gestört",
+      "sensor_stale": "Klima-Sensor im Zelt veraltet (seit 60 Min. kein Update)",
+      "sensor_probe_spread": "Klima-Sonden im Zelt weichen stark voneinander ab",
       "actuator_unavailable": "verknüpfter Aktor nicht verfügbar",
       "actuator_command_failed": "Aktor-Befehl fehlgeschlagen",
       "controller_mode_conflict": "Externer Lüfter-Controller blockiert Steuerung",
       "lung_room_sensor_unavailable": "Lung-Room-Sensor nicht verfügbar",
+      "lung_room_sensor_stale": "Lung-Room-Sensor veraltet (seit 60 Min. kein Update)",
       "lung_room_actuator_unavailable": "Lung-Room-Aktor nicht verfügbar",
       "lung_room_config_mismatch": "abweichende Lung-Room-Konfiguration",
       "sensor_unavailable": "optionaler Sensor nicht verfügbar",
@@ -635,6 +643,7 @@
       "power_kwh": "Leistung / kWh",
       "co2": "CO2",
       "outdoor": "Außenwetter",
+      "outdoor_single_sensor": "Außen (Einzelsensor)",
       "camera": "Kamera",
       "default_canopy": "Zelt-Temp. & rF"
     },
@@ -682,6 +691,10 @@
       "add_lung_room_sensors": {
         "title": "Temperatur- & Feuchtesensor im Lung Room",
         "reason": "Wiederkehrende Klimaengpässe traten ohne Lung-Room-Sensoren auf — ein Raumsensor aktiviert die exakte g/m³-Zuluft-Machbarkeitsprüfung."
+      },
+      "add_outdoor_humidity_sensor": {
+        "title": "Außenfeuchte-Sensor oder Wetter-Entität für Raumlüftung",
+        "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft — Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
       }
     }
   },
@@ -1012,6 +1025,7 @@
     "status_manual_pulse": "Manueller Impuls",
     "status_dark_window_blocked": "Wartet auf Tag-Gießfenster",
     "status_leak_sensor_unavailable": "Pausiert (Lecksensor offline)",
+    "status_sensor_unavailable": "Pausiert (Feuchtesensor offline)",
     "status_locked_leak": "Gesperrt (Wasserleck)",
     "status_locked_empty_reservoir": "Gesperrt (Tank leer)",
     "status_locked_daily_cap": "Gesperrt (Tageslimit)",

@@ -55,10 +55,14 @@ def fuse_sensor_samples(
         return FusedChannelResult(value=None, degraded=True)
 
     unavailable_ids: list[str] = []
+    stale_ids: list[str] = []
     outlier_ids: list[str] = []
     plausible: list[tuple[SensorSample, float]] = []
 
     for sample in samples:
+        if sample.is_stale:
+            stale_ids.append(sample.sensor_id)
+            continue
         val = sample.value
         if not sample.is_available or val is None or not math.isfinite(val):
             unavailable_ids.append(sample.sensor_id)
@@ -73,10 +77,12 @@ def fuse_sensor_samples(
             value=None,
             unavailable_sensor_ids=tuple(unavailable_ids),
             rejected_outlier_ids=tuple(outlier_ids),
+            stale_sensor_ids=tuple(stale_ids),
             degraded=True,
         )
 
     surviving = plausible
+    probe_spread_detected = False
     # Median outlier rejection needs >=3 sensors (2 sensors have no majority); keep all if
     # none survive (e.g. bimodal split) rather than blinding the controller.
     if len(plausible) >= 3 and max_outlier_deviation is not None and max_outlier_deviation > 0.0:
@@ -88,6 +94,14 @@ def fuse_sensor_samples(
             ]
             outlier_ids.extend(rejected_in_pass)
             surviving = inliers
+    elif (
+        len(plausible) == 2
+        and max_outlier_deviation is not None
+        and max_outlier_deviation > 0.0
+        and abs(plausible[0][1] - plausible[1][1]) > max_outlier_deviation
+    ):
+        # 2 probes have no majority to reject one; keep fused value but flag degradation (CG-13).
+        probe_spread_detected = True
 
     if strategy is FusionStrategy.WORST_CASE:
         values = [val for _, val in surviving]
@@ -104,12 +118,14 @@ def fuse_sensor_samples(
         fused_val = sum(val for _, val in surviving) / len(surviving)
 
     active_ids = tuple(s.sensor_id for s, _ in surviving)
-    degraded = bool(unavailable_ids or outlier_ids)
+    degraded = bool(unavailable_ids or stale_ids or outlier_ids or probe_spread_detected)
     return FusedChannelResult(
         value=round(fused_val, 3),
         active_sensor_ids=active_ids,
         rejected_outlier_ids=tuple(outlier_ids),
         unavailable_sensor_ids=tuple(unavailable_ids),
+        stale_sensor_ids=tuple(stale_ids),
+        probe_spread_detected=probe_spread_detected,
         degraded=degraded,
     )
 

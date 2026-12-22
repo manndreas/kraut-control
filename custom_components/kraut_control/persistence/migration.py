@@ -19,6 +19,7 @@ from ..const import (
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
     CONF_OPERATING_MODE,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_PHASE_DAY,
     CONF_TEMP_SENSORS,
     CONFIG_ENTRY_MINOR_VERSION,
@@ -120,6 +121,13 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         raw_fmt = options.get(CONF_AUTO_EXPORT_FORMAT)
         if raw_fmt is not None and str(raw_fmt) not in EXPORT_FORMATS:
             options[CONF_AUTO_EXPORT_FORMAT] = DEFAULT_AUTO_EXPORT_FORMAT
+        raw_out_hum = options.get(CONF_OUTDOOR_HUMIDITY_SENSOR)
+        if raw_out_hum is not None:
+            cleaned_out_hum = raw_out_hum.strip() if isinstance(raw_out_hum, str) else ""
+            if cleaned_out_hum:
+                options[CONF_OUTDOOR_HUMIDITY_SENSOR] = cleaned_out_hum
+            else:
+                options.pop(CONF_OUTDOOR_HUMIDITY_SENSOR, None)
 
         # Preserve existing unique_id across renames (ADR-4); backfill only when missing.
         new_unique_id = entry.unique_id or config_entry_unique_id(name)

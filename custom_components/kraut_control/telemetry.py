@@ -34,6 +34,7 @@ from .const import (
     CONF_LEAK_SENSOR,
     CONF_LUX_TO_PPFD_FACTOR,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
@@ -46,6 +47,7 @@ from .const import (
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_SENSOR_STALENESS_SECONDS,
 )
 from .engine import (
     CuringContainerSnapshot,
@@ -153,11 +155,36 @@ def read_binary_with_since(
     return True, state.last_changed
 
 
+def is_state_stale(
+    state: State | None,
+    *,
+    now_utc: datetime | None,
+    max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
+) -> bool:
+    """Return ``True`` when a live HA state has not reported within ``max_staleness_seconds``."""
+    if (
+        state is None
+        or now_utc is None
+        or max_staleness_seconds is None
+        or max_staleness_seconds <= 0.0
+    ):
+        return False
+    # Prefer HA's last_reported (updates even on identical values) over last_updated (CG-13).
+    reported_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+    if not isinstance(reported_at, datetime):
+        return False
+    if (reported_at.tzinfo is None) != (now_utc.tzinfo is None):
+        return False
+    return (now_utc - reported_at).total_seconds() > max_staleness_seconds
+
+
 def read_sensor_list(
     hass: HomeAssistant,
     entity_ids: Any,
     *,
     is_temperature: bool = False,
+    now_utc: datetime | None = None,
+    max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     samples: list[SensorSample] = []
@@ -172,6 +199,21 @@ def read_sensor_list(
         val = (
             read_temperature_c(hass, entity_id) if is_temperature else read_numeric(hass, entity_id)
         )
+        if val is not None and is_state_stale(
+            hass.states.get(entity_id),
+            now_utc=now_utc,
+            max_staleness_seconds=max_staleness_seconds,
+        ):
+            samples.append(
+                SensorSample(
+                    sensor_id=entity_id,
+                    value=None,
+                    placement=placement,
+                    is_available=False,
+                    is_stale=True,
+                )
+            )
+            continue
         samples.append(
             SensorSample(
                 sensor_id=entity_id,
@@ -211,6 +253,7 @@ def read_growbox_zone(
     options: Mapping[str, Any],
     is_lights_on: bool,
     minutes_into_period: float,
+    now_utc: datetime | None = None,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Read and fuse all sensors bound to the primary Growbox zone."""
     strategy = safe_enum(
@@ -218,10 +261,14 @@ def read_growbox_zone(
         options.get(CONF_FUSION_STRATEGY),
         FusionStrategy.AVERAGE,
     )
-    temp_samples = read_sensor_list(hass, data.get(CONF_TEMP_SENSORS, ()), is_temperature=True)
-    rh_samples = read_sensor_list(hass, data.get(CONF_HUMIDITY_SENSORS, ()))
+    temp_samples = read_sensor_list(
+        hass, data.get(CONF_TEMP_SENSORS, ()), is_temperature=True, now_utc=now_utc
+    )
+    rh_samples = read_sensor_list(hass, data.get(CONF_HUMIDITY_SENSORS, ()), now_utc=now_utc)
     ir_id = opt_str(options.get(CONF_IR_LEAF_TEMP_SENSOR))
-    ir_samples = read_sensor_list(hass, (ir_id,) if ir_id else (), is_temperature=True)
+    ir_samples = read_sensor_list(
+        hass, (ir_id,) if ir_id else (), is_temperature=True, now_utc=now_utc
+    )
     door_open, door_since = read_binary_with_since(
         hass, opt_str(options.get(CONF_TENT_DOOR_SENSOR))
     )
@@ -250,6 +297,8 @@ def read_growbox_zone(
 def read_lung_room_zone(
     hass: HomeAssistant,
     subentry: ConfigSubentry | None,
+    *,
+    now_utc: datetime | None = None,
 ) -> ZoneEnvironment | None:
     """Read and fuse temperature, humidity, and window contacts for a Lung Room."""
     if subentry is None:
@@ -258,8 +307,11 @@ def read_lung_room_zone(
         hass,
         subentry.data.get(CONF_ROOM_TEMP_SENSORS, ()),
         is_temperature=True,
+        now_utc=now_utc,
     )
-    rh_samples = read_sensor_list(hass, subentry.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()))
+    rh_samples = read_sensor_list(
+        hass, subentry.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()), now_utc=now_utc
+    )
     open_sinces: list[datetime] = []
     win_open = False
     for wid in subentry.data.get(CONF_WINDOW_SENSORS, ()):
@@ -286,42 +338,54 @@ def read_outdoor_zone(
     hass: HomeAssistant,
     options: Mapping[str, Any],
 ) -> ZoneEnvironment | None:
-    """Read optional outdoor ``weather.*`` or ``sensor.*`` climate telemetry."""
+    """Read optional outdoor ``weather.*`` / ``sensor.*`` temp and humidity telemetry."""
     entity_id = opt_str(options.get(CONF_OUTDOOR_WEATHER_ENTITY))
-    if entity_id is None:
+    humidity_entity_id = opt_str(options.get(CONF_OUTDOOR_HUMIDITY_SENSOR))
+    if entity_id is None and humidity_entity_id is None:
         return None
-    state: State | None = hass.states.get(entity_id)
-    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+
+    t_val: float | None = None
+    h_val: float | None = None
+    if entity_id is not None:
+        state: State | None = hass.states.get(entity_id)
+        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            if entity_id.startswith("weather."):
+                raw_t = state.attributes.get("temperature")
+                raw_h = state.attributes.get("humidity")
+                # weather.* uses temperature_unit (or HA global unit), not unit_of_measurement.
+                t_val = (
+                    convert_to_celsius(
+                        float(raw_t),
+                        state.attributes.get("temperature_unit")
+                        or hass.config.units.temperature_unit,
+                    )
+                    if isinstance(raw_t, (int, float))
+                    and not isinstance(raw_t, bool)
+                    and math.isfinite(raw_t)
+                    else None
+                )
+                h_val = (
+                    float(raw_h)
+                    if isinstance(raw_h, (int, float))
+                    and not isinstance(raw_h, bool)
+                    and math.isfinite(raw_h)
+                    else None
+                )
+            elif entity_id.startswith("sensor."):
+                if state.attributes.get("device_class") == "humidity":
+                    h_val = read_numeric(hass, entity_id)
+                else:
+                    t_val = read_temperature_c(hass, entity_id)
+
+    # Dedicated outdoor humidity sensor complements temp-only sensor.* or weather.* without RH.
+    if humidity_entity_id is not None:
+        extra_h = read_numeric(hass, humidity_entity_id)
+        if extra_h is not None:
+            h_val = extra_h
+
+    if t_val is None and h_val is None:
         return None
-    if entity_id.startswith("weather."):
-        raw_t = state.attributes.get("temperature")
-        raw_h = state.attributes.get("humidity")
-        # weather.* uses temperature_unit (or HA global unit), not unit_of_measurement.
-        t_val = (
-            convert_to_celsius(
-                float(raw_t),
-                state.attributes.get("temperature_unit") or hass.config.units.temperature_unit,
-            )
-            if isinstance(raw_t, (int, float))
-            and not isinstance(raw_t, bool)
-            and math.isfinite(raw_t)
-            else None
-        )
-        h_val = (
-            float(raw_h)
-            if isinstance(raw_h, (int, float))
-            and not isinstance(raw_h, bool)
-            and math.isfinite(raw_h)
-            else None
-        )
-        return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
-    if entity_id.startswith("sensor."):
-        if state.attributes.get("device_class") == "humidity":
-            val = read_numeric(hass, entity_id)
-            return ZoneEnvironment(ZoneKind.OUTDOOR, None, val) if val is not None else None
-        val = read_temperature_c(hass, entity_id)
-        return ZoneEnvironment(ZoneKind.OUTDOOR, val, None) if val is not None else None
-    return None
+    return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
 
 
 def read_curing_containers(

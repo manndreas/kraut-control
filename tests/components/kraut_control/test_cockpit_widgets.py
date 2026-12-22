@@ -2151,6 +2151,7 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     # Pure severity & VWC classification edge cases
     assert _status_severity(IrrigationZoneStatus.LOCKED_LEAK) == "error"
     assert _status_severity(IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE) == "warning"
+    assert _status_severity(IrrigationZoneStatus.SENSOR_UNAVAILABLE) == "warning"
     assert _status_severity(IrrigationZoneStatus.PULSING) == "active"
     assert _status_severity(IrrigationZoneStatus.SOAKING) == "info"
     assert _status_severity(IrrigationZoneStatus.DARK_WINDOW_BLOCKED) == "info"

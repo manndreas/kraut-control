@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -20,6 +21,7 @@ from ..engine import ControllerStatus, FusedChannelResult, TickResult
 from ..entity_state import is_missing_or_unavailable
 from ..identifiers import strip_actuator_role_prefix
 from ..lung_room import LungRoomDomainCoordinator
+from ..telemetry import is_state_stale
 from ..telemetry import opt_str as _opt_str
 
 _TARGETED_SAFETY_FAULT_CODES: frozenset[str] = frozenset(
@@ -66,11 +68,23 @@ def _collect_sensor_and_adapter_faults(
         acc.add_reason("sensor_degraded")
         for eid in (
             *temp_res.unavailable_sensor_ids,
+            *temp_res.stale_sensor_ids,
             *temp_res.rejected_outlier_ids,
             *rh_res.unavailable_sensor_ids,
+            *rh_res.stale_sensor_ids,
             *rh_res.rejected_outlier_ids,
         ):
             acc.add_entity(eid)
+        if temp_res.stale_sensor_ids or rh_res.stale_sensor_ids:
+            acc.add_reason("sensor_stale")
+        if temp_res.probe_spread_detected:
+            acc.add_reason("sensor_probe_spread")
+            for eid in temp_res.active_sensor_ids:
+                acc.add_entity(eid)
+        if rh_res.probe_spread_detected:
+            acc.add_reason("sensor_probe_spread")
+            for eid in rh_res.active_sensor_ids:
+                acc.add_entity(eid)
 
     for act_id, adapter in adapters.items():
         for eid in adapter.watched_entity_ids:
@@ -93,12 +107,17 @@ def _collect_lung_room_and_referenced_faults(
     domain_arbiter: LungRoomDomainCoordinator,
     room_key: str | None,
     room_power_fault_entities: tuple[str, ...],
+    now_utc: datetime | None = None,
 ) -> None:
     if lung_sub is not None:
         for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
             for eid in lung_sub.data.get(list_key, ()):
-                if isinstance(eid, str) and eid and is_missing_or_unavailable(hass, eid):
+                if not isinstance(eid, str) or not eid:
+                    continue
+                if is_missing_or_unavailable(hass, eid):
                     acc.add("lung_room_sensor_unavailable", eid)
+                elif is_state_stale(hass.states.get(eid), now_utc=now_utc):
+                    acc.add("lung_room_sensor_stale", eid)
 
     for eid in domain_arbiter.unavailable_room_entities(room_key):
         acc.add("lung_room_actuator_unavailable", eid)
@@ -162,6 +181,7 @@ def collect_device_faults(
     result: TickResult,
     in_startup_grace: bool,
     room_power_fault_entities: tuple[str, ...] = (),
+    now_utc: datetime | None = None,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Collect active device/sensor outage reasons and affected entity IDs."""
     # Suppress cold-boot unavailable/unknown noise until integrations finish initializing.
@@ -184,6 +204,7 @@ def collect_device_faults(
         domain_arbiter=domain_arbiter,
         room_key=room_key,
         room_power_fault_entities=room_power_fault_entities,
+        now_utc=now_utc,
     )
     _collect_safety_event_faults(acc, entry=entry, result=result)
     return tuple(acc.reasons), tuple(acc.affected)

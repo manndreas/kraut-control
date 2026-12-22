@@ -42,6 +42,7 @@ from ..const import (
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_OPERATING_MODE,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
@@ -506,6 +507,12 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                     CONF_OUTDOOR_WEATHER_ENTITY,
                     defaults,
                     domain=binding_domains(CONF_OUTDOOR_WEATHER_ENTITY),
+                ),
+                opt_entity(
+                    CONF_OUTDOOR_HUMIDITY_SENSOR,
+                    defaults,
+                    domain=binding_domains(CONF_OUTDOOR_HUMIDITY_SENSOR),
+                    device_class=SensorDeviceClass.HUMIDITY,
                 ),
                 opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
             ]

@@ -28,6 +28,8 @@ from ..const import (
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
+    DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT,
+    DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
@@ -276,6 +278,7 @@ class SensorSample:
     value: float | None
     placement: SensorPlacement = SensorPlacement.AMBIENT
     is_available: bool = True
+    is_stale: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,6 +289,8 @@ class FusedChannelResult:
     active_sensor_ids: tuple[str, ...] = ()
     rejected_outlier_ids: tuple[str, ...] = ()
     unavailable_sensor_ids: tuple[str, ...] = ()
+    stale_sensor_ids: tuple[str, ...] = ()
+    probe_spread_detected: bool = False
     degraded: bool = False
 
 
@@ -336,6 +341,8 @@ class VentilationFeasibility:
     can_humidify_target: bool
     cooling_authority_exhausted: bool
     drying_authority_exhausted: bool
+    temp_axis_known: bool = True
+    humidity_axis_known: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -506,6 +513,8 @@ class ControllerConfig:
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+    missing_temp_light_cap_pct: float = DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT
+    missing_temp_exhaust_floor_pct: float = DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
     max_exhaust_pct: float = DEFAULT_MAX_EXHAUST_PCT
     carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED

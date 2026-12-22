@@ -89,6 +89,7 @@ class IrrigationZoneStatus(StrEnum):
     MANUAL_PULSE = "manual_pulse"
     DARK_WINDOW_BLOCKED = "dark_window_blocked"
     LEAK_SENSOR_UNAVAILABLE = "leak_sensor_unavailable"
+    SENSOR_UNAVAILABLE = "sensor_unavailable"
     LOCKED_LEAK = "locked_leak"
     LOCKED_EMPTY_RESERVOIR = "locked_empty_reservoir"
     LOCKED_DAILY_CAP = "locked_daily_cap"
@@ -926,45 +927,23 @@ def evaluate_irrigation_zone(
         and photoperiod.minutes_until_transition >= sub_profile.pre_lights_off_cutoff_minutes
     )
 
-    should_start_pulse = False
-    reason = "idle"
     in_active_soak_cycle = active_pulses > 0 or active_baseline is not None
-
-    if config.mode is IrrigationMode.INTERVAL:
-        due = (
-            True
-            if state.last_completed_watering_at is None
-            else (now_utc - state.last_completed_watering_at).total_seconds() / 3600.0
-            >= config.interval_hours
-        )
-        if due:
-            if not in_steering_window:
-                return _blocked_window_result(
-                    config=config,
-                    daily_s=daily_s,
-                    state=state,
-                    vwc_band=vwc_band,
-                    events=events,
-                    nutrient_drift=nutrient_drift,
-                )
-            should_start_pulse = True
-            reason = "interval_schedule_due"
-    else:
-        vwc = clean_telemetry.soil_moisture_vwc_pct
-        if vwc is not None and (
-            vwc <= vwc_band.low or (in_active_soak_cycle and vwc < vwc_band.high)
-        ):
-            if not in_steering_window:
-                return _blocked_window_result(
-                    config=config,
-                    daily_s=daily_s,
-                    state=state,
-                    vwc_band=vwc_band,
-                    events=events,
-                    nutrient_drift=nutrient_drift,
-                )
-            should_start_pulse = True
-            reason = "crop_steering_next_pulse" if in_active_soak_cycle else "dryback_reached"
+    early_result, should_start_pulse, reason = _decide_pulse_trigger(
+        now_utc=now_utc,
+        config=config,
+        vwc=clean_telemetry.soil_moisture_vwc_pct,
+        state=state,
+        daily_s=daily_s,
+        active_baseline=active_baseline,
+        active_pulses=active_pulses,
+        in_steering_window=in_steering_window,
+        in_active_soak_cycle=in_active_soak_cycle,
+        vwc_band=vwc_band,
+        events=events,
+        nutrient_drift=nutrient_drift,
+    )
+    if early_result is not None:
+        return early_result
 
     if should_start_pulse:
         if operating_mode is OperatingMode.ADVISOR:
@@ -1034,11 +1013,13 @@ def evaluate_irrigation_zone(
                 nutrient_drift_detected=nutrient_drift,
             )
 
-        baseline = (
-            active_baseline
-            if in_active_soak_cycle and active_baseline is not None
-            else clean_telemetry.soil_moisture_vwc_pct
-        )
+        vwc_now = clean_telemetry.soil_moisture_vwc_pct
+        if in_active_soak_cycle and active_baseline is not None and vwc_now is not None:
+            # Cap carried baseline by current VWC so overnight dryback cannot trigger a
+            # false ΔVWC fault after a repaired dripper raises moisture the next morning.
+            baseline: float | None = min(active_baseline, vwc_now)
+        else:
+            baseline = vwc_now
         end_at = now_utc + timedelta(seconds=bounded_pulse_s)
         return IrrigationZoneResult(
             zone_id=config.zone_id,
@@ -1064,10 +1045,6 @@ def evaluate_irrigation_zone(
             next_transition_utc=end_at,
         )
 
-    # Keep delta-VWC baseline & pulse count if moisture sensor drops out so intermittent
-    # sensor loss cannot silently reset Layer 5 unresponsive-pulse detection.
-    preserved_baseline = active_baseline if clean_telemetry.soil_moisture_vwc_pct is None else None
-    preserved_pulses = active_pulses if clean_telemetry.soil_moisture_vwc_pct is None else 0
     return IrrigationZoneResult(
         zone_id=config.zone_id,
         status=IrrigationZoneStatus.IDLE,
@@ -1081,8 +1058,6 @@ def evaluate_irrigation_zone(
         state=IrrigationZonePersistentState(
             daily_runtime_seconds=daily_s,
             last_completed_watering_at=state.last_completed_watering_at,
-            cycle_baseline_vwc_pct=preserved_baseline,
-            pulses_in_current_cycle=preserved_pulses,
         ),
         target_vwc_band=vwc_band,
         safety_events=tuple(events),
@@ -1168,15 +1143,121 @@ def _locked_result(
     )
 
 
+def _decide_pulse_trigger(
+    *,
+    now_utc: datetime,
+    config: IrrigationZoneConfig,
+    vwc: float | None,
+    state: IrrigationZonePersistentState,
+    daily_s: float,
+    active_baseline: float | None,
+    active_pulses: int,
+    in_steering_window: bool,
+    in_active_soak_cycle: bool,
+    vwc_band: RangeBand,
+    events: list[SafetyEvent],
+    nutrient_drift: bool,
+) -> tuple[IrrigationZoneResult | None, bool, str]:
+    """Determine whether an automatic pulse should start, block on dark window, or flag VWC loss."""
+    if config.mode is IrrigationMode.INTERVAL:
+        due = (
+            True
+            if state.last_completed_watering_at is None
+            else (now_utc - state.last_completed_watering_at).total_seconds() / 3600.0
+            >= config.interval_hours
+        )
+        if not due:
+            return None, False, "idle"
+        if not in_steering_window:
+            return (
+                _blocked_window_result(
+                    config=config,
+                    daily_s=daily_s,
+                    state=state,
+                    active_baseline=active_baseline,
+                    active_pulses=active_pulses,
+                    vwc_band=vwc_band,
+                    events=events,
+                    nutrient_drift=nutrient_drift,
+                ),
+                False,
+                "idle",
+            )
+        return None, True, "interval_schedule_due"
+
+    if vwc is None:
+        # Surface VWC sensor loss explicitly in Moisture Autopilot instead of silently
+        # reporting IDLE, while preserving ΔVWC watchdog baseline & pulse count (CG-14).
+        events.append(
+            SafetyEvent(
+                code=f"irrigation_vwc_sensor_unavailable:{config.zone_id}",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="irrigation_vwc_sensor_unavailable",
+                zone=ZoneKind.GROWBOX,
+                target_id=config.zone_id,
+            )
+        )
+        return (
+            IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=IrrigationZoneStatus.SENSOR_UNAVAILABLE,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    reason_key="irrigation_vwc_sensor_unavailable",
+                ),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=daily_s,
+                    last_completed_watering_at=state.last_completed_watering_at,
+                    cycle_baseline_vwc_pct=active_baseline,
+                    pulses_in_current_cycle=active_pulses,
+                ),
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+            ),
+            False,
+            "idle",
+        )
+
+    if vwc <= vwc_band.low or (in_active_soak_cycle and vwc < vwc_band.high):
+        if not in_steering_window:
+            return (
+                _blocked_window_result(
+                    config=config,
+                    daily_s=daily_s,
+                    state=state,
+                    active_baseline=active_baseline,
+                    active_pulses=active_pulses,
+                    vwc_band=vwc_band,
+                    events=events,
+                    nutrient_drift=nutrient_drift,
+                ),
+                False,
+                "idle",
+            )
+        reason = "crop_steering_next_pulse" if in_active_soak_cycle else "dryback_reached"
+        return None, True, reason
+
+    return None, False, "idle"
+
+
 def _blocked_window_result(
     *,
     config: IrrigationZoneConfig,
     daily_s: float,
     state: IrrigationZonePersistentState,
+    active_baseline: float | None,
+    active_pulses: int,
     vwc_band: RangeBand,
     events: list[SafetyEvent],
     nutrient_drift: bool,
 ) -> IrrigationZoneResult:
+    # Preserve pending unresponsive-pulse state across overnight dark windows so a
+    # dislodged dripper cannot escape Layer 5 detection every night (CG-14).
+    preserve_watchdog = active_pulses > 0
     return IrrigationZoneResult(
         zone_id=config.zone_id,
         status=IrrigationZoneStatus.DARK_WINDOW_BLOCKED,
@@ -1190,6 +1271,8 @@ def _blocked_window_result(
         state=IrrigationZonePersistentState(
             daily_runtime_seconds=daily_s,
             last_completed_watering_at=state.last_completed_watering_at,
+            cycle_baseline_vwc_pct=active_baseline if preserve_watchdog else None,
+            pulses_in_current_cycle=active_pulses if preserve_watchdog else 0,
         ),
         target_vwc_band=vwc_band,
         safety_events=tuple(events),

@@ -60,6 +60,8 @@ def run_simulation(
     step_seconds: int = 60,
     lung_temp_c: float = 20.5,
     lung_rh_pct: float = 46.0,
+    temp_sensor_outage_hours: tuple[float, float] | None = None,
+    lung_rh_available: bool = True,
 ) -> SimulationSummary:
     """Simulate coupled tent thermodynamics driven by ``evaluate_tick`` over ``hours``."""
     if hours <= 0:
@@ -105,12 +107,20 @@ def run_simulation(
     hum_dehum_conflicts = 0
     status_counts: dict[str, int] = {}
 
-    for _ in range(total_steps):
+    for step_idx in range(total_steps):
         tent_rh = _rh_from_ah(tent_temp, tent_ah)
         min_t = min(min_t, tent_temp)
         max_t = max(max_t, tent_temp)
         min_rh = min(min_rh, tent_rh)
         max_rh = max(max_rh, tent_rh)
+
+        elapsed_h = (step_idx * step_seconds) / 3600.0
+        temp_outage = (
+            temp_sensor_outage_hours is not None
+            and temp_sensor_outage_hours[0] <= elapsed_h < temp_sensor_outage_hours[1]
+        )
+        observed_tent_temp = None if temp_outage else round(tent_temp, 2)
+        observed_lung_rh = lung_rh_pct if lung_rh_available else None
 
         snap = TickSnapshot(
             now_utc=now,
@@ -118,8 +128,8 @@ def run_simulation(
             local_dt=now,
             operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, round(tent_temp, 2), round(tent_rh, 2)),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, lung_temp_c, lung_rh_pct),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, lung_temp_c, observed_lung_rh),
             actuators=tuple(act_state.values()),
             counters=counters,
             config=cfg,

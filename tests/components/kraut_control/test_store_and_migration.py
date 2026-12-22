@@ -211,6 +211,34 @@ async def test_config_entry_migration_v1_1_to_v1_2_and_future_guard(
     # Already-current entry is a no-op
     assert await async_migrate_entry(hass, legacy) is True
 
+    # v1.5 -> v1.6 migration cleans whitespace/empty outdoor_humidity_sensor option
+    from custom_components.kraut_control.const import CONF_OUTDOOR_HUMIDITY_SENSOR
+
+    v15_clean = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=5,
+        title="Outdoor Tent",
+        data={CONF_NAME: "Outdoor Tent"},
+        options={CONF_OUTDOOR_HUMIDITY_SENSOR: "  sensor.outdoor_rh  "},
+    )
+    v15_clean.add_to_hass(hass)
+    assert await async_migrate_entry(hass, v15_clean) is True
+    assert v15_clean.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    assert v15_clean.options[CONF_OUTDOOR_HUMIDITY_SENSOR] == "sensor.outdoor_rh"
+
+    v15_empty = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=5,
+        title="Outdoor Empty Tent",
+        data={CONF_NAME: "Outdoor Empty Tent"},
+        options={CONF_OUTDOOR_HUMIDITY_SENSOR: "   "},
+    )
+    v15_empty.add_to_hass(hass)
+    assert await async_migrate_entry(hass, v15_empty) is True
+    assert CONF_OUTDOOR_HUMIDITY_SENSOR not in v15_empty.options
+
     future_entry = MockConfigEntry(domain=DOMAIN, version=99, minor_version=1, data={})
     future_entry.add_to_hass(hass)
     assert await async_migrate_entry(hass, future_entry) is False

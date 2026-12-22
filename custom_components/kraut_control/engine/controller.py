@@ -250,6 +250,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             thermal_critical_shutoff_c=cfg.thermal_critical_shutoff_c,
             thermal_shutoff_latched=snapshot.counters.thermal_shutoff_latched,
             thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
+            missing_temp_light_cap_pct=cfg.missing_temp_light_cap_pct,
             inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
         ),
     )
@@ -267,6 +268,18 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
                 code="high_temperature_dimming",
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 message_key="thermal_light_dimming_active",
+            )
+        )
+    elif (
+        light_decision.missing_temp_derating_active
+        and snapshot.operating_mode is not OperatingMode.STANDBY
+        and targets.phase is not GrowthPhase.CURING
+    ):
+        safety_events.append(
+            SafetyEvent(
+                code="canopy_temp_sensor_missing",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="canopy_temp_sensor_missing_derating",
             )
         )
     if light_decision.ppfd_occluded:

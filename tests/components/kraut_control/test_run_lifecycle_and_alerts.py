@@ -1012,6 +1012,59 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
         "sensor_unavailable",
     }
 
+    # C2) CG-13: staleness timeout (> 60 min without update) isolates tent & lung-room probes
+    # and triggers the CG-10 canopy temp-loss fail-safe during lights-on.
+    hass.states.async_set("sensor.bp_t", "24.0")
+    hass.states.async_set("sensor.bp_h", "55.0")
+    hass.states.async_set("sensor.bp_rt", "21.0")
+    hass.states.async_set("sensor.bp_rh", "50.0")
+    hass.states.async_set("switch.bp_room_dehum", "off")
+    hass.states.async_set("binary_sensor.bp_door", "off")
+    await coord.async_refresh()
+    freezer.tick(timedelta(minutes=65))
+    await coord.async_refresh()
+    st_stale = hass.states.get(fault_eid)
+    assert st_stale is not None and st_stale.state == "on"
+    assert set(st_stale.attributes["fault_reasons"]) >= {
+        "sensor_degraded",
+        "sensor_stale",
+        "lung_room_sensor_stale",
+    }
+    assert "sensor.bp_t" in st_stale.attributes["affected_entities"]
+    assert "sensor.bp_rt" in st_stale.attributes["affected_entities"]
+    assert coord.data.snapshot.growbox.temperature_c is None
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events)
+
+    # C3) CG-13: 2-probe spread (> 4 C / > 12 % RH) flags sensor_degraded + sensor_probe_spread
+    from custom_components.kraut_control.coordinator.faults import collect_device_faults
+    from custom_components.kraut_control.engine import FusedChannelResult
+
+    spread_reasons, spread_entities = collect_device_faults(
+        hass,
+        entry=entry,
+        adapters=coord.adapters,
+        domain_arbiter=coord.domain_arbiter,
+        room_key=coord.room_key,
+        lung_sub=coord.lung_room_subentry,
+        temp_res=FusedChannelResult(
+            value=27.5,
+            active_sensor_ids=("sensor.t_a", "sensor.t_b"),
+            probe_spread_detected=True,
+            degraded=True,
+        ),
+        rh_res=FusedChannelResult(
+            value=57.0,
+            active_sensor_ids=("sensor.h_a", "sensor.h_b"),
+            probe_spread_detected=True,
+            degraded=True,
+        ),
+        result=coord.data.result,
+        in_startup_grace=False,
+    )
+    assert "sensor_degraded" in spread_reasons
+    assert "sensor_probe_spread" in spread_reasons
+    assert {"sensor.t_a", "sensor.t_b", "sensor.h_a", "sensor.h_b"} <= set(spread_entities)
+
     # Wire 0W power sensors and advance 2m past debounce for empty_tank + grow_light_no_power
     hass.states.async_set("sensor.bp_t", "24.0")
     hass.states.async_set("sensor.bp_rt", "21.0")

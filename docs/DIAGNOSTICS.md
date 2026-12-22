@@ -25,12 +25,26 @@ reactions and exact sub-minute pulse timers:
    flash — while `P0`/`P1` emergency cutoffs and irrigation pulses execute
    immediately.
 
-## Startup Grace Period (`90 s`)
+## Startup Grace Period (`90 s`) & Sensor Health Checks
 
 When Home Assistant restarts, Zigbee2MQTT, ESPHome, and BLE proxies often take
 `15–60 s` to publish initial states. KrautControl waits for
 `EVENT_HOMEASSISTANT_STARTED` plus a **90-second grace window** before flagging
 `sensor_degraded` or raising missing-entity Repair issues.
+
+During normal operation, multi-probe climate fusion additionally guards against
+silent sensor faults:
+
+- **Staleness timeout (`60 min`):** Any Growbox or Lung-Room climate probe that
+  has not reported an update (`last_reported`) for more than `60 minutes` is
+  isolated as stale (`sensor_stale` / `lung_room_sensor_stale`), seamlessly
+  falling back to remaining healthy probes — or triggering the `P1` canopy
+  temperature-loss fail-safe if no live temperature probe remains during
+  lights-on.
+- **Two-probe spread detection:** When two plausible temperature or humidity
+  probes disagree by more than the outlier threshold (`4.0 °C` or `12.0% RH`),
+  fusion retains the combined reading so control stays active, while flagging
+  `sensor_degraded` and `sensor_probe_spread` for inspection.
 
 ## Interactive Repairs (`Settings → System → Repairs`)
 

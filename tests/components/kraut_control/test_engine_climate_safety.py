@@ -13,6 +13,7 @@ from custom_components.kraut_control.engine import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
+    LightIntensityMode,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
@@ -847,6 +848,28 @@ def test_thermal_hysteresis_empty_tank_cutoff_pi_freeze_dli_clipping_and_dst() -
     assert t_still_hot.counters.thermal_shutoff_latched is True
     assert (
         next(c for c in t_still_hot.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is False
+    )
+
+    # Losing canopy temperature while P0 thermal shutoff is latched must NEVER unlatch
+    # or fall back to the P1 70% light cap.
+    t_sensor_lost_while_latched = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=45),
+            local_time=time(12, 0, 45),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 45.0),
+            counters=t_still_hot.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t_sensor_lost_while_latched.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert t_sensor_lost_while_latched.counters.thermal_shutoff_latched is True
+    assert (
+        next(
+            c for c in t_sensor_lost_while_latched.commands if c.role is ActuatorRole.GROW_LIGHT
+        ).turn_on
+        is False
     )
 
     t_cooled = evaluate_tick(
@@ -1912,3 +1935,209 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     assert cold_humid_sim.simultaneous_heat_and_cool_ticks == 0
     assert cold_humid_sim.simultaneous_hum_and_dehum_ticks == 0
     assert cold_humid_sim.min_temp_c >= 16.0
+
+
+def test_cg10_canopy_temp_loss_failsafe_during_lights_on() -> None:
+    """Losing canopy temperature during lights-on derates dimmable light & holds exhaust floor."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # 1) Full lights-on + quiet hours active: P1 caps light to 70%, holds exhaust >= 60%,
+    # overrides quiet-hours cap, and emits canopy_temp_sensor_missing P1 safety event.
+    res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+            ),
+            config=ControllerConfig(
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(0, 0),
+                quiet_hours_end=time(0, 0),
+                quiet_max_fan_pct=35.0,
+                min_exhaust_pct=25.0,
+                max_exhaust_pct=90.0,
+            ),
+        )
+    )
+    light_cmd = next(c for c in res.commands if c.role is ActuatorRole.GROW_LIGHT)
+    exh_cmd = next(c for c in res.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert light_cmd.turn_on is True
+    assert light_cmd.level_pct == 70.0
+    assert light_cmd.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert light_cmd.reason_key == "missing_temp_light_derating"
+    assert exh_cmd.turn_on is True
+    assert exh_cmd.level_pct == 60.0
+    assert exh_cmd.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert exh_cmd.reason_key == "missing_temp_failsafe_exhaust"
+    assert res.status is ControllerStatus.OUT_OF_RANGE
+    assert res.reason_key == "sensor_degraded"
+    assert res.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert any(
+        ev.code == "canopy_temp_sensor_missing"
+        and ev.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+        for ev in res.safety_events
+    )
+
+    # 2) Already below 70% (phase preset 55% in Early Veg): never raises light, still flags P1
+    low_preset = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 55.0),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 55.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+            ),
+            config=ControllerConfig(light_intensity_mode=LightIntensityMode.PHASE_PRESET),
+        )
+    )
+    low_light = next(c for c in low_preset.commands if c.role is ActuatorRole.GROW_LIGHT)
+    low_exh = next(c for c in low_preset.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert low_light.turn_on is True
+    assert low_light.level_pct == 55.0
+    assert low_exh.level_pct == 60.0
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in low_preset.safety_events)
+
+    # 3) PPFD closed loop freezes target instead of winding up while temp sensor is lost
+    ppfd_frozen = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0, ppfd_umol=250.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0),),
+            counters=PersistentCounters(ppfd_target_dim_pct=80.0),
+            config=ControllerConfig(light_intensity_mode=LightIntensityMode.PPFD_TARGET),
+        )
+    )
+    assert ppfd_frozen.counters.ppfd_target_dim_pct == 80.0
+    assert (
+        next(c for c in ppfd_frozen.commands if c.role is ActuatorRole.GROW_LIGHT).level_pct == 70.0
+    )
+
+    # 4) Dark period & Standby: no missing-temp derating event or 60% exhaust floor
+    dark = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(22, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+            ),
+        )
+    )
+    assert next(c for c in dark.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is False
+    assert next(c for c in dark.commands if c.role is ActuatorRole.EXHAUST_FAN).level_pct == 25.0
+    assert dark.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in dark.safety_events)
+
+    standby = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in standby.safety_events)
+
+    # 5) Closed-loop simulator: 2h canopy temp outage during lights-on stays thermally bounded
+    outage_sim = run_simulation(
+        phase=GrowthPhase.EARLY_FLOWER,
+        hours=12,
+        step_seconds=120,
+        lung_temp_c=21.0,
+        lung_rh_pct=48.0,
+        temp_sensor_outage_hours=(4.0, 6.0),
+    )
+    assert outage_sim.max_temp_c < 31.0
+    assert outage_sim.simultaneous_heat_and_cool_ticks == 0
+
+
+def test_cg11_lung_room_partial_sensors_and_integral_freeze() -> None:
+    """Missing Lung-Room RH keeps temperature feasibility; missing room temp freezes PI."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Hot attic Lung Room (30 °C, RH offline) vs 27 °C tent -> must NOT assume vent can cool
+    hot_room_no_rh = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 30.0, None),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("climate.cooler", ActuatorRole.COOLER, False),
+            ),
+        )
+    )
+    exh_hot = next(c for c in hot_room_no_rh.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    cool_hot = next(c for c in hot_room_no_rh.commands if c.role is ActuatorRole.COOLER)
+    assert exh_hot.level_pct == 25.0
+    assert cool_hot.turn_on is True
+    assert hot_room_no_rh.lung_room_demand is not None
+    assert hot_room_no_rh.lung_room_demand.request_cool is True
+
+    # 2) Cool Lung Room (19 °C, RH offline) vs 27 °C tent -> passive exhaust cooling still works
+    cool_room_no_rh = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, None),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    exh_cool = next(c for c in cool_room_no_rh.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert exh_cool.level_pct is not None and exh_cool.level_pct > 25.0
+    assert cool_room_no_rh.status is ControllerStatus.COOLING_PASSIVE
+
+    # 3) Configured Lung Room with temperature offline -> PI integral freezes (no blind windup)
+    unknown_room_temp = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, None, 50.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+            counters=PersistentCounters(
+                pi_integral_error=4.0,
+                last_tick_utc=now - timedelta(seconds=30),
+            ),
+        )
+    )
+    assert unknown_room_temp.counters.pi_integral_error == 4.0
+
+    # 4) Closed-loop simulator without Lung-Room RH remains conflict-free and stable
+    no_room_rh_sim = run_simulation(
+        phase=GrowthPhase.EARLY_FLOWER,
+        hours=12,
+        step_seconds=120,
+        lung_temp_c=20.0,
+        lung_rh_pct=48.0,
+        lung_rh_available=False,
+    )
+    assert no_room_rh_sim.simultaneous_heat_and_cool_ticks == 0
+    assert no_room_rh_sim.max_temp_c < 29.0
