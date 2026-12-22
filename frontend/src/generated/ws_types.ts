@@ -64,6 +64,10 @@ export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "con
 
 export type OverviewTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
 
+export type CameraCaptureBlockReason = "dark_period_flowering" | "dark_period";
+
+export type CameraViewMode = "auto" | "live";
+
 export interface PhaseReference {
   phase: string;
   names?: Record<string, string>;
@@ -1226,4 +1230,61 @@ export interface SettingsImportResultPayload {
   changes: SettingsImportDiffItem[];
   requires_reload: boolean;
   has_mid_run_risky: boolean;
+}
+
+export interface CameraCardSnapshotItem {
+  captured_at: string;
+  file_path: string;
+  image_url: string | null;
+  run_day: number;
+  phase: string;
+  phase_label: string;
+  phase_day: number;
+  canopy_temp_c: number | null;
+  canopy_rh_pct: number | null;
+  leaf_vpd_kpa: number | null;
+  camera_id: string | null;
+  camera_label: string | null;
+  note: string | null;
+  starred: boolean;
+  exclude_from_timelapse: boolean;
+}
+
+export interface CameraCardCameraItem {
+  entity_id: string;
+  label: string;
+  slug: string;
+  is_primary: boolean;
+  is_available: boolean;
+  snapshot_count: number;
+  last_captured_at: string | null;
+  has_timelapse: boolean;
+  timelapse_url: string | null;
+  timelapse_generate_url: string | null;
+  recent_snapshots: CameraCardSnapshotItem[];
+  compare_snapshot: CameraCardSnapshotItem | null;
+  compare_days_apart: number | null;
+}
+
+export interface CameraOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  status_entity_id?: string | null;
+  phase_entity_id?: string | null;
+  run_id?: string;
+  run_day?: number;
+  phase?: string;
+  phase_label?: string;
+  camera_view?: CameraViewMode;
+  is_lights_on?: boolean;
+  dark_period_light_leak_guard?: boolean;
+  can_capture_snapshot_now?: boolean;
+  capture_block_reason?: CameraCaptureBlockReason | null;
+  timelapse_enabled?: boolean;
+  max_snapshots_per_camera?: number;
+  cameras: CameraCardCameraItem[];
+  labels?: Record<string, string>;
+  empty_message?: string;
 }

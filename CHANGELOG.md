@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Dedicated Camera Card for Cockpit (`#35`):**
+  Replaced Home Assistant's plain `picture-entity` card in the Cockpit section
+  with a code-split, capability-gated `custom:kraut-control-camera-card`
+  backed by lightweight `kraut_control/camera_overview` and
+  `kraut_control/subscribe_camera_overview` WebSocket commands. Renders live
+  or periodic camera views (using native `<ha-camera-stream>` in `live` mode
+  when available and auto-pausing polling whenever the browser tab is hidden),
+  strictly enforces flowering dark-period protection (pausing live view and
+  displaying the latest saved snapshot with a **Dark period protected**
+  overlay — offering an explicit *Show live view anyway* opt-in only during
+  non-flowering nights and never bypassing guarded flowering dark periods per
+  Invariant #4), adds a run-day/phase/photo-count header (`N / 500 photos`),
+  multi-camera tabs (shown only when `>= 2` cameras are configured), a
+  guard-aware **Snapshot** button with a `5 s` cooldown and toast + Journal
+  link, an optional side-by-side **Compare** toggle (shown when `>= 5` days of
+  snapshot history exist, anchored closest to 7 days prior), **Timelapse**
+  playback, a **Fullscreen / more-info** trigger, and a lazy-loaded 6-photo
+  recent strip opening an accessible Lightbox with **★ Star** toggle and
+  **Open in Journal** shortcut.
+
 - **Multi-camera Journal UI, editable photo Lightbox, multi-photo composer, AI multi-view & Settings Hub / Setup Advisor integration (`#24` + `#27` Complete):**
   Upgraded `custom:kraut-control-journal-card` with multi-camera filter tabs
   (*All cameras* + per-camera tabs with snapshot counts and per-camera

@@ -45,7 +45,9 @@ hashed card chunks on demand):
   Light Cycle card (with active safety/mismatch banners, active gradual
   lights-on shift banner & cancel button, `Photoperiod` /
   `Autoflower` badge, live marker, ramps, Pre-Dark Purge, Quiet Hours, and
-  DST-safe countdown), optional camera, airflow tuning, and a **More views**
+  DST-safe countdown), optional dedicated Camera card (live view with
+  flowering dark-period protection, guard-aware snapshot button, recent photo
+  strip, compare view, and timelapse), airflow tuning, and a **More views**
   heading above the live **Navigation Jump Card** (`custom:kraut-control-nav-card`)
   into two dedicated subviews (keeping direct hardware toggles off the autopilot
   main screen):
@@ -390,6 +392,25 @@ automatically via WebSocket:
   type: custom:kraut-control-overview-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_camera: true              # optional (default: true)
+  ```
+
+- **KrautControl Tent Camera (`custom:kraut-control-camera-card`):**
+  Dedicated Cockpit camera card (capability-gated — rendered automatically
+  when at least one tent camera is configured) combining live / periodic
+  camera view (auto-paused when the browser tab is hidden), strict flowering
+  dark-period protection (showing the latest saved snapshot behind a protected
+  overlay, with an explicit opt-in only outside guarded flowering dark
+  periods), run-day/phase/photo-count header, multi-camera tabs (`>= 2`
+  cameras), guard-aware **Snapshot** button with `5 s` cooldown, side-by-side
+  **Compare** mode (`>= 5` days snapshot span), **Timelapse** playback,
+  **more-info / fullscreen** shortcut, and a lazy-loaded 6-photo recent strip
+  with Lightbox starring and Journal jump:
+
+  ```yaml
+  type: custom:kraut-control-camera-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  journal_path: flower_tent_1-journal  # optional Journal subview shortcut
   ```
 
 - **KrautControl Settings Hub (`custom:kraut-control-settings-card`):**

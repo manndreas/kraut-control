@@ -318,6 +318,46 @@ export const CARD_METAS: readonly CardMeta[] = [
     gridOptions: { columns: "full", rows: "auto" },
   },
   {
+    tagName: "kraut-control-camera-card",
+    card: {
+      type: "kraut-control-camera-card",
+      name: "KrautControl Tent Camera",
+      description:
+        "Dedicated tent camera card with flowering dark-period protection, guard-aware snapshot capture with cooldown, multi-camera tabs, recent photo strip with Lightbox & starring, Today vs. 7d compare, and timelapse playback.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-camera-card",
+      show_header: true,
+    }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "journal_path", selector: { text: {} } },
+        { name: "entity", selector: { entity: { integration: "kraut_control" } } },
+      ],
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            growbox: "Growbox name (optional)",
+            show_header: "Show card header",
+            journal_path: "Journal navigation path (optional)",
+            entity: "Growbox entity (optional)",
+          },
+          {
+            growbox: "Growbox-Name (optional)",
+            show_header: "Kartenkopf anzeigen",
+            journal_path: "Journal-Navigationspfad (optional)",
+            entity: "Growbox-Entität (optional)",
+          },
+        ),
+    }),
+    cardSize: 5,
+    gridOptions: { columns: "full", rows: "auto" },
+  },
+  {
     tagName: "kraut-control-settings-card",
     card: {
       type: "kraut-control-settings-card",

@@ -390,7 +390,7 @@
           "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
         },
         "data_description": {
-          "tent_camera": "Erscheint direkt im KrautControl-Dashboard als native picture-entity-Karte. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
+          "tent_camera": "Erscheint direkt im KrautControl-Dashboard in der Kamera-Karte mit Dunkelphasen-Schutz und Fotostreifen. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
           "tent_camera_label": "Optionaler Kurzname wie Blätterdach oder Zelt oben (bis 40 Zeichen; Standard: Anzeigename der Entität).",
           "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants eingebauten WebRTC/go2rtc-Stream in der Zeltansicht.",
           "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos aller konfigurierten Kameras ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",

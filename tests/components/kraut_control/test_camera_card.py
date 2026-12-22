@@ -1,0 +1,359 @@
+"""Tests for the dedicated Camera Card widget payload & WebSocket commands (#35)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CAMERA_VIEW_AUTO,
+    CAMERA_VIEW_LIVE,
+    CONF_CAMERA_TIMELAPSE_GIF,
+    CONF_CAMERA_VIEW,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_OPERATING_MODE,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
+    DOMAIN,
+    EXPORT_DIR_NAME,
+    MAX_SNAPSHOTS_PER_RUN,
+)
+from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
+from custom_components.kraut_control.frontend import (
+    async_notify_frontend_update,
+    build_dashboard_config,
+    build_section_config,
+)
+from custom_components.kraut_control.frontend.const import (
+    WS_TYPE_CAMERA_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
+)
+from custom_components.kraut_control.frontend.subscriptions import FRONTEND_TOPIC_JOURNAL
+from custom_components.kraut_control.frontend.widgets.camera import (
+    _capture_block_reason,
+    _find_compare_snapshot,
+    build_camera_overview_response,
+)
+from custom_components.kraut_control.persistence import RunSnapshotRecord
+from custom_components.kraut_control.runs.snapshots import timelapse_rel_path_for_run
+
+
+class _FakeWsConn:
+    def __init__(self) -> None:
+        self.results: list[tuple[int, Any]] = []
+        self.messages: list[dict[str, Any]] = []
+        self.subscriptions: dict[int, Any] = {}
+
+    def send_result(self, msg_id: int, result: Any = None) -> None:
+        self.results.append((msg_id, result))
+
+    def send_message(self, msg: dict[str, Any]) -> None:
+        self.messages.append(msg)
+
+
+def _make_snap(
+    *,
+    captured_at: datetime,
+    run_day: int,
+    file_path: str,
+    camera_id: str | None = "camera.tent_top",
+    camera_label: str | None = "Top View",
+    starred: bool = False,
+    note: str | None = None,
+    exclude_from_timelapse: bool = False,
+) -> RunSnapshotRecord:
+    return RunSnapshotRecord(
+        captured_at=captured_at,
+        file_path=file_path,
+        run_day=run_day,
+        phase="early_flower",
+        phase_day=max(1, run_day - 20),
+        slot_key=f"day{run_day}",
+        canopy_temp_c=24.5,
+        canopy_rh_pct=54.0,
+        leaf_vpd_kpa=1.18,
+        camera_id=camera_id,
+        camera_label=camera_label,
+        starred=starred,
+        note=note,
+        exclude_from_timelapse=exclude_from_timelapse,
+    )
+
+
+def test_capture_block_reason_and_compare_snapshot_selection() -> None:
+    """Pure helpers map guard keys cleanly and pick the closest >= 5d compare frame."""
+    assert _capture_block_reason(None) is None
+    assert (
+        _capture_block_reason("dark_period_flowering_snapshot_blocked") == "dark_period_flowering"
+    )
+    assert _capture_block_reason("dark_period_snapshot_blocked") == "dark_period"
+
+    now = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
+    s_latest = _make_snap(captured_at=now, run_day=40, file_path="snaps/d40.jpg")
+    assert _find_compare_snapshot([]) is None
+    assert _find_compare_snapshot([s_latest]) is None
+
+    # All frames < 5 days apart -> no compare pair
+    s_3d = _make_snap(captured_at=now - timedelta(days=3), run_day=37, file_path="snaps/d37.jpg")
+    assert _find_compare_snapshot([s_latest, s_3d]) is None
+
+    # Picks frame closest to 7 days (7.1d beats 5.5d and 10d)
+    s_5_5d = _make_snap(
+        captured_at=now - timedelta(days=5, hours=12), run_day=35, file_path="snaps/d35.jpg"
+    )
+    s_7_1d = _make_snap(
+        captured_at=now - timedelta(days=7, hours=2), run_day=33, file_path="snaps/d33.jpg"
+    )
+    s_10d = _make_snap(captured_at=now - timedelta(days=10), run_day=30, file_path="snaps/d30.jpg")
+    match = _find_compare_snapshot([s_latest, s_3d, s_5_5d, s_7_1d, s_10d])
+    assert match is not None
+    assert match[0].file_path == "snaps/d33.jpg"
+    assert match[1] == 7
+
+    # Tie-break between 6d and 8d (both distance 1 from 7d) prefers the more recent frame (6d)
+    s_6d = _make_snap(captured_at=now - timedelta(days=6), run_day=34, file_path="snaps/d34.jpg")
+    s_8d = _make_snap(captured_at=now - timedelta(days=8), run_day=32, file_path="snaps/d32.jpg")
+    tie_match = _find_compare_snapshot([s_latest, s_8d, s_6d])
+    assert tie_match is not None
+    assert tie_match[0].file_path == "snaps/d34.jpg"
+    assert tie_match[1] == 6
+
+
+async def test_camera_overview_not_found_and_empty_cameras(hass: HomeAssistant) -> None:
+    """Missing growbox returns found=False; growbox without cameras omits card from dashboard."""
+    missing = build_camera_overview_response(hass, growbox="Ghost Tent", language="de")
+    assert missing["found"] is False
+    assert missing["language"] == "de"
+    assert missing["cameras"] == []
+    assert "Ghost Tent" in missing["empty_message"]
+
+    hass.states.async_set("sensor.t_temp", "24.0")
+    hass.states.async_set("sensor.t_rh", "55.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="No Cam Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.t_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.t_rh"],
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    payload = build_camera_overview_response(hass, growbox="No Cam Tent")
+    assert payload["found"] is True
+    assert payload["cameras"] == []
+    assert payload["can_capture_snapshot_now"] is False
+    assert payload["max_snapshots_per_camera"] == MAX_SNAPSHOTS_PER_RUN
+
+    dash = build_dashboard_config(hass)
+    cockpit_cards = dash["views"][0]["sections"][0]["cards"]
+    assert all(c.get("type") != "custom:kraut-control-camera-card" for c in cockpit_cards)
+
+
+async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify multi-camera payload, recent strip cap, compare anchor, dark guard, and WS push."""
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.mc_temp", "24.5")
+    hass.states.async_set("sensor.mc_rh", "54.0")
+    hass.states.async_set("light.mc_lamp", "on")
+    hass.states.async_set(
+        "camera.mc_top",
+        "idle",
+        {"friendly_name": "Top Cam", "entity_picture": "/api/camera_proxy/camera.mc_top?token=a"},
+    )
+    hass.states.async_set("camera.mc_side", "unavailable", {"friendly_name": "Side Cam"})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Studio Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.mc_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.mc_rh"],
+            CONF_GROW_LIGHT: "light.mc_lamp",
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+        options={
+            CONF_TENT_CAMERA: "camera.mc_top",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.mc_top", "label": "Canopy Top"},
+                {"entity_id": "camera.mc_side", "label": "Side View"},
+            ],
+            CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
+    # Seed 8 snapshots on primary (7d span -> triggers compare + caps strip to 6) and 1 on side
+    primary_snaps = [
+        _make_snap(
+            captured_at=now - timedelta(days=offset),
+            run_day=40 - offset,
+            file_path=f"snapshots/studio_tent/run1/top_{offset}.jpg",
+            camera_id="camera.mc_top",
+            camera_label="Canopy Top",
+            starred=(offset == 0),
+            note="Looking frosty" if offset == 0 else None,
+        )
+        for offset in (0, 1, 2, 3, 4, 5, 7, 10)
+    ]
+    side_snap = _make_snap(
+        captured_at=now - timedelta(hours=2),
+        run_day=40,
+        file_path="snapshots/studio_tent/run1/side_0.jpg",
+        camera_id="camera.mc_side",
+        camera_label="Side View",
+    )
+    coord.stored_state.current_run_snapshots = [*primary_snaps, side_snap]
+
+    # Place a real primary timelapse file on disk so WS off-loop stat() picks it up
+    tl_rel = timelapse_rel_path_for_run(
+        "Studio Tent",
+        coord.stored_state.current_run_id,
+        camera_id="camera.mc_top",
+        is_primary=True,
+    )
+    tl_file = Path(hass.config.path(EXPORT_DIR_NAME)) / tl_rel
+    tl_file.parent.mkdir(parents=True, exist_ok=True)
+    tl_file.write_bytes(b"GIF89a")
+
+    # 1) Lights-on one-shot WS command
+    ws_handlers = hass.data["websocket_api"]
+    oneshot_handler, oneshot_schema = ws_handlers[WS_TYPE_CAMERA_OVERVIEW]
+    conn = _FakeWsConn()
+    with patch.object(coord, "camera_capture_block_key", return_value=None):
+        with patch.object(coord, "is_currently_lights_on", return_value=True):
+            oneshot_handler(
+                hass,
+                conn,
+                oneshot_schema(
+                    {
+                        "id": 10,
+                        "type": WS_TYPE_CAMERA_OVERVIEW,
+                        "growbox": "Studio Tent",
+                        "language": "en",
+                    }
+                ),
+            )
+            await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert len(conn.results) == 1
+    res = conn.results[0][1]
+    assert res["found"] is True
+    assert res["camera_view"] == CAMERA_VIEW_LIVE
+    assert res["can_capture_snapshot_now"] is True
+    assert res["capture_block_reason"] is None
+    assert len(res["cameras"]) == 2
+
+    top_cam, side_cam = res["cameras"]
+    assert top_cam["entity_id"] == "camera.mc_top"
+    assert top_cam["label"] == "Canopy Top"
+    assert top_cam["is_primary"] is True
+    assert top_cam["is_available"] is True
+    assert top_cam["snapshot_count"] == 8
+    assert len(top_cam["recent_snapshots"]) == 6
+    assert top_cam["recent_snapshots"][0]["run_day"] == 40
+    assert top_cam["recent_snapshots"][0]["starred"] is True
+    assert top_cam["recent_snapshots"][0]["note"] == "Looking frosty"
+    assert top_cam["compare_snapshot"] is not None
+    assert top_cam["compare_snapshot"]["run_day"] == 33
+    assert top_cam["compare_days_apart"] == 7
+    assert top_cam["has_timelapse"] is True
+    assert top_cam["timelapse_url"] is not None
+
+    assert side_cam["entity_id"] == "camera.mc_side"
+    assert side_cam["is_available"] is False
+    assert side_cam["snapshot_count"] == 1
+    assert side_cam["compare_snapshot"] is None
+    assert side_cam["timelapse_url"] is None
+    assert side_cam["timelapse_generate_url"] is None
+
+    # 2) Flowering dark period blocks both snapshots and live view strictly
+    with patch.object(
+        coord,
+        "camera_capture_block_key",
+        return_value="dark_period_flowering_snapshot_blocked",
+    ):
+        with patch.object(coord, "is_currently_lights_on", return_value=False):
+            dark_flw = build_camera_overview_response(hass, growbox="Studio Tent")
+    assert dark_flw["can_capture_snapshot_now"] is False
+    assert dark_flw["capture_block_reason"] == "dark_period_flowering"
+    assert dark_flw["dark_period_light_leak_guard"] is True
+
+    # 3) Non-flowering dark period reports "dark_period" (allowing user opt-in in UI)
+    with patch.object(
+        coord, "camera_capture_block_key", return_value="dark_period_snapshot_blocked"
+    ):
+        with patch.object(coord, "is_currently_lights_on", return_value=False):
+            dark_veg = build_camera_overview_response(hass, growbox="Studio Tent")
+    assert dark_veg["can_capture_snapshot_now"] is False
+    assert dark_veg["capture_block_reason"] == "dark_period"
+
+    # 4) Invalid camera_view option safely normalizes to "auto"
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_CAMERA_VIEW: "unexpected"},
+    )
+    await hass.async_block_till_done()
+    coord_after = entry.runtime_data.coordinator
+    auto_payload = build_camera_overview_response(hass, growbox="Studio Tent")
+    assert auto_payload["camera_view"] == CAMERA_VIEW_AUTO
+
+    # Standalone cockpit section builds camera card cleanly without journal_path
+    cockpit_sec = build_section_config(hass, section="cockpit", growbox="Studio Tent")
+    cam_in_sec = cockpit_sec["cards"][-1]
+    assert cam_in_sec["type"] == "custom:kraut-control-camera-card"
+    assert "journal_path" not in cam_in_sec
+
+    # 5) Subscribe command pushes initial payload and live journal update on new snapshot
+    sub_handler, sub_schema = ws_handlers[WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW]
+    sub_conn = _FakeWsConn()
+    sub_handler(
+        hass,
+        sub_conn,
+        sub_schema(
+            {
+                "id": 21,
+                "type": WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
+                "growbox": "Studio Tent",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(sub_conn.messages) == 1
+
+    coord_after.stored_state.current_run_snapshots.append(
+        _make_snap(
+            captured_at=now + timedelta(minutes=10),
+            run_day=41,
+            file_path="snapshots/studio_tent/run1/top_new.jpg",
+            camera_id="camera.mc_top",
+            camera_label="Canopy Top",
+        )
+    )
+    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(sub_conn.messages) >= 2
+    sub_conn.subscriptions[21]()

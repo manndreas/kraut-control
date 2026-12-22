@@ -78,7 +78,12 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ],
     },
     "cockpit": lambda ctx: _build_cockpit_section(
-        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, show_name=True
+        ctx.entity_reg,
+        ctx.entry,
+        name=ctx.name,
+        labels=ctx.labels,
+        language=ctx.language,
+        show_name=True,
     ),
     "canopy": lambda ctx: _build_canopy_physics_section(
         ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
@@ -239,8 +244,10 @@ def _build_growbox_view(
             entry,
             name=name,
             labels=labels,
+            language=language,
             show_name=False,
             nav_card=nav_card,
+            journal_path=journal_path,
         ),
         _build_canopy_physics_section(
             entity_reg, entry, name=name, labels=labels, language=language

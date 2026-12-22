@@ -22,6 +22,7 @@ from ..settings_catalog import SettingValidationError
 from .const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
+    WS_TYPE_CAMERA_OVERVIEW,
     WS_TYPE_CLIMATE_TARGETS,
     WS_TYPE_CURING_OVERVIEW,
     WS_TYPE_DASHBOARD_CONFIG,
@@ -38,6 +39,7 @@ from .const import (
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
     WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
     WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
@@ -56,7 +58,7 @@ from .dashboard import (
     build_section_config,
     build_view_config,
 )
-from .schemas import JournalPayload
+from .schemas import CameraOverviewPayload, JournalPayload
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
     FRONTEND_TOPIC_JOURNAL,
@@ -69,6 +71,7 @@ from .widgets import (
     async_import_settings_action,
     async_update_setting_action,
     build_actuator_overview_response,
+    build_camera_overview_response,
     build_climate_targets_response,
     build_curing_overview_response,
     build_export_settings_response,
@@ -115,16 +118,14 @@ def _active_timelapse_cache_key(
     return rel_paths, count
 
 
-async def _build_journal_async(
+async def _resolve_existing_active_timelapses(
     hass: HomeAssistant,
     *,
-    language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
-    run_id: str | None = None,
     timelapse_cache: dict[str, Any] | None = None,
-) -> JournalPayload:
-    """Build a journal response while probing active timelapse existence off the event loop."""
+) -> set[str]:
+    """Probe active timelapse GIF existence off the event loop with per-subscription caching."""
     active_tl_paths: set[str] = set()
     cache_key = _active_timelapse_cache_key(
         hass,
@@ -154,12 +155,55 @@ async def _build_journal_async(
         timelapse_cache["key"] = None
         timelapse_cache["paths"] = ()
         timelapse_cache["cached_epoch"] = int(timelapse_cache.get("epoch", 0))
+    return active_tl_paths
+
+
+async def _build_journal_async(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+    run_id: str | None = None,
+    timelapse_cache: dict[str, Any] | None = None,
+) -> JournalPayload:
+    """Build a journal response while probing active timelapse existence off the event loop."""
+    active_tl_paths = await _resolve_existing_active_timelapses(
+        hass,
+        growbox=growbox,
+        entity_id=entity_id,
+        timelapse_cache=timelapse_cache,
+    )
     return build_journal_response(
         hass,
         language=language,
         growbox=growbox,
         entity_id=entity_id,
         run_id=run_id,
+        active_timelapse_rel_paths=active_tl_paths,
+    )
+
+
+async def _build_camera_overview_async(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+    timelapse_cache: dict[str, Any] | None = None,
+) -> CameraOverviewPayload:
+    """Build a camera-card payload while probing active timelapse existence off the event loop."""
+    active_tl_paths = await _resolve_existing_active_timelapses(
+        hass,
+        growbox=growbox,
+        entity_id=entity_id,
+        timelapse_cache=timelapse_cache,
+    )
+    return build_camera_overview_response(
+        hass,
+        language=language,
+        growbox=growbox,
+        entity_id=entity_id,
         active_timelapse_rel_paths=active_tl_paths,
     )
 
@@ -245,6 +289,13 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
         builder=build_growbox_overview_response,
         topics=_TICK_ONLY_TOPICS,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_CAMERA_OVERVIEW,
+        subscribe_type=WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
+        async_builder=_build_camera_overview_async,
+        topics=_TICK_AND_JOURNAL_TOPICS,
+        cache_timelapse=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_SETTINGS_CATALOG,

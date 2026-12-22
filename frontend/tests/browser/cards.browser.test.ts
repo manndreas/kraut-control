@@ -11,6 +11,7 @@ import { expect, test } from "vitest";
 import "../../src/components/tooltip.ts";
 import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
+import { KrautControlCameraCard } from "../../src/cards/camera/camera-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
 import { KrautControlCuringCard } from "../../src/cards/curing/curing-card.ts";
 import { KrautControlFieldGuideCard } from "../../src/cards/field_guide/field-guide-card.ts";
@@ -25,6 +26,7 @@ import { KrautControlSettingsCard } from "../../src/cards/settings/settings-card
 import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
 import type {
   ActuatorOverviewPayload,
+  CameraOverviewPayload,
   ClimateTargetsPayload,
   CuringOverviewPayload,
   GrowboxOverviewPayload,
@@ -3287,6 +3289,150 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
     await nextFrame(card);
     expect(lbDialog.querySelector('[data-lightbox-caption-form="true"]')).not.toBeNull();
     expect(lbDialog.scrollWidth).toBeLessThanOrEqual(lbDialog.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 stage, compare view, and dark guard", async () => {
+  const payload: CameraOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_cam",
+    growbox: "Camera Tent",
+    status_entity_id: "sensor.camera_tent_status",
+    phase_entity_id: "select.camera_tent_phase",
+    run_id: "run_001",
+    run_day: 34,
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    camera_view: "auto",
+    is_lights_on: false,
+    dark_period_light_leak_guard: true,
+    can_capture_snapshot_now: false,
+    capture_block_reason: "dark_period_flowering",
+    timelapse_enabled: true,
+    max_snapshots_per_camera: 500,
+    cameras: [
+      {
+        entity_id: "camera.cam_top",
+        label: "Top View",
+        slug: "top_view",
+        is_primary: true,
+        is_available: true,
+        snapshot_count: 142,
+        last_captured_at: "2026-05-20T12:00:00+00:00",
+        has_timelapse: true,
+        timelapse_url: "/api/kraut_control/snapshots/e_browser_cam/tl.gif",
+        timelapse_generate_url: "/api/kraut_control/snapshots/e_browser_cam/tl.gif",
+        recent_snapshots: [1, 2, 3, 4, 5, 6].map((idx) => ({
+          captured_at: `2026-05-${21 - idx}T12:00:00+00:00`,
+          file_path: `snaps/top_${idx}.jpg`,
+          image_url: `/api/kraut_control/snapshots/e_browser_cam/top_${idx}.jpg`,
+          run_day: 35 - idx,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 12,
+          canopy_temp_c: 24.5,
+          canopy_rh_pct: 54,
+          leaf_vpd_kpa: 1.18,
+          camera_id: "camera.cam_top",
+          camera_label: "Top View",
+          note: idx === 1 ? "Frosty top colas" : null,
+          starred: idx === 1,
+          exclude_from_timelapse: false,
+        })),
+        compare_snapshot: {
+          captured_at: "2026-05-13T12:00:00+00:00",
+          file_path: "snaps/top_old.jpg",
+          image_url: "/api/kraut_control/snapshots/e_browser_cam/top_old.jpg",
+          run_day: 27,
+          phase: "stretch",
+          phase_label: "Stretch",
+          phase_day: 10,
+          canopy_temp_c: 25.0,
+          canopy_rh_pct: 58,
+          leaf_vpd_kpa: 1.05,
+          camera_id: "camera.cam_top",
+          camera_label: "Top View",
+          note: null,
+          starred: false,
+          exclude_from_timelapse: false,
+        },
+        compare_days_apart: 7,
+      },
+      {
+        entity_id: "camera.cam_side",
+        label: "Side Canopy",
+        slug: "side_canopy",
+        is_primary: false,
+        is_available: true,
+        snapshot_count: 18,
+        last_captured_at: "2026-05-20T12:00:00+00:00",
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+        recent_snapshots: [],
+        compare_snapshot: null,
+        compare_days_apart: null,
+      },
+    ],
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlCameraCard();
+  card.setConfig({ growbox: "Camera Tent", journal_path: "camera_tent-journal", language: "en" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  try {
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.cam_top": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.cam_top" },
+        },
+        "camera.cam_side": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.cam_side" },
+        },
+        "sensor.camera_tent_status": { state: "optimal" },
+      },
+      callWS: async <T>() => payload as unknown as T,
+    };
+
+    const stage = await waitForShadow<HTMLElement>(card, '[data-camera-stage="dark-protected"]');
+    await nextFrame(card);
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Fixed 16:9 stage geometry (zero CLS) and strict flowering dark guard (no opt-in button)
+    const stageRect = stage.getBoundingClientRect();
+    expect(stageRect.width).toBeGreaterThan(280);
+    expect(stageRect.height).toBeGreaterThan(150);
+    expect(Math.abs(stageRect.width / stageRect.height - 16 / 9)).toBeLessThan(0.15);
+    expect(card.shadowRoot!.querySelector('[data-action="opt-in-dark-live"]')).toBeNull();
+
+    // Multi-camera tabs + Compare side-by-side view fit cleanly at 360px and 412px
+    expect(card.shadowRoot!.querySelector('[data-camera-tabs="true"]')).not.toBeNull();
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')!.click();
+    await waitForShadow<HTMLElement>(card, '[data-camera-compare="true"]');
+    await nextFrame(card);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    wrapper.style.width = "412px";
+    await nextFrame(card);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Recent strip opens Lightbox cleanly and closes via Escape
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-strip-index="0"]')!.click();
+    const lb = await waitForShadow<HTMLElement>(card, '[data-camera-lightbox="true"]');
+    await nextFrame(card);
+    expect(lb.textContent || "").toContain("Frosty top colas");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelector('[data-camera-lightbox="true"]')).toBeNull();
   } finally {
     wrapper.remove();
   }

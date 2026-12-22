@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`, `#34`, `#35`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -43,7 +43,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#31** | Export | Export climate time series (hourly LTS, day/night split, `climate.csv`, report sparklines) | `S`–`M` | `Low` | **Depends on** `TD-37` (export JSON Schema & versioning) |
 | **P3** | **#32** | AI / Journal | Save AI Grow Check results to the journal (one click, optional photo, labeled AI-generated) | `S`–`M` | `Low` | Builds on `#27` & `TD-37`; excludes `ai_check` from future AI prompts |
 | **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
-| **P3** | **#35** | Media / UX | Dedicated Camera card (live view, guard-aware snapshot button, recent photo strip, timelapse) | `M` | `Low–Medium` | Replaces plain `picture-entity`; verify dark-period live-view IR |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
@@ -337,39 +336,6 @@ and post-`v1.0` subsystems.
   Field Guide, history/injection/guard tests.
 - **Open questions:** Default to frozen context vs. refresh each turn? Is 6
   turns the right cap? Static follow-up chips vs. AI-generated suggestions?
-
-### 35. Dedicated Camera Card (Live View, Snapshot Button, Photo Strip)
-
-- **Priority:** `P3` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `S` ·
-  **Risk:** `Low–Medium` (dark-period live-view behavior needs verification)
-- **Current state:** Cockpit renders a plain HA `picture-entity`
-  (`frontend/dashboard/common.py::_build_camera_card`); the only UI button for
-  `capture_snapshot` lives inside the journal composer, so users cannot snap a
-  photo or inspect recent frames from the Cockpit.
-- **Proposal (`custom:kraut-control-camera-card`, lazy chunk, capability-gated):**
-  1. **Snapshot + status (`S`):** Live view + overlay toolbar (*Snapshot*
-     calling `capture_snapshot` with `can_capture_snapshot_now` guard, honest
-     dark-period tooltip, 5 s cooldown, toast *"Open in journal"*, and
-     *Fullscreen/more-info*) plus header chip (`Day 34 · Early flower`, last
-     photo time, `"142 / 500 photos"`).
-  2. **Photo strip + journal link (`M`):** Lazy-loaded strip of last ~6
-     snapshots (no layout shift per `UX-01`), lightbox on tap, *"Add note"*
-     (`#27` Stage 0), *Star*, *Timelapse* play (`UX-06`), and optional one-tap
-     *"Snapshot + note"*.
-  3. **Multi-camera & extras (`S`):** Camera tabs (`#24`), today vs. 7-day
-     compare, auto-pause live stream when tab hidden.
-- **Dark-period live-view check:** Verify on real hardware whether viewing a
-  camera stream wakes IR LEDs. If yes, pause frame polling while
-  `camera_capture_block_key()` is set and show the last snapshot with a paused
-  overlay (allow explicit *"Show live view anyway"* only in non-flowering
-  phases; never weaken guarded flowering dark periods or the server-side
-  snapshot block).
-- **Change checklist:** `frontend/src/cards/camera/*`, `meta.ts`,
-  `frontend/dashboard/{common,sections_climate}.py`,
-  `frontend/widgets/*` + `schemas.py` → `ws_types.ts`, `locale/{en,de}.json`,
-  `docs/DASHBOARD.md`, screenshots (`TD-36`), Vitest + browser tests.
-- **Open questions:** Also expose *Snapshot* as a native `button` entity for
-  automations? Show whole-run vs. last-24h frames in the strip?
 
 ### 36. Try-It Demo Instance for Interested Users
 

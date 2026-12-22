@@ -1,0 +1,532 @@
+import assert from "node:assert/strict";
+import { test, vi } from "vitest";
+
+import {
+  canLiveViewNow,
+  formatSnapshotClimate,
+  KrautControlCameraCard,
+  resolveActiveCamera,
+  SNAPSHOT_COOLDOWN_SECONDS,
+  shouldPollCameraCard,
+} from "../src/cards/camera/camera-card.ts";
+import { isCameraStateAvailable } from "../src/cards/camera/helpers.ts";
+import type {
+  CameraCardCameraItem,
+  CameraCardSnapshotItem,
+  CameraOverviewPayload,
+  HassConnection,
+  HomeAssistant,
+} from "../src/types.ts";
+import { settle, setupDom } from "./dom_helper.ts";
+
+setupDom();
+
+function makeSnap(overrides: Partial<CameraCardSnapshotItem> = {}): CameraCardSnapshotItem {
+  return {
+    captured_at: "2026-05-20T12:00:00+00:00",
+    file_path: "snapshots/tent/run1/d34.jpg",
+    image_url: "/api/kraut_control/snapshots/e1/snapshots/tent/run1/d34.jpg",
+    run_day: 34,
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    phase_day: 12,
+    canopy_temp_c: 24.5,
+    canopy_rh_pct: 54.0,
+    leaf_vpd_kpa: 1.18,
+    camera_id: "camera.tent_top",
+    camera_label: "Top View",
+    note: null,
+    starred: false,
+    exclude_from_timelapse: false,
+    ...overrides,
+  };
+}
+
+function makeCam(overrides: Partial<CameraCardCameraItem> = {}): CameraCardCameraItem {
+  return {
+    entity_id: "camera.tent_top",
+    label: "Top View",
+    slug: "top_view",
+    is_primary: true,
+    is_available: true,
+    snapshot_count: 14,
+    last_captured_at: "2026-05-20T12:00:00+00:00",
+    has_timelapse: true,
+    timelapse_url: "/api/kraut_control/snapshots/e1/snapshots/tent/run1/timelapse.gif",
+    timelapse_generate_url: "/api/kraut_control/snapshots/e1/snapshots/tent/run1/timelapse.gif",
+    recent_snapshots: [
+      makeSnap({
+        run_day: 34,
+        file_path: "snaps/d34.jpg",
+        image_url: "/api/snaps/d34.jpg",
+        starred: true,
+        note: "Frosty tips",
+      }),
+      makeSnap({ run_day: 33, file_path: "snaps/d33.jpg", image_url: "/api/snaps/d33.jpg" }),
+    ],
+    compare_snapshot: makeSnap({
+      captured_at: "2026-05-13T12:00:00+00:00",
+      run_day: 27,
+      file_path: "snaps/d27.jpg",
+      image_url: "/api/snaps/d27.jpg",
+    }),
+    compare_days_apart: 7,
+    ...overrides,
+  };
+}
+
+function makePayload(overrides: Partial<CameraOverviewPayload> = {}): CameraOverviewPayload {
+  return {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Flower Tent",
+    status_entity_id: "sensor.flower_tent_status",
+    phase_entity_id: "select.flower_tent_growth_phase",
+    run_id: "run_1",
+    run_day: 34,
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    camera_view: "auto",
+    is_lights_on: true,
+    dark_period_light_leak_guard: true,
+    can_capture_snapshot_now: true,
+    capture_block_reason: null,
+    timelapse_enabled: true,
+    max_snapshots_per_camera: 500,
+    cameras: [makeCam()],
+    ...overrides,
+  };
+}
+
+function makeHass(
+  payload: CameraOverviewPayload | (() => Promise<CameraOverviewPayload>),
+  opts: {
+    states?: HomeAssistant["states"];
+    callService?: HomeAssistant["callService"];
+    subscribe?: boolean;
+  } = {},
+): { hass: HomeAssistant; pushEvent: (next: CameraOverviewPayload) => void } {
+  let subscriber: ((ev: CameraOverviewPayload) => void) | null = null;
+  const connection: HassConnection | undefined = opts.subscribe
+    ? {
+        subscribeMessage: async (cb) => {
+          subscriber = cb as (ev: CameraOverviewPayload) => void;
+          const initial = typeof payload === "function" ? await payload() : payload;
+          cb(initial as unknown as never);
+          return () => {
+            subscriber = null;
+          };
+        },
+      }
+    : undefined;
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: opts.states ?? {
+      "camera.tent_top": {
+        state: "idle",
+        attributes: { entity_picture: "/api/camera_proxy/camera.tent_top?token=abc" },
+      },
+      "camera.tent_side": {
+        state: "idle",
+        attributes: { entity_picture: "/api/camera_proxy/camera.tent_side?token=xyz" },
+      },
+      "sensor.flower_tent_status": { state: "optimal" },
+    },
+    connection,
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      if (msg.type === "auth/sign_path") {
+        return { path: `${String(msg.path)}?authSig=test` } as unknown as T;
+      }
+      const res = typeof payload === "function" ? await payload() : payload;
+      return res as unknown as T;
+    },
+    callService: opts.callService ?? (async () => undefined),
+  };
+
+  return {
+    hass,
+    pushEvent: (next) => subscriber?.(next),
+  };
+}
+
+test("camera card pure helpers enforce flowering dark guard and polling rules", () => {
+  assert.equal(canLiveViewNow(null, false), true);
+  assert.equal(canLiveViewNow(undefined, false), true);
+  // Invariant #4: flowering dark period can NEVER be bypassed via opt-in
+  assert.equal(canLiveViewNow("dark_period_flowering", false), false);
+  assert.equal(canLiveViewNow("dark_period_flowering", true), false);
+  // Non-flowering dark period blocks by default, allows explicit opt-in
+  assert.equal(canLiveViewNow("dark_period", false), false);
+  assert.equal(canLiveViewNow("dark_period", true), true);
+
+  assert.equal(shouldPollCameraCard("camera.tent", true, false, false), true);
+  assert.equal(shouldPollCameraCard("image.tent", true, false, false), false);
+  assert.equal(shouldPollCameraCard("camera.tent", false, false, false), false);
+  assert.equal(shouldPollCameraCard("camera.tent", true, true, false), false);
+  assert.equal(shouldPollCameraCard("camera.tent", true, false, true), false);
+  assert.equal(shouldPollCameraCard(null, true, false, false), false);
+
+  const cam1 = makeCam({ entity_id: "camera.a" });
+  const cam2 = makeCam({ entity_id: "camera.b", is_primary: false });
+  assert.equal(resolveActiveCamera([], null), null);
+  assert.equal(resolveActiveCamera([cam1, cam2], null)?.entity_id, "camera.a");
+  assert.equal(resolveActiveCamera([cam1, cam2], "camera.b")?.entity_id, "camera.b");
+  assert.equal(resolveActiveCamera([cam1, cam2], "camera.missing")?.entity_id, "camera.a");
+
+  assert.equal(
+    formatSnapshotClimate({ canopy_temp_c: 24.5, canopy_rh_pct: 54.4, leaf_vpd_kpa: 1.18 }, "en"),
+    "24.5 °C · 54% · 1.18 kPa",
+  );
+  assert.equal(
+    formatSnapshotClimate({ canopy_temp_c: null, canopy_rh_pct: null, leaf_vpd_kpa: null }, "de"),
+    "",
+  );
+
+  assert.equal(isCameraStateAvailable(undefined), false);
+  assert.equal(isCameraStateAvailable({ state: "unavailable" }), false);
+  assert.equal(isCameraStateAvailable({ state: "unknown" }), false);
+  assert.equal(isCameraStateAvailable({ state: "idle" }), true);
+});
+
+test("camera card static metadata, stub config, config form, and sizing", () => {
+  const stub = KrautControlCameraCard.getStubConfig();
+  assert.equal(stub.type, "custom:kraut-control-camera-card");
+  assert.equal(stub.show_header, true);
+
+  const form = KrautControlCameraCard.getConfigForm() as {
+    schema: { name: string }[];
+    computeLabel: (s: { name: string }) => string;
+  };
+  assert.ok(form.schema.some((f) => f.name === "journal_path"));
+  assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
+
+  const card = new KrautControlCameraCard();
+  assert.equal(card.getCardSize(), 5);
+  assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
+});
+
+test("camera card renders error/retry, not-found, no-camera, and unavailable states", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    card.setConfig({ growbox: "Flower Tent", language: "en" });
+    const { hass: errHass } = makeHass(() => Promise.reject(new Error("WS down")));
+    card.hass = errHass;
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
+    assert.match(card.shadowRoot?.textContent || "", /WS down/);
+
+    const { hass: notFoundHass } = makeHass(
+      makePayload({ found: false, cameras: [], empty_message: "Tent missing" }),
+    );
+    card.hass = notFoundHass;
+    card.setConfig({ growbox: "Other Tent" });
+    await settle(card);
+    assert.match(card.shadowRoot?.textContent || "", /Tent missing/);
+
+    const { hass: noCamHass } = makeHass(makePayload({ cameras: [] }));
+    card.hass = noCamHass;
+    card.setConfig({ growbox: "Empty Cam Tent" });
+    await settle(card);
+    assert.match(card.shadowRoot?.textContent || "", /No camera configured/);
+
+    const { hass: unavailHass } = makeHass(
+      makePayload({ cameras: [makeCam({ is_available: false })] }),
+      { states: { "camera.tent_top": { state: "unavailable" } } },
+    );
+    card.hass = unavailHass;
+    card.setConfig({ growbox: "Unavail Tent" });
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="unavailable"]'));
+  } finally {
+    card.remove();
+  }
+});
+
+test("camera card enforces flowering dark-period guard vs non-flowering live opt-in", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    card.setConfig({ growbox: "Flower Tent", language: "en" });
+
+    // 1) Guarded flowering dark period -> NO live view, NO opt-in button, Snapshot disabled
+    const { hass, pushEvent } = makeHass(
+      makePayload({
+        is_lights_on: false,
+        can_capture_snapshot_now: false,
+        capture_block_reason: "dark_period_flowering",
+        dark_period_light_leak_guard: true,
+      }),
+      { subscribe: true },
+    );
+    card.hass = hass;
+    await settle(card);
+
+    const stage = card.shadowRoot?.querySelector('[data-camera-stage="dark-protected"]');
+    assert.ok(stage);
+    assert.equal(stage?.getAttribute("data-block-reason"), "dark_period_flowering");
+    assert.equal(card.shadowRoot?.querySelector('[data-action="opt-in-dark-live"]'), null);
+    const snapBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="capture-snapshot"]',
+    );
+    assert.equal(snapBtn?.disabled, true);
+
+    // 2) Non-flowering dark period -> shows explicit "Show live view anyway" opt-in button
+    pushEvent(
+      makePayload({
+        phase: "vegetative",
+        phase_label: "Vegetative",
+        is_lights_on: false,
+        can_capture_snapshot_now: false,
+        capture_block_reason: "dark_period",
+        dark_period_light_leak_guard: false,
+      }),
+    );
+    await settle(card);
+    const optInBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="opt-in-dark-live"]',
+    );
+    assert.ok(optInBtn);
+    optInBtn!.click();
+    await settle(card);
+
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="live-preview"]'));
+    const hideBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="hide-dark-live"]',
+    );
+    assert.ok(hideBtn);
+    hideBtn!.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="dark-protected"]'));
+
+    // Opt-in again, then verify switching into flowering dark resets opt-in immediately
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="opt-in-dark-live"]')?.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="live-preview"]'));
+
+    pushEvent(
+      makePayload({
+        is_lights_on: false,
+        can_capture_snapshot_now: false,
+        capture_block_reason: "dark_period_flowering",
+        dark_period_light_leak_guard: true,
+      }),
+    );
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="dark-protected"]'));
+    assert.equal(card.shadowRoot?.querySelector('[data-action="opt-in-dark-live"]'), null);
+  } finally {
+    card.remove();
+  }
+});
+
+test("camera card captures snapshot with 5s cooldown, toast + journal link, and handles errors", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    const calls: unknown[][] = [];
+    const { hass } = makeHass(makePayload(), {
+      callService: async (...args) => {
+        calls.push(args);
+      },
+    });
+    card.setConfig({ growbox: "Flower Tent", journal_path: "flower_tent-journal" });
+    card.hass = hass;
+    await settle(card);
+
+    // Single camera -> no multi-camera tabs rendered
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-tabs="true"]'), null);
+
+    const snapBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="capture-snapshot"]',
+    );
+    assert.ok(snapBtn && !snapBtn.disabled);
+    snapBtn!.click();
+    await settle(card);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], "kraut_control");
+    assert.equal(calls[0][1], "capture_snapshot");
+    assert.deepEqual(calls[0][2], { allow_dark: false, camera_entity_id: "camera.tent_top" });
+    assert.deepEqual(calls[0][3], { entity_id: "sensor.flower_tent_status" });
+
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-toast="ok"]'));
+    assert.ok(card.shadowRoot?.querySelector('[data-toast-open-journal="true"]'));
+    assert.equal(snapBtn!.disabled, true);
+    assert.match(snapBtn!.textContent || "", new RegExp(`${SNAPSHOT_COOLDOWN_SECONDS}s`));
+
+    // Advance cooldown to completion
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_COOLDOWN_SECONDS * 1000);
+    await settle(card);
+    assert.equal(snapBtn!.disabled, false);
+
+    // Trigger failure path
+    hass.callService = async () => {
+      throw new Error("Camera busy");
+    };
+    snapBtn!.click();
+    await settle(card);
+    const errToast = card.shadowRoot?.querySelector('[data-camera-toast="error"]');
+    assert.ok(errToast);
+    assert.match(errToast?.textContent || "", /Camera busy/);
+  } finally {
+    card.remove();
+    vi.useRealTimers();
+  }
+});
+
+test("camera card handles multi-camera tabs, compare view, lightbox starring, timelapse, and more-info", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    const serviceCalls: unknown[][] = [];
+    const camTop = makeCam();
+    const camSide = makeCam({
+      entity_id: "camera.tent_side",
+      label: "Side View",
+      slug: "side_view",
+      is_primary: false,
+      snapshot_count: 1,
+      has_timelapse: false,
+      timelapse_url: null,
+      timelapse_generate_url: null,
+      compare_snapshot: null,
+      compare_days_apart: null,
+      recent_snapshots: [
+        makeSnap({ run_day: 34, file_path: "snaps/side.jpg", image_url: "/api/snaps/side.jpg" }),
+      ],
+    });
+    const { hass } = makeHass(makePayload({ cameras: [camTop, camSide] }), {
+      callService: async (...args) => {
+        serviceCalls.push(args);
+        if (args[1] === "update_snapshot") {
+          const data = args[2] as { file_path?: string; starred?: boolean } | undefined;
+          const target = camTop.recent_snapshots.find((s) => s.file_path === data?.file_path);
+          if (target && typeof data?.starred === "boolean") {
+            target.starred = data.starred;
+          }
+        }
+      },
+    });
+    card.setConfig({ growbox: "Flower Tent", journal_path: "flower_tent-journal" });
+    card.hass = hass;
+    await settle(card);
+
+    // Multi-camera tabs shown for >= 2 cameras
+    const tabs = card.shadowRoot?.querySelectorAll("[data-camera-tab]");
+    assert.equal(tabs?.length, 2);
+
+    // Toggle Compare view on primary camera
+    const compareBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-compare"]',
+    );
+    assert.ok(compareBtn);
+    compareBtn!.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-compare="true"]'));
+
+    // Switch to side camera (no compare snapshot -> auto-exits compare, shows UX-06 disabled timelapse hint)
+    card.shadowRoot
+      ?.querySelector<HTMLButtonElement>('[data-camera-tab="camera.tent_side"]')
+      ?.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-compare="true"]'), null);
+    assert.equal(card.shadowRoot?.querySelector('[data-action="toggle-compare"]'), null);
+    const tlDisabled = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="play-timelapse"]',
+    );
+    assert.equal(tlDisabled?.disabled, true);
+
+    // Switch back to primary camera, open strip Lightbox, navigate, and star/unstar photo
+    card.shadowRoot
+      ?.querySelector<HTMLButtonElement>('[data-camera-tab="camera.tent_top"]')
+      ?.click();
+    await settle(card);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-strip-index="0"]')?.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'));
+
+    const starBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-lightbox-star="true"]',
+    );
+    assert.equal(starBtn?.getAttribute("aria-pressed"), "true");
+    starBtn!.click();
+    await settle(card);
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(serviceCalls[0][1], "update_snapshot");
+    assert.deepEqual(serviceCalls[0][2], { file_path: "snaps/d34.jpg", starred: false });
+    assert.equal(starBtn?.getAttribute("aria-pressed"), "false");
+
+    // Step to next snapshot and close via Escape
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-lightbox-next="true"]')?.click();
+    await settle(card);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
+
+    // Open Timelapse lightbox
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="play-timelapse"]')?.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'));
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.click();
+    await settle(card);
+
+    // Fullscreen / more-info dispatches hass-more-info for active camera
+    let moreInfoEntity: string | null = null;
+    card.addEventListener("hass-more-info", (ev) => {
+      moreInfoEntity = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+    });
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="open-more-info"]')?.click();
+    assert.equal(moreInfoEntity, "camera.tent_top");
+  } finally {
+    card.remove();
+  }
+});
+
+test("camera card pauses stream when document becomes hidden and preserves fallback frame on error", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  const origHidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+  let hiddenVal = false;
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => hiddenVal,
+  });
+  try {
+    const { hass } = makeHass(makePayload());
+    card.setConfig({ growbox: "Flower Tent", show_header: false });
+    card.hass = hass;
+    await settle(card);
+
+    const img = card.shadowRoot?.querySelector<HTMLImageElement>(".cam-stage-img");
+    assert.ok(img);
+    img!.dispatchEvent(new Event("load"));
+    await settle(card);
+
+    // Hide tab -> stream pauses cleanly
+    hiddenVal = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="paused-hidden"]'));
+
+    // Return to tab -> increments _camTick and resumes; simulate transient error -> stale fallback
+    hiddenVal = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(card);
+    const resumedImg = card.shadowRoot?.querySelector<HTMLImageElement>(".cam-stage-img");
+    assert.ok(resumedImg);
+    resumedImg!.dispatchEvent(new Event("error"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stale="true"]'));
+  } finally {
+    card.remove();
+    if (origHidden) {
+      Object.defineProperty(Document.prototype, "hidden", origHidden);
+    } else {
+      delete (document as unknown as Record<string, unknown>).hidden;
+    }
+  }
+});

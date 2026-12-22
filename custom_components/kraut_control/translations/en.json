@@ -390,7 +390,7 @@
           "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
         "data_description": {
-          "tent_camera": "Shown on the KrautControl dashboard using Home Assistant's native picture-entity card. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "tent_camera": "Shown on the KrautControl dashboard in the dedicated Camera card with dark-period guard and recent photo strip. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
           "tent_camera_label": "Optional short name such as Canopy or Tent Top (up to 40 characters; defaults to the entity's friendly name).",
           "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's built-in WebRTC/go2rtc stream in the tent view.",
           "camera_snapshots_per_day": "Automatically captures JPEG photos from all configured cameras during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",

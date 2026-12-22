@@ -31,8 +31,10 @@ def _build_cockpit_section(
     *,
     name: str,
     labels: dict[str, str],
+    language: str = "en",
     show_name: bool = False,
     nav_card: dict[str, Any] | None = None,
+    journal_path: str | None = None,
 ) -> dict[str, Any]:
     """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav, Camera)."""
     cockpit_heading: dict[str, Any] = {
@@ -97,7 +99,14 @@ def _build_cockpit_section(
     )
     if nav_card is not None:
         control_cards.append(nav_card)
-    if (cam_card := _build_camera_card(entry)) is not None:
+    if (
+        cam_card := _build_camera_card(
+            entry,
+            name=name,
+            language=language,
+            journal_path=journal_path,
+        )
+    ) is not None:
         control_cards.append(cam_card)
     return {"type": "grid", "cards": control_cards}
 

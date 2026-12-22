@@ -168,7 +168,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     coord1 = t1.runtime_data.coordinator
     assert coord1.data.snapshot.growbox.ppfd_umol == pytest.approx(600.0)
 
-    # Overview renders unified overview-card with camera preview enabled; Cockpit keeps native picture-entity at bottom
+    # Overview renders unified overview-card with camera preview enabled; Cockpit embeds dedicated camera-card at bottom
     dash_cfg = build_dashboard_config(hass)
     overview_cards = [c for sec in dash_cfg["views"][0]["sections"] for c in sec["cards"]]
     assert len(overview_cards) == 2
@@ -176,7 +176,9 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert overview_cards[0].get("show_camera") is True
     first_section_cards = dash_cfg["views"][1]["sections"][0]["cards"]
     assert first_section_cards[0].get("type") == "heading"
-    assert first_section_cards[-1].get("type") == "picture-entity"
+    assert first_section_cards[-1].get("type") == "custom:kraut-control-camera-card"
+    assert first_section_cards[-1].get("growbox") == "Cam Tent"
+    assert first_section_cards[-1].get("journal_path") == "cam_tent-journal"
 
     # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
     lm_eid = "select.cam_tent_light_intensity_mode"

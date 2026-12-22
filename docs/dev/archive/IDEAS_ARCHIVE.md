@@ -32,6 +32,7 @@ Original idea numbers are preserved so references from
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
 | **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
+| **35** | Dedicated Camera Card (Live View, Dark-Period Guard, Snapshot Button, Recent Strip & Compare) | `M` | `Unreleased` |
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
 | **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `Unreleased` |
 | **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `Unreleased` |
@@ -414,3 +415,26 @@ Original idea numbers are preserved so references from
   caption** editing, one-click **Add note about this photo**, multi-photo
   composer picker & timeline strips, and a **Starred** filter across gallery
   and timeline.
+
+### 35. Dedicated Camera Card (Live View, Snapshot Button, Photo Strip)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.2)
+- **Effort:** `M`
+- **Summary:** Replaced Cockpit's plain `picture-entity` card with a dedicated,
+  code-split, capability-gated `custom:kraut-control-camera-card` powered by
+  lightweight `kraut_control/camera_overview` and
+  `kraut_control/subscribe_camera_overview` WebSocket commands
+  (`frontend/widgets/camera.py`, `frontend/src/cards/camera/*`). Supports live
+  and periodic camera preview (using native `<ha-camera-stream>` in `live` mode
+  when available and auto-pausing when `document.hidden`), enforces strict
+  flowering dark-period protection (pausing live view and showing the latest
+  saved snapshot with a protected overlay; non-flowering dark periods offer an
+  explicit *Show live view anyway* opt-in while guarded flowering dark periods
+  never allow bypassing Invariant #4), adds run-day/phase/photo-count header
+  metadata, multi-camera tabs (only when `>= 2` cameras exist), guard-aware
+  **Snapshot** button with `5 s` cooldown and toast + Journal link, side-by-side
+  **Compare** view (anchored closest to 7 days prior when `>= 5` days exist),
+  **Timelapse** playback (`UX-06`), **more-info / fullscreen** shortcut, and a
+  lazy-loaded 6-photo recent strip with Lightbox starring and Journal jump.
+  Kept snapshot capture on the service action + Cockpit button (no redundant
+  native `button` entity).
