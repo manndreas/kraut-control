@@ -6,9 +6,11 @@ from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, WriteGu
 from .climate import ClimateActuatorAdapter
 from .composite import (
     AcInfinityUisAdapter,
+    ModeGuardedAdapter,
     RoomVentilationAdapter,
     RoomVentilationSnapshot,
     SwitchedDimmerAdapter,
+    SwitchedPowerAdapter,
 )
 from .entities import (
     CoverActuatorAdapter,
@@ -22,11 +24,13 @@ from .entities import (
     apply_min_dim_floor,
 )
 from .factory import (
+    build_adapter_from_binding,
     build_room_adapters,
     build_tent_adapters,
     create_entity_adapter,
     discover_device_power_sensor,
     discover_uis_mode_select,
+    resolve_tent_bindings,
 )
 from .override import ManualOverrideTracker, StartupGraceTracker
 
@@ -40,6 +44,7 @@ __all__ = [
     "HumidifierActuatorAdapter",
     "LightActuatorAdapter",
     "ManualOverrideTracker",
+    "ModeGuardedAdapter",
     "NumberActuatorAdapter",
     "RoomVentilationAdapter",
     "RoomVentilationSnapshot",
@@ -47,13 +52,16 @@ __all__ = [
     "StartupGraceTracker",
     "SwitchActuatorAdapter",
     "SwitchedDimmerAdapter",
+    "SwitchedPowerAdapter",
     "UiCapabilityKind",
     "ValveActuatorAdapter",
     "WriteGuardConfig",
     "apply_min_dim_floor",
+    "build_adapter_from_binding",
     "build_room_adapters",
     "build_tent_adapters",
     "create_entity_adapter",
     "discover_device_power_sensor",
     "discover_uis_mode_select",
+    "resolve_tent_bindings",
 ]

@@ -33,6 +33,15 @@
         "worst_case": "Worst-case / Peak guard"
       }
     },
+    "sensor_placement": {
+      "options": {
+        "canopy": "Canopy (primary control & thermal protection)",
+        "upper": "Upper (near lamp / exhaust)",
+        "lower": "Lower (below canopy / near substrate)",
+        "controller_probe": "Controller probe (integrated tent controller)",
+        "monitor_only": "Monitor only (chart & UI only, excluded from control)"
+      }
+    },
     "standby_release_policy": {
       "options": {
         "release_only": "Release control (house automation resumes)",
@@ -176,24 +185,28 @@
         },
         "sections": {
           "advanced_light": {
-            "name": "Advanced: Separate grow-light power switch",
-            "description": "Optional upstream smart plug or relay paired with a 0-10V / PWM dimmer for clean 0 W dark-period cutoffs.",
+            "name": "Advanced: Grow-light controller mode & power switch",
+            "description": "Optional external controller mode select or upstream smart plug/relay paired with a 0-10V / PWM dimmer for clean 0 W dark-period cutoffs (link a dedicated power sensor in Auxiliary Sensors or Device Wiring).",
             "data": {
+              "grow_light_mode_select": "Controller mode select (optional)",
               "grow_light_power_switch": "Upstream grow-light power switch (optional)"
             },
             "data_description": {
+              "grow_light_mode_select": "Optional external controller mode select entity (e.g. AC Infinity UIS) used to detect autonomous Auto/VPD/Schedule conflicts.",
               "grow_light_power_switch": "Smart plug or relay energized before dimming on and switched off during dark periods so LED drivers never glow or draw standby power."
             }
           },
           "advanced_exhaust": {
-            "name": "Advanced exhaust monitoring & external controller",
-            "description": "Optional fields for external UIS/smart controllers or dedicated exhaust wattage monitoring.",
+            "name": "Advanced: Exhaust controller mode, power switch & wattage",
+            "description": "Optional external UIS/smart controller mode select, upstream power relay, or dedicated exhaust wattage sensor.",
             "data": {
               "exhaust_mode_select": "Controller mode select (optional)",
+              "exhaust_power_switch": "Upstream exhaust power switch (optional)",
               "exhaust_power_sensor": "Exhaust power sensor (optional)"
             },
             "data_description": {
               "exhaust_mode_select": "Optional external controller mode select entity used to detect autonomous Auto/VPD/Schedule conflicts.",
+              "exhaust_power_switch": "Optional upstream smart plug or relay switched on before ramping speed and cut off cleanly when commanded to 0%.",
               "exhaust_power_sensor": "Optional wattage sensor verifying fan operation."
             }
           }
@@ -231,13 +244,18 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Choose whether to tune control parameters, link optional sensors, configure camera & timelapse, or finish / start a grow run.",
+        "description": "Choose whether to tune control parameters, assign sensor placements, link optional sensors, configure camera & timelapse, or finish / start a grow run.",
         "menu_options": {
           "tuning": "Control, Leaf VPD & Quiet Hours",
+          "sensor_placements": "Sensor Placement (Canopy / Upper / Lower)",
           "auxiliary_sensors": "Optional Auxiliary Sensors",
           "camera": "Camera & Timelapse",
           "manage_run": "Manage Grow Run (Finish / Start New)"
         }
+      },
+      "sensor_placements": {
+        "title": "Sensor Placement",
+        "description": "Assign where each physical temperature/humidity probe is mounted inside the tent. Canopy probes drive P3 Leaf VPD and P1/P0 thermal protection; Canopy + Lower protect against P1 mold/dew-point; Monitor-only probes appear in charts without affecting control or safety."
       },
       "tuning": {
         "title": "Control, Leaf VPD & Quiet Hours",
@@ -250,7 +268,7 @@
           "electricity_price_per_kwh": "Electricity price per kWh"
         },
         "data_description": {
-          "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted. Canopy priority gives the first selected temperature sensor and the first selected humidity sensor 3x weight over additional probes.",
+          "fusion_strategy": "How multiple control probes in the tent are combined for P3 climate targets. Safety guards always stay conservative (P1 mold checks Canopy + Lower; P1/P0 thermal checks Canopy first; Monitor-only probes are excluded).",
           "autoflower_hours_on": "Daily light hours maintained across all veg and flower phases for autoflowers.",
           "propagation_dome_used": "Allows higher seedling humidity presets without saturating the tent carbon filter.",
           "manual_hold_minutes": "Minutes an actuator pauses automatic control after you adjust it manually.",
@@ -692,6 +710,18 @@
                 "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Custom VWC band (optional)",
+              "description": "Leave both blank to use the substrate preset's phase-aware Veg/Flower corridor, or set both bounds for a probe- or pot-specific override.",
+              "data": {
+                "custom_vwc_low_pct": "Custom lower VWC bound (dryback trigger)",
+                "custom_vwc_high_pct": "Custom upper VWC bound (pulse stop target)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optional lower moisture trigger (5–95%, at least 3% below upper bound). Applies across Veg and Flower when set.",
+                "custom_vwc_high_pct": "Optional upper moisture stop target (5–95%, at least 3% above lower bound). Clear both fields to return to the substrate preset."
+              }
+            },
             "irrigation_sensors": {
               "name": "Reservoir, pump & nutrient sensors",
               "description": "Optional dry-run lockout probes and read-only nutrient solution sensors.",
@@ -746,6 +776,18 @@
                 "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Custom VWC band (optional)",
+              "description": "Leave both blank to use the substrate preset's phase-aware Veg/Flower corridor, or set both bounds for a probe- or pot-specific override.",
+              "data": {
+                "custom_vwc_low_pct": "Custom lower VWC bound (dryback trigger)",
+                "custom_vwc_high_pct": "Custom upper VWC bound (pulse stop target)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optional lower moisture trigger (5–95%, at least 3% below upper bound). Applies across Veg and Flower when set.",
+                "custom_vwc_high_pct": "Optional upper moisture stop target (5–95%, at least 3% above lower bound). Clear both fields to return to the substrate preset."
+              }
+            },
             "irrigation_sensors": {
               "name": "Reservoir, pump & nutrient sensors",
               "description": "Optional dry-run lockout probes and read-only nutrient solution sensors.",
@@ -771,9 +813,12 @@
         "invalid_name": "Enter a non-empty zone name.",
         "name_already_exists": "An irrigation zone with this name already exists on this growbox.",
         "actuator_required": "Select a pump switch or valve entity.",
+        "actuator_already_assigned": "This pump or solenoid valve is already assigned to another irrigation zone. Use a dedicated pump or valve per zone so two controllers do not fight over the same relay.",
         "moisture_sensor_required": "Select a soil moisture sensor for Moisture Autopilot mode.",
         "watchdog_below_pulse": "Watchdog cutoff must be greater than or equal to the pulse duration.",
-        "daily_cap_below_pulse": "Daily maximum runtime must be greater than or equal to the pulse duration."
+        "daily_cap_below_pulse": "Daily maximum runtime must be greater than or equal to the pulse duration.",
+        "custom_vwc_pair_required": "Set both lower and upper custom VWC bounds, or leave both blank to use the substrate preset.",
+        "invalid_custom_vwc_range": "Custom VWC bounds must be between 5% and 95% with at least a 3% spread between lower and upper bounds."
       },
       "abort": {
         "reconfigure_successful": "Irrigation Zone updated."
@@ -943,6 +988,62 @@
       },
       "abort": {
         "reconfigure_successful": "Curing container updated."
+      }
+    },
+    "device_binding": {
+      "entry_type": "Device Wiring",
+      "initiate_flow": {
+        "user": "Add Device Wiring",
+        "reconfigure": "Configure Device Wiring"
+      },
+      "step": {
+        "user": {
+          "title": "Add Cross-Device Actuator Wiring",
+          "description": "Link a separate smart plug, external controller mode select, or third-party power sensor to an existing growbox actuator so KrautControl manages them as one physical device (no extra Home Assistant device is created).",
+          "data": {
+            "control_entity": "Primary actuator control entity",
+            "binding_name": "Custom display name (optional)",
+            "mode_select": "Controller mode select (optional)",
+            "power_switch": "Upstream power switch / smart plug (optional)",
+            "power_sensor": "Dedicated power sensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
+            "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
+            "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% / turn off (cannot be added on top of a switch.* primary control).",
+            "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure Device Wiring",
+          "description": "Update cross-device helper entities linked to this physical actuator.",
+          "data": {
+            "control_entity": "Primary actuator control entity",
+            "binding_name": "Custom display name (optional)",
+            "mode_select": "Controller mode select (optional)",
+            "power_switch": "Upstream power switch / smart plug (optional)",
+            "power_sensor": "Dedicated power sensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
+            "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
+            "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% / turn off (cannot be added on top of a switch.* primary control).",
+            "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
+          }
+        }
+      },
+      "error": {
+        "control_required": "Select a configured actuator control entity.",
+        "control_already_bound": "A device wiring entry already exists for this actuator. Edit the existing entry instead.",
+        "wiring_slot_required": "Link at least one helper entity (mode select, power switch, or power sensor).",
+        "self_binding_not_allowed": "A helper entity cannot be the same as the primary control entity.",
+        "power_switch_on_switch_control": "An upstream power switch cannot be paired with a switch.* primary control entity."
+      },
+      "abort": {
+        "no_actuators_configured": "Configure at least one growbox actuator before adding cross-device wiring.",
+        "reconfigure_successful": "Device wiring updated."
       }
     }
   },
@@ -1223,6 +1324,9 @@
     "switch": {
       "quiet_hours_enabled": {
         "name": "Quiet-hours schedule"
+      },
+      "circulation_breeze_variation": {
+        "name": "Canopy breeze variation"
       },
       "lung_room_quiet_hours_enabled": {
         "name": "Room quiet-hours schedule"

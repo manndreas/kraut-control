@@ -2,25 +2,51 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...engine import evaluate_photoperiod_window, time_to_minutes
+from ...const import (
+    CONF_HUMIDITY_SENSORS,
+    CONF_SENSOR_PLACEMENTS,
+    CONF_TEMP_SENSORS,
+    DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
+    DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
+    DEFAULT_STRATIFICATION_RH_DELTA_PCT,
+    DEFAULT_STRATIFICATION_TEMP_DELTA_C,
+    MAX_VALID_RH_PCT,
+    MAX_VALID_TEMP_C,
+    MIN_VALID_RH_PCT,
+    MIN_VALID_TEMP_C,
+)
+from ...engine import (
+    SensorPlacement,
+    evaluate_photoperiod_window,
+    fuse_sensor_samples,
+    time_to_minutes,
+)
 from ...entity_state import is_present_but_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
+from ...telemetry import read_sensor_list
 from ..schemas import (
+    ClimateProbeInfo,
+    ClimateProbeMetric,
+    ClimateStratificationInfo,
     ClimateTargetsLive,
     ClimateTargetsPayload,
     ClimateTargetsUnavailable,
     LightCycleMode,
     NumberBand,
+    SensorPlacementKind,
 )
 from .common import (
     _build_entry_entity_map,
+    _friendly_name,
     _lookup_entity_id,
     _not_found_empty_message,
     _resolve_entry_for_widget,
@@ -62,6 +88,91 @@ def _compute_dark_intervals_utc(
         if clipped_end > clipped_start:
             intervals.append((clipped_start.isoformat(), clipped_end.isoformat()))
     return intervals
+
+
+def _build_probes_and_stratification(
+    hass: HomeAssistant,
+    *,
+    entry_data: Mapping[str, Any],
+    entry_options: Mapping[str, Any],
+    now_utc: datetime,
+    lang: str,
+) -> tuple[list[ClimateProbeInfo], ClimateStratificationInfo | None]:
+    """Collect configured temp/RH probe metadata and live vertical stratification (#23)."""
+    raw_placements = entry_options.get(CONF_SENSOR_PLACEMENTS)
+    placements: Mapping[str, Any] | None = (
+        raw_placements if isinstance(raw_placements, Mapping) else None
+    )
+    temp_samples = read_sensor_list(
+        hass,
+        entry_data.get(CONF_TEMP_SENSORS, ()),
+        is_temperature=True,
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+    rh_samples = read_sensor_list(
+        hass,
+        entry_data.get(CONF_HUMIDITY_SENSORS, ()),
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+
+    probes: list[ClimateProbeInfo] = []
+    metric_batches: tuple[tuple[ClimateProbeMetric, tuple[Any, ...]], ...] = (
+        ("temp", temp_samples),
+        ("rh", rh_samples),
+    )
+    for metric, samples in metric_batches:
+        for sample in samples:
+            p_val: SensorPlacementKind = sample.placement.value
+            probes.append(
+                {
+                    "entity_id": sample.sensor_id,
+                    "name": _friendly_name(hass, sample.sensor_id),
+                    "metric": metric,
+                    "placement": p_val,
+                    "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
+                    "is_control": sample.placement is not SensorPlacement.MONITOR_ONLY,
+                    "value": round(sample.value, 1) if sample.value is not None else None,
+                    "unavailable": not sample.is_available,
+                    "stale": sample.is_stale,
+                }
+            )
+
+    temp_res = fuse_sensor_samples(
+        temp_samples,
+        min_valid=MIN_VALID_TEMP_C,
+        max_valid=MAX_VALID_TEMP_C,
+        max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
+    )
+    rh_res = fuse_sensor_samples(
+        rh_samples,
+        min_valid=MIN_VALID_RH_PCT,
+        max_valid=MAX_VALID_RH_PCT,
+        max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
+    )
+    t_delta = temp_res.stratification_delta
+    rh_delta = rh_res.stratification_delta
+    if t_delta is None and rh_delta is None:
+        return probes, None
+
+    is_stratified = (
+        t_delta is not None and abs(t_delta) > DEFAULT_STRATIFICATION_TEMP_DELTA_C
+    ) or (rh_delta is not None and abs(rh_delta) > DEFAULT_STRATIFICATION_RH_DELTA_PCT)
+    strat: ClimateStratificationInfo = {
+        "temp_delta_c": round(t_delta, 1) if t_delta is not None else None,
+        "rh_delta_pct": round(rh_delta, 1) if rh_delta is not None else None,
+        "temp_top_c": round(temp_res.top_value, 1) if temp_res.top_value is not None else None,
+        "temp_bottom_c": (
+            round(temp_res.bottom_value, 1) if temp_res.bottom_value is not None else None
+        ),
+        "rh_top_pct": round(rh_res.top_value, 1) if rh_res.top_value is not None else None,
+        "rh_bottom_pct": (
+            round(rh_res.bottom_value, 1) if rh_res.bottom_value is not None else None
+        ),
+        "is_stratified": is_stratified,
+    }
+    return probes, strat
 
 
 def build_climate_targets_response(
@@ -151,7 +262,15 @@ def build_climate_targets_response(
         else None
     )
 
-    return {
+    probes, stratification = _build_probes_and_stratification(
+        hass,
+        entry_data=entry.data,
+        entry_options=entry.options,
+        now_utc=now_utc,
+        lang=resolved_lang,
+    )
+
+    payload: ClimateTargetsPayload = {
         "found": True,
         "entry_id": entry.entry_id,
         "growbox": entry_display_name(entry),
@@ -193,3 +312,8 @@ def build_climate_targets_response(
         "server_now_utc": now_utc.isoformat(),
         "labels": chart_labels,
     }
+    if probes:
+        payload["probes"] = probes
+    if stratification is not None:
+        payload["stratification"] = stratification
+    return payload

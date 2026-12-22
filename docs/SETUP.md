@@ -49,8 +49,8 @@ Go to **Settings → Devices & services → Add integration → KrautControl**.
 | Field | Description |
 | --- | --- |
 | **Growbox name** | Display name for this tent, cabinet, or drying space (e.g. `Flower Tent`). |
-| **Tent temperature sensor(s)** | Select one probe, or multiple probes (canopy + lower zone) for automatic sensor fusion. **Order matters under Canopy priority (`3×` weight):** put your main canopy sensor first and lower-zone probes after it. |
-| **Tent humidity sensor(s)** | Select one or more relative humidity sensors inside the tent. **Order matters independently of temperature:** select your primary canopy humidity probe first for `3×` Canopy priority weight. |
+| **Tent temperature sensor(s)** | Select one probe, or multiple probes (canopy + upper/lower zones) for automatic sensor fusion. Without explicit assignments under **Configure → Sensor Placement**, the first probe defaults to **Canopy** (`3×` weight under Canopy priority) and additional probes default to **Lower**. |
+| **Tent humidity sensor(s)** | Select one or more relative humidity sensors inside the tent. Assign physical device roles anytime under **Configure → Sensor Placement**; otherwise the first probe defaults to **Canopy** and additional probes default to **Lower**. |
 | **Plant genetics** | **Photoperiod** (`12/12` flowering + dark-period light-leak guard) or **Autoflower** (retains veg light schedule across flowering phases). |
 | **Current growth phase** | Initial lifecycle profile (*Seedling* through *Drying* & *Curing*). |
 | **Current day in phase** | Defaults to `1`. Increase this when onboarding a tent that is already mid-grow (e.g. Flower Day `21`). |
@@ -175,6 +175,14 @@ time:
     LED dim percentage, tent door debounce delay), and **Dashboard, Field Guide
     & auto-export** (sidebar dashboard registration, contextual Field Guide
     tips, automatic grow-report export and format).
+  - **Sensor Placement (Canopy / Upper / Lower):** Dynamically groups configured
+    tent temperature and humidity sensors by physical Home Assistant device so
+    each probe can be assigned to **Canopy**, **Upper**, **Lower**,
+    **Controller probe**, or **Monitor only** (UI/chart only, excluded from
+    control, alerts, and safety). Safety channels stay conservative regardless
+    of `P3` fusion strategy (`P1` mold/dew-point checks Canopy + Lower;
+    `P1`/`P0` thermal protection checks Canopy first with deterministic
+    fallback).
   - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
     contact, floor water-leak sensor, canopy PPFD/Lux sensor, calibrated 100%
     canopy PPFD (`nominal_ppfd_umol`, for estimated DLI without a light probe),

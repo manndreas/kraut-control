@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyMetricStatus,
   computeBulletGauge,
+  computeControlSpreadBand,
   computeSeriesBounds,
   computeYDomain,
   downsampleSeries,
@@ -27,6 +28,7 @@ import {
   resolveLiveMetricReading,
   resolveYTickDecimals,
   STATUS_ICONS,
+  sampleSeriesAtTimestamp,
   splitLightAndDarkSegments,
   toEpochMs,
 } from "../src/cards/climate_chart/series.ts";
@@ -594,5 +596,39 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     const midnightLocal = new Date(2026, 5, 14, 0, 0, 0).getTime();
     expect(formatAxisTime(midnightLocal, "24h", "en")).toBe("00:00");
     expect(formatTooltipTime(midnightLocal, "24h", "de")).toBe("00:00");
+  });
+
+  it("samples step-hold probe histories, computes control spread envelopes, and widens Y domain", () => {
+    const p1: ClimateChartPoint[] = [
+      { t: 1000, v: 26.0 },
+      { t: 3000, v: 27.0 },
+    ];
+    const p2: ClimateChartPoint[] = [
+      { t: 1000, v: 22.0 },
+      { t: 2000, v: 23.0 },
+    ];
+    expect(sampleSeriesAtTimestamp([], 1000)).toBeNull();
+    expect(sampleSeriesAtTimestamp(p1, 500)).toBe(26.0);
+    expect(sampleSeriesAtTimestamp(p1, 2000)).toBe(26.0);
+    expect(sampleSeriesAtTimestamp(p1, 5000)).toBe(27.0);
+
+    const ref: ClimateChartPoint[] = [
+      { t: 1000, v: 24.0 },
+      { t: 2000, v: 24.5 },
+      { t: 3000, v: 25.0 },
+    ];
+    const spread = computeControlSpreadBand(ref, [p1, p2]);
+    expect(spread).toEqual([
+      { t: 1000, min: 22.0, max: 26.0 },
+      { t: 2000, min: 23.0, max: 26.0 },
+      { t: 3000, min: 23.0, max: 27.0 },
+    ]);
+    // Equal series or <2 series produce no spread band
+    expect(computeControlSpreadBand(ref, [p1])).toEqual([]);
+    expect(computeControlSpreadBand(ref, [p1, p1])).toEqual([]);
+
+    // extraSeries expands Y domain to cover higher/lower probe curves
+    const dom = computeYDomain("temp", ref, TARGETS, [[{ t: 1000, v: 33.5 }]]);
+    expect(dom.max).toBeGreaterThanOrEqual(33.5);
   });
 });

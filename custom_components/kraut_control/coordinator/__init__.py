@@ -47,6 +47,7 @@ from ..const import (
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
@@ -318,6 +319,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             sub
             for sub in self.entry.subentries.values()
             if sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
+        )
+
+    @property
+    def device_binding_subentries(self) -> tuple[ConfigSubentry, ...]:
+        """Return configured Device Binding (cross-device wiring) subentries."""
+        return tuple(
+            sub
+            for sub in self.entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING
         )
 
     def available_phase_options(self) -> list[str]:

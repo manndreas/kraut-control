@@ -38,6 +38,14 @@ type ActuatorLimitKind = Literal[
     "light_min_dim",
 ]
 type ActuatorCapacityState = Literal["ok", "at_capacity", "user_limited", "idle_overshoot"]
+type SensorPlacementKind = Literal[
+    "canopy",
+    "upper",
+    "lower",
+    "controller_probe",
+    "monitor_only",
+]
+type ClimateProbeMetric = Literal["temp", "rh"]
 type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
@@ -498,6 +506,20 @@ class ActuatorOverviewDevice(TypedDict):
     capacity_state: NotRequired[ActuatorCapacityState]
 
 
+class ActuatorOverviewSensor(TypedDict):
+    """Single configured tent climate probe with placement in Devices & Control (#23)."""
+
+    entity_id: str
+    name: str
+    metric: ClimateProbeMetric
+    placement: SensorPlacementKind
+    placement_label: str
+    is_control: bool
+    value_label: str
+    is_unavailable: bool
+    is_stale: NotRequired[bool]
+
+
 class ActuatorOverviewPayload(TypedDict):
     """Payload for ``kraut_control/actuator_overview``."""
 
@@ -513,6 +535,7 @@ class ActuatorOverviewPayload(TypedDict):
     manual_hold_count: NotRequired[int]
     server_now_utc: NotRequired[str]
     devices: list[ActuatorOverviewDevice]
+    sensors: NotRequired[list[ActuatorOverviewSensor]]
     labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
 
@@ -715,6 +738,32 @@ class ClimateTargetsPhotoperiod(TypedDict):
     tz_offset_minutes: NotRequired[int]
 
 
+class ClimateProbeInfo(TypedDict):
+    """Single configured temp/RH probe metadata for climate-chart overlays (#23)."""
+
+    entity_id: str
+    name: str
+    metric: ClimateProbeMetric
+    placement: SensorPlacementKind
+    placement_label: str
+    is_control: bool
+    value: NotRequired[float | None]
+    unavailable: NotRequired[bool]
+    stale: NotRequired[bool]
+
+
+class ClimateStratificationInfo(TypedDict):
+    """Live vertical top-vs-bottom stratification readout (#23)."""
+
+    temp_delta_c: NotRequired[float | None]
+    rh_delta_pct: NotRequired[float | None]
+    temp_top_c: NotRequired[float | None]
+    temp_bottom_c: NotRequired[float | None]
+    rh_top_pct: NotRequired[float | None]
+    rh_bottom_pct: NotRequired[float | None]
+    is_stratified: bool
+
+
 class ClimateTargetsPayload(TypedDict):
     """Payload for ``kraut_control/climate_targets``."""
 
@@ -730,6 +779,8 @@ class ClimateTargetsPayload(TypedDict):
     targets: NotRequired[ClimateTargetsBandConfig]
     photoperiod: NotRequired[ClimateTargetsPhotoperiod]
     dark_intervals: NotRequired[list[tuple[str, str]]]
+    probes: NotRequired[list[ClimateProbeInfo]]
+    stratification: NotRequired[ClimateStratificationInfo | None]
     server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
@@ -794,6 +845,7 @@ class IrrigationZonePayload(TypedDict):
     vwc_pct: float | None
     vwc_unavailable: bool
     target_vwc_band: NumberBand
+    custom_vwc_override: NotRequired[bool]
     vwc_status: IrrigationVwcStatus
     daily_runtime_s: float
     daily_max_s: float

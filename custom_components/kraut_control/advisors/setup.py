@@ -11,21 +11,21 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
-from ..adapters import discover_device_power_sensor, discover_uis_mode_select
+from ..adapters import discover_device_power_sensor, resolve_tent_bindings
+from ..bindings import TentBindingsResolution
 from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
     CONF_EC_SENSOR,
     CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
     CONF_GROW_LIGHT,
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
@@ -40,12 +40,16 @@ from ..const import (
     CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SENSOR_PLACEMENTS,
     CONF_SHADING_COVERS,
+    CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_STRATIFICATION_ADVISOR_PCT,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SETUP_ADVISOR_WARMUP_HOURS,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     docs_guide_base_url,
@@ -53,7 +57,13 @@ from ..const import (
 )
 from ..engine.action_hints import count_climate_action_hints
 from ..engine.capacity import is_appliance_oversized, is_exhaust_oversized
-from ..engine.models import ActuatorRole, GrowthPhase, RoleLoadCounters, UnmetDemandCounters
+from ..engine.models import (
+    ActuatorRole,
+    GrowthPhase,
+    RoleLoadCounters,
+    SensorPlacement,
+    UnmetDemandCounters,
+)
 from ..i18n import format_number, normalize_language, t
 from ..identifiers import entry_display_name
 from ..runs.export_schema import (
@@ -68,6 +78,7 @@ from ..runs.export_schema import (
     ExportSetupTier,
     ExportSetupTierCode,
 )
+from ..telemetry import resolve_sensor_placement
 from .capabilities import (
     TIER_NONE,
     TIER_ON_OFF,
@@ -135,6 +146,9 @@ _RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
     "cooling_at_capacity": "cooling",
     "add_lung_room_sensors": "lung_room",
     "add_outdoor_humidity_sensor": "safety_sensors",
+    "ambiguous_device_binding": "circulation",
+    "no_canopy_probe_assigned": "safety_sensors",
+    "vertical_stratification_detected": "circulation",
 }
 
 
@@ -389,6 +403,8 @@ def _build_safety_sensor_details(
     *,
     tent_power_candidates: list[str],
     irr_subs: Sequence[ConfigSubentry] = (),
+    binding_subs: Sequence[ConfigSubentry] = (),
+    has_binding_power_sensor: bool = False,
 ) -> tuple[DetailSpec, ...]:
     sec_details: list[DetailSpec] = []
     for opt_key, spec_key in (
@@ -398,8 +414,10 @@ def _build_safety_sensor_details(
     ):
         if _opt_str(opts.get(opt_key)):
             sec_details.append(DetailSpec(spec_key))
-    if has_configured_power_sensors(data, opts, irr_subs) or any(
-        discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates
+    if (
+        has_binding_power_sensor
+        or has_configured_power_sensors(data, opts, irr_subs, binding_subs)
+        or any(discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates)
     ):
         sec_details.append(DetailSpec("power_kwh"))
     if _opt_str(opts.get(CONF_CO2_SENSOR)):
@@ -477,6 +495,7 @@ def build_capability_matrix(
     entry: ConfigEntry[Any],
     *,
     active_phase: GrowthPhase | None = None,
+    binding_resolution: TentBindingsResolution | None = None,
 ) -> tuple[CapabilityItem, ...]:
     """Derive a deterministic, importance-sorted 10-subsystem hardware inventory."""
     data = entry.data
@@ -484,41 +503,64 @@ def build_capability_matrix(
     lung_subs = _subentries_of(entry, SUBENTRY_TYPE_LUNG_ROOM)
     lung_sub = lung_subs[0] if lung_subs else None
     irr_subs = _subentries_of(entry, SUBENTRY_TYPE_IRRIGATION_ZONE)
+    binding_subs = _subentries_of(entry, SUBENTRY_TYPE_DEVICE_BINDING)
+    resolution = (
+        binding_resolution
+        if binding_resolution is not None
+        else resolve_tent_bindings(
+            hass,
+            data=data,
+            options=opts,
+            subentries=entry.subentries.values(),
+        )
+    )
 
     # 1. Grow light
-    light_eid = _opt_str(data.get(CONF_GROW_LIGHT))
+    light_binding = next(
+        (b for b in resolution.bindings if b.role is ActuatorRole.GROW_LIGHT),
+        None,
+    )
+    light_eid = (
+        light_binding.control if light_binding is not None else _opt_str(data.get(CONF_GROW_LIGHT))
+    )
     light_tier = _entity_control_tier(hass, light_eid)
     light_details: list[DetailSpec] = []
-    if _opt_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)):
+    if (light_binding is not None and light_binding.power_switch is not None) or _opt_str(
+        data.get(CONF_GROW_LIGHT_POWER_SWITCH)
+    ):
         light_details.append(DetailSpec("zero_watt_relay"))
     if _opt_str(opts.get(CONF_PPFD_SENSOR)):
         light_details.append(DetailSpec("ppfd_sensor"))
-    if light_eid is not None and discover_uis_mode_select(hass, light_eid) is not None:
+    if light_binding is not None and light_binding.mode_select is not None:
         light_details.append(DetailSpec("controller_guard"))
 
     # 2. Exhaust
-    exh_eid = _opt_str(data.get(CONF_EXHAUST_FAN))
+    exhaust_binding = next(
+        (b for b in resolution.bindings if b.role is ActuatorRole.EXHAUST_FAN),
+        None,
+    )
+    exh_eid = (
+        exhaust_binding.control
+        if exhaust_binding is not None
+        else _opt_str(data.get(CONF_EXHAUST_FAN))
+    )
     exh_tier = _entity_control_tier(hass, exh_eid)
     exh_details: list[DetailSpec] = []
     if exh_eid and bool(data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)):
         exh_details.append(DetailSpec("akf_cap"))
-    if _opt_str(data.get(CONF_EXHAUST_MODE_SELECT)) or (
-        exh_eid is not None and discover_uis_mode_select(hass, exh_eid) is not None
-    ):
+    if exhaust_binding is not None and exhaust_binding.mode_select is not None:
         exh_details.append(DetailSpec("controller_guard"))
+    if exhaust_binding is not None and exhaust_binding.power_switch is not None:
+        exh_details.append(DetailSpec("zero_watt_relay"))
 
-    # 3. Circulation
-    raw_circ = data.get(CONF_CIRCULATION_FANS)
-    circ_eids = (
-        [e.strip() for e in raw_circ if isinstance(e, str) and e.strip()]
-        if isinstance(raw_circ, (list, tuple))
-        else []
-    )
+    # 3. Circulation (count resolved physical devices, not raw grouped sub-entities)
+    circ_bindings = [b for b in resolution.bindings if b.role is ActuatorRole.CIRCULATION_FAN]
+    circ_eids = [b.control for b in circ_bindings]
     circ_tier = _best_tier([_entity_control_tier(hass, e) for e in circ_eids])
     circ_details_list: list[DetailSpec] = []
-    if circ_eids:
-        circ_details_list.append(DetailSpec("fans_count", params=(("count", len(circ_eids)),)))
-        if any(discover_uis_mode_select(hass, e) is not None for e in circ_eids):
+    if circ_bindings:
+        circ_details_list.append(DetailSpec("fans_count", params=(("count", len(circ_bindings)),)))
+        if any(b.mode_select is not None for b in circ_bindings):
             circ_details_list.append(DetailSpec("controller_guard"))
     circ_details = tuple(circ_details_list)
 
@@ -606,6 +648,8 @@ def build_capability_matrix(
         opts,
         tent_power_candidates=tent_power_candidates,
         irr_subs=irr_subs,
+        binding_subs=binding_subs,
+        has_binding_power_sensor=any(b.power_sensor is not None for b in resolution.bindings),
     )
 
     raw_items = (
@@ -1073,7 +1117,38 @@ def _collect_climate_recommendations(
         and max(dehum_pct, hum_pct, cool_pct, sat_hum_pct, conflict_pct) >= 10.0
     ):
         recs.append(HardwareRecommendation(code="add_lung_room_sensors", priority="P3"))
+    strat_pct = _bounded_pct(unmet_demand.stratification_hours, observed)
+    if strat_pct >= DEFAULT_STRATIFICATION_ADVISOR_PCT:
+        recs.append(
+            HardwareRecommendation(
+                code="vertical_stratification_detected",
+                priority="P3",
+                observed_pct=strat_pct,
+                observed_hours=observed,
+            )
+        )
     return recs, suppressed_room_ok
+
+
+def _is_missing_canopy_probe_assignment(entry: ConfigEntry[Any]) -> bool:
+    """Return True when explicit sensor placements leave no canopy temp/RH probe assigned."""
+    raw_placements = entry.options.get(CONF_SENSOR_PLACEMENTS)
+    if not isinstance(raw_placements, Mapping) or not raw_placements:
+        return False
+    has_climate_probes = False
+    for list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
+        raw_list = entry.data.get(list_key, ())
+        valid_ids = [
+            eid.strip() for eid in (raw_list or ()) if isinstance(eid, str) and eid.strip()
+        ]
+        for idx, eid in enumerate(valid_ids):
+            has_climate_probes = True
+            if (
+                resolve_sensor_placement(eid, index=idx, sensor_placements=raw_placements)
+                is SensorPlacement.CANOPY
+            ):
+                return False
+    return has_climate_probes
 
 
 def evaluate_setup_advisor(
@@ -1088,7 +1163,18 @@ def evaluate_setup_advisor(
     status_entity_id: str | None = None,
 ) -> SetupAdvisorReport:
     """Build capability matrix and evidence-based, brand-neutral hardware recommendations."""
-    capabilities = build_capability_matrix(hass, entry, active_phase=active_phase)
+    binding_resolution = resolve_tent_bindings(
+        hass,
+        data=entry.data,
+        options=entry.options,
+        subentries=entry.subentries.values(),
+    )
+    capabilities = build_capability_matrix(
+        hass,
+        entry,
+        active_phase=active_phase,
+        binding_resolution=binding_resolution,
+    )
     cap_by_key = {c.key: c for c in capabilities}
     recs: list[HardwareRecommendation] = []
     suppressed_room_ok: set[str] = set()
@@ -1098,6 +1184,19 @@ def evaluate_setup_advisor(
         entry.options.get(CONF_LEAK_SENSOR)
     ):
         recs.append(HardwareRecommendation(code="add_leak_sensor", priority="P0"))
+
+    if binding_resolution.ambiguous_groups:
+        recs.append(
+            HardwareRecommendation(
+                code="ambiguous_device_binding",
+                priority="P3",
+                event_count=len(binding_resolution.ambiguous_groups),
+            )
+        )
+
+    # Immediate hint when explicit placements leave no canopy probe for P3/P1/P0 control.
+    if _is_missing_canopy_probe_assignment(entry):
+        recs.append(HardwareRecommendation(code="no_canopy_probe_assigned", priority="P3"))
 
     outdoor_eid = _opt_str(entry.options.get(CONF_OUTDOOR_WEATHER_ENTITY))
     outdoor_hum_eid = _opt_str(entry.options.get(CONF_OUTDOOR_HUMIDITY_SENSOR))

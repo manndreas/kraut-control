@@ -9,6 +9,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Multi-plant irrigation duplicate-actuator guard, per-zone custom VWC bands & topology docs:**
+  Added a hard duplicate-actuator validation guard in the `irrigation_zone`
+  subentry flow (`actuator_already_assigned`) preventing two irrigation zones
+  — on the same growbox or across multiple growboxes — from binding the same
+  pump or solenoid valve entity. Added an optional collapsed **Custom VWC band**
+  section (`custom_vwc_low_pct` / `custom_vwc_high_pct`, `5–95%`, minimum `3%`
+  spread, clearable back to the substrate preset) per `irrigation_zone`
+  subentry, applied across both Veg and Flower in `engine/irrigation.py`,
+  `coordinator/irrigation.py`, `coordinator/tick.py` action hints, and
+  `kraut-control-irrigation-card` (labeled **Custom `low–high%`** on the VWC
+  gauge while preserving all five flood/dry-run/daily-cap/`ΔVWC` safety
+  layers unchanged). Documented multi-plant pump/solenoid topologies in
+  `docs/IRRIGATION.md` and per-zone custom VWC bands in bilingual Field Guide
+  Chapter 04.
+
+- **Canopy circulation wind-effect variation, proportional stratification boost & airflow docs:**
+  Added the opt-in `EntityCategory.CONFIG` switch **Canopy breeze variation**
+  (`circulation_breeze_variation`, default `off`, created when at least one
+  variable/stepped circulation fan is configured and surfaced in the
+  *Devices & Control* Airflow section) applying a deterministic `P3` sinusoidal
+  gust wave (`±15%`, `6 min` period, quantized to `5%` steps to protect
+  MQTT/Zigbee/PWM buses) strictly to variable/stepped fans (never duty-cycling
+  binary `switch.*` fans via `ActuatorStateSnapshot.is_binary`), always clamped
+  within `[effective_min_circ, comfort_max_circ]` (preserving the `20%`
+  flowering anti-stagnation floor, quiet-hours cap, and Drying `25%`
+  anti-case-hardening lock, and yielding immediately to boosts and `P1`
+  overrides). Upgraded `P3` vertical stratification mixing
+  (`stratification_mixing_boost`) to scale proportionally (`+15..+30 pp` in
+  `5%` steps) with `ΔT`/`ΔRH` severity while surfacing active `LimitInfo` caps
+  (`quiet_hours` / `user_max` / `drying_cap`) and localized reasons
+  (`canopy_breeze_variation`) in **Regulated Devices**, and documented the full
+  circulation hierarchy in `docs/CONTROLS.md`, `docs/PHASES_AND_VPD.md`,
+  `docs/dev/ENGINE_OVERVIEW.md`, and bilingual Field Guide Chapter 03.
+
+- **Per-device sensor placement, per-channel safety fusion, and vertical stratification (`STORAGE_MINOR_VERSION` 20):**
+  Added a dynamic **Sensor Placement** options step (`sensor_placements`,
+  grouped per physical HA device so paired temperature/humidity probes share
+  one dropdown) supporting `canopy`, `upper`, `lower`, `controller_probe`, and
+  `monitor_only` (retiring unused `ambient`; existing setups without explicit
+  placements keep list-order defaults with zero migration). Upgraded
+  `engine/fusion.py`, `engine/controller.py`, `engine/climate_plan.py`, and
+  `coordinator/read_models.py` with per-channel semantics: `P3` control keeps
+  `fusion_strategy` (`average` / `canopy_priority` / `worst_case`), `P1`
+  mold/dew-point always evaluates worst-case across `canopy` + `lower` (never
+  less conservative than fused readings), `P1`/`P0` thermal dimming/shutoff
+  uses `canopy` probes first with deterministic fallback
+  (`upper → controller_probe → lower`) and `sensor_degraded` when canopy probes
+  fail, and `monitor_only` probes are strictly excluded from fusion, outlier
+  rejection, safety guards, and unavailable-sensor fault alerts. Added vertical
+  stratification detection (`ΔT > 3.0 °C` or `ΔRH > 10.0%` top↔bottom) driving
+  a gentle bounded `P3` circulation mixing boost (`stratification_mixing_boost`,
+  respecting quiet hours and Drying caps) plus Setup Advisor hints
+  (`no_canopy_probe_assigned` immediate, `vertical_stratification_detected`
+  post-warmup). Extended `kraut-control-climate-chart-card` with a subtle
+  control-probe min–max spread band, an optional **"Sensors"** legend toggle
+  overlaying per-placement Recorder lines (zero extra persistence), and a
+  compact `ΔT` stratification chip, added a **Climate Sensors** placement list
+  to `kraut-control-actuators-card` (*Devices & Control*), and expanded
+  bilingual Field Guide Chapters 03 and 10 with multi-probe placement guidance.
+
+- **Unified Device Bindings & cross-device actuator wiring (`device_binding` subentry):**
+  Introduced the pure `DeviceBinding` model (`bindings.py`), generalized
+  `SwitchedPowerAdapter` (keeping `SwitchedDimmerAdapter` as a backwards-compatible
+  alias) and `ModeGuardedAdapter` (`adapters/composite.py`), and routed all tent
+  actuators through a single composable builder (`resolve_tent_bindings` /
+  `build_adapter_from_binding` in `adapters/factory.py`) with port/stem
+  power-sensor matching on multi-outlet devices, automatic same-device
+  slot-grouping for multi-entity lists (such as `circulation_fans` sharing one
+  HA device), a duplicate-control guard preventing entities consumed as
+  `mode_select` or `power_switch` from spawning standalone actuators, and an
+  immediate **Setup Advisor** `ambiguous_device_binding` hint when a shared
+  device cannot be grouped unambiguously. Added the internal **Device Wiring**
+  (`device_binding`) subentry (no extra Home Assistant device created) to link
+  cross-device `mode_select`, `power_switch`, `power_sensor`, and an optional
+  display name onto any configured growbox actuator, and harmonized the
+  collapsed **Advanced** light and exhaust sections in setup/reconfigure with
+  `grow_light_mode_select` and `exhaust_power_switch`.
+
 - **Phase-aware electricity forecast & gain-aware Lung-Room pre-cooling (`STORAGE_MINOR_VERSION` 19):**
   Upgraded `project_run_electricity_cost` (`engine/profiles.py`) from a flat
   run-average to phase-aware light-index scaling (`L = intensity% × hours_on /

@@ -147,12 +147,13 @@ $$
 
 Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py).
 
-1. **Physical bounds check:** Rejects non-finite or out-of-range samples (`[-40, +70] °C`, `[1, 100]% RH`).
-2. **Median outlier filter (`>= 3` probes):** Computes the median $m$ across plausible probes and rejects any sensor deviating by more than `±4.0 °C` or `±12.0% RH` from $m$ — catching a fallen probe or wet sensor without losing control.
-3. **Fusion strategy:**
-   - `AVERAGE`: arithmetic mean of surviving probes
-   - `CANOPY_PRIORITY`: weighted mean with weights `canopy = 3.0`, `controller_probe = 1.5`, `lower = 1.0`, `ambient = 1.0`
-   - `WORST_CASE`: conservative maximum across surviving probes
+1. **Placement isolation & physical bounds:** Probes marked `monitor_only` are excluded before fusion, outlier filtering, and fault checks (they remain visible in charts only). Plausible control probes must lie within `[-40, +70] °C` and `[1, 100]% RH`.
+2. **Median outlier filter (`>= 3` probes):** Computes the median $m$ across plausible control probes and rejects any sensor deviating by more than `±4.0 °C` or `±12.0% RH` from $m$ — catching a fallen probe or wet sensor without losing control.
+3. **Per-channel semantics & `P3` fusion strategy:**
+   - **Control (`P3` Leaf VPD / temperature):** Combines active control probes via `AVERAGE` (arithmetic mean), `CANOPY_PRIORITY` (weighted mean: `canopy = 3.0`, `controller_probe = 1.5`, `upper = 1.0`, `lower = 1.0`), or `WORST_CASE` (maximum).
+   - **Mold & dew-point guard (`P1`):** Always evaluates conservatively using the highest RH and lowest temperature across active `canopy` + `lower` probes (never less protective than the fused `P3` reading).
+   - **Thermal light dimming & shutoff (`P1`/`P0`):** Uses active `canopy` probes first; if all canopy probes go offline or stale, falls back deterministically (`upper → controller_probe → lower`, never `monitor_only`) and flags `sensor_degraded`.
+4. **Vertical stratification detection:** When probes exist at distinct vertical levels (`upper`/`canopy` vs. `lower`, or `upper` vs. `canopy`), KrautControl tracks `ΔT` and `ΔRH` top-to-bottom. Sustained gradients above `3.0 °C` or `10.0% RH` trigger a gentle bounded `P3` circulation mixing boost (respecting quiet hours and Drying airflow caps) and a post-warmup Setup Advisor tip.
 
 ## PI Exhaust Control, Anti-Windup & Deterministic Priorities
 

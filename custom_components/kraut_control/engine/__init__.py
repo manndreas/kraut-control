@@ -25,7 +25,7 @@ from .controller import (
     evaluate_tick,
     reconcile_lung_room_assist,
 )
-from .fusion import fuse_sensor_samples, fuse_zone_environment
+from .fusion import fuse_sensor_samples, fuse_zone_environment, is_zone_stratified
 from .irrigation import (
     IrrigationMode,
     IrrigationZoneConfig,
@@ -34,6 +34,7 @@ from .irrigation import (
     IrrigationZoneStatus,
     IrrigationZoneTelemetry,
     evaluate_irrigation_zone,
+    has_custom_vwc_band,
     resolve_zone_vwc_band,
 )
 from .models import (
@@ -262,8 +263,10 @@ __all__ = [
     "evaluate_ventilation_feasibility",
     "fuse_sensor_samples",
     "fuse_zone_environment",
+    "is_zone_stratified",
     "get_phase_profile",
     "get_substrate_profile",
+    "has_custom_vwc_band",
     "integrate_dli_step",
     "interpolate_dim_curve_watts",
     "LIGHT_LEAK_EVENT_CODES",

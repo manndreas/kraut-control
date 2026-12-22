@@ -21,17 +21,20 @@ from ..bindings import (
     collect_referenced_sensor_entities,
 )
 from ..const import (
+    CONF_BINDING_CONTROL_ENTITY,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
@@ -131,6 +134,9 @@ def _can_unbind_entity(
         elif sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER:
             if sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR) == old_entity_id:
                 return False
+        elif sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
+            if sub.data.get(CONF_BINDING_CONTROL_ENTITY) == old_entity_id:
+                return False
 
     # Lung-room unbinds mirror to sibling growboxes sharing the room, so block unbinding
     # if any sibling relies on old_entity_id as its sole remaining temp/humidity sensor.
@@ -155,6 +161,13 @@ def _replace_entity_in_mapping(
             replaced = [new_entity_id if item == old_entity_id else item for item in val]
             mapping[key] = list(dict.fromkeys(replaced))
             changed = True
+        elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
+            # Carry the old probe's placement onto the replacement unless already assigned.
+            updated = dict(val)
+            placement = updated.pop(old_entity_id)
+            updated.setdefault(new_entity_id, placement)
+            mapping[key] = updated
+            changed = True
     return changed
 
 
@@ -171,6 +184,14 @@ def _remove_entity_in_mapping(
             remaining = [item for item in val if item != old_entity_id]
             if remaining:
                 mapping[key] = remaining
+            else:
+                mapping.pop(key, None)
+            changed = True
+        elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
+            updated = dict(val)
+            updated.pop(old_entity_id, None)
+            if updated:
+                mapping[key] = updated
             else:
                 mapping.pop(key, None)
             changed = True

@@ -71,7 +71,13 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
 
     menu = await hass.config_entries.options.async_init(entry.entry_id)
     assert menu.get("type") is FlowResultType.MENU
-    assert menu.get("menu_options") == ["tuning", "auxiliary_sensors", "camera", "manage_run"]
+    assert menu.get("menu_options") == [
+        "tuning",
+        "sensor_placements",
+        "auxiliary_sensors",
+        "camera",
+        "manage_run",
+    ]
 
     tuning_form = await hass.config_entries.options.async_configure(
         str(menu["flow_id"]),

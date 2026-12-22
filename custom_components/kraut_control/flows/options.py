@@ -34,6 +34,7 @@ from ..const import (
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
+    CONF_SENSOR_PLACEMENTS,
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
@@ -44,7 +45,7 @@ from ..const import (
     SECTION_POWER_AND_LUX,
     SECTION_QUIET_HOURS,
 )
-from ..engine.models import GrowthPhase, OperatingMode
+from ..engine.models import GrowthPhase, OperatingMode, SensorPlacement
 from ..models import KrautControlRuntimeData
 from ..persistence import KrautControlStore
 from ..runs.entry_runs import async_finish_run_for_entry, async_start_new_run_for_entry
@@ -53,8 +54,10 @@ from .helpers import (
     build_options_auxiliary_sensors_schema,
     build_options_camera_schema,
     build_options_finish_run_schema,
+    build_options_sensor_placements_schema,
     build_options_start_new_run_schema,
     build_options_tuning_schema,
+    build_sensor_placement_groups,
 )
 from .selectors import flatten_sections
 
@@ -92,11 +95,49 @@ class KrautControlOptionsFlow(OptionsFlow):
     """Progressive-disclosure OptionsFlow split into tuning, sensors, camera, and run lifecycle."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Present a clean 4-item menu rather than an overwhelming wall of settings."""
+        """Present a clean 5-item menu rather than an overwhelming wall of settings."""
         del user_input
         return self.async_show_menu(
             step_id="init",
-            menu_options=["tuning", "auxiliary_sensors", "camera", "manage_run"],
+            menu_options=[
+                "tuning",
+                "sensor_placements",
+                "auxiliary_sensors",
+                "camera",
+                "manage_run",
+            ],
+        )
+
+    async def async_step_sensor_placements(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Assign physical placement per probe device for control, safety, and stratification."""
+        groups = build_sensor_placement_groups(
+            self.hass,
+            self.config_entry.data,
+            self.config_entry.options,
+        )
+        if user_input is not None:
+            placements: dict[str, str] = {}
+            for group in groups:
+                chosen = _safe_enum(
+                    SensorPlacement,
+                    user_input.get(group.field_key),
+                    group.default_placement,
+                )
+                for eid in group.entity_ids:
+                    placements[eid] = chosen.value
+            cleaned = dict(self.config_entry.options)
+            if placements:
+                cleaned[CONF_SENSOR_PLACEMENTS] = placements
+            else:
+                cleaned.pop(CONF_SENSOR_PLACEMENTS, None)
+            return self.async_create_entry(title="", data=cleaned)
+
+        return self.async_show_form(
+            step_id="sensor_placements",
+            data_schema=build_options_sensor_placements_schema(groups),
         )
 
     async def async_step_tuning(

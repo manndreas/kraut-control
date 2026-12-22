@@ -299,6 +299,9 @@
       "auto_tending_enabled": {
         "default": "mdi:door-sliding-lock"
       },
+      "circulation_breeze_variation": {
+        "default": "mdi:weather-windy-variant"
+      },
       "inspection_dim_enabled": {
         "default": "mdi:brightness-6"
       },

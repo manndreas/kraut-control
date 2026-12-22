@@ -33,6 +33,15 @@
         "worst_case": "Worst-Case / Spitzenwert-Schutz"
       }
     },
+    "sensor_placement": {
+      "options": {
+        "canopy": "Blätterdach (Hauptregelung & Übertemperaturschutz)",
+        "upper": "Oben (nahe Lampe / Abluft)",
+        "lower": "Unten (unter dem Blätterdach / nahe Substrat)",
+        "controller_probe": "Controller-Sonde (integrierter Zelt-Controller)",
+        "monitor_only": "Nur Überwachung (nur Diagramm & UI, nicht für Regelung)"
+      }
+    },
     "standby_release_policy": {
       "options": {
         "release_only": "Steuerung freigeben (Hausautomation übernimmt)",
@@ -176,24 +185,28 @@
         },
         "sections": {
           "advanced_light": {
-            "name": "Erweitert: Separater Netzschalter für die Grow-Lampe",
-            "description": "Optionaler vorgeschalteter Smart-Plug oder Relais in Kombination mit einem 0-10V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase.",
+            "name": "Erweitert: Lampen-Controller-Modus & Netzschalter",
+            "description": "Optionale Modus-Entität eines externen Controllers oder vorgeschalteter Smart-Plug/Relais für einen 0-10V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase (einen eigenen Leistungssensor kannst du unter Zusatzsensoren oder Geräte-Verknüpfung hinterlegen).",
             "data": {
+              "grow_light_mode_select": "Controller-Modus-Auswahl (optional)",
               "grow_light_power_switch": "Vorgeschalteter Lampen-Netzschalter (optional)"
             },
             "data_description": {
+              "grow_light_mode_select": "Optionale Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
               "grow_light_power_switch": "Smart-Plug oder Relais, das vor dem Hochdimmen eingeschaltet und in der Dunkelphase komplett getrennt wird (kein Standby oder Nachglimmen)."
             }
           },
           "advanced_exhaust": {
-            "name": "Erweitert: Externer Abluft-Controller & Watt-Überwachung",
-            "description": "Optionale Felder für externe UIS-/Smart-Controller oder einen eigenen Leistungssensor für die Abluft.",
+            "name": "Erweitert: Abluft-Controller-Modus, Netzschalter & Watt-Sensor",
+            "description": "Optionale Felder für externe UIS-/Smart-Controller, einen vorgeschalteten Netzschalter oder einen eigenen Leistungssensor für die Abluft.",
             "data": {
               "exhaust_mode_select": "Controller-Modus-Auswahl (optional)",
+              "exhaust_power_switch": "Vorgeschalteter Abluft-Netzschalter (optional)",
               "exhaust_power_sensor": "Leistungssensor Abluft (optional)"
             },
             "data_description": {
               "exhaust_mode_select": "Optionale Modus-Entität eines externen Controllers zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
+              "exhaust_power_switch": "Optionaler vorgeschalteter Smart-Plug oder Relais, das vor dem Hochregeln eingeschaltet und bei 0 % sauber getrennt wird.",
               "exhaust_power_sensor": "Optionaler Watt-Sensor zur Funktionsüberwachung der Abluft."
             }
           }
@@ -231,13 +244,18 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Wähle, ob du Regelparameter anpassen, optionale Sensoren verknüpfen, Kamera & Zeitraffer einrichten oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
+        "description": "Wähle, ob du Regelparameter anpassen, Sensorpositionen zuweisen, optionale Sensoren verknüpfen, Kamera & Zeitraffer einrichten oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
         "menu_options": {
           "tuning": "Regelung, Blatt-VPD & Nachtruhe",
+          "sensor_placements": "Sensorpositionierung (Blätterdach / Oben / Unten)",
           "auxiliary_sensors": "Optionale Zusatzsensoren",
           "camera": "Kamera & Zeitraffer",
           "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
         }
+      },
+      "sensor_placements": {
+        "title": "Sensorpositionierung",
+        "description": "Lege für jede physische Temperatur-/Feuchtesonde fest, wo sie im Zelt hängt. Blätterdach-Sonden steuern P3-Blatt-VPD und P1/P0-Übertemperaturschutz; Blätterdach + Unten überwachen P1-Schimmel-/Taupunktschutz; Nur-Überwachung-Sonden erscheinen nur im Diagramm ohne Einfluss auf Regelung oder Sicherheit."
       },
       "tuning": {
         "title": "Regelung, Blatt-VPD & Nachtruhe",
@@ -250,7 +268,7 @@
           "electricity_price_per_kwh": "Strompreis pro kWh"
         },
         "data_description": {
-          "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt. „Blätterdach-Priorität“ gewichtet jeweils den ersten ausgewählten Temperatur- und Luftfeuchtesensor 3× stärker als weitere Sonden.",
+          "fusion_strategy": "Gewichtung mehrerer Regelsonden im Zelt für P3-Klimaziele. Schutzfunktionen bleiben immer konservativ (P1-Schimmelschutz prüft Blätterdach + Unten; P1/P0-Temperaturschutz prüft zuerst Blätterdach; Nur-Überwachung-Sonden werden ausgeschlossen).",
           "autoflower_hours_on": "Lichtstunden pro Tag über alle Wachstums- und Blütephasen bei Autoflowers.",
           "propagation_dome_used": "Erlaubt höhere Sämlings-Sollwerte ohne Sättigung des Zelt-Aktivkohlefilters.",
           "manual_hold_minutes": "Minuten, für die ein manuell verstellter Aktor pausiert, bevor der Autopilot übernimmt.",
@@ -692,6 +710,18 @@
                 "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Eigenes VWC-Zielband (optional)",
+              "description": "Beide Felder leer lassen, um das phasenabhängige Vegi-/Blüte-Profil des Substrats zu nutzen, oder beide Grenzen für ein sonden- bzw. topfspezifisches Band setzen.",
+              "data": {
+                "custom_vwc_low_pct": "Eigene untere VWC-Grenze (Dryback-Auslöser)",
+                "custom_vwc_high_pct": "Eigene obere VWC-Grenze (Impuls-Stoppziel)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
+                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
+              }
+            },
             "irrigation_sensors": {
               "name": "Tank-, Pumpen- & Nährlösungs-Sensoren",
               "description": "Optionale Trockenlaufschutz-Sonden sowie EC-, pH- und Wassertemperatursensoren.",
@@ -746,6 +776,18 @@
                 "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
               }
             },
+            "irrigation_custom_vwc": {
+              "name": "Eigenes VWC-Zielband (optional)",
+              "description": "Beide Felder leer lassen, um das phasenabhängige Vegi-/Blüte-Profil des Substrats zu nutzen, oder beide Grenzen für ein sonden- bzw. topfspezifisches Band setzen.",
+              "data": {
+                "custom_vwc_low_pct": "Eigene untere VWC-Grenze (Dryback-Auslöser)",
+                "custom_vwc_high_pct": "Eigene obere VWC-Grenze (Impuls-Stoppziel)"
+              },
+              "data_description": {
+                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
+                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
+              }
+            },
             "irrigation_sensors": {
               "name": "Tank-, Pumpen- & Nährlösungs-Sensoren",
               "description": "Optionale Trockenlaufschutz-Sonden sowie EC-, pH- und Wassertemperatursensoren.",
@@ -771,9 +813,12 @@
         "invalid_name": "Bitte einen gültigen Zonennamen eingeben.",
         "name_already_exists": "Eine Bewässerungszone mit diesem Namen existiert für diese Growbox bereits.",
         "actuator_required": "Bitte einen Pumpenschalter oder ein Magnetventil auswählen.",
+        "actuator_already_assigned": "Diese Pumpe oder dieses Magnetventil ist bereits einer anderen Bewässerungszone zugewiesen. Nutze pro Zone eine eigene Pumpe oder ein eigenes Ventil, damit sich zwei Regler nicht gegenseitig schalten.",
         "moisture_sensor_required": "Bitte einen Bodenfeuchtesensor für den Bodenfeuchte-Autopiloten auswählen.",
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
-        "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein."
+        "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein.",
+        "custom_vwc_pair_required": "Bitte entweder beide eigenen VWC-Grenzen (Unter- und Obergrenze) angeben oder beide leer lassen, um das Substrat-Profil zu nutzen.",
+        "invalid_custom_vwc_range": "Die eigenen VWC-Grenzen müssen zwischen 5 % und 95 % liegen und mindestens 3 % Abstand zueinander haben."
       },
       "abort": {
         "reconfigure_successful": "Bewässerungszone wurde aktualisiert."
@@ -943,6 +988,62 @@
       },
       "abort": {
         "reconfigure_successful": "Curing-Behälter wurde aktualisiert."
+      }
+    },
+    "device_binding": {
+      "entry_type": "Geräte-Verknüpfung",
+      "initiate_flow": {
+        "user": "Geräte-Verknüpfung hinzufügen",
+        "reconfigure": "Geräte-Verknüpfung bearbeiten"
+      },
+      "step": {
+        "user": {
+          "title": "Geräteübergreifende Aktor-Verknüpfung hinzufügen",
+          "description": "Verknüpfe einen separaten Smart-Plug, eine Controller-Modus-Auswahl oder einen externen Leistungssensor mit einem vorhandenen Growbox-Aktor, damit KrautControl sie als ein physisches Gerät steuert (es wird kein zusätzliches Home-Assistant-Gerät angelegt).",
+          "data": {
+            "control_entity": "Primäre Aktor-Steuerentität",
+            "binding_name": "Eigener Anzeigename (optional)",
+            "mode_select": "Controller-Modus-Auswahl (optional)",
+            "power_switch": "Vorgeschalteter Netzschalter / Smart-Plug (optional)",
+            "power_sensor": "Eigener Leistungssensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
+            "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
+            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
+            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
+            "power_sensor": "Eigener Watt-Sensor (W), der diesem physischen Aktor für Störungserkennung und Energie-Aufschlüsselung zugeordnet wird."
+          }
+        },
+        "reconfigure": {
+          "title": "Geräte-Verknüpfung bearbeiten",
+          "description": "Geräteübergreifende Hilfsentitäten für diesen physischen Aktor anpassen.",
+          "data": {
+            "control_entity": "Primäre Aktor-Steuerentität",
+            "binding_name": "Eigener Anzeigename (optional)",
+            "mode_select": "Controller-Modus-Auswahl (optional)",
+            "power_switch": "Vorgeschalteter Netzschalter / Smart-Plug (optional)",
+            "power_sensor": "Eigener Leistungssensor (optional)"
+          },
+          "data_description": {
+            "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
+            "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
+            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
+            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
+            "power_sensor": "Eigener Watt-Sensor (W), der diesem physischen Aktor für Störungserkennung und Energie-Aufschlüsselung zugeordnet wird."
+          }
+        }
+      },
+      "error": {
+        "control_required": "Bitte eine konfigurierte Aktor-Steuerentität auswählen.",
+        "control_already_bound": "Für diesen Aktor existiert bereits eine Geräte-Verknüpfung. Bitte den vorhandenen Eintrag bearbeiten.",
+        "wiring_slot_required": "Mindestens eine Hilfsentität (Modus-Auswahl, Netzschalter oder Leistungssensor) muss verknüpft werden.",
+        "self_binding_not_allowed": "Eine Hilfsentität darf nicht mit der primären Steuerentität identisch sein.",
+        "power_switch_on_switch_control": "Ein vorgeschalteter Netzschalter kann nicht mit einer switch.*-Primärentität kombiniert werden."
+      },
+      "abort": {
+        "no_actuators_configured": "Bitte zuerst mindestens einen Growbox-Aktor konfigurieren, bevor eine Geräte-Verknüpfung angelegt wird.",
+        "reconfigure_successful": "Geräte-Verknüpfung wurde aktualisiert."
       }
     }
   },
@@ -1223,6 +1324,9 @@
     "switch": {
       "quiet_hours_enabled": {
         "name": "Nachtruhe-Zeitplan"
+      },
+      "circulation_breeze_variation": {
+        "name": "Umluft-Windvariation"
       },
       "lung_room_quiet_hours_enabled": {
         "name": "Raum-Nachtruhe-Zeitplan"

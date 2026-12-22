@@ -24,6 +24,7 @@ SUBENTRY_TYPE_LUNG_ROOM: Final = "lung_room"
 SUBENTRY_TYPE_IRRIGATION_ZONE: Final = "irrigation_zone"
 SUBENTRY_TYPE_PHASE_RECIPE: Final = "phase_recipe"
 SUBENTRY_TYPE_CURING_CONTAINER: Final = "curing_container"
+SUBENTRY_TYPE_DEVICE_BINDING: Final = "device_binding"
 
 # Physical plausibility bounds for environmental sensors
 MIN_VALID_TEMP_C: Final = -40.0
@@ -39,6 +40,11 @@ DEFAULT_IR_LEAF_CLAMP_DELTA_C: Final = 5.0
 DEFAULT_OUTLIER_MAX_DEV_TEMP_C: Final = 4.0
 DEFAULT_OUTLIER_MAX_DEV_RH_PCT: Final = 12.0
 DEFAULT_SENSOR_STALENESS_SECONDS: Final = 3600.0
+DEFAULT_STRATIFICATION_TEMP_DELTA_C: Final = 3.0
+DEFAULT_STRATIFICATION_RH_DELTA_PCT: Final = 10.0
+DEFAULT_STRATIFICATION_BOOST_STEP_PCT: Final = 15.0
+DEFAULT_STRATIFICATION_BOOST_MAX_STEP_PCT: Final = 30.0
+DEFAULT_STRATIFICATION_ADVISOR_PCT: Final = 15.0
 
 # Dew-point & condensation margins
 DEFAULT_MIN_DEW_POINT_SPREAD_C: Final = 2.5
@@ -131,6 +137,10 @@ DEFAULT_DRYING_CIRCULATION_PCT: Final = 25.0
 DEFAULT_HUMIDITY_BOOST_CIRCULATION_PCT: Final = 75.0
 DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT: Final = 20.0
 DEFAULT_QUIET_MAX_CIRCULATION_PCT: Final = 35.0
+DEFAULT_CIRCULATION_BREEZE_VARIATION: Final = False
+DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT: Final = 15.0
+DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS: Final = 360.0
+DEFAULT_BREEZE_VARIATION_STEP_PCT: Final = 5.0
 DEFAULT_MAX_LIGHT_INTENSITY_PCT: Final = 100.0
 DEFAULT_LIGHT_SLEW_PCT_PER_TICK: Final = 2.0
 # ~3500K-4000K full-spectrum white LED approximation (umol/m2/s per lux)
@@ -174,7 +184,7 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 CONFIG_ENTRY_VERSION: Final = 1
 CONFIG_ENTRY_MINOR_VERSION: Final = 7
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 19
+STORAGE_MINOR_VERSION: Final = 20
 MAX_RUN_HISTORY: Final = 25
 MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
 MAX_JOURNAL_TEXT_LENGTH: Final = 1000
@@ -269,11 +279,13 @@ CONF_INITIAL_PHASE: Final = "initial_phase"
 CONF_PHASE_DAY: Final = "phase_day"
 CONF_GROW_LIGHT: Final = "grow_light"
 SECTION_ADVANCED_LIGHT: Final = "advanced_light"
+CONF_GROW_LIGHT_MODE_SELECT: Final = "grow_light_mode_select"
 CONF_GROW_LIGHT_POWER_SWITCH: Final = "grow_light_power_switch"
 CONF_LIGHTS_ON_TIME: Final = "lights_on_time"
 CONF_EXHAUST_FAN: Final = "exhaust_fan"
 SECTION_ADVANCED_EXHAUST: Final = "advanced_exhaust"
 CONF_EXHAUST_MODE_SELECT: Final = "exhaust_mode_select"
+CONF_EXHAUST_POWER_SWITCH: Final = "exhaust_power_switch"
 CONF_EXHAUST_POWER_SENSOR: Final = "exhaust_power_sensor"
 CONF_CARBON_FILTER_INSTALLED: Final = "carbon_filter_installed"
 CONF_CIRCULATION_FANS: Final = "circulation_fans"
@@ -289,6 +301,7 @@ SECTION_EXPERT_OFFSETS: Final = "expert_offsets"
 SECTION_DASHBOARD_EXPORT: Final = "dashboard_export"
 SECTION_POWER_AND_LUX: Final = "power_and_lux"
 CONF_FUSION_STRATEGY: Final = "fusion_strategy"
+CONF_SENSOR_PLACEMENTS: Final = "sensor_placements"
 CONF_IR_LEAF_TEMP_SENSOR: Final = "ir_leaf_temp_sensor"
 CONF_DAY_LEAF_TEMP_OFFSET_C: Final = "day_leaf_temp_offset_c"
 CONF_NIGHT_LEAF_TEMP_OFFSET_C: Final = "night_leaf_temp_offset_c"
@@ -395,6 +408,7 @@ DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C: Final = 10.0
 
 # Subentry: Irrigation Zone
 SECTION_IRRIGATION_SCHEDULE: Final = "irrigation_schedule"
+SECTION_IRRIGATION_CUSTOM_VWC: Final = "irrigation_custom_vwc"
 SECTION_IRRIGATION_SENSORS: Final = "irrigation_sensors"
 CONF_ZONE_NAME: Final = "zone_name"
 CONF_IRRIGATION_ACTUATOR: Final = "irrigation_actuator"
@@ -407,6 +421,11 @@ CONF_INTERVAL_HOURS: Final = "interval_hours"
 CONF_PULSE_SECONDS: Final = "pulse_seconds"
 CONF_MAX_PULSE_WATCHDOG_SECONDS: Final = "max_pulse_watchdog_seconds"
 CONF_DAILY_MAX_SECONDS: Final = "daily_max_seconds"
+CONF_CUSTOM_VWC_LOW_PCT: Final = "custom_vwc_low_pct"
+CONF_CUSTOM_VWC_HIGH_PCT: Final = "custom_vwc_high_pct"
+MIN_CUSTOM_VWC_PCT: Final = 5.0
+MAX_CUSTOM_VWC_PCT: Final = 95.0
+MIN_CUSTOM_VWC_SPAN_PCT: Final = 3.0
 CONF_RESERVOIR_EMPTY_SENSOR: Final = "reservoir_empty_sensor"
 CONF_PUMP_POWER_SENSOR: Final = "pump_power_sensor"
 CONF_EC_SENSOR: Final = "ec_sensor"
@@ -448,6 +467,13 @@ CONF_CONTAINER_TEMP_SENSOR: Final = "container_temp_sensor"
 CONF_BURP_ALERT_RH_PCT: Final = "burp_alert_rh_pct"
 DEFAULT_CURING_CONTAINER_NAME: Final = "Jar 1"
 
+# Subentry: Device Binding (cross-device actuator wiring, internal only)
+CONF_BINDING_NAME: Final = "binding_name"
+CONF_BINDING_CONTROL_ENTITY: Final = "control_entity"
+CONF_BINDING_MODE_SELECT: Final = "mode_select"
+CONF_BINDING_POWER_SWITCH: Final = "power_switch"
+CONF_BINDING_POWER_SENSOR: Final = "power_sensor"
+
 # Runtime tuning & offset keys (exposed via number / switch / select entities)
 OPT_DAY_TEMP_OFFSET_C: Final = "day_temp_offset_c"
 OPT_NIGHT_TEMP_OFFSET_C: Final = "night_temp_offset_c"
@@ -456,6 +482,7 @@ OPT_MIN_EXHAUST_PCT: Final = "min_exhaust_pct"
 OPT_MAX_EXHAUST_PCT: Final = "max_exhaust_pct"
 OPT_MIN_CIRCULATION_PCT: Final = "min_circulation_pct"
 OPT_MAX_CIRCULATION_PCT: Final = "max_circulation_pct"
+OPT_CIRCULATION_BREEZE_VARIATION: Final = "circulation_breeze_variation"
 OPT_MAX_LIGHT_INTENSITY_PCT: Final = "max_light_intensity_pct"
 OPT_LIGHT_INTENSITY_MODE: Final = "light_intensity_mode"
 OPT_SUNRISE_RAMP_MINUTES: Final = "sunrise_ramp_minutes"

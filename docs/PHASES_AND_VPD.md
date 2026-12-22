@@ -83,6 +83,32 @@ leaf temperature converges toward ambient air (`~0.0 °C` offset).
   `T_air ± 5.0 °C` so a misaligned sensor aimed at an LED heatsink or wet soil
   cannot corrupt VPD control.
 
+## Multi-Probe Sensor Placement & Vertical Stratification
+
+When multiple temperature or humidity probes are mounted inside a growbox, you
+can assign each physical probe device under **Configure → Sensor Placement**
+(`canopy`, `upper`, `lower`, `controller_probe`, `monitor_only`; existing
+setups without explicit placements keep the default list-order rule where the
+first probe is `canopy` and subsequent probes are `lower`):
+
+- **Control channel (`P3`):** Applies the configured `fusion_strategy`
+  (`average`, `canopy_priority` with `3.0 / 1.5 / 1.0` weights, or
+  `worst_case`) across active control probes.
+- **Mold & dew-point channel (`P1`):** Always evaluates worst-case (highest RH
+  and lowest temperature) across active `canopy` + `lower` probes — never less
+  conservative than the fused `P3` reading.
+- **Thermal protection channel (`P1`/`P0`):** Evaluates `canopy` probes first
+  so hot lamp-zone exhaust readings (`upper`) do not false-trip dimming, and
+  falls back deterministically (`upper → controller_probe → lower`, never
+  `monitor_only`) with `sensor_degraded` active if all canopy probes fail.
+- **Monitor-only probes:** Strictly excluded from fusion, outlier rejection,
+  safety guards, and unavailable-sensor fault spam; shown in charts and the
+  *Devices & Control* sensor list only.
+- **Vertical stratification (`ΔT > 3.0 °C` or `ΔRH > 10.0%`):** Triggers a
+  proportional, bounded `P3` circulation mixing boost (`+15..+30 pp` in `5%`
+  steps within quiet-hour and Drying caps) and a post-warmup Setup Advisor hint
+  when persistent.
+
 ## 5-Tier Conflict Priority Stack & Anti-Windup
 
 When environmental goals conflict (for example a warm, humid summer night where
@@ -176,10 +202,15 @@ appliances, Lung-Room assist, and unmet-demand counters:
     cooling authority is exhausted and canopy temperature stays `>= 0.8 °C`
     above band, freezing the closed-loop PPFD controller while active and
     keeping `P1`/`P0` thermal protection unchanged.
-  - *Circulation heat boost:* Canopy circulation ramps toward max speed on
-    heat spikes when cooling authority is exhausted (`P3`, respecting quiet
-    hours) or on `P1` thermal overrides while preserving the Drying
-    anti-case-hardening lock.
+  - *Circulation heat, stratification & breeze variation:* Canopy circulation
+    ramps toward max speed on heat spikes when cooling authority is exhausted
+    (`P3`, respecting quiet hours) or on `P1` thermal/mold overrides, scales
+    proportionally (`+15..+30 pp` in `5%` steps) on vertical stratification
+    (`ΔT > 3.0 °C` or `ΔRH > 10.0%`), and optionally applies a deterministic
+    `P3` sinusoidal wind-effect wave (`±15%`, `6 min` period, `5%` steps,
+    variable/stepped fans only — never duty-cycling binary switches) via
+    **Canopy breeze variation** while preserving the `20%` flowering floor and
+    Drying anti-case-hardening lock.
   - *Warm-intake passive heating:* When the Lung Room is warmer than a cold
     tent without worsening high RH, exhaust modulates proportionally to warm
     the tent (`passive_exhaust_heating`) and stages the tent heater behind it

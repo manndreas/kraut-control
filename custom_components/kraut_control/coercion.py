@@ -36,6 +36,17 @@ def safe_float(raw: Any, default: float) -> float:
     return val if math.isfinite(val) else default
 
 
+def opt_float(raw: Any) -> float | None:
+    """Return finite float parsed from ``raw``, or ``None`` on empty/bool/non-finite."""
+    if isinstance(raw, bool) or raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    try:
+        val = float(raw)
+    except TypeError, ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
 def safe_int(raw: Any, default: int) -> int:
     """Return finite int parsed from ``raw`` (accepts ``"24.0"``), else ``default``."""
     if isinstance(raw, bool) or raw is None:

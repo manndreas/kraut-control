@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`, `#34`, `#37`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`, `#25`, `#28`, `#30`, `#34`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -39,18 +39,15 @@ and post-`v1.0` subsystems.
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P1** | **#26** | UX | Settings Hub: one searchable, tiered place for every setting backed by a declarative catalog | `M` / `L` | `Low` → `Medium` | Stage 0–1 read-only (`Low` risk); Stage 2 inline edit |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
-| **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
-| **P3** | **#23** | Sensors | Sensor placement (`canopy` / `upper` / `lower` / `controller_probe` / `monitor_only`) & stratification | `M`–`L` | `Medium` | Short-term doc fix is `UX-03`; pairs with `CG-13`, `#22` |
+| **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
+| **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
 | **P3** | **#24** | Media | Multiple cameras per growbox (named views, per-camera snapshots, journal, timelapse, AI) | `M`–`L` | `Medium` | Dark-period guard must cover every camera; pairs with `TD-37` |
 | **P3** | **#27** | Journal | Editable photos in the journal (caption, star, exclude from timelapse, "add note about photo") | `S`–`M` | `Low` | Builds on existing journal services; pairs with `#24`, `TD-37` |
 | **P3** | **#31** | Export | Export climate time series (hourly LTS, day/night split, `climate.csv`, report sparklines) | `S`–`M` | `Low` | **Depends on** `TD-37` (export JSON Schema & versioning) |
 | **P3** | **#32** | AI / Journal | Save AI Grow Check results to the journal (one click, optional photo, labeled AI-generated) | `S`–`M` | `Low` | Builds on `#27` & `TD-37`; excludes `ai_check` from future AI prompts |
 | **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
 | **P3** | **#35** | Media / UX | Dedicated Camera card (live view, guard-aware snapshot button, recent photo strip, timelapse) | `M` | `Low–Medium` | Replaces plain `picture-entity`; verify dark-period live-view IR |
-| **P3** | **#38** | Climate | Circulation fan control: wind-effect variation (pulse/oscillation), stratification boost, clearer settings | `S` / `M` | `Low–Medium` | Single-probe heat boost is `CG-16`; stratification needs `#23` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
-| **P3** | **#22 (Stage 2)** | Hardware | Unified device bindings: `device_binding` subentry for cross-device wiring (fan + smart plug) | `M` | `Medium` | `CONFIG_ENTRY_MINOR_VERSION` bump after Stage 1 |
 | **P4** | **#29** | Harvest / UX | Harvest readiness assistant (trichome log, flower-day window, optional end-of-dark harvest slot hint) | `S` / `M` | `Low` | Advisory only; includes Field Guide myth-check on pre-harvest timing |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Post-`v1.0`; requires dedicated `P0` flood-safety plan |
@@ -94,22 +91,19 @@ and post-`v1.0` subsystems.
 
 ### 5. Multi-Plant Irrigation: VWC Overrides, Duplicate-Actuator Guard & Shared Master Pump Queue
 
-- **Priority:** `P3` (Stages 1–2) / `P4` (Stage 3) · **Effort:** `S` / `M` /
-  `L` · **Risk:** `Low–Medium` → `High` (`P0` flood safety)
-- **Summary:** Enhance multi-plant setups sharing one growbox in three
-  incremental slices:
-  1. **Docs & duplicate-actuator guard (`S`):** Document multi-plant topologies
-     (individual mini-pumps vs. shared pump + valves) in
-     [docs/IRRIGATION.md](../IRRIGATION.md) and warn in `subentry_flow.py` if
-     two zones bind the same `irrigation_actuator`.
-  2. **Per-zone custom VWC band overrides (`M`):** Allow optional
-     `custom_vwc_low_pct` / `custom_vwc_high_pct` per `irrigation_zone`
-     subentry so plants in the same substrate (or probes with differing
-     calibrations) can target distinct dryback corridors.
-  3. **Shared `master_pump` & sequential zone queue (`L`):** Coordinate one
-     shared upstream pump with `N` per-pot solenoid valves so only one valve
-     opens at a time (constant dripper pressure) with defined valve-before-pump
-     sequencing and shared `P0` flood abort.
+- **Status:** Stages 1 & 2 shipped (multi-plant topology docs in
+  [docs/IRRIGATION.md](../IRRIGATION.md) & Field Guide Ch. 04, hard
+  duplicate-actuator guard across all irrigation zones, and optional per-zone
+  `custom_vwc_low_pct` / `custom_vwc_high_pct` overrides surfaced in the
+  Irrigation card); Stage 3 (shared `master_pump` & sequential zone queue)
+  remains open.
+- **Priority:** `P4` (Stage 3) · **Effort:** `L` (Stage 3) ·
+  **Risk:** `High` (`P0` flood safety)
+- **Remaining Stage 3 scope:**
+  - **Shared `master_pump` & sequential zone queue (`L`):** Coordinate one
+    shared upstream pump with `N` per-pot solenoid valves so only one valve
+    opens at a time (constant dripper pressure) with defined valve-before-pump
+    sequencing and shared `P0` flood abort.
 - **Guardrails:**
   - Stage 3 requires a dedicated `P0` flood-safety plan under `docs/dev/plans/`
     covering reboot persistence, stuck valves, dry-run wattage checks, and
@@ -192,95 +186,16 @@ and post-`v1.0` subsystems.
 
 ### 22. Unified Device Bindings (One Physical Device = One Actuator, Many Entities)
 
-- **Priority:** `P2` (Stage 1) / `P3` (Stage 2) · **Effort:** `M` per stage ·
-  **Risk:** `Medium` (touches light power-switch / dark-period guard path)
-- **Problem:** Physical devices often expose multiple entities (e.g. AC
-  Infinity fan: speed `number`, mode `select`, smart-plug `switch`, power
-  `sensor`), whereas KrautControl binds one entity = one actuator:
-  - Flat lists like `CONF_CIRCULATION_FANS` create one adapter per entity in
-    `adapters/factory.py::build_tent_adapters` (2 fans × 3 entities = 6
-    "devices" in Actuators, energy stats, and fault detection).
-  - Mode `select` and plug `switch` can be driven independently and fight the
-    speed adapter (control-conflict risk).
-  - Multi-entity composition exists only ad hoc for light, exhaust, and a few
-    power sensors; circulation, heater, and cooler rely solely on same-device
-    auto-discovery (which gives up with `>= 2` power sensors and cannot link a
-    separate smart plug).
-- **Target model:** A pure `DeviceBinding` (`role`, `name`, `control`, optional
-  `mode_select`, `power_switch`, `power_sensor`; later `energy_sensor`) and one
-  composable adapter builder: `domain adapter(control)` → wrap in UIS mode
-  guard if `mode_select` → wrap in generic `SwitchedPowerAdapter` (generalized
-  from `SwitchedDimmerAdapter`) if `power_switch` → attach `power_sensor`.
-- **Stages:**
-  1. **Internal model + same-device auto-grouping (`M`, no config change):**
-     Map all existing keys onto `DeviceBinding` (snapshot-identical refactor);
-     auto-merge entities selected for the same role sharing an HA `device_id`
-     by slot (reusing multi-port heuristics; if ambiguous, keep separate and
-     raise a Setup Advisor / Repair hint); add a **duplicate-control guard** so
-     an entity consumed as `mode_select` / `power_switch` never spawns a
-     standalone actuator.
-  2. **Explicit cross-device wiring (`M`, `device_binding` subentry):** For
-     entities spanning different HA devices (fan + smart plug, third-party
-     power meter), add a *"Device wiring"* subentry enriching the matching
-     control entity rather than duplicating it, and harmonize light/exhaust
-     advanced sections to the same three-slot shape.
-     `CONFIG_ENTRY_MINOR_VERSION` bump + `migration.py` only if keys move.
-  3. **Optional long-term (`L`):** Store all actuators uniformly as bindings
-     once Stage 2 proves out.
-- **Rejected:** Dynamic add-another loops in the setup flow (breaks `<= 3`-step
-  setup); requiring HA template fans (loses mode-guard semantics and power
-  attribution; workaround only).
-- **Change checklist:** `bindings.py`, `flows/` + strings/translations,
-  `adapters/{factory,composite}.py`, Actuators card grouping,
-  `docs/CONTROLS.md`, `docs/HARDWARE_RECIPES.md`, Setup Advisor tips, grouping
-  & duplicate-guard tests.
-- **Open questions:** Should a binding create its own HA device or stay
-  internal? Power switch behavior on fans (hard off at 0% vs. manual pause
-  only)? Should `energy_sensor` (`kWh`) replace per-tick `W` integration where
-  available (ties into `#2`)?
-
-### 23. Sensor Placement for Temperature / Humidity Probes
-
-- **Priority:** `P3` · **Effort:** `M`–`L` (3 stages) · **Risk:** `Medium`
-  (changes fused inputs to `P0`/`P1` guards; simulator verification required)
-- **Problem:** `engine/models.py::SensorPlacement` and `engine/fusion.py`
-  already support placement-weighted fusion (`3.0 / 1.0 / 1.5 / 1.0`), but
-  `telemetry.py::read_sensor_list` assigns placement by **list order only**
-  (first probe = `canopy`, rest = `lower`; `controller_probe` and `ambient` are
-  never produced; temp and RH lists are placed independently). See `UX-03` in
-  [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) for the short-term documentation fix
-  and `CG-13` for disagreeing/frozen probe detection.
-- **Placement choices:** `canopy`, `upper` (near lamp/exhaust), `lower` (below
-  canopy / near substrate), `controller_probe`, `monitor_only` (UI only,
-  excluded from control and safety). Retire unused `ambient` (belongs to Lung
-  Room).
-- **Stages:**
-  1. **Config + per-channel engine semantics (`M`):** Dynamic *"Sensor
-     placement"* options step grouped per physical HA device (ties into `#22`),
-     stored as `sensor_placements: {entity_id: placement}` (defaults to current
-     order rule when absent — no migration needed). Per-channel policies:
-     - *Control (`P3` Leaf VPD / temp):* canopy-weighted with fallback.
-     - *Mold / dew-point (`P1`):* worst-case (max RH, min dew-point spread)
-       across `canopy` + `lower` (never less conservative than today).
-     - *Thermal dimming / shutoff (`P1`/`P0`):* canopy-based (`upper` fallback
-       only when no canopy probe exists; verify against Invariant #3).
-     - `monitor_only` excluded from fusion, outlier rejection, and safety.
-  2. **UI (`M`):** Climate History card keeps the fused line bold, adds a
-     subtle min–max spread band across control probes, and a *"Sensors"* legend
-     toggle revealing per-placement lines from HA Recorder history (no new
-     persistence); small `"ΔT top ↔ bottom"` chip when `>= 2` placements exist;
-     probe list with placement in *Devices & Control* + Setup Advisor hint if
-     no canopy probe is configured. Respect `360px` zero-overflow and `UX-01`.
-  3. **Stratification intelligence (`S`–`M`):** Detect vertical stratification
-     (e.g. `ΔT > 3 °C` or `ΔRH > 10%`) → Setup Advisor tip and optional `P3`
-     circulation boost (feeds `#38` Stage 3) + Field Guide placement guide.
-- **Change checklist:** `telemetry.py`, `engine/{fusion,models}.py`, options
-  flow + strings/translations, `bindings.py`, `schemas.py` → `ws_types.ts`,
-  `docs/{PHASES_AND_VPD,SETUP,DASHBOARD}.md`, Field Guide Ch. 3/10, simulator +
-  policy tests.
-- **Open questions:** Keep global `fusion_strategy` as a control-only override
-  or retire it once placements exist? Keep `monitor_only` alerts strictly on
-  `curing_container` subentries?
+- **Status:** Stages 1 & 2 shipped (`DeviceBinding`, `SwitchedPowerAdapter`,
+  `ModeGuardedAdapter`, same-device auto-grouping + duplicate-control guard,
+  `device_binding` internal subentry, harmonized light/exhaust advanced
+  sections); Stage 3 (storing all actuators uniformly as bindings) and optional
+  `energy_sensor` (`kWh`, ties into `#2`) remain open for later evaluation.
+- **Priority:** `P3` (Stage 3 only) · **Effort:** `L` (Stage 3) ·
+  **Risk:** `Low` (Stages 1–2 already active)
+- **Remaining Stage 3 scope:** Store all actuators uniformly as bindings once
+  Stage 2 proves out in real-world setups, and optionally attach `energy_sensor`
+  (`kWh`) alongside `#2`.
 
 ### 24. Multiple Cameras per Growbox
 
@@ -606,34 +521,3 @@ and post-`v1.0` subsystems.
   `README.md`, `docs/dev/DEVELOPER.md`, optional `Dockerfile`/compose.
 - **Open questions:** Docker-only or venv too? Hosting/ops ownership for Stage
   2? Live physics loop vs. deterministic recorded sensor replay?
-
-### 38. Circulation Fan: Wind-Effect Variation & Stratification-Aware Control
-
-- **Priority:** `P3` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `M` ·
-  **Risk:** `Low` → `Medium` (touches mold-defense airflow; never weaken `P1`
-  or `20%` floor)
-- **Current state (`engine/climate_plan.py::_compute_circulation_commands`):**
-  Circulation reacts only to RH (`min` baseline, `max` on RH spike `> target +
-  3%` or `P1` mold risk, `drying_circulation_pct` during drying, quiet-hours
-  cap). No temperature reaction (single-probe heat boost is tracked as `CG-16`),
-  no wind-effect variation, and no dark-period differentiation.
-- **Stages:**
-  1. **Explain & expose (`S`):** Document the 3-level circulation logic in
-     `docs/CONTROLS.md` & Field Guide; surface active reason + active cap
-     (`#25`) in the Actuators card.
-  2. **Wind effect (`M`):** Optional `breeze_variation` (`P3` only): gentle
-     sinusoidal/random variation around baseline (`±15%` over `3–10 min`) for
-     variable fans, or optional bounded duty cycle for on/off fans — strictly
-     respecting write coalescing and minimum step deltas so relays/fans are not
-     worn out. `P1` mold boost, drying cap, and `20%` floor unchanged.
-  3. **Stratification-aware speed (`M`):** When `#23` supplies canopy vs. lower
-     probes, boost circulation on vertical `ΔT`/`ΔRH` before ramping exhaust
-     (quieter and cheaper). Stays off without multi-placement probes.
-  4. **Optional:** Per-phase circulation baseline (gentle in seedling, stronger
-     in flower) instead of one global min/max pair.
-- **Change checklist:** `engine/{climate_plan,models}.py`,
-  `coordinator/config.py`, `flows/*`, number/switch entities,
-  `locale/{en,de}.json`, `docs/CONTROLS.md`, Field Guide, simulator scenarios &
-  `P1`/drying/floor invariant tests.
-- **Open questions:** Wind effect opt-in by default? Separate dark-period
-  circulation setting? Relay wear threshold for duty-cycled on/off fans?

@@ -98,7 +98,7 @@ Lights ON ──[Delay 30–90m]──▶ P1 Ramp (Small Pulses) ──▶ P2 Ma
 | **Coco Coir / Rockwool (Crop Steering)** | `50–68%` | `35–62%` | `12 s` / `4 min` | `90 min` | `180 min` |
 
 > [!IMPORTANT]
-> **Check Soil-Probe Calibration & Field Capacity First:** Budget capacitive DIY probes (ESPHome/Zigbee) often report relative `%` rather than calibrated TDR/FDR `VWC %`. Likewise, saturated stonewool holds `75–85% VWC`, whereas airy `70/30` Coco/Perlite in a fabric pot often hits full field capacity at **`50–60% VWC`** after draining. Check your probe's reading `30 minutes` after a full saturation soak and calibrate it so the upper band is physically reachable — otherwise pulses drain straight out the bottom and trip the `ΔVWC` safety guard (`locked_no_moisture_response`). *(In substrateless DWC/RDWC water culture, skip pulse valves and use KrautControl's read-only reservoir `EC`, `pH`, and `water_temperature` drift monitoring instead.)*
+> **Check Soil-Probe Calibration & Field Capacity First:** Budget capacitive DIY probes (ESPHome/Zigbee) often report relative `%` rather than calibrated TDR/FDR `VWC %`. Likewise, saturated stonewool holds `75–85% VWC`, whereas airy `70/30` Coco/Perlite in a fabric pot often hits full field capacity at **`50–60% VWC`** after draining. Check your probe's reading `30 minutes` after a full saturation soak and calibrate it — or set a per-zone **Custom VWC band** (`5–95%`, at least `3%` spread) inside the Irrigation Zone subentry — so the upper band is physically reachable; otherwise pulses drain straight out the bottom and trip the `ΔVWC` safety guard (`locked_no_moisture_response`). *(In substrateless DWC/RDWC water culture, skip pulse valves and use KrautControl's read-only reservoir `EC`, `pH`, and `water_temperature` drift monitoring instead.)*
 
 ## Root-Zone Temperature
 
@@ -109,7 +109,7 @@ Keep pots and irrigation reservoirs in the **`18–22 °C`** sweet spot:
 
 ## How KrautControl Helps
 
-- **Pulse & Soak Autopilot:** Delivers short pulses separated by soak pauses strictly inside your daytime steering window (never watering in the dark) to prevent channeling and runoff floods.
+- **Pulse & Soak Autopilot & Multi-Plant Zones:** Delivers short pulses separated by soak pauses strictly inside your daytime steering window (never watering in the dark) to prevent channeling and runoff floods — with `1..N` independent zones per growbox (each bound to its own pump or solenoid valve) and optional per-zone **Custom VWC band** overrides for mixed pot sizes or probes with differing calibrations.
 - **5-Layer Flood & Hardware Safety:** Combines floor-leak shutoff (`P0`), empty-reservoir / dry-run pump detection, pulse runtime watchdogs, reboot-persisted daily caps, and closed-loop `ΔVWC` verification (catching slipped drippers or dislodged probes automatically).
 - **Reservoir Drift Alerts:** Tracks optional EC (`0.4–3.2 mS/cm`), pH (`5.4–6.8`), and water temperature (`16–24 °C`) probes with automatic drift warnings.
 

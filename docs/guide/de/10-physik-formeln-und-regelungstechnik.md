@@ -147,12 +147,13 @@ $$
 
 Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py).
 
-1. **Plausibilitätsprüfung:** Verwirft nicht-finite Werte sowie physikalisch unplausible Messungen (`[-40, +70] °C`, `[1, 100]% rF`).
-2. **Median-Ausreißerfilter (`>= 3` Sensoren):** Berechnet den Median $m$ aller plausiblen Sensoren und schließt Ausreißer mit mehr als `±4,0 °C` oder `±12,0% rF` Abweichung automatisch aus — z. B. wenn ein Sensor herunterfällt oder nass wird.
-3. **Fusions-Strategie:**
-   - `AVERAGE`: arithmetischer Mittelwert der verbleibenden Sensoren
-   - `CANOPY_PRIORITY`: gewichteter Mittelwert mit `canopy = 3,0`, `controller_probe = 1,5`, `lower = 1,0`, `ambient = 1,0`
-   - `WORST_CASE`: konservatives Maximum über alle aktiven Sensoren
+1. **Positions-Isolation & Plausibilitätsprüfung:** Als `monitor_only` markierte Sonden werden vor Fusion, Ausreißerfilter und Störungsprüfung strikt ausgeschlossen (sie erscheinen nur im Diagramm). Plausible Regelsonden müssen in `[-40, +70] °C` bzw. `[1, 100]% rF` liegen.
+2. **Median-Ausreißerfilter (`>= 3` Sensoren):** Berechnet den Median $m$ aller plausiblen Regelsonden und schließt Ausreißer mit mehr als `±4,0 °C` oder `±12,0% rF` Abweichung automatisch aus — z. B. wenn ein Sensor herunterfällt oder nass wird.
+3. **Kanal-Semantik & `P3`-Fusionsstrategie:**
+   - **Regelung (`P3` Blatt-VPD / Temperatur):** Kombiniert aktive Regelsonden per `AVERAGE` (arithmetischer Mittelwert), `CANOPY_PRIORITY` (gewichteter Mittelwert: `canopy = 3,0`, `controller_probe = 1,5`, `upper = 1,0`, `lower = 1,0`) oder `WORST_CASE` (Maximum).
+   - **Schimmel- & Taupunktschutz (`P1`):** Bewertet unabhängig von der `P3`-Strategie immer konservativ das Feuchte-Maximum und Temperatur-Minimum über aktive `canopy`- und `lower`-Sonden (niemals schwächer als der fusionierte `P3`-Wert).
+   - **Thermisches Licht-Dimmen & Notabschaltung (`P1`/`P0`):** Nutzt zuerst aktive `canopy`-Sonden; fallen alle Blätterdach-Sonden aus, greift ein deterministischer Fallback (`upper → controller_probe → lower`, niemals `monitor_only`) mit `sensor_degraded`-Markierung.
+4. **Vertikale Schichtungserkennung:** Sind Sonden auf verschiedenen Höhen vorhanden (`upper`/`canopy` vs. `lower` bzw. `upper` vs. `canopy`), erfasst KrautControl `ΔT` und `ΔrF` zwischen oben und unten. Gradienten über `3,0 °C` oder `10,0% rF` aktivieren einen sanften begrenzten `P3`-Umluft-Boost (unter Beachtung von Nachtruhe und Trocknungs-Limit) sowie nach dem Warmup einen Setup-Advisor-Hinweis.
 
 ## PI-Abluftregler, Anti-Windup & Deterministische Prioritäten
 

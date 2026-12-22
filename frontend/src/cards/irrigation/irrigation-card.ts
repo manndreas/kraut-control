@@ -426,7 +426,11 @@ export class KrautControlIrrigationCard extends LitElement {
       zone.vwc_unavailable || zone.vwc_pct === null ? "—" : formatPercent(zone.vwc_pct, 1, lang);
     const lowStr = formatDecimal(gauge.targetLow, 0, lang);
     const highStr = formatDecimal(gauge.targetHigh, 0, lang);
-    const targetText = this._t("vwc_target", { low: lowStr, high: highStr });
+    const isCustomBand = Boolean(zone.custom_vwc_override);
+    const targetText = this._t(isCustomBand ? "vwc_target_custom" : "vwc_target", {
+      low: lowStr,
+      high: highStr,
+    });
 
     const pillMeta: Record<
       "in_band" | "dry" | "wet" | "unavailable",
@@ -447,7 +451,15 @@ export class KrautControlIrrigationCard extends LitElement {
       high: highStr,
     });
     const soilEid = zone.entities.soil_moisture || "";
-    const vwcTooltip = this._t(zone.mode === "interval" ? "vwc_tooltip_interval" : "vwc_tooltip", {
+    const tooltipKey =
+      zone.mode === "interval"
+        ? isCustomBand
+          ? "vwc_tooltip_interval_custom"
+          : "vwc_tooltip_interval"
+        : isCustomBand
+          ? "vwc_tooltip_custom"
+          : "vwc_tooltip";
+    const vwcTooltip = this._t(tooltipKey, {
       low: lowStr,
       high: highStr,
     });

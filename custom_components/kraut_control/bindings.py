@@ -7,11 +7,16 @@ Pure module: it imports only constants, so no layer needs to import ``repairs`` 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, NamedTuple
+from dataclasses import dataclass
+from typing import Any, Literal, NamedTuple
 
 from homeassistant.config_entries import ConfigEntry
 
 from .const import (
+    CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_POWER_SENSOR,
+    CONF_BINDING_POWER_SWITCH,
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -24,7 +29,9 @@ from .const import (
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_EXHAUST_POWER_SWITCH,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_MODE_SELECT,
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
@@ -69,6 +76,42 @@ from .const import (
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
 )
+from .engine.models import ActuatorRole
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceBinding:
+    """Declarative binding of one physical actuator to its Home Assistant entities."""
+
+    role: ActuatorRole
+    control: str
+    actuator_id: str | None = None
+    name: str | None = None
+    mode_select: str | None = None
+    power_switch: str | None = None
+    power_sensor: str | None = None
+    power_sensor_shared: bool = False
+    min_dim_percent: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class AmbiguousDeviceBinding:
+    """Same-device entities that could not be unambiguously auto-grouped by slot."""
+
+    role: ActuatorRole
+    device_id: str
+    entity_ids: tuple[str, ...]
+    reason: Literal["multiple_controls", "ambiguous_auxiliaries"]
+
+
+@dataclass(frozen=True, slots=True)
+class TentBindingsResolution:
+    """Resolved physical tent bindings plus any grouping ambiguities and suppressed duplicates."""
+
+    bindings: tuple[DeviceBinding, ...]
+    ambiguous_groups: tuple[AmbiguousDeviceBinding, ...] = ()
+    suppressed_duplicate_controls: tuple[str, ...] = ()
+
 
 ENTITY_BINDING_DOMAINS: Mapping[str, tuple[str, ...]] = {
     CONF_TEMP_SENSORS: ("sensor",),
@@ -86,14 +129,29 @@ ENTITY_BINDING_DOMAINS: Mapping[str, tuple[str, ...]] = {
     CONF_OUTDOOR_HUMIDITY_SENSOR: ("sensor",),
     CONF_TENT_CAMERA: ("camera", "image"),
     CONF_GROW_LIGHT: ("light", "switch", "number", "select"),
+    CONF_GROW_LIGHT_MODE_SELECT: ("select",),
     CONF_GROW_LIGHT_POWER_SWITCH: ("switch",),
     CONF_EXHAUST_FAN: ("fan", "switch", "number", "select"),
     CONF_EXHAUST_MODE_SELECT: ("select",),
+    CONF_EXHAUST_POWER_SWITCH: ("switch",),
     CONF_CIRCULATION_FANS: ("fan", "switch", "number", "select"),
     CONF_HUMIDIFIER: ("humidifier", "switch", "fan"),
     CONF_DEHUMIDIFIER: ("humidifier", "switch", "fan", "climate"),
     CONF_HEATER: ("climate", "switch"),
     CONF_COOLER: ("climate", "switch", "fan"),
+    CONF_BINDING_CONTROL_ENTITY: (
+        "light",
+        "fan",
+        "switch",
+        "number",
+        "select",
+        "humidifier",
+        "climate",
+        "valve",
+    ),
+    CONF_BINDING_MODE_SELECT: ("select",),
+    CONF_BINDING_POWER_SWITCH: ("switch",),
+    CONF_BINDING_POWER_SENSOR: ("sensor",),
     CONF_ROOM_TEMP_SENSORS: ("sensor",),
     CONF_ROOM_HUMIDITY_SENSORS: ("sensor",),
     CONF_WINDOW_SENSORS: ("binary_sensor",),
@@ -157,6 +215,7 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
             CONF_WATER_TEMP_SENSOR,
             CONF_CONTAINER_HUMIDITY_SENSOR,
             CONF_CONTAINER_TEMP_SENSOR,
+            CONF_BINDING_POWER_SENSOR,
         ):
             val = sub.data.get(single_key)
             if isinstance(val, str) and val:
@@ -170,9 +229,11 @@ def collect_referenced_actuator_entities(entry: ConfigEntry[Any]) -> set[str]:
     refs: set[str] = set()
     for single_key in (
         CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_MODE_SELECT,
         CONF_GROW_LIGHT_POWER_SWITCH,
         CONF_EXHAUST_FAN,
         CONF_EXHAUST_MODE_SELECT,
+        CONF_EXHAUST_POWER_SWITCH,
         CONF_HUMIDIFIER,
         CONF_DEHUMIDIFIER,
         CONF_HEATER,
@@ -194,6 +255,9 @@ def collect_referenced_actuator_entities(entry: ConfigEntry[Any]) -> set[str]:
             CONF_ROOM_HUMIDIFIER,
             CONF_ROOM_CLIMATE,
             CONF_IRRIGATION_ACTUATOR,
+            CONF_BINDING_CONTROL_ENTITY,
+            CONF_BINDING_MODE_SELECT,
+            CONF_BINDING_POWER_SWITCH,
         ):
             val = sub.data.get(sub_key)
             if isinstance(val, str) and val:

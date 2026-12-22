@@ -1,4 +1,4 @@
-"""Composite hardware adapters (AC Infinity UIS, Room Ventilation, and Switched Dimmer)."""
+"""Composite hardware adapters (AC Infinity UIS, Mode Guard, Room Ventilation, Switched Power)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..engine.models import ActuatorCommand, PriorityTier
-from .base import AdapterWriteResult, HardwareAdapter
+from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind
 from .room_ventilation import (
     RoomVentilationAdapter,
     RoomVentilationSnapshot,
@@ -31,9 +31,11 @@ from .room_ventilation import (
 __all__ = [
     "UIS_CONFLICTING_MODES",
     "AcInfinityUisAdapter",
+    "ModeGuardedAdapter",
     "RoomVentilationAdapter",
     "RoomVentilationSnapshot",
     "SwitchedDimmerAdapter",
+    "SwitchedPowerAdapter",
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -270,79 +272,96 @@ class AcInfinityUisAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class SwitchedDimmerAdapter(HardwareAdapter):
-    """Composite adapter pairing a mains power ``switch.*`` with a dimmable ``light``/``number``/``select``.
-
-    Solves the common 0-10V / PWM LED driver quirk where dimming to 0% leaves
-    standby draw or faint LED glow during flowering dark periods: turning off
-    powers down the relay completely, while turning on energizes the relay first
-    and then applies the dimmer level.
-    """
+class ModeGuardedAdapter(HardwareAdapter):
+    """Wrap any domain adapter with an external controller mode ``select.*`` conflict guard."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         *,
-        power_switch_entity_id: str,
-        dimmer_adapter: HardwareAdapter,
+        control_adapter: HardwareAdapter,
+        mode_select_entity_id: str,
+        on_mode_option: str = "On",
+        off_mode_option: str = "Off",
+        auto_takeover_mode: bool = False,
         **kwargs: Any,
     ) -> None:
-        self._power_switch_entity_id = power_switch_entity_id
-        self._dimmer_adapter = dimmer_adapter
+        self._control_adapter = control_adapter
+        self._mode_entity_id = mode_select_entity_id
+        self._on_mode_option = on_mode_option
+        self._off_mode_option = off_mode_option
+        self._auto_takeover_mode = auto_takeover_mode
         super().__init__(hass, **kwargs)
-        # Share tracker after super().__init__() so inner_dimmer emits echo windows without
-        # double-registering its own convergence check (factory passes override_tracker=None).
-        self._dimmer_adapter._override_tracker = self._override_tracker
+        # Share tracker after super().__init__() so inner writes emit echo windows cleanly.
+        self._control_adapter._override_tracker = self._override_tracker
 
     @property
-    def dimmer_adapter(self) -> HardwareAdapter:
-        """Return the inner dimmer adapter paired with the mains power switch."""
-        return self._dimmer_adapter
+    def control_adapter(self) -> HardwareAdapter:
+        """Return the inner domain control adapter."""
+        return self._control_adapter
+
+    @property
+    def mode_entity_id(self) -> str:
+        """Return the external controller mode select entity ID."""
+        return self._mode_entity_id
 
     @property
     def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._power_switch_entity_id, *self._dimmer_adapter.watched_entity_ids)
+        return (*self._control_adapter.watched_entity_ids, self._mode_entity_id)
 
-    @property
-    def mode_entity_id(self) -> str | None:
-        """Return the inner UIS controller mode select entity ID when present."""
-        return self._dimmer_adapter.mode_entity_id
+    def ui_capability_kind(self) -> UiCapabilityKind:
+        return self._control_adapter.ui_capability_kind()
+
+    def _read_preset_mode(self) -> str | None:
+        return self._control_adapter._read_preset_mode()
 
     def has_controller_mode_conflict(self) -> bool:
-        """Delegate UIS autonomous-mode conflict detection to the inner dimmer adapter."""
-        return self._dimmer_adapter.has_controller_mode_conflict()
+        mode_state = self._hass.states.get(self._mode_entity_id)
+        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        return mode_state.state.strip().lower() in UIS_CONFLICTING_MODES
+
+    def _resolve_mode_option(self, mode_state: State | None, preferred: str) -> str:
+        if mode_state is not None:
+            raw_opts = mode_state.attributes.get("options")
+            if isinstance(raw_opts, (list, tuple)):
+                wanted = preferred.strip().lower()
+                for opt in raw_opts:
+                    if str(opt).strip().lower() == wanted:
+                        return str(opt)
+        return preferred
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        sw_state = self._hass.states.get(self._power_switch_entity_id)
-        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return False, None, None
-        if sw_state.state != STATE_ON:
-            return False, 0.0, sw_state.last_changed
-        dim_on, dim_pct, dim_changed = self._dimmer_adapter._read_hardware_state()
-        return dim_on, dim_pct, dim_changed or sw_state.last_changed
+        mode_state = self._hass.states.get(self._mode_entity_id)
+        if (
+            mode_state is not None
+            and mode_state.state.strip().lower() == self._off_mode_option.lower()
+        ):
+            return False, 0.0, mode_state.last_changed
+        return self._control_adapter._read_hardware_state()
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        sw_state = self._hass.states.get(self._power_switch_entity_id)
-        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        mode_state = self._hass.states.get(self._mode_entity_id)
+        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
         level = _finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
-        # When off, relay state is authoritative; the unpowered dimmer may cache old levels.
-        if want_off:
-            return sw_state.state != STATE_ON
-        if sw_state.state != STATE_ON:
+        expected_mode = self._off_mode_option if want_off else self._on_mode_option
+        if mode_state.state.strip().lower() != expected_mode.lower():
             return False
-        return self._dimmer_adapter._is_already_converged(command)
+        return self._control_adapter._is_already_converged(command)
+
+    def sync_sibling_command(self, command: ActuatorCommand) -> None:
+        super().sync_sibling_command(command)
+        self._control_adapter.sync_sibling_command(command)
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         level = _finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
-        # Check inner UIS mode conflict before toggling the mains relay (except P0 cutoffs).
         if (
-            isinstance(self._dimmer_adapter, AcInfinityUisAdapter)
-            and self._dimmer_adapter.has_controller_mode_conflict()
-            and not self._dimmer_adapter._auto_takeover_mode
+            self.has_controller_mode_conflict()
+            and not self._auto_takeover_mode
             and not is_p0_cutoff
         ):
             return AdapterWriteResult(
@@ -350,7 +369,155 @@ class SwitchedDimmerAdapter(HardwareAdapter):
                 mode_conflict=True,
                 reason="ac_infinity_autonomous_mode_conflict",
             )
-        # Track expected on/off only on the relay; the inner dimmer reports numeric/mode states
+
+        ctx = self._new_context()
+        self._control_adapter._active_dispatch_context = ctx
+        try:
+            mode_state = self._hass.states.get(self._mode_entity_id)
+            if want_off:
+                mode_err: Exception | None = None
+                off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
+                try:
+                    await self._hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
+                        blocking=True,
+                        context=ctx,
+                    )
+                except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
+                    mode_err = err
+                res = await self._control_adapter._async_dispatch_command(command)
+                if mode_err is not None:
+                    _LOGGER.warning(
+                        "Controller mode select off failed for %s (%s), but control command ran",
+                        self._actuator_id,
+                        mode_err,
+                    )
+                return res
+
+            if mode_state is None or (
+                mode_state.state.strip().lower() != self._on_mode_option.lower()
+            ):
+                on_opt = self._resolve_mode_option(mode_state, self._on_mode_option)
+                await self._hass.services.async_call(
+                    "select",
+                    "select_option",
+                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": on_opt},
+                    blocking=True,
+                    context=ctx,
+                )
+            return await self._control_adapter._async_dispatch_command(command)
+        finally:
+            self._control_adapter._active_dispatch_context = None
+
+
+class SwitchedPowerAdapter(HardwareAdapter):
+    """Composite adapter pairing an upstream mains power ``switch.*`` with a control adapter.
+
+    Turning off (or commanding ``0%``) powers down the upstream relay completely after
+    best-effort inner control shutoff, preventing standby draw or faint LED glow during
+    flowering dark periods. Turning on energizes the relay first and then applies the
+    control command.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        power_switch_entity_id: str,
+        control_adapter: HardwareAdapter | None = None,
+        dimmer_adapter: HardwareAdapter | None = None,
+        **kwargs: Any,
+    ) -> None:
+        inner = control_adapter if control_adapter is not None else dimmer_adapter
+        if inner is None:
+            msg = "SwitchedPowerAdapter requires control_adapter"
+            raise ValueError(msg)
+        self._power_switch_entity_id = power_switch_entity_id
+        self._control_adapter = inner
+        super().__init__(hass, **kwargs)
+        # Share tracker after super().__init__() so inner_control emits echo windows without
+        # double-registering its own convergence check (factory passes override_tracker=None).
+        self._control_adapter._override_tracker = self._override_tracker
+
+    @property
+    def control_adapter(self) -> HardwareAdapter:
+        """Return the inner control adapter paired with the mains power switch."""
+        return self._control_adapter
+
+    @property
+    def dimmer_adapter(self) -> HardwareAdapter:
+        """Return the inner control adapter (legacy alias for grow-light dimmers)."""
+        return self._control_adapter
+
+    @property
+    def power_switch_entity_id(self) -> str:
+        """Return the upstream mains power switch entity ID."""
+        return self._power_switch_entity_id
+
+    @property
+    def watched_entity_ids(self) -> tuple[str, ...]:
+        return (self._power_switch_entity_id, *self._control_adapter.watched_entity_ids)
+
+    @property
+    def mode_entity_id(self) -> str | None:
+        """Return the inner controller mode select entity ID when present."""
+        return self._control_adapter.mode_entity_id
+
+    def ui_capability_kind(self) -> UiCapabilityKind:
+        """Delegate UI capability classification to the inner control adapter."""
+        return self._control_adapter.ui_capability_kind()
+
+    def _read_preset_mode(self) -> str | None:
+        return self._control_adapter._read_preset_mode()
+
+    def has_controller_mode_conflict(self) -> bool:
+        """Delegate external controller mode conflict detection to the inner control adapter."""
+        return self._control_adapter.has_controller_mode_conflict()
+
+    def sync_sibling_command(self, command: ActuatorCommand) -> None:
+        super().sync_sibling_command(command)
+        self._control_adapter.sync_sibling_command(command)
+
+    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+        sw_state = self._hass.states.get(self._power_switch_entity_id)
+        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False, None, None
+        if sw_state.state != STATE_ON:
+            return False, 0.0, sw_state.last_changed
+        inner_on, inner_pct, inner_changed = self._control_adapter._read_hardware_state()
+        return inner_on, inner_pct, inner_changed or sw_state.last_changed
+
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        sw_state = self._hass.states.get(self._power_switch_entity_id)
+        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        level = _finite_num(command.level_pct)
+        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        # When off, relay state is authoritative; the unpowered device may cache old levels.
+        if want_off:
+            return sw_state.state != STATE_ON
+        if sw_state.state != STATE_ON:
+            return False
+        return self._control_adapter._is_already_converged(command)
+
+    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+        level = _finite_num(command.level_pct)
+        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
+        # Check inner controller mode conflict before toggling the mains relay (except P0 cutoffs).
+        if (
+            self._control_adapter.has_controller_mode_conflict()
+            and not getattr(self._control_adapter, "_auto_takeover_mode", False)
+            and not is_p0_cutoff
+        ):
+            return AdapterWriteResult(
+                dispatched=False,
+                mode_conflict=True,
+                reason="ac_infinity_autonomous_mode_conflict",
+            )
+        # Track expected on/off only on the relay; the inner control reports numeric/mode states
         # and may emit uncontextualized echoes when power-cycled, so suppress any state briefly.
         ctx = self._new_context(
             expected_state=STATE_OFF if want_off else STATE_ON,
@@ -358,20 +525,20 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         )
         if self._override_tracker is not None:
             self._override_tracker.register_echo_window(
-                self._dimmer_adapter.watched_entity_ids,
+                self._control_adapter.watched_entity_ids,
                 expected_state=None,
             )
-        self._dimmer_adapter._active_dispatch_context = ctx
+        self._control_adapter._active_dispatch_context = ctx
         try:
             if want_off:
-                # Best-effort dimmer off first, then always open the mains relay.
-                dim_err: Exception | None = None
-                dim_on, dim_pct, _ = self._dimmer_adapter._read_hardware_state()
-                if dim_on or (dim_pct is not None and dim_pct > 0.0):
+                # Best-effort inner control off first, then always open the mains relay.
+                inner_err: Exception | None = None
+                inner_on, inner_pct, _ = self._control_adapter._read_hardware_state()
+                if inner_on or (inner_pct is not None and inner_pct > 0.0):
                     try:
-                        await self._dimmer_adapter._async_dispatch_command(command)
+                        await self._control_adapter._async_dispatch_command(command)
                     except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
-                        dim_err = err
+                        inner_err = err
                 await self._hass.services.async_call(
                     "switch",
                     SERVICE_TURN_OFF,
@@ -379,11 +546,11 @@ class SwitchedDimmerAdapter(HardwareAdapter):
                     blocking=True,
                     context=ctx,
                 )
-                if dim_err is not None:
+                if inner_err is not None:
                     _LOGGER.warning(
-                        "Dimmer off call failed for %s (%s), but power relay %s was turned off",
+                        "Inner control off call failed for %s (%s), but power relay %s was turned off",
                         self._actuator_id,
-                        dim_err,
+                        inner_err,
                         self._power_switch_entity_id,
                     )
                 return AdapterWriteResult(dispatched=True)
@@ -397,6 +564,9 @@ class SwitchedDimmerAdapter(HardwareAdapter):
                     blocking=True,
                     context=ctx,
                 )
-            return await self._dimmer_adapter._async_dispatch_command(command)
+            return await self._control_adapter._async_dispatch_command(command)
         finally:
-            self._dimmer_adapter._active_dispatch_context = None
+            self._control_adapter._active_dispatch_context = None
+
+
+SwitchedDimmerAdapter = SwitchedPowerAdapter

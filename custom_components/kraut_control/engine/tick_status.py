@@ -1030,6 +1030,10 @@ def update_counters(
                     4,
                 ),
                 user_capped_lung_ventilation_hours=unmet.user_capped_lung_ventilation_hours,
+                stratification_hours=round(
+                    unmet.stratification_hours + (dt_hours if flags.stratified else 0.0),
+                    4,
+                ),
             )
 
     return (

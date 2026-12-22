@@ -50,6 +50,7 @@ import { showToast } from "../../toast.ts";
 import type {
   ActuatorOverviewDevice,
   ActuatorOverviewPayload,
+  ActuatorOverviewSensor,
   HomeAssistant,
 } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
@@ -329,6 +330,14 @@ export class KrautControlActuatorsCard extends LitElement {
         }
       }
     }
+    if (data?.sensors && states) {
+      for (const s of data.sensors) {
+        const ss = states[s.entity_id];
+        if (ss) {
+          parts.push(`${s.entity_id}=${ss.state}`);
+        }
+      }
+    }
     return parts.join("|");
   }
 
@@ -345,6 +354,14 @@ export class KrautControlActuatorsCard extends LitElement {
       const ps = states[pid];
       if (ps) {
         parts.push(`${pid}=${quantizePowerState(ps.state)}`);
+      }
+    }
+    if (data?.sensors && states) {
+      for (const s of data.sensors) {
+        const ss = states[s.entity_id];
+        if (ss) {
+          parts.push(`${s.entity_id}=${ss.state}`);
+        }
       }
     }
     return parts.join("|");
@@ -935,6 +952,61 @@ export class KrautControlActuatorsCard extends LitElement {
     `;
   }
 
+  private _renderSensorsSection(sensors: readonly ActuatorOverviewSensor[]): TemplateResult {
+    return html`
+      <div class="ac-scope-section ac-sensors-section" data-scope="sensors">
+        <div class="ac-scope-heading">${this._lbl("sensors_heading")}</div>
+        <div class="ac-sensor-list">
+          ${sensors.map((sensor) => {
+            const icon = sensor.metric === "temp" ? "mdi:thermometer" : "mdi:water-percent";
+            const accent = sensor.metric === "temp" ? "#f59e0b" : "#3b82f6";
+            const stateCls =
+              sensor.is_unavailable || sensor.is_stale
+                ? "is-fault"
+                : !sensor.is_control
+                  ? "is-off"
+                  : "";
+            return html`
+              <div
+                class="ac-sensor-row ${sensor.is_control ? "" : "is-monitor"}"
+                data-sensor-id=${sensor.entity_id}
+                data-placement=${sensor.placement}
+                style="--ac-icon-color:${accent};"
+              >
+                <div class="ac-sensor-ident">
+                  <span class="ac-icon-wrap ${stateCls}" aria-hidden="true">
+                    <ha-icon class="ac-icon ${stateCls}" icon=${icon} aria-hidden="true"></ha-icon>
+                  </span>
+                  <button
+                    type="button"
+                    class="ac-name-btn"
+                    title=${this._lbl("open_details")}
+                    @click=${() => this._openMoreInfo(sensor.entity_id)}
+                  >
+                    ${sensor.name}
+                  </button>
+                </div>
+                <div class="ac-sensor-meta">
+                  <span class="kc-chip ac-placement-chip is-${sensor.placement}">
+                    ${sensor.placement_label}
+                  </span>
+                  ${
+                    !sensor.is_control
+                      ? html`<span class="ac-sensor-ui-note">${this._lbl("sensor_monitor_only_note")}</span>`
+                      : nothing
+                  }
+                  <span class="ac-sensor-val ${sensor.is_unavailable || sensor.is_stale ? "is-fault" : ""}">
+                    ${sensor.value_label}
+                  </span>
+                </div>
+              </div>
+            `;
+          })}
+        </div>
+      </div>
+    `;
+  }
+
   protected override render(): TemplateResult {
     const data = this._widget.data;
     if (this._widget.error) {
@@ -984,6 +1056,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const d = data;
     const showHeader = this._config.show_header !== false;
     const devices = Array.isArray(d.devices) ? d.devices : [];
+    const sensors = Array.isArray(d.sensors) ? d.sensors : [];
     const excludedCount = d.excluded_count ?? 0;
     const holdCount = d.manual_hold_count ?? 0;
     const pausedOrHeldCount = excludedCount + holdCount;
@@ -1171,6 +1244,7 @@ export class KrautControlActuatorsCard extends LitElement {
                 )}
               `
           }
+          ${sensors.length > 0 ? this._renderSensorsSection(sensors) : nothing}
         </div>
       </ha-card>
     `;

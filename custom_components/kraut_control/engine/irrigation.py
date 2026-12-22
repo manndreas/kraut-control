@@ -21,6 +21,9 @@ from ..const import (
     DEFAULT_MIN_WATER_TEMP_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_PUMP_MIN_WATTS,
+    MAX_CUSTOM_VWC_PCT,
+    MIN_CUSTOM_VWC_PCT,
+    MIN_CUSTOM_VWC_SPAN_PCT,
 )
 from .models import (
     ActuatorCommand,
@@ -117,6 +120,8 @@ class IrrigationZoneConfig:
     max_ph: float = DEFAULT_MAX_PH
     min_water_temp_c: float = DEFAULT_MIN_WATER_TEMP_C
     max_water_temp_c: float = DEFAULT_MAX_WATER_TEMP_C
+    custom_vwc_low_pct: float | None = None
+    custom_vwc_high_pct: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,8 +175,33 @@ class IrrigationZoneResult:
 _DEFAULT_ZONE_STATE = IrrigationZonePersistentState()
 
 
-def resolve_zone_vwc_band(substrate: SubstrateType, phase: GrowthPhase) -> RangeBand:
-    """Return the phase-aware vegetative or generative substrate VWC target band."""
+def has_custom_vwc_band(
+    custom_low_pct: float | None,
+    custom_high_pct: float | None,
+) -> bool:
+    """Return True when both custom VWC bounds form a valid per-zone target corridor."""
+    low = _finite_or_none(custom_low_pct)
+    high = _finite_or_none(custom_high_pct)
+    return (
+        low is not None
+        and high is not None
+        and MIN_CUSTOM_VWC_PCT <= low <= MAX_CUSTOM_VWC_PCT
+        and MIN_CUSTOM_VWC_PCT <= high <= MAX_CUSTOM_VWC_PCT
+        and (high - low) >= MIN_CUSTOM_VWC_SPAN_PCT
+    )
+
+
+def resolve_zone_vwc_band(
+    substrate: SubstrateType,
+    phase: GrowthPhase,
+    *,
+    custom_low_pct: float | None = None,
+    custom_high_pct: float | None = None,
+) -> RangeBand:
+    """Return the active VWC target band (per-zone custom override or phase substrate preset)."""
+    if has_custom_vwc_band(custom_low_pct, custom_high_pct):
+        assert custom_low_pct is not None and custom_high_pct is not None
+        return RangeBand(low=round(custom_low_pct, 1), high=round(custom_high_pct, 1))
     profile = get_substrate_profile(substrate)
     if phase in _FLOWER_STEERING_PHASES:
         return profile.flower_vwc_pct
@@ -786,7 +816,12 @@ def evaluate_irrigation_zone(
 ) -> IrrigationZoneResult:
     """Evaluate 5-layer safety interlocks, crop-steering windows, and Pulse & Soak logic."""
     sub_profile = get_substrate_profile(config.substrate)
-    vwc_band = resolve_zone_vwc_band(config.substrate, phase)
+    vwc_band = resolve_zone_vwc_band(
+        config.substrate,
+        phase,
+        custom_low_pct=config.custom_vwc_low_pct,
+        custom_high_pct=config.custom_vwc_high_pct,
+    )
     events: list[SafetyEvent] = []
     clean_telemetry = _sanitize_telemetry(telemetry)
 

@@ -1026,6 +1026,7 @@ def reconcile_lung_room_assist(
         user_capped_circulation_hours=cur_unmet.user_capped_circulation_hours,
         user_capped_light_hours=cur_unmet.user_capped_light_hours,
         user_capped_lung_ventilation_hours=room_vent_capped_hours,
+        stratification_hours=cur_unmet.stratification_hours,
     )
     new_counters = (
         replace(

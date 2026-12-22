@@ -16,11 +16,19 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector, translation
 
+from ..coercion import opt_float as _opt_float
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
+    CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_NAME,
+    CONF_BINDING_POWER_SENSOR,
+    CONF_BINDING_POWER_SWITCH,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
+    CONF_CUSTOM_VWC_HIGH_PCT,
+    CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
@@ -62,6 +70,10 @@ from ..const import (
     DEFAULT_PULSE_SECONDS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    MAX_CUSTOM_VWC_PCT,
+    MIN_CUSTOM_VWC_PCT,
+    MIN_CUSTOM_VWC_SPAN_PCT,
+    SECTION_IRRIGATION_CUSTOM_VWC,
     SECTION_IRRIGATION_SCHEDULE,
     SECTION_IRRIGATION_SENSORS,
     SECTION_LUNG_ROOM_APPLIANCES,
@@ -72,21 +84,24 @@ from ..const import (
     SECTION_RECIPE_TEMPERATURES,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine.models import StandbyReleasePolicy
-from ..identifiers import config_entry_unique_id
+from ..identifiers import config_entry_unique_id, friendly_entity_name
 from ..lung_room_siblings import iter_lung_room_siblings
 from .helpers import (
     build_curing_container_schema,
+    build_device_binding_schema,
     build_irrigation_zone_schema,
     build_lung_room_schema,
     build_lung_room_standby_schema,
     build_phase_recipe_schema,
 )
 from .selectors import flatten_sections
+from .subentry_schemas import collect_bindable_control_entities
 
 
 def _discover_shareable_lung_rooms(
@@ -122,6 +137,7 @@ _LUNG_ROOM_SECTIONS = (
 
 _IRRIGATION_ZONE_SECTIONS = (
     SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_CUSTOM_VWC,
     SECTION_IRRIGATION_SENSORS,
 )
 
@@ -411,6 +427,16 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
     @abstractmethod
     def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]: ...
 
+    def _validate_with_context(
+        self,
+        entry: ConfigEntry[Any],
+        flat_input: Mapping[str, Any],
+        *,
+        exclude_subentry_id: str | None,
+    ) -> dict[str, str]:
+        del entry, exclude_subentry_id
+        return self._validate(flat_input)
+
     @abstractmethod
     def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema: ...
 
@@ -424,7 +450,12 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
         entry = self._get_entry()
         existing = subentry.data if subentry is not None else {}
         flat_input = self._merge_input(existing, user_input) if user_input is not None else None
-        errors = self._validate(flat_input) if flat_input is not None else {}
+        exclude_id = subentry.subentry_id if subentry is not None else None
+        errors = (
+            self._validate_with_context(entry, flat_input, exclude_subentry_id=exclude_id)
+            if flat_input is not None
+            else {}
+        )
         if flat_input is not None and not errors:
             name = str(flat_input[self.name_key]).strip()
             if _has_duplicate_subentry_name(
@@ -505,6 +536,28 @@ class IrrigationZoneSubentryFlow(_SingleStepSubentryFlow):
     def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
         return _validate_irrigation_zone(flat_input)
 
+    def _validate_with_context(
+        self,
+        entry: ConfigEntry[Any],
+        flat_input: Mapping[str, Any],
+        *,
+        exclude_subentry_id: str | None,
+    ) -> dict[str, str]:
+        errors = self._validate(flat_input)
+        actuator_id = str(flat_input.get(CONF_IRRIGATION_ACTUATOR, "")).strip()
+        if (
+            CONF_IRRIGATION_ACTUATOR not in errors
+            and actuator_id
+            and _has_duplicate_irrigation_actuator(
+                self.hass,
+                actuator_id,
+                exclude_entry_id=entry.entry_id,
+                exclude_subentry_id=exclude_subentry_id,
+            )
+        ):
+            errors[CONF_IRRIGATION_ACTUATOR] = "actuator_already_assigned"
+        return errors
+
     def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
         return build_irrigation_zone_schema(defaults)
 
@@ -547,6 +600,131 @@ class CuringContainerSubentryFlow(_SingleStepSubentryFlow):
 
     def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
         return build_curing_container_schema(defaults)
+
+
+class DeviceBindingSubentryFlow(ConfigSubentryFlow):
+    """Link cross-device mode select, power switch, or power sensor to one physical actuator."""
+
+    async def _async_handle_step(
+        self,
+        *,
+        step_id: str,
+        user_input: dict[str, Any] | None,
+        subentry: ConfigSubentry | None,
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        current_control = (
+            str(subentry.data.get(CONF_BINDING_CONTROL_ENTITY, "")).strip() or None
+            if subentry is not None
+            else None
+        )
+        bindable = collect_bindable_control_entities(entry, include_entity_id=current_control)
+        if not bindable:
+            return self.async_abort(reason="no_actuators_configured")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            control = str(user_input.get(CONF_BINDING_CONTROL_ENTITY, "")).strip()
+            binding_name = str(user_input.get(CONF_BINDING_NAME, "")).strip()
+            mode_select = str(user_input.get(CONF_BINDING_MODE_SELECT, "")).strip()
+            power_switch = str(user_input.get(CONF_BINDING_POWER_SWITCH, "")).strip()
+            power_sensor = str(user_input.get(CONF_BINDING_POWER_SENSOR, "")).strip()
+
+            errors = _validate_device_binding(
+                entry,
+                control=control,
+                mode_select=mode_select,
+                power_switch=power_switch,
+                power_sensor=power_sensor,
+                exclude_subentry_id=subentry.subentry_id if subentry is not None else None,
+            )
+            if not errors:
+                cleaned: dict[str, Any] = {CONF_BINDING_CONTROL_ENTITY: control}
+                if binding_name:
+                    cleaned[CONF_BINDING_NAME] = binding_name
+                if mode_select:
+                    cleaned[CONF_BINDING_MODE_SELECT] = mode_select
+                if power_switch:
+                    cleaned[CONF_BINDING_POWER_SWITCH] = power_switch
+                if power_sensor:
+                    cleaned[CONF_BINDING_POWER_SENSOR] = power_sensor
+                title = binding_name or friendly_entity_name(self.hass, control)
+                uid = _subentry_unique_id(SUBENTRY_TYPE_DEVICE_BINDING, control)
+                if subentry is not None:
+                    return _finish_subentry_reconfigure(
+                        self,
+                        entry,
+                        subentry,
+                        title=title,
+                        data=cleaned,
+                        unique_id=uid,
+                    )
+                return self.async_create_entry(title=title, data=cleaned, unique_id=uid)
+
+        defaults: Mapping[str, Any] = (
+            user_input
+            if user_input is not None
+            else (subentry.data if subentry is not None else {})
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=build_device_binding_schema(
+                self.hass,
+                entry,
+                defaults,
+                current_control=current_control,
+            ),
+            errors=errors,
+        )
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Create a new cross-device actuator wiring subentry."""
+        return await self._async_handle_step(step_id="user", user_input=user_input, subentry=None)
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Edit an existing cross-device actuator wiring subentry."""
+        return await self._async_handle_step(
+            step_id="reconfigure",
+            user_input=user_input,
+            subentry=self._get_reconfigure_subentry(),
+        )
+
+
+def _validate_device_binding(
+    entry: ConfigEntry[Any],
+    *,
+    control: str,
+    mode_select: str,
+    power_switch: str,
+    power_sensor: str,
+    exclude_subentry_id: str | None = None,
+) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not control:
+        errors[CONF_BINDING_CONTROL_ENTITY] = "control_required"
+        return errors
+
+    for sub in entry.subentries.values():
+        if sub.subentry_type != SUBENTRY_TYPE_DEVICE_BINDING:
+            continue
+        if exclude_subentry_id is not None and sub.subentry_id == exclude_subentry_id:
+            continue
+        if str(sub.data.get(CONF_BINDING_CONTROL_ENTITY, "")).strip() == control:
+            errors[CONF_BINDING_CONTROL_ENTITY] = "control_already_bound"
+            break
+
+    if not (mode_select or power_switch or power_sensor):
+        errors["base"] = "wiring_slot_required"
+    if mode_select and mode_select == control:
+        errors[CONF_BINDING_MODE_SELECT] = "self_binding_not_allowed"
+    if power_switch and power_switch == control:
+        errors[CONF_BINDING_POWER_SWITCH] = "self_binding_not_allowed"
+    elif power_switch and control.startswith("switch."):
+        errors[CONF_BINDING_POWER_SWITCH] = "power_switch_on_switch_control"
+    return errors
 
 
 def _subentry_unique_id(subentry_type: str, name: str) -> str:
@@ -737,6 +915,33 @@ def _merge_phase_recipe_input(
     return merged
 
 
+def _has_duplicate_irrigation_actuator(
+    hass: HomeAssistant,
+    actuator_id: str,
+    *,
+    exclude_entry_id: str,
+    exclude_subentry_id: str | None = None,
+) -> bool:
+    """Return True if another irrigation zone on any growbox already binds ``actuator_id``."""
+    normalized = actuator_id.strip().lower()
+    if not normalized:
+        return False
+    for cfg_entry in hass.config_entries.async_entries(DOMAIN):
+        for sub in cfg_entry.subentries.values():
+            if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
+                continue
+            if (
+                exclude_subentry_id is not None
+                and cfg_entry.entry_id == exclude_entry_id
+                and sub.subentry_id == exclude_subentry_id
+            ):
+                continue
+            other_act = str(sub.data.get(CONF_IRRIGATION_ACTUATOR, "")).strip().lower()
+            if other_act == normalized:
+                return True
+    return False
+
+
 def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_ZONE_NAME, "")).strip():
@@ -757,6 +962,24 @@ def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
         errors["base"] = "watchdog_below_pulse"
     elif daily_cap < pulse:
         errors["base"] = "daily_cap_below_pulse"
+
+    raw_low = user_input.get(CONF_CUSTOM_VWC_LOW_PCT)
+    raw_high = user_input.get(CONF_CUSTOM_VWC_HIGH_PCT)
+    low_present = raw_low not in ("", None)
+    high_present = raw_high not in ("", None)
+    if low_present != high_present:
+        errors.setdefault("base", "custom_vwc_pair_required")
+    elif low_present and high_present:
+        vwc_low = _opt_float(raw_low)
+        vwc_high = _opt_float(raw_high)
+        if (
+            vwc_low is None
+            or vwc_high is None
+            or not (MIN_CUSTOM_VWC_PCT <= vwc_low <= MAX_CUSTOM_VWC_PCT)
+            or not (MIN_CUSTOM_VWC_PCT <= vwc_high <= MAX_CUSTOM_VWC_PCT)
+            or (vwc_high - vwc_low) < MIN_CUSTOM_VWC_SPAN_PCT
+        ):
+            errors.setdefault("base", "invalid_custom_vwc_range")
     return errors
 
 

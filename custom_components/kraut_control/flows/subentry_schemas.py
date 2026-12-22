@@ -8,24 +8,40 @@ from typing import Any
 import probatio as vol
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from ..bindings import TUNING_BOUNDS, binding_domains
+from ..coercion import opt_float as _opt_float
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
     CONF_BASE_PHASE,
+    CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_NAME,
+    CONF_BINDING_POWER_SENSOR,
+    CONF_BINDING_POWER_SWITCH,
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
+    CONF_COOLER,
+    CONF_CUSTOM_VWC_HIGH_PCT,
+    CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_DEHUMIDIFIER,
     CONF_EC_SENSOR,
+    CONF_EXHAUST_FAN,
+    CONF_GROW_LIGHT,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
@@ -100,8 +116,11 @@ from ..const import (
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    MAX_CUSTOM_VWC_PCT,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    MIN_CUSTOM_VWC_PCT,
     MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    SECTION_IRRIGATION_CUSTOM_VWC,
     SECTION_IRRIGATION_SCHEDULE,
     SECTION_IRRIGATION_SENSORS,
     SECTION_LUNG_ROOM_APPLIANCES,
@@ -110,6 +129,7 @@ from ..const import (
     SECTION_LUNG_ROOM_VENTILATION,
     SECTION_RECIPE_HUMIDITY_VPD,
     SECTION_RECIPE_TEMPERATURES,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from ..engine.models import (
     GrowthPhase,
@@ -117,6 +137,7 @@ from ..engine.models import (
     SubstrateType,
     VentilationRecoveryType,
 )
+from ..identifiers import friendly_entity_name
 from .selectors import (
     opt_entities,
     opt_entity,
@@ -603,6 +624,46 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         {"collapsed": not has_custom_schedule},
     )
 
+    custom_vwc_defaults = section_defaults(defaults, SECTION_IRRIGATION_CUSTOM_VWC)
+    custom_vwc_low = _opt_float(custom_vwc_defaults.get(CONF_CUSTOM_VWC_LOW_PCT))
+    custom_vwc_high = _opt_float(custom_vwc_defaults.get(CONF_CUSTOM_VWC_HIGH_PCT))
+    has_custom_vwc = custom_vwc_low is not None or custom_vwc_high is not None
+    low_marker = (
+        vol.Optional(CONF_CUSTOM_VWC_LOW_PCT, description={"suggested_value": custom_vwc_low})
+        if custom_vwc_low is not None
+        else vol.Optional(CONF_CUSTOM_VWC_LOW_PCT)
+    )
+    high_marker = (
+        vol.Optional(CONF_CUSTOM_VWC_HIGH_PCT, description={"suggested_value": custom_vwc_high})
+        if custom_vwc_high is not None
+        else vol.Optional(CONF_CUSTOM_VWC_HIGH_PCT)
+    )
+    fields[vol.Optional(SECTION_IRRIGATION_CUSTOM_VWC)] = section(
+        vol.Schema(
+            {
+                low_marker: selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_CUSTOM_VWC_PCT,
+                        max=MAX_CUSTOM_VWC_PCT,
+                        step=1.0,
+                        unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                high_marker: selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_CUSTOM_VWC_PCT,
+                        max=MAX_CUSTOM_VWC_PCT,
+                        step=1.0,
+                        unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+            }
+        ),
+        {"collapsed": not has_custom_vwc},
+    )
+
     sensors_defaults = section_defaults(defaults, SECTION_IRRIGATION_SENSORS)
     has_sensors = bool(
         sensors_defaults.get(CONF_RESERVOIR_EMPTY_SENSOR)
@@ -843,6 +904,97 @@ def build_curing_container_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             step=0.5,
             unit_of_measurement="%",
             mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    return vol.Schema(fields)
+
+
+def collect_bindable_control_entities(
+    entry: ConfigEntry[Any],
+    *,
+    include_entity_id: str | None = None,
+) -> list[str]:
+    """Return ordered unique actuator control entity IDs configured on ``entry``."""
+    controls: list[str] = []
+    for key in (
+        CONF_GROW_LIGHT,
+        CONF_EXHAUST_FAN,
+        CONF_HUMIDIFIER,
+        CONF_DEHUMIDIFIER,
+        CONF_HEATER,
+        CONF_COOLER,
+    ):
+        val = entry.data.get(key)
+        if isinstance(val, str) and val.strip():
+            controls.append(val.strip())
+    for item in entry.data.get(CONF_CIRCULATION_FANS, ()):
+        if isinstance(item, str) and item.strip():
+            controls.append(item.strip())
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
+            val = sub.data.get(CONF_IRRIGATION_ACTUATOR)
+            if isinstance(val, str) and val.strip():
+                controls.append(val.strip())
+    if include_entity_id and include_entity_id.strip():
+        controls.append(include_entity_id.strip())
+    return list(dict.fromkeys(controls))
+
+
+def build_device_binding_schema(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    defaults: Mapping[str, Any],
+    *,
+    current_control: str | None = None,
+) -> vol.Schema:
+    """Schema for adding or editing a cross-device Device Wiring subentry."""
+    control_ids = collect_bindable_control_entities(entry, include_entity_id=current_control)
+    options: list[selector.SelectOptionDict] = []
+    for eid in control_ids:
+        fname = friendly_entity_name(hass, eid)
+        label = eid if fname == eid else f"{fname} ({eid})"
+        options.append(selector.SelectOptionDict(value=eid, label=label))
+
+    raw_control = defaults.get(CONF_BINDING_CONTROL_ENTITY)
+    default_control = (
+        str(raw_control).strip()
+        if isinstance(raw_control, str) and raw_control.strip() in control_ids
+        else (control_ids[0] if control_ids else None)
+    )
+
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_BINDING_CONTROL_ENTITY,
+            **({"default": default_control} if default_control else {}),
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=options,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+    }
+
+    raw_name = defaults.get(CONF_BINDING_NAME)
+    clean_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else ""
+    name_key = (
+        vol.Optional(CONF_BINDING_NAME, description={"suggested_value": clean_name})
+        if clean_name
+        else vol.Optional(CONF_BINDING_NAME)
+    )
+    fields[name_key] = selector.TextSelector()
+
+    fields.update(
+        dict(
+            [
+                opt_entity(CONF_BINDING_MODE_SELECT, defaults, domain="select"),
+                opt_entity(CONF_BINDING_POWER_SWITCH, defaults, domain="switch"),
+                opt_entity(
+                    CONF_BINDING_POWER_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.POWER,
+                ),
+            ]
         )
     )
     return vol.Schema(fields)

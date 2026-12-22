@@ -1963,3 +1963,83 @@ test("Lit Actuators card renders capacity chips for at_capacity and idle_oversho
     el.remove();
   }
 });
+
+test("Lit Actuators card renders tent Climate Sensors section with placement badges and more-info (#23)", async () => {
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  const moreInfoIds: string[] = [];
+  const onMoreInfo = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+    if (detail?.entityId) moreInfoIds.push(detail.entityId);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+  try {
+    el.setConfig({ language: "en", show_header: false });
+    el.hass = {
+      language: "en",
+      states: {
+        "sensor.canopy_t": { state: "24.8" },
+        "sensor.shelf_t": { state: "unavailable" },
+      },
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [],
+          sensors: [
+            {
+              entity_id: "sensor.canopy_t",
+              name: "Canopy Temp",
+              metric: "temp",
+              placement: "canopy",
+              placement_label: "Canopy",
+              is_control: true,
+              value_label: "24.8 °C",
+              is_unavailable: false,
+              is_stale: false,
+            },
+            {
+              entity_id: "sensor.shelf_t",
+              name: "Shelf Monitor",
+              metric: "temp",
+              placement: "monitor_only",
+              placement_label: "Monitor only",
+              is_control: false,
+              value_label: "Unavailable",
+              is_unavailable: true,
+              is_stale: false,
+            },
+          ],
+        }) as unknown as T,
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    const sensorSec = root.querySelector('.ac-sensors-section[data-scope="sensors"]');
+    assert.ok(sensorSec);
+    const rows = sensorSec.querySelectorAll(".ac-sensor-row");
+    assert.equal(rows.length, 2);
+
+    const canopyRow = sensorSec.querySelector('[data-sensor-id="sensor.canopy_t"]')!;
+    assert.equal(canopyRow.getAttribute("data-placement"), "canopy");
+    assert.ok(
+      canopyRow.querySelector(".ac-placement-chip.is-canopy")?.textContent?.includes("Canopy"),
+    );
+    assert.ok(canopyRow.querySelector(".ac-sensor-val")?.textContent?.includes("24.8 °C"));
+
+    const monRow = sensorSec.querySelector('[data-sensor-id="sensor.shelf_t"]')!;
+    assert.ok(monRow.classList.contains("is-monitor"));
+    assert.ok(monRow.querySelector(".ac-sensor-ui-note")?.textContent?.includes("UI only"));
+    assert.ok(monRow.querySelector(".ac-sensor-val.is-fault"));
+
+    canopyRow.querySelector<HTMLButtonElement>(".ac-name-btn")!.click();
+    assert.equal(moreInfoIds.at(-1), "sensor.canopy_t");
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    el.remove();
+  }
+});

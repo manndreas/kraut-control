@@ -30,6 +30,7 @@ from ..engine import (
     PersistentCounters,
     ProjectedRunCost,
     TickResult,
+    compute_psychrometrics,
     estimate_remaining_run_days,
     project_run_electricity_cost,
 )
@@ -137,11 +138,35 @@ def assess_growbox_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
     if m is None:
         return None
     targets = data.snapshot.targets
+    gb = data.snapshot.growbox
+    # Mirror the engine's conservative P1 mold channel across canopy + lower probes.
+    rh_pct = (
+        max(m.relative_humidity_pct, gb.mold_relative_humidity_pct)
+        if gb.mold_relative_humidity_pct is not None
+        else m.relative_humidity_pct
+    )
+    mold_temp = (
+        min(m.air_temp_c, gb.mold_temperature_c)
+        if gb.mold_temperature_c is not None
+        else m.air_temp_c
+    )
+    condensation_risk = m.condensation_risk
+    dew_point_spread_c = m.leaf_dew_point_spread_c
+    if rh_pct > m.relative_humidity_pct or mold_temp < m.air_temp_c:
+        leaf_delta = m.leaf_temp_c - m.air_temp_c
+        mold_psych = compute_psychrometrics(
+            mold_temp,
+            rh_pct,
+            leaf_temp_c=min(mold_temp, mold_temp + leaf_delta),
+            min_dew_point_spread_c=targets.min_dew_point_spread_c,
+        )
+        condensation_risk = condensation_risk or mold_psych.condensation_risk
+        dew_point_spread_c = min(dew_point_spread_c, mold_psych.leaf_dew_point_spread_c)
     return MoldAssessment(
-        rh_pct=m.relative_humidity_pct,
+        rh_pct=rh_pct,
         max_rh_pct=targets.effective_max_rh_pct,
-        condensation_risk=m.condensation_risk,
-        dew_point_spread_c=m.leaf_dew_point_spread_c,
+        condensation_risk=condensation_risk,
+        dew_point_spread_c=dew_point_spread_c,
         min_dew_point_spread_c=targets.min_dew_point_spread_c,
     )
 

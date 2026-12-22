@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import probatio as vol
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from ..bindings import TUNING_BOUNDS, binding_domains
@@ -33,6 +37,7 @@ from ..const import (
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_HUMIDIFIER_POWER_SENSOR,
+    CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
@@ -58,7 +63,9 @@ from ..const import (
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
+    CONF_SENSOR_PLACEMENTS,
     CONF_SHOW_FIELD_GUIDE,
+    CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
@@ -90,8 +97,123 @@ from ..const import (
     SECTION_POWER_AND_LUX,
     SECTION_QUIET_HOURS,
 )
-from ..engine.models import FusionStrategy, GeneticsType, GrowthPhase, OperatingMode
+from ..engine.models import (
+    FusionStrategy,
+    GeneticsType,
+    GrowthPhase,
+    OperatingMode,
+    SensorPlacement,
+)
+from ..identifiers import friendly_entity_name
+from ..telemetry import resolve_sensor_placement
 from .selectors import opt_entity
+
+
+@dataclass(frozen=True, slots=True)
+class SensorPlacementGroup:
+    """One physical probe device (or unpaired sensor) in the Sensor Placement options form."""
+
+    field_key: str
+    entity_ids: tuple[str, ...]
+    default_placement: SensorPlacement
+
+
+def _clean_sensor_ids(raw: Any) -> list[str]:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if isinstance(item, str) and (cleaned := item.strip()) and cleaned not in out:
+            out.append(cleaned)
+    return out
+
+
+def build_sensor_placement_groups(
+    hass: HomeAssistant,
+    data: Mapping[str, Any],
+    options: Mapping[str, Any],
+) -> tuple[SensorPlacementGroup, ...]:
+    """Group configured temp/RH sensors by physical HA device for placement assignment (#23)."""
+    raw_placements = options.get(CONF_SENSOR_PLACEMENTS)
+    existing: Mapping[str, Any] | None = (
+        raw_placements if isinstance(raw_placements, Mapping) else None
+    )
+    temp_ids = _clean_sensor_ids(data.get(CONF_TEMP_SENSORS))
+    rh_ids = _clean_sensor_ids(data.get(CONF_HUMIDITY_SENSORS))
+
+    defaults_by_entity: dict[str, SensorPlacement] = {}
+    for seq in (temp_ids, rh_ids):
+        for idx, eid in enumerate(seq):
+            defaults_by_entity.setdefault(
+                eid,
+                resolve_sensor_placement(eid, index=idx, sensor_placements=existing),
+            )
+
+    entity_reg = er.async_get(hass)
+    device_reg = dr.async_get(hass)
+    grouped_ids: dict[tuple[str, str], list[str]] = {}
+    group_labels: dict[tuple[str, str], str] = {}
+
+    for eid in (*temp_ids, *rh_ids):
+        ent_entry = entity_reg.async_get(eid)
+        device_id = ent_entry.device_id if ent_entry is not None else None
+        if device_id:
+            gkey = ("device", device_id)
+            if gkey not in grouped_ids:
+                dev_entry = device_reg.async_get(device_id)
+                dev_label = (
+                    (dev_entry.name_by_user or dev_entry.name) if dev_entry is not None else None
+                )
+                group_labels[gkey] = (
+                    dev_label.strip()
+                    if isinstance(dev_label, str) and dev_label.strip()
+                    else friendly_entity_name(hass, eid)
+                )
+                grouped_ids[gkey] = []
+        else:
+            gkey = ("entity", eid)
+            if gkey not in grouped_ids:
+                group_labels[gkey] = friendly_entity_name(hass, eid)
+                grouped_ids[gkey] = []
+        if eid not in grouped_ids[gkey]:
+            grouped_ids[gkey].append(eid)
+
+    used_labels: dict[str, int] = {}
+    groups: list[SensorPlacementGroup] = []
+    for gkey, eids in grouped_ids.items():
+        base_label = group_labels[gkey]
+        seen_count = used_labels.get(base_label, 0) + 1
+        used_labels[base_label] = seen_count
+        field_key = base_label if seen_count == 1 else f"{base_label} ({seen_count})"
+        groups.append(
+            SensorPlacementGroup(
+                field_key=field_key,
+                entity_ids=tuple(eids),
+                default_placement=defaults_by_entity[eids[0]],
+            )
+        )
+    return tuple(groups)
+
+
+def build_options_sensor_placements_schema(
+    groups: tuple[SensorPlacementGroup, ...],
+) -> vol.Schema:
+    """Build dynamic per-device sensor placement selector schema (#23)."""
+    return vol.Schema(
+        {
+            vol.Required(
+                group.field_key,
+                default=group.default_placement.value,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[p.value for p in SensorPlacement],
+                    translation_key="sensor_placement",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            )
+            for group in groups
+        }
+    )
 
 
 def build_options_tuning_schema(

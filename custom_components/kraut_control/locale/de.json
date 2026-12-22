@@ -75,6 +75,8 @@
       "retain_heat_or_moisture": "Abluft reduziert (Wärme/Feuchte halten)",
       "canopy_circulation": "Blätterdach-Umluft",
       "canopy_baseline_breeze": "Blätterdach-Grundumluft",
+      "canopy_breeze_variation": "Umluft-Windvariation",
+      "stratification_mixing_boost": "Umluft-Boost gegen Schichtung",
       "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
       "drying_gentle_anti_case_hardening": "sanfte Trocknungs-Umluft",
       "vpd_humidifying": "VPD-Befeuchtung",
@@ -464,7 +466,17 @@
     "capacity_at_capacity": "Am Limit",
     "capacity_at_capacity_tooltip": "Läuft dauerhaft mit maximaler Nutzleistung, während das Klima außerhalb des Zielbands bleibt.",
     "capacity_idle_overshoot": "Taktet / überdimensioniert",
-    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt."
+    "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt.",
+    "sensors_heading": "Klimasensoren",
+    "state_stale": "Veraltet",
+    "sensor_monitor_only_note": "Nur Anzeige"
+  },
+  "sensor_placements": {
+    "canopy": "Blätterdach",
+    "upper": "Oben",
+    "lower": "Unten",
+    "controller_probe": "Controller-Sonde",
+    "monitor_only": "Nur Überwachung"
   },
   "journal_card": {
     "title": "Grow-Tagebuch & Timeline",
@@ -769,6 +781,18 @@
         "title": "Außenfeuchte-Sensor oder Wetter-Entität für Raumlüftung",
         "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft — Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
       },
+      "ambiguous_device_binding": {
+        "title": "Mehrdeutige Geräte-Verknüpfung eindeutig zuordnen",
+        "reason": "Bei {count} Gerät(en) wurden mehrere Steuer- und Schalt-/Modus-Entitäten ausgewählt, die nicht eindeutig zugeordnet werden konnten — lege eine Geräte-Verknüpfung (Subentry) an oder wähle nur die primäre Geschwindigkeits-Entität, damit jedes physische Gerät sauber geregelt wird."
+      },
+      "no_canopy_probe_assigned": {
+        "title": "Blätterdach-Sensor zuweisen",
+        "reason": "Es wurden Sensorpositionen vergeben, aber kein Temperatur- oder Feuchtesensor ist als Blätterdach markiert — KrautControl weicht auf übrige Regelsonden aus; eine Blätterdach-Sonde verbessert Blatt-VPD-Genauigkeit und Übertemperaturschutz."
+      },
+      "vertical_stratification_detected": {
+        "title": "Vertikale Klimaschichtung erkannt",
+        "reason": "Vertikale Temperatur- (> 3 °C) oder Feuchteschichtung (> 10 %) trat in {pct} % von {observed} h auf — Umluft stärker über das Blätterdach ausrichten, Umluft-Limit moderat anheben oder obere Sonden vor direkter Lampenstrahlung schützen."
+      },
       "frequent_manual_action_hints": {
         "title": "Häufige manuelle Lüftungshinweise (Info)",
         "reason": "Manuelle Lüftungs- oder Klimahinweise wurden in den letzten {observed} h {count}-mal ausgelöst — automatische Lung-Room-Lüftung oder gezielte Klimatisierung kann manuelle Eingriffe reduzieren."
@@ -990,6 +1014,13 @@
     "legend_hard_max_rh": "Schimmel-Grenze",
     "legend_akf_max_rh": "Schimmel- / AKF-Grenze",
     "legend_min_max": "Min–Max-Spanne",
+    "legend_probe_spread": "Sensor-Spanne",
+    "toggle_sensors": "Sensoren",
+    "stratification_chip": "ΔT {delta}",
+    "stratification_rh_chip": "ΔrF {delta}",
+    "stratification_tip": "Vertikaler Gradient zwischen oberer/Blätterdach- und unterer Sonde: {detail}",
+    "stratification_top_bottom": "Oben {top} ↔ Unten {bottom}",
+    "tooltip_probes": "Sensoren",
     "tooltip_day": "Tag",
     "tooltip_night": "Nacht",
     "tooltip_target": "Ziel",
@@ -1201,8 +1232,11 @@
     "advisor_reason_interval_schedule_due": "Intervall fällig",
     "vwc_label": "VWC",
     "vwc_target": "Ziel {low}–{high} %",
+    "vwc_target_custom": "Eigen {low}–{high} %",
     "vwc_tooltip": "Substratfeuchte (VWC). Automatische Impulse starten unter {low} % und stoppen bei {high} %.",
+    "vwc_tooltip_custom": "Eigenes Zonen-VWC-Band ({low}–{high} %). Überschreibt das Substrat-Profil in Vegi und Blüte; automatische Impulse starten unter {low} % und stoppen bei {high} %.",
     "vwc_tooltip_interval": "Substratfeuchte-Referenzband (VWC: {low}–{high} %). Im Intervall-Modus wird nach Zeitplan statt Bodenfeuchte gegossen.",
+    "vwc_tooltip_interval_custom": "Eigenes Zonen-VWC-Referenzband ({low}–{high} %). Überschreibt das Substrat-Profil; im Intervall-Modus wird nach Zeitplan statt Bodenfeuchte gegossen.",
     "vwc_tooltip_label": "Info zum VWC-Zielband",
     "dark_window_tooltip": "Tag-Gießfenster geschlossen (Dunkelphase, Einschalt-Verzögerung nach Licht-an oder Dryback-Sperrzeit vor Licht-aus).",
     "dark_window_tooltip_label": "Info zum Tag-Gießfenster",
