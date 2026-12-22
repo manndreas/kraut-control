@@ -66,8 +66,12 @@ ATTR_HISTORY: Final = "history"
 ATTR_INCLUDE_CAMERA: Final = "include_camera"
 ATTR_INCLUDE_SECTIONS: Final = "include_sections"
 ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
-ATTR_LANGUAGE: Final = "language"
 ATTR_REFRESH_CONTEXT: Final = "refresh_context"
+
+_LIVE_CAMERA_MEDIA_SOURCE_PREFIXES: Final = (
+    "media-source://camera/",
+    "media-source://image/",
+)
 
 _AI_RATE_LIMIT_KEY: Final = f"{DOMAIN}_ai_rate_limit"
 
@@ -218,9 +222,9 @@ async def _async_resolve_ai_attachments(
     is_lights_on = coord.camera_capture_block_key() is None and bool(
         coord.data is not None and coord.data.result.is_lights_on
     )
-    # Block caller-supplied camera media-source URIs during dark periods to prevent bypass.
+    # Block caller-supplied camera/image media-source URIs during dark periods to prevent bypass.
     if not is_lights_on and any(
-        att["media_content_id"].lower().startswith("media-source://camera/")
+        att["media_content_id"].lower().startswith(_LIVE_CAMERA_MEDIA_SOURCE_PREFIXES)
         for att in user_attachments
     ):
         targets = coord.build_effective_targets()
@@ -258,9 +262,11 @@ async def _async_resolve_ai_attachments(
             # Multi-view (or image.* entities) fetch and downscale into ephemeral attachments
             # capped at AI_CAMERA_MAX_TOTAL_BYTES so vision prompts stay fast and bounded.
             total_bytes = 0
+            dark_blocked = False
             for cam in selected_cameras:
                 # Re-verify dark-period guard before each fetch in case camera 1 straddled sunset.
                 if coord.camera_capture_block_key() is not None:
+                    dark_blocked = True
                     break
                 raw_bytes = await async_fetch_camera_bytes(hass, cam.entity_id)
                 if not raw_bytes:
@@ -293,7 +299,9 @@ async def _async_resolve_ai_attachments(
                 )
                 attached_labels.append(camera_display_label(hass, cam))
             if not attached_labels:
-                camera_skipped_reason = "camera_unavailable"
+                camera_skipped_reason = (
+                    "dark_period_guard" if dark_blocked else "camera_unavailable"
+                )
     camera_attached = bool(attached_labels)
     # User-uploaded photos are always independent of the tent camera dark-period guard.
     attachments.extend(user_attachments)
@@ -322,7 +330,10 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
         for item in raw_user_attachments
         if str(item.get("media_content_id") or "").strip()
         and (
-            not str(item["media_content_id"]).strip().startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX)
+            not str(item["media_content_id"])
+            .strip()
+            .lower()
+            .startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX)
             or caller_user_id is None
             or is_ephemeral_ai_photo_owned_by(
                 hass, str(item["media_content_id"]).strip(), caller_user_id
@@ -332,7 +343,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
     ephemeral_ids = [
         item["media_content_id"]
         for item in user_attachments
-        if item["media_content_id"].startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX)
+        if item["media_content_id"].lower().startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX)
     ]
 
     # Wrap even early validation so ephemeral uploaded photos are always deleted on exit.

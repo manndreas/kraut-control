@@ -1601,6 +1601,8 @@
     "camera_alt": "{growbox} Kamera-Vorschau",
     "camera_unavailable": "Kamera nicht verfügbar",
     "camera_dark_period": "Dunkelphase",
+    "camera_dark_protected": "Dunkelphase geschützt — Live-Kamera pausiert",
+    "camera_last_snapshot": "Letzter Snapshot",
     "camera_stale": "Vorschau verzögert",
     "config_growbox": "Growbox-Name (optional)",
     "config_show_camera": "Kamera-Vorschau anzeigen",

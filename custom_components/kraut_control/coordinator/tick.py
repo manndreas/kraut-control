@@ -28,7 +28,7 @@ from ..engine import (
     reconcile_lung_room_assist,
 )
 from ..repairs import sync_coordinator_repairs
-from ..runs.snapshot_service import async_maybe_capture_scheduled_snapshot
+from ..runs.snapshot_service import has_due_scheduled_snapshot
 from ..telemetry import (
     read_curing_containers,
     read_growbox_zone,
@@ -72,6 +72,19 @@ class TickInputs:
     temp_res: FusedChannelResult
     rh_res: FusedChannelResult
     snapshot: TickSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledSnapshotRequest:
+    """Captured tick context for deferred post-tick scheduled snapshot execution."""
+
+    now_utc: datetime
+    local_dt: datetime
+    photo_win: PhotoperiodWindow
+    targets: EffectivePhaseTargets
+    cfg: ControllerConfig
+    growbox_env: ZoneEnvironment
+    result: TickResult
 
 
 @dataclass(slots=True)
@@ -141,8 +154,8 @@ def read_tick_inputs(
         now_utc=now_utc,
     )
     lung_env = read_lung_room_zone(coord.hass, coord.lung_room_subentry, now_utc=now_utc)
-    outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options)
-    jars = read_curing_containers(coord.hass, coord.curing_container_subentries)
+    outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options, now_utc=now_utc)
+    jars = read_curing_containers(coord.hass, coord.curing_container_subentries, now_utc=now_utc)
     actuator_snaps = tuple(
         adapter.read_snapshot(now_utc=now_utc) for adapter in coord.adapters.values()
     )
@@ -427,7 +440,7 @@ def sync_stored_state(
 async def commit_tick(
     coord: KrautControlCoordinator, inp: TickInputs, sync: StateSyncOutcome
 ) -> None:
-    """Phase 4a: scheduled snapshot, persist before dispatch, dispatch commands, log activity."""
+    """Phase 4a: persist before dispatch, dispatch commands, log activity, queue due snapshots."""
     now_utc = inp.now_utc
     local_dt = inp.local_dt
     cfg = inp.cfg
@@ -439,17 +452,6 @@ async def commit_tick(
     irrigation_runtimes = sync.irrigation_runtimes
     prev_zone_states = sync.prev_zone_states
     needs_immediate_save = sync.needs_immediate_save
-    if await async_maybe_capture_scheduled_snapshot(
-        coord,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        photo_win=photo_win,
-        targets=targets,
-        cfg=cfg,
-        growbox_env=growbox_env,
-        result=result,
-    ):
-        needs_immediate_save = True
 
     # Persist state before dispatching commands so pulse start times/lockouts survive crashes.
     if needs_immediate_save:
@@ -474,6 +476,29 @@ async def commit_tick(
         coord.stored_state.manual_holds = post_holds
         coord.activity.retain_holds(post_holds)
         await coord.store.async_save(coord.stored_state)
+
+    # Defer camera HTTP I/O until after tick_lock is released so slow/hung cameras never delay
+    # persistence, command dispatch, irrigation pulse cutoffs, or leak interrupts.
+    if has_due_scheduled_snapshot(
+        coord,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        photo_win=photo_win,
+        targets=targets,
+        cfg=cfg,
+        result=result,
+    ):
+        coord.queue_scheduled_snapshot(
+            ScheduledSnapshotRequest(
+                now_utc=now_utc,
+                local_dt=local_dt,
+                photo_win=photo_win,
+                targets=targets,
+                cfg=cfg,
+                growbox_env=growbox_env,
+                result=result,
+            )
+        )
 
 
 def publish_tick(

@@ -1229,3 +1229,202 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
     assert _remove_entity_in_mapping(opts_copy, "camera.sec_new") is True
     assert CONF_TENT_CAMERA not in opts_copy
     assert CONF_TENT_CAMERAS not in opts_copy
+
+
+async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_redacts_body_paths(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Repair flow never switches a GROW_LIGHT UIS port to On in flowering dark; diagnostics redacts body & paths."""
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from homeassistant.data_entry_flow import FlowResultType
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import AcInfinityUisAdapter
+    from custom_components.kraut_control.const import (
+        CONF_EXHAUST_FAN,
+        CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_MODE_SELECT,
+    )
+    from custom_components.kraut_control.diagnostics import TO_REDACT
+    from custom_components.kraut_control.engine import ActuatorRole
+    from custom_components.kraut_control.persistence import (
+        LastRunSummary,
+        RunJournalEntry,
+        RunMetadata,
+        RunSnapshotRecord,
+    )
+    from custom_components.kraut_control.repairs.issues import sync_coordinator_repairs
+
+    # 02:00 UTC is inside the 12/12 flowering dark period (default lights_on=06:00).
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T02:00:00+00:00")
+    hass.states.async_set("sensor.dk_t", "21.0")
+    hass.states.async_set("sensor.dk_h", "50.0")
+    hass.states.async_set("number.dk_light_lvl", "0", {"min": 0, "max": 10, "step": 1})
+    hass.states.async_set(
+        "select.dk_light_mode", "Auto", {"options": ["Off", "On", "Auto", "Schedule"]}
+    )
+    hass.states.async_set("number.dk_fan_lvl", "3", {"min": 0, "max": 10, "step": 1})
+    hass.states.async_set("select.dk_fan_mode", "VPD", {"options": ["Off", "On", "Auto", "VPD"]})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Dark UIS Tent",
+        data={
+            CONF_NAME: "Dark UIS Tent",
+            CONF_TEMP_SENSORS: ["sensor.dk_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.dk_h"],
+            CONF_GROW_LIGHT: "number.dk_light_lvl",
+            CONF_GROW_LIGHT_MODE_SELECT: "select.dk_light_mode",
+            CONF_EXHAUST_FAN: "number.dk_fan_lvl",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    select_calls: list[dict[str, Any]] = []
+
+    async def _rec_select(call: Any) -> None:
+        select_calls.append(dict(call.data))
+        hass.states.async_set(
+            call.data["entity_id"],
+            call.data["option"],
+            hass.states.get(call.data["entity_id"]).attributes,  # type: ignore[union-attr]
+        )
+
+    hass.services.async_register("select", "select_option", _rec_select)
+    hass.services.async_register("number", "set_value", AsyncMock())
+
+    coord = entry.runtime_data.coordinator
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    coord.adapters["number.dk_fan_lvl"] = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.dk_fan_lvl",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.dk_fan_lvl",
+        mode_select_entity_id="select.dk_fan_mode",
+    )
+    await coord.async_refresh()
+    sync_coordinator_repairs(coord, coord.data)
+
+    issue_reg = ir.async_get(hass)
+    light_issue = issue_reg.async_get_issue(
+        DOMAIN, f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_number.dk_light_lvl"
+    )
+    assert light_issue is not None
+    assert light_issue.data is not None
+    assert light_issue.data["role"] == ActuatorRole.GROW_LIGHT.value
+
+    # Case A: GROW_LIGHT with "Off" available switches safely to "Off" (never "On"!).
+    flow_off = AcInfinityConflictRepairFlow(dict(light_issue.data))
+    flow_off.hass = hass
+    res_off = await flow_off.async_step_init({})
+    assert res_off.get("type") is FlowResultType.CREATE_ENTRY
+    assert select_calls[-1] == {"entity_id": "select.dk_light_mode", "option": "Off"}
+
+    # Case B: GROW_LIGHT without an "Off" option refuses takeover during flowering dark period.
+    hass.states.async_set("select.dk_light_mode", "Auto", {"options": ["On", "Auto"]})
+    calls_before = len(select_calls)
+    # Also test live adapter role lookup even when legacy issue data omits "role".
+    flow_block = AcInfinityConflictRepairFlow(
+        {"entry_id": entry.entry_id, "mode_entity_id": "select.dk_light_mode"}
+    )
+    flow_block.hass = hass
+    res_block = await flow_block.async_step_init({})
+    assert res_block.get("type") is FlowResultType.FORM
+    assert res_block.get("errors") == {"base": "dark_period_light_blocked"}
+    assert len(select_calls) == calls_before
+
+    # Case C: Non-GROW_LIGHT UIS port (EXHAUST_FAN) still switches to "On" during flowering dark.
+    flow_fan = AcInfinityConflictRepairFlow(
+        {
+            "entry_id": entry.entry_id,
+            "mode_entity_id": "select.dk_fan_mode",
+            "role": ActuatorRole.EXHAUST_FAN.value,
+        }
+    )
+    flow_fan.hass = hass
+    res_fan = await flow_fan.async_step_init({})
+    assert res_fan.get("type") is FlowResultType.CREATE_ENTRY
+    assert select_calls[-1] == {"entity_id": "select.dk_fan_mode", "option": "On"}
+
+    # Case D: Unloaded entry fails closed for GROW_LIGHT via stored binding lookup.
+    saved_runtime = entry.runtime_data
+    entry.runtime_data = None
+    try:
+        flow_unloaded = AcInfinityConflictRepairFlow(
+            {"entry_id": entry.entry_id, "mode_entity_id": "select.dk_light_mode"}
+        )
+        flow_unloaded.hass = hass
+        res_unloaded = await flow_unloaded.async_step_init({})
+        assert res_unloaded.get("type") is FlowResultType.FORM
+        assert res_unloaded.get("errors") == {"base": "dark_period_light_blocked"}
+    finally:
+        entry.runtime_data = saved_runtime
+
+    # Diagnostics redacts journal body, snapshot/timelapse paths, and user run metadata;
+    # obsolete camera_stream_url key is removed from TO_REDACT.
+    assert "camera_stream_url" not in TO_REDACT
+    now_utc = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
+    coord.stored_state.current_run_metadata = RunMetadata(
+        run_name="Secret Grow Name",
+        cultivar="Secret Cultivar",
+        breeder="Secret Breeder",
+        substrate_note="Custom living soil recipe",
+    )
+    coord.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="j_body",
+            timestamp_utc=now_utc,
+            run_day=3,
+            phase="early_flower",
+            phase_day=3,
+            category="note",
+            text="Short summary",
+            body="Long private grower diary and AI output",
+            snapshot_paths=("snapshots/tent/run_001/private.jpg",),
+        )
+    )
+    coord.stored_state.current_run_snapshots.append(
+        RunSnapshotRecord(
+            captured_at=now_utc,
+            file_path="snapshots/tent/run_001/private.jpg",
+            run_day=3,
+            phase="early_flower",
+            phase_day=3,
+            note="Private photo caption",
+        )
+    )
+    coord.stored_state.append_archived_run(
+        LastRunSummary(
+            finished_at=now_utc,
+            total_days=60,
+            flower_days=40,
+            total_energy_kwh=90.0,
+            run_name="Archived Private Run",
+            timelapse_path="snapshots/tent/run_000/timelapse.gif",
+            timelapse_paths=(("camera.top", "snapshots/tent/run_000/timelapse.gif"),),
+        )
+    )
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    rt_state = diag["runtime"]["stored_state"]
+    assert rt_state["current_run_metadata"]["run_name"] == REDACTED
+    assert rt_state["current_run_metadata"]["cultivar"] == REDACTED
+    assert rt_state["current_run_metadata"]["breeder"] == REDACTED
+    assert rt_state["current_run_metadata"]["substrate_note"] == REDACTED
+    j_dump = rt_state["current_run_journal"][0]
+    assert j_dump["text"] == REDACTED
+    assert j_dump["body"] == REDACTED
+    assert j_dump["snapshot_paths"] == REDACTED
+    s_dump = rt_state["current_run_snapshots"][0]
+    assert s_dump["file_path"] == REDACTED
+    assert s_dump["note"] == REDACTED
+    arch_dump = rt_state["last_run_summary"]
+    assert arch_dump["run_name"] == REDACTED
+    assert arch_dump["timelapse_path"] == REDACTED
+    assert arch_dump["timelapse_paths"] == REDACTED

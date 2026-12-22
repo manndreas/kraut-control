@@ -199,6 +199,8 @@ def sync_coordinator_repairs(
                 data={
                     "entry_id": entry.entry_id,
                     "mode_entity_id": mode_entity,
+                    "actuator_id": act_id,
+                    "role": adapter.role.value,
                 },
             )
 

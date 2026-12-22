@@ -587,7 +587,7 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
             level_pct: 0,
             entity_id: "light.grow_light",
           },
-          is_dark_period: true,
+          is_dark_period: false,
           dark_period_light_leak_guard: true,
         }) as unknown as T,
     };
@@ -605,16 +605,8 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
     assert.ok(lightBtn?.textContent?.includes("Light off"));
     // Hidden error alert marks "+1 more" pill with .has-error
     assert.ok(card.shadowRoot?.querySelector(".ov-alert-more.has-error"));
-    // Dark-period camera pill shown & reflected in button aria-label when flowering dark guard is active
-    assert.ok(card.shadowRoot?.querySelector('[data-camera-dark="true"]'));
-    assert.ok(
-      card.shadowRoot
-        ?.querySelector('[data-camera-preview="live"]')
-        ?.getAttribute("aria-label")
-        ?.includes("Dark period"),
-    );
 
-    // After first frame loads, a subsequent proxy error keeps last frame with stale pill;
+    // After first daytime live frame loads, a subsequent proxy error keeps last frame with stale pill;
     // real-browser cached fallback @load must NOT clear stale pill, and fallback @error degrades to unavailable
     const img = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
     img?.dispatchEvent(new Event("load"));
@@ -1080,29 +1072,7 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
     const camImg2 = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
     assert.ok(camImg2?.src.includes("_kc_ts=2"));
 
-    // Guarded dark period pauses camera polling (no _kc_ts appended)
-    subHolder.push?.(
-      makeOverviewPayload({
-        growbox: "Sub Tent",
-        is_dark_period: true,
-        dark_period_light_leak_guard: true,
-        status: {
-          state: "optimal",
-          label: "Optimal",
-          reason: "",
-          priority: "P3",
-          advisor_recommendation: null,
-          excluded_actuators_count: 0,
-          excluded_actuator_names: [],
-          timers: [],
-        },
-      }),
-    );
-    await card.updateComplete;
-    const camImgDark = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
-    assert.ok(camImgDark && !camImgDark.src.includes("_kc_ts="));
-
-    // Camera entity picture change triggers local re-render in subscribed mode without fallback WS
+    // Daytime camera entity picture change triggers local re-render in subscribed mode without fallback WS
     card.hass = {
       language: "en",
       locale: { language: "en" },
@@ -1123,6 +1093,66 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
       card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img")?.src.includes("token=s2"),
     );
     assert.equal(fallbackCalls, 0);
+
+    // Guarded flowering dark period NEVER fetches /api/camera_proxy/ (initial render, polling,
+    // or HA camera token rotation) and NEVER opens live camera more-info on click.
+    const moreInfoCountBeforeDark = moreInfoIds.length;
+    subHolder.push?.(
+      makeOverviewPayload({
+        growbox: "Sub Tent",
+        navigation_path: "sub-tent",
+        is_dark_period: true,
+        dark_period_light_leak_guard: true,
+        last_snapshot_url: null,
+        status: {
+          state: "optimal",
+          label: "Optimal",
+          reason: "",
+          priority: "P3",
+          advisor_recommendation: null,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await card.updateComplete;
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-preview="live"]'), null);
+    assert.equal(card.shadowRoot?.querySelector(".ov-camera-img"), null);
+    const darkPlaceholder = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-camera-preview="dark-protected"]',
+    );
+    assert.ok(darkPlaceholder);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-dark="true"]'));
+
+    // Rotating HA camera token during guarded flowering dark period must NOT load /api/camera_proxy/
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      connection: conn,
+      states: {
+        "camera.hops_tent": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=s3_rotated" },
+        },
+      },
+      callWS: async <T>() => {
+        fallbackCalls += 1;
+        return makeOverviewPayload() as unknown as T;
+      },
+    };
+    await card.updateComplete;
+    assert.equal(card.shadowRoot?.querySelector(".ov-camera-img"), null);
+    assert.equal(fallbackCalls, 0);
+
+    // Clicking dark-protected preview navigates to the tent view instead of opening live camera more-info
+    const locEvents: Event[] = [];
+    const onLocChanged = (ev: Event) => locEvents.push(ev);
+    window.addEventListener("location-changed", onLocChanged);
+    darkPlaceholder.click();
+    window.removeEventListener("location-changed", onLocChanged);
+    assert.equal(moreInfoIds.length, moreInfoCountBeforeDark);
+    assert.equal(locEvents.length, 1);
 
     // Runtime HA profile language switch ("en" -> "de") re-subscribes (not shadowed by _data.language)
     card.hass = {
@@ -1309,5 +1339,103 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
     pushSpy.mockRestore();
     card.remove();
     vi.useRealTimers();
+  }
+});
+
+test("kraut-control-overview-card shows stored last_snapshot_url during guarded flowering dark period without camera_proxy fetches", async () => {
+  const card = document.createElement("kraut-control-overview-card") as KrautControlOverviewCard;
+  document.body.appendChild(card);
+  const moreInfoIds: string[] = [];
+  const onMoreInfo = (ev: Event) => {
+    const id = (ev as CustomEvent<{ entityId?: string }>).detail?.entityId;
+    if (id) moreInfoIds.push(id);
+  };
+  card.addEventListener("hass-more-info", onMoreInfo);
+
+  const snapshotApiPath = "/api/kraut_control/snapshot/entry_1/snapshots/tent/run_001/latest.jpg";
+  const signedSnapshotUrl = `${snapshotApiPath}?authSig=signed_ok`;
+  const signedCalls: string[] = [];
+
+  try {
+    card.setConfig({ growbox: "Flower Tent", show_camera: true, language: "en" });
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.hops_tent": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=live_forbidden" },
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "auth/sign_path") {
+          signedCalls.push(String(msg.path));
+          return { path: signedSnapshotUrl } as unknown as T;
+        }
+        return makeOverviewPayload({
+          growbox: "Flower Tent",
+          navigation_path: null,
+          is_dark_period: true,
+          dark_period_light_leak_guard: true,
+          last_snapshot_url: snapshotApiPath,
+        }) as unknown as T;
+      },
+    };
+    await settle(card);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await card.updateComplete;
+
+    // Must sign and render the stored snapshot URL, NEVER /api/camera_proxy/.
+    assert.deepEqual(signedCalls, [snapshotApiPath]);
+    const darkBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-camera-preview="dark-protected"]',
+    );
+    assert.ok(darkBtn);
+    assert.equal(darkBtn.disabled, true);
+    const darkImg = card.shadowRoot?.querySelector<HTMLImageElement>(
+      ".ov-camera-img.is-dark-snapshot",
+    );
+    assert.ok(darkImg);
+    assert.ok(darkImg.src.includes("authSig=signed_ok"));
+    assert.ok(!darkImg.src.includes("camera_proxy"));
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-dark="true"]'));
+    darkBtn.click();
+    assert.equal(moreInfoIds.length, 0);
+
+    // Image error triggers one authenticated retry path without falling back to camera_proxy.
+    darkImg.dispatchEvent(new Event("error"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await card.updateComplete;
+    assert.equal(signedCalls.length, 2);
+    assert.ok(
+      !card.shadowRoot
+        ?.querySelector<HTMLImageElement>(".ov-camera-img")
+        ?.src.includes("camera_proxy"),
+    );
+
+    // With navigation_path configured, clicking the dark-protected snapshot navigates to the tent.
+    card.setConfig({
+      growbox: "Flower Tent",
+      show_camera: true,
+      navigation_path: "flower-tent",
+      language: "en",
+    });
+    await settle(card);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await card.updateComplete;
+    const navDarkBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-camera-preview="dark-protected"]',
+    );
+    assert.ok(navDarkBtn && !navDarkBtn.disabled);
+    const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    try {
+      navDarkBtn.click();
+      assert.equal(pushSpy.mock.calls.length, 1);
+      assert.equal(moreInfoIds.length, 0);
+    } finally {
+      pushSpy.mockRestore();
+    }
+  } finally {
+    card.removeEventListener("hass-more-info", onMoreInfo);
+    card.remove();
   }
 });

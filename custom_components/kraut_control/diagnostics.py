@@ -17,12 +17,22 @@ from .models import KrautControlConfigEntry, KrautControlRuntimeData
 TO_REDACT: set[str] = {
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    "camera_stream_url",
+    "body",
+    "breeder",
+    "cultivar",
     "export_path",
+    "file_path",
     "latitude",
     "longitude",
+    "note",
     "notes",
+    "run_name",
+    "snapshot_path",
+    "snapshot_paths",
+    "substrate_note",
     "text",
+    "timelapse_path",
+    "timelapse_paths",
 }
 
 

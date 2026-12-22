@@ -649,8 +649,12 @@ export const OVERVIEW_CARD_STYLES = css`
     transition: border-color 0.15s ease;
   }
 
-  .ov-camera-btn:hover {
+  .ov-camera-btn:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
+  }
+
+  .ov-camera-btn:disabled {
+    cursor: default;
   }
 
   .ov-camera-img {
@@ -662,7 +666,11 @@ export const OVERVIEW_CARD_STYLES = css`
     transition: transform 0.25s ease;
   }
 
-  .ov-camera-btn:hover .ov-camera-img {
+  .ov-camera-img.is-dark-snapshot {
+    filter: brightness(0.72);
+  }
+
+  .ov-camera-btn:hover:not(:disabled) .ov-camera-img {
     transform: scale(1.02);
   }
 
@@ -720,9 +728,18 @@ export const OVERVIEW_CARD_STYLES = css`
     transition: border-color 0.15s ease, color 0.15s ease;
   }
 
-  .ov-camera-unavail:hover {
+  .ov-camera-unavail:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     color: var(--primary-text-color);
+  }
+
+  .ov-camera-unavail:disabled {
+    cursor: default;
+  }
+
+  .ov-camera-dark-placeholder ha-icon {
+    color: var(--ov-accent-info);
+    flex-shrink: 0;
   }
 
   /* ── Narrow Container Polish (1-col HA Sections & 360px Mobile) ────────── */

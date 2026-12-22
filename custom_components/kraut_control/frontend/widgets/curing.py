@@ -397,7 +397,7 @@ def build_curing_overview_response(
     for sub in jar_subentries:
         snap = snap_by_id.get(sub.subentry_id)
         if snap is None:
-            snap = read_curing_containers(hass, (sub,))[0]
+            snap = read_curing_containers(hass, (sub,), now_utc=now_utc)[0]
             burp_needed = (
                 snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct
             )

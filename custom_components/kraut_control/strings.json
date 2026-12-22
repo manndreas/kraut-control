@@ -2167,7 +2167,8 @@
           }
         },
         "error": {
-          "mode_switch_failed": "Could not switch the controller port mode. Check that the controller is online and try again."
+          "mode_switch_failed": "Could not switch the controller port mode. Check that the controller is online and try again.",
+          "dark_period_light_blocked": "Cannot switch the grow light controller port to On during a protected flowering dark period. Wait until lights-on or switch the port to Off manually."
         },
         "abort": {
           "entry_not_found": "The growbox configuration entry could not be found."

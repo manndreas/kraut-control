@@ -12,9 +12,17 @@ from homeassistant.core import HomeAssistant
 from ..adapters import HardwareAdapter
 from ..bindings import collect_referenced_sensor_entities, get_role_control
 from ..const import (
+    CONF_CO2_SENSOR,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_TEMP_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SOIL_MOISTURE_SENSOR,
+    DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+    DEFAULT_SENSOR_STALENESS_SECONDS,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from ..engine import ActuatorRole, ControllerStatus, FusedChannelResult, TickResult
 from ..entity_state import is_missing_or_unavailable
@@ -97,6 +105,39 @@ def _collect_sensor_and_adapter_faults(
             acc.add("controller_mode_conflict", adapter.mode_entity_id or act_id)
 
 
+def _collect_optional_stale_sensor_faults(
+    hass: HomeAssistant,
+    acc: _FaultAccumulator,
+    *,
+    entry: ConfigEntry[Any],
+    monitor_only_ids: frozenset[str],
+    now_utc: datetime | None,
+) -> None:
+    """Surface frozen VWC, BLE curing jar, PPFD, and CO2 probes as ``sensor_stale`` faults."""
+    if now_utc is None:
+        return
+    stale_candidates: list[tuple[str, float]] = []
+    for opt_key in (CONF_PPFD_SENSOR, CONF_CO2_SENSOR):
+        if (eid := _opt_str(entry.options.get(opt_key))) is not None:
+            stale_candidates.append((eid, DEFAULT_SENSOR_STALENESS_SECONDS))
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
+            if (vwc_eid := _opt_str(sub.data.get(CONF_SOIL_MOISTURE_SENSOR))) is not None:
+                stale_candidates.append((vwc_eid, DEFAULT_SENSOR_STALENESS_SECONDS))
+        elif sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER:
+            for jar_key in (CONF_CONTAINER_HUMIDITY_SENSOR, CONF_CONTAINER_TEMP_SENSOR):
+                if (jar_eid := _opt_str(sub.data.get(jar_key))) is not None:
+                    stale_candidates.append((jar_eid, DEFAULT_CURING_SENSOR_STALENESS_SECONDS))
+    for eid, max_age in stale_candidates:
+        if (
+            eid not in acc.affected
+            and eid not in monitor_only_ids
+            and not is_missing_or_unavailable(hass, eid)
+            and is_state_stale(hass.states.get(eid), now_utc=now_utc, max_staleness_seconds=max_age)
+        ):
+            acc.add("sensor_stale", eid)
+
+
 def _collect_lung_room_and_referenced_faults(
     hass: HomeAssistant,
     acc: _FaultAccumulator,
@@ -134,6 +175,14 @@ def _collect_lung_room_and_referenced_faults(
             and is_missing_or_unavailable(hass, eid)
         ):
             acc.add("sensor_unavailable", eid)
+
+    _collect_optional_stale_sensor_faults(
+        hass,
+        acc,
+        entry=entry,
+        monitor_only_ids=monitor_only_ids,
+        now_utc=now_utc,
+    )
 
     for eid in room_power_fault_entities:
         acc.add("lung_room_actuator_no_power", eid)
