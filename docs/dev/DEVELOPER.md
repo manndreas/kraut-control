@@ -11,7 +11,7 @@ docs, temporary active plans under `plans/`, and compact completion logs under
 `archive/`:
 
 - [Architecture Decision Records (ADRs)](./ADRS.md) — durable architectural
-  decisions (`ADR-1`–`ADR-10`) and explicit non-goals
+  decisions (`ADR-1`–`ADR-15`) and explicit non-goals
 - [Control Engine Overview](./ENGINE_OVERVIEW.md) — diagram-based walkthrough
   of the tick lifecycle, `evaluate_tick`, climate/exhaust cascades, appliance
   staging, `P0`–`P4` safety stack, and command dispatch
@@ -44,8 +44,10 @@ those rules is:
   without a running Home Assistant event loop or real clock.
 - **Independent tents, modular subentries:** Each growbox is its own
   `ConfigEntry`, optional subsystems attach as `ConfigSubentries`
-  (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and
-  cross-tent hardware in a shared room is arbitrated at the domain level.
+  (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`,
+  `device_binding`), tent actuators are stored uniformly under
+  `entry.data["device_bindings"]` (`ADR-12`), and cross-tent hardware in a
+  shared room is arbitrated at the domain level.
 - **Thin-JS / Fat-Python frontend with TypeScript + Lit:** Dashboard views,
   sections, and Field Guide metadata are generated and snapshot-tested in Python
   (`frontend/schemas.py` defines strict `TypedDict` WebSocket contracts compiled

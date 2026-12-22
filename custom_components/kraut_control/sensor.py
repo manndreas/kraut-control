@@ -17,13 +17,13 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_MILLION,
     MATCH_ALL,
     PERCENTAGE,
     EntityCategory,
     UnitOfConductivity,
     UnitOfEnergy,
     UnitOfPressure,
+    UnitOfRatio,
     UnitOfTemperature,
     UnitOfTime,
 )
@@ -493,7 +493,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         key="canopy_co2",
         translation_key="canopy_co2",
         device_class=SensorDeviceClass.CO2,
-        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         capability_fn=lambda c: bool(c.entry.options.get(CONF_CO2_SENSOR)),
