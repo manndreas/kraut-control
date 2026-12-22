@@ -115,7 +115,6 @@ ATTR_ALLOW_DARK: Final = "allow_dark"
 ATTR_CAMERA_ENTITY_ID: Final = "camera_entity_id"
 ATTR_AI_TASK_ENTITY: Final = CONF_AI_TASK_ENTITY
 ATTR_FOCUS: Final = "focus"
-ATTR_INCLUDE_CAMERA: Final = "include_camera"
 ATTR_INCLUDE_SECTIONS: Final = "include_sections"
 ATTR_ATTACHMENTS: Final = "attachments"
 ATTR_ACTUATOR_ENTITY_ID: Final = "actuator_entity_id"
@@ -134,7 +133,6 @@ ATTR_TIMESTAMP: Final = "timestamp"
 ATTR_RUN_ID: Final = "run_id"
 ATTR_CURING_CONTAINER_IDS: Final = "curing_container_ids"
 ATTR_ENTRY_ID: Final = "entry_id"
-ATTR_SNAPSHOT_PATH: Final = "snapshot_path"
 ATTR_SNAPSHOT_PATHS: Final = "snapshot_paths"
 ATTR_FILE_PATH: Final = "file_path"
 ATTR_NOTE: Final = "note"
@@ -176,12 +174,9 @@ _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
     vol.Optional(ATTR_FOCUS): cv.string,
-    # Omit voluptuous default so follow-up turns can distinguish omitted vs explicit include_camera.
-    vol.Optional(ATTR_INCLUDE_CAMERA): cv.boolean,
     vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
         list(AI_CAMERA_SCOPES)
     ),
-    vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
     vol.Optional(ATTR_INCLUDE_SECTIONS): vol.All(
         cv.ensure_list,
         [vol.In(list(ALL_AI_SECTIONS))],
@@ -319,7 +314,6 @@ _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Optional(ATTR_TRICHOME_AMBER_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
     vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
-    vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
     vol.Optional(ATTR_SNAPSHOT_PATHS): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional(ATTR_CAMERA_ENTITY_ID): cv.entity_id,
     vol.Optional(ATTR_TIMESTAMP): cv.string,
@@ -345,7 +339,6 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: VolDictType = {
         None, vol.All(_strict_int, vol.Range(min=0, max=100))
     ),
     vol.Optional(ATTR_TIMESTAMP): cv.string,
-    vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
     vol.Optional(ATTR_SNAPSHOT_PATHS): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
 }
 UPDATE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_UPDATE_JOURNAL_ENTRY_FIELDS)
@@ -581,7 +574,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
             )
             saved_paths.append(saved)
             if include_timelapse:
-                # Notify journal subscribers so cached active_timelapse_exists invalidates immediately.
+                # Notify journal subscribers so cached active timelapse paths invalidate immediately.
                 coord.async_notify_journal_updated()
 
     response: dict[str, Any] = {
@@ -590,9 +583,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
         "growboxes": growbox_exports,
     }
     if fmt == EXPORT_FORMAT_MARKDOWN:
-        md = format_export_markdown(growbox_exports)
-        response["markdown"] = md
-        response["content"] = md
+        response["content"] = format_export_markdown(growbox_exports)
     if save_to_file:
         response["saved_paths"] = saved_paths
     return response
@@ -707,8 +698,6 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     trichome_amber = int(raw_amber) if raw_amber is not None else None
     attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
     use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
-    raw_snap_path = call.data.get(ATTR_SNAPSHOT_PATH)
-    snapshot_path = str(raw_snap_path) if raw_snap_path is not None else None
     raw_snap_paths = call.data.get(ATTR_SNAPSHOT_PATHS)
     snapshot_paths = [str(p) for p in raw_snap_paths] if isinstance(raw_snap_paths, list) else None
     raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
@@ -732,7 +721,6 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             trichome_amber_pct=trichome_amber,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
-            snapshot_path=snapshot_path,
             snapshot_paths=snapshot_paths,
             camera_entity_id=camera_entity_id,
             timestamp=timestamp,
@@ -757,7 +745,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
-    # UNSET preserves existing fields; explicit None on snapshot_path(s) clears the attachment(s).
+    # UNSET preserves existing fields; explicit None on snapshot_paths clears attachments.
     text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
     body = call.data[ATTR_JOURNAL_BODY] if ATTR_JOURNAL_BODY in call.data else UNSET
     category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
@@ -771,7 +759,6 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
         call.data[ATTR_TRICHOME_AMBER_PCT] if ATTR_TRICHOME_AMBER_PCT in call.data else UNSET
     )
     timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
-    snapshot_path = call.data[ATTR_SNAPSHOT_PATH] if ATTR_SNAPSHOT_PATH in call.data else UNSET
     snapshot_paths = call.data[ATTR_SNAPSHOT_PATHS] if ATTR_SNAPSHOT_PATHS in call.data else UNSET
 
     updated: list[dict[str, Any]] = []
@@ -786,7 +773,6 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
             trichome_cloudy_pct=trichome_cloudy,
             trichome_amber_pct=trichome_amber,
             timestamp=timestamp,
-            snapshot_path=snapshot_path,
             snapshot_paths=snapshot_paths,
             run_id=run_id,
         )

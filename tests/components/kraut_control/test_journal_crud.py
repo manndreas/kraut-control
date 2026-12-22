@@ -23,14 +23,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.kraut_control.const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
-    CONF_DRY_YIELD_GRAMS,
     CONF_GENETICS_TYPE,
-    CONF_INITIAL_PHASE,
-    CONF_NEXT_PHASE,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
-    CONF_RUN_NAME,
-    CONF_SAVE_EXPORT,
     CONF_TENT_CAMERAS,
     DEFAULT_AUTO_EXPORT_FORMAT,
     DOMAIN,
@@ -564,72 +557,43 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     j_ws = build_journal_response(hass, growbox="Meta Tent", run_id="run-001")
     assert j_ws["selected_run"]["cultivar"] == "Northern Lights #5"
     assert j_ws["selected_run"]["yield_grams_per_kwh"] == 2.0
-    assert j_ws["export_zip_url"] is not None
-    assert j_ws["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
+    assert j_ws["selected_run"]["export_zip_url"] is not None
+    assert j_ws["selected_run"]["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
     assert len(j_ws["phases"]) >= 1
 
-    # 5) OptionsFlow start_new_run (genetics) and finish_run (dry_yield_grams) — loaded & offline
-    opt_init = await hass.config_entries.options.async_init(entry.entry_id)
-    opt_m = await hass.config_entries.options.async_configure(
-        opt_init["flow_id"], {"next_step_id": "manage_run"}
+    # 5) Run lifecycle services (genetics + dry_yield_grams) and offline helper
+    from custom_components.kraut_control.runs.entry_runs import async_start_new_run_for_entry
+
+    await coord.async_start_new_run(
+        initial_phase=GrowthPhase.SEEDLING,
+        phase_day=1,
+        operating_mode=OperatingMode.AUTOPILOT,
+        run_name="Flow Auto Run",
+        genetics_type=GeneticsType.AUTOFLOWER,
     )
-    opt_s = await hass.config_entries.options.async_configure(
-        opt_m["flow_id"], {"next_step_id": "start_new_run"}
-    )
-    opt_done = await hass.config_entries.options.async_configure(
-        opt_s["flow_id"],
-        {
-            CONF_RUN_NAME: "Flow Auto Run",
-            CONF_GENETICS_TYPE: GeneticsType.AUTOFLOWER.value,
-            CONF_INITIAL_PHASE: GrowthPhase.SEEDLING.value,
-            CONF_PHASE_DAY: 1,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
-    )
-    assert opt_done["type"] == "create_entry"
     assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.AUTOFLOWER.value
 
-    opt_init2 = await hass.config_entries.options.async_init(entry.entry_id)
-    opt_m2 = await hass.config_entries.options.async_configure(
-        opt_init2["flow_id"], {"next_step_id": "manage_run"}
+    await coord.async_finish_run(
+        next_phase=GrowthPhase.CURING,
+        dry_yield_grams=142.5,
+        save_export=False,
     )
-    opt_f = await hass.config_entries.options.async_configure(
-        opt_m2["flow_id"], {"next_step_id": "finish_run"}
-    )
-    opt_done2 = await hass.config_entries.options.async_configure(
-        opt_f["flow_id"],
-        {
-            CONF_NEXT_PHASE: GrowthPhase.CURING.value,
-            CONF_DRY_YIELD_GRAMS: 142.5,
-            CONF_SAVE_EXPORT: False,
-        },
-    )
-    assert opt_done2["type"] == "create_entry"
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.metadata.dry_yield_grams == 142.5
 
-    # Offline OptionsFlow path (unloaded entry) also persists genetics
+    # Offline helper path (unloaded entry) also persists genetics
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     entry.runtime_data = None
-    off_init = await hass.config_entries.options.async_init(entry.entry_id)
-    off_m = await hass.config_entries.options.async_configure(
-        off_init["flow_id"], {"next_step_id": "manage_run"}
+    await async_start_new_run_for_entry(
+        hass,
+        entry,
+        initial_phase=GrowthPhase.EARLY_VEG,
+        phase_day=1,
+        operating_mode=OperatingMode.AUTOPILOT,
+        run_name="Offline Photo Run",
+        genetics_type=GeneticsType.PHOTOPERIOD,
     )
-    off_s = await hass.config_entries.options.async_configure(
-        off_m["flow_id"], {"next_step_id": "start_new_run"}
-    )
-    off_done = await hass.config_entries.options.async_configure(
-        off_s["flow_id"],
-        {
-            CONF_RUN_NAME: "Offline Photo Run",
-            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_PHASE_DAY: 1,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
-    )
-    assert off_done["type"] == "create_entry"
     assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
 
 
@@ -874,7 +838,7 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
                 "text": "Updated flower training note",
                 "category": "defoliation",
                 "timestamp": moved_ts.isoformat(),
-                "snapshot_path": "",
+                "snapshot_paths": [],
             },
             blocking=True,
             return_response=True,
@@ -1040,7 +1004,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
         phase_day=j_entry.phase_day,
         category=j_entry.category,
         text=j_entry.text,
-        snapshot_path=snap1.file_path,
+        snapshot_paths=(snap1.file_path,),
     )
 
     # Pre-generate timelapse.gif on disk so ZIP includes it without on-the-fly PIL rendering!
@@ -1103,7 +1067,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
     assert del_resp["snapshot"]["timelapse_path"] == tl_rel
     assert not (export_dir / snap1.file_path).exists()
     assert (export_dir / tl_rel).is_file()
-    assert coord.stored_state.current_run_journal[0].snapshot_path is None
+    assert coord.stored_state.current_run_journal[0].snapshot_paths == ()
     assert snap1.file_path not in collect_entry_allowed_snapshot_paths(entry)
 
     # HTTP snapshot view immediately returns 404 for deleted snap1
@@ -1138,7 +1102,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
     assert not (export_dir / tl_rel).exists()
     assert coord.stored_state.last_run_summary is not None
     assert len(coord.stored_state.last_run_summary.snapshots) == 1
-    assert coord.stored_state.last_run_summary.timelapse_path is None
+    assert coord.stored_state.last_run_summary.timelapse_paths == ()
     assert snap2.file_path not in collect_entry_allowed_snapshot_paths(entry)
 
     # 5) Path traversal & invalid delete safety checks
@@ -1398,7 +1362,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     )
     assert isinstance(resp_reuse, dict)
     assert resp_reuse["entry"]["snapshot_status"] == "reused_latest"
-    assert resp_reuse["entry"]["snapshot_path"] == s3.file_path
+    assert resp_reuse["entry"]["snapshot_paths"] == [s3.file_path]
 
     # Delete s3 from archived run WITHOUT passing run_id -> auto-discovers archived run,
     # unlinks journal entry, and regenerates timelapse (>= 2 snapshots remain!)
@@ -1434,8 +1398,8 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
                     {"file_path": "snapshots/b/p.jpg"},
                     {"file_path": "snapshots/c/p.jpg"},
                 ],
-                "journal": [{"snapshot_path": "snapshots/d/j.jpg"}],
-                "timelapse_path": None,
+                "journal": [{"snapshot_paths": ["snapshots/d/j.jpg"]}],
+                "timelapse_paths": {},
             }
         ],
         allowed_paths={
@@ -1576,7 +1540,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
             text="Flower note",
             use_latest_snapshot=True,
         )
-    assert j1.snapshot_path == snap_rel_2
+    assert j1.snapshot_paths == (snap_rel_2,)
 
     for bad_path in (
         "snapshots/other_tent/run_001/stolen.jpg",
@@ -1587,27 +1551,26 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         with pytest.raises(ServiceValidationError) as err_info:
             await coord.async_update_journal_entry(
                 entry_id=j1.entry_id,
-                snapshot_path=bad_path,
+                snapshot_paths=[bad_path],
             )
         assert err_info.value.translation_key == "snapshot_not_found"
 
     # Legitimate snapshot from the same run is allowed
     upd_ok, _ = await coord.async_update_journal_entry(
         entry_id=j1.entry_id,
-        snapshot_path=snap_rel_1,
+        snapshot_paths=[snap_rel_1],
     )
-    assert upd_ok.snapshot_path == snap_rel_1
+    assert upd_ok.snapshot_paths == (snap_rel_1,)
 
-    # R8-04 (a): Lost-update protection during async_update_journal_entry timestamp backfill
+    # Lost-update protection during async_update_journal_entry timestamp backfill
     moved_ts = run_start + timedelta(days=5)
 
     async def _backfill_with_concurrent_unlink(
         _hass: HomeAssistant, _entry_id: str, _target: datetime
     ) -> tuple[float | None, float | None, float | None]:
-        # Simulate concurrent delete_snapshot unlinking snapshot_path while backfill awaits
+        # Simulate concurrent delete_snapshot unlinking snapshot_paths while backfill awaits
         coord.stored_state.current_run_journal[0] = dc_replace(
             coord.stored_state.current_run_journal[0],
-            snapshot_path=None,
             snapshot_paths=(),
         )
         return 24.5, 52.0, 1.15
@@ -1627,7 +1590,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
             timestamp=moved_ts.isoformat(),
         )
     assert upd_race.text == "Concurrent edit"
-    assert upd_race.snapshot_path is None  # Concurrent unlink preserved, not clobbered
+    assert upd_race.snapshot_paths == ()  # Concurrent unlink preserved, not clobbered
 
     # R8-04 (b): Run change during journal snapshot capture cleans up orphan JPEG & marks status
     orphan_rel = "snapshots/r8_sec_tent/run_001/day019_orphan.jpg"
@@ -1660,7 +1623,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
             attach_snapshot=True,
         )
     assert resolved_rid == "run-002"
-    assert raced_entry.snapshot_path is None
+    assert raced_entry.snapshot_paths == ()
     assert snap_status == "discarded_run_changed"
     assert not orphan_disk.exists()
 
@@ -1918,7 +1881,8 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     )
     assert isinstance(add_res, dict)
     entry_out = add_res["entry"]
-    assert entry_out["snapshot_path"] == s1.file_path
+    assert isinstance(entry_out, dict)
+    assert "snapshot_path" not in entry_out
     assert entry_out["snapshot_paths"] == [s1.file_path, s2.file_path]
     entry_id = str(entry_out["entry_id"])
 
@@ -1965,7 +1929,6 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     )
     assert isinstance(del_res, dict)
     assert del_res["snapshot"]["unlinked_journal_entries"] == 1
-    assert coord.stored_state.current_run_journal[0].snapshot_path == s2.file_path
     assert coord.stored_state.current_run_journal[0].snapshot_paths == (s2.file_path,)
 
     # 4) update_journal_entry with snapshot_paths=[] clears all photo attachments.
@@ -1981,8 +1944,10 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
         return_response=True,
     )
     assert isinstance(upd_res, dict)
-    assert upd_res["entry"]["snapshot_path"] is None
-    assert upd_res["entry"]["snapshot_paths"] == []
+    upd_entry = upd_res["entry"]
+    assert isinstance(upd_entry, dict)
+    assert "snapshot_path" not in upd_entry
+    assert upd_entry["snapshot_paths"] == []
 
     # 5) attach_snapshot with explicit secondary camera_entity_id captures from that camera,
     #    and unknown camera_entity_id raises ServiceValidationError.
@@ -2007,7 +1972,8 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
         )
         assert isinstance(sec_res, dict)
         assert sec_res["entry"]["snapshot_status"] == "captured"
-        assert "camera_close" in str(sec_res["entry"]["snapshot_path"])
+        assert sec_res["entry"]["snapshot_paths"]
+        assert "camera_close" in str(sec_res["entry"]["snapshot_paths"][0])
         with pytest.raises(ServiceValidationError):
             await hass.services.async_call(
                 DOMAIN,
@@ -2022,16 +1988,16 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
                 return_response=True,
             )
 
-    # 6) Explicit single snapshot_path on add_journal_entry, archived snapshot_paths attach,
-    #    resolve_active_timelapse_rel_path helper, and _validate_updated_snapshot_paths edge cases.
+    # 6) Explicit single-element snapshot_paths on add_journal_entry, archived snapshot_paths attach,
+    #    resolve_active_timelapse_rel_paths helper, and _validate_updated_snapshot_paths edge cases.
     from custom_components.kraut_control.frontend.widgets.journal import (
-        resolve_active_timelapse_rel_path,
+        resolve_active_timelapse_rel_paths,
     )
     from custom_components.kraut_control.runs.journal_service import (
         _validate_updated_snapshot_paths,
     )
 
-    assert resolve_active_timelapse_rel_path(hass, growbox="MultiPhoto Journal Tent") is not None
+    assert resolve_active_timelapse_rel_paths(hass, growbox="MultiPhoto Journal Tent")
     assert (
         _validate_updated_snapshot_paths(None, run_snapshots=[], existing_snapshot_paths=()) == ()
     )
@@ -2055,7 +2021,7 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
 
     single_add, _, _ = await coord.async_add_journal_entry(
         text="Single explicit photo",
-        snapshot_path=s2.file_path,
+        snapshot_paths=[s2.file_path],
     )
     assert single_add.snapshot_paths == (s2.file_path,)
 
@@ -2078,3 +2044,140 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     )
     assert arch_payload["found"] is True
     assert len(arch_payload["cameras"]) == 2
+
+
+def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
+    """Exercise plural-only timelapse resolution, archived updates, and ZIP defensive paths."""
+    from custom_components.kraut_control.frontend.export_zip_view import (
+        _write_export_zip_to_tempfile,
+    )
+    from custom_components.kraut_control.frontend.widgets.journal import (
+        _primary_archived_timelapse,
+        _snapshot_api_url,
+        _timeline_sort_key,
+    )
+    from custom_components.kraut_control.persistence import LastRunSummary
+    from custom_components.kraut_control.runs.snapshot_service import (
+        _update_archived_timelapse_fields,
+    )
+
+    assert _snapshot_api_url("e1", "") is None
+    assert _snapshot_api_url("e1", "  ") is None
+    assert _timeline_sort_key({}) == 0.0
+    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == 0.0
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    arch = LastRunSummary(
+        finished_at=now,
+        total_days=10,
+        flower_days=0,
+        total_energy_kwh=5.0,
+        timelapse_paths=(
+            ("camera.top", "snapshots/t/run_001/timelapse.gif"),
+            ("image.side", "snapshots/t/run_001/timelapse_image_side.gif"),
+        ),
+    )
+    assert (
+        _primary_archived_timelapse(arch, primary_camera_id="camera.top")
+        == "snapshots/t/run_001/timelapse.gif"
+    )
+    assert _primary_archived_timelapse(arch) == "snapshots/t/run_001/timelapse.gif"
+
+    arch_prim = LastRunSummary(
+        finished_at=now,
+        total_days=10,
+        flower_days=0,
+        total_energy_kwh=5.0,
+        timelapse_paths=(("primary", "snapshots/t/run_001/timelapse.gif"),),
+    )
+    assert _primary_archived_timelapse(arch_prim) == "snapshots/t/run_001/timelapse.gif"
+
+    # Replacing "primary" key with explicit primary camera_id drops legacy "primary" key
+    promoted = _update_archived_timelapse_fields(
+        arch_prim,
+        effective_cam_id="camera.top",
+        is_primary=True,
+        final_tl_path="snapshots/t/run_001/timelapse.gif",
+    )
+    assert dict(promoted.timelapse_paths) == {"camera.top": "snapshots/t/run_001/timelapse.gif"}
+
+    # Deleting primary removes any "/timelapse.gif" entry while preserving secondary cameras
+    cleared = _update_archived_timelapse_fields(
+        arch,
+        effective_cam_id="camera.other",
+        is_primary=True,
+        final_tl_path=None,
+    )
+    assert dict(cleared.timelapse_paths) == {
+        "image.side": "snapshots/t/run_001/timelapse_image_side.gif"
+    }
+
+    # Non-primary with no camera_id is a clean no-op
+    untouched = _update_archived_timelapse_fields(
+        arch,
+        effective_cam_id=None,
+        is_primary=False,
+        final_tl_path=None,
+    )
+    assert untouched.timelapse_paths == arch.timelapse_paths
+
+    # _build_media_archive_plan ignores non-mapping journal entries
+    plan, _entries = _build_media_archive_plan(
+        growbox_name="Helper Tent",
+        runs=[
+            {
+                "run_id": "run-001",
+                "snapshots": [],
+                "journal": ["not-a-dict"],
+            }
+        ],
+        allowed_paths=set(),
+    )
+    assert plan == {}
+
+    # _write_export_zip_to_tempfile skips symlinks & missing files, keeps default timelapse if packed
+    export_dir = tmp_path / "exports"
+    snaps_dir = export_dir / "snapshots" / "helper_tent" / "run_001"
+    snaps_dir.mkdir(parents=True, exist_ok=True)
+    tl_file = snaps_dir / "timelapse.gif"
+    tl_file.write_bytes(b"GIF89a")
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"secret")
+    sym = snaps_dir / "link.jpg"
+    sym.symlink_to(outside)
+
+    zip_path, size = _write_export_zip_to_tempfile(
+        export_dir=export_dir,
+        growbox_name="Helper Tent",
+        payload={
+            "exported_at": now.isoformat(),
+            "growbox": {
+                "name": "Helper Tent",
+                "genetics_type": "photoperiod",
+                "active_phase": "early_veg",
+            },
+            "runs": [
+                {
+                    "run_id": "run-001",
+                    "status": "active",
+                    "total_days": 5,
+                    "flower_days": 0,
+                }
+            ],
+        },
+        file_entries=[
+            ("snapshots/helper_tent/run_001/link.jpg", "photos/link.jpg"),
+            ("snapshots/helper_tent/run_001/missing.jpg", "photos/missing.jpg"),
+            ("snapshots/helper_tent/run_001/timelapse.gif", "timelapse.gif"),
+        ],
+    )
+    try:
+        assert size > 0
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = set(zf.namelist())
+            assert "timelapse.gif" in names
+            assert "photos/link.jpg" not in names
+            assert "photos/missing.jpg" not in names
+            assert "timelapse.gif" in zf.read("report.md").decode("utf-8")
+    finally:
+        zip_path.unlink(missing_ok=True)

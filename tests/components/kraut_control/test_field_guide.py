@@ -1293,7 +1293,9 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     entry.runtime_data.coordinator.data = None
     tip_resp = build_phase_tip_response(hass, growbox="R9 Tip Tent", language="en")
     assert tip_resp["found"] is True
-    assert "26–27 °C" in tip_resp["targets_summary"]
+    assert "targets_summary" not in tip_resp
+    temp_tile = next(t for t in tip_resp["targets"] if t["key"] == "temp")
+    assert "26–27 °C" in temp_tile["value"]
     assert any(d["label"] == "Day temp" for d in tip_resp["deviations"])
 
     # Field guide payload must also survive None numeric options cleanly

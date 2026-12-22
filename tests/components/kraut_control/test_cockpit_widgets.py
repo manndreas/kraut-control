@@ -1057,11 +1057,8 @@ async def test_capability_honest_actuator_formatting(
         lang="de",
         labels=labels_de,
     )
-    assert row_plug["capability_kind"] == "binary"
     assert row_plug["actual_label"] == "An"
     assert row_plug["target_label"] == "An"
-    assert row_plug["actual_level_pct"] is None
-    assert row_plug["target_level_pct"] is None
     assert row_plug["is_converged"] is True
 
     missing_fan = FanActuatorAdapter(
@@ -1313,14 +1310,10 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
         lang="de",
         labels=labels_de,
     )
-    assert row_kwl["is_composite_ventilation"] is True
     assert row_kwl["extract_entity_id"] == "fan.kwl_extract"
     assert row_kwl["name"] == "Raumlüftung (Zu-/Abluft)"
     assert row_kwl["actual_label"] == "Zu 20 % · Ab 20 %"
-    assert row_kwl["supply_level_pct"] == 20.0
-    assert row_kwl["extract_level_pct"] == 20.0
-    assert row_kwl["target_supply_pct"] == 20.0
-    assert row_kwl["target_extract_pct"] == 20.0
+    assert row_kwl["target_label"] == "20%"
     assert row_kwl["is_converged"] is True
 
     hass.states.async_set(
@@ -1346,8 +1339,7 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     )
     assert row_kwl_off["actual_is_on"] is False
     assert row_kwl_off["actual_label"] == "Off"
-    assert row_kwl_off["target_supply_pct"] == 0.0
-    assert row_kwl_off["target_extract_pct"] == 0.0
+    assert row_kwl_off["target_label"] == "Off"
 
     kwl_select = RoomVentilationAdapter(
         hass,
@@ -1730,11 +1722,10 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
             "switch.sd_relay", prev_relay_state.state, prev_relay_state.attributes
         )
 
-    # R10-07: journal survives None electricity_price_per_kwh without crashing
+    # Journal survives None electricity_price_per_kwh without crashing
     jr = build_journal_response(hass, growbox="Switched UIS Tent", language="en")
     assert jr["found"] is True
-    assert jr["runs"][0]["estimated_cost"] is not None
-    assert jr["runs"][0]["estimated_cost"] >= 0.0
+    assert jr["runs"][0]["total_energy_kwh"] >= 0.0
 
     # R10-07: actuators numeric/finite guards
     hass.states.async_set("fan.bool_feat", "on", {"supported_features": True})
@@ -2112,7 +2103,6 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     from custom_components.kraut_control.frontend import build_irrigation_overview_response
     from custom_components.kraut_control.frontend.const import WS_TYPE_IRRIGATION_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.irrigation import (
-        _classify_vwc_status,
         _status_severity,
     )
 
@@ -2121,7 +2111,7 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert missing["found"] is False
     assert missing["zones"] == []
 
-    # Pure severity & VWC classification edge cases
+    # Pure severity classification edge cases
     assert _status_severity(IrrigationZoneStatus.LOCKED_LEAK) == "error"
     assert _status_severity(IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE) == "warning"
     assert _status_severity(IrrigationZoneStatus.SENSOR_UNAVAILABLE) == "warning"
@@ -2130,14 +2120,6 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert _status_severity(IrrigationZoneStatus.DARK_WINDOW_BLOCKED) == "info"
     assert _status_severity(IrrigationZoneStatus.STANDBY) == "info"
     assert _status_severity(IrrigationZoneStatus.IDLE) == "ok"
-    assert _classify_vwc_status(has_vwc_sensor=False, vwc_pct=45.0, low=35.0, high=62.0) == "none"
-    assert (
-        _classify_vwc_status(has_vwc_sensor=True, vwc_pct=None, low=35.0, high=62.0)
-        == "unavailable"
-    )
-    assert _classify_vwc_status(has_vwc_sensor=True, vwc_pct=30.0, low=35.0, high=62.0) == "dry"
-    assert _classify_vwc_status(has_vwc_sensor=True, vwc_pct=70.0, low=35.0, high=62.0) == "wet"
-    assert _classify_vwc_status(has_vwc_sensor=True, vwc_pct=46.5, low=35.0, high=62.0) == "in_band"
 
     # Seed sensors for 2 zones: Zone 1 (Coco VWC + EC/pH/Water temp), Zone 2 (Interval-only)
     hass.states.async_set("sensor.irr_t_temp", "24.8")
@@ -2197,7 +2179,7 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     z1, z2 = res_en["zones"]
     assert z1["name"] == "Coco Drip"
     assert z1["target_vwc_band"] == (35.0, 62.0)
-    assert z1["vwc_status"] == "in_band"
+    assert "vwc_status" not in z1
     assert z1["ec"]["status"] == "low"
     assert z1["ph"]["status"] == "high"
     assert z1["water_temp"]["status"] == "unavailable"
@@ -2206,7 +2188,7 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
 
     assert z2["name"] == "Soil Interval"
     assert z2["has_vwc_sensor"] is False
-    assert z2["vwc_status"] == "none"
+    assert "vwc_status" not in z2
     assert z2["mode_label"] == "Interval (12.5h)"
     assert z2["ec"] is None and z2["ph"] is None and z2["water_temp"] is None
 
@@ -2393,7 +2375,6 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert cap_res["zones"][0]["water_temp"]["value"] == 24.0
     assert cap_res["zones"][0]["water_temp"]["status"] == "ok"
     assert cap_res["zones"][0]["vwc_pct"] == 35.0
-    assert cap_res["zones"][0]["vwc_status"] == "in_band"
     assert cap_res["zones"][1]["effective_pulse_seconds"] == 0.0
     assert cap_res["zones"][1]["can_water_now"] is False
 
@@ -2640,91 +2621,11 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     from custom_components.kraut_control.frontend.widgets.curing import (
         _classify_climate_check,
         _classify_jar_rh_status,
-        _find_last_burped_by_container,
     )
-    from custom_components.kraut_control.persistence import RunJournalEntry
 
     # Pure helper branch coverage
     now_utc = dt_util.utcnow()
     assert days_since(None, now_utc) == 1
-    assert _find_last_burped_by_container([], [("j1", "Jar 1")]) == {}
-    assert _find_last_burped_by_container(
-        [
-            RunJournalEntry(
-                entry_id="e0",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Checked trichomes",
-            ),
-            RunJournalEntry(
-                entry_id="e1",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Burped Jar 1 Top (65.2% RH)",
-            ),
-        ],
-        [("j1", "Jar 1 Top"), ("j2", "Jar 2 Mid"), ("j3", "   ")],
-    ) == {"j1": now_utc.isoformat()}
-    assert _find_last_burped_by_container(
-        [
-            RunJournalEntry(
-                entry_id="e2",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Jar 1 Top gelüftet (65,0 % rF)",
-            ),
-        ],
-        [("j1", "Jar 1 Top")],
-    ) == {"j1": now_utc.isoformat()}
-    # Prefix-colliding jar names ("Jar 1" vs "Jar 10") and negated notes must not falsely match
-    assert _find_last_burped_by_container(
-        [
-            RunJournalEntry(
-                entry_id="e3",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Burped Jar 10 (65.0% RH)",
-            ),
-            RunJournalEntry(
-                entry_id="e4",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Checked Jar 1 — no need to burp today",
-            ),
-        ],
-        [("j1", "Jar 1"), ("j10", "Jar 10")],
-    ) == {"j10": now_utc.isoformat()}
-    # Structured burped_container_ids match even after renaming the container
-    assert _find_last_burped_by_container(
-        [
-            RunJournalEntry(
-                entry_id="e5",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Burped Old Name (64.5% RH)",
-                burped_container_ids=("j1",),
-            ),
-        ],
-        [("j1", "Renamed Jar")],
-    ) == {"j1": now_utc.isoformat()}
     assert (
         _classify_climate_check(value=None, low=18.0, high=20.0, unit="°C", entity_id=None)[
             "status"
@@ -2851,16 +2752,8 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     # 1) Drying phase holding in 58-62% + 3 jars with burp_needed / in_band / too_dry
     coord = entry.runtime_data.coordinator
     burp_ts = dt_util.utcnow()
-    coord.stored_state.current_run_journal.append(
-        RunJournalEntry(
-            entry_id="burp1",
-            timestamp_utc=burp_ts,
-            run_day=4,
-            phase="drying",
-            phase_day=4,
-            category="note",
-            text="Burped Jar 1 Top (65.5% RH)",
-        )
+    coord.stored_state.curing_last_burped[coord.curing_container_subentries[0].subentry_id] = (
+        burp_ts
     )
     res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
     assert res["found"] is True
@@ -2900,8 +2793,9 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         result=replace(orig_data.result, active_moisture_intervention=True),
     )
     paused_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert paused_res["drying"] is not None
     assert paused_res["drying"]["equilibrium_state"] == "paused_intervention"
-    assert paused_res["drying"]["active_moisture_intervention"] is True
+    assert "active_moisture_intervention" not in paused_res["drying"]
 
     # Unrounded boundary accuracy: 54.96% stays waiting_rh, 57.96% holds inside aligned 55-62% band,
     # 64.04% triggers reset_high_rh; jar at 63.96% with burp_needed=False stays elevated.
@@ -3043,33 +2937,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert sent[0][1]["found"] is True
     assert len(sent[0][1]["containers"]) == 3
 
-    # Structured burped_container_ids in journal fallback (partial match + early exit)
-    assert _find_last_burped_by_container(
-        [
-            RunJournalEntry(
-                entry_id="eb1",
-                timestamp_utc=now_utc - timedelta(hours=2),
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Burp batch 1",
-                burped_container_ids=("j1",),
-            ),
-            RunJournalEntry(
-                entry_id="eb2",
-                timestamp_utc=now_utc,
-                run_day=1,
-                phase="curing",
-                phase_day=1,
-                category="note",
-                text="Burp batch 2",
-                burped_container_ids=("j2",),
-            ),
-        ],
-        [("j1", "Jar 1"), ("j2", "Jar 2")],
-    ) == {"j2": now_utc.isoformat(), "j1": (now_utc - timedelta(hours=2)).isoformat()}
-
     # 4) Structured burp tracking via add/update/delete journal entry + run rollover + night_temp_offset
     # + disabled sidebar journal_path + schema contract conformance
     from custom_components.kraut_control.const import (
@@ -3082,7 +2949,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         CuringOverviewPayload,
     )
     from custom_components.kraut_control.frontend.widgets.curing import _resolve_journal_path
-    from custom_components.kraut_control.persistence import LastRunSummary
     from custom_components.kraut_control.runs.journal_service import _recompute_curing_last_burped
 
     # Unknown entry_id falls back to root dashboard path -> _resolve_journal_path returns None
@@ -3116,30 +2982,11 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
 
     # Structured timestamp survives clearing current_run_journal (e.g. run rollover)
     coord.stored_state.current_run_journal.clear()
-    coord.stored_state.run_history.append(
-        LastRunSummary(
-            finished_at=now_utc,
-            total_days=60,
-            flower_days=40,
-            total_energy_kwh=100.0,
-            journal=(
-                RunJournalEntry(
-                    entry_id="arch_burp",
-                    timestamp_utc=now_utc,
-                    run_day=58,
-                    phase="curing",
-                    phase_day=2,
-                    category="note",
-                    text="Burped Jar 2 Mid (64.2% RH)",
-                ),
-            ),
-        )
-    )
     rollover_res = build_curing_overview_response(
         hass, growbox="Dry Cure Widget Tent", language="en"
     )
     assert rollover_res["containers"][0]["last_burped_at"] == j_entry.timestamp_utc.isoformat()
-    assert rollover_res["containers"][1]["last_burped_at"] == now_utc.isoformat()
+    assert rollover_res["containers"][1]["last_burped_at"] is None
 
     # Re-add structured entry, backdate via update, then delete -> curing_last_burped clears
     j_entry2, _, _ = await coord.async_add_journal_entry(
@@ -3478,7 +3325,8 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         coord.stored_state.current_run_metadata = RunMetadata()
         cold_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
         assert cold_res["found"] is True
-        assert cold_res["run_name"] == "Durchgang #1"
+        assert cold_res["run_name"] is None
+        assert cold_res["display_name"] == "Durchgang #1"
     finally:
         coord.data = orig_data
 

@@ -56,12 +56,13 @@ function makeZone(overrides: Partial<IrrigationZonePayload> = {}): IrrigationZon
     vwc_pct: 46.5,
     vwc_unavailable: false,
     target_vwc_band: [35, 62],
-    vwc_status: "in_band",
     daily_runtime_s: 36,
     daily_max_s: 180,
     daily_budget_pct: 20,
     pulse_seconds: 15,
+    effective_pulse_seconds: 15,
     interval_hours: 24,
+    next_interval_at_iso: null,
     nutrient_drift: false,
     reservoir_empty: false,
     leak_detected: false,
@@ -205,16 +206,10 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
   assert.equal(formatLockoutReason("water leak detected", "en"), "water leak detected");
   assert.equal(formatLockoutReason(null, "de"), "");
 
-  // Effective pulse & next interval helpers (daily_max_s <= 0 -> 0s budget matching engine)
+  // Effective pulse & next interval helpers rely on backend-computed fields
   assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: 8 })), 8);
-  assert.equal(
-    effectivePulseSeconds(makeZone({ pulse_seconds: 20, daily_runtime_s: 175, daily_max_s: 180 })),
-    5,
-  );
-  assert.equal(
-    effectivePulseSeconds(makeZone({ pulse_seconds: 20, daily_runtime_s: 0, daily_max_s: 0 })),
-    0,
-  );
+  assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: -5 })), 0);
+  assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: Number.NaN })), 0);
   assert.equal(
     nextIntervalTargetIso(
       makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
@@ -222,36 +217,78 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
     ),
     "2026-12-19T18:00:00Z",
   );
-  assert.ok(
-    nextIntervalTargetIso(
-      makeZone({ mode: "interval", last_watered_iso: "2026-12-18T18:00:00Z", interval_hours: 12 }),
-      "autopilot",
-    )?.startsWith("2026-12-19T06:00:00"),
-  );
-  assert.equal(nextIntervalTargetIso(makeZone({ mode: "moisture_autopilot" })), null);
-  assert.equal(nextIntervalTargetIso(makeZone({ mode: "interval", is_locked: true })), null);
   assert.equal(
-    nextIntervalTargetIso(makeZone({ mode: "interval", status: "leak_sensor_unavailable" })),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(makeZone({ mode: "interval", actuator_unavailable: true })),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(makeZone({ mode: "interval", actuator_excluded: true })),
+    nextIntervalTargetIso(makeZone({ mode: "interval", next_interval_at_iso: null }), "autopilot"),
     null,
   );
   assert.equal(
     nextIntervalTargetIso(
-      makeZone({ mode: "interval", daily_runtime_s: 180, daily_max_s: 180 }),
+      makeZone({ mode: "moisture_autopilot", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+    ),
+    null,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({ mode: "interval", is_locked: true, next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+    ),
+    null,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({
+        mode: "interval",
+        status: "leak_sensor_unavailable",
+        next_interval_at_iso: "2026-12-19T18:00:00Z",
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({
+        mode: "interval",
+        actuator_unavailable: true,
+        next_interval_at_iso: "2026-12-19T18:00:00Z",
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({
+        mode: "interval",
+        actuator_excluded: true,
+        next_interval_at_iso: "2026-12-19T18:00:00Z",
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({
+        mode: "interval",
+        daily_runtime_s: 180,
+        daily_max_s: 180,
+        next_interval_at_iso: "2026-12-19T18:00:00Z",
+      }),
       "autopilot",
     ),
     null,
   );
-  assert.equal(nextIntervalTargetIso(makeZone({ mode: "interval" }), "advisor"), null);
-  assert.equal(nextIntervalTargetIso(makeZone({ mode: "interval" }), "standby"), null);
-  assert.equal(nextIntervalTargetIso(makeZone({ mode: "interval", last_watered_iso: null })), null);
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+      "advisor",
+    ),
+    null,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+      "standby",
+    ),
+    null,
+  );
 
   // Countdown formatting (EN & DE) + interval formatting without frozen seconds
   const now = Date.parse("2026-12-18T20:00:00Z");
@@ -391,7 +428,6 @@ test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, 
         mode_label: "Interval (24h)",
         has_vwc_sensor: false,
         vwc_pct: null,
-        vwc_status: "none",
         last_watered_iso: null,
         ec: null,
         ph: null,

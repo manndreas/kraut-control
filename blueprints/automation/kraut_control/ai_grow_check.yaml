@@ -127,6 +127,10 @@ variables:
        or state_attr(growbox_entity, 'friendly_name')
        or 'Growbox' }}
   ai_title: "KrautControl · {{ growbox_name }} — AI Grow Check"
+  ai_sections: >-
+    {{ ['live_climate', 'hardware', 'lung_room', 'irrigation', 'energy', 'journal']
+       + (['statistics'] if include_statistics else [])
+       + (['camera'] if include_camera else []) }}
 
 actions:
   - if:
@@ -139,8 +143,7 @@ actions:
         data:
           ai_task_entity: "{{ ai_task_entity | default('', true) | trim }}"
           focus: "{{ custom_focus | default('', true) | trim }}"
-          include_camera: "{{ include_camera }}"
-          include_statistics: "{{ include_statistics }}"
+          include_sections: "{{ ai_sections }}"
         response_variable: ai_response
     else:
       - action: kraut_control.analyze_growbox
@@ -148,8 +151,7 @@ actions:
           entity_id: "{{ growbox_entity }}"
         data:
           focus: "{{ custom_focus | default('', true) | trim }}"
-          include_camera: "{{ include_camera }}"
-          include_statistics: "{{ include_statistics }}"
+          include_sections: "{{ ai_sections }}"
         response_variable: ai_response
 
   - variables:

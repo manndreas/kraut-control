@@ -160,6 +160,27 @@ export const CARD_METAS: readonly CardMeta[] = [
       preview: true,
     },
     stubConfig: () => ({ type: "custom:kraut-control-journal-card" }),
+    configForm: () => ({
+      schema: [
+        { name: "growbox", selector: { text: {} } },
+        { name: "show_header", selector: { boolean: {} } },
+        { name: "entity", selector: { entity: { integration: "kraut_control" } } },
+      ],
+      computeLabel: (schema: { name: string }) =>
+        _localizedLabel(
+          schema.name,
+          {
+            growbox: "Growbox name (optional)",
+            show_header: "Show card header",
+            entity: "Growbox entity (optional)",
+          },
+          {
+            growbox: "Growbox-Name (optional)",
+            show_header: "Kartenkopf anzeigen",
+            entity: "Growbox-Entität (optional)",
+          },
+        ),
+    }),
     cardSize: 6,
     gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
   },

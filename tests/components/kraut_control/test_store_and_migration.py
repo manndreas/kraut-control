@@ -732,7 +732,6 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
         text="Multi-photo check",
         snapshot_paths=(snap1.file_path, snap2.file_path),
     )
-    assert journal_multi.snapshot_path == snap1.file_path
     assert journal_multi.snapshot_paths == (snap1.file_path, snap2.file_path)
 
     archived = LastRunSummary(
@@ -743,7 +742,6 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
         run_id="run-001",
         run_number=1,
         snapshots=(snap1, snap2),
-        timelapse_path="snapshots/t/run_001/timelapse.gif",
         timelapse_paths=(
             ("camera.one", "snapshots/t/run_001/timelapse.gif"),
             ("image.two", "snapshots/t/run_001/timelapse_image_two.gif"),
@@ -780,7 +778,7 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
                 "phase_day": 1,
                 "category": "note",
                 "text": "Single-photo note",
-                "snapshot_path": snap1.file_path,
+                "snapshot_paths": [snap1.file_path],
             }
         ],
         "current_run_snapshots": [

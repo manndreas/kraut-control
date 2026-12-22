@@ -712,7 +712,8 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
     "lung_room",
     "energy",
   ]);
-  assert.equal(svcCall.service_data.include_camera, false);
+  assert.equal("include_camera" in svcCall.service_data, false);
+  assert.equal("include_statistics" in svcCall.service_data, false);
   assert.deepEqual(svcCall.service_data.attachments, [
     {
       media_content_id: "media-source://kraut_control/ai_upload/tok_1",
@@ -3572,7 +3573,11 @@ test("AI Grow Check stateless conversation, turn budget, cancel, refresh toggle,
     assert.ok(turn2Call);
     const turn2Data = turn2Call.service_data as Record<string, unknown>;
     assert.equal(turn2Data.frozen_context, "### Frozen Snapshot Turn 1");
-    assert.equal(turn2Data.include_camera, false);
+    assert.equal("include_camera" in turn2Data, false);
+    assert.ok(
+      !Array.isArray(turn2Data.include_sections) ||
+        !(turn2Data.include_sections as string[]).includes("camera"),
+    );
     assert.ok(Array.isArray(turn2Data.history) && turn2Data.history.length === 2);
     assert.equal(root.querySelectorAll('[data-ai-msg-role="assistant"]').length, 2);
 

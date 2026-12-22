@@ -74,7 +74,7 @@ def bound_run_snapshots(
 
 @dataclass(frozen=True, slots=True)
 class AiJournalMetadata:
-    """Hashable provenance metadata for an AI-generated journal entry (#32)."""
+    """Hashable provenance metadata for an AI-generated journal entry."""
 
     source: str = "ai"
     ai_task_entity: str | None = None
@@ -88,7 +88,7 @@ class AiJournalMetadata:
 
 @dataclass(frozen=True, slots=True)
 class TrichomeReading:
-    """Hashable structured trichome maturity reading in percent (sum == 100, #29)."""
+    """Hashable structured trichome maturity reading in percent (sum == 100)."""
 
     clear_pct: int
     cloudy_pct: int
@@ -112,38 +112,21 @@ class RunJournalEntry:
     canopy_temp_c: float | None = None
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
-    snapshot_path: str | None = None
     snapshot_paths: tuple[str, ...] = ()
     burped_container_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        # Keep legacy snapshot_path and multi-photo snapshot_paths synchronized;
-        # callers updating attachments via replace() should pass both (or with_snapshot_paths).
         cleaned_paths = tuple(
             dict.fromkeys(
                 p.strip() for p in self.snapshot_paths if isinstance(p, str) and p.strip()
             )
         )
-        cleaned_single = (
-            self.snapshot_path.strip()
-            if isinstance(self.snapshot_path, str) and self.snapshot_path.strip()
-            else None
-        )
-        if cleaned_single is not None and cleaned_single not in cleaned_paths:
-            cleaned_paths = (cleaned_single, *cleaned_paths)
-        elif cleaned_single is None and cleaned_paths:
-            cleaned_single = cleaned_paths[0]
         object.__setattr__(self, "snapshot_paths", cleaned_paths)
-        object.__setattr__(self, "snapshot_path", cleaned_single)
 
     def with_snapshot_paths(self, paths: Sequence[str]) -> RunJournalEntry:
-        """Return a copy with ``snapshot_paths`` and primary ``snapshot_path`` updated cleanly."""
+        """Return a copy with ``snapshot_paths`` updated and deduplicated."""
         cleaned = tuple(dict.fromkeys(p.strip() for p in paths if isinstance(p, str) and p.strip()))
-        return replace(
-            self,
-            snapshot_path=cleaned[0] if cleaned else None,
-            snapshot_paths=cleaned,
-        )
+        return replace(self, snapshot_paths=cleaned)
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,7 +197,6 @@ class LastRunSummary:
     notes: str | None = None
     export_path: str | None = None
     snapshots: tuple[RunSnapshotRecord, ...] = ()
-    timelapse_path: str | None = None
     timelapse_paths: tuple[tuple[str, str], ...] = ()
     journal: tuple[RunJournalEntry, ...] = ()
 

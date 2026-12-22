@@ -12,8 +12,6 @@ export type LightCycleMode = "normal" | "continuous_dark" | "continuous_light";
 
 export type ActuatorControlState = "active" | "excluded" | "manual_hold" | "advisor" | "standby" | "unavailable" | "mode_conflict";
 
-export type ActuatorCapabilityKind = "binary" | "variable" | "humidity" | "temperature";
-
 export type ActuatorScope = "tent" | "irrigation" | "lung_room";
 
 export type ActuatorLimitKind = "user_max" | "user_min" | "quiet_hours" | "drying_cap" | "lung_room_cap" | "light_max" | "light_min_dim";
@@ -31,8 +29,6 @@ export type JournalRunStatus = "active" | "completed";
 export type TransitionAction = "on" | "off";
 
 export type IrrigationSeverity = "ok" | "active" | "info" | "warning" | "error";
-
-export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "none";
 
 export type IrrigationMetricStatus = "ok" | "low" | "high" | "unavailable";
 
@@ -237,7 +233,6 @@ export interface SetupRecommendationItem {
   priority?: string;
   title?: string;
   reason?: string;
-  observed_pct?: number;
 }
 
 export interface SetupAdvisorLocaleData {
@@ -315,7 +310,6 @@ export interface PhaseTipPayload {
   phase_title?: string;
   custom_recipe_name?: string | null;
   targets_label?: string;
-  targets_summary?: string;
   targets?: PhaseTipTarget[];
   deviates_label?: string;
   rec_short?: string;
@@ -337,7 +331,6 @@ export interface LightsOnShiftPayload {
   direction: LightsOnShiftDirection;
   completed_steps: number;
   total_steps: number;
-  next_step_at_utc?: string | null;
 }
 
 export interface LightCyclePayload {
@@ -365,10 +358,8 @@ export interface LightCyclePayload {
   lights_on_time?: string;
   lights_off_time?: string | null;
   lights_on_minutes?: number;
-  lights_off_minutes?: number | null;
   hours_on?: number;
   hours_off?: number;
-  lock_light_off?: boolean;
   next_transition_utc?: string | null;
   next_transition_local?: string | null;
   next_transition_action?: TransitionAction | null;
@@ -411,16 +402,12 @@ export interface ActuatorOverviewDevice {
   role: string;
   role_label: string;
   icon: string;
-  capability_kind?: ActuatorCapabilityKind;
   actual_is_on: boolean;
-  actual_level_pct: number | null;
   actual_label: string;
   is_unavailable: boolean;
   has_command: boolean;
   is_converged?: boolean;
   target_turn_on: boolean | null;
-  target_level_pct: number | null;
-  target_preset_mode: string | null;
   target_label: string;
   target_hint?: string | null;
   priority: string | null;
@@ -433,12 +420,7 @@ export interface ActuatorOverviewDevice {
   manual_hold_until: string | null;
   power_w: number | null;
   power_sensor_entity_id?: string | null;
-  is_composite_ventilation?: boolean;
   extract_entity_id?: string | null;
-  supply_level_pct?: number | null;
-  extract_level_pct?: number | null;
-  target_supply_pct?: number | null;
-  target_extract_pct?: number | null;
   limit?: ActuatorLimitInfo | null;
   capacity_state?: ActuatorCapacityState;
 }
@@ -462,7 +444,6 @@ export interface ActuatorOverviewPayload {
   growbox?: string;
   operating_mode?: string;
   status_entity_id?: string | null;
-  lung_room_name?: string | null;
   lung_room_status_entity_id?: string | null;
   excluded_count?: number;
   manual_hold_count?: number;
@@ -491,7 +472,6 @@ export interface JournalPhaseSegment {
 export interface JournalRunSummary {
   run_id: string;
   selector: string;
-  run_number: number;
   run_name: string | null;
   display_name?: string;
   status: JournalRunStatus;
@@ -510,9 +490,7 @@ export interface JournalRunSummary {
   finished_at: string | null;
   total_days: number;
   flower_days: number;
-  drying_days?: number | null;
   total_energy_kwh: number;
-  estimated_cost: number | null;
   currency: string | null;
   average_stability_score: number | null;
   journal_count: number;
@@ -595,7 +573,6 @@ export interface JournalTimelineItem {
   canopy_rh_pct?: number | null;
   leaf_vpd_kpa?: number | null;
   file_path?: string | null;
-  snapshot_path?: string | null;
   snapshot_paths?: string[];
   image_url?: string | null;
   image_urls?: string[];
@@ -622,7 +599,6 @@ export interface JournalPayload {
   timelapse_enabled?: boolean;
   runs: JournalRunSummary[];
   selected_run?: JournalRunSummary;
-  export_zip_url?: string | null;
   export_zip_all_url?: string | null;
   phases?: JournalPhaseSegment[];
   snapshots: JournalSnapshotItem[];
@@ -779,7 +755,7 @@ export interface IrrigationZonePayload {
   pulse_ends_at_iso?: string | null;
   soak_until_iso?: string | null;
   last_watered_iso?: string | null;
-  next_interval_at_iso?: string | null;
+  next_interval_at_iso: string | null;
   pulses_in_cycle: number;
   advisor_recommendation?: string | null;
   has_vwc_sensor: boolean;
@@ -787,12 +763,11 @@ export interface IrrigationZonePayload {
   vwc_unavailable: boolean;
   target_vwc_band: NumberBand;
   custom_vwc_override?: boolean;
-  vwc_status: IrrigationVwcStatus;
   daily_runtime_s: number;
   daily_max_s: number;
   daily_budget_pct: number;
   pulse_seconds: number;
-  effective_pulse_seconds?: number;
+  effective_pulse_seconds: number;
   pulse_cap_reason?: IrrigationPulseCapReason | null;
   interval_hours: number;
   nutrient_drift: boolean;
@@ -834,7 +809,6 @@ export interface CuringClimateCheck {
 }
 
 export interface CuringDryingPayload {
-  is_drying_phase: boolean;
   drying_day: number;
   typical_days_band: NumberBand;
   equilibrium_hours: number;
@@ -843,7 +817,6 @@ export interface CuringDryingPayload {
   equilibrium_ready: boolean;
   equilibrium_state: CuringEquilibriumState;
   equilibrium_rh_band: NumberBand;
-  active_moisture_intervention: boolean;
   canopy_rh_pct: number | null;
   temp_check: CuringClimateCheck;
   rh_check: CuringClimateCheck;
@@ -896,15 +869,6 @@ export interface RunEnergyRoleItem {
   pct: number;
 }
 
-export interface RunEnergyPhaseItem {
-  phase: string;
-  label: string;
-  remaining_days: number;
-  projected_kwh: number;
-  projected_cost: number;
-  source: string;
-}
-
 export interface RunEnergyPayload {
   live_power_w: number | null;
   live_power_entity_id?: string | null;
@@ -919,7 +883,6 @@ export interface RunEnergyPayload {
   projected_total_kwh: number | null;
   forecast_method?: RunForecastMethod | null;
   role_breakdown?: RunEnergyRoleItem[];
-  phase_breakdown?: RunEnergyPhaseItem[];
   avg_daily_cost: number | null;
   assumed_remaining_days: number;
   warmup_complete: boolean;
@@ -958,7 +921,6 @@ export interface RunPhasePlanPayload {
   is_custom: boolean;
   active_phase_due: boolean;
   active_planned_days?: number | null;
-  overdue_days?: number;
   phase_plan_due_entity_id?: string | null;
 }
 
@@ -1008,8 +970,7 @@ export interface RunOverviewPayload {
   entry_id?: string;
   growbox?: string;
   run_id?: string;
-  run_number?: number;
-  run_name?: string;
+  run_name?: string | null;
   display_name?: string;
   phase?: string;
   phase_label?: string;
@@ -1063,10 +1024,8 @@ export type OverviewActionHintSeverity = "info" | "warning";
 export interface OverviewActionHintItem {
   code: string;
   severity: OverviewActionHintSeverity;
-  target_zone: string;
   title: string;
   detail: string;
-  expected_benefit?: string;
   since?: string;
 }
 
@@ -1236,8 +1195,6 @@ export interface SettingsGroupPayload {
   icon: string;
   configured: boolean;
   modified_count: number;
-  live_count: number;
-  expert_count: number;
   add_hint?: string | null;
   deep_link: string;
   rows: SettingsRowItem[];
@@ -1252,7 +1209,6 @@ export interface SettingsGrowboxPayload {
   operating_mode_label: string;
   status_entity_id?: string | null;
   modified_count: number;
-  live_count: number;
   groups: SettingsGroupPayload[];
 }
 
@@ -1260,8 +1216,6 @@ export interface SettingsCatalogPayload {
   found: boolean;
   language: string;
   scope: string;
-  selected_growbox?: string | null;
-  growbox_names: string[];
   integration_url: string;
   global_group?: SettingsGroupPayload | null;
   growboxes: SettingsGrowboxPayload[];

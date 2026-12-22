@@ -182,10 +182,26 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     )
     assert hass.states.get(lm_eid).state == "ppfd_target"  # type: ignore[union-attr]
 
+    from homeassistant.exceptions import ServiceValidationError
+
     lm_entity = hass.data["entity_components"]["select"].get_entity(lm_eid)
     assert lm_entity is not None
-    with pytest.raises(ValueError, match="Unsupported light_intensity_mode"):
+    with pytest.raises(ServiceValidationError) as lm_err:
         await lm_entity.async_select_option("bogus_mode")
+    assert lm_err.value.translation_key == "invalid_light_intensity_mode"
+    assert lm_err.value.translation_placeholders == {"option": "bogus_mode", "growbox": "Cam Tent"}
+
+    om_entity = hass.data["entity_components"]["select"].get_entity(
+        "select.cam_tent_operating_mode"
+    )
+    assert om_entity is not None
+    with pytest.raises(ServiceValidationError) as om_err:
+        await om_entity.async_select_option("bogus_operating_mode")
+    assert om_err.value.translation_key == "invalid_operating_mode"
+    assert om_err.value.translation_placeholders == {
+        "option": "bogus_operating_mode",
+        "growbox": "Cam Tent",
+    }
 
     # If ppfd_sensor is removed while stored option is ppfd_target, current_option falls back safely
     hass.config_entries.async_update_entry(

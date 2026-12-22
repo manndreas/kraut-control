@@ -40,7 +40,6 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
         phase_title: "Early Veg (Custom Vegi)",
         custom_recipe_name: "Custom Vegi",
         targets_label: "Targets",
-        targets_summary: "24.5–25.5 °C · 60–65% RH · VPD 0.80–1.00 kPa",
         targets: [
           { key: "temp", label: "Temperature", value: "24.5–25.5 °C", detail: "Night 20–21 °C" },
           { key: "rh", label: "Target RH", value: "60–65% RH", detail: "Max 68% RH" },
@@ -85,7 +84,6 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
       heading: "Field Guide · Phase Tip",
       phase_title: "Early / Mid Flower",
       targets_label: "Targets",
-      targets_summary: "24–25 °C · 48–52% RH",
       targets: [
         { key: "temp", label: "Temperature", value: "24–25 °C" },
         { key: "rh", label: "Target RH", value: "48–52% RH" },
@@ -121,6 +119,7 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   assert.equal(root.querySelectorAll(".pt-target-tile").length, 4);
   assert.ok(root.textContent?.includes("Customized vs. recommendation"));
   assert.ok(root.textContent?.includes("Coco"));
+  assert.equal(root.querySelector(".pt-sub-vwc")?.textContent?.trim(), "VWC 50–68%");
 
   // Inline Markdown is rendered as HTML elements with zero raw markdown delimiters & zero XSS
   assert.ok(!root.textContent?.includes("**When to advance:**"));
@@ -312,7 +311,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error st
   }
 });
 
-test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German locale, missing optionals, and URL safety", async () => {
+test("Phase Tip card supports show_header toggle, 2-col targets, German locale VWC spacing, missing optionals, and URL safety", async () => {
   const card = document.createElement("kraut-control-phase-tip-card") as InstanceType<
     typeof KrautControlPhaseTipCard
   >;
@@ -327,7 +326,6 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
       phase: "late_flower",
       phase_title: "Späte Blüte",
       targets_label: "Ziele",
-      targets_summary: "22–24 °C · 42–48% rF",
       deviates_label: "Abweichung von Empfehlung",
       rec_short: "Empf.",
       deviations: [
@@ -345,6 +343,14 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
         },
       ],
       tips: ["Umluft in den letzten Wochen hoch halten."],
+      substrate_tips: [
+        {
+          label: "Substrat",
+          name: "Coco",
+          vwc_band: "50–68",
+          tip: "Regelmäßig pulsen.",
+        },
+      ],
       chapter_label: "Kapitel öffnen",
       chapter_url: "javascript:alert(1)",
     };
@@ -358,7 +364,7 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
       },
     };
 
-    // German locale: fallback targets_summary when targets omitted, 2 structured deviations, no growbox badge, unsafe URL blocked
+    // German locale: structured deviations, DE non-breaking space before %, no growbox badge, unsafe URL blocked
     card.setConfig({ language: "de", show_header: true });
     card.hass = hass;
     await settle(card);
@@ -367,7 +373,8 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
     const root = card.shadowRoot!;
     assert.ok(root.querySelector(".kc-card-header"));
     assert.equal(root.querySelector(".kc-badge"), null);
-    assert.ok(root.querySelector(".pt-targets-fallback")?.textContent?.includes("22–24 °C"));
+    assert.equal(root.querySelector(".pt-targets-grid"), null);
+    assert.equal(root.querySelector(".pt-sub-vwc")?.textContent?.trim(), "VWC 50–68\u00a0%");
     assert.equal(root.querySelectorAll(".pt-dev-row").length, 2);
     assert.ok(root.querySelector(".pt-deviations")?.textContent?.includes("rF max"));
     assert.equal(root.querySelector(".pt-footer"), null, "unsafe chapter_url must not render");
@@ -386,7 +393,7 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
       chapter_label: "Trocknungs-Kapitel",
       chapter_url: "http://example.invalid/drying",
     };
-    card.setConfig({ language: "de", show_header: false });
+    card.setConfig({ language: "de", show_header: false, growbox: "Tent B" });
     await settle(card);
 
     assert.equal(root.querySelector(".kc-card-header"), null);
@@ -408,11 +415,10 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
       language: "de",
       heading: "Praxis-Guide",
     };
-    card.setConfig({ language: "de", show_header: false });
+    card.setConfig({ language: "de", show_header: false, growbox: "Tent C" });
     await settle(card);
     assert.equal(root.querySelector(".pt-phase-row"), null);
     assert.equal(root.querySelector(".pt-targets-grid"), null);
-    assert.equal(root.querySelector(".pt-targets-fallback"), null);
 
     // Fallback phase label when phase_entity_id exists without phase_title, plus recipe-only row
     payload = {
@@ -421,7 +427,7 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
       heading: "Praxis-Guide",
       phase_entity_id: "select.tent_phase",
     };
-    card.setConfig({ language: "de", show_header: true });
+    card.setConfig({ language: "de", show_header: true, growbox: "Tent D" });
     await settle(card);
     assert.equal(root.querySelector(".pt-phase-btn .pt-phase-title")?.textContent?.trim(), "Phase");
 
@@ -431,7 +437,7 @@ test("Phase Tip card supports show_header toggle, 2-col/fallback targets, German
       heading: "Praxis-Guide",
       custom_recipe_name: "Solo-Rezept",
     };
-    card.setConfig({ language: "de", show_header: false });
+    card.setConfig({ language: "de", show_header: false, growbox: "Tent E" });
     await settle(card);
     assert.equal(root.querySelector(".pt-phase-btn"), null);
     assert.equal(root.querySelector(".pt-phase-identity"), null);
@@ -580,6 +586,77 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
     });
     await settle(card);
     assert.ok(!card.shadowRoot!.textContent!.includes("LATE_AFTER_DISCONNECT"));
+  } finally {
+    card.remove();
+  }
+});
+
+test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and resets stale data when target changes", async () => {
+  const card = document.createElement("kraut-control-phase-tip-card") as InstanceType<
+    typeof KrautControlPhaseTipCard
+  >;
+  document.body.appendChild(card);
+
+  const subMsgs: Array<Record<string, unknown>> = [];
+  const pushRef: { cb: ((payload: PhaseTipPayload) => void) | null } = { cb: null };
+  let unsubCount = 0;
+
+  const hass: HomeAssistant = {
+    locale: { language: "en" },
+    states: {},
+    connection: {
+      subscribeMessage: async (cb, msg) => {
+        subMsgs.push(msg);
+        pushRef.cb = cb as (payload: PhaseTipPayload) => void;
+        return () => {
+          unsubCount += 1;
+        };
+      },
+    },
+    callWS: async () => {
+      throw new Error("should not fall back to callWS while push subscription is active");
+    },
+  };
+
+  try {
+    card.setConfig({ growbox: "Tent Alpha" });
+    card.hass = hass;
+    await settle(card);
+
+    assert.equal(subMsgs.length, 1);
+    assert.equal(subMsgs[0].type, "kraut_control/subscribe_phase_tip");
+    assert.equal(subMsgs[0].growbox, "Tent Alpha");
+
+    pushRef.cb?.({
+      found: true,
+      language: "en",
+      growbox: "Tent Alpha",
+      heading: "Phase Tip",
+      phase_title: "Seedling",
+      tips: ["Gentle PPFD."],
+    });
+    await settle(card);
+    assert.ok(card.shadowRoot!.textContent!.includes("Seedling"));
+
+    // Switching growbox clears stale data immediately and re-subscribes for Tent Beta
+    card.setConfig({ growbox: "Tent Beta" });
+    await settle(card);
+    assert.equal(unsubCount, 1);
+    assert.equal(subMsgs.length, 2);
+    assert.equal(subMsgs[1].growbox, "Tent Beta");
+    assert.ok(!card.shadowRoot!.textContent!.includes("Seedling"));
+    assert.ok(card.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]'));
+
+    pushRef.cb?.({
+      found: true,
+      language: "en",
+      growbox: "Tent Beta",
+      heading: "Phase Tip",
+      phase_title: "Late Flower",
+      tips: ["Watch humidity closely."],
+    });
+    await settle(card);
+    assert.ok(card.shadowRoot!.textContent!.includes("Late Flower"));
   } finally {
     card.remove();
   }

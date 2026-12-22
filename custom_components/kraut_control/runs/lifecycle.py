@@ -216,7 +216,7 @@ def build_run_summary(
     role_energy_kwh: tuple[tuple[str, float], ...] = (),
     notes: str | None = None,
     snapshots: tuple[RunSnapshotRecord, ...] = (),
-    timelapse_path: str | None = None,
+    timelapse_paths: tuple[tuple[str, str], ...] = (),
     journal: tuple[RunJournalEntry, ...] = (),
 ) -> LastRunSummary:
     """Build an immutable ``LastRunSummary`` snapshot for archiving."""
@@ -264,7 +264,7 @@ def build_run_summary(
         role_energy_kwh=role_energy_kwh,
         notes=notes,
         snapshots=snapshots,
-        timelapse_path=timelapse_path,
+        timelapse_paths=timelapse_paths,
         journal=journal,
     )
 
@@ -406,7 +406,6 @@ async def async_maybe_auto_export(
     if want_timelapse and len(summary.snapshots) >= 2:
         configured_cams = resolve_configured_cameras(entry.options)
         buckets = group_snapshots_by_camera(summary.snapshots, configured_cameras=configured_cams)
-        primary_tl: str | None = summary.timelapse_path
         tl_map: dict[str, str] = dict(summary.timelapse_paths)
         for bucket in buckets:
             eligible_paths = filter_timelapse_snapshots(bucket.snapshots)
@@ -430,15 +429,11 @@ async def async_maybe_auto_export(
                 _LOGGER.warning("Timelapse GIF generation failed for %s: %s", summary.run_id, err)
                 timelapse_rel = None
             if timelapse_rel is not None:
-                if bucket.is_primary:
-                    primary_tl = timelapse_rel
-                if bucket.camera_id is not None:
-                    tl_map[bucket.camera_id] = timelapse_rel
+                tl_map[bucket.camera_id or "primary"] = timelapse_rel
         next_tl_pairs = tuple(sorted(tl_map.items()))
-        if primary_tl != summary.timelapse_path or next_tl_pairs != summary.timelapse_paths:
+        if next_tl_pairs != summary.timelapse_paths:
             active_summary = replace(
                 summary,
-                timelapse_path=primary_tl,
                 timelapse_paths=next_tl_pairs,
             )
             state.update_latest_archived_run(active_summary)

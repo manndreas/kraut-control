@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -574,10 +574,18 @@ def _build_status_payload(
     if relevant_limits:
         status_payload["limited_actuators"] = relevant_limits
     if data.result.action_hints:
-        action_hint_items: list[OverviewActionHintItem] = [
-            cast(OverviewActionHintItem, format_action_hint(hint, lang=resolved_lang))
-            for hint in data.result.action_hints
-        ]
+        action_hint_items: list[OverviewActionHintItem] = []
+        for hint in data.result.action_hints:
+            formatted = format_action_hint(hint, lang=resolved_lang)
+            item: OverviewActionHintItem = {
+                "code": formatted["code"],
+                "severity": formatted["severity"],
+                "title": formatted["title"],
+                "detail": formatted["detail"],
+            }
+            if "since" in formatted:
+                item["since"] = formatted["since"]
+            action_hint_items.append(item)
         status_payload["action_hints"] = action_hint_items
     return status_payload
 

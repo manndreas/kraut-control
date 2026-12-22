@@ -143,7 +143,7 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
                 canopy_temp_c=24.5,
                 canopy_rh_pct=60.0,
                 leaf_vpd_kpa=1.08,
-                snapshot_path="snapshots/tent/run_001/day010.jpg" if i % 2 == 0 else None,
+                snapshot_paths=("snapshots/tent/run_001/day010.jpg",) if i % 2 == 0 else (),
             )
         )
     assert len(state.current_run_journal) == MAX_JOURNAL_ENTRIES_PER_RUN
@@ -244,7 +244,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     created = _as_dict(resp["entry"])
     assert created["category"] == JOURNAL_CATEGORY_WATERING_FEEDING
     assert created["snapshot_status"] == "captured"
-    assert created["snapshot_path"] is not None
+    assert len(created["snapshot_paths"]) == 1
     assert created["canopy_temp_c"] == pytest.approx(24.5, abs=0.1)
     assert created["canopy_rh_pct"] == pytest.approx(62.0, abs=0.5)
     assert created["leaf_vpd_kpa"] is not None
@@ -278,7 +278,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert mock_cam_dark.call_count == 0
     dark_entry = _as_dict(dark_resp["entry"])
     assert dark_entry["snapshot_status"] == "dark_period_flowering_guard"
-    assert dark_entry["snapshot_path"] is None
+    assert dark_entry["snapshot_paths"] == []
 
     # 3) use_latest_snapshot=True reuses the last daytime photo
     reuse_resp = await hass.services.async_call(
@@ -296,7 +296,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert reuse_resp is not None
     reuse_entry = _as_dict(reuse_resp["entry"])
     assert reuse_entry["snapshot_status"] == "reused_latest"
-    assert reuse_entry["snapshot_path"] == created["snapshot_path"]
+    assert reuse_entry["snapshot_paths"] == created["snapshot_paths"]
 
     # 4) Non-flowering dark period (veg at 02:00) reports dark_period_guard
     coord = entry.runtime_data.coordinator
@@ -349,7 +349,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert fail_resp is not None
     fail_entry = _as_dict(fail_resp["entry"])
     assert fail_entry["snapshot_status"] == "capture_failed"
-    assert fail_entry["snapshot_path"] is None
+    assert fail_entry["snapshot_paths"] == []
 
     msg_en = format_activity_message(
         {"kind": "journal_entry", "reason_key": "training", "detail": "LST tie-down"},
@@ -646,7 +646,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             phase_day=1,
             category="note",
             text="Symlink test",
-            snapshot_path=symlink_rel,
+            snapshot_paths=(symlink_rel,),
         )
     )
     resp_sym = await view.get(fake_req, entry_a.entry_id, symlink_rel)
@@ -663,7 +663,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             phase_day=1,
             category="note",
             text="Missing file test",
-            snapshot_path=missing_rel,
+            snapshot_paths=(missing_rel,),
         )
     )
     resp_miss = await view.get(fake_req, entry_a.entry_id, missing_rel)
@@ -679,7 +679,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             run_id="run-001",
             run_number=1,
             snapshots=(rec_a,),
-            timelapse_path=tl_rel,
+            timelapse_paths=(("primary", tl_rel),),
             journal=(
                 RunJournalEntry(
                     entry_id="arch1",
@@ -689,7 +689,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
                     phase_day=5,
                     category="milestone",
                     text="Archived milestone",
-                    snapshot_path=rec_a.file_path,
+                    snapshot_paths=(rec_a.file_path,),
                 ),
             ),
         )
@@ -699,7 +699,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     resp_arch = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
     assert resp_arch.status == 200
 
-    # Flowering active run & fallback phase_history + active_timelapse_exists coverage
+    # Flowering active run & active_timelapse_rel_paths coverage
     coord_a = entry_a.runtime_data.coordinator
     coord_a.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
     coord_a.stored_state.flower_started_at = day_now - timedelta(days=5)
@@ -709,7 +709,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
         hass,
         language="en",
         growbox="Vault Tent A",
-        active_timelapse_exists=True,
+        active_timelapse_rel_paths={tl_rel},
     )
     assert flower_resp["found"] is True
     assert flower_resp["selected_run"]["flower_days"] >= 1
@@ -884,7 +884,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
             text="Added during run rollover",
             attach_snapshot=True,
         )
-        assert j_entry.snapshot_path is None
+        assert j_entry.snapshot_paths == ()
         assert resolved_run_id == coord.stored_state.current_run_id
 
 
@@ -1130,7 +1130,7 @@ async def test_ux06_active_run_zip_and_snapshot_view_timelapse_generation(
             total_energy_kwh=30.0,
             run_id="run-000",
             run_number=0,
-            timelapse_path=legacy_tl_rel,
+            timelapse_paths=(("primary", legacy_tl_rel),),
             snapshots=(
                 RunSnapshotRecord(
                     captured_at=now, file_path=s1_rel, run_day=1, phase="early_veg", phase_day=1
@@ -1162,3 +1162,44 @@ async def test_ux06_active_run_zip_and_snapshot_view_timelapse_generation(
     with zipfile.ZipFile(io.BytesIO(raw_zip_1p)) as zf:
         assert "timelapse.gif" not in zf.namelist()
         assert "#### Timelapse" not in zf.read("report.md").decode("utf-8")
+
+
+def test_journal_widget_helper_edge_cases() -> None:
+    """Verify journal widget URL, timestamp sort, and archived primary timelapse helpers."""
+    from custom_components.kraut_control.frontend.widgets.journal import (
+        _primary_archived_timelapse,
+        _snapshot_api_url,
+        _timeline_sort_key,
+    )
+
+    assert _snapshot_api_url("e1", None) is None
+    assert _snapshot_api_url("e1", "   ") is None
+    assert _timeline_sort_key({}) == 0.0
+    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == 0.0
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    run_named = LastRunSummary(
+        finished_at=now,
+        total_days=20,
+        flower_days=5,
+        total_energy_kwh=10.0,
+        run_id="run-001",
+        timelapse_paths=(
+            ("camera.top", "snapshots/t/run_001/timelapse.gif"),
+            ("image.side", "snapshots/t/run_001/timelapse_image_side.gif"),
+        ),
+    )
+    assert (
+        _primary_archived_timelapse(run_named, primary_camera_id="camera.top")
+        == "snapshots/t/run_001/timelapse.gif"
+    )
+    assert _primary_archived_timelapse(run_named) == "snapshots/t/run_001/timelapse.gif"
+    run_primary_key = LastRunSummary(
+        finished_at=now,
+        total_days=20,
+        flower_days=5,
+        total_energy_kwh=10.0,
+        run_id="run-002",
+        timelapse_paths=(("primary", "snapshots/t/run_002/timelapse.gif"),),
+    )
+    assert _primary_archived_timelapse(run_primary_key) == "snapshots/t/run_002/timelapse.gif"

@@ -58,7 +58,7 @@ export function serializeExportResponse(
   const meta = _FORMAT_META[safeFmt];
   let content = "";
   if (safeFmt === "markdown") {
-    content = String(data.content ?? data.markdown ?? "");
+    content = String(data.content ?? "");
   } else {
     content = `${JSON.stringify(data, null, 2)}\n`;
   }

@@ -92,8 +92,6 @@ describe("runGrowboxAiAnalysis", () => {
       service_data: {
         focus: "Check lower leaf yellowing",
         include_sections: ["climate", "camera"],
-        include_statistics: false,
-        include_camera: true,
         attachments: [
           {
             media_content_id: "media-source://kraut/1",
@@ -111,9 +109,9 @@ describe("runGrowboxAiAnalysis", () => {
 
   it("omits focus, section filters, and attachments when none are provided", async () => {
     const directResult: AiAnalysisResult = {
-      analysis: "Direct payload without wrapper.",
+      analysis: "Wrapped response payload.",
     };
-    const { hass, callWS } = makeHassWithWs(async () => directResult);
+    const { hass, callWS } = makeHassWithWs(async () => ({ response: directResult }));
 
     const result = await runGrowboxAiAnalysis(hass, {
       statusEntityId: "sensor.veg_tent_status",
@@ -135,7 +133,7 @@ describe("runGrowboxAiAnalysis", () => {
     });
   });
 
-  it("omits include_camera when camera is not in availableSections and handles null WS response", async () => {
+  it("sends only include_sections and returns null on missing response envelope", async () => {
     const { hass, callWS } = makeHassWithWs(async () => null);
 
     const result = await runGrowboxAiAnalysis(hass, {
@@ -154,7 +152,6 @@ describe("runGrowboxAiAnalysis", () => {
       target: { entity_id: "sensor.dry_tent_status" },
       service_data: {
         include_sections: ["statistics"],
-        include_statistics: true,
       },
       return_response: true,
     });
@@ -182,7 +179,9 @@ describe("runGrowboxAiAnalysis", () => {
     assert.equal(callWS.mock.calls.length, 2);
     const svcCall = callWS.mock.calls[1][0] as { service_data: Record<string, unknown> };
     assert.equal("attachments" in svcCall.service_data, false);
-    assert.equal(svcCall.service_data.include_camera, false);
+    assert.equal("include_camera" in svcCall.service_data, false);
+    assert.equal("include_statistics" in svcCall.service_data, false);
+    assert.deepEqual(svcCall.service_data.include_sections, ["climate"]);
   });
 
   it("rejects with a timeout error when callWS hangs past timeoutMs (R14-03)", async () => {
@@ -229,7 +228,7 @@ describe("runGrowboxAiAnalysis", () => {
     });
     const call1 = callWS.mock.calls[0][0] as { service_data: Record<string, unknown> };
     assert.deepEqual(call1.service_data.include_sections, ["live_climate"]);
-    assert.equal(call1.service_data.include_camera, false);
+    assert.equal("include_camera" in call1.service_data, false);
     assert.equal("camera_scope" in call1.service_data, false);
     assert.equal(call1.service_data.frozen_context, "### Frozen");
 
@@ -246,6 +245,8 @@ describe("runGrowboxAiAnalysis", () => {
     const call2 = callWS.mock.calls[1][0] as { service_data: Record<string, unknown> };
     assert.equal(call2.service_data.refresh_context, true);
     assert.equal(call2.service_data.frozen_context, undefined);
+    assert.equal(call2.service_data.include_sections, undefined);
+    assert.equal("include_camera" in call2.service_data, false);
   });
 });
 

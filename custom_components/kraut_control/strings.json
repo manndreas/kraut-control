@@ -265,13 +265,12 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Adjust control tuning, probe placements, optional sensors, camera & timelapse, or grow-run lifecycle. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are directly on the Growbox device and dashboard; Lung Room, Irrigation Zones, Phase Recipes, Curing Jars, and Device Wiring live under Sub-entries.",
+        "description": "Adjust control tuning, probe placements, optional sensors, or camera & timelapse. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are directly on the Growbox device and dashboard; Lung Room, Irrigation Zones, Phase Recipes, Curing Jars, and Device Wiring live under Sub-entries.",
         "menu_options": {
           "tuning": "Control, Quiet Hours, Expert Offsets & Dashboard",
           "sensor_placements": "Sensor Placement (Canopy / Upper / Lower / Monitor)",
           "auxiliary_sensors": "Auxiliary Sensors, Power Monitoring & AI Check",
-          "camera": "Camera & Timelapse",
-          "manage_run": "Manage Grow Run (Finish / Start New)"
+          "camera": "Camera & Timelapse"
         }
       },
       "sensor_placements": {
@@ -428,48 +427,6 @@
               "extra_camera_4_label": "Optional short label for camera 4 (up to 40 characters)."
             }
           }
-        }
-      },
-      "manage_run": {
-        "title": "Manage Grow Run",
-        "description": "Finish the current run into post-harvest Drying or Curing, or archive it and start a fresh grow run.",
-        "menu_options": {
-          "start_new_run": "Start new grow run",
-          "finish_run": "Finish active run (Drying / Curing)"
-        }
-      },
-      "start_new_run": {
-        "title": "Start New Grow Run",
-        "description": "Resets run day, phase day, and run energy counters while preserving lifetime energy, carbon-filter wear, and your archived run history.",
-        "data": {
-          "run_name": "Run / strain name (optional)",
-          "genetics_type": "Plant genetics",
-          "initial_phase": "Starting growth phase",
-          "phase_day": "Starting phase day",
-          "operating_mode": "Operating mode"
-        },
-        "data_description": {
-          "run_name": "Optional label or cultivar name stored in your run history and exported reports.",
-          "genetics_type": "Photoperiod switches to 12/12 in flower; Autoflower keeps constant veg light hours.",
-          "initial_phase": "Lifecycle phase to activate for the new run (typically Seedling / Clone).",
-          "phase_day": "Initial day counter for the chosen phase (1 for a brand-new run, or higher for rooted clones).",
-          "operating_mode": "Operating mode activated for the new run (defaults to Autopilot when resuming from Standby)."
-        }
-      },
-      "finish_run": {
-        "title": "Finish Grow Run",
-        "description": "Archives total days, flower days, phase timeline, energy, cost, and stability score, then transitions into Drying or Curing.",
-        "data": {
-          "next_phase": "Post-harvest phase",
-          "dry_yield_grams": "Dry yield (optional)",
-          "notes": "Harvest / run notes (optional)",
-          "save_export": "Save grow report file to config/kraut_control_exports/"
-        },
-        "data_description": {
-          "next_phase": "Choose 60/60 Drying to dry inside the tent, or Curing / Standby to shut down active climate control.",
-          "dry_yield_grams": "Optional cured dry harvest weight in grams (automatically computes g/kWh efficiency in run archives and exports).",
-          "notes": "Optional harvest notes (yield, pheno notes, drying observations) included in the run archive and exports.",
-          "save_export": "Writes a backup report (including Home Assistant Long-Term Statistics) to disk immediately."
         }
       }
     },
@@ -1642,17 +1599,9 @@
           "name": "Analysis focus (optional)",
           "description": "Optional short question or focus area (e.g. check leaf tips or night humidity spikes)."
         },
-        "include_camera": {
-          "name": "Include lights-on camera frame",
-          "description": "Attach the linked tent camera image only while lights are on (automatically skipped during dark periods)."
-        },
         "camera_scope": {
           "name": "Camera scope",
           "description": "Attach only the primary tent camera (default, saves tokens) or all configured cameras up to 4 (all strictly protected by the dark-period guard)."
-        },
-        "include_statistics": {
-          "name": "Include Long-Term Statistics",
-          "description": "Include Home Assistant Recorder daily climate min/mean/max statistics in the prompt telemetry."
         },
         "include_sections": {
           "name": "Context data sources",
@@ -1734,10 +1683,6 @@
           "name": "Link latest run snapshot",
           "description": "Attach a reference to the most recent snapshot already captured in the current run instead of taking a new photo."
         },
-        "snapshot_path": {
-          "name": "Link existing snapshot path (optional)",
-          "description": "Attach one existing snapshot from the targeted run by its relative path."
-        },
         "snapshot_paths": {
           "name": "Link multiple snapshot paths (optional)",
           "description": "Attach up to 8 existing snapshots from the targeted run by their relative paths."
@@ -1799,10 +1744,6 @@
         "timestamp": {
           "name": "Entry timestamp",
           "description": "Updated ISO date/time within the run bounds (recalculates run day, phase, and Recorder climate context)."
-        },
-        "snapshot_path": {
-          "name": "Linked snapshot path",
-          "description": "Updated relative snapshot path or empty string to unlink."
         },
         "snapshot_paths": {
           "name": "Linked snapshot paths",
@@ -2306,6 +2247,12 @@
     },
     "invalid_hvac_mode": {
       "message": "Unsupported HVAC mode {hvac_mode} for {growbox}."
+    },
+    "invalid_operating_mode": {
+      "message": "Unsupported operating mode {option} for {growbox}."
+    },
+    "invalid_light_intensity_mode": {
+      "message": "Unsupported light intensity mode {option} for {growbox}."
     },
     "invalid_temperature_range": {
       "message": "Invalid temperature target for {growbox}: lower bound must not exceed upper bound and values must be finite."

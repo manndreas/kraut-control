@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Sequence
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -29,7 +27,6 @@ from ...engine import (
 from ...engine.tick_status import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...persistence import RunJournalEntry
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH
@@ -52,67 +49,6 @@ from .overview import _resolve_navigation_path
 
 _TYPICAL_DRYING_DAYS_BAND: tuple[float, float] = (10.0, 14.0)
 _CURING_TOO_DRY_RH_PCT: float = DEFAULT_CURING_JAR_MIN_RH_PCT
-_BURP_NOTE_MARKERS: tuple[str, ...] = ("burped", "gelüftet", "burp")
-_BURP_NEGATION_PHRASES: tuple[str, ...] = (
-    "no need to burp",
-    "didn't burp",
-    "did not burp",
-    "not burped",
-    "don't burp",
-    "do not burp",
-    "nicht gelüftet",
-    "nicht lüften",
-    "kein lüften",
-)
-
-
-def _find_last_burped_by_container(
-    journal: Sequence[RunJournalEntry],
-    container_names: Sequence[tuple[str, str]],
-) -> dict[str, str]:
-    """Return latest burp-journal ISO timestamp per container_id from legacy journal notes."""
-    # Match longest container names first with word boundaries so "Jar 1" never matches "Jar 10".
-    candidates: list[tuple[str, re.Pattern[str]]] = [
-        (cid, re.compile(rf"(?<!\w){re.escape(name.strip().casefold())}(?!\w)"))
-        for cid, name in sorted(
-            container_names,
-            key=lambda item: len(item[1].strip()),
-            reverse=True,
-        )
-        if name.strip()
-    ]
-    if not journal or not candidates:
-        return {}
-    remaining = candidates
-    found: dict[str, str] = {}
-    for entry in reversed(journal):
-        iso = entry.timestamp_utc.isoformat()
-        if entry.burped_container_ids:
-            next_rem: list[tuple[str, re.Pattern[str]]] = []
-            for cid, pat in remaining:
-                if cid in entry.burped_container_ids:
-                    found[cid] = iso
-                else:
-                    next_rem.append((cid, pat))
-            remaining = next_rem
-            if not remaining:
-                break
-            continue
-        text_cf = entry.text.casefold()
-        if not any(marker in text_cf for marker in _BURP_NOTE_MARKERS):
-            continue
-        if any(neg in text_cf for neg in _BURP_NEGATION_PHRASES):
-            continue
-        next_remaining: list[tuple[str, re.Pattern[str]]] = []
-        for cid, pat in remaining:
-            if pat.search(text_cf) is not None:
-                found[cid] = iso
-            else:
-                next_remaining.append((cid, pat))
-        remaining = next_remaining
-        if not remaining:
-            break
-    return found
 
 
 def _classify_climate_check(
@@ -226,7 +162,6 @@ def _build_drying_payload(
 
     # Drying runs 0/24 dark (is_lights_on=False), so the controller regulates against night_temp_c.
     return {
-        "is_drying_phase": True,
         "drying_day": phase_day,
         "typical_days_band": _TYPICAL_DRYING_DAYS_BAND,
         "equilibrium_hours": eq_hours,
@@ -235,7 +170,6 @@ def _build_drying_payload(
         "equilibrium_ready": eq_ready,
         "equilibrium_state": eq_state,
         "equilibrium_rh_band": (eq_min_rh, eq_max_rh),
-        "active_moisture_intervention": active_moisture_intervention,
         "canopy_rh_pct": canopy_rh_pct,
         "temp_check": _classify_climate_check(
             value=raw_temp_c,
@@ -409,24 +343,11 @@ def build_curing_overview_response(
             )
         container_rows.append((sub, snap, burp_needed))
 
-    # Prefer immutable subentry_id timestamps persisted in Store; fall back to legacy journal notes
-    # across both current and archived runs so timestamps survive run rollovers.
-    last_burped_by_id: dict[str, str] = {}
-    missing_for_fallback: list[tuple[str, str]] = []
-    for sub, snap, _ in container_rows:
-        if (stored_ts := stored.curing_last_burped.get(sub.subentry_id)) is not None:
-            last_burped_by_id[sub.subentry_id] = stored_ts.isoformat()
-        else:
-            missing_for_fallback.append((sub.subentry_id, snap.name))
-
-    if missing_for_fallback:
-        fallback_entries: list[RunJournalEntry] = []
-        for arch_run in stored.run_history:
-            fallback_entries.extend(arch_run.journal)
-        fallback_entries.extend(stored.current_run_journal)
-        last_burped_by_id.update(
-            _find_last_burped_by_container(fallback_entries, missing_for_fallback)
-        )
+    last_burped_by_id: dict[str, str] = {
+        sub.subentry_id: stored_ts.isoformat()
+        for sub, _, _ in container_rows
+        if (stored_ts := stored.curing_last_burped.get(sub.subentry_id)) is not None
+    }
 
     containers: list[CuringContainerPayload] = [
         _serialize_container(

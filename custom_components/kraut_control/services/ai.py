@@ -63,9 +63,7 @@ ATTR_CAMERA_SCOPE: Final = "camera_scope"
 ATTR_FOCUS: Final = "focus"
 ATTR_FROZEN_CONTEXT: Final = "frozen_context"
 ATTR_HISTORY: Final = "history"
-ATTR_INCLUDE_CAMERA: Final = "include_camera"
 ATTR_INCLUDE_SECTIONS: Final = "include_sections"
-ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
 ATTR_REFRESH_CONTEXT: Final = "refresh_context"
 
 _LIVE_CAMERA_MEDIA_SOURCE_PREFIXES: Final = (
@@ -94,7 +92,7 @@ def _ai_rate_limit_table(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
 
 
 def _acquire_ai_request_slot(hass: HomeAssistant, entry_id: str, gb_name: str) -> None:
-    """Enforce 1 in-flight AI request per growbox and minimum cooldown interval (#33)."""
+    """Enforce 1 in-flight AI request per growbox and minimum cooldown interval."""
     table = _ai_rate_limit_table(hass)
     slot = table.setdefault(entry_id, {"in_flight": False, "last_started": 0.0})
     if slot["in_flight"]:
@@ -312,10 +310,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
     override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
     raw_focus = call.data.get(ATTR_FOCUS)
     focus = str(raw_focus).strip()[:AI_FOCUS_MAX_LENGTH] if isinstance(raw_focus, str) else ""
-    include_camera_explicit = ATTR_INCLUDE_CAMERA in call.data
-    include_camera = bool(call.data.get(ATTR_INCLUDE_CAMERA, True))
     camera_scope = str(call.data.get(ATTR_CAMERA_SCOPE, AI_CAMERA_SCOPE_PRIMARY))
-    include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
     raw_sections: list[str] | None = call.data.get(ATTR_INCLUDE_SECTIONS)
     raw_history = call.data.get(ATTR_HISTORY)
     raw_frozen_ctx = call.data.get(ATTR_FROZEN_CONTEXT)
@@ -392,9 +387,8 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 available = available_ai_sections(coord.entry)
                 selected = resolve_selected_ai_sections(
                     include_sections=raw_sections,
-                    include_statistics=include_stats,
-                    include_camera=include_camera,
                     available=available,
+                    is_followup=is_followup,
                 )
 
                 if frozen_context and is_followup:
@@ -415,23 +409,13 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     context_markdown = combined_ctx[:AI_FROZEN_CONTEXT_MAX_CHARS]
                     context_refreshed = True
 
-                # Photos are turn-1 by default; follow-ups require an explicit include_camera=True
-                # opt-in, and explicit include_camera=False is always fail-closed even when
-                # "camera" appears in include_sections.
-                if include_camera_explicit and not include_camera:
-                    want_camera = False
-                elif is_followup:
-                    want_camera = (
-                        include_camera_explicit
-                        and include_camera
-                        and (raw_sections is None or AI_SECTION_CAMERA in raw_sections)
-                    )
-                else:
-                    want_camera = (
-                        (AI_SECTION_CAMERA in raw_sections)
-                        if raw_sections is not None
-                        else include_camera
-                    )
+                # Turn 1 attaches camera by default when include_sections is omitted; follow-ups
+                # omit camera unless explicitly requested in include_sections (dark guard still applies).
+                want_camera = (
+                    AI_SECTION_CAMERA in raw_sections
+                    if raw_sections is not None
+                    else not is_followup
+                )
                 (
                     attachments,
                     camera_attached,

@@ -451,7 +451,6 @@ class PhaseTipContent(TypedDict):
     phase_title: str
     custom_recipe_name: str | None
     targets_label: str
-    targets_summary: str
     targets: list[PhaseTipTarget]
     deviates_label: str
     rec_short: str
@@ -635,7 +634,6 @@ def build_phase_tip_payload(
         "phase_title": phase_title,
         "custom_recipe_name": clean_recipe,
         "targets_label": targets_label,
-        "targets_summary": targets_summary,
         "targets": structured_targets,
         "deviates_label": deviates_label,
         "rec_short": rec_short,

@@ -5,15 +5,12 @@
 
 import type { IrrigationCardI18nKey } from "../../generated/card_i18n.ts";
 import { formatDecimal } from "../../shared/format.ts";
-import type {
-  IrrigationSeverity,
-  IrrigationVwcStatus,
-  IrrigationZonePayload,
-  NumberBand,
-} from "../../types.ts";
+import type { IrrigationSeverity, IrrigationZonePayload, NumberBand } from "../../types.ts";
 import { isGermanLang } from "../shared.ts";
 
 export { formatDecimal };
+
+export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "none";
 
 export interface IrrigationCardConfig {
   type?: string;
@@ -262,20 +259,14 @@ export function formatLockoutReason(reason: string | null | undefined, lang: str
   return clean;
 }
 
-/** Compute effective bounded manual pulse seconds respecting daily budget cap. */
+/** Return backend-computed bounded manual pulse seconds respecting daily budget & watchdog caps. */
 export function effectivePulseSeconds(zone: IrrigationZonePayload): number {
-  if (
-    typeof zone.effective_pulse_seconds === "number" &&
-    Number.isFinite(zone.effective_pulse_seconds)
-  ) {
-    return Math.max(0, zone.effective_pulse_seconds);
-  }
-  // Match engine/irrigation.py: a 0 s daily max leaves 0 s remaining budget, never unlimited.
-  const remaining = zone.daily_max_s > 0 ? Math.max(0, zone.daily_max_s - zone.daily_runtime_s) : 0;
-  return Math.max(0, Math.min(zone.pulse_seconds, remaining));
+  return Number.isFinite(zone.effective_pulse_seconds)
+    ? Math.max(0, zone.effective_pulse_seconds)
+    : 0;
 }
 
-/** Resolve next scheduled interval timestamp ISO for active interval-mode zones. */
+/** Return backend-computed next scheduled interval timestamp ISO for active interval-mode zones. */
 export function nextIntervalTargetIso(
   zone: IrrigationZonePayload,
   operatingMode?: string,
@@ -297,16 +288,7 @@ export function nextIntervalTargetIso(
   ) {
     return null;
   }
-  if (zone.next_interval_at_iso) {
-    return zone.next_interval_at_iso;
-  }
-  if (zone.last_watered_iso && Number.isFinite(zone.interval_hours) && zone.interval_hours > 0) {
-    const lastMs = Date.parse(zone.last_watered_iso);
-    if (Number.isFinite(lastMs)) {
-      return new Date(lastMs + zone.interval_hours * 3_600_000).toISOString();
-    }
-  }
-  return null;
+  return zone.next_interval_at_iso || null;
 }
 
 /** Classify daily runtime budget progress into semantic tone. */

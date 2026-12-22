@@ -23,6 +23,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_SUBSCRIBE_JOURNAL,
     WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
+    WS_TYPE_SUBSCRIBE_PHASE_TIP,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
 )
 from custom_components.kraut_control.frontend.subscriptions import _subscribe_widget_payload
@@ -632,3 +633,38 @@ async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: Hom
         )
         assert stat_calls == 2
         assert third["runs"][0]["has_timelapse"] is True
+
+
+async def test_ws_subscribe_phase_tip_pushes_on_phase_change(hass: HomeAssistant) -> None:
+    """Verify kraut_control/subscribe_phase_tip pushes initial payload and live phase changes."""
+    entry = await create_tent(hass, "Phase Tip Push Tent")
+    ws_handlers = hass.data["websocket_api"]
+    assert WS_TYPE_SUBSCRIBE_PHASE_TIP in ws_handlers
+
+    conn = _FakeWsConnection()
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_PHASE_TIP]
+    validated = schema(
+        {
+            "id": 77,
+            "type": WS_TYPE_SUBSCRIBE_PHASE_TIP,
+            "growbox": entry.title,
+            "language": "en",
+        }
+    )
+    handler(hass, conn, validated)
+    await _wait_until(lambda: len(conn.messages) == 1)
+
+    initial = conn.messages[0]["event"]
+    assert initial["found"] is True
+    assert initial["entry_id"] == entry.entry_id
+    assert "targets_summary" not in initial
+    initial_phase = initial["phase"]
+
+    coord = entry.runtime_data.coordinator
+    await coord.async_select_phase_option("late_flower")
+    await _wait_until(lambda: len(conn.messages) >= 2)
+    pushed = conn.messages[-1]["event"]
+    assert pushed["phase"] == "late_flower"
+    assert pushed["phase"] != initial_phase
+
+    conn.subscriptions[77]()

@@ -54,14 +54,10 @@ def _zip_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
 
 
 def _journal_item_snapshot_paths(j_item: Mapping[str, Any]) -> list[str]:
-    paths: list[str] = []
     raw_list = j_item.get("snapshot_paths")
     if isinstance(raw_list, list):
-        paths.extend(p for p in raw_list if isinstance(p, str) and p)
-    raw_single = j_item.get("snapshot_path")
-    if isinstance(raw_single, str) and raw_single and raw_single not in paths:
-        paths.insert(0, raw_single)
-    return paths
+        return [p for p in raw_list if isinstance(p, str) and p]
+    return []
 
 
 def _snapshot_zip_arcname(
@@ -99,20 +95,29 @@ def _resolve_run_timelapse_archive_entries(
     for cam_id, is_primary, rel_paths in groups:
         if len(rel_paths) < 2:
             continue
+        mapped = (
+            tl_paths_map.get(cam_id)
+            if isinstance(tl_paths_map, Mapping) and cam_id is not None
+            else None
+        )
         if is_primary:
+            if mapped is None and isinstance(tl_paths_map, Mapping):
+                mapped = tl_paths_map.get("primary") or next(
+                    (
+                        p
+                        for p in tl_paths_map.values()
+                        if isinstance(p, str) and p.endswith("/timelapse.gif")
+                    ),
+                    None,
+                )
             tl_rel = str(
-                run.get("timelapse_path")
+                mapped
                 or timelapse_rel_path_for_run(
                     growbox_name, run_id, camera_id=cam_id, is_primary=True
                 )
             )
             tl_arc = f"{run_slug}/timelapse.gif" if multi_run else "timelapse.gif"
         else:
-            mapped = (
-                tl_paths_map.get(cam_id)
-                if isinstance(tl_paths_map, Mapping) and cam_id is not None
-                else None
-            )
             tl_rel = str(
                 mapped
                 or timelapse_rel_path_for_run(
@@ -248,15 +253,8 @@ def _write_export_zip_to_tempfile(
             filtered_runs: list[dict[str, Any]] = []
             for run in payload.get("runs") or ():
                 run_copy = dict(run)
-                tl = run_copy.get("timelapse_path") or timelapse_rel_path_for_run(
-                    growbox_name,
-                    str(run_copy.get("run_id") or "run"),
-                )
-                tl_norm = _normalize_relative_path(str(tl)) if tl else None
-                run_copy["timelapse_path"] = (
-                    tl_norm if (tl_norm is not None and tl_norm in existing_map) else None
-                )
                 raw_tls = run_copy.get("timelapse_paths")
+                kept_tls: dict[str, str] = {}
                 if isinstance(raw_tls, Mapping):
                     kept_tls = {
                         str(cam_id): norm_p
@@ -264,10 +262,19 @@ def _write_export_zip_to_tempfile(
                         if (norm_p := _normalize_relative_path(str(raw_p))) is not None
                         and norm_p in existing_map
                     }
-                    if kept_tls:
-                        run_copy["timelapse_paths"] = kept_tls
-                    else:
-                        run_copy.pop("timelapse_paths", None)
+                else:
+                    default_tl = _normalize_relative_path(
+                        timelapse_rel_path_for_run(
+                            growbox_name,
+                            str(run_copy.get("run_id") or "run"),
+                        )
+                    )
+                    if default_tl is not None and default_tl in existing_map:
+                        kept_tls = {"primary": default_tl}
+                if kept_tls:
+                    run_copy["timelapse_paths"] = kept_tls
+                else:
+                    run_copy.pop("timelapse_paths", None)
                 filtered_runs.append(run_copy)
             md_payload = {**payload, "runs": filtered_runs}
             markdown_text = format_export_markdown([md_payload], photo_path_map=existing_map)
@@ -323,7 +330,6 @@ async def _async_prepare_zip_timelapses(
     """Ensure fresh per-camera timelapses for eligible runs (or strip links when disabled)."""
     if not timelapse_enabled:
         for run in runs_list:
-            run["timelapse_path"] = None
             run.pop("timelapse_paths", None)
         return False
     rebuilt_any = False
@@ -334,7 +340,6 @@ async def _async_prepare_zip_timelapses(
             snaps, configured_cameras=configured_cameras
         )
         tl_map: dict[str, str] = {}
-        primary_tl: str | None = None
         for cam_id, is_primary, rel_paths in groups:
             if len(rel_paths) < 2:
                 continue
@@ -352,13 +357,9 @@ async def _async_prepare_zip_timelapses(
                 output_rel_path=out_rel,
             )
             if tl_rel is not None:
-                if is_primary:
-                    primary_tl = tl_rel
-                if cam_id is not None:
-                    tl_map[cam_id] = tl_rel
+                tl_map[cam_id or "primary"] = tl_rel
             rebuilt_any = rebuilt_any or rebuilt
-        run["timelapse_path"] = primary_tl
-        if len(tl_map) > 1 or any(v != primary_tl for v in tl_map.values()):
+        if tl_map:
             run["timelapse_paths"] = tl_map
         else:
             run.pop("timelapse_paths", None)
@@ -441,7 +442,7 @@ class KrautControlExportZipView(HomeAssistantView):
 
         configured_cams = resolve_configured_cameras(entry.options)
         async with sem:
-            # Generate or refresh stale timelapses inside the build semaphore (UX-06),
+            # Generate or refresh stale timelapses inside the build semaphore,
             # keeping include_timelapse=False above to avoid duplicate work.
             rebuilt_any = await _async_prepare_zip_timelapses(
                 hass,

@@ -596,7 +596,7 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
 
     cat = build_settings_catalog_response(hass, language="en", growbox="Full Tent")
     assert cat["found"] is True
-    assert cat["selected_growbox"] == "Full Tent"
+    assert cat["growboxes"][0]["name"] == "Full Tent"
     assert cat["global_group"] is not None
     g_rows = {r["key"]: r for r in cat["global_group"]["rows"]}
     assert "Mixed" in g_rows["register_sidebar_dashboard"]["value_display"]

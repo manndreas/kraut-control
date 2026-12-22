@@ -44,7 +44,6 @@ import type {
 function makeRun(overrides: Partial<JournalRunSummary> = {}): JournalRunSummary {
   const run: Omit<JournalRunSummary, "selector"> = {
     run_id: "run-1",
-    run_number: 1,
     run_name: "Summer Kraut",
     status: "active",
     active_phase: "early_veg",
@@ -55,7 +54,6 @@ function makeRun(overrides: Partial<JournalRunSummary> = {}): JournalRunSummary 
     total_days: 10,
     flower_days: 0,
     total_energy_kwh: 12.5,
-    estimated_cost: 4.2,
     currency: "EUR",
     average_stability_score: 91,
     journal_count: 2,
@@ -845,9 +843,9 @@ describe("journal/media_loader", () => {
       makePayload({
         snapshots: [makeSnapshot({ image_url: "/media/a.jpg" }), makeSnapshot({ image_url: null })],
         timeline: [
-          makeTimelineItem({ image_url: "/media/a.jpg" }),
-          makeTimelineItem({ image_url: "/media/b.jpg" }),
-          makeTimelineItem({ image_url: null }),
+          makeTimelineItem({ kind: "journal", image_urls: ["/media/a.jpg"] }),
+          makeTimelineItem({ kind: "journal", image_urls: ["/media/b.jpg"] }),
+          makeTimelineItem({ kind: "snapshot", image_url: null }),
         ],
       }),
     );

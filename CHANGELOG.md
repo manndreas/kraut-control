@@ -97,7 +97,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and dual legacy keys (`tent_camera`, `humidifier_power_sensor`,
   `dehumidifier_power_sensor`, flat actuator fallbacks, duplicated
   `last_run_summary` / `current_run_name`), nested persisted counters under
-  `counters` and archived run metadata under `metadata`, and added cross-flow
+  `counters` and archived run metadata under `metadata`, consolidated photo and
+  timelapse fields to plural-only (`snapshot_paths`, `image_urls`,
+  `timelapse_paths`) across storage, services, WebSocket payloads, and
+  `grow-report.v1.schema.json` (with tighter numeric bounds and required daily
+  stat dates), unified Markdown export responses on `content`, simplified
+  `kraut_control.analyze_growbox` (and the `ai_grow_check` blueprint) to
+  canonical `include_sections`, added live WebSocket push (`subscribe_phase_tip`)
+  to the Phase Tip card and a visual config form to the Grow Journal card,
+  removed the legacy curing burp-note regex scraper, pruned 28 unused WebSocket
+  payload fields, streamlined Growbox Options to its 4 configuration steps (run
+  lifecycle lives in the Run card and service actions), raised translated
+  `ServiceValidationError`s on invalid select options, and added cross-flow
   actuator uniqueness validation across ConfigFlow, subentries, and entity
   rebind repairs (while permitting reversible split-AC `climate.*` dual-use).
 - **Smarter Climate, Transition & Multi-Tent Control:**

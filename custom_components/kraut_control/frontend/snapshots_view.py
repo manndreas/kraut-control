@@ -82,7 +82,6 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
     for snap in state.current_run_snapshots:
         _add(snap.file_path)
     for j_entry in state.current_run_journal:
-        _add(j_entry.snapshot_path)
         for p in j_entry.snapshot_paths:
             _add(p)
 
@@ -103,7 +102,6 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
     archived = runs_of(state).archived
 
     for run in archived:
-        _add(run.timelapse_path)
         for _cam_id, tl_rel in run.timelapse_paths:
             _add(tl_rel)
         _add(timelapse_rel_path_for_run(gb_name, run.run_id))
@@ -119,7 +117,6 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
         for snap in run.snapshots:
             _add(snap.file_path)
         for j_entry in run.journal:
-            _add(j_entry.snapshot_path)
             for p in j_entry.snapshot_paths:
                 _add(p)
 
@@ -224,10 +221,15 @@ def _find_run_snapshots_for_timelapse(
                 is_primary=bucket.is_primary,
             )
             persisted = (
-                run.timelapse_path
-                if bucket.is_primary
-                else (archived_tl_map.get(bucket.camera_id) if bucket.camera_id else None)
+                archived_tl_map.get(bucket.camera_id)
+                if bucket.camera_id
+                else archived_tl_map.get("primary")
             )
+            if persisted is None and bucket.is_primary:
+                persisted = archived_tl_map.get("primary") or next(
+                    (p for p in archived_tl_map.values() if p.endswith("/timelapse.gif")),
+                    None,
+                )
             if expected == clean_rel or (
                 persisted is not None and _normalize_relative_path(persisted) == clean_rel
             ):
@@ -266,7 +268,7 @@ class KrautControlSnapshotView(HomeAssistantView):
         if clean_rel not in allowed:
             return web.Response(status=404, text="Not found")
 
-        # Lazily build or refresh stale timelapse GIFs on demand for Play Timelapse (UX-06).
+        # Lazily build or refresh stale timelapse GIFs on demand for Play Timelapse.
         if bool(entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)):
             matched = _find_run_snapshots_for_timelapse(entry, clean_rel)
             if matched is not None:

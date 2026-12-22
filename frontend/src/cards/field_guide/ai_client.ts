@@ -110,19 +110,13 @@ export async function runGrowboxAiAnalysis(
     !isFollowup &&
     opts.availableSections.includes("camera") &&
     (opts.selectedSections === null || opts.selectedSections.includes("camera"));
-  // Omit section flags when null so backend defaults apply; never include "camera" on follow-ups.
+  // Send canonical include_sections when user customized sources; never include "camera" on follow-ups.
   if (opts.selectedSections !== null) {
     const picked = new Set(opts.selectedSections);
     const selected = opts.availableSections.filter(
       (sec) => picked.has(sec) && (sec !== "camera" || cameraIncluded),
     );
     svcData.include_sections = selected;
-    svcData.include_statistics = selected.includes("statistics");
-    if (opts.availableSections.includes("camera")) {
-      svcData.include_camera = cameraIncluded;
-    }
-  } else if (isFollowup) {
-    svcData.include_camera = false;
   }
   if (cameraIncluded && (opts.cameraCount ?? 0) >= 2 && opts.cameraScope) {
     svcData.camera_scope = opts.cameraScope;
@@ -140,7 +134,7 @@ export async function runGrowboxAiAnalysis(
   }
 
   const resp = await callWithTimeout(
-    hass.callWS<{ response?: AiAnalysisResult } & AiAnalysisResult>({
+    hass.callWS<{ response?: AiAnalysisResult }>({
       type: "call_service",
       domain: "kraut_control",
       service: "analyze_growbox",
@@ -151,8 +145,7 @@ export async function runGrowboxAiAnalysis(
     deadline - Date.now(),
     timeoutMsg,
   );
-  // HA call_service with return_response wraps payloads in resp.response (flat in mocks/older HA).
-  return resp?.response || resp || null;
+  return resp?.response ?? null;
 }
 
 export async function saveAiCheckToJournal(

@@ -342,11 +342,6 @@ analyze_growbox:
       required: false
       selector:
         text:
-    include_camera:
-      required: false
-      default: true
-      selector:
-        boolean:
     camera_scope:
       required: false
       default: primary
@@ -356,11 +351,6 @@ analyze_growbox:
             - primary
             - all
           translation_key: ai_camera_scope
-    include_statistics:
-      required: false
-      default: true
-      selector:
-        boolean:
     include_sections:
       required: false
       selector:
@@ -491,10 +481,6 @@ add_journal_entry:
       default: false
       selector:
         boolean:
-    snapshot_path:
-      required: false
-      selector:
-        text:
     snapshot_paths:
       required: false
       selector:
@@ -584,10 +570,6 @@ update_journal_entry:
           step: 1
           unit_of_measurement: "%"
     timestamp:
-      required: false
-      selector:
-        text:
-    snapshot_path:
       required: false
       selector:
         text:

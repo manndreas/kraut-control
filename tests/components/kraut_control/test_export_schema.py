@@ -440,7 +440,7 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             canopy_temp_c=24.5,
             canopy_rh_pct=52.0,
             leaf_vpd_kpa=1.22,
-            snapshot_path="snapshots/schema_tent/run_001/day034.jpg",
+            snapshot_paths=("snapshots/schema_tent/run_001/day034.jpg",),
         )
     ]
 

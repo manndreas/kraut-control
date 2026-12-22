@@ -1576,7 +1576,7 @@ async def test_custom_vwc_band_coordinator_tick_and_irrigation_widget(
     zone = payload["zones"][0]
     assert zone["target_vwc_band"] == (28.0, 44.0)
     assert zone["custom_vwc_override"] is True
-    assert zone["vwc_status"] == "dry"
+    assert "vwc_status" not in zone
 
     # Fallback path when coord.data is None also resolves custom VWC band
     saved_data = coord.data

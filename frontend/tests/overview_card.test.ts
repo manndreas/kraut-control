@@ -1303,14 +1303,12 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
             {
               code: "open_window_cool",
               severity: "warning",
-              target_zone: "lung_room",
               title: "Open window to cool",
               detail: "Outdoors 6.0 °C cooler",
             },
             {
               code: "check_filter",
               severity: "info",
-              target_zone: "growbox",
               title: "Check carbon filter",
               detail: "90% wear",
             },
