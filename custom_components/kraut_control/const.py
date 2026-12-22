@@ -182,7 +182,7 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 
 # ConfigEntry schema version & persistent storage version
 CONFIG_ENTRY_VERSION: Final = 1
-CONFIG_ENTRY_MINOR_VERSION: Final = 8
+CONFIG_ENTRY_MINOR_VERSION: Final = 9
 STORAGE_VERSION: Final = 1
 STORAGE_MINOR_VERSION: Final = 23
 MAX_RUN_HISTORY: Final = 25
@@ -325,6 +325,7 @@ CONF_HUMIDIFIER: Final = "humidifier"
 CONF_DEHUMIDIFIER: Final = "dehumidifier"
 CONF_HEATER: Final = "heater"
 CONF_COOLER: Final = "cooler"
+CONF_DEVICE_BINDINGS: Final = "device_bindings"
 CONF_OPERATING_MODE: Final = "operating_mode"
 
 # OptionsFlow keys (fine-tuning & optional tent sensors)

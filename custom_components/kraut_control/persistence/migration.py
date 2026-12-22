@@ -10,11 +10,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
+from ..bindings import normalize_stored_device_bindings
 from ..cameras import normalize_tent_cameras
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_DEVICE_BINDINGS,
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_HUMIDITY_SENSORS,
@@ -119,6 +121,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         raw_akf = data.get(CONF_CARBON_FILTER_INSTALLED)
         data[CONF_CARBON_FILTER_INSTALLED] = (
             raw_akf if isinstance(raw_akf, bool) else DEFAULT_CARBON_FILTER_INSTALLED
+        )
+        # Migrate legacy flat tent actuator keys into canonical device_bindings (v9, #22 Stage 3).
+        data[CONF_DEVICE_BINDINGS] = normalize_stored_device_bindings(
+            data.get(CONF_DEVICE_BINDINGS),
+            legacy_data=data,
         )
 
         options = dict(entry.options)

@@ -1165,3 +1165,90 @@ async def test_v7_to_v8_multi_camera_migration_and_v20_to_v21_store_roundtrip(
         "snapshots/t/run_001/b_2.jpg",
     ]
     assert bound_run_snapshots(cam_a, max_per_camera=0) == []
+
+
+async def test_config_entry_migration_v8_to_v9_device_bindings(hass: HomeAssistant) -> None:
+    """Verify v1.8 -> v1.9 migrates flat actuator keys into canonical device_bindings (#22 S3)."""
+    from custom_components.kraut_control.const import (
+        CONF_CIRCULATION_FANS,
+        CONF_COOLER,
+        CONF_DEHUMIDIFIER,
+        CONF_DEVICE_BINDINGS,
+        CONF_EXHAUST_FAN,
+        CONF_EXHAUST_MODE_SELECT,
+        CONF_EXHAUST_POWER_SENSOR,
+        CONF_EXHAUST_POWER_SWITCH,
+        CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_MODE_SELECT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+        CONF_HEATER,
+        CONF_HUMIDIFIER,
+        CONF_HUMIDITY_SENSORS,
+        CONF_TEMP_SENSORS,
+    )
+
+    legacy_v8 = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=8,
+        title="Full Tent",
+        unique_id="full_tent",
+        data={
+            CONF_NAME: "Full Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GROW_LIGHT: "number.led_dim",
+            CONF_GROW_LIGHT_MODE_SELECT: "select.led_mode",
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_relay",
+            CONF_EXHAUST_FAN: "number.exh_lvl",
+            CONF_EXHAUST_MODE_SELECT: "select.exh_mode",
+            CONF_EXHAUST_POWER_SWITCH: "switch.exh_relay",
+            CONF_EXHAUST_POWER_SENSOR: "sensor.exh_w",
+            CONF_CIRCULATION_FANS: ["fan.c1", "fan.c1", "fan.c2"],
+            CONF_HUMIDIFIER: "humidifier.tent",
+            CONF_DEHUMIDIFIER: "humidifier.dehum",
+            CONF_HEATER: "switch.heater",
+            CONF_COOLER: "climate.cooler",
+        },
+    )
+    legacy_v8.add_to_hass(hass)
+    assert await async_migrate_entry(hass, legacy_v8) is True
+    assert legacy_v8.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    assert legacy_v8.data[CONF_DEVICE_BINDINGS] == [
+        {
+            "role": "grow_light",
+            "control": "number.led_dim",
+            "mode_select": "select.led_mode",
+            "power_switch": "switch.led_relay",
+        },
+        {
+            "role": "exhaust_fan",
+            "control": "number.exh_lvl",
+            "mode_select": "select.exh_mode",
+            "power_switch": "switch.exh_relay",
+            "power_sensor": "sensor.exh_w",
+        },
+        {"role": "circulation_fan", "control": "fan.c1"},
+        {"role": "circulation_fan", "control": "fan.c2"},
+        {"role": "humidifier", "control": "humidifier.tent"},
+        {"role": "dehumidifier", "control": "humidifier.dehum"},
+        {"role": "heater", "control": "switch.heater"},
+        {"role": "cooler", "control": "climate.cooler"},
+    ]
+
+    # Sensor-only v1.8 entry gets an explicit empty device_bindings list
+    sensor_only = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=8,
+        title="Dry Monitor",
+        unique_id="dry_monitor",
+        data={
+            CONF_NAME: "Dry Monitor",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+    )
+    sensor_only.add_to_hass(hass)
+    assert await async_migrate_entry(hass, sensor_only) is True
+    assert sensor_only.data[CONF_DEVICE_BINDINGS] == []
