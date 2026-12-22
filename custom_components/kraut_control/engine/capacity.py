@@ -1,4 +1,4 @@
-"""Pure per-role actuator capacity, saturation, and oversizing diagnostics (#28 / CG-25)."""
+"""Pure per-role actuator capacity, saturation, and oversizing diagnostics."""
 
 from __future__ import annotations
 
@@ -25,12 +25,15 @@ from .models import (
     PersistentCounters,
     RoleLoadCounters,
 )
+from .timers import (
+    CLIMATE_RH_EXCESS_TRIGGER_PCT,
+    CLIMATE_TEMP_ERR_TRIGGER_C,
+    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
+    advance_hysteresis_timer,
+)
 
 _SECONDS_PER_HOUR: Final = 3600.0
-_APPLIANCE_TEMP_ERR_C: Final = 0.8
 _ROOM_ASSIST_TEMP_ERR_C: Final = 0.5
-_MOISTURE_RH_ERR_PCT: Final = 4.0
-_MOISTURE_VPD_ERR_KPA: Final = 0.15
 _EXHAUST_TEMP_ERR_C: Final = 0.5
 _MIN_CYCLES_DEMAND_HOURS: Final = 2.0
 
@@ -170,13 +173,15 @@ def _advance_saturation_timer(
     threshold_seconds: float = DEFAULT_APPLIANCE_SATURATION_SECONDS,
 ) -> tuple[float, bool]:
     """Advance continuous saturation timer with 2x decay hysteresis to prevent band-edge flicker."""
-    safe_dt = max(0.0, dt_seconds)
-    if active:
-        next_sec = min(threshold_seconds, max(0.0, prev_sec) + safe_dt)
-    else:
-        next_sec = max(0.0, prev_sec - 2.0 * safe_dt)
-    saturated = active and next_sec >= threshold_seconds
-    return round(next_sec, 2), saturated
+    next_sec, reached = advance_hysteresis_timer(
+        prev_sec,
+        active=active,
+        dt_seconds=dt_seconds,
+        threshold_seconds=threshold_seconds,
+        decay_rate=2.0,
+        cap_seconds=threshold_seconds,
+    )
+    return next_sec, active and reached
 
 
 def _appliance_error_persists(
@@ -194,12 +199,12 @@ def _appliance_error_persists(
     if role is ActuatorRole.COOLER:
         return temp_err >= temp_threshold_c
     if role is ActuatorRole.DEHUMIDIFIER:
-        return rh_excess >= _MOISTURE_RH_ERR_PCT or (
-            vpd_control_active and vpd_err <= -_MOISTURE_VPD_ERR_KPA
+        return rh_excess >= CLIMATE_RH_EXCESS_TRIGGER_PCT or (
+            vpd_control_active and vpd_err <= -CLIMATE_VPD_ERR_DRY_TRIGGER_KPA
         )
     if role is ActuatorRole.HUMIDIFIER:
-        return rh_deficit >= _MOISTURE_RH_ERR_PCT or (
-            vpd_control_active and vpd_err >= _MOISTURE_VPD_ERR_KPA
+        return rh_deficit >= CLIMATE_RH_EXCESS_TRIGGER_PCT or (
+            vpd_control_active and vpd_err >= CLIMATE_VPD_ERR_DRY_TRIGGER_KPA
         )
     return False
 
@@ -263,9 +268,9 @@ def _update_binary_appliance_role(
         rh_deficit=signals.rh_deficit,
         vpd_err=signals.vpd_err,
         vpd_control_active=signals.vpd_control_active,
-        temp_threshold_c=_APPLIANCE_TEMP_ERR_C,
+        temp_threshold_c=CLIMATE_TEMP_ERR_TRIGGER_C,
     )
-    # Never credit hardware saturation when explained by a mutual conflict or user cap (#25).
+    # Never credit hardware saturation when explained by a mutual conflict or user cap.
     sat_eligible = (
         active_demand
         and err_persists
@@ -317,11 +322,11 @@ def _evaluate_exhaust_capacity(
         signals.need_drying
         and signals.can_vent_dry
         and (
-            signals.rh_excess >= _MOISTURE_RH_ERR_PCT
-            or (signals.vpd_control_active and signals.vpd_err <= -_MOISTURE_VPD_ERR_KPA)
+            signals.rh_excess >= CLIMATE_RH_EXCESS_TRIGGER_PCT
+            or (signals.vpd_control_active and signals.vpd_err <= -CLIMATE_VPD_ERR_DRY_TRIGGER_KPA)
         )
     )
-    # Require physical intake feasibility, no conflict, and no user cap (#25).
+    # Require physical intake feasibility, no conflict, and no user cap.
     is_saturated = (
         signals.exhaust_fan_saturated
         and (cool_err_persists or dry_err_persists)
@@ -507,7 +512,7 @@ def reconcile_lung_assist_capacity(
     room_vent_relevant_limited: bool,
     inp: LungAssistCapacityInput,
 ) -> LungAssistCapacityOutcome:
-    """Track sustained Lung-Room assist shortfalls so rollback never hides saturation (CG-25)."""
+    """Track sustained Lung-Room assist shortfalls so rollback never hides saturation."""
     load_map = dict(role_load)
     sat_map = dict(saturation_active_seconds)
     state_map = dict(capacity_states)

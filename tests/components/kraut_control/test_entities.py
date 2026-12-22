@@ -745,7 +745,7 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     freezer.tick(timedelta(minutes=6))
     await coord.async_refresh()
     # 0.3 kW * 0.1 h = 0.03 kWh
-    assert coord.data.result.counters.energy_kwh_current_run == pytest.approx(0.03, abs=1e-3)
+    assert coord.data.result.counters.energy.energy_kwh_current_run == pytest.approx(0.03, abs=1e-3)
     from custom_components.kraut_control.telemetry import read_standalone_power_watts_optional
 
     hass.states.async_set("sensor.tent_total_kw", "500", {"unit_of_measurement": "mW"})
@@ -770,7 +770,6 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
         run_started_at=coord.stored_state.counters.run_started_at,
         phase_started_at=coord.stored_state.counters.phase_started_at,
         last_tick_utc=coord.stored_state.counters.last_tick_utc,
-        energy_kwh_current_run=0.0,
     )
     await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
     assert coord.stored_state.last_run_summary is not None

@@ -322,35 +322,39 @@ def sync_stored_state(
         for z_id, rt in sorted(irrigation_runtimes.items())
     )
     rc = result.counters
+    rc_energy = rc.energy
     standalone_watts = read_standalone_power_watts_optional(
         coord.hass, coord.entry.options, coord.adapters
     )
     dt_hours = dt_seconds / 3600.0
     extra_kwh = (standalone_watts * dt_hours) / 1000.0 if standalone_watts else 0.0
-    next_role_energy = rc.role_energy_kwh
-    next_phase_kwh = rc.phase_energy_kwh
-    next_phase_hours = rc.phase_energy_hours
+    next_role_energy = rc_energy.role_energy_kwh
+    next_phase_kwh = rc_energy.phase_energy_kwh
+    next_phase_hours = rc_energy.phase_energy_hours
     if extra_kwh > 0.0:
-        role_map = dict(rc.role_energy_kwh)
+        role_map = dict(rc_energy.role_energy_kwh)
         role_map["other"] = round(role_map.get("other", 0.0) + extra_kwh, 5)
         next_role_energy = tuple(sorted((k, v) for k, v in role_map.items() if v > 0.0))
-        next_phase_kwh = round(rc.phase_energy_kwh + extra_kwh, 5)
+        next_phase_kwh = round(rc_energy.phase_energy_kwh + extra_kwh, 5)
     # Advance phase_energy_hours on any valid standalone reading (including 0 W during dark)
     # when no actuator power sensor already credited this tick; skip unavailable readings.
     if (
         standalone_watts is not None
-        and next_phase_hours == inp.snapshot.counters.phase_energy_hours
+        and next_phase_hours == inp.snapshot.counters.energy.phase_energy_hours
         and dt_hours > 0.0
     ):
         next_phase_hours = round(next_phase_hours + dt_hours, 4)
     updated_counters = replace(
         rc,
         daily_irrigation_seconds=daily_irr_pairs,
-        energy_kwh_current_run=round(rc.energy_kwh_current_run + extra_kwh, 5),
-        lifetime_energy_kwh=round(rc.lifetime_energy_kwh + extra_kwh, 5),
-        phase_energy_kwh=next_phase_kwh,
-        phase_energy_hours=next_phase_hours,
-        role_energy_kwh=next_role_energy,
+        energy=replace(
+            rc_energy,
+            energy_kwh_current_run=round(rc_energy.energy_kwh_current_run + extra_kwh, 5),
+            lifetime_energy_kwh=round(rc_energy.lifetime_energy_kwh + extra_kwh, 5),
+            phase_energy_kwh=next_phase_kwh,
+            phase_energy_hours=next_phase_hours,
+            role_energy_kwh=next_role_energy,
+        ),
     )
     prev_shift = coord.stored_state.counters.lights_on_shift
     coord.stored_state.counters = updated_counters

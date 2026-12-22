@@ -727,8 +727,54 @@ class UnmetDemandCounters:
 
 
 @dataclass(frozen=True, slots=True)
+class ClimateLoopState:
+    """Closed-loop PI, appliance latch, lung-room pre-cool, and heat-dimming state."""
+
+    pi_integral_error: float = 0.0
+    exhaust_saturated_seconds: float = 0.0
+    cooler_latched: bool = False
+    heater_latched: bool = False
+    dehumidifier_latched: bool = False
+    humidifier_latched: bool = False
+    lung_cool_assist_latched: bool = False
+    lung_dehum_assist_latched: bool = False
+    lung_cool_setpoint_offset_c: float = 0.0
+    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
+    lung_cool_baseline_room_temp_c: float | None = None
+    lung_cool_baseline_tent_temp_c: float | None = None
+    lung_cool_no_benefit: bool = False
+    heat_limited_light_cut_pct: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyCounters:
+    """Per-run, lifetime, per-phase, and per-role energy plus calibrated dim-curve counters."""
+
+    energy_kwh_current_run: float = 0.0
+    lifetime_energy_kwh: float = 0.0
+    phase_energy_kwh: float = 0.0
+    phase_energy_hours: float = 0.0
+    role_energy_kwh: tuple[tuple[str, float], ...] = ()
+    light_dim_curve: tuple[tuple[int, float], ...] = ()
+    light_dim_stable_bucket: int | None = None
+    light_dim_stable_seconds: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class ActionHintState:
+    """Persisted hysteresis timers, snoozes, dismissals, baselines, and counts for action hints."""
+
+    pending_seconds: tuple[tuple[str, float], ...] = ()
+    snoozed_until: tuple[tuple[str, datetime], ...] = ()
+    dismissed_codes: tuple[str, ...] = ()
+    active_since: tuple[tuple[str, datetime], ...] = ()
+    baseline_error: tuple[tuple[str, float], ...] = ()
+    counts: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class LightsOnShiftState:
-    """Pending gradual shift of ``lights_on_time`` across daily photoperiod cycles (#37)."""
+    """Pending gradual shift of ``lights_on_time`` across daily photoperiod cycles."""
 
     start_time: time
     current_time: time
@@ -749,27 +795,6 @@ class PersistentCounters:
     accumulated_dli_mol_m2_d: float = 0.0
     daily_irrigation_seconds: tuple[tuple[str, float], ...] = ()
     carbon_filter_wear_hours: float = 0.0
-    energy_kwh_current_run: float = 0.0
-    lifetime_energy_kwh: float = 0.0
-    phase_energy_kwh: float = 0.0
-    phase_energy_hours: float = 0.0
-    role_energy_kwh: tuple[tuple[str, float], ...] = ()
-    light_dim_curve: tuple[tuple[int, float], ...] = ()
-    light_dim_stable_bucket: int | None = None
-    light_dim_stable_seconds: float = 0.0
-    pi_integral_error: float = 0.0
-    exhaust_saturated_seconds: float = 0.0
-    cooler_latched: bool = False
-    heater_latched: bool = False
-    dehumidifier_latched: bool = False
-    humidifier_latched: bool = False
-    lung_cool_assist_latched: bool = False
-    lung_dehum_assist_latched: bool = False
-    lung_cool_setpoint_offset_c: float = 0.0
-    room_to_tent_gain: float = DEFAULT_ROOM_TO_TENT_GAIN
-    lung_cool_baseline_room_temp_c: float | None = None
-    lung_cool_baseline_tent_temp_c: float | None = None
-    lung_cool_no_benefit: bool = False
     drying_equilibrium_hours: float = 0.0
     drying_intervention_seconds: float = 0.0
     lamp_warmup_rise_c: float | None = None
@@ -780,18 +805,14 @@ class PersistentCounters:
     run_stability_sum_hours: float = 0.0
     run_stability_hours: float = 0.0
     ppfd_target_dim_pct: float | None = None
-    heat_limited_light_cut_pct: float = 0.0
     thermal_shutoff_latched: bool = False
     limit_binding_seconds: tuple[tuple[str, float], ...] = ()
     saturation_active_seconds: tuple[tuple[str, float], ...] = ()
     role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
-    action_hint_pending_seconds: tuple[tuple[str, float], ...] = ()
-    action_hint_snoozed_until: tuple[tuple[str, datetime], ...] = ()
-    action_hint_dismissed_codes: tuple[str, ...] = ()
-    action_hint_active_since: tuple[tuple[str, datetime], ...] = ()
-    action_hint_baseline_error: tuple[tuple[str, float], ...] = ()
-    action_hint_counts: tuple[tuple[str, int], ...] = ()
     lights_on_shift: LightsOnShiftState | None = None
+    climate_loop: ClimateLoopState = field(default_factory=ClimateLoopState)
+    energy: EnergyCounters = field(default_factory=EnergyCounters)
+    action_hints: ActionHintState = field(default_factory=ActionHintState)
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 

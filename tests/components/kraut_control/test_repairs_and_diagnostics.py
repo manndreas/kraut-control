@@ -378,13 +378,15 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     assert int(hass.states.get("sensor.tent_two_phase_day").state) == 19  # type: ignore[union-attr]
 
     # 4) Sub-6W (0.00004 kWh/tick) LifetimeEnergySensor accumulation without rounding loss!
+    from custom_components.kraut_control.engine import EnergyCounters
+
     coord1 = t_over1.runtime_data.coordinator
     base_life = float(hass.states.get("sensor.overview_lifetime_energy").state)  # type: ignore[union-attr]
     for step in range(1, 5):
         coord1.stored_state.counters = coord1.stored_state.counters.__class__(
             run_started_at=coord1.stored_state.counters.run_started_at,
             phase_started_at=coord1.stored_state.counters.phase_started_at,
-            energy_kwh_current_run=round(step * 0.00004, 5),
+            energy=EnergyCounters(energy_kwh_current_run=round(step * 0.00004, 5)),
         )
         await coord1.async_refresh()
     new_life = float(hass.states.get("sensor.overview_lifetime_energy").state)  # type: ignore[union-attr]
@@ -606,19 +608,21 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
 
     # 5) Run reset sets last_tick_utc=now (no pre-reset energy billed to new run) &
     # LifetimeEnergySensor preserves positive energy accrued across a downward reset
+    from custom_components.kraut_control.engine import EnergyCounters
+
     coord2 = t2.runtime_data.coordinator
     hass.states.async_set("sensor.power_w", "600.0")
     coord2.stored_state.counters = coord2.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(days=3),
         phase_started_at=datetime.now(tz=UTC) - timedelta(days=3),
-        energy_kwh_current_run=10.0,
+        energy=EnergyCounters(energy_kwh_current_run=10.0),
         last_tick_utc=datetime.now(tz=UTC) - timedelta(minutes=10),
     )
     await coord2.async_refresh()
     life_before_reset = float(hass.states.get("sensor.label_tent_lifetime_energy").state)  # type: ignore[union-attr]
     await coord2.async_start_new_run()
     # New run energy starts at 0.0, not +0.1 kWh carried over from the prior 10 min
-    assert coord2.data.result.counters.energy_kwh_current_run == pytest.approx(0.0)
+    assert coord2.data.result.counters.energy.energy_kwh_current_run == pytest.approx(0.0)
     # Simulate downward reset where 0.25 kWh already accrued before sensor read
     life_ent = hass.data["entity_components"]["sensor"].get_entity(
         "sensor.label_tent_lifetime_energy"
@@ -628,7 +632,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     coord2.stored_state.counters = coord2.stored_state.counters.__class__(
         run_started_at=coord2.stored_state.counters.run_started_at,
         phase_started_at=coord2.stored_state.counters.phase_started_at,
-        energy_kwh_current_run=0.25,
+        energy=EnergyCounters(energy_kwh_current_run=0.25),
         last_tick_utc=datetime.now(tz=UTC),
     )
     await coord2.async_refresh()

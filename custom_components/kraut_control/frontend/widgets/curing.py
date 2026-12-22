@@ -25,7 +25,7 @@ from ...engine import (
     GrowthPhase,
     get_phase_profile,
 )
-from ...engine.tick_status import drying_equilibrium_state
+from ...engine.counters import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import read_curing_containers

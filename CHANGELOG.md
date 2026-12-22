@@ -117,7 +117,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and removed pre-v1.0 dead prototypes, compatibility shims, unused re-exports,
   and 45 orphaned i18n keys (while fixing Settings Hub ventilation recovery
   enum labels for `heat_recovery` / `enthalpy` and making offline Field Guide
-  fallback phases symmetric across all 8 phases).
+  fallback phases symmetric across all 8 phases), and modularized the pure
+  control engine (splitting climate planning, lighting, counters, power faults,
+  energy forecasting, Lung-Room reconciliation, and shared cycle/timer
+  primitives, and nesting persisted `climate_loop`, `energy`, and
+  `action_hints` sub-models under `counters`).
 - **Smarter Climate, Transition & Multi-Tent Control:**
   - **Unified exhaust authority & hysteresis:** Eliminated exhaust dead zones
     and limit-cycling near Lung-Room temperature, added manual-hold awareness,
@@ -182,7 +186,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   brief door/maintenance/emergency pauses (plus cold-window, monitor-only
   `raise_light`, command-based exhaust coverage, and pre-dark door-hint guards),
   and ignored empty/non-finite samples with order-independent phase-window
-  selection in climate series aggregation.
+  selection in climate series aggregation, made `60/60` drying intervention and
+  limit-binding timers decay smoothly instead of resetting on single-tick gaps,
+  made the stability score EMA time-constant across variable tick cadences,
+  aligned empty-tank wattage settle delays (`90 s`) with `NaN` guards, and made
+  Layer-3 irrigation watchdog grace monotonic with sanitized `interval_hours`
+  and non-past `next_eligible_interval_utc` scheduling.
 - **UI, Subscriptions, Caching, Adapters & DST Accuracy:** Fixed direct-tab Field Guide
   styling and fallback CSS ordering, hardened WebSocket reconnection/backoff,
   `WidgetDataController`/`WsSubscriptionController` loading/push/reset races,

@@ -24,6 +24,7 @@ from custom_components.kraut_control.const import (
     STORAGE_MINOR_VERSION,
 )
 from custom_components.kraut_control.engine import (
+    ActionHintState,
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
@@ -171,7 +172,7 @@ def test_open_window_cool_persistence_benefit_and_conditional_phrasing() -> None
         step_seconds=300,
     )
     assert res1.action_hints == ()
-    assert dict(counters.action_hint_pending_seconds)["open_window_cool"] == 300.0
+    assert dict(counters.action_hints.pending_seconds)["open_window_cool"] == 300.0
 
     # Second 5-min tick (600s total) -> hint activates with outdoor temp delta & conditional phrasing
     res2 = evaluate_tick(
@@ -194,7 +195,7 @@ def test_open_window_cool_persistence_benefit_and_conditional_phrasing() -> None
     assert hint.expected_benefit_key == "outdoor_temp_delta_c"
     assert hint.expected_delta == 9.0
     assert hint.window_contact_known is False
-    assert dict(res2.counters.action_hint_counts)["open_window_cool"] == 1
+    assert dict(res2.counters.action_hints.counts)["open_window_cool"] == 1
 
     formatted_en = format_action_hint(hint, lang="en")
     formatted_de = format_action_hint(hint, lang="de")
@@ -469,7 +470,7 @@ def test_global_suppressions_and_lung_room_assist_suppression() -> None:
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     prev = PersistentCounters(
         last_tick_utc=now - timedelta(seconds=600),
-        action_hint_pending_seconds=(("open_window_cool", 600.0),),
+        action_hints=ActionHintState(pending_seconds=(("open_window_cool", 600.0),)),
     )
 
     for mode, phase, tent_t, maint in (
@@ -559,7 +560,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
         )
     )
     assert res_ineff.action_hints == ()
-    snooze_map = dict(res_ineff.counters.action_hint_snoozed_until)
+    snooze_map = dict(res_ineff.counters.action_hints.snoozed_until)
     assert "open_window_cool" in snooze_map
     assert (snooze_map["open_window_cool"] - t_30m).total_seconds() == pytest.approx(21600.0)
 
@@ -577,7 +578,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
         )
     )
     assert len(res_prog.action_hints) == 1
-    assert dict(res_prog.counters.action_hint_active_since)["open_window_cool"] == t_30m
+    assert dict(res_prog.counters.action_hints.active_since)["open_window_cool"] == t_30m
 
     # 4) Manual snooze (clamped 15..1440) and invalid code rejection
     with pytest.raises(ValueError, match="Unknown action hint code"):
@@ -585,7 +586,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
     snoozed = apply_action_hint_snooze(
         counters, code="open_window_cool", now_utc=t_30m, snooze_minutes=120, dismiss=False
     )
-    assert dict(snoozed.action_hint_snoozed_until)["open_window_cool"] == t_30m + timedelta(
+    assert dict(snoozed.action_hints.snoozed_until)["open_window_cool"] == t_30m + timedelta(
         minutes=120
     )
 
@@ -593,7 +594,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
     dismissed = apply_action_hint_snooze(
         counters, code="open_window_cool", now_utc=t_30m, dismiss=True
     )
-    assert "open_window_cool" in dismissed.action_hint_dismissed_codes
+    assert "open_window_cool" in dismissed.action_hints.dismissed_codes
     still_hot = evaluate_tick(
         _snap(
             now=t_30m + timedelta(seconds=600),
@@ -607,7 +608,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
         )
     )
     assert still_hot.action_hints == ()
-    assert "open_window_cool" in still_hot.counters.action_hint_dismissed_codes
+    assert "open_window_cool" in still_hot.counters.action_hints.dismissed_codes
 
     # Condition clears (23.0 C in-band) -> dismissal cleared!
     cleared = evaluate_tick(
@@ -622,7 +623,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
             counters=still_hot.counters,
         )
     )
-    assert "open_window_cool" not in cleared.counters.action_hint_dismissed_codes
+    assert "open_window_cool" not in cleared.counters.action_hints.dismissed_codes
 
 
 def test_store_action_hints_roundtrip_and_lifecycle_resets() -> None:
@@ -635,50 +636,52 @@ def test_store_action_hints_roundtrip_and_lifecycle_resets() -> None:
         counters=PersistentCounters(
             run_started_at=now - timedelta(days=10),
             phase_started_at=now - timedelta(days=5),
-            action_hint_pending_seconds=(("open_window_cool", 450.0),),
-            action_hint_snoozed_until=(("open_window_dry", now + timedelta(hours=2)),),
-            action_hint_dismissed_codes=("check_filter",),
-            action_hint_active_since=(("open_window_cool", now - timedelta(minutes=15)),),
-            action_hint_baseline_error=(("open_window_cool", 1.8),),
-            action_hint_counts=(("open_window_cool", 4), ("open_window_dry", 2)),
+            action_hints=ActionHintState(
+                pending_seconds=(("open_window_cool", 450.0),),
+                snoozed_until=(("open_window_dry", now + timedelta(hours=2)),),
+                dismissed_codes=("check_filter",),
+                active_since=(("open_window_cool", now - timedelta(minutes=15)),),
+                baseline_error=(("open_window_cool", 1.8),),
+                counts=(("open_window_cool", 4), ("open_window_dry", 2)),
+            ),
         ),
     )
     raw = state.to_dict()
     reloaded = StoredGrowboxState.from_dict(raw)
-    assert reloaded.counters.action_hint_pending_seconds == (("open_window_cool", 450.0),)
-    assert reloaded.counters.action_hint_snoozed_until == (
+    assert reloaded.counters.action_hints.pending_seconds == (("open_window_cool", 450.0),)
+    assert reloaded.counters.action_hints.snoozed_until == (
         ("open_window_dry", now + timedelta(hours=2)),
     )
-    assert reloaded.counters.action_hint_dismissed_codes == ("check_filter",)
-    assert reloaded.counters.action_hint_active_since == (
+    assert reloaded.counters.action_hints.dismissed_codes == ("check_filter",)
+    assert reloaded.counters.action_hints.active_since == (
         ("open_window_cool", now - timedelta(minutes=15)),
     )
-    assert reloaded.counters.action_hint_baseline_error == (("open_window_cool", 1.8),)
-    assert reloaded.counters.action_hint_counts == (
+    assert reloaded.counters.action_hints.baseline_error == (("open_window_cool", 1.8),)
+    assert reloaded.counters.action_hints.counts == (
         ("open_window_cool", 4),
         ("open_window_dry", 2),
     )
-    assert count_climate_action_hints(reloaded.counters.action_hint_counts) == 6
+    assert count_climate_action_hints(reloaded.counters.action_hints.counts) == 6
 
-    # Missing action_hint_* keys inside counters load with clean empty defaults
+    # Missing action_hints block inside counters loads with clean empty defaults
     stripped = {
         **raw,
-        "counters": {k: v for k, v in raw["counters"].items() if not k.startswith("action_hint_")},
+        "counters": {k: v for k, v in raw["counters"].items() if k != "action_hints"},
     }
     upgraded = StoredGrowboxState.from_dict(stripped)
-    assert not upgraded.counters.action_hint_pending_seconds
-    assert not upgraded.counters.action_hint_counts
+    assert not upgraded.counters.action_hints.pending_seconds
+    assert not upgraded.counters.action_hints.counts
 
     # Phase change clears transient hint timers/dismissals while keeping run counts & snoozes
     apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
-    assert not reloaded.counters.action_hint_pending_seconds
-    assert not reloaded.counters.action_hint_dismissed_codes
-    assert not reloaded.counters.action_hint_active_since
-    assert reloaded.counters.action_hint_counts == (
+    assert not reloaded.counters.action_hints.pending_seconds
+    assert not reloaded.counters.action_hints.dismissed_codes
+    assert not reloaded.counters.action_hints.active_since
+    assert reloaded.counters.action_hints.counts == (
         ("open_window_cool", 4),
         ("open_window_dry", 2),
     )
-    assert reloaded.counters.action_hint_snoozed_until == (
+    assert reloaded.counters.action_hints.snoozed_until == (
         ("open_window_dry", now + timedelta(hours=2)),
     )
 
@@ -753,8 +756,8 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
     # Seed pending timer to threshold so next refresh immediately activates open_window_cool
     coord.stored_state.counters = PersistentCounters(
         last_tick_utc=datetime.now(UTC) - timedelta(seconds=60),
-        action_hint_pending_seconds=(
-            ("open_window_cool", DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS),
+        action_hints=ActionHintState(
+            pending_seconds=(("open_window_cool", DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS),)
         ),
     )
     await coord.async_refresh()
@@ -868,14 +871,14 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
         run_started_at=datetime.now(UTC) - timedelta(days=5),
         phase_started_at=datetime.now(UTC) - timedelta(days=5),
         last_tick_utc=datetime.now(UTC),
-        action_hint_counts=(("open_window_cool", 6),),
+        action_hints=ActionHintState(counts=(("open_window_cool", 6),)),
     )
     apply_finish_run(hass, entry, coord.stored_state, now=datetime.now(UTC))
-    assert coord.stored_state.counters.action_hint_counts == (("open_window_cool", 6),)
+    assert coord.stored_state.counters.action_hints.counts == (("open_window_cool", 6),)
 
     apply_start_new_run(hass, entry, coord.stored_state, now=datetime.now(UTC))
-    assert not coord.stored_state.counters.action_hint_counts
-    assert not coord.stored_state.counters.action_hint_snoozed_until
+    assert not coord.stored_state.counters.action_hints.counts
+    assert not coord.stored_state.counters.action_hints.snoozed_until
 
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -972,7 +975,7 @@ def test_temporary_suppression_preserves_dismissals_and_counts() -> None:
         )
     )
     assert [h.code for h in res_active.action_hints] == ["check_filter"]
-    assert dict(res_active.counters.action_hint_counts)["check_filter"] == 1
+    assert dict(res_active.counters.action_hints.counts)["check_filter"] == 1
 
     # 2) User dismisses check_filter
     dismissed_counters = apply_action_hint_snooze(
@@ -981,7 +984,7 @@ def test_temporary_suppression_preserves_dismissals_and_counts() -> None:
         now_utc=t0 + timedelta(seconds=600),
         dismiss=True,
     )
-    assert "check_filter" in dismissed_counters.action_hint_dismissed_codes
+    assert "check_filter" in dismissed_counters.action_hints.dismissed_codes
 
     # 3) Tent door opens -> PAUSED_DOOR_OPEN hides hints while preserving dismissal
     door_open_snap = _snap(
@@ -994,14 +997,14 @@ def test_temporary_suppression_preserves_dismissals_and_counts() -> None:
     )
     res_door_open = evaluate_tick(door_open_snap)
     assert res_door_open.action_hints == ()
-    assert "check_filter" in res_door_open.counters.action_hint_dismissed_codes
+    assert "check_filter" in res_door_open.counters.action_hints.dismissed_codes
 
     # Irrigation hint merge during temporary pause also preserves dismissals
     dry_zone = IrrigationHintZone(
         zone_id="z1", name="Pot A", locked=True, needs_manual_watering=True, vwc_deficit_pct=5.0
     )
     res_door_irr = apply_irrigation_action_hints(door_open_snap, res_door_open, (dry_zone,))
-    assert "check_filter" in res_door_irr.counters.action_hint_dismissed_codes
+    assert "check_filter" in res_door_irr.counters.action_hints.dismissed_codes
 
     # 4) Door closes & linger expires -> dismissal stays intact, count stays 1 (no re-trigger!)
     res_closed = evaluate_tick(
@@ -1015,8 +1018,8 @@ def test_temporary_suppression_preserves_dismissals_and_counts() -> None:
         )
     )
     assert all(h.code != "check_filter" for h in res_closed.action_hints)
-    assert "check_filter" in res_closed.counters.action_hint_dismissed_codes
-    assert dict(res_closed.counters.action_hint_counts)["check_filter"] == 1
+    assert "check_filter" in res_closed.counters.action_hints.dismissed_codes
+    assert dict(res_closed.counters.action_hints.counts)["check_filter"] == 1
 
     # 5) Explicit STANDBY clears dismissals as expected
     res_standby = evaluate_tick(
@@ -1029,7 +1032,7 @@ def test_temporary_suppression_preserves_dismissals_and_counts() -> None:
             counters=res_closed.counters,
         )
     )
-    assert "check_filter" not in res_standby.counters.action_hint_dismissed_codes
+    assert "check_filter" not in res_standby.counters.action_hints.dismissed_codes
 
 
 def test_action_hints_exhaust_coverage_cold_dry_guard_monitor_raise_light_and_pre_dark_door() -> (

@@ -150,6 +150,6 @@ def compute_run_summary_view(
     return RunSummaryView(
         total_days=total_days,
         flower_days=max(0, completed_flower_days) + active_flower_days,
-        energy_kwh=round(counters.energy_kwh_current_run, 4),
+        energy_kwh=round(counters.energy.energy_kwh_current_run, 4),
         average_stability_score=round(avg_stability, 2),
     )

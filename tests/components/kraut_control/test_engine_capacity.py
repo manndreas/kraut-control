@@ -14,6 +14,7 @@ from custom_components.kraut_control.engine import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerConfig,
     GrowthPhase,
     LightIntensityMode,
@@ -170,7 +171,7 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
         run_started_at=now,
         phase_started_at=now,
         last_tick_utc=now - timedelta(minutes=5),
-        exhaust_saturated_seconds=180.0,
+        climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
     )
     r_exh_sat = evaluate_tick(
         TickSnapshot(
@@ -201,7 +202,7 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
                 run_started_at=now,
                 phase_started_at=now,
                 last_tick_utc=now - timedelta(minutes=10),
-                exhaust_saturated_seconds=180.0,
+                climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
                 limit_binding_seconds=(("exhaust_fan", 600.0),),
             ),
             config=ControllerConfig(max_exhaust_pct=60.0),
@@ -411,7 +412,7 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
             run_started_at=now - timedelta(hours=10),
             phase_started_at=now - timedelta(hours=10),
             last_tick_utc=prev_tick,
-            exhaust_saturated_seconds=180.0,
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
             saturation_active_seconds=(("room_assist:cooler", 1500.0),),
             unmet_demand=UnmetDemandCounters(observed_hours=10.0, unmet_cooling_hours=1.0),
         ),
@@ -446,7 +447,7 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
             run_started_at=now - timedelta(hours=10),
             phase_started_at=now - timedelta(hours=10),
             last_tick_utc=prev_tick,
-            exhaust_saturated_seconds=180.0,
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
             limit_binding_seconds=(("room_ventilation", 600.0),),
             saturation_active_seconds=(("room_assist:cooler", 1500.0),),
             unmet_demand=UnmetDemandCounters(observed_hours=10.0, unmet_cooling_hours=1.0),
@@ -477,7 +478,7 @@ def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall()
             run_started_at=now - timedelta(hours=10),
             phase_started_at=now - timedelta(hours=10),
             last_tick_utc=prev_tick,
-            exhaust_saturated_seconds=180.0,
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
             saturation_active_seconds=(("room_assist:dehumidifier", 1500.0),),
             unmet_demand=UnmetDemandCounters(observed_hours=10.0, unmet_dehumidify_hours=2.0),
         ),
@@ -556,7 +557,7 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
         ),
         counters=PersistentCounters(
             last_tick_utc=prev_tick,
-            exhaust_saturated_seconds=180.0,
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
             saturation_active_seconds=(("room_assist:dehumidifier", 1500.0),),
         ),
     )
@@ -606,7 +607,7 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
         ),
         counters=PersistentCounters(
             last_tick_utc=prev_tick,
-            exhaust_saturated_seconds=180.0,
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
             saturation_active_seconds=(
                 ("dehumidifier", 1500.0),
                 ("room_assist:dehumidifier", 300.0),
@@ -641,7 +642,7 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
         ),
         counters=PersistentCounters(
             last_tick_utc=now,
-            exhaust_saturated_seconds=180.0,
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
             role_load=rec_early.counters.role_load,
             saturation_active_seconds=(
                 ("dehumidifier", 1800.0),

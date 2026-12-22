@@ -500,7 +500,7 @@ def _render_hardware_section(
         coord.entry,
         unmet_demand=unmet,
         role_load=counters.role_load,
-        action_hint_counts=counters.action_hint_counts,
+        action_hint_counts=counters.action_hints.counts,
         active_phase=coord.stored_state.active_phase,
     )
     lines = [
@@ -651,13 +651,13 @@ def _render_energy_section(
         ),
     )
     currency = str(getattr(hass.config, "currency", None) or "EUR")
-    run_kwh = counters.energy_kwh_current_run
+    run_kwh = counters.energy.energy_kwh_current_run
     est_cost = run_kwh * price
     live_w_str = f"{total_w:.1f} W" if has_live_w else "n/a"
     lines.append(
         f"- **Live power:** {live_w_str} | **Current run:** {run_kwh:.2f} kWh "
         f"(est. {est_cost:.2f} {currency} @ {price:.2f} {currency}/kWh) | "
-        f"**Lifetime:** {counters.lifetime_energy_kwh:.2f} kWh"
+        f"**Lifetime:** {counters.energy.lifetime_energy_kwh:.2f} kWh"
     )
     return lines
 

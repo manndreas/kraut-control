@@ -11,7 +11,7 @@ from custom_components.kraut_control.coordinator.read_models import (
     classify_stability_level,
     resolve_stability_summary,
 )
-from custom_components.kraut_control.engine import PersistentCounters
+from custom_components.kraut_control.engine import EnergyCounters, PersistentCounters
 
 
 def _result(*, limiting: str = "optimal", metrics: object | None = object()) -> SimpleNamespace:
@@ -97,7 +97,9 @@ def test_projected_run_cost_sensor_cache_keys_on_values_not_object_id() -> None:
 
     start = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
     now = start + timedelta(hours=48)
-    counters = PersistentCounters(run_started_at=start, energy_kwh_current_run=10.0)
+    counters = PersistentCounters(
+        run_started_at=start, energy=EnergyCounters(energy_kwh_current_run=10.0)
+    )
     data = SimpleNamespace(
         snapshot=SimpleNamespace(now_utc=now),
         result=SimpleNamespace(counters=counters),
@@ -116,7 +118,7 @@ def test_projected_run_cost_sensor_cache_keys_on_values_not_object_id() -> None:
     first = sensor._compute_projection()
     assert first.projection is not None
     # Same object id(data) with updated energy MUST recompute instead of hitting stale id(data) cache
-    data.result.counters = replace(counters, energy_kwh_current_run=20.0)
+    data.result.counters = replace(counters, energy=EnergyCounters(energy_kwh_current_run=20.0))
     second = sensor._compute_projection()
     assert second.projection is not None
     assert second.projection.projected_total_kwh > first.projection.projected_total_kwh

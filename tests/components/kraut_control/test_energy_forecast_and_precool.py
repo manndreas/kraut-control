@@ -35,7 +35,9 @@ from custom_components.kraut_control.engine import (
     PLAN_PHASES,
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerConfig,
+    EnergyCounters,
     GeneticsType,
     GrowthPhase,
     LungRoomDemand,
@@ -52,12 +54,12 @@ from custom_components.kraut_control.engine import (
     project_run_electricity_cost,
     resolve_effective_targets,
 )
-from custom_components.kraut_control.engine.profiles import (
+from custom_components.kraut_control.engine.energy_forecast import (
     DEFAULT_PHOTOPERIOD_PHASE_DAYS,
-    PHASE_PROFILES,
     interpolate_dim_curve_watts,
     phase_light_index,
 )
+from custom_components.kraut_control.engine.profiles import PHASE_PROFILES
 from custom_components.kraut_control.frontend.widgets.run_overview import (
     build_run_overview_response,
 )
@@ -231,18 +233,18 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
     )
     c1 = res1.counters
     # Total power = 200 + 30 + 15 + 100 = 345 W over 1/60 h = 0.00575 kWh
-    assert c1.energy_kwh_current_run == pytest.approx(0.00575, abs=1e-5)
-    assert c1.phase_energy_kwh == pytest.approx(0.00575, abs=1e-5)
-    assert c1.phase_energy_hours == pytest.approx(1.0 / 60.0, abs=1e-4)
-    role_map = dict(c1.role_energy_kwh)
+    assert c1.energy.energy_kwh_current_run == pytest.approx(0.00575, abs=1e-5)
+    assert c1.energy.phase_energy_kwh == pytest.approx(0.00575, abs=1e-5)
+    assert c1.energy.phase_energy_hours == pytest.approx(1.0 / 60.0, abs=1e-4)
+    role_map = dict(c1.energy.role_energy_kwh)
     assert role_map["grow_light"] == pytest.approx(200.0 / 60000.0, abs=1e-5)
     assert role_map["exhaust_fan"] == pytest.approx(30.0 / 60000.0, abs=1e-5)
     assert role_map["circulation_fan"] == pytest.approx(15.0 / 60000.0, abs=1e-5)
     assert role_map["other"] == pytest.approx(100.0 / 60000.0, abs=1e-5)
     assert "dehumidifier" not in role_map
-    assert c1.light_dim_stable_bucket == 80
-    assert c1.light_dim_stable_seconds == 0.0
-    assert c1.light_dim_curve == ()
+    assert c1.energy.light_dim_stable_bucket == 80
+    assert c1.energy.light_dim_stable_seconds == 0.0
+    assert c1.energy.light_dim_curve == ()
 
     # Tick 2 (+300 s): stable >= 5 min at bucket 80% -> records 200.0 W
     res2 = evaluate_tick(
@@ -259,7 +261,7 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
         )
     )
     c2 = res2.counters
-    assert dict(c2.light_dim_curve) == {80: 200.0}
+    assert dict(c2.energy.light_dim_curve) == {80: 200.0}
 
     # Tick 3 (+60 s at 220 W): EMA updates bucket 80% toward 220 W (0.75*200 + 0.25*220 = 205 W)
     actuators_warm = (
@@ -286,7 +288,7 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
             config=cfg,
         )
     )
-    assert dict(res3.counters.light_dim_curve) == {80: 205.0}
+    assert dict(res3.counters.energy.light_dim_curve) == {80: 205.0}
 
     # Tick 4 (+60 s with all power sensors unavailable): must NOT advance phase_energy_hours or kWh
     res4 = evaluate_tick(
@@ -304,10 +306,12 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
             config=cfg,
         )
     )
-    assert res4.counters.phase_energy_hours == res3.counters.phase_energy_hours
-    assert res4.counters.energy_kwh_current_run == res3.counters.energy_kwh_current_run
-    assert res4.counters.light_dim_stable_bucket is None
-    assert dict(res4.counters.light_dim_curve) == {80: 205.0}
+    assert res4.counters.energy.phase_energy_hours == res3.counters.energy.phase_energy_hours
+    assert (
+        res4.counters.energy.energy_kwh_current_run == res3.counters.energy.energy_kwh_current_run
+    )
+    assert res4.counters.energy.light_dim_stable_bucket is None
+    assert dict(res4.counters.energy.light_dim_curve) == {80: 205.0}
 
 
 def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
@@ -446,17 +450,21 @@ def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAs
         counters=PersistentCounters(
             run_started_at=now - timedelta(days=20),
             phase_started_at=now - timedelta(days=10),
-            energy_kwh_current_run=42.5,
-            lifetime_energy_kwh=142.5,
-            phase_energy_kwh=25.0,
-            phase_energy_hours=240.0,
-            role_energy_kwh=(("exhaust_fan", 7.5), ("grow_light", 35.0)),
-            light_dim_curve=((40, 120.0), (80, 240.0)),
-            light_dim_stable_bucket=80,
-            light_dim_stable_seconds=300.0,
-            room_to_tent_gain=0.62,
-            lung_cool_baseline_room_temp_c=21.5,
-            lung_cool_baseline_tent_temp_c=27.2,
+            energy=EnergyCounters(
+                energy_kwh_current_run=42.5,
+                lifetime_energy_kwh=142.5,
+                phase_energy_kwh=25.0,
+                phase_energy_hours=240.0,
+                role_energy_kwh=(("exhaust_fan", 7.5), ("grow_light", 35.0)),
+                light_dim_curve=((40, 120.0), (80, 240.0)),
+                light_dim_stable_bucket=80,
+                light_dim_stable_seconds=300.0,
+            ),
+            climate_loop=ClimateLoopState(
+                room_to_tent_gain=0.62,
+                lung_cool_baseline_room_temp_c=21.5,
+                lung_cool_baseline_tent_temp_c=27.2,
+            ),
             last_tick_utc=now,
         ),
         current_run_phase_history=[
@@ -476,64 +484,62 @@ def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAs
 
     raw = state.to_dict()
     reloaded = StoredGrowboxState.from_dict(raw)
-    assert reloaded.counters.phase_energy_kwh == pytest.approx(25.0)
-    assert reloaded.counters.phase_energy_hours == pytest.approx(240.0)
-    assert dict(reloaded.counters.role_energy_kwh) == {"exhaust_fan": 7.5, "grow_light": 35.0}
-    assert dict(reloaded.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
-    assert reloaded.counters.light_dim_stable_bucket == 80
-    assert reloaded.counters.light_dim_stable_seconds == 300.0
-    assert reloaded.counters.room_to_tent_gain == pytest.approx(0.62)
-    assert reloaded.counters.lung_cool_baseline_room_temp_c == pytest.approx(21.5)
-    assert reloaded.counters.lung_cool_baseline_tent_temp_c == pytest.approx(27.2)
+    assert reloaded.counters.energy.phase_energy_kwh == pytest.approx(25.0)
+    assert reloaded.counters.energy.phase_energy_hours == pytest.approx(240.0)
+    assert dict(reloaded.counters.energy.role_energy_kwh) == {
+        "exhaust_fan": 7.5,
+        "grow_light": 35.0,
+    }
+    assert dict(reloaded.counters.energy.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert reloaded.counters.energy.light_dim_stable_bucket == 80
+    assert reloaded.counters.energy.light_dim_stable_seconds == 300.0
+    assert reloaded.counters.climate_loop.room_to_tent_gain == pytest.approx(0.62)
+    assert reloaded.counters.climate_loop.lung_cool_baseline_room_temp_c == pytest.approx(21.5)
+    assert reloaded.counters.climate_loop.lung_cool_baseline_tent_temp_c == pytest.approx(27.2)
     assert reloaded.current_run_phase_history[0].energy_kwh == pytest.approx(17.5)
 
-    # Missing optional counter keys default cleanly & corrupt values are clamped
+    # Missing optional counter blocks default cleanly & corrupt values are clamped
     stripped = {
         **raw,
         "counters": {
-            k: v
-            for k, v in raw["counters"].items()
-            if k
-            not in {
-                "phase_energy_kwh",
-                "phase_energy_hours",
-                "role_energy_kwh",
-                "light_dim_curve",
-                "light_dim_stable_bucket",
-                "light_dim_stable_seconds",
-                "room_to_tent_gain",
-                "lung_cool_baseline_room_temp_c",
-                "lung_cool_baseline_tent_temp_c",
-            }
+            k: v for k, v in raw["counters"].items() if k not in {"energy", "climate_loop"}
         },
     }
     upgraded = StoredGrowboxState.from_dict(stripped)
-    assert upgraded.counters.room_to_tent_gain == pytest.approx(DEFAULT_ROOM_TO_TENT_GAIN)
-    assert upgraded.counters.role_energy_kwh == ()
-    assert upgraded.counters.light_dim_curve == ()
+    assert upgraded.counters.climate_loop.room_to_tent_gain == pytest.approx(
+        DEFAULT_ROOM_TO_TENT_GAIN
+    )
+    assert upgraded.counters.energy.role_energy_kwh == ()
+    assert upgraded.counters.energy.light_dim_curve == ()
 
     corrupt = {
         **raw,
         "counters": {
             **raw["counters"],
-            "room_to_tent_gain": 9.0,
-            "light_dim_curve": {"bad": 100.0, "0": 50.0, "50": 150.0, "150": 400.0},
-            "light_dim_stable_bucket": 200,
+            "climate_loop": {
+                **raw["counters"]["climate_loop"],
+                "room_to_tent_gain": 9.0,
+            },
+            "energy": {
+                **raw["counters"]["energy"],
+                "light_dim_curve": {"bad": 100.0, "0": 50.0, "50": 150.0, "150": 400.0},
+                "light_dim_stable_bucket": 200,
+            },
         },
     }
     clamped = StoredGrowboxState.from_dict(corrupt)
-    assert clamped.counters.room_to_tent_gain == pytest.approx(MAX_ROOM_TO_TENT_GAIN)
-    assert dict(clamped.counters.light_dim_curve) == {50: 150.0}
-    assert clamped.counters.light_dim_stable_bucket is None
+    assert clamped.counters.climate_loop.room_to_tent_gain == pytest.approx(MAX_ROOM_TO_TENT_GAIN)
+    assert dict(clamped.counters.energy.light_dim_curve) == {50: 150.0}
+    assert clamped.counters.energy.light_dim_stable_bucket is None
 
     # Phase transition records phase_energy_kwh on closed PhaseRecord & preserves dim curve / gain
     apply_phase_change(state, now=now, next_phase=GrowthPhase.LATE_VEG)
     assert state.current_run_phase_history[1].energy_kwh == pytest.approx(25.0)
-    assert state.counters.phase_energy_kwh == 0.0
-    assert state.counters.phase_energy_hours == 0.0
-    assert dict(state.counters.role_energy_kwh) == {"exhaust_fan": 7.5, "grow_light": 35.0}
-    assert dict(state.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
-    assert state.counters.room_to_tent_gain == pytest.approx(0.62)
+    assert state.counters.energy.phase_energy_kwh == 0.0
+    assert state.counters.energy.phase_energy_hours == 0.0
+    assert dict(state.counters.energy.role_energy_kwh) == {"exhaust_fan": 7.5, "grow_light": 35.0}
+    assert dict(state.counters.energy.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert state.counters.climate_loop.room_to_tent_gain == pytest.approx(0.62)
 
     # Archive & finish_run preserve dim curve + gain and persist role_energy_kwh on LastRunSummary
     archived = archive_active_cultivation_run(hass, entry, state, now=now + timedelta(days=5))
@@ -546,13 +552,13 @@ def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAs
     }
 
     apply_finish_run(hass, entry, state, now=now + timedelta(days=6), next_phase=GrowthPhase.DRYING)
-    assert dict(state.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
-    assert state.counters.room_to_tent_gain == pytest.approx(0.62)
-    assert state.counters.role_energy_kwh == ()
+    assert dict(state.counters.energy.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert state.counters.climate_loop.room_to_tent_gain == pytest.approx(0.62)
+    assert state.counters.energy.role_energy_kwh == ()
 
     apply_start_new_run(hass, entry, state, now=now + timedelta(days=14))
-    assert dict(state.counters.light_dim_curve) == {40: 120.0, 80: 240.0}
-    assert state.counters.room_to_tent_gain == pytest.approx(0.62)
+    assert dict(state.counters.energy.light_dim_curve) == {40: 120.0, 80: 240.0}
+    assert state.counters.climate_loop.room_to_tent_gain == pytest.approx(0.62)
 
 
 def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
@@ -564,13 +570,15 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
     # 1) Gain learning EMA: room drops 1.0 °C (22.0 -> 21.0), tent drops 0.9 °C (27.5 -> 26.6)
     c_start = PersistentCounters(
         last_tick_utc=t0,
-        pi_integral_error=40.0,
-        exhaust_saturated_seconds=180.0,
-        lung_cool_assist_latched=True,
-        lung_cool_setpoint_offset_c=1.0,
-        room_to_tent_gain=0.75,
-        lung_cool_baseline_room_temp_c=22.0,
-        lung_cool_baseline_tent_temp_c=27.5,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            lung_cool_assist_latched=True,
+            lung_cool_setpoint_offset_c=1.0,
+            room_to_tent_gain=0.75,
+            lung_cool_baseline_room_temp_c=22.0,
+            lung_cool_baseline_tent_temp_c=27.5,
+        ),
     )
     res_learn = evaluate_tick(
         TickSnapshot(
@@ -586,9 +594,9 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
         )
     )
     # observed gain = 0.9 / 1.0 = 0.90 -> EMA = 0.8 * 0.75 + 0.2 * 0.90 = 0.78
-    assert res_learn.counters.room_to_tent_gain == pytest.approx(0.78)
-    assert res_learn.counters.lung_cool_baseline_room_temp_c == pytest.approx(21.0)
-    assert res_learn.counters.lung_cool_baseline_tent_temp_c == pytest.approx(26.6)
+    assert res_learn.counters.climate_loop.room_to_tent_gain == pytest.approx(0.78)
+    assert res_learn.counters.climate_loop.lung_cool_baseline_room_temp_c == pytest.approx(21.0)
+    assert res_learn.counters.climate_loop.lung_cool_baseline_tent_temp_c == pytest.approx(26.6)
     assert res_learn.lung_room_demand is not None
     assert res_learn.lung_room_demand.pre_cooling_offset_c > 0.0
     assert res_learn.lung_room_demand.base_cool_room_temp_c == pytest.approx(22.5)
@@ -607,16 +615,18 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
             counters=c_start,
         )
     )
-    assert res_no_benefit.counters.room_to_tent_gain < 0.75
-    assert res_no_benefit.counters.lung_cool_setpoint_offset_c == pytest.approx(1.0)
+    assert res_no_benefit.counters.climate_loop.room_to_tent_gain < 0.75
+    assert res_no_benefit.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.0)
 
     # 3) Room cooler at_capacity (#28): offset freezes at prev_offset instead of pushing deeper
     c_at_cap = PersistentCounters(
         last_tick_utc=t0,
-        pi_integral_error=40.0,
-        exhaust_saturated_seconds=180.0,
-        lung_cool_assist_latched=True,
-        lung_cool_setpoint_offset_c=1.5,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            lung_cool_assist_latched=True,
+            lung_cool_setpoint_offset_c=1.5,
+        ),
         saturation_active_seconds=(("room_assist:cooler", DEFAULT_APPLIANCE_SATURATION_SECONDS),),
     )
     res_cap = evaluate_tick(
@@ -632,20 +642,24 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
             counters=c_at_cap,
         )
     )
-    assert res_cap.counters.lung_cool_setpoint_offset_c == pytest.approx(1.5)
+    assert res_cap.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.5)
 
     # 4) Low gain (< 0.5) tapers extra pre-cool depth vs high gain; hard floors always hold
     c_low_gain = PersistentCounters(
         last_tick_utc=t0,
-        pi_integral_error=40.0,
-        exhaust_saturated_seconds=180.0,
-        room_to_tent_gain=MIN_ROOM_TO_TENT_GAIN,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            room_to_tent_gain=MIN_ROOM_TO_TENT_GAIN,
+        ),
     )
     c_high_gain = PersistentCounters(
         last_tick_utc=t0,
-        pi_integral_error=40.0,
-        exhaust_saturated_seconds=180.0,
-        room_to_tent_gain=MAX_ROOM_TO_TENT_GAIN,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            room_to_tent_gain=MAX_ROOM_TO_TENT_GAIN,
+        ),
     )
     # Run 60 min (6 steps of 10 min) so both converge to their respective targets
     for step in range(1, 7):
@@ -662,8 +676,8 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
         }
         c_low_gain = evaluate_tick(TickSnapshot(counters=c_low_gain, **snap_args)).counters
         c_high_gain = evaluate_tick(TickSnapshot(counters=c_high_gain, **snap_args)).counters
-    assert c_low_gain.lung_cool_setpoint_offset_c < 1.5
-    assert c_high_gain.lung_cool_setpoint_offset_c <= 1.0
+    assert c_low_gain.climate_loop.lung_cool_setpoint_offset_c < 1.5
+    assert c_high_gain.climate_loop.lung_cool_setpoint_offset_c <= 1.0
 
     # 5) Arbiter surfaces pre-cooling metadata when room cooler is engaged with offset > 0
     arb = arbitrate_lung_room(
@@ -739,16 +753,20 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(hours=48),
         phase_started_at=now - timedelta(hours=48),
-        energy_kwh_current_run=10.0,
-        lifetime_energy_kwh=10.0,
-        phase_energy_kwh=10.0,
-        phase_energy_hours=48.0,
-        role_energy_kwh=(("exhaust_fan", 2.0), ("grow_light", 7.5), ("other", 0.5)),
-        exhaust_saturated_seconds=180.0,
-        pi_integral_error=40.0,
-        lung_cool_assist_latched=True,
-        lung_cool_setpoint_offset_c=2.5,
-        room_to_tent_gain=0.82,
+        energy=EnergyCounters(
+            energy_kwh_current_run=10.0,
+            lifetime_energy_kwh=10.0,
+            phase_energy_kwh=10.0,
+            phase_energy_hours=48.0,
+            role_energy_kwh=(("exhaust_fan", 2.0), ("grow_light", 7.5), ("other", 0.5)),
+        ),
+        climate_loop=ClimateLoopState(
+            exhaust_saturated_seconds=180.0,
+            pi_integral_error=40.0,
+            lung_cool_assist_latched=True,
+            lung_cool_setpoint_offset_c=2.5,
+            room_to_tent_gain=0.82,
+        ),
         last_tick_utc=now - timedelta(seconds=60),
     )
     await coord.async_refresh()
@@ -837,7 +855,7 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     # 7) Standalone 0 W advances phase_energy_hours (valid dark reading), unavailable skips it.
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
-        phase_energy_hours=10.0,
+        energy=replace(coord.stored_state.counters.energy, phase_energy_hours=10.0),
         last_tick_utc=coord.data.snapshot.now_utc - timedelta(seconds=600),
     )
     hass.states.async_set("sensor.light_power", "unavailable")
@@ -845,9 +863,9 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     hass.states.async_set("sensor.tent_power", "0", {"unit_of_measurement": "W"})
     await coord.async_refresh()
     await hass.async_block_till_done()
-    assert coord.stored_state.counters.phase_energy_hours > 10.0
+    assert coord.stored_state.counters.energy.phase_energy_hours > 10.0
 
-    hours_after_zero = coord.stored_state.counters.phase_energy_hours
+    hours_after_zero = coord.stored_state.counters.energy.phase_energy_hours
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         last_tick_utc=coord.data.snapshot.now_utc - timedelta(seconds=600),
@@ -855,7 +873,7 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     hass.states.async_set("sensor.tent_power", "unavailable")
     await coord.async_refresh()
     await hass.async_block_till_done()
-    assert coord.stored_state.counters.phase_energy_hours == pytest.approx(hours_after_zero)
+    assert coord.stored_state.counters.energy.phase_energy_hours == pytest.approx(hours_after_zero)
 
     # 8) collect_prior_phase_rates does not double-count drying when both phase_history and
     #    drying_energy_kwh are populated on the same archived run.
@@ -910,13 +928,15 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
     # Tick 1: Room dropped 1.0 °C (22.0 -> 21.0) with zero tent drop (27.5 -> 27.6) -> latch True
     c0 = PersistentCounters(
         last_tick_utc=t0,
-        pi_integral_error=40.0,
-        exhaust_saturated_seconds=180.0,
-        lung_cool_assist_latched=True,
-        lung_cool_setpoint_offset_c=1.0,
-        room_to_tent_gain=0.75,
-        lung_cool_baseline_room_temp_c=22.0,
-        lung_cool_baseline_tent_temp_c=27.5,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            lung_cool_assist_latched=True,
+            lung_cool_setpoint_offset_c=1.0,
+            room_to_tent_gain=0.75,
+            lung_cool_baseline_room_temp_c=22.0,
+            lung_cool_baseline_tent_temp_c=27.5,
+        ),
     )
     r1 = evaluate_tick(
         TickSnapshot(
@@ -931,8 +951,8 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
             counters=c0,
         )
     )
-    assert r1.counters.lung_cool_no_benefit is True
-    assert r1.counters.lung_cool_setpoint_offset_c == pytest.approx(1.0)
+    assert r1.counters.climate_loop.lung_cool_no_benefit is True
+    assert r1.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.0)
 
     # Tick 2: Room holds steady (room_drop=0.0 < 0.5) and tent still hasn't cooled -> stays latched!
     r2 = evaluate_tick(
@@ -948,8 +968,8 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
             counters=r1.counters,
         )
     )
-    assert r2.counters.lung_cool_no_benefit is True
-    assert r2.counters.lung_cool_setpoint_offset_c == pytest.approx(1.0)
+    assert r2.counters.climate_loop.lung_cool_no_benefit is True
+    assert r2.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.0)
 
     # Tick 3: Tent finally starts dropping (27.6 -> 27.2, tent_drop > 0) -> clears latch & resumes!
     r3 = evaluate_tick(
@@ -965,8 +985,8 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
             counters=r2.counters,
         )
     )
-    assert r3.counters.lung_cool_no_benefit is False
-    assert r3.counters.lung_cool_setpoint_offset_c > 1.0
+    assert r3.counters.climate_loop.lung_cool_no_benefit is False
+    assert r3.counters.climate_loop.lung_cool_setpoint_offset_c > 1.0
 
     # Assist ending clears latch cleanly
     r_end = evaluate_tick(
@@ -982,12 +1002,12 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
             counters=r2.counters,
         )
     )
-    assert r_end.counters.lung_cool_no_benefit is False
+    assert r_end.counters.climate_loop.lung_cool_no_benefit is False
 
     # Persistence codec roundtrip + backward-compatible False default when missing
     st = StoredGrowboxState(active_phase=GrowthPhase.EARLY_FLOWER, counters=r2.counters)
     raw = st.to_dict()
-    assert raw["counters"]["lung_cool_no_benefit"] is True
-    assert StoredGrowboxState.from_dict(raw).counters.lung_cool_no_benefit is True
-    raw["counters"].pop("lung_cool_no_benefit")
-    assert StoredGrowboxState.from_dict(raw).counters.lung_cool_no_benefit is False
+    assert raw["counters"]["climate_loop"]["lung_cool_no_benefit"] is True
+    assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is True
+    raw["counters"]["climate_loop"].pop("lung_cool_no_benefit")
+    assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is False

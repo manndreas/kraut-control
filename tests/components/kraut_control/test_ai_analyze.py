@@ -791,6 +791,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         ActuatorRole,
         ActuatorStateSnapshot,
         ControllerStatus,
+        EnergyCounters,
         GrowthPhase,
         OperatingMode,
         PersistentCounters,
@@ -942,8 +943,10 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         next_wakeup_utc=now + timedelta(seconds=60),
         counters=PersistentCounters(
             drying_equilibrium_hours=12.5,
-            energy_kwh_current_run=1.5,
-            lifetime_energy_kwh=10.0,
+            energy=EnergyCounters(
+                energy_kwh_current_run=1.5,
+                lifetime_energy_kwh=10.0,
+            ),
         ),
         growbox_metrics=metrics,
         lung_room_metrics=None,

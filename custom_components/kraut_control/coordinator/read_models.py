@@ -357,7 +357,7 @@ def compute_run_energy_projection(
     phase_history: Sequence[Any] | None = None,
     run_history: Sequence[Any] | None = None,
 ) -> RunEnergyProjection:
-    """Compute the phase-aware run-cost forecast used by sensors and the run card (#34)."""
+    """Compute the phase-aware run-cost forecast used by sensors and the run card."""
     elapsed_hours = (
         max(0.0, (now_utc - counters.run_started_at).total_seconds() / 3600.0)
         if counters.run_started_at is not None
@@ -366,8 +366,9 @@ def compute_run_energy_projection(
     phase_day = days_since(counters.phase_started_at, now_utc)
     completed_rates = collect_completed_phase_rates(phase_history)
     prior_rates = collect_prior_phase_rates(run_history, genetics=genetics)
+    energy = counters.energy
     projection = project_run_electricity_cost(
-        current_energy_kwh=max(0.0, counters.energy_kwh_current_run),
+        current_energy_kwh=max(0.0, energy.energy_kwh_current_run),
         elapsed_hours=elapsed_hours,
         price_per_kwh=price_per_kwh,
         phase=active_phase,
@@ -377,12 +378,12 @@ def compute_run_energy_projection(
         autoflower_hours_on=autoflower_hours_on,
         active_hours_on=active_hours_on,
         active_light_intensity_pct=active_light_intensity_pct,
-        phase_energy_kwh=counters.phase_energy_kwh,
-        phase_energy_hours=counters.phase_energy_hours,
-        role_energy_kwh=counters.role_energy_kwh,
+        phase_energy_kwh=energy.phase_energy_kwh,
+        phase_energy_hours=energy.phase_energy_hours,
+        role_energy_kwh=energy.role_energy_kwh,
         completed_phase_rates=completed_rates or None,
         prior_phase_rates=prior_rates or None,
-        light_dim_curve=counters.light_dim_curve or None,
+        light_dim_curve=energy.light_dim_curve or None,
     )
     remaining = (
         projection.assumed_remaining_days

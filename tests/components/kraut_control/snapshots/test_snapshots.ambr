@@ -193,68 +193,74 @@
         'completed_lights_on_time': None,
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
-          'action_hint_active_since': list([
-          ]),
-          'action_hint_baseline_error': list([
-          ]),
-          'action_hint_counts': list([
-          ]),
-          'action_hint_dismissed_codes': list([
-          ]),
-          'action_hint_pending_seconds': list([
-          ]),
-          'action_hint_snoozed_until': list([
-          ]),
+          'action_hints': dict({
+            'active_since': list([
+            ]),
+            'baseline_error': list([
+            ]),
+            'counts': list([
+            ]),
+            'dismissed_codes': list([
+            ]),
+            'pending_seconds': list([
+            ]),
+            'snoozed_until': list([
+            ]),
+          }),
           'carbon_filter_wear_hours': 0.0,
-          'cooler_latched': False,
+          'climate_loop': dict({
+            'cooler_latched': False,
+            'dehumidifier_latched': False,
+            'exhaust_saturated_seconds': 0.0,
+            'heat_limited_light_cut_pct': 0.0,
+            'heater_latched': False,
+            'humidifier_latched': False,
+            'lung_cool_assist_latched': False,
+            'lung_cool_baseline_room_temp_c': None,
+            'lung_cool_baseline_tent_temp_c': None,
+            'lung_cool_no_benefit': False,
+            'lung_cool_setpoint_offset_c': 0.0,
+            'lung_dehum_assist_latched': False,
+            'pi_integral_error': 0.875,
+            'room_to_tent_gain': 0.75,
+          }),
           'daily_irrigation_seconds': list([
             list([
               '01KRAUTSNAPSUBIRR000000000',
               0.0,
             ]),
           ]),
-          'dehumidifier_latched': False,
           'drying_equilibrium_hours': 0.0,
           'drying_intervention_seconds': 0.0,
-          'energy_kwh_current_run': 0.0,
-          'exhaust_saturated_seconds': 0.0,
-          'heat_limited_light_cut_pct': 0.0,
-          'heater_latched': False,
-          'humidifier_latched': False,
+          'energy': dict({
+            'energy_kwh_current_run': 0.0,
+            'lifetime_energy_kwh': 0.0,
+            'light_dim_curve': list([
+            ]),
+            'light_dim_stable_bucket': None,
+            'light_dim_stable_seconds': 0.0,
+            'phase_energy_hours': 0.0,
+            'phase_energy_kwh': 0.0,
+            'role_energy_kwh': list([
+            ]),
+          }),
           'lamp_warmup_rise_c': None,
           'last_door_open_utc': None,
           'last_tick_utc': '2026-12-09T12:00:00+00:00',
-          'lifetime_energy_kwh': 0.0,
-          'light_dim_curve': list([
-          ]),
-          'light_dim_stable_bucket': None,
-          'light_dim_stable_seconds': 0.0,
           'lights_on_shift': None,
           'lights_on_start_temp_c': None,
           'limit_binding_seconds': list([
           ]),
-          'lung_cool_assist_latched': False,
-          'lung_cool_baseline_room_temp_c': None,
-          'lung_cool_baseline_tent_temp_c': None,
-          'lung_cool_no_benefit': False,
-          'lung_cool_setpoint_offset_c': 0.0,
-          'lung_dehum_assist_latched': False,
-          'phase_energy_hours': 0.0,
-          'phase_energy_kwh': 0.0,
           'phase_started_at': '2026-11-19T12:00:00+00:00',
-          'pi_integral_error': 0.875,
           'ppfd_target_dim_pct': None,
-          'role_energy_kwh': list([
-          ]),
           'role_load': list([
           ]),
-          'room_to_tent_gain': 0.75,
           'run_stability_hours': 0.0,
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
           'saturation_active_seconds': list([
           ]),
-          'stability_score_ema': 93.7,
+          'stability_score_ema': 100.0,
           'thermal_shutoff_latched': False,
           'unmet_demand': dict({
             'heat_humidity_conflict_hours': 0.0,
@@ -508,58 +514,64 @@
         }),
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
-          'action_hint_active_since': list([
-          ]),
-          'action_hint_baseline_error': list([
-          ]),
-          'action_hint_counts': list([
-          ]),
-          'action_hint_dismissed_codes': list([
-          ]),
-          'action_hint_pending_seconds': list([
-          ]),
-          'action_hint_snoozed_until': list([
-          ]),
+          'action_hints': dict({
+            'active_since': list([
+            ]),
+            'baseline_error': list([
+            ]),
+            'counts': list([
+            ]),
+            'dismissed_codes': list([
+            ]),
+            'pending_seconds': list([
+            ]),
+            'snoozed_until': list([
+            ]),
+          }),
           'carbon_filter_wear_hours': 0.0,
-          'cooler_latched': False,
+          'climate_loop': dict({
+            'cooler_latched': False,
+            'dehumidifier_latched': False,
+            'exhaust_saturated_seconds': 0.0,
+            'heat_limited_light_cut_pct': 0.0,
+            'heater_latched': False,
+            'humidifier_latched': False,
+            'lung_cool_assist_latched': False,
+            'lung_cool_baseline_room_temp_c': None,
+            'lung_cool_baseline_tent_temp_c': None,
+            'lung_cool_no_benefit': False,
+            'lung_cool_setpoint_offset_c': 0.0,
+            'lung_dehum_assist_latched': False,
+            'pi_integral_error': 0.0,
+            'room_to_tent_gain': 0.75,
+          }),
           'daily_irrigation_seconds': list([
           ]),
-          'dehumidifier_latched': False,
           'drying_equilibrium_hours': 0.0,
           'drying_intervention_seconds': 0.0,
-          'energy_kwh_current_run': 0.0,
-          'exhaust_saturated_seconds': 0.0,
-          'heat_limited_light_cut_pct': 0.0,
-          'heater_latched': False,
-          'humidifier_latched': False,
+          'energy': dict({
+            'energy_kwh_current_run': 0.0,
+            'lifetime_energy_kwh': 0.0,
+            'light_dim_curve': list([
+            ]),
+            'light_dim_stable_bucket': None,
+            'light_dim_stable_seconds': 0.0,
+            'phase_energy_hours': 0.0,
+            'phase_energy_kwh': 0.0,
+            'role_energy_kwh': list([
+            ]),
+          }),
           'lamp_warmup_rise_c': None,
           'last_door_open_utc': None,
           'last_tick_utc': None,
-          'lifetime_energy_kwh': 0.0,
-          'light_dim_curve': list([
-          ]),
-          'light_dim_stable_bucket': None,
-          'light_dim_stable_seconds': 0.0,
           'lights_on_shift': None,
           'lights_on_start_temp_c': None,
           'limit_binding_seconds': list([
           ]),
-          'lung_cool_assist_latched': False,
-          'lung_cool_baseline_room_temp_c': None,
-          'lung_cool_baseline_tent_temp_c': None,
-          'lung_cool_no_benefit': False,
-          'lung_cool_setpoint_offset_c': 0.0,
-          'lung_dehum_assist_latched': False,
-          'phase_energy_hours': 0.0,
-          'phase_energy_kwh': 0.0,
           'phase_started_at': '2026-11-19T12:00:00+00:00',
-          'pi_integral_error': 0.0,
           'ppfd_target_dim_pct': None,
-          'role_energy_kwh': list([
-          ]),
           'role_load': list([
           ]),
-          'room_to_tent_gain': 0.75,
           'run_stability_hours': 0.0,
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
@@ -676,65 +688,71 @@
         'completed_flower_days': 0,
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
-          'action_hint_active_since': dict({
-          }),
-          'action_hint_baseline_error': dict({
-          }),
-          'action_hint_counts': dict({
-          }),
-          'action_hint_dismissed_codes': list([
-          ]),
-          'action_hint_pending_seconds': dict({
-          }),
-          'action_hint_snoozed_until': dict({
+          'action_hints': dict({
+            'active_since': dict({
+            }),
+            'baseline_error': dict({
+            }),
+            'counts': dict({
+            }),
+            'dismissed_codes': list([
+            ]),
+            'pending_seconds': dict({
+            }),
+            'snoozed_until': dict({
+            }),
           }),
           'carbon_filter_wear_hours': 0.0,
-          'cooler_latched': False,
+          'climate_loop': dict({
+            'cooler_latched': False,
+            'dehumidifier_latched': False,
+            'exhaust_saturated_seconds': 0.0,
+            'heat_limited_light_cut_pct': 0.0,
+            'heater_latched': False,
+            'humidifier_latched': False,
+            'lung_cool_assist_latched': False,
+            'lung_cool_baseline_room_temp_c': None,
+            'lung_cool_baseline_tent_temp_c': None,
+            'lung_cool_no_benefit': False,
+            'lung_cool_setpoint_offset_c': 0.0,
+            'lung_dehum_assist_latched': False,
+            'pi_integral_error': 0.875,
+            'room_to_tent_gain': 0.75,
+          }),
           'daily_irrigation_seconds': dict({
             '01KRAUTSNAPSUBIRR000000000': 0.0,
           }),
-          'dehumidifier_latched': False,
           'drying_equilibrium_hours': 0.0,
           'drying_intervention_seconds': 0.0,
-          'energy_kwh_current_run': 0.0,
-          'exhaust_saturated_seconds': 0.0,
-          'heat_limited_light_cut_pct': 0.0,
-          'heater_latched': False,
-          'humidifier_latched': False,
+          'energy': dict({
+            'energy_kwh_current_run': 0.0,
+            'lifetime_energy_kwh': 0.0,
+            'light_dim_curve': dict({
+            }),
+            'light_dim_stable_bucket': None,
+            'light_dim_stable_seconds': 0.0,
+            'phase_energy_hours': 0.0,
+            'phase_energy_kwh': 0.0,
+            'role_energy_kwh': dict({
+            }),
+          }),
           'lamp_warmup_rise_c': None,
           'last_door_open_utc': None,
           'last_tick_utc': '2026-12-09T12:00:00+00:00',
-          'lifetime_energy_kwh': 0.0,
-          'light_dim_curve': dict({
-          }),
-          'light_dim_stable_bucket': None,
-          'light_dim_stable_seconds': 0.0,
           'lights_on_shift': None,
           'lights_on_start_temp_c': None,
           'limit_binding_seconds': dict({
           }),
-          'lung_cool_assist_latched': False,
-          'lung_cool_baseline_room_temp_c': None,
-          'lung_cool_baseline_tent_temp_c': None,
-          'lung_cool_no_benefit': False,
-          'lung_cool_setpoint_offset_c': 0.0,
-          'lung_dehum_assist_latched': False,
-          'phase_energy_hours': 0.0,
-          'phase_energy_kwh': 0.0,
           'phase_started_at': '2026-11-19T12:00:00+00:00',
-          'pi_integral_error': 0.875,
           'ppfd_target_dim_pct': None,
-          'role_energy_kwh': dict({
-          }),
           'role_load': dict({
           }),
-          'room_to_tent_gain': 0.75,
           'run_stability_hours': 0.0,
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
           'saturation_active_seconds': dict({
           }),
-          'stability_score_ema': 93.7,
+          'stability_score_ema': 100.0,
           'thermal_shutoff_latched': False,
           'unmet_demand': dict({
             'heat_humidity_conflict_hours': 0.0,
@@ -5335,7 +5353,7 @@
       'instant_score': 37.0,
       'limiting_factor': 'temperature',
       'mold_penalty': 0.0,
-      'run_average_score': 93.7,
+      'run_average_score': 100.0,
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       'temp_penalty': 63.0,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: '%',
@@ -5346,7 +5364,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '93.7',
+    'state': '100.0',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_controller_status-entry]

@@ -52,6 +52,7 @@ from custom_components.kraut_control.const import (
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
+    EnergyCounters,
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
@@ -447,7 +448,7 @@ async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
         run_started_at=now - timedelta(days=30),
         phase_started_at=now - timedelta(days=10),
         last_tick_utc=now,
-        energy_kwh_current_run=42.0,
+        energy=EnergyCounters(energy_kwh_current_run=42.0),
         unmet_demand=UnmetDemandCounters(
             observed_hours=100.0,
             unmet_dehumidify_hours=25.0,

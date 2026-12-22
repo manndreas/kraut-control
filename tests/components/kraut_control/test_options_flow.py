@@ -384,6 +384,11 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     assert sub_b.data[CONF_ROOM_TEMP_SENSORS] == ["sensor.room_t_new"]
 
     assert await hass.config_entries.async_unload(tent_a.entry_id)
+    from custom_components.kraut_control.engine.models import (
+        EnergyCounters,
+        GrowthPhase,
+        OperatingMode,
+    )
     from custom_components.kraut_control.persistence import KrautControlStore
 
     store = KrautControlStore(hass, tent_a.entry_id)
@@ -391,13 +396,14 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     st.counters = st.counters.__class__(
         run_started_at=st.counters.run_started_at,
         phase_started_at=st.counters.phase_started_at,
-        energy_kwh_current_run=12.5,
-        lifetime_energy_kwh=42.5,
+        energy=EnergyCounters(
+            energy_kwh_current_run=12.5,
+            lifetime_energy_kwh=42.5,
+        ),
         last_tick_utc=st.counters.last_tick_utc,
     )
     await store.async_save(st)
 
-    from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
     from custom_components.kraut_control.runs.entry_runs import async_start_new_run_for_entry
 
     tent_a.runtime_data = None
@@ -411,7 +417,7 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
         operating_mode=OperatingMode.AUTOPILOT,
     )
     reloaded = await store.async_load()
-    assert reloaded.counters.lifetime_energy_kwh == 42.5
+    assert reloaded.counters.energy.lifetime_energy_kwh == 42.5
     assert reloaded.run_counter >= 2
     assert len(reloaded.run_history) >= 1
 

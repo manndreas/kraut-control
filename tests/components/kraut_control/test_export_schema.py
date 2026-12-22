@@ -40,6 +40,7 @@ from custom_components.kraut_control.const import (
     export_schema_url,
 )
 from custom_components.kraut_control.engine.models import (
+    EnergyCounters,
     GeneticsType,
     GrowthPhase,
     OperatingMode,
@@ -397,9 +398,11 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
         coord.stored_state.counters,
         run_started_at=now - timedelta(days=35),
         phase_started_at=now - timedelta(days=14),
-        energy_kwh_current_run=62.5,
-        phase_energy_kwh=40.0,
-        role_energy_kwh=(("exhaust_fan", 14.5), ("grow_light", 48.0)),
+        energy=EnergyCounters(
+            energy_kwh_current_run=62.5,
+            phase_energy_kwh=40.0,
+            role_energy_kwh=(("exhaust_fan", 14.5), ("grow_light", 48.0)),
+        ),
         unmet_demand=UnmetDemandCounters(observed_hours=96.0, unmet_dehumidify_hours=24.0),
     )
     coord.stored_state.current_run_phase_history = [

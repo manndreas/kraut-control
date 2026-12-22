@@ -58,6 +58,7 @@ from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
+    EnergyCounters,
     GeneticsType,
     GrowthPhase,
     OperatingMode,
@@ -3104,8 +3105,10 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         coord.stored_state.counters,
         run_started_at=now_utc - timedelta(days=30),
         phase_started_at=now_utc - timedelta(days=10),
-        energy_kwh_current_run=95.5,
-        lifetime_energy_kwh=240.0,
+        energy=EnergyCounters(
+            energy_kwh_current_run=95.5,
+            lifetime_energy_kwh=240.0,
+        ),
         carbon_filter_wear_hours=6800.0,
         stability_score_ema=88.5,
         run_stability_sum_hours=65000.0,
@@ -3159,7 +3162,7 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     # run_cost uses unrounded energy_kwh_current_run * price (exact parity with RunCostSensor)
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
-        energy_kwh_current_run=1.014,
+        energy=replace(coord.stored_state.counters.energy, energy_kwh_current_run=1.014),
         carbon_filter_wear_hours=8800.0,
     )
     hass.config_entries.async_update_entry(
